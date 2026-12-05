@@ -9,7 +9,7 @@ import { pokeScene } from '../stores/sceneStore';
 import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
-import { clearStoredFaces, applyFacesWire, carryFaces } from './meshTopology';
+import { clearStoredFaces, applyFacesWire, carryFaces, applyEdges } from './meshTopology';
 import { applyPartsState, carryParts } from './meshPartsBase.js';
 
 /**
@@ -146,8 +146,10 @@ function wholeFiniteTriangles(floats) {
  *   omitted = carry the previous colours when the vertex count is unchanged (else white)
  * @param {any} [parts] 110-named-parts: `{names, bits}` (meshParts' state); omitted = carry when the triangle
  *   count is unchanged, else the parts are marked lost
+ * @param {any} [edges] K9 edge marks (meshTopology `applyEdges`): undefined = carry when the triangle count is
+ *   unchanged; null / an empty channel = none; `{at, val}` lists or the wire's buffers = these
  */
-export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts) {
+export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts, edges) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;
 	const floats = toFloats(positions);
@@ -176,6 +178,7 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	if (faceCounts != null && faceTris != null) applyFacesWire(geometry, faceCounts, faceTris);
 	else if (!carryFaces(geometry, previous)) clearStoredFaces(geometry);
 	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
+	applyEdges(geometry, previous, edges);
 	previous?.dispose?.();
 	object.geometry = geometry;
 	object.userData.faceEdited = true; // parametric Geometry rows disable (like vertexEdited)

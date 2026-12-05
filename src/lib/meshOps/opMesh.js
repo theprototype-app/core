@@ -97,7 +97,8 @@ export function opMeshFromArrays(src) {
 		groups: src.groups?.length ? src.groups : null,
 		faces: src.partition ?? null,
 		cornerVertex: src.ids?.cornerVertex ?? null,
-		triFace: src.ids?.triFace ?? null
+		triFace: src.ids?.triFace ?? null,
+		edges: src.edges ?? null // K9 edge marks (`__edges`): the kernel maps each corner pair onto its edge
 	};
 	let { mesh } = fromArrays(arrays, { weld: OP_WELD });
 	let view = buildView(mesh);
@@ -370,7 +371,8 @@ export function opPartition(om, order) {
  * `corner` = every other corner attribute (DESIGN K-attr), `colors` / `colorSize` its `color` for the state's
  * existing `colors` field (null when the mesh has none).
  * @returns {{ positions: Float32Array, uvs: Float32Array | null, groups: any[] | null, ids: IdChannels, faces: number[][],
- *   corner: Record<string, { array: Float32Array, itemSize: number }> | null, colors: Float32Array | null, colorSize: number }}
+ *   corner: Record<string, { array: Float32Array, itemSize: number }> | null, colors: Float32Array | null, colorSize: number,
+ *   edges: { at: Uint32Array, val: Uint16Array } | null }}
  */
 export function opOutput(om, options = {}) {
 	const out = toArrays(om.mesh);
@@ -383,7 +385,8 @@ export function opOutput(om, options = {}) {
 		colors: out.attributes.color?.array ?? null,
 		colorSize: out.attributes.color?.itemSize ?? 3,
 		ids: { cornerVertex: out.cornerVertex, triFace: out.triFace },
-		faces: partitionOf(om, out.triFace, options.order)
+		faces: partitionOf(om, out.triFace, options.order),
+		edges: out.edges // K9: the marks the op kept, by output corner (null = none)
 	};
 }
 

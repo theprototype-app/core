@@ -27,6 +27,7 @@
 // key needs nothing (plain JSON under the cap always passes); give it a kind in USERDATA_KINDS when
 // a wrong kind must not reach its reader. See OPEN-CORE.md "Object schema".
 
+import { dropStaleEdgesJson } from './meshTopology.js';
 import { guardObjectJson, guardMaterialSet, guardGltfElement, gltfJsonOf, measureObjectJson, isStandardMaterial, fallbackMaterial, STANDARD_MATERIAL_TYPES, isEmbeddedUrl, MAX_NODES, MAX_NUMBERS, MAX_GENERATED_VERTICES } from './loadGuardCore.js';
 
 /** @typedef {{path: string, reason: string}} Dropped */
@@ -267,7 +268,7 @@ export const USERDATA_KINDS = /** @type {Record<'object'|'material'|'geometry'|'
 		origin: 'array', measure: 'object', character: 'object', attachTo: 'object', clipRefs: 'array', animGraph: 'object', __uuid: 'string', __localOnly: 'boolean'
 	},
 	material: { mapDataUrl: 'string', mapSource: 'string', fbLit: 'boolean', fbTeam: 'string', tpEdited: 'boolean', wvCore: 'number', __jiggleClone: 'boolean' },
-	geometry: { flowLength: 'number', __topo: 'object', __parts: 'object', shading: 'string' },
+	geometry: { flowLength: 'number', __topo: 'object', __parts: 'object', __edges: 'object', shading: 'string' },
 	texture: {}
 });
 
@@ -525,6 +526,7 @@ function checkGeometries(geometries, at, r) {
 			}
 		}
 		checkUserData(g, 'geometry', path, r);
+		dropStaleEdgesJson(g); // K-S: marks whose stamp does not match these positions are dropped, never re-fitted
 	}
 }
 

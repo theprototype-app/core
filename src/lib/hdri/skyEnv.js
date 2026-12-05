@@ -5,8 +5,8 @@ import { writable } from 'svelte/store';
 
 /**
  * The HDRI the scene is lit by right now, or null (none, still loading, passthrough).
- * `texture` is the PMREM (CubeUV) texture — the same one scene.environment holds — so a custom
- * shader samples it with three's `textureCubeUV`; `rotationY` is in radians (the sky's turn),
+ * `texture` is the PMREM (a cube texture, one prefiltered mip per roughness step) — the same one
+ * scene.environment holds — so a custom shader samples it with `textureLod`; `rotationY` is in radians (the sky's turn),
  * `intensity` the IBL strength. LOCAL render state, never sent or saved.
  * @type {import('svelte/store').Writable<{texture: any, rotationY: number, intensity: number, size: number} | null>}
  */

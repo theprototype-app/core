@@ -201,14 +201,16 @@ h.run(async () => {
 	const autoMid = res(await call(SHOW, pref('Autosave'))).preference?.value;
 	h.check(autoMid === auto0, `nothing changed before the press (${autoMid})`);
 	const reading = call(SHOW, pref('Autosave', undefined, { confirmId: res(prep).confirmId, wait: 20 }));
-	await page.locator('#prepare-card-apply').click();
+	await page.locator('#prepare-card-apply').dispatchEvent('click'); // the person's press (dispatch: a headless tab's render-paused overlay covers the screen)
 	const applied = await reading;
 	h.check(res(applied).applied === true && res(applied).value === !auto0 && res(applied).answer === 'Apply', `the person's Apply wrote it; the agent reads applied (${short(applied)})`);
 	h.check((await page.locator('#prepare-card').count()) === 0, 'the card is gone after the press');
-	const prep2 = await call(SHOW, pref('Keep a recycle bin', false));
-	await page.locator('#prepare-card-not-now').click();
+	const bin0 = res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value;
+	const prep2 = await call(SHOW, pref('Keep a recycle bin', !bin0));
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	await page.locator('#prepare-card-not-now').dispatchEvent('click');
 	const notNow = await call(SHOW, pref('Keep a recycle bin', undefined, { confirmId: res(prep2).confirmId, wait: 5 }));
-	h.check(res(notNow).cancelled === true, `Not now: nothing changed (${short(notNow)})`);
+	h.check(res(notNow).cancelled === true && res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value === bin0, `Not now: nothing changed (${short(notNow)})`);
 	const backPrep = await call(SHOW, { action: 'back' });
 	h.check(!err(backPrep) && res(await call(SHOW, pref('Autosave'))).preference?.value === auto0, `Back undoes the applied change (${short(backPrep)})`);
 	await page.evaluate(() => localStorage.removeItem('flag:ai-prepare-card'));

@@ -41,6 +41,14 @@ export function personQuestionOpen(id) {
 	return !!ask && statusOf(ask) === 'pending';
 }
 
+/** 114 row (4): the prepare cards' ids and their owners (prepareCard.js notes each; its answer is read by that owner only) */
+const preparedOwners = new Map();
+/** prepareCard.js: a prepared change's id is this owner's question @param {string} id @param {string} owner */
+export function notePrepared(id, owner) {
+	if (preparedOwners.size > 200) preparedOwners.clear();
+	preparedOwners.set(String(id), owner);
+}
+
 /**
  * The refusal for a confirmId that is not the calling call's own question (another app's, or one never asked), else
  * null: checked where a call comes in, before a standing answer of the caller's own could run the change without
@@ -54,7 +62,7 @@ export async function foreignConfirm(name, args, opts) {
 	const me = callerOf(opts);
 	if (!me) return null;
 	const { gateQuestionOwner } = await import('../agent/confirmGate.js');
-	if ((gateQuestionOwner(id) ?? personQuestionOwner(id)) === me.owner) return null;
+	if ((gateQuestionOwner(id) ?? personQuestionOwner(id) ?? preparedOwners.get(String(id))) === me.owner) return null;
 	return { error: 'no question "' + String(id).slice(0, 40) + '" is open for ' + name + ': call again without confirmId to ask again' };
 }
 /** the suites' view */

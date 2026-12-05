@@ -15,6 +15,8 @@
 import { get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { preparedCard } from '../../stores/appStore.js';
+import { notePrepared } from './personAsk.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import { PREPARE_FLAG_KEY, PREPARE_TTL_MS, PREPARE_WORDS, prepareText, findPreparePref, prefValue, saidValue } from './prefsCore.js';
 
 /** is the card on on this device */
@@ -91,7 +93,7 @@ function answer(p) {
  * @param {{by: string, owner?: string, fail: (msg: string, extra?: any) => any, line: (t: string) => void, push: (label: string, undo: () => string) => void}} ctx
  */
 export async function prepareAction(a, setting, ctx) {
-	const owner = String(ctx.owner ?? 'tab');
+	const owner = ownerOf(ctx.owner);
 	const confirmId = a?.confirmId === undefined || a?.confirmId === null ? '' : String(a.confirmId);
 	if (confirmId) {
 		const p = cards.get(confirmId);
@@ -120,6 +122,7 @@ export async function prepareAction(a, setting, ctx) {
 	/** @type {Prepared} */
 	const p = { id: 'prep-' + (++seq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), owner, name: row.name, label: row.label, value: parsed.value, said: parsed.said, was: saidValue(row, now), status: 'pending', at: Date.now(), waiters: [], timer: 0 };
 	cards.set(p.id, p);
+	notePrepared(p.id, owner);
 	for (const [id, old] of cards) if (old.status !== 'pending' && Date.now() - old.at > PREPARE_TTL_MS * 2) cards.delete(id);
 	debug.prepared++;
 	p.timer = setTimeout(() => { if (p.status === 'pending') { debug.expired++; close(p, 'expired'); } }, PREPARE_TTL_MS);

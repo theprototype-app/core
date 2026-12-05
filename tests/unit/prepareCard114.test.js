@@ -6,6 +6,7 @@ import { SETTINGS_MAP, PREPARE_PREFS, PREPARE_WORDS, PREPARE_TTL_MS, findSetting
 import { PREPARE_BINDINGS, setPrepareFlag, prepareResetForTest, prepareDebug } from '../../src/lib/ai/prepareCard.js';
 import { showTool, showToolResetForTest } from '../../src/lib/ai/showTool.js';
 import { preparedCard } from '../../src/stores/appStore.js';
+import { foreignConfirm } from '../../src/lib/ai/personAsk.js';
 
 // the stores' own modules are scene code (runes): the test keeps their stores only
 vi.mock('../../src/lib/autosave', async () => {
@@ -112,6 +113,15 @@ describe('114 row 4: flag on', () => {
 		const other = await pref({ name: 'keep_a_recycle_bin', value: false });
 		expect(other.error).toMatch(/already waiting for the person/);
 		expect(card().id).toBe(r.confirmId);
+	});
+	it('a connector call reads its own card; another app\'s call with that id is refused where calls come in', async () => {
+		const r = await showTool({ action: 'preference', name: 'autosave', value: false }, { by: 'Claude', owner: 'conn-a' });
+		expect(r.waitingFor).toBe('the person');
+		const read = { action: 'preference', name: 'autosave', confirmId: r.confirmId };
+		expect(await foreignConfirm('show', read, { owner: 'conn-a', by: 'Claude' })).toBeNull();
+		expect((await foreignConfirm('show', read, { owner: 'conn-b', by: 'ChatGPT' }))?.error).toMatch(/no question/);
+		expect((await showTool(read, { by: 'ChatGPT', owner: 'conn-b' })).error).toMatch(/no prepared change/);
+		expect((await showTool(read, { by: 'Claude', owner: 'conn-a' })).status).toBe('pending');
 	});
 	it('a made-up confirmId changes nothing; a prepare row with no binding says so', async () => {
 		expect((await pref({ name: 'autosave', confirmId: 'prep-zzz' })).error).toMatch(/no prepared change/);

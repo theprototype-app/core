@@ -534,6 +534,12 @@
 					</Section>
 				{/snippet}
 			</ToolsHub>
+			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
+			<Section variant="card" label="Meshes the assistant builds" badge="This device">
+				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh the app's assistant builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped. AI apps connected from outside unwrap too, unless they ask not to.">
+					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
+				</SettingRow>
+			</Section>
 			<!-- roadmap 84 (connect any AI) adds its presets and "Test connection" to THIS card; nothing of it is built here -->
 		</div>
 		<div class="ai-card" id="ai-card-in-scene" data-ai-card="in-scene" data-settings-group role="group" aria-labelledby="ai-card-in-scene-title">
@@ -577,12 +583,6 @@
 							e.currentTarget.value = String(v);
 						}}
 					/>
-				</SettingRow>
-			</Section>
-			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
-			<Section variant="card" label="Meshes an AI builds" badge="This device">
-				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh an AI builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped.">
-					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
 				</SettingRow>
 			</Section>
 		</div>

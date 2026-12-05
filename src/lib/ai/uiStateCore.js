@@ -190,7 +190,8 @@ export function diffSnapshots(a, b) {
 /** the first-use kinds, as the person's Settings rows name them (showCore.KIND_WORDS' meaning) */
 // 107-int (claude:9): the Privacy list names a grant in the first-use question's own words (showCore.KIND_WORDS)
 /** 107b G1: show's kinds and the scene-wide look kinds, in the words the cards use */
-export const GRANT_WORDS = /** @type {Record<string, string>} */ ({ ...KIND_WORDS, ...LOOK_KIND_WORDS });
+// (113-consent: the descriptors, not a spread, so the `code` kind's words follow the flag)
+export const GRANT_WORDS = /** @type {Record<string, string>} */ (Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(KIND_WORDS), ...Object.getOwnPropertyDescriptors(LOOK_KIND_WORDS) }));
 
 /**
  * The first-use answers this tab holds, per app: Always (stored on this device), This time and No (this page). PURE.

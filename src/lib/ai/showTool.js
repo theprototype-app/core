@@ -37,6 +37,7 @@ import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, 
 import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
+import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper } from './together3.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -63,14 +64,46 @@ const calls = createPaceBucket(personPace, clock);
 const ownPace = new Map();
 /** @type {Map<string, ReturnType<typeof createPaceBucket>>} */
 const ownBuckets = new Map();
+// 113-consent (flag ai-together-3, Q0-Q2): Tour mode, ONE agent at a time, for 10 minutes, only after the person's "10 minutes"
+const tour = createTour(clock);
+/** @type {ReturnType<typeof createPaceBucket> | null} the touring agent's own bucket (Tour's numbers, not the tab's) */
+let tourBucket = null;
+/** that agent's Tour, when on and the flag is on @param {string} by */
+const touring = (by) => (together3On() ? tour.of(by) : null);
+/** end Tour mode (Stop, the time, that agent left) @param {string} [by] */
+export function endTour(by) {
+	if (tour.stop(by)) tourBucket = null;
+	tourChip.set(tour.current());
+}
+tourStopper.stop = () => endTour();
+let tourWatch = /** @type {(() => void) | null} */ (null);
+/** the agent's connection goes, its Tour goes (the connector's list of connected apps) @param {string} by */
+async function watchTourAgent(by) {
+	tourWatch?.();
+	tourWatch = null;
+	try {
+		const { connectorState } = await import('../connector/connectorStore.js');
+		/** @param {any} c */
+		const named = (c) => c?.app === by || c?.client === by;
+		let seen = false;
+		tourWatch = connectorState.subscribe((s) => {
+			const here = (s?.connections ?? []).some(named);
+			seen ||= here;
+			if ((seen && !here) || s?.phase === 'closed' || (s?.phase === 'idle' && seen)) endTour(by);
+		});
+	} catch {}
+}
+
 /** the pace this agent runs at now: the person's, or its own when that is lower @param {string} by */
 export function paceOf(by) {
+	if (touring(by)) return 'tour';
 	const p = personPace();
 	const own = ownPace.get(by);
 	return own && PACE_ORDER.indexOf(/** @type {any} */ (own)) < PACE_ORDER.indexOf(p) ? own : p;
 }
 /** @param {string} by */
 function bucketsOf(by) {
+	if (touring(by)) return [(tourBucket ??= createPaceBucket(() => 'tour', clock))];
 	if (paceOf(by) === personPace()) return [calls];
 	let b = ownBuckets.get(by);
 	if (!b) ownBuckets.set(by, (b = createPaceBucket(() => paceOf(by), clock)));
@@ -79,7 +112,8 @@ function bucketsOf(by) {
 /** row 3: what every show answer carries @param {string} by */
 export function paceNow(by) {
 	const st = bucketsOf(by).map((b) => b.status());
-	return { remaining: Math.min(...st.map((x) => x.remaining)), retryAfterMs: Math.max(...st.map((x) => x.retryAfterMs)), pace: paceOf(by) };
+	const t = touring(by);
+	return { remaining: Math.min(...st.map((x) => x.remaining)), retryAfterMs: Math.max(...st.map((x) => x.retryAfterMs)), pace: paceOf(by), ...(t ? { tourUntil: t.until } : {}) };
 }
 /** the refusal when the bucket is empty, or null @param {string} by @param {string} [what] */
 function pacedFail(by, what = 'show') {
@@ -743,6 +777,43 @@ export async function showTool(args, ctx = {}) {
 	return paceFields(await showToolInner(args && typeof args === 'object' ? args : {}, ctx, by), paceNow(by));
 }
 
+/**
+ * 113-consent Q2: the agent asks for Tour mode; the person answers on screen ("10 minutes" / "No", no Always: the lasting
+ * choice is Settings ▸ AI ▸ Pace). Not paced, never a grant.
+ * @param {any} a @param {{owner?: string}} ctx @param {string} by
+ */
+async function tourAsk(a, ctx, by) {
+	const W = TOGETHER3_WORDS;
+	const confirm = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	const on = touring(by);
+	if (on && !confirm) return { pace: 'tour', tourUntil: on.until, note: 'Tour mode is already on for you.' };
+	if (!confirm) {
+		const no = tour.mayAsk(by);
+		if (no.why) return fail(no.why, { refused: true, ...(no.retryAfterMs ? { retryAfter: Math.ceil(no.retryAfterMs / 1000) } : {}) }); // retryAfterMs is the pace's own field
+		tour.asked(by);
+	}
+	const r = await askPerson('show-tour', a, {
+		owner: ctx.owner,
+		summary: 'Tour mode for 10 minutes',
+		prompt: W.tourPrompt(by),
+		choices: [{ label: W.tourYes, value: 'tour' }, { label: W.tourNo, value: 'no', cancel: true }],
+		// the press itself starts it (or says No), whether or not the agent reads the answer
+		onAnswer: (value) => {
+			if (value !== 'tour') return tour.decline(by);
+			tour.accept(by);
+			tourBucket = null;
+			tourChip.set(tour.current());
+			void watchTourAgent(by);
+		},
+		apply: () => {
+			const t = touring(by);
+			return t ? { pace: 'tour', tourUntil: t.until, note: 'Tour mode is on for 10 minutes: about one step a second. The person can Stop it any time.' } : { pace: paceOf(by), note: 'Tour mode has ended already.' };
+		}
+	});
+	if (r?.cancelled) tour.decline(by);
+	return r?.cancelled ? { ...r, note: 'The person said No: keep the pace you have. You cannot ask for Tour mode again on this page.' } : r;
+}
+
 /** @param {any} a @param {{by?: string, owner?: string}} ctx @param {string} by */
 async function showToolInner(a, ctx, by) {
 	const raw = String(a.action ?? '');
@@ -755,6 +826,8 @@ async function showToolInner(a, ctx, by) {
 	}
 	// 113 row 10: an agent LOWERS its own pace (Free); raising is the person's (Settings ▸ AI ▸ Pace; Tour mode later)
 	if (raw === 'pace') {
+		if (together3On() && String(a.pace ?? '').toLowerCase() === 'tour' && personPace() !== 'tour') return tourAsk(a, ctx, by);
+		if (touring(by)) endTour(by); // asking for a lower pace ends the agent's own Tour
 		const r = lowerPaceAnswer(personPace(), a.pace);
 		if (r.error !== undefined) return fail(r.error, { refused: true, personPace: personPace() });
 		if (r.pace === personPace()) ownPace.delete(by);
@@ -1113,6 +1186,48 @@ export async function gatePrefsKind(tool, args, by, run, owner, what) {
 	}).then(heard);
 }
 
+// ---------------------------------------------------------------- 113-consent (flag ai-together-3): dialog / chat / lock
+
+/**
+ * The question of a group-3 kind (`dialog`, `chat`, `lock`): its OWN question, asked once per app (Always / This time /
+ * No, answered in this tab by the person only; Settings ▸ Privacy lists it with Revoke), never show's combined question and
+ * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
+ * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
+ * @param {'dialog' | 'chat' | 'lock'} kind @param {string} tool the asking tool @param {any} args @param {string} by
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, everyTime?: boolean}} [o]
+ * @returns {Promise<any>}
+ */
+export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
+	const who = String(by || 'The assistant');
+	if (!together3On()) return fail('not available yet', { refused: true });
+	/** @param {any} r */
+	const heard = (r) => {
+		if (r?.cancelled && !o.everyTime) answers.set(answerKey(kind, who), 'no');
+		return r;
+	};
+	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '')
+		return askPerson(tool, args, { owner: o.owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
+	if (answers.get(answerKey(kind, who)) === 'no')
+		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them to do it instead', { refused: true, denied: true });
+	if (!o.everyTime && allowed(kind, who)) return run();
+	return askPerson(tool, args, {
+		owner: o.owner,
+		summary: KIND_WORDS[kind],
+		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
+		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (!o.everyTime) {
+				if (value === 'always') setAlways(kind, true, who);
+				else answers.set(answerKey(kind, who), 'session');
+			}
+			return run();
+		}
+	}).then(heard);
+}
+
+/** may this agent use a group-3 kind without asking (the Privacy list's answer) @param {string} kind @param {string} by */
+export const ownKindAllowed = (kind, by) => together3On() && allowed(kind, String(by || 'The assistant'));
+
 // ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
 // switch. personTools registers both with uiTree's seams (setReadGate / setPointGate) on each call.
 
@@ -1172,6 +1287,9 @@ export function showToolResetForTest() {
 	calls.reset();
 	ownPace.clear();
 	ownBuckets.clear();
+	tour.reset();
+	tourBucket = null;
+	tourChip.set(null);
 	prefsPace.reset();
 	lastCameraAt = 0;
 	stack = [];

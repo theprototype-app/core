@@ -97,6 +97,7 @@
   import PathCaptureToolbar from './components/menu/PathCaptureToolbar.svelte' // fix-batch-2
   import { view2d } from './lib/sprite2d/view2d.js' // 64-2d D6
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
+  import TourChip from './components/menu/TourChip.svelte' // 113-consent Q2 (flag ai-together-3)
   import { startCaptureModes } from '$lib/captureModes' // 78 F5: the viewport capture stack
   import UnderlayWindow from './components/menu/UnderlayWindowLazy.svelte' // 60 Q5 (boot-diet-191: on first open)
   import { underlayDropMenu } from '$lib/underlays'
@@ -594,6 +595,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <!-- 64-2d D6: the 2D toolbar, while the flat 2D view is on (a lazy chunk; nothing at boot but the store) -->
 {#if $view2d.on && !$isLocked && !$embedMode}{#await import('./components/sprite2d/Toolbar2d.svelte') then m}<m.default />{/await}{/if}
 <CaptureBanner />
+<TourChip />
 <!-- 60 Q5: Reference images (+ the image-drop "Use as reference" menu) -->
 <UnderlayWindow />
 <!-- A5: module toolboxes. OUTSIDE the {#if !$isLocked} block — a toolbox that opted

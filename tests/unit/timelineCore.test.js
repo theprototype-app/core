@@ -278,9 +278,9 @@ describe('the cut and captions in words (77)', () => {
 		expect(JSON.stringify(read)).toContain('Hi');
 	});
 	it('refuses what it cannot place', () => {
-		expect(attempt(() => buildSequence({ tracks: [{ kind: 'video', items: [{ t: 0, clip: 'nope.mp4' }] }] }, {}, mctx)).error).toMatch(/no video or image/);
-		expect(attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, preset: 'huge' }] }] }, {}, mctx)).error).toMatch(/preset/);
-		expect(attempt(() => buildSequence({ tracks: [{ kind: 'caption', items: [{ t: 0 }] }] }, {}, mctx)).error).toMatch(/needs text/);
-		expect(attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, trans: 'spin' }] }] }, {}, mctx)).error).toMatch(/crossfade/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'video', items: [{ t: 0, clip: 'nope.mp4' }] }] }, {}, mctx)))).error).toMatch(/no video or image/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, preset: 'huge' }] }] }, {}, mctx)))).error).toMatch(/preset/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'caption', items: [{ t: 0 }] }] }, {}, mctx)))).error).toMatch(/needs text/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, trans: 'spin' }] }] }, {}, mctx)))).error).toMatch(/crossfade/);
 	});
 });

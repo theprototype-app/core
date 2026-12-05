@@ -15,7 +15,8 @@ import {
 	normalPlan,
 	applyNormalPlan,
 	changedCorners,
-	keyOf as frameKeyOf
+	keyOf as frameKeyOf,
+	quadScore
 } from './triFrame';
 import {
 	EMPTY_FRAME,
@@ -326,32 +327,7 @@ export function pairQuads(tris) {
 	return pairQuadsOf(frameOfTris(tris), QUAD_COPLANAR, quadScore);
 }
 
-/**
- * How rectangular a candidate quad is (lower is better), or null when the ring
- * is concave or degenerate — which means those two triangles do NOT form a quad.
- * @param {any[]} ring 4 corners in order @param {any} normal
- */
-function quadScore(ring, normal) {
-	let score = 0;
-	let sign = 0;
-	for (let i = 0; i < 4; i++) {
-		const cur = ring[i];
-		const u = new THREE.Vector3().subVectors(ring[(i + 3) % 4], cur);
-		const v = new THREE.Vector3().subVectors(ring[(i + 1) % 4], cur);
-		if (u.lengthSq() < 1e-12 || v.lengthSq() < 1e-12) return null;
-		u.normalize();
-		v.normalize();
-		// every corner must turn the same way around the face normal, or the ring
-		// folds over itself (the bow-tie case)
-		const turn = new THREE.Vector3().crossVectors(v, u).dot(normal);
-		if (Math.abs(turn) < 1e-9) return null; // collinear corner
-		if (sign === 0) sign = Math.sign(turn);
-		else if (Math.sign(turn) !== sign) return null; // concave
-		// squareness: 0 at a right angle, approaching 1 as the corner collapses
-		score += Math.abs(u.dot(v));
-	}
-	return score;
-}
+// quadScore moved to triFrame.js (fw-mesh-features: the subdivision view derives the same quads)
 
 function cloneTris(/** @type {any[]} */ tris) {
 	return tris.map((t) =>

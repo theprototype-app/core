@@ -499,7 +499,7 @@ describe('ops group A: bugs', () => {
 		near(volume(om), 3.28, 1e-6);
 	});
 
-	it.fails('BUG-A7: dissolving edges into an L-shaped region stores an n-gon whose fan has a flipped triangle (gridPlane 3x3)', () => {
+	it('BUG-A7: dissolving edges into an L-shaped region stores an n-gon whose fan has a flipped triangle (gridPlane 3x3)', () => {
 		const g = gridPlane(3);
 		const om = build(g.P, g.F, { uv: 'world' });
 		const r = ops.dissolveEdgeRegions(om, [pairOf(om, [1, 0, 0], [1, 0, 1]), pairOf(om, [0, 0, 1], [1, 0, 1])]);
@@ -509,7 +509,7 @@ describe('ops group A: bugs', () => {
 		expect(a.overlapTri).toEqual([]);
 	});
 
-	it.fails('BUG-A8: dissolving edges into a U-shaped region falls back to a centroid hub fan that folds over (gridPlane 3x3)', () => {
+	it('BUG-A8: dissolving edges into a U-shaped region falls back to a centroid hub fan that folds over (gridPlane 3x3)', () => {
 		const g = gridPlane(3);
 		const om = build(g.P, g.F);
 		const r = ops.dissolveEdgeRegions(om, [
@@ -591,7 +591,7 @@ describe('ops group A: bugs', () => {
 		expect(seamVerts(om)).toBe(0);
 	});
 
-	it.fails('BUG-A16: dissolving the pole of a cone makes a second face on the base outline (poleCone(8))', () => {
+	it('BUG-A16: dissolving the pole of a cone makes a second face on the base outline (poleCone(8))', () => {
 		const c = poleCone(8);
 		const om = build(c.P, c.F);
 		const r = ops.dissolveVertices(om, [vertexAt(om, c.P[0])]);

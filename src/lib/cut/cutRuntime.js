@@ -21,6 +21,7 @@
 // so titles keep their size at any resolution.
 
 import * as THREE from 'three';
+import { createRenderTarget } from '../render/renderTargets.js';
 import { get } from 'svelte/store';
 // @ts-ignore - troika-three-text ships no type declarations (threlte's <Text> dependency)
 import { Text } from 'troika-three-text';
@@ -198,7 +199,7 @@ function shotTarget(renderer) {
 	const size = renderer.getDrawingBufferSize(new THREE.Vector2());
 	const w = Math.max(2, Math.round(size.x));
 	const h = Math.max(2, Math.round(size.y));
-	if (!state.rt) state.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
+	if (!state.rt) state.rt = createRenderTarget(w, h, { type: THREE.HalfFloatType }); // 101 F3: through the seam
 	else if (state.rt.width !== w || state.rt.height !== h) state.rt.setSize(w, h);
 	return state.rt;
 }

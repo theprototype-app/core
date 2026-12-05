@@ -1,9 +1,9 @@
 // 113-consent (flag ai-together-3): the words table, the Tour rules, the new grant kinds.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
-import { FLAG_DEFAULT, TOGETHER3_WORDS as W, createTour, setTogether3ForTest, together3On, tourChip, tourStopper, TOUR_MS } from '../../src/lib/ai/together3.js';
+import { FLAG_DEFAULT, TOGETHER3_WORDS as W, openDialogs, unsavedDialog, createTour, setTogether3ForTest, together3On, tourChip, tourStopper, TOUR_MS } from '../../src/lib/ai/together3.js';
 import { KIND_WORDS } from '../../src/lib/ai/showCore.js';
-import { GRANT_KINDS, showGrants, revokeGrant } from '../../src/lib/ai/showGrants.js';
+import { GRANT_KINDS, showGrants, revokeGrant, setAlways } from '../../src/lib/ai/showGrants.js';
 import { GRANT_WORDS } from '../../src/lib/ai/uiStateCore.js';
 
 const { answerNewestAsk } = await import('../../src/lib/ai/personAsk.js');
@@ -153,5 +153,167 @@ describe('113-consent: the own-kind question (dialog / chat / lock)', () => {
 		answerNewestAsk('This time');
 		const again = await gateOwnKind('dialog', 'show', { x: 2 }, 'Claude', () => ({ ok: true }), { everyTime: true, prompt: W.discardPrompt('Claude', 'a.md') });
 		expect(again.needsConfirm).toBe(true);
+	});
+});
+
+// ---- rows 3-4: a tiny fake DOM (the unit env is node; no jsdom in the tree)
+class El {
+	/** @param {Record<string, string>} attrs @param {string} text @param {El[]} kids */
+	constructor(attrs = {}, text = '', kids = [], tag = 'div') {
+		this.attrs = attrs; this.text = text; this.kids = kids; this.tag = tag; this.hidden = false; this.isConnected = true; this.clicks = 0;
+	}
+	getAttribute(n) { return this.attrs[n] ?? null; }
+	closest() { return null; }
+	get textContent() { return [this.text, ...this.kids.map((k) => k.textContent)].filter(Boolean).join(' '); }
+	all() { return this.kids.flatMap((k) => [k, ...k.all()]); }
+	/** a few selectors only: tag, [type="password"], [data-choice="x"] */
+	match(sel) {
+		if (sel === 'button') return this.tag === 'button';
+		if (sel === 'input[type="password"]') return this.tag === 'input' && this.attrs.type === 'password';
+		const m = /^\[([\w-]+)="([^"]*)"\]$/.exec(sel);
+		return !!m && this.attrs[m[1]] === m[2];
+	}
+	querySelectorAll(sel) { return this.all().filter((e) => e.match(sel)); }
+	querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+	click() { this.clicks++; }
+}
+const fakeDoc = (/** @type {El[]} */ ...roots) => ({
+	querySelectorAll: (/** @type {string} */ sel) => {
+		const every = roots.flatMap((r) => [r, ...r.all()]);
+		if (sel.includes(',')) return every.filter((e) => e.attrs.role === 'dialog' || e.attrs.role === 'alertdialog' || e.attrs['aria-modal'] === 'true');
+		return every.filter((e) => e.match(sel));
+	},
+	getElementById: () => null
+});
+const btn = (/** @type {string} */ t, /** @type {string} */ c) => new El({ 'data-choice': c }, t, [], 'button');
+const unsaved = (/** @type {string} */ file) =>
+	new El({ role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Save changes?', 'data-ai-dialog': 'unsaved', 'data-file': file }, 'Save changes to ' + file + '?', [btn('Save', 'save'), btn('Cancel', 'cancel'), btn('Discard', 'discard')]);
+
+describe('113-consent row 3: run {action: "ui"} lists open dialogs; a private question is only named', () => {
+	it('lists the app\'s own dialog with title, text and buttons; a sign-in / consent / password one without any text', () => {
+		const signIn = new El({ role: 'dialog', 'aria-label': 'Sign in' }, 'Sign in with your email', [new El({ type: 'password' }, '', [], 'input'), btn('Continue', '')]);
+		const consent = new El({ role: 'dialog', 'data-ai-dialog': 'private' }, 'Keep these rooms?', [btn('Yes', '')]);
+		const other = new El({ role: 'dialog', 'aria-label': 'Rename' }, 'New name', [btn('OK', '')]);
+		const hiddenOne = new El({ role: 'dialog', 'aria-label': 'Old' }, 'gone');
+		hiddenOne.hidden = true;
+		const list = openDialogs(/** @type {any} */ (fakeDoc(unsaved('notes.md'), signIn, consent, other, hiddenOne)));
+		expect(list).toEqual([
+			{ kind: 'unsaved', title: 'Save changes?', file: 'notes.md', choices: ['save', 'cancel', 'discard'], text: 'Save changes to notes.md? Save Cancel Discard', buttons: ['Save', 'Cancel', 'Discard'] },
+			{ kind: 'private', title: W.dialogHidden },
+			{ kind: 'private', title: W.dialogHidden },
+			{ kind: 'other', title: 'Rename', text: 'New name OK', buttons: ['OK'] }
+		]);
+		expect(W.dialogHidden).toBe('a question only you can answer');
+		expect(JSON.stringify(list)).not.toMatch(/email|Keep these rooms/);
+	});
+	it('unsavedDialog picks the one for the file, else the newest, never another dialog', () => {
+		const d = fakeDoc(unsaved('a.md'), new El({ role: 'dialog' }, 'x'), unsaved('b.md'));
+		expect(unsavedDialog(/** @type {any} */ (d))?.file).toBe('b.md');
+		expect(unsavedDialog(/** @type {any} */ (d), 'a.md')?.file).toBe('a.md');
+		expect(unsavedDialog(/** @type {any} */ (d), 'c.md')).toBe(null);
+	});
+});
+
+describe('113-consent row 3: show {action: "dialog", choice} (kind dialog; Discard asks each time)', () => {
+	/** @type {El} */ let dlg;
+	beforeEach(() => {
+		showToolResetForTest();
+		revokeGrant('dialog', 'Claude');
+		dlg = unsaved('notes.md');
+		/** @type {any} */ (globalThis).document = fakeDoc(dlg);
+	});
+	afterEach(() => { delete (/** @type {any} */ (globalThis).document); });
+	const press = (/** @type {string} */ c) => dlg.querySelector('[data-choice="' + c + '"]')?.clicks;
+	it('flag off: no such action, nothing pressed', async () => {
+		setTogether3ForTest(false);
+		const r = await showTool({ action: 'dialog', choice: 'save' }, { by: 'Claude' });
+		expect(r.error).toBeDefined();
+		expect(press('save')).toBe(0);
+	});
+	it('Save asks the dialog kind once (Always), then presses Save without asking', async () => {
+		setTogether3ForTest(true);
+		const r = await showTool({ action: 'dialog', choice: 'save' }, { by: 'Claude' });
+		expect(r.needsConfirm).toBe(true);
+		expect(r.choices).toEqual(['Always', 'This time', 'No']);
+		expect(press('save')).toBe(0);
+		answerNewestAsk('Always');
+		const ok = await showTool({ action: 'dialog', choice: 'save', confirmId: r.confirmId }, { by: 'Claude' });
+		expect(ok).toMatchObject({ dialog: 'unsaved', file: 'notes.md', choice: 'save', pressed: true });
+		expect(press('save')).toBe(1);
+		const c = await showTool({ action: 'dialog', choice: 'cancel' }, { by: 'Claude' });
+		expect(c).toMatchObject({ choice: 'cancel', pressed: true });
+		expect(press('cancel')).toBe(1);
+	});
+	it('Discard asks each time in the master\'s words, even with dialog on Always', async () => {
+		setTogether3ForTest(true);
+		setAlways('dialog', true, 'Claude');
+		const r = await showTool({ action: 'dialog', choice: 'discard' }, { by: 'Claude' });
+		expect(r.needsConfirm).toBe(true);
+		expect(r.choices).toEqual(['This time', 'No']);
+		expect(r.summary).toBe('discard your changes to notes.md');
+		answerNewestAsk('No');
+		const no = await showTool({ action: 'dialog', choice: 'discard', confirmId: r.confirmId }, { by: 'Claude' });
+		expect(no.pressed).toBeUndefined();
+		expect(press('discard')).toBe(0);
+	});
+	it('no Save-changes question open: refused, the other dialogs are only listed', async () => {
+		setTogether3ForTest(true);
+		/** @type {any} */ (globalThis).document = fakeDoc(new El({ role: 'dialog', 'aria-label': 'Publish' }, 'Publish to the web?', [btn('Publish', 'save')]));
+		const r = await showTool({ action: 'dialog', choice: 'save' }, { by: 'Claude' });
+		expect(r.error).toMatch(/not yours to answer/);
+		expect(r.dialogs).toEqual([{ kind: 'private', title: W.dialogHidden }]);
+		expect(r.needsConfirm).toBeUndefined();
+	});
+	it('a bad choice is refused', async () => {
+		setTogether3ForTest(true);
+		expect((await showTool({ action: 'dialog', choice: 'ok' }, { by: 'Claude' })).error).toMatch(/save, cancel or discard/);
+	});
+});
+
+describe('113-consent row 4: show {action: "code", state: "close_tab", path}', () => {
+	/** @type {any} */ let ws;
+	beforeEach(async () => {
+		showToolResetForTest();
+		revokeGrant('code', 'Claude');
+		ws = await import('../../src/lib/codeWorkspace');
+		ws.codeTabs.set([
+			{ id: 't1', title: 'door.js', code: 'a', saved: 'a' },
+			{ id: 't2', title: 'notes.md', code: 'b2', saved: 'b' },
+			{ id: 't3', title: 'x.js', code: '', saved: '' },
+			{ id: 't4', title: 'x.js', code: '', saved: '' }
+		]);
+	});
+	afterEach(() => ws.codeTabs.set([]));
+	it('flag off: refused', async () => {
+		setTogether3ForTest(false);
+		const r = await showTool({ action: 'code', state: 'close_tab', path: 'door.js' }, { by: 'Claude' });
+		expect(r.error).toMatch(/not available/);
+		expect(ws.codeTabs).toBeDefined();
+	});
+	it('a tab with unsaved changes is never closed: blocked "unsaved" + the file, before any question', async () => {
+		setTogether3ForTest(true);
+		setAlways('code', true, 'Claude');
+		const r = await showTool({ action: 'code', state: 'close_tab', path: 'Scripts/notes.md' }, { by: 'Claude' });
+		expect(r).toMatchObject({ blocked: 'unsaved', file: 'notes.md' });
+		expect(r.needsConfirm).toBeUndefined();
+		expect(get(ws.codeTabs).length).toBe(4);
+	});
+	it('no such tab, or two of that name: refused with the list', async () => {
+		setTogether3ForTest(true);
+		const none = await showTool({ action: 'code', state: 'close_tab', path: 'nope.js' }, { by: 'Claude' });
+		expect(none.error).toMatch(/no open Code tab/);
+		const two = await showTool({ action: 'code', state: 'close_tab', path: 'x.js' }, { by: 'Claude' });
+		expect(two.error).toMatch(/names 2 tabs/);
+		expect(two.tabs.map((/** @type {any} */ t) => t.tabId)).toEqual(['t3', 't4']);
+	});
+	it('a saved tab closes after the code kind\'s (widened) question', async () => {
+		setTogether3ForTest(true);
+		const r = await showTool({ action: 'code', state: 'close_tab', path: 'door.js' }, { by: 'Claude' });
+		expect(r.needsConfirm).toBe(true);
+		expect(JSON.stringify(r)).toContain('open and close code tabs for you');
+		answerNewestAsk('This time');
+		const ok = await showTool({ action: 'code', state: 'close_tab', path: 'door.js', confirmId: r.confirmId }, { by: 'Claude' });
+		expect(ok).toMatchObject({ closed: 'door.js', tabId: 't1', left: 3 });
+		expect(get(ws.codeTabs).map((/** @type {any} */ t) => t.id)).toEqual(['t2', 't3', 't4']);
 	});
 });

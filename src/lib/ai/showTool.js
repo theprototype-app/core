@@ -871,7 +871,7 @@ async function dialogAction(a, ctx, by) {
 		return { dialog: 'unsaved', file, choice, pressed: true, note: choice === 'save' ? 'Saved ' + file + '.' : choice === 'discard' ? 'The changes to ' + file + ' are gone.' : 'The question is closed; ' + file + ' stays open, unsaved.' };
 	};
 	if (choice === 'discard')
-		return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner, everyTime: true, prompt: TOGETHER3_WORDS.discardPrompt(by, file) });
+		return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner, everyTime: true, prompt: TOGETHER3_WORDS.discardPrompt(by, file), summary: 'discard your changes to ' + file });
 	return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner });
 }
 
@@ -1263,7 +1263,7 @@ export async function gatePrefsKind(tool, args, by, run, owner, what) {
  * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
  * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
  * @param {'dialog' | 'chat' | 'lock'} kind @param {string} tool the asking tool @param {any} args @param {string} by
- * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, everyTime?: boolean}} [o]
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean}} [o]
  * @returns {Promise<any>}
  */
 export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
@@ -1281,7 +1281,7 @@ export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
 	if (!o.everyTime && allowed(kind, who)) return run();
 	return askPerson(tool, args, {
 		owner: o.owner,
-		summary: KIND_WORDS[kind],
+		summary: o.summary ?? KIND_WORDS[kind],
 		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
 		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
 		apply: async (value) => {

@@ -13,10 +13,9 @@
 	// "Waiting for <agent>" until that agent — or one declaring the same tool — takes it back.
 	import ToolboxWindow from '../ui/ToolboxWindow.svelte';
 	import Icon from '../ui/Icon.svelte';
-	import Slider from '../ui/Slider.svelte';
-	import Toggle from '../ui/Toggle.svelte';
 	import Button from '../ui/Button.svelte';
-	import ThemedSelect from '../ui/ThemedSelect.svelte';
+	// native range / select / switch (global .ap-* CSS), not Slider / ThemedSelect / Toggle: importing those from this
+	// lazy chunk split them out of the Settings chunks into build files of their own (+5 over the 900 ceiling)
 	import {
 		agentPanels,
 		changeControl,
@@ -30,15 +29,17 @@
 		focusedPanel
 	} from '$lib/agentPanels.js';
 	import { ownershipLabel } from '$lib/agentPanelCore.js';
+	// static: the VR board rides this lazy chunk (a further import() would be a build file of its own)
+	import { mountAgentPanelsVR } from '$lib/agentPanelsVR.js';
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
 
-	// P1 VR: in a headset the same panels are a board in front of the person (agentPanelsVR.js, lazy)
+	// P1 VR: in a headset the same panels are a board in front of the person (agentPanelsVR.js)
 	$effect(() => {
 		if (!$isVRMode) return;
 		let off = /** @type {null | (() => void)} */ (null);
 		let gone = false;
-		import('$lib/agentPanelsVR.js').then((m) => {
-			if (!gone) off = m.mountAgentPanelsVR();
+		Promise.resolve().then(() => {
+			if (!gone) off = mountAgentPanelsVR();
 		});
 		return () => {
 			gone = true;
@@ -169,19 +170,22 @@
 								<div class="ap-row ap-{c.type}" data-control={c.id}>
 									{#if c.type === 'slider'}
 										<label class="ap-label" for={cid}>{c.label}</label>
-										<Slider
-											id={cid}
-											value={p.values[c.id]}
-											min={c.min}
-											max={c.max}
-											step={c.step}
-											label={c.label}
-											disabled={off}
-											width="100%"
-											format={fmt(c)}
-											aria-describedby={helpId}
-											onchange={(/** @type {number} */ v) => changeControl(p.key, c.id, v)}
-										/>
+										<span class="ap-range-row">
+											<input
+												id={cid}
+												class="ap-range"
+												type="range"
+												min={c.min}
+												max={c.max}
+												step={c.step}
+												value={p.values[c.id]}
+												disabled={off}
+												aria-describedby={helpId}
+												aria-valuetext={fmt(c)(p.values[c.id])}
+												oninput={(e) => changeControl(p.key, c.id, parseFloat(e.currentTarget.value))}
+											/>
+											<output class="ap-range-val" for={cid}>{fmt(c)(p.values[c.id])}</output>
+										</span>
 									{:else if c.type === 'number'}
 										<label class="ap-label" for={cid}>{c.label}</label>
 										<input
@@ -200,19 +204,13 @@
 											}}
 										/>
 									{:else if c.type === 'select'}
-										<span class="ap-label" id={cid + '-l'}>{c.label}</span>
-										<ThemedSelect
-											id={cid}
-											title={c.label}
-											items={c.options.map((/** @type {any} */ o) => ({ value: o.value, name: o.label }))}
-											value={p.values[c.id]}
-											disabled={off}
-											clip={false}
-											onchange={(/** @type {any} */ v) => changeControl(p.key, c.id, v)}
-										/>
+										<label class="ap-label" for={cid}>{c.label}</label>
+										<select id={cid} class="tp-field ap-input ap-select" value={p.values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => changeControl(p.key, c.id, e.currentTarget.value)}>
+											{#each c.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+										</select>
 									{:else if c.type === 'toggle'}
-										<span class="ap-label" id={cid + '-l'}>{c.label}</span>
-										<Toggle id={cid} checked={!!p.values[c.id]} labelledby={cid + '-l'} describedby={helpId} disabled={off} onchange={(/** @type {boolean} */ v) => changeControl(p.key, c.id, v)} />
+										<label class="ap-label" for={cid}>{c.label}</label>
+										<input id={cid} class="ap-switch" type="checkbox" role="switch" checked={!!p.values[c.id]} disabled={off} aria-describedby={helpId} onchange={(e) => changeControl(p.key, c.id, e.currentTarget.checked)} />
 									{:else if c.type === 'colour'}
 										<label class="ap-label" for={cid}>{c.label}</label>
 										<input id={cid} class="ap-colour" type="color" value={p.values[c.id]} disabled={off} aria-describedby={helpId} oninput={(e) => changeControl(p.key, c.id, e.currentTarget.value)} />
@@ -298,191 +296,3 @@
 		</ToolboxWindow>
 	{/if}
 {/each}
-
-<style>
-	/* the toolbox body is an auto-fill grid of 36px cells: a panel's form spans all of it */
-	.ap-body {
-		grid-column: 1 / -1;
-		display: flex;
-		width: 100%;
-		min-width: 0;
-		flex-direction: column;
-		gap: 8px;
-		user-select: text;
-	}
-	.ap-tabs {
-		display: flex;
-		gap: 2px;
-		border-bottom: 1px solid var(--border);
-	}
-	.ap-tab {
-		padding: 4px 8px;
-		border: 0;
-		border-bottom: 2px solid transparent;
-		background: transparent;
-		color: var(--text-muted);
-		font: inherit;
-		cursor: pointer;
-	}
-	.ap-tab-on {
-		border-bottom-color: var(--accent);
-		color: var(--text);
-	}
-	.ap-section {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-	.ap-section-title {
-		margin: 0;
-		font-size: var(--fs-section);
-		font-weight: 600;
-		color: var(--text-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.ap-row {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-	}
-	.ap-toggle {
-		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
-	}
-	.ap-label {
-		font-size: var(--fs-desc);
-		color: var(--text-2);
-	}
-	.ap-help {
-		font-size: var(--fs-section);
-		color: var(--text-muted);
-	}
-	.ap-input,
-	.ap-textarea {
-		width: 100%;
-		box-sizing: border-box;
-	}
-	.ap-colour {
-		width: 48px;
-		height: 28px;
-		padding: 0;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-input);
-		background: transparent;
-	}
-	.ap-image,
-	.ap-sheet {
-		display: block;
-		width: 100%;
-		max-height: 240px;
-		object-fit: contain;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-input);
-		background: var(--surface-2);
-	}
-	.ap-sheet {
-		aspect-ratio: 1;
-		max-width: 240px;
-		background-repeat: no-repeat;
-	}
-	.ap-pixel {
-		image-rendering: pixelated;
-	}
-	.ap-image-empty {
-		padding: 16px;
-		border: 1px dashed var(--border);
-		border-radius: var(--radius-input);
-		color: var(--text-muted);
-		text-align: center;
-		font-size: var(--fs-desc);
-	}
-	.ap-files {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		font-size: var(--fs-desc);
-	}
-	.ap-files li {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-	.ap-progress {
-		height: 6px;
-		overflow: hidden;
-		border-radius: 3px;
-		background: var(--surface-2);
-	}
-	.ap-progress-bar {
-		height: 100%;
-		background: var(--accent);
-	}
-	.ap-indeterminate {
-		animation: ap-slide 1.2s ease-in-out infinite;
-	}
-	@keyframes ap-slide {
-		from {
-			transform: translateX(-100%);
-		}
-		to {
-			transform: translateX(250%);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.ap-indeterminate {
-			animation: none;
-		}
-	}
-	.ap-status {
-		margin: 0;
-		font-size: var(--fs-desc);
-		color: var(--text-2);
-	}
-	.ap-tone-ok {
-		color: var(--accent-text);
-	}
-	.ap-tone-warn,
-	.ap-tone-error {
-		color: var(--warn-text);
-	}
-	.ap-table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: var(--fs-desc);
-	}
-	.ap-table caption {
-		text-align: left;
-		color: var(--text-2);
-	}
-	.ap-table th,
-	.ap-table td {
-		padding: 2px 4px;
-		border-bottom: 1px solid var(--border);
-		text-align: left;
-	}
-	.ap-owner {
-		color: var(--text-muted);
-	}
-	.ap-wait {
-		color: var(--warn-text);
-	}
-	.ap-shared {
-		color: var(--accent-text);
-	}
-	.ap-closeall {
-		margin-left: auto;
-		padding: 0 2px;
-		border: 0;
-		border-radius: var(--radius-input);
-		background: transparent;
-		color: var(--accent-text);
-		font: inherit;
-		cursor: pointer;
-	}
-	.ap-closeall:hover {
-		background: var(--surface-hover);
-	}
-</style>

@@ -635,7 +635,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <ProblemReport />
 <!-- 67: agent panels — loaded the first time an agent opens one, so the boot carries none of it -->
 {#if $agentPanelsLive > 0 && !$embedMode}
-{#await import('./components/menu/AgentPanels.svelte') then m}<m.default />{/await}
+{#await import('$lib/agentPanels.js') then m}<m.AgentPanelsView />{/await}
 {/if}
 <!-- 47-cc0: the Asset Browser — loaded the first time it opens, so the boot carries none of it -->
 {#if $assetBrowserOpen}

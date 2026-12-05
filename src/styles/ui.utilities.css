@@ -267,3 +267,248 @@
 .key-glyphs {
 	font-family: var(--font-ui);
 }
+
+/* 67 agent panels (AgentPanels.svelte): global so the lazy panel chunk carries no CSS file of its own
+   (the build file ceiling); every class is ap-* */
+/* the toolbox body is an auto-fill grid of 36px cells: a panel's form spans all of it */
+.ap-body {
+	grid-column: 1 / -1;
+	display: flex;
+	width: 100%;
+	min-width: 0;
+	flex-direction: column;
+	gap: 8px;
+	user-select: text;
+}
+.ap-tabs {
+	display: flex;
+	gap: 2px;
+	border-bottom: 1px solid var(--border);
+}
+.ap-tab {
+	padding: 4px 8px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--text-muted);
+	font: inherit;
+	cursor: pointer;
+}
+.ap-tab-on {
+	border-bottom-color: var(--accent);
+	color: var(--text);
+}
+.ap-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.ap-section-title {
+	margin: 0;
+	font-size: var(--fs-section);
+	font-weight: 600;
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+.ap-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.ap-toggle {
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+}
+.ap-label {
+	font-size: var(--fs-desc);
+	color: var(--text-2);
+}
+.ap-help {
+	font-size: var(--fs-section);
+	color: var(--text-muted);
+}
+.ap-input,
+.ap-textarea {
+	width: 100%;
+	box-sizing: border-box;
+}
+.ap-colour {
+	width: 48px;
+	height: 28px;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-input);
+	background: transparent;
+}
+.ap-image,
+.ap-sheet {
+	display: block;
+	width: 100%;
+	max-height: 240px;
+	object-fit: contain;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-input);
+	background: var(--surface-2);
+}
+.ap-sheet {
+	aspect-ratio: 1;
+	max-width: 240px;
+	background-repeat: no-repeat;
+}
+.ap-pixel {
+	image-rendering: pixelated;
+}
+.ap-image-empty {
+	padding: 16px;
+	border: 1px dashed var(--border);
+	border-radius: var(--radius-input);
+	color: var(--text-muted);
+	text-align: center;
+	font-size: var(--fs-desc);
+}
+.ap-files {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--fs-desc);
+}
+.ap-files li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.ap-progress {
+	height: 6px;
+	overflow: hidden;
+	border-radius: 3px;
+	background: var(--surface-2);
+}
+.ap-progress-bar {
+	height: 100%;
+	background: var(--accent);
+}
+.ap-indeterminate {
+	animation: ap-slide 1.2s ease-in-out infinite;
+}
+@keyframes ap-slide {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(250%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ap-indeterminate {
+		animation: none;
+	}
+}
+.ap-status {
+	margin: 0;
+	font-size: var(--fs-desc);
+	color: var(--text-2);
+}
+.ap-tone-ok {
+	color: var(--accent-text);
+}
+.ap-tone-warn,
+.ap-tone-error {
+	color: var(--warn-text);
+}
+.ap-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--fs-desc);
+}
+.ap-table caption {
+	text-align: left;
+	color: var(--text-2);
+}
+.ap-table th,
+.ap-table td {
+	padding: 2px 4px;
+	border-bottom: 1px solid var(--border);
+	text-align: left;
+}
+.ap-owner {
+	color: var(--text-muted);
+}
+.ap-wait {
+	color: var(--warn-text);
+}
+.ap-shared {
+	color: var(--accent-text);
+}
+.ap-closeall {
+	margin-left: auto;
+	padding: 0 2px;
+	border: 0;
+	border-radius: var(--radius-input);
+	background: transparent;
+	color: var(--accent-text);
+	font: inherit;
+	cursor: pointer;
+}
+.ap-closeall:hover {
+	background: var(--surface-hover);
+}
+.ap-range-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.ap-range {
+	flex: 1;
+	min-width: 0;
+	accent-color: var(--accent);
+}
+.ap-range-val {
+	min-width: 4ch;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.8;
+}
+.ap-switch {
+	appearance: none;
+	width: 32px;
+	height: 18px;
+	border-radius: 9px;
+	background: var(--border-strong);
+	position: relative;
+	cursor: pointer;
+	transition: background 0.15s;
+}
+.ap-switch::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--text);
+	transition: transform 0.15s;
+}
+.ap-switch:checked {
+	background: var(--accent);
+}
+.ap-switch:checked::after {
+	transform: translateX(14px);
+}
+.ap-switch:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.ap-switch:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ap-switch,
+	.ap-switch::after {
+		transition: none;
+	}
+}

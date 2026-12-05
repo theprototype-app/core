@@ -409,3 +409,9 @@ export const isTppanelItem = (item) => !!item && String(item.name ?? '').toLower
 
 // a new agent in the roster (a reconnect, another agent with the same tool) may take the waiting panels
 userdata.subscribe(() => queueMicrotask(retryWaiting));
+
+// ONE LAZY CHUNK (build file ceiling, 67-panels-rebase): every import() of panel code names this module, and it
+// re-exports the window layer, the headset board and the agent page's host, so the feature is one build file.
+export { default as AgentPanelsView } from '../components/menu/AgentPanels.svelte';
+export { mountAgentPanelsVR, pressAgentPanelVR, setAgentPanelHead, agentPanelVRFrame, agentPanelsVRDebug } from './agentPanelsVR.js';
+export { panelHost, setPanelIdentity, receivePanelMessage, panelsPeerOpened } from './agent/panelHost.js';

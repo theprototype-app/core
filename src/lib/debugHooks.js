@@ -85,7 +85,7 @@ export const DEBUG_HOOKS = [
 	['tourVR', () => import('./tours/vrPanel.js')],
 	// 67: agent panels on a person's page + the headset board
 	['agentPanels', () => import('./agentPanels.js')],
-	['agentPanelsVR', () => import('./agentPanelsVR.js')],
+	['agentPanelsVR', () => import('./agentPanels.js')], // re-exports the VR board (one chunk)
 	// 36-share (B13): the recorder + its stores
 	['recording', () => import('./recording/recorder.js')],
 	['recordingStores', () => import('./recording/recordingStores.js')],

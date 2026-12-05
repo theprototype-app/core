@@ -62,7 +62,7 @@ h.run(async () => {
 			performance
 				.getEntriesByType('resource')
 				.map((r) => r.name)
-				.filter((n) => /agentPanels|AgentPanels|agentPanelCore|agentPanelVRDraw|agentPanelsVR|panelHost/.test(n))
+				.filter((n) => /agentPanels|AgentPanels|agentPanelCore|agentPanelVRDraw|agentPanelsVR|agent\/panelHost/.test(n))
 		);
 		const any = await page.evaluate(() => performance.getEntriesByType('resource').length);
 		h.check(any > 20, `premise: the plain page booted (${any} resources)`);

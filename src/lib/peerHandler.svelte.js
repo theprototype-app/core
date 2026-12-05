@@ -2313,7 +2313,7 @@ export class PeerConnection {
 					// authority for its own panels (events, Share, reopen). Both halves load on first use.
 					const from = conn.peer;
 					import('$lib/agentPanels.js').then((m) => m.applyAgentPanelMessage(from, data)).catch(() => {});
-					if (isAgentSession()) import('$lib/agent/panelHost.js').then((m) => m.receivePanelMessage(from, data)).catch(() => {});
+					if (isAgentSession()) import('$lib/agentPanels.js').then((m) => m.receivePanelMessage(from, data)).catch(() => {});
 				} else if(data.type == 'vrhands') {
 					peerHands.update((map) => ({
 						...map,
@@ -2554,7 +2554,7 @@ export class PeerConnection {
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
 		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
 		// 67: an agent page hands a (re)connected person their panels back, and its declared tools
-		if (isAgentSession()) import('$lib/agent/panelHost.js').then((m) => m.panelsPeerOpened(peerId, conn)).catch(() => {});
+		if (isAgentSession()) import('$lib/agentPanels.js').then((m) => m.panelsPeerOpened(peerId, conn)).catch(() => {});
 		// 55 A9: a moderator hands its block list on, so a blocked re-dial is refused by
 		// whichever peer it reaches — including one that joined after the block
 		for (const k of blockReplay()) conn.send(k);

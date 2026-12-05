@@ -390,7 +390,7 @@ async function runSaveScene(args, by) {
 }
 
 /** 67: the panel host, loaded on first use (a page that never opens a panel never loads it) */
-const panels = () => import('./panelHost.js');
+const panels = () => import('../agentPanels.js'); // one lazy chunk for both sides (build file ceiling)
 
 /** the panel spec, as the model reads it (agentPanelCore.js is the authority) */
 const PANEL_SPEC_HELP =

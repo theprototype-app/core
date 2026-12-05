@@ -34,7 +34,8 @@
 		selectedFaceTris, uvIndicesOf, paintPreviewCanvas, uvTargetOf, textureImageOf, slotFlipsV,
 		assignTrisToSlot, unwrapObject, uvBounds, transformUvCluster, fitUvToSquare, expandToIslands,
 		textureInfo, resizeSlotTexture, uvCheckerOn, applyUvChecker,
-		uvSnapshotOf, applyUvSnapshot, snapUvToPixels, nearestUvInDirection, uvIndicesAt
+		uvSnapshotOf, applyUvSnapshot, snapUvToPixels, nearestUvInDirection, uvIndicesAt,
+		seamUnwrapProgress, cancelSeamUnwrap
 	} from '$lib/uvEditor';
 	// the timeline's gesture engine: snapshot, re-apply the total, commit or revert once
 	import { createGesture } from '$lib/modalGrab';
@@ -1843,7 +1844,7 @@
 		const scope = faceScope ?? selectedFaceTris(target.uuid);
 		// awaited: a module-supplied backend may be wasm-backed and asynchronous (P12)
 		const ok = await unwrapObject(target.uuid, key, { margin: 0.02 }, scope);
-		if (ok) showToast(scope ? 'Unwrapped the selected faces' : 'Unwrapped ' + (target.name || 'the mesh'));
+		if (ok && key !== 'seams') showToast(scope ? 'Unwrapped the selected faces' : 'Unwrapped ' + (target.name || 'the mesh'));
 	}
 
 	// --- texture tools ------------------------------------------------------
@@ -2220,7 +2221,14 @@
 					{/each}
 					<p class="border-t border-border px-2 pt-1 text-[10px] leading-relaxed text-text-faint">
 						{pickedTris ? `Applies to the ${pickedTris} selected face triangles.` : 'Applies to the whole mesh.'}
+						From seams cuts at the edges marked as seams in Edit Mesh.
 					</p>
+				</div>
+			{/if}
+			{#if $seamUnwrapProgress}
+				<div id="uv-seam-progress" role="status" class="absolute top-full right-1 z-29 mt-1 flex items-center gap-2 rounded-sm border border-border bg-surface-1 px-2 py-1 text-[11px] text-text-2 shadow-lg">
+					<span class="tabular-nums">{$seamUnwrapProgress.total ? `Unwrapping island ${$seamUnwrapProgress.done} of ${$seamUnwrapProgress.total}` : 'Unwrapping from seams'}</span>
+					<button id="uv-seam-cancel" class="ui-button-quiet" onclick={cancelSeamUnwrap}>Cancel</button>
 				</div>
 			{/if}
 			</div>

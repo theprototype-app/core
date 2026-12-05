@@ -1370,7 +1370,7 @@
 					},
 					"select": {
 						"type": "object",
-						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
+						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 						"properties": {
 							"mode": {
 								"type": "string",
@@ -1508,7 +1508,7 @@
 								},
 								"select": {
 									"type": "object",
-									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
+									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 									"properties": {
 										"mode": {
 											"type": "string",
@@ -1864,7 +1864,7 @@
 		{
 			"name": "create_mesh",
 			"title": "Make a mesh from data",
-			"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
+			"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1900,6 +1900,9 @@
 							"minItems": 2,
 							"maxItems": 2
 						}
+					},
+					"unwrap": {
+						"type": "boolean"
 					},
 					"smooth": {
 						"type": "boolean"
@@ -3968,7 +3971,7 @@
 		{
 			"name": "uv_unwrap",
 			"title": "Unwrap UVs",
-			"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical. faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.",
+			"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams (flattened pieces cut at the edges edit_mesh marked as seams; answers islands + problems). faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3987,7 +3990,8 @@
 							"planar",
 							"smart",
 							"cylindrical",
-							"spherical"
+							"spherical",
+							"seams"
 						]
 					},
 					"faces": {
@@ -11258,6 +11262,7 @@
 										"type": "array"
 									}
 								},
+								"unwrap": {},
 								"smooth": {},
 								"flatShading": {
 									"description": "true = one flat normal per triangle (low-poly look)"
@@ -11336,7 +11341,7 @@
 								"vertices",
 								"faces"
 							],
-							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. materials + faceMaterials colour its parts."
+							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. No uvs = unwrapped at its sharp edges. materials + faceMaterials colour its parts."
 						},
 						"text": {
 							"type": "object",
@@ -11859,7 +11864,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading) need none. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel, dissolve, slide, extrude, fill. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. An op with no select goes on with the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts. session: open / keep / close = the person's own Edit Mesh. play {seconds, speed, step} plays the ops in their view; play: pause / slower / step… steers it. Distances are metres."
+							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks) need none. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel, dissolve, slide, extrude, fill, crease {amount}, mark {sharp, seam}. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. An op with no select goes on with the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts. session: open / keep / close = the person's own Edit Mesh. play {seconds, speed, step} plays the ops in their view; play: pause / slower / step… steers it. Distances are metres."
 						},
 						"update": {
 							"type": "object",
@@ -12442,7 +12447,8 @@
 										"planar",
 										"smart",
 										"cylindrical",
-										"spherical"
+										"spherical",
+										"seams"
 									]
 								},
 								"faces": {
@@ -12452,7 +12458,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical…"
+							"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams…"
 						},
 						"uv": {
 							"type": "object",

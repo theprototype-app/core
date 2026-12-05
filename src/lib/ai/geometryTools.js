@@ -20,6 +20,7 @@ import { LOFT_GTYPE, loadVectorCore, isVectorObject } from '$lib/vector/vectorGa
 import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
+import { aiAutoUnwrap } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
 import * as THREE from 'three';
 import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
 import { peers, specatorMode } from '../../stores/appStore.js';
@@ -597,6 +598,24 @@ function withLinearColors(args) {
 const meshSources = new Map();
 
 /** @param {any} args */
+/**
+ * The automatic unwrap of a mesh create_mesh is about to commit: a temporary geometry (positions + the face
+ * partition) through the session worker's seam unwrap with its own seams. Null when the device turned it off
+ * or it wrote nothing. @param {any} data @returns {Promise<{ uvs: number[], answer: any } | null>}
+ */
+async function autoUnwrapData(data) {
+	if (!get(aiAutoUnwrap)) return null;
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+	if (data.partition?.length) g.userData.__topo = { counts: data.partition.map((/** @type {number[]} */ f) => f.length), tris: data.partition.flat() };
+	const { runSeamUnwrap } = await import('$lib/meshSession.js');
+	const r = await runSeamUnwrap(g, { auto: true });
+	g.dispose();
+	if (!r?.uv || !r.solved) return null;
+	const uvs = Array.from(r.uv, (x) => (Number.isFinite(x) ? x : 0));
+	return { uvs, answer: { islands: r.solved, ...(r.problems?.length ? { problems: r.problems.slice(0, 5) } : {}) } };
+}
+
 async function createMeshTool(args) {
 	const lin = withLinearColors(args);
 	if ('error' in lin) return { error: lin.error };
@@ -650,7 +669,13 @@ async function createMeshTool(args) {
 	if (warning) warnings.push(warning);
 	const before = { positions: data.positions.slice(0, 9), groups: null, uvs: null, faces: null };
 	// a single slot draws every triangle: its groups would only mark them all slot 0
+	/** @type {any} */
 	const after = { positions: data.positions, groups: slots.length > 1 ? data.groups : null, uvs: data.uvs, faces: data.partition, ...(data.colors ? { colors: data.colors } : {}) };
+	// owner addition (5 Dec, fw-mesh-features stage 4): no uvs given = an automatic seam unwrap in the worker
+	// (sharp edges, then cut what is still closed), in the SAME commit (one undo step); unwrap: false or the
+	// device's Settings > AI "Unwrap new meshes" off skips it. Only at creation: nothing re-unwraps a mesh.
+	const unwrapped = args.uvs === undefined && source.unwrap !== false ? await autoUnwrapData(data) : null;
+	if (unwrapped?.uvs) after.uvs = unwrapped.uvs;
 	if (!fe.commitMeshGeoTriple(mesh.uuid, before, after)) return { error: 'the mesh is too large to sync', created: [{ uuid: mesh.uuid, name: mesh.name }] };
 	const physics = aiCreatePhysics(args, undefined);
 	if (physics) setPhysicsFor(mesh.uuid, physics);
@@ -666,6 +691,7 @@ async function createMeshTool(args) {
 				faces: data.partition.length,
 				...(slots.length > 1 ? { materials: slots.length } : {}),
 				...(data.colors ? { vertexColors: true } : {}),
+				...(unwrapped ? { unwrapped: unwrapped.answer } : {}),
 				...(warnings.length ? { warnings } : {})
 			}
 		]
@@ -2517,7 +2543,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'create_mesh',
 			description:
-				'A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex). Up to ' +
+				'A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to ' +
 				MESH_MAX_VERTICES +
 				' vertices and ' +
 				MESH_MAX_FACES +
@@ -2530,6 +2556,7 @@ export const GEOMETRY_AI_TOOLS = [
 					vertices: { type: 'array', items: V3, maxItems: MESH_MAX_VERTICES },
 					faces: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, maxItems: MESH_MAX_FACES },
 					uvs: { type: 'array', items: V2 },
+					unwrap: { type: 'boolean' },
 					smooth: { type: 'boolean' },
 					flatShading: { type: 'boolean', description: 'true = one flat normal per triangle (low-poly look)' },
 					colors: { type: 'array', items: VCOLOR, maxItems: MESH_MAX_VERTICES, description: 'one colour per vertex, in the order of vertices: [r, g, b] (0-1, sRGB unless colorSpace is "linear") or "#rrggbb"' },

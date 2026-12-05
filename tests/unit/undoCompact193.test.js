@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { offerUndo, withdrawUndo } from '../../src/lib/undoToast.js';
 import { toastStore } from '../../src/stores/appStore.js';
 
+/** @param {string} id */
 const entry = (id) => get(toastStore).find((t) => t && t.id === 'undo:' + id);
 
 describe('offerUndo compact (1.93 B9)', () => {

@@ -47,14 +47,17 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
 		g.applyMatrix4(matrix);
 		return g;
 	};
-	const uv = !!geomA.getAttribute('uv') && !!geomB.getAttribute('uv');
+	// BUG-C10: a textured target keeps its uvs through the boolean even when the cutter has none (the cutter's
+	// corners read 0,0: the cut walls are untextured, never the target's uvs carried by index onto other corners)
+	const uv = !!geomA.getAttribute('uv');
+	/** @type {Record<string, any>} */
+	const givenB = {};
 	const attrs = ['position', ...(geomA.getAttribute('normal') && geomB.getAttribute('normal') ? ['normal'] : []), ...(uv ? ['uv'] : [])];
 	// DESIGN K-attr (BUG-C9): the TARGET's vertex colours ride the boolean; a cutter without the same colours takes,
 	// per vertex, the colour of the nearest target vertex (a cut wall is the colour of what it cuts into)
 	const colorA = geomA.getAttribute('color');
 	const colorB = geomB.getAttribute('color');
-	/** @type {Record<string, any>} */
-	const givenB = {};
+	if (uv && !geomB.getAttribute('uv')) givenB.uv = new THREE.BufferAttribute(new Float32Array(geomB.getAttribute('position').count * 2), 2);
 	if (colorA && (colorA.itemSize === 3 || colorA.itemSize === 4)) {
 		attrs.push('color');
 		if (!colorB || colorB.itemSize !== colorA.itemSize) givenB.color = nearestColours(geomA, matrixA, geomB, matrixB);

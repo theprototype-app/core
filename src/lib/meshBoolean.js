@@ -142,8 +142,13 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	// a single-slot result on a multi-slot material would draw nothing past slot 0 — keep slot 0 and say so (the
 	// material array itself is left alone)
 	const oneSlot = Array.isArray(target.material) && target.material.length > 1;
+	// BUG-C12: the target's stored partition describes the OLD triangles; a result with the same triangle count would
+	// have it carried onto unrelated ones, so the swap derives faces afresh (`before.faces` keeps the old for undo)
+	const staleTopo = target.geometry.userData?.__topo;
+	if (staleTopo) delete target.geometry.userData.__topo;
 	try {
 		ok = commitMeshGeoTriple(targetUuid, before, after);
+		if (!ok && staleTopo) target.geometry.userData.__topo = staleTopo;
 		if (ok && oneSlot) showToast('The result uses the first material slot only');
 		if (ok && !options.keepCutter) deleteObjectsByUuid([cutterUuid]);
 	} finally {

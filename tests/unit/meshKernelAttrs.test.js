@@ -124,6 +124,15 @@ describe('boolean: the target colour rides the CSG', () => {
 		const out = booleanGeometry(csg, paintedBox([1, 0, 0]), I, paintedBox([0, 0, 1]), at(0.5), 'subtract');
 		expect(colours(out.getAttribute('color').array, 3)).toEqual(['0.000,0.000,1.000', '1.000,0.000,0.000']);
 	});
+	it('BUG-C10 core: a textured target minus an untextured cutter keeps uvs, cut walls at 0,0', () => {
+		const cutter = new THREE.BoxGeometry(1, 1, 1);
+		cutter.deleteAttribute('uv');
+		const out = booleanGeometry(csg, new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), I, cutter, at(0.5), 'subtract');
+		const uv = out.getAttribute('uv');
+		expect(uv?.count).toBe(out.getAttribute('position').count);
+		const nonZero = Array.from(uv.array).some((x) => x !== 0);
+		expect(nonZero).toBe(true);
+	});
 	it('an uncoloured target gives an uncoloured result (unchanged)', () => {
 		const out = booleanGeometry(csg, new THREE.BoxGeometry(1, 1, 1), I, paintedBox([0, 0, 1]), at(0.5), 'subtract');
 		expect(out.getAttribute('color')).toBeUndefined();

@@ -480,7 +480,7 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(red).toBe(a.geometry.getAttribute('position').count);
 	});
 
-	it.fails("BUG-C10: wrapper — textured target minus an UNtextured cutter: the target's UVs are carried by index onto unrelated corners", async () => {
+	it("BUG-C10: wrapper — textured target minus an UNtextured cutter: the target's UVs are carried by index onto unrelated corners", async () => {
 		const a = sceneMesh(box().toNonIndexed());
 		const cutter = box();
 		cutter.deleteAttribute('uv');
@@ -512,7 +512,7 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(capFace?.slice().sort((x, y) => x - y) ?? 'no stored face').toEqual(top);
 	});
 
-	it.fails('BUG-C12: wrapper — when the result has the same triangle count as the target, the OLD partition is carried onto unrelated triangles', async () => {
+	it('BUG-C12: wrapper — when the result has the same triangle count as the target, the OLD partition is carried onto unrelated triangles', async () => {
 		const a = sceneMesh(cubeWithStoredQuads());
 		const b = sceneMesh(box(3), M(0.5, 0.5, 0)); // union with an enclosing box = the 3-box: 12 triangles, same count as the target
 		const r = await booleanObjectsResult(a.uuid, b.uuid, 'union');

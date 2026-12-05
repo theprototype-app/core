@@ -59,7 +59,7 @@ describe('114: the flag', () => {
 describe('114: the words (master Q1, verbatim, one table)', () => {
 	it('the question, the buttons and the Settings row are Q1\'s words', () => {
 		expect(ALLOW_ALL_WORDS.question('Claude', ['Quality', 'Controls', 'Gizmo', 'Layout'])).toBe(
-			'Let Claude change your preferences without asking each time? It covers: Quality, Controls, Gizmo, Layout, and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you.'
+			'Let Claude change your preferences without asking each time? It covers: Quality, Controls, Gizmo, Layout, and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you. An app shown only as "an AI app" (no name) is never offered Always, and an earlier Always does not count for it.'
 		);
 		expect(ALLOW_ALL_WORDS.buttons).toEqual({ session: 'This session', always: 'Always', no: 'No' });
 		expect(ALLOW_ALL_WORDS.settingsRow('Claude')).toBe('Claude: preferences and screen without asking');

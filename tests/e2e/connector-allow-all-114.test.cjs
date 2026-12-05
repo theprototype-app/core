@@ -77,7 +77,7 @@ h.run(async () => {
 		});
 	const asked = () => page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
 	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
-	const Q1 = /^Let Claude change your preferences without asking each time\? It covers: .+, and opening your panels, moving your view and opening code\. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you\.$/;
+	const Q1 = /^Let Claude change your preferences without asking each time\? It covers: .+, and opening your panels, moving your view and opening code\. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you\. An app shown only as "an AI app" \(no name\) is never offered Always, and an earlier Always does not count for it\.$/;
 
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;

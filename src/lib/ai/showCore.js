@@ -235,7 +235,7 @@ export const ALLOW_ALL_WORDS = Object.freeze({
 	/** @param {string} app the agent's name @param {string[]} groups the groups of the ask-once rows */
 	question: (app, groups) =>
 		'Let ' + app + ' change your preferences without asking each time? It covers: ' + listed(groups) +
-		', and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you.',
+		', and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you. An app shown only as "an AI app" (no name) is never offered Always, and an earlier Always does not count for it.',
 	buttons: Object.freeze({ session: 'This session', always: 'Always', no: 'No' }),
 	/** @param {string} app */
 	settingsRow: (app) => app + ': preferences and screen without asking',
@@ -245,7 +245,7 @@ export const ALLOW_ALL_WORDS = Object.freeze({
 });
 
 /**
- * Q1's two open points, as PROPOSED (pending the owner's answers, relayed by claude:2):
+ * Q1's two open points, ANSWERED by the owner 5 Dec 2026 23:45 (both as proposed):
  * laterRowsAskOnce — Always does not cover a row added in a later release: a new row asks once.
  * overridesEarlierNo — the grant overturns an earlier No for one kind (the question lists everything it covers).
  */

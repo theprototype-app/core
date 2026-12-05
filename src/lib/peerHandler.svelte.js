@@ -89,6 +89,7 @@ import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVe
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
+import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
 import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
@@ -3640,6 +3641,7 @@ export class PeerConnection {
 			const claim = claimForEdit(u, releaseEditLock);
 			if (claim) this.broadcast(claim);
 			touchMyLock(u);
+			touchAgentLock(u); // 113-consent row 6: an edit restarts an agent lock's 10 minutes
 		}
 		// 78-int PL13: a live scene-singleton edit says it is one (`by`, additive; older peers ignore it)
 		const by = noteLocalSceneEdit(data);

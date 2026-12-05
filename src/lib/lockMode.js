@@ -11,6 +11,7 @@ import { writable, get } from 'svelte/store';
 import { sessionHost } from './connectionState';
 import { rolesInfo } from './cloudHooks';
 import { myLocks, heldByOther, lockMessage, dropMyLocks } from './lockHeld';
+import { isAgentPinned } from './agentLocks.js';
 
 /** @typedef {'select' | 'edit'} LockMode */
 export const LOCK_MODES = /** @type {const} */ (['select', 'edit']);
@@ -135,7 +136,7 @@ export function clearEditTimers() {
 /** in edit mode a new selection lets go of edit locks on objects it no longer has @param {string[]} selection */
 export function editLocksToDrop(selection) {
 	const keep = new Set(selection);
-	return [...get(myLocks).keys()].filter((u) => !keep.has(u));
+	return [...get(myLocks).keys()].filter((u) => !keep.has(u) && !isAgentPinned(u)); // 113-consent row 6: not an agent's
 }
 
 export { dropMyLocks };

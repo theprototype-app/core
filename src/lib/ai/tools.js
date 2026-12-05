@@ -1,6 +1,7 @@
 import { parentTarget } from './parentTarget.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
+import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
@@ -1485,8 +1486,8 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'update_objects': {
-				const updates = Array.isArray(args?.updates) ? args.updates : [];
-				if (!updates.length) return { error: 'no updates provided' };
+				/** @param {any[]} updates */
+				const applyRows = async (updates) => {
 				/** @type {any[]} */
 				const results = [];
 				for (const u of updates)
@@ -1501,6 +1502,13 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 					);
 				const failed = results.filter((r) => r.errors || r.error).length;
 				return failed ? { updated: results, warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
+				};
+				// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
+				if (args?.lock !== undefined)
+					return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner }, applyRows);
+				const updates = Array.isArray(args?.updates) ? args.updates : [];
+				if (!updates.length) return { error: 'no updates provided' };
+				return applyRows(updates);
 			}
 
 			case 'delete_objects': {
@@ -2055,7 +2063,8 @@ export const AI_TOOLS = [
 							},
 							required: ['uuid']
 						}
-					}
+					},
+					lock: { type: 'boolean', description: "true: nobody else may change the rows' objects (asks once; then repeat with confirmId); false: let go (updates [] = all)" } // 113-consent row 6
 				},
 				required: ['updates']
 			}

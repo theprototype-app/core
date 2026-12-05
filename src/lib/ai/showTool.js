@@ -37,7 +37,9 @@ import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, 
 import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
-import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN } from './together3.js';
+import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN, LOCKS_PER_AGENT, LOCK_IDLE_MS } from './together3.js';
+import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
+import { isAgentSession } from '../inviteStore.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -77,21 +79,29 @@ export function endTour(by) {
 }
 tourStopper.stop = () => endTour();
 let tourWatch = /** @type {(() => void) | null} */ (null);
-/** the agent's connection goes, its Tour goes (the connector's list of connected apps) @param {string} by */
-async function watchTourAgent(by) {
-	tourWatch?.();
-	tourWatch = null;
+/**
+ * call `gone` once the connector app `by` disconnects (the connector's list of connected apps); the in-app assistant is
+ * never in that list, so it never "goes" @param {string} by @param {() => void} gone @returns {Promise<(() => void) | null>}
+ */
+async function watchConnectorGone(by, gone) {
 	try {
 		const { connectorState } = await import('../connector/connectorStore.js');
 		/** @param {any} c */
 		const named = (c) => c?.app === by || c?.client === by;
 		let seen = false;
-		tourWatch = connectorState.subscribe((s) => {
+		return connectorState.subscribe((s) => {
 			const here = (s?.connections ?? []).some(named);
 			seen ||= here;
-			if ((seen && !here) || s?.phase === 'closed' || (s?.phase === 'idle' && seen)) endTour(by);
+			if ((seen && !here) || s?.phase === 'closed' || (s?.phase === 'idle' && seen)) gone();
 		});
-	} catch {}
+	} catch {
+		return null;
+	}
+}
+/** the agent's connection goes, its Tour goes @param {string} by */
+async function watchTourAgent(by) {
+	tourWatch?.();
+	tourWatch = await watchConnectorGone(by, () => endTour(by));
 }
 
 /** the pace this agent runs at now: the person's, or its own when that is lower @param {string} by */
@@ -1388,6 +1398,99 @@ export async function chatSayTool(args, ctx = {}) {
 	return gateOwnKind('chat', 'chat_say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
 }
 
+/** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */
+const lockWatch = new Map();
+let lockTimer = /** @type {any} */ (null);
+/** row 6: end locks that went 10 minutes without an edit, every lock of an agent no longer allowed (Revoke, flag off) */
+export async function sweepAgentLocks() {
+	const { releaseAgentLocks } = await import('../lockControl.js');
+	const idle = idleAgentLocks(clock(), LOCK_IDLE_MS);
+	if (idle.length) releaseAgentLocks(idle);
+	for (const by of lockingAgents()) if (!ownKindAllowed('lock', by)) releaseAgentLocks(locksOf(by), by);
+	armLockSweep();
+}
+function armLockSweep() {
+	const any = agentPinned().length > 0;
+	if (any && !lockTimer) lockTimer = setInterval(() => void sweepAgentLocks(), 15_000);
+	if (!any && lockTimer) (clearInterval(lockTimer), (lockTimer = null));
+	for (const [by, stop] of lockWatch) if (!locksOf(by).length) (stop?.(), lockWatch.delete(by));
+}
+/** row 6: when the agent disconnects, its locks end @param {string} by */
+async function watchLockAgent(by) {
+	if (lockWatch.has(by)) return;
+	lockWatch.set(by, null);
+	const stop = await watchConnectorGone(by, async () => {
+		const { releaseAgentLocks } = await import('../lockControl.js');
+		releaseAgentLocks(locksOf(by), by);
+		armLockSweep();
+	});
+	if (lockWatch.has(by)) lockWatch.set(by, stop);
+	else stop?.();
+}
+/** the objects of an update_objects call that can hold a lock (not "scene", a note, a layer) @param {any} args */
+const lockTargets = (args) => [
+	...new Set(
+		(Array.isArray(args?.updates) ? args.updates : [])
+			.map((/** @type {any} */ r) => r?.uuid)
+			.filter((/** @type {any} */ u) => typeof u === 'string' && u && u !== 'scene' && !u.includes(':'))
+	)
+];
+
+/**
+ * 113-consent row 6 (Q7, flag ai-together-3): update_objects {lock: true | false}. The rows' edits apply first (building
+ * is Free); lock: true then asks the `lock` question (Always / This time / No, per app; Revoke in Settings ▸ Privacy)
+ * and holds each row's object for this agent: at most LOCKS_PER_AGENT, each ending on disconnect, after LOCK_IDLE_MS
+ * without an edit, on lock: false, on the person's Release, or on the host's ask. lock: false is Free (it only lets go;
+ * no uuids = all of this agent's locks). On an agent's OWN page (a bridge peer) nobody is there to answer: refused.
+ * @param {any} args @param {{by?: string, owner?: string}} ctx @param {(rows: any[]) => Promise<any>} applyRows
+ */
+export async function lockObjectsTool(args, ctx, applyRows) {
+	const by = String(ctx?.by || 'The assistant');
+	const lock = args?.lock;
+	if (lock !== true && lock !== false) return fail('lock: true (hold these objects for you) or false (let them go)');
+	if (!together3On()) return fail('lock is not available in this app yet: leave it out', { refused: true });
+	const confirming = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+	const rows = (Array.isArray(args?.updates) ? args.updates : []).filter((/** @type {any} */ r) => r && Object.keys(r).some((k) => k !== 'uuid' && k !== 'lock'));
+	const edited = !confirming && rows.length ? await applyRows(rows) : {};
+	const uuids = lockTargets(args);
+	if (lock === false) {
+		const { releaseAgentLocks } = await import('../lockControl.js');
+		const freed = releaseAgentLocks(uuids.length ? uuids : locksOf(by), by);
+		armLockSweep();
+		return { ...edited, unlocked: freed, locks: locksOf(by).length };
+	}
+	if (isAgentSession())
+		return { ...edited, ...fail('locks are asked of the person in their own tab; an invited agent cannot ask yet: ask them in the AI window', { refused: true }) };
+	if (!uuids.length && !confirming) return { ...edited, ...fail('updates: [{uuid}] rows naming the objects to lock') };
+	const take = async () => {
+		const { heldByOther } = await import('../lockHeld.js');
+		const { lockSkip } = await import('./lockNote.js');
+		const { sendMyLocks } = await import('../lockControl.js');
+		/** @type {string[]} */
+		const locked = [];
+		/** @type {string[]} */
+		const skipped = [];
+		for (const u of uuids) {
+			const obj = get(objectsGroup)?.getObjectByProperty?.('uuid', u);
+			const no = !obj ? 'no object with that uuid' : heldByOther(u) ? '' : pinAgentLock(u, by, clock());
+			if (obj && heldByOther(u)) skipped.push(lockSkip(u, obj) ?? u + ': locked by someone else');
+			else if (no) skipped.push(u + ': ' + no);
+			else locked.push(u);
+		}
+		if (locked.length) (sendMyLocks(), void watchLockAgent(by));
+		armLockSweep();
+		return {
+			locked,
+			...(skipped.length ? { lockSkipped: skipped } : {}),
+			locks: locksOf(by).length,
+			lockLimit: LOCKS_PER_AGENT,
+			note: 'nobody else can change these until you let go (update_objects {lock: false}); each lock ends when you disconnect or after 10 minutes without an edit to that object, and the person or the host can unlock any time'
+		};
+	};
+	const r = await gateOwnKind('lock', 'update_objects', args, by, take, { owner: ctx?.owner, tail: TOGETHER3_WORDS.lockTail });
+	return { ...edited, ...r };
+}
+
 export function showToolResetForTest() {
 	clearMarks('reset');
 	markCalls.reset();
@@ -1398,6 +1501,10 @@ export function showToolResetForTest() {
 	tour.reset();
 	tourBucket = null;
 	chatTimes.clear();
+	resetAgentLocksForTest();
+	for (const stop of lockWatch.values()) stop?.();
+	lockWatch.clear();
+	if (lockTimer) (clearInterval(lockTimer), (lockTimer = null));
 	tourChip.set(null);
 	prefsPace.reset();
 	lastCameraAt = 0;

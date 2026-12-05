@@ -123,6 +123,12 @@ function isNum(v) {
 export const KIT_ENTITY_MAX_ROWS = 256;
 /** 80a K3: one peer's lock set (`lock` uuids / ats) and a whole lock table (`locked`) */
 export const LOCK_SET_MAX = 4096;
+/** a `lock` message's `agents` (113-consent row 6): a plain object, at most LOCK_SET_MAX entries, uuid -> name (<= 64) @param {any} a */
+const lockAgentsOk = (a) => {
+	if (!a || typeof a !== 'object' || Array.isArray(a)) return false;
+	const e = Object.entries(a);
+	return e.length <= LOCK_SET_MAX && e.every(([u, n]) => isUuid(u) && typeof n === 'string' && n.length > 0 && n.length <= 64);
+};
 export const LOCK_TABLE_MAX_ROWS = 16384;
 
 /**
@@ -233,7 +239,9 @@ export const VALIDATORS = {
 	lock: (d) =>
 		isUuid(d.uuid) &&
 		(d.uuids === undefined || (isArray(d.uuids) && d.uuids.length <= LOCK_SET_MAX)) &&
-		(d.ats === undefined || (isArray(d.ats) && d.ats.length <= LOCK_SET_MAX)),
+		(d.ats === undefined || (isArray(d.ats) && d.ats.length <= LOCK_SET_MAX)) &&
+		// 113-consent row 6: which objects an agent in that tab holds (uuid -> its name, <= 64)
+		(d.agents === undefined || lockAgentsOk(d.agents)),
 	// 80a K3: the holder refused an edit of ours (only the holder's is acted on: lockControl)
 	lockreject: (d) => isUuid(d.uuid),
 	// 80a K15: the room's lock mode (only the host's or an admin's is followed: lockMode.js)

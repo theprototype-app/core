@@ -11,6 +11,7 @@ import { lockedObjects } from '../stores/sceneStore';
 import { peers, userdata } from '../stores/appStore';
 import { sessionNow } from './sessionClock';
 import { holderOf, LOCK_ROWS_PER_PEER, LOCK_RACE_MS } from './lockTrust';
+import { agentPinned, isAgentPinned, unpinAgentLocks, agentsField } from './agentLocks.js';
 
 /** @type {import('svelte/store').Writable<Map<string, number>>} uuid -> when we took it */
 export const myLocks = writable(new Map());
@@ -41,6 +42,8 @@ export function claimLocks(uuids) {
 	/** @type {Map<string, number>} */
 	const next = new Map();
 	const now = sessionNow();
+	// 113-consent row 6: an agent's locks in this tab stay in the set whatever the person selects
+	for (const u of agentPinned()) if (!next.has(u)) next.set(u, before.get(u) ?? now);
 	for (const u of uuids) if (typeof u === 'string' && u && !next.has(u)) next.set(u, before.get(u) ?? now);
 	myLocks.set(next);
 	for (const u of next.keys()) if (!before.has(u)) touchMyLock(u);
@@ -52,10 +55,13 @@ export function claimLocks(uuids) {
 export function dropMyLocks(uuids) {
 	const before = get(myLocks);
 	if (!uuids) {
+		unpinAgentLocks(null); // 113-consent row 6: letting go of everything (left the session) ends the agents' locks too
 		if (before.size) myLocks.set(new Map());
 		lastTouch.clear();
 		return;
 	}
+	// 113-consent row 6: an agent's lock is let go only by its own paths (agentLocks.unpinAgentLocks first)
+	uuids = uuids.filter((u) => !isAgentPinned(u));
 	if (!uuids.some((u) => before.has(u))) return;
 	const next = new Map(before);
 	for (const u of uuids) (next.delete(u), lastTouch.delete(u));
@@ -69,9 +75,13 @@ export function dropMyLocks(uuids) {
  */
 export function lockMessage(uuids, peerId = selfId() ?? '') {
 	// a selection bigger than one lock set holds its last LOCK_ROWS_PER_PEER objects (receivers refuse a bigger set)
-	const clean = uuids.filter((u) => typeof u === 'string' && u).slice(-LOCK_ROWS_PER_PEER);
+	// 113-consent row 6: an agent's locks in this tab ride every set (first, so the primary stays the caller's last)
+	const asked = uuids.filter((u) => typeof u === 'string' && u);
+	const clean = [...agentPinned().filter((u) => !asked.includes(u)), ...asked].slice(-LOCK_ROWS_PER_PEER);
 	const ats = claimLocks(clean);
-	return { type: 'lock', uuid: clean[clean.length - 1], uuids: [...get(myLocks).keys()], ats, peerId };
+	const held = [...get(myLocks).keys()];
+	const agents = agentsField(held);
+	return { type: 'lock', uuid: clean[clean.length - 1], uuids: held, ats, peerId, ...(agents ? { agents } : {}) };
 }
 
 /** our claim on `uuid` in the shape the lock rules take @param {string} uuid @returns {{self: string, at: number} | null} */

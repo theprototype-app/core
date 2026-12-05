@@ -1,5 +1,7 @@
 // 113-consent (flag ai-together-3): the words table, the Tour rules, the new grant kinds.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+// row 6 reaches lockControl -> geometries.svelte.js (runes): the shared stub
+vi.mock('$lib/geometries.svelte', async () => (await import('./helpers/geometriesStub.js')).geometriesStub());
 import { get } from 'svelte/store';
 import { FLAG_DEFAULT, TOGETHER3_WORDS as W, openDialogs, unsavedDialog, createTour, setTogether3ForTest, together3On, tourChip, tourStopper, TOUR_MS } from '../../src/lib/ai/together3.js';
 import { KIND_WORDS } from '../../src/lib/ai/showCore.js';
@@ -416,5 +418,187 @@ describe('113-consent row 5: the bridge (reply {to: "chat"}) and messages from t
 		expect(inbox.reply({ to: 'chat', text: 'later' })).toMatchObject({ ok: true, as: 'Claude (agent)' });
 		expect(chat[0]).toEqual({ text: 'l0', agent: 'Claude' });
 		expect(CHAT_SAY_PER_MIN).toBe(CHAT_PER_MIN);
+	});
+});
+
+import * as THREE from 'three';
+import { writable as writableStore } from 'svelte/store';
+import { objectsGroup, lockedObjects, selectedObjects } from '../../src/stores/sceneStore';
+import { peers } from '../../src/stores/appStore';
+import { sessionHost } from '../../src/lib/connectionState';
+import { myLocks, lockMessage, claimLocks, dropMyLocks } from '../../src/lib/lockHeld';
+import { pinAgentLock, locksOf, agentsField, idleAgentLocks, unpinAgentLocks, noteRemoteAgents, resetAgentLocksForTest, isAgentPinned } from '../../src/lib/agentLocks.js';
+import { LOCKS_PER_AGENT, LOCK_IDLE_MS } from '../../src/lib/ai/together3.js';
+import { lockHolder, lockNoteText } from '../../src/lib/ai/lockNote.js';
+import { connectorState } from '../../src/lib/connector/connectorStore.js';
+import * as SafeStore from '../../src/lib/safeStorage';
+void writableStore;
+
+describe('113-consent row 6: per-agent object locks (update_objects {lock}), Q7', () => {
+	/** @type {any[]} */ let sent;
+	/** @type {THREE.Mesh[]} */ let objs;
+	const T0 = 50_000_000;
+	beforeEach(() => {
+		showToolResetForTest();
+		showToolClockForTest(T0);
+		revokeGrant('lock', 'Claude');
+		resetAgentLocksForTest();
+		myLocks.set(new Map());
+		lockedObjects.set([]);
+		selectedObjects.set([]);
+		const g = new THREE.Group();
+		objs = [0, 1, 2].map((i) => {
+			const m = new THREE.Mesh();
+			m.name = 'Box' + i;
+			g.add(m);
+			return m;
+		});
+		objectsGroup.set(/** @type {any} */ (g));
+		sent = [];
+		peers.set(/** @type {any} */ ({ peer: { id: 'me-peer' }, send: (/** @type {any} */ m) => sent.push(m) }));
+		sessionHost.set(/** @type {any} */ ('host-peer'));
+	});
+	afterEach(() => {
+		peers.set(/** @type {any} */ (null));
+		SafeStore.removeItem('agentApi');
+	});
+	// objectActions loads animationPreview lazily at module start: let it finish before the environment goes
+	afterAll(async () => void (await import('../../src/lib/animationPreview.js')));
+	const tool = async (/** @type {any} */ a, rows = /** @type {any[]} */ ([])) =>
+		(await import('../../src/lib/ai/showTool.js')).lockObjectsTool(a, { by: 'Claude' }, async (r) => (rows.push(...r), { updated: r.map((x) => ({ uuid: x.uuid })) }));
+
+	it('the pure rules: at most 50 per agent, one agent per object, idle after 10 minutes, the names for the wire', () => {
+		for (let i = 0; i < LOCKS_PER_AGENT; i++) expect(pinAgentLock('u' + i, 'Claude', 0)).toBe('');
+		expect(pinAgentLock('one-more', 'Claude', 0)).toMatch(/at most 50 locks per agent/);
+		expect(pinAgentLock('u0', 'Gemini', 0)).toBe('locked by Claude (agent)');
+		expect(pinAgentLock('g', 'Gemini', 5)).toBe('');
+		expect(idleAgentLocks(LOCK_IDLE_MS - 1).length).toBe(0);
+		expect(idleAgentLocks(LOCK_IDLE_MS).length).toBe(LOCKS_PER_AGENT);
+		expect(agentsField(['u1', 'g', 'nobody'])).toEqual({ u1: 'Claude', g: 'Gemini' });
+		expect(unpinAgentLocks(null, 'Gemini')).toEqual(['g']);
+		expect(locksOf('Claude').length).toBe(LOCKS_PER_AGENT);
+	});
+
+	it('flag off: refused, nothing asked, nothing held', async () => {
+		setTogether3ForTest(false);
+		const r = await tool({ updates: [{ uuid: objs[0].uuid }], lock: true });
+		expect(r.error).toMatch(/not available/);
+		expect(r.needsConfirm).toBeUndefined();
+		expect(isAgentPinned(objs[0].uuid)).toBe(false);
+	});
+
+	it("asks the lock kind in Q7's words (the edits apply first, Free); then holds the objects, named as the agent's, for everyone", async () => {
+		setTogether3ForTest(true);
+		/** @type {any[]} */ const rows = [];
+		const r = await tool({ updates: [{ uuid: objs[0].uuid, position: [1, 0, 0] }, { uuid: objs[1].uuid }], lock: true }, rows);
+		expect(rows.map((x) => x.uuid)).toEqual([objs[0].uuid]); // a row with only a uuid is no edit
+		expect(r.updated.length).toBe(1);
+		expect(r.needsConfirm).toBe(true);
+		expect(r.summary).toBe(W.lock);
+		expect(isAgentPinned(objs[0].uuid)).toBe(false);
+		answerNewestAsk('This time');
+		const ok = await tool({ lock: true, updates: [], confirmId: r.confirmId }, rows);
+		expect(rows.length).toBe(1); // the confirm call does not edit again
+		expect(ok.locked).toEqual([objs[0].uuid, objs[1].uuid]);
+		expect(ok.locks).toBe(2);
+		const msg = sent.filter((m) => m.type === 'lock').at(-1);
+		expect(msg.uuids).toEqual([objs[0].uuid, objs[1].uuid]);
+		expect(msg.agents).toEqual({ [objs[0].uuid]: 'Claude', [objs[1].uuid]: 'Claude' });
+		expect(validateWire(msg)).toBe(true);
+	});
+
+	it("the person's own selection and edit windows never drop an agent's lock; Release does", async () => {
+		setTogether3ForTest(true);
+		setAlways('lock', true, 'Claude');
+		expect((await tool({ updates: [{ uuid: objs[0].uuid }], lock: true })).locked).toEqual([objs[0].uuid]);
+		const sel = lockMessage([objs[2].uuid], 'me-peer');
+		expect(sel.uuids).toEqual([objs[0].uuid, objs[2].uuid]);
+		expect(sel.uuid).toBe(objs[2].uuid);
+		claimLocks([]);
+		dropMyLocks([objs[0].uuid, objs[2].uuid]);
+		expect([...get(myLocks).keys()]).toEqual([objs[0].uuid]);
+		const { broadcastSelectionRelease } = await import('../../src/lib/objectActions.js');
+		sent.length = 0;
+		broadcastSelectionRelease([objs[0].uuid]);
+		expect(sent.filter((m) => m.type === 'unlock')).toEqual([]);
+		const { letGoOf } = await import('../../src/lib/lockControl.js');
+		letGoOf([objs[0].uuid]); // the person's right-click Release
+		expect(isAgentPinned(objs[0].uuid)).toBe(false);
+		expect(sent.filter((m) => m.type === 'unlock').map((m) => m.uuid)).toEqual([objs[0].uuid]);
+	});
+
+	it('lock: false is Free and lets go (no rows = all of its locks); the 50 cap and a held object are skipped with why', async () => {
+		setTogether3ForTest(true);
+		setAlways('lock', true, 'Claude');
+		lockedObjects.set([['other-peer', objs[2].uuid, 1]]);
+		const r = await tool({ updates: [{ uuid: objs[0].uuid }, { uuid: objs[1].uuid }, { uuid: objs[2].uuid }, { uuid: 'nope' }], lock: true });
+		expect(r.locked).toEqual([objs[0].uuid, objs[1].uuid]);
+		expect(r.lockSkipped.join('\n')).toMatch(/Box2.*locked by/);
+		expect(r.lockSkipped.join('\n')).toMatch(/nope: no object/);
+		revokeGrant('lock', 'Claude');
+		sent.length = 0;
+		const off = await tool({ updates: [], lock: false });
+		expect(off.needsConfirm).toBeUndefined();
+		expect(off.unlocked).toEqual([objs[0].uuid, objs[1].uuid]);
+		expect(off.locks).toBe(0);
+		expect(sent.filter((m) => m.type === 'unlock').length).toBe(2);
+	});
+
+	it('ends after 10 minutes without an edit (an edit restarts it), and on Revoke', async () => {
+		setTogether3ForTest(true);
+		setAlways('lock', true, 'Claude');
+		await tool({ updates: [{ uuid: objs[0].uuid }, { uuid: objs[1].uuid }], lock: true });
+		const { sweepAgentLocks } = await import('../../src/lib/ai/showTool.js');
+		const { touchAgentLock } = await import('../../src/lib/agentLocks.js');
+		touchAgentLock(objs[1].uuid, T0 + LOCK_IDLE_MS - 1000);
+		showToolClockForTest(T0 + LOCK_IDLE_MS);
+		await sweepAgentLocks();
+		expect(locksOf('Claude')).toEqual([objs[1].uuid]);
+		revokeGrant('lock', 'Claude');
+		await sweepAgentLocks();
+		expect(locksOf('Claude')).toEqual([]);
+	});
+
+	it('ends when that agent disconnects (the connector\'s connected apps)', async () => {
+		setTogether3ForTest(true);
+		setAlways('lock', true, 'Claude');
+		connectorState.set(/** @type {any} */ ({ phase: 'open', connections: [{ app: 'Claude' }] }));
+		await tool({ updates: [{ uuid: objs[0].uuid }], lock: true });
+		await new Promise((r) => setTimeout(r, 0));
+		connectorState.set(/** @type {any} */ ({ phase: 'open', connections: [] }));
+		await new Promise((r) => setTimeout(r, 0));
+		expect(locksOf('Claude')).toEqual([]);
+	});
+
+	it('the host can always unlock: their ask is the answer; anyone else gets the usual Approve / Deny', async () => {
+		setTogether3ForTest(true);
+		setAlways('lock', true, 'Claude');
+		await tool({ updates: [{ uuid: objs[0].uuid }, { uuid: objs[1].uuid }], lock: true });
+		const { applyLockRequest } = await import('../../src/lib/lockControl.js');
+		applyLockRequest({ uuid: objs[0].uuid }, 'guest-peer');
+		expect(isAgentPinned(objs[0].uuid)).toBe(true);
+		applyLockRequest({ uuid: objs[1].uuid }, 'host-peer');
+		expect(isAgentPinned(objs[1].uuid)).toBe(false);
+		expect(sent.filter((m) => m.type === 'unlock').map((m) => m.uuid)).toEqual([objs[1].uuid]);
+	});
+
+	it("an agent's own page (an invited bridge peer) cannot ask yet: refused", async () => {
+		setTogether3ForTest(true);
+		SafeStore.setItem('agentApi', '1');
+		const r = await tool({ updates: [{ uuid: objs[0].uuid }], lock: true });
+		expect(r).toMatchObject({ refused: true });
+		expect(isAgentPinned(objs[0].uuid)).toBe(false);
+	});
+
+	it('other tabs name the agent (lockNote) and the wire checks the names', () => {
+		lockedObjects.set([['alex-peer', objs[0].uuid, 1]]);
+		noteRemoteAgents('alex-peer', { [objs[0].uuid]: 'Claude' });
+		const h = /** @type {any} */ (lockHolder(objs[0].uuid));
+		expect(h.agent).toBe('Claude');
+		expect(lockNoteText(objs[0].uuid, 'Box0', { ...h, name: 'Alex' })).toMatch(/locked by Claude \(agent, working for Alex \(peer alex-peer\)\)/);
+		const base = { type: 'lock', uuid: objs[0].uuid, uuids: [objs[0].uuid] };
+		expect(validateWire({ ...base, agents: { [objs[0].uuid]: 'x'.repeat(65) } })).toBe(false);
+		expect(validateWire({ ...base, agents: ['Claude'] })).toBe(false);
+		expect(validateWire({ ...base, agents: { [objs[0].uuid]: 'Claude' } })).toBe(true);
 	});
 });

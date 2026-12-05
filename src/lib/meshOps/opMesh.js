@@ -13,7 +13,7 @@
 // Pure (no three.js, no stores): node tests, a Worker and the page run the same code.
 
 import { NONE } from '../meshKernel/kernel.js';
-import { fromArrays, toArrays } from '../meshKernel/arrays.js';
+import { fromArrays, toArrays, edgeChannelOf } from '../meshKernel/arrays.js';
 
 /** the editor's weld: faceEdit's keyOf (Math.round(x * 1e4) per axis), so an operator sees exactly the
  * vertices the soup operators treated as one */
@@ -440,6 +440,8 @@ export function opTriangles(om) {
 	const uvAttr = mesh.attrs.uv;
 	const uv = uvAttr ? new Float32Array(n * 6) : null;
 	const material = new Int32Array(n);
+	const marked = mesh.hasEdgeData();
+	const cornerVertex = marked ? new Int32Array(n * 3) : null;
 	for (let t = 0; t < n; t++) {
 		const f = view.tFace[t];
 		material[t] = mesh.fMat[f];
@@ -447,6 +449,7 @@ export function opTriangles(om) {
 		for (let k = 0; k < 3; k++) {
 			const c = first + view.tLoc[t * 3 + k];
 			const v = mesh.cVert[c];
+			if (cornerVertex) cornerVertex[t * 3 + k] = v;
 			positions[t * 9 + k * 3] = mesh.vPos[v * 3];
 			positions[t * 9 + k * 3 + 1] = mesh.vPos[v * 3 + 1];
 			positions[t * 9 + k * 3 + 2] = mesh.vPos[v * 3 + 2];
@@ -456,7 +459,9 @@ export function opTriangles(om) {
 			}
 		}
 	}
-	return { positions, uv, material, count: n };
+	// K9: the marks keyed by THESE corners (an adjust's state commits them; null = none)
+	const edges = cornerVertex ? edgeChannelOf(mesh, cornerVertex, n) : null;
+	return { positions, uv, material, count: n, edges };
 }
 
 /** start an operator: what it creates from here on is AUTHORED (opOutput lists it first) @param {OpMesh} om */

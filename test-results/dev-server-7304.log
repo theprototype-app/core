@@ -18,87 +18,87 @@ npm warn EBADDEVENGINES }
 (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
   - JSON import "./package.json" without import attributes (vite.config.ts:8:17). Add `with { type: 'json' }`
 Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
-1:00:06 AM [vite] (ssr) connected.
+1:06:02 AM [vite] (ssr) connected.
 
-  VITE v8.3.5  ready in 1275 ms
+  VITE v8.3.5  ready in 1331 ms
 
   ➜  Local:   https://localhost:7304/
   ➜  Local:   https://vite.localhost:7304/
   ➜  Network: use --host to expose
-1:00:07 AM [vite] (client) page reload static/third-party-notices.html
-(node:41658) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+1:06:03 AM [vite] (client) page reload static/third-party-notices.html
+(node:72770) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
 Replace `const THREE = require("three")` with `import * as THREE from "three"`.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-(node:41658) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-1:00:24 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Elements with the 'menuitem' interactive role must have a tabindex value
+(node:72770) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+1:06:22 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Elements with the 'menuitem' interactive role must have a tabindex value
 https://svelte.dev/e/a11y_interactive_supports_focus
-1:00:24 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:22 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Non-interactive element `<p>` cannot have interactive role 'button'
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Non-interactive element `<p>` cannot have interactive role 'button'
 https://svelte.dev/e/a11y_no_noninteractive_element_to_interactive_role
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3890:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3890:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Non-interactive element `<p>` cannot have interactive role 'button'
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Non-interactive element `<p>` cannot have interactive role 'button'
 https://svelte.dev/e/a11y_no_noninteractive_element_to_interactive_role
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3945:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3945:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4247:29 Using `on:pointerdown` to listen to the pointerdown event is deprecated. Use the event attribute `onpointerdown` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4247:29 Using `on:pointerdown` to listen to the pointerdown event is deprecated. Use the event attribute `onpointerdown` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4272:5 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4272:5 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4281:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4281:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4292:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4292:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4309:4 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4309:4 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4323:8 Using `on:change` to listen to the change event is deprecated. Use the event attribute `onchange` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4323:8 Using `on:change` to listen to the change event is deprecated. Use the event attribute `onchange` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4331:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4331:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4369:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4369:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4381:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4381:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4393:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4393:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4397:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4397:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4401:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4401:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4424:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4424:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4441:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4441:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:25 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4445:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:24 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4445:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:29 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Visible, non-interactive element `<img>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:27 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Visible, non-interactive element `<img>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:29 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Non-interactive element `<img>` should not be assigned mouse or keyboard event listeners
+1:06:27 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Non-interactive element `<img>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:29 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 Visible, non-interactive element `<svg>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:27 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 Visible, non-interactive element `<svg>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:29 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 `<svg>` with a click handler must have an ARIA role
+1:06:27 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 `<svg>` with a click handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:29 AM [vite-plugin-svelte] src/components/menu/Users.svelte:877:5 `dropdownEl` is updated, but is not declared with `$state(...)`. Changing its value will not correctly trigger updates
+1:06:27 AM [vite-plugin-svelte] src/components/menu/Users.svelte:877:5 `dropdownEl` is updated, but is not declared with `$state(...)`. Changing its value will not correctly trigger updates
 https://svelte.dev/e/non_reactive_update
-1:00:29 AM [vite-plugin-svelte] src/components/Flow.svelte:207:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:27 AM [vite-plugin-svelte] src/components/Flow.svelte:207:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:29 AM [vite-plugin-svelte] src/components/Flow.svelte:269:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
+1:06:27 AM [vite-plugin-svelte] src/components/Flow.svelte:269:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:31 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8187:2 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
+1:06:29 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8187:2 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:31 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8548:6 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
+1:06:29 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8548:6 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:31 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9140:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:29 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9140:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:31 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9253:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
+1:06:29 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9253:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:31 AM [vite-plugin-svelte] src/components/shared/WindowShell.svelte:369:4 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:29 AM [vite-plugin-svelte] src/components/shared/WindowShell.svelte:369:4 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
 [sveltekit] ssr_fetch_eager
 Avoid calling `fetch` eagerly during server-side rendering — put your `fetch` calls inside `onMount` or a `load` function instead
@@ -109,96 +109,96 @@ Avoid calling `fetch` eagerly during server-side rendering — put your `fetch` 
 https://svelte.dev/e/kit/ssr_fetch_eager
 200 GET /
 200 GET /_app/env.js
-1:00:34 AM [vite-plugin-svelte] src/components/Flow.svelte:207:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:32 AM [vite-plugin-svelte] src/components/Flow.svelte:207:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:34 AM [vite-plugin-svelte] src/components/Flow.svelte:269:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
+1:06:32 AM [vite-plugin-svelte] src/components/Flow.svelte:269:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:34 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8187:2 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
+1:06:33 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8187:2 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:34 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8548:6 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
+1:06:33 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:8548:6 Non-interactive element `<div>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:34 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9140:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:33 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9140:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:34 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9253:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
+1:06:33 AM [vite-plugin-svelte] src/components/editors/Explorer.svelte:9253:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Non-interactive element `<p>` cannot have interactive role 'button'
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Non-interactive element `<p>` cannot have interactive role 'button'
 https://svelte.dev/e/a11y_no_noninteractive_element_to_interactive_role
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3879:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3890:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3890:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Non-interactive element `<p>` cannot have interactive role 'button'
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Non-interactive element `<p>` cannot have interactive role 'button'
 https://svelte.dev/e/a11y_no_noninteractive_element_to_interactive_role
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3935:5 Visible, non-interactive element `<p>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3945:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:3945:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4247:29 Using `on:pointerdown` to listen to the pointerdown event is deprecated. Use the event attribute `onpointerdown` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4247:29 Using `on:pointerdown` to listen to the pointerdown event is deprecated. Use the event attribute `onpointerdown` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4272:5 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4272:5 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4281:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4281:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4292:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4292:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4309:4 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4309:4 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4323:8 Using `on:change` to listen to the change event is deprecated. Use the event attribute `onchange` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4323:8 Using `on:change` to listen to the change event is deprecated. Use the event attribute `onchange` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4331:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4331:6 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4369:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4369:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4381:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4381:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4393:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4393:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4397:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4397:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4401:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4401:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4424:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4424:7 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4441:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4441:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4445:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Controls.svelte:4445:8 Using `on:click` to listen to the click event is deprecated. Use the event attribute `onclick` instead
 https://svelte.dev/e/event_directive_deprecated
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Visible, non-interactive element `<img>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Visible, non-interactive element `<img>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Non-interactive element `<img>` should not be assigned mouse or keyboard event listeners
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1827:4 Non-interactive element `<img>` should not be assigned mouse or keyboard event listeners
 https://svelte.dev/e/a11y_no_noninteractive_element_interactions
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 Visible, non-interactive element `<svg>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 Visible, non-interactive element `<svg>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 `<svg>` with a click handler must have an ARIA role
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Users.svelte:1831:4 `<svg>` with a click handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:36 AM [vite-plugin-svelte] src/components/menu/Users.svelte:877:5 `dropdownEl` is updated, but is not declared with `$state(...)`. Changing its value will not correctly trigger updates
+1:06:35 AM [vite-plugin-svelte] src/components/menu/Users.svelte:877:5 `dropdownEl` is updated, but is not declared with `$state(...)`. Changing its value will not correctly trigger updates
 https://svelte.dev/e/non_reactive_update
-1:00:37 AM [vite-plugin-svelte] src/components/shared/WindowShell.svelte:369:4 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:36 AM [vite-plugin-svelte] src/components/shared/WindowShell.svelte:369:4 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:39 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Elements with the 'menuitem' interactive role must have a tabindex value
+1:06:38 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Elements with the 'menuitem' interactive role must have a tabindex value
 https://svelte.dev/e/a11y_interactive_supports_focus
-1:00:39 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
+1:06:38 AM [vite-plugin-svelte] src/components/ContextMenuItems.svelte:277:2 Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type="button">` or `<a>` might be more appropriate
 https://svelte.dev/e/a11y_click_events_have_key_events
-1:00:41 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
+1:06:40 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
 `bind:this={tabEls[i]}` (src/components/menu/Chat.svelte:245:6) is binding to a non-reactive property
 https://svelte.dev/e/binding_property_non_reactive
-1:00:41 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
+1:06:40 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
 `bind:this={tabEls[i]}` (src/components/menu/Chat.svelte:245:6) is binding to a non-reactive property
 https://svelte.dev/e/binding_property_non_reactive
-1:00:42 AM [vite-plugin-svelte] src/components/editors/AnimationWindow.svelte:2868:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
+1:06:41 AM [vite-plugin-svelte] src/components/editors/AnimationWindow.svelte:2868:3 `<div>` with a pointerdown, pointermove or pointerup handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
-1:00:42 AM [vite-plugin-svelte] src/components/editors/AnimationWindow.svelte:2932:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
+1:06:41 AM [vite-plugin-svelte] src/components/editors/AnimationWindow.svelte:2932:3 `<div>` with a pointerdown, pointermove, pointerup or dblclick handler must have an ARIA role
 https://svelte.dev/e/a11y_no_static_element_interactions
 [sveltekit] ssr_fetch_eager
 Avoid calling `fetch` eagerly during server-side rendering — put your `fetch` calls inside `onMount` or a `load` function instead
 https://svelte.dev/e/kit/ssr_fetch_eager
 200 GET /
 200 GET /_app/env.js
-1:00:47 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
+1:06:45 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
 `bind:this={tabEls[i]}` (src/components/menu/Chat.svelte:245:6) is binding to a non-reactive property
 https://svelte.dev/e/binding_property_non_reactive
-1:00:47 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
+1:06:45 AM [vite] (client) [console.warn] [svelte] binding_property_non_reactive
 `bind:this={tabEls[i]}` (src/components/menu/Chat.svelte:245:6) is binding to a non-reactive property
 https://svelte.dev/e/binding_property_non_reactive
 404 GET /fonts/unicode-font-resolver/font-files/latin/sans-serif.normal.100.woff
-1:00:49 AM [vite] (client) [console.warn] [net] adopting inbound connection as the send channel { peer: "d82cc" }
+1:06:47 AM [vite] (client) [console.warn] [net] adopting inbound connection as the send channel { peer: "10e44" }

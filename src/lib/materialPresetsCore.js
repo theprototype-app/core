@@ -14,7 +14,7 @@
 //     roughnessMap, metalnessMap, emissiveMap, aoMap: dataURL (72 LK1, absent on an older save),
 //     procedural: 'wood'|'stone'|'scales' }   ← built-ins only: the maps are generated on the device
 //   40 F16 adds the THIN-FILM fields (MeshPhysicalMaterial): iridescence, iridescenceIOR,
-//     iridescenceThicknessMin/Max (nm — three's iridescenceThicknessRange), thickness (the
+//     iridescenceThicknessMin/Max (nm — three's iridescenceThicknessMinimum/Maximum), thickness (the
 //     transmission volume). A device may draw fewer of them than the look asks for: the look
 //     TIER (materialTiers.js) drops transmission on a phone and the whole thin-film set in a
 //     headset — the preset, the save and the wire always carry the authored numbers.
@@ -390,12 +390,9 @@ export function snapshotLook(material, label, maps = {}) {
 	for (const key of NUMERIC_FIELDS) {
 		if (typeof material?.[key] === 'number') raw[key] = r4(material[key]);
 	}
-	// 40 F16: three keeps the film thickness as a [min, max] pair
-	const range = material?.iridescenceThicknessRange;
-	if (Array.isArray(range) && range.length === 2) {
-		raw.iridescenceThicknessMin = r4(range[0]);
-		raw.iridescenceThicknessMax = r4(range[1]);
-	}
+	// 40 F16: three names the film thickness ...Minimum / ...Maximum
+	if (typeof material?.iridescenceThicknessMinimum === 'number') raw.iridescenceThicknessMin = r4(material.iridescenceThicknessMinimum);
+	if (typeof material?.iridescenceThicknessMaximum === 'number') raw.iridescenceThicknessMax = r4(material.iridescenceThicknessMaximum);
 	// …and a device drawing a lower look TIER holds the authored numbers beside the material
 	const authored = material?.userData?.lookTierAuthored;
 	if (authored && typeof authored === 'object')

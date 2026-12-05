@@ -8,7 +8,7 @@
 //
 // TIERS (LOCAL, never sent): 'full' = the source at <= 1024 px wide -> a 256 px PMREM;
 // 'low' (Quest / a headset browser / in XR / the governor past "post off" / the user's pin)
-// = box-filtered to 512 px -> a 128 px PMREM. Both draw the sky FROM the prefiltered PMREM
+// = box-filtered to 512 px -> a 256 px PMREM too (r187's smallest face). Both draw the sky FROM the prefiltered PMREM
 // (blur 0 samples its sharpest level, the same angular resolution as the equirect), so the
 // source texture is disposed right after the prefilter and only one texture stays resident.
 //
@@ -412,7 +412,7 @@ async function prefilter(renderer, src, tier) {
 		const texture = target.texture;
 		texture.name = 'hdri:' + src + '|' + tier;
 		pmremTargets.set(texture, target);
-		return { texture, width, size: target.height / 4, ms: Math.round(performance.now() - t0) };
+		return { texture, width, size: target.height, ms: Math.round(performance.now() - t0) };
 	}
 	const img = await parse(source.buffer, source.name);
 	const small = downsampleRGBA(img.data, img.width, img.height, TIER_MAX_WIDTH[/** @type {'full'|'low'} */ (tier)]);
@@ -437,7 +437,7 @@ async function prefilter(renderer, src, tier) {
 	texture.name = 'hdri:' + src + '|' + tier;
 	// the render target owns the GPU memory; keep it reachable for dispose
 	pmremTargets.set(texture, target);
-	return { texture, width: small.width, size: target.height / 4 /* cubeSize */, ms: Math.round(performance.now() - t0) };
+	return { texture, width: small.width, size: target.height /* the cube face */, ms: Math.round(performance.now() - t0) };
 }
 
 /** @param {any} entry */

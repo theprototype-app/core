@@ -11,7 +11,7 @@
 // promise only hands the buffer back; `{ async: true }` uses three's fenced
 // `readRenderTargetPixelsAsync` where it exists (the photo mode's final read, as before).
 // `readPixelsSync` is for the callers that truly cannot wait (listed in the 101-seam STATUS):
-// photoRender's `cubeUvToEquirect`, which swaps the LIVE scene's environment around the read.
+// photoRender's `pmremToEquirect`, which swaps the LIVE scene's environment around the read.
 import * as THREE from 'three';
 
 /** live targets made through the factory @type {Set<THREE.WebGLRenderTarget>} */

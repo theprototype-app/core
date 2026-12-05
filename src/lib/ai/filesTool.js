@@ -361,7 +361,9 @@ async function writeAction(args, by) {
 	const at = item.id;
 	offerUndo({
 		id: 'files-write',
-		text: by + ' changed "' + item.name + '"',
+		// 1.93 B9 (owner): who edited, in one small line — not a card over the scene
+		text: by + ' edited ' + item.name,
+		compact: true,
 		undo: async () => {
 			const now = itemById(at);
 			if (!now) return false;

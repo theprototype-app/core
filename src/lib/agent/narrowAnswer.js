@@ -374,3 +374,27 @@ export function mergeChanged(own, measured) {
 	out.say = sayAll(objects, measured.added ?? 0, measured.removed ?? 0);
 	return out;
 }
+
+/**
+ * fw-mcp-enhance M1 (owner 5 Dec: a small build cost 100-150k tokens, much of it the same facts twice): the SHORT
+ * `changed` block, the default on every editing tool's answer. It keeps the sentence (`say`), the objects the tool's
+ * own answer does not name (a side effect is news: {uuid, name, what}), and `added` / `removed` / `more` when they
+ * are not zero. Bounds, sizes and counts before and after are left out: the sentence says what moved, and
+ * `verbose: true` on the same call (or list_scene) gives the numbers. Pure.
+ * @param {any} block the full block (mergeChanged's) @param {Set<string> | string[]} [named] uuids the tool's own answer names
+ */
+export function terseChanged(block, named = []) {
+	if (!block || typeof block !== 'object' || block.preview === true) return block;
+	const own = named instanceof Set ? named : new Set(named);
+	const { objects, counts: _c, bounds: _b, size: _s, added, removed, more, ...rest } = block;
+	/** @type {any} */
+	const out = { ...rest };
+	if (Array.isArray(objects)) {
+		const rows = objects.filter((/** @type {any} */ o) => o && !own.has(o.uuid)).map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, what: o.what }));
+		if (rows.length) out.objects = rows;
+	} else if (objects !== undefined) out.objects = objects; // a tool's own record (duplicate {array}: objects: 1)
+	if (added) out.added = added;
+	if (removed) out.removed = removed;
+	if (more) out.more = more;
+	return out;
+}

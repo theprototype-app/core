@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
-import { changedFrom, mergeChanged } from '../agent/narrowAnswer.js';
+import { changedFrom, mergeChanged, terseChanged } from '../agent/narrowAnswer.js';
 
 /** tools whose answer carries no `changed`: they read, or what they change is not an object in the scene's tree */
 export const NO_CHANGED = new Set([
@@ -302,7 +302,14 @@ export function endChanged(probe, args, result, baseOf) {
 	if (failed(result) && !measured.objects.length) return result;
 	if (measured.objects.length) keep(probe.caller, probe.name, then, after, measured);
 	if (probe.name === 'undo_last' && Array.isArray(result.undone)) forget(probe.caller, result.undone.length);
-	return { ...result, changed: mergeChanged(result.changed, measured) };
+	const merged = mergeChanged(result.changed, measured);
+	if (args && /** @type {any} */ (args).verbose === true) return { ...result, changed: merged };
+	// fw-mcp-enhance M1: the short block by default; what the tool's own rows already name is not said twice
+	/** @type {string[]} */
+	const own = [];
+	const { changed: _own, ...rows } = result;
+	strings(rows, own);
+	return { ...result, changed: terseChanged(merged, own) };
 }
 
 /** remember a call's two sides (only the objects that changed) for undo_last {preview}

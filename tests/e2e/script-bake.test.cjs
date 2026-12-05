@@ -68,10 +68,10 @@ const startTruth = (page, uuid, seconds) =>
  * clip file `hash` evaluated at t. Runs in the page. Returns the worst angles in degrees.
  */
 const COMPARE = `
-	const THREE = s.THREE;
-	const angle = (a, b) => (2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) * 180) / Math.PI;
-	const truth = window.__bakeTruth;
-	const slerpAt = (k, t) => {
+	var THREE = s.THREE;
+	var angle = (a, b) => (2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) * 180) / Math.PI;
+	var truth = window.__bakeTruth;
+	var slerpAt = (k, t) => {
 		const rows = truth.rows;
 		let i = 1;
 		while (i < rows.length - 1 && rows[i][0] < t) i++;
@@ -80,7 +80,7 @@ const COMPARE = `
 		const qa = new THREE.Quaternion().fromArray(a, 1 + k * 4), qb = new THREE.Quaternion().fromArray(b, 1 + k * 4);
 		return qa.slerp(qb, w).toArray();
 	};
-	const fileAt = (tp, name, t) => {
+	var fileAt = (tp, name, t) => {
 		const n = tp.nodes.findIndex((x) => x.name === name);
 		const tr = tp.tracks.find((x) => x.node === n && x.path === 'rotation');
 		if (!tr) return n >= 0 ? tp.nodes[n].r : null;
@@ -99,7 +99,7 @@ h.run(async () => {
 		connections: [{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'] }]
 	});
 	await installProvider(page, [{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'], lastUsed: Date.now() }]);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 30000);
 	let seq = 0;
 	const ex = async (tool, args = {}) => {
@@ -165,7 +165,7 @@ h.run(async () => {
 		!baked?.error && baked.clip === 'Walk' && baked.seconds === SECONDS && baked.fps === FPS && baked.frames === SECONDS * FPS && baked.rootMotion === 'inplace',
 		'2. one clip "Walk", ' + baked?.seconds + ' s, ' + baked?.frames + ' frames at ' + baked?.fps + ' fps, in place, in ' + (Date.now() - t0) + ' ms'
 	);
-	h.check(baked?.keyed?.length >= 12 && baked.keyed.length <= 21 && baked.bones === 21, '2. ' + baked?.keyed?.length + ' of ' + baked?.bones + ' bones keyed (legs, tail, head)');
+	h.check(baked?.keyed >= 12 && baked.keyed <= 21 && baked.bones === 21, '2. ' + baked?.keyed + " of " + baked?.bones + ' bones keyed (legs, tail, head)');
 	h.check(baked?.samples >= SECONDS * 20, '2. from ' + baked?.samples + ' samples (' + Math.round(baked?.samples / SECONDS) + ' a second)');
 	const listed = await ex('list_clips', { object: fox });
 	h.check(/"Walk"/.test(JSON.stringify(listed ?? null)), '2. list_clips names it on the fox: ' + short(listed, 200));
@@ -175,6 +175,7 @@ h.run(async () => {
 	}, baked?.hash);
 	h.check(item?.name === 'Fox - Walk.tpanim', '2. the file is in the Library: ' + short(item));
 	await page.waitForTimeout(1600); // the truth recording runs past the bake's end
+	await page.evaluate((code) => (window.__bakeCompare = code), COMPARE);
 	const held = await page.evaluate(
 		async ([hash, from]) => {
 			const s = window.__tp.test.v1;
@@ -196,7 +197,36 @@ h.run(async () => {
 					}
 				});
 			}
-			return { worst: Math.round(worst * 1000) / 1000, at, frames: n, duration: tp.duration, fps: tp.fps, format: tp.tpExtras, rootMotion: tp.rootMotion };
+			const shift = {};
+			for (const sh of [-2, -1, 0, 1, 2]) {
+				let w = 0;
+				truth.rows.forEach((row, ri) => {
+					const t = row[0] - from;
+					const r2 = truth.rows[ri + sh];
+					if (t < 0.05 || t > tp.duration - 0.05 || !r2) return;
+					truth.names.forEach((name, k) => {
+						const f = fileAt(tp, name, t);
+						if (f) w = Math.max(w, angle(f, r2.slice(1 + k * 4, 5 + k * 4)));
+					});
+				});
+				shift[sh] = Math.round(w * 1000) / 1000;
+			}
+			const perBone = {}, dts = [];
+			let over = 0;
+			truth.rows.forEach((row, ri) => {
+				const t = row[0] - from;
+				if (ri) dts.push(row[0] - truth.rows[ri - 1][0]);
+				if (t < 0 || t > tp.duration) return;
+				truth.names.forEach((name, k) => {
+					const f = fileAt(tp, name, t);
+					const d = f ? angle(f, row.slice(1 + k * 4, 5 + k * 4)) : 0;
+					if (d > 1) over++;
+					if (d > (perBone[name]?.[0] ?? 0)) perBone[name] = [Math.round(d * 100) / 100, Math.round(t * 1000) / 1000];
+				});
+			});
+			dts.sort((a, b) => a - b);
+			const dtq = [dts[0], dts[dts.length >> 1], dts[dts.length - 1]].map((v) => Math.round(v * 10000) / 10000);
+			return { over, dtq, perBone, shift, worst: Math.round(worst * 1000) / 1000, at, frames: n, duration: tp.duration, fps: tp.fps, format: tp.tpExtras, rootMotion: tp.rootMotion };
 		},
 		[baked?.hash, baked?.from]
 	).catch((e) => ({ error: String(e) }));
@@ -262,7 +292,6 @@ h.run(async () => {
 			},
 			[rows, hash, from]
 		);
-	await page.evaluate((code) => (window.__bakeCompare = code), COMPARE);
 	const pb = await recordPlayback(page, 2500);
 	const pj = await judge(page, pb.rows, baked?.hash, baked?.from);
 	facts.playback = { ...pj, moved: pb.moved };
@@ -294,7 +323,7 @@ h.run(async () => {
 			const names = orig.nodes.filter((n, i) => orig.tracks.some((t) => t.node === i && t.path === 'rotation')).map((n) => n.name);
 			const worst = (x, y, off = 0, to = x.duration) => {
 				let w = 0;
-				for (let t = 0; t <= to + 1e-6; t += 1 / 60) for (const n of names) w = Math.max(w, angle(fileAt(x, n, t), fileAt(y, n, t + off)));
+				for (let t = 0; t <= to + 1e-6; t += 1 / 60) for (const n of names) { const p = fileAt(x, n, t), q = fileAt(y, n, t + off); if (p || q) w = Math.max(w, p && q ? angle(p, q) : 180); }
 				return Math.round(w * 1000) / 1000;
 			};
 			return {

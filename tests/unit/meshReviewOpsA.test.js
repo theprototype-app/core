@@ -562,7 +562,7 @@ describe('ops group A: bugs', () => {
 		expect(audit(om).zeroArea).toEqual([]);
 	});
 
-	it.fails('BUG-A13: single-edge bevel gives the strip a fixed 0..1 uv square: new seams on a seamless mesh (cubeMesh, world uv)', () => {
+	it('BUG-A13: single-edge bevel gives the strip a fixed 0..1 uv square: new seams on a seamless mesh (cubeMesh, world uv)', () => {
 		const c = cubeMesh();
 		const om = build(c.P, c.F, { uv: 'world' });
 		const src = trisWhere(om, (p) => p[1] === 1 || p[2] === -0.5).map((t) => om.view.tFace[t]);
@@ -583,7 +583,7 @@ describe('ops group A: bugs', () => {
 		expect(seamVerts(out)).toBe(0);
 	});
 
-	it.fails('BUG-A15: vertex bevel gives every cap corner one uv (a zero-area uv cap, seams) (cubeMesh, world uv)', () => {
+	it('BUG-A15: vertex bevel gives every cap corner one uv (a zero-area uv cap, seams) (cubeMesh, world uv)', () => {
 		const c = cubeMesh();
 		const om = build(c.P, c.F, { uv: 'world' });
 		const r = ops.bevelVertices(om, [keyOf([0.5, 1, 0.5])], { width: 0.2 });

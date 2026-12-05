@@ -28,7 +28,7 @@ import {
 	axisLeastAlignedWith
 } from './rebuild.js';
 import { insetRegion, moveRegion, triangleComponents, borderOf } from './extrude.js';
-import { inwardSideNormal, polygonTriangles, newellNormal, seesPoint } from './polygon.js';
+import { inwardSideNormal, polygonTriangles, uvInFace, newellNormal, seesPoint } from './polygon.js';
 
 /** @typedef {import('./opMesh.js').OpMesh} OpMesh */
 /** @typedef {import('./rebuild.js').Vec} Vec */
@@ -115,9 +115,51 @@ const clampedBevelWidth = (width, edgeLength) => Math.min(Math.max(width, 1e-4),
 
 // ---- K13 (fw-mesh-kernel stage 4c-2): the vertex and edge bevels on non-star polygons, and their uvs. Each helper
 // below runs only where the soup recipe is WRONG (a fan that folds, a centroid on the far side of an edge, a cap wound
-// against its neighbours); ordinary convex input keeps the old path bit for bit (the 99 K4 parity gate holds it to the
-// frozen soup). The uvs of the old path stay the soup's: BUG-A13 / A15 (seamless uvs for the strip and the cap) are
-// open on a ruling, because the gate's MESHOPS_BIG scan67k rows pin the soup's uvs on a seamless sphere.
+// against its neighbours, fixed uvs on a seamless mesh); ordinary convex input keeps the old path bit for bit (the
+// 99 K4 parity gate holds it to the frozen soup).
+
+/**
+ * Does vertex v carry ONE uv on every corner (no seam there)? Only then is there one mapping for the new corners to
+ * continue. At a seam (every BoxGeometry corner) the faces disagree about the point anyway, and the soup's uvs are
+ * kept there (the 99 K4 parity gate pins them). Untextured = false.
+ * @param {OpMesh} om @param {number} v
+ */
+function uvSeamlessAt(om, v) {
+	const uv = om.mesh.attrs.uv;
+	if (!uv) return false;
+	let u0 = NaN;
+	let v0 = NaN;
+	for (const c of om.mesh.vertexCorners(v)) {
+		const u = uv.data[c * 2];
+		const w = uv.data[c * 2 + 1];
+		if (Number.isNaN(u0)) {
+			u0 = u;
+			v0 = w;
+		} else if (Math.abs(u - u0) > 1e-6 || Math.abs(w - v0) > 1e-6) return false;
+	}
+	return !Number.isNaN(u0);
+}
+
+/**
+ * The uv a point takes in a source region, interpolated in the region's own triangles (`uvInFace`), so a new corner
+ * keeps the face's mapping. @param {import('./rebuild.js').Step} step @param {number[]} tris
+ * @returns {(p: Vec) => number[]}
+ */
+function uvInRegion(step, tris) {
+	const uv = step.om.mesh.attrs.uv;
+	/** @type {number[][]} */
+	const P = [];
+	/** @type {number[][]} */
+	const UV = [];
+	for (const t of tris)
+		for (let k = 0; k < 3; k++) {
+			P.push(pos(step.om, step.verts[t * 3 + k]));
+			const c = cornerOf(step.om, t, k);
+			UV.push(uv ? [uv.data[c * 2], uv.data[c * 2 + 1]] : [0, 0]);
+		}
+	const T = P.map((_, i) => i);
+	return (p) => uvInFace(P, UV, T, p);
+}
 
 /**
  * Would the soup's fan of `points` from points[start] (each triangle turned to face `normal`) turn a triangle over?
@@ -264,6 +306,22 @@ function bevelVertexK(om, v, width, profile, segments) {
 		.sort((x, y) => x.angle - y.angle);
 	const capMaterial = materialOf(om, plan[0].region.tris[0]);
 	const capUv = plan[0].a.uv;
+	// K13 (BUG-A15): the soup gives every cap corner ONE uv (a zero-area uv cap, a seam all round). On a seamless mesh
+	// each corner keeps the uv its regions gave the point (interpolated along its edge), the inner rings and the top
+	// the mean of those; at a uv seam the soup's single uv stays (see uvSeamlessAt)
+	const seamless = uvSeamlessAt(om, v);
+	/** @type {Map<number, number[]>} */
+	const farUv = new Map();
+	if (seamless) for (const entry of plan) for (const o of [entry.a, entry.b]) if (!farUv.has(o.far)) farUv.set(o.far, o.uv);
+	const uvOf = (/** @type {number} */ far) => farUv.get(far) ?? capUv;
+	let centreUv = capUv;
+	if (seamless) {
+		centreUv = [0, 0];
+		for (const o of ordered) {
+			centreUv[0] += uvOf(o.far)[0] / ordered.length;
+			centreUv[1] += uvOf(o.far)[1] / ordered.length;
+		}
+	}
 	// K13 (BUG-A5): the cap must walk each region's new side the other way (b's point -> a's point); the angle order
 	// about the summed normal is that cycle only around a convex corner. Where it is not (a reflex corner, a saddle),
 	// the cap follows the cycle itself
@@ -275,22 +333,11 @@ function bevelVertexK(om, v, width, profile, segments) {
 		!capHasArea(cycle.order.map((far) => /** @type {Vec} */ (offsets.get(far))), centre) ||
 		(ordered.every((o, i) => cycle.next.get(o.far) === ordered[(i + 1) % ordered.length].far) && !fanFolds(ordered.map((o) => o.p), normal, 0));
 	if (!angleOrderHolds && cycle) {
-		// this path is new (no soup output to match): each corner keeps the uv its regions gave the point (interpolated
-		// along its edge), the inner rings and the top the mean of those
-		/** @type {Map<number, number[]>} */
-		const farUv = new Map();
-		for (const entry of plan) for (const o of [entry.a, entry.b]) if (!farUv.has(o.far)) farUv.set(o.far, o.uv);
-		const uvOf = (/** @type {number} */ far) => farUv.get(far) ?? capUv;
-		const centreUv = [0, 0];
-		for (const far of cycle.order) {
-			centreUv[0] += uvOf(far)[0] / cycle.order.length;
-			centreUv[1] += uvOf(far)[1] / cycle.order.length;
-		}
 		const capVerts = bevelCapByCycle(rb, cycle.order, offsets, offsetVertex, centre, width, profile, segments, capMaterial, uvOf, centreUv, ngons);
 		const added = rb.finish(replaced);
 		return { cap: capVerts, ngons: ngons.map((i) => added[i]) };
 	}
-	const ring = ordered.map((o) => ({ v: /** @type {number} */ (offsetVertex.get(o.far)), uv: capUv }));
+	const ring = ordered.map((o) => ({ v: /** @type {number} */ (offsetVertex.get(o.far)), uv: uvOf(o.far) }));
 	/** @type {number[]} */
 	const capVerts = ring.map((c) => c.v);
 	if (segments > 1) {
@@ -303,18 +350,25 @@ function bevelVertexK(om, v, width, profile, segments) {
 		}
 		const top = rb.vertex(add(centre, scale(normal, lift(1))));
 		const n = ordered.length;
+		const ringUv = (/** @type {number} */ j, /** @type {number} */ i) => uvLerp(uvOf(ordered[i % n].far), centreUv, j / segments);
 		for (let j = 0; j + 1 < rings.length; j++)
 			for (let i = 0; i < n; i++)
-				pushQuad(rb, om, [rings[j][i], rings[j][(i + 1) % n], rings[j + 1][(i + 1) % n], rings[j + 1][i]], normal, capMaterial, [capUv, capUv, capUv, capUv]);
+				pushQuad(rb, om, [rings[j][i], rings[j][(i + 1) % n], rings[j + 1][(i + 1) % n], rings[j + 1][i]], normal, capMaterial, [
+					ringUv(j, i),
+					ringUv(j, i + 1),
+					ringUv(j + 1, i + 1),
+					ringUv(j + 1, i)
+				]);
 		const last = rings[rings.length - 1];
+		const lastJ = rings.length - 1;
 		for (let i = 0; i < n; i++)
-			fanPolygon(rb, om, [{ v: top, uv: capUv }, { v: last[i], uv: capUv }, { v: last[(i + 1) % n], uv: capUv }], normal, capMaterial, 0);
+			fanPolygon(rb, om, [{ v: top, uv: centreUv }, { v: last[i], uv: ringUv(lastJ, i) }, { v: last[(i + 1) % n], uv: ringUv(lastJ, i + 1) }], normal, capMaterial, 0);
 		for (let j = 1; j < rings.length; j++) capVerts.push(...rings[j]);
 		capVerts.push(top);
 	} else if (Math.abs(profile) < 1e-3) {
 		fanPolygon(rb, om, ring, normal, capMaterial, 0);
 	} else {
-		const apex = { v: rb.vertex(add(centre, scale(normal, profile * width))), uv: capUv };
+		const apex = { v: rb.vertex(add(centre, scale(normal, profile * width))), uv: centreUv };
 		for (let i = 0; i < ring.length; i++) fanPolygon(rb, om, [apex, ring[i], ring[(i + 1) % ring.length]], normal, capMaterial, 0);
 	}
 	const added = rb.finish(replaced);
@@ -602,8 +656,9 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 		return /** @type {number[] | null} */ (loops.get(face));
 	};
 	/**
-	 * into = the side's inward normal at the edge (K13); reflexA / reflexB = the side keeps that end's vertex (K13)
-	 * @type {{ face: import('./rebuild.js').Region, loop: number[], a: Vec, b: Vec, into: Vec, reflexA: boolean, reflexB: boolean }[]}
+	 * into = the side's inward normal at the edge (K13); reflexA / reflexB = the side keeps that end's vertex (K13);
+	 * uvA / uvB = the uv its strip points take in it (seamless meshes, K13)
+	 * @type {{ face: import('./rebuild.js').Region, loop: number[], a: Vec, b: Vec, into: Vec, reflexA: boolean, reflexB: boolean, uvA: number[] | null, uvB: number[] | null }[]}
 	 */
 	const sides = [];
 	for (const face of faces) {
@@ -613,7 +668,7 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 		const ib = loop.indexOf(vb);
 		if (ia < 0 || ib < 0) continue;
 		if (Math.abs(ia - ib) === 1 || Math.abs(ia - ib) === loop.length - 1)
-			sides.push({ face, loop, a: [0, 0, 0], b: [0, 0, 0], into: [0, 0, 0], reflexA: false, reflexB: false });
+			sides.push({ face, loop, a: [0, 0, 0], b: [0, 0, 0], into: [0, 0, 0], reflexA: false, reflexB: false, uvA: null, uvB: null });
 	}
 	if (sides.length !== 2) return null;
 	const pa = pos(om, va);
@@ -672,6 +727,21 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 		}
 	// both sides reflex at one end: no face there to grow (the vertex would be kept twice)
 	if ((sides[0].reflexA && sides[1].reflexA) || (sides[0].reflexB && sides[1].reflexB)) return null;
+	// K13 (BUG-A13): on a seamless mesh the strip's points take the uv their side face gives them (the soup gave the
+	// strip a fixed 0..1 square and the moved side points their old corner's uv: seams all round). At a uv seam at
+	// either end the soup's uvs stay (see uvSeamlessAt)
+	const seamless = uvSeamlessAt(om, va) && uvSeamlessAt(om, vb);
+	if (seamless)
+		for (const side of sides) {
+			const at = uvInRegion(step, side.face.tris);
+			side.uvA = at(side.a);
+			side.uvB = at(side.b);
+		}
+	/** the strip's uv at ring k on end 'a' / 'b' (seamless only) @param {'a' | 'b'} end @param {number} k */
+	const stripUv = (end, k) =>
+		end === 'a'
+			? uvLerp(/** @type {number[]} */ (sides[0].uvA), /** @type {number[]} */ (sides[1].uvA), k / segments)
+			: uvLerp(/** @type {number[]} */ (sides[0].uvB), /** @type {number[]} */ (sides[1].uvB), k / segments);
 	let outward = add(sides[0].face.normal, sides[1].face.normal);
 	if (dot(outward, outward) < 1e-12) return null;
 	outward = normalize(outward);
@@ -703,7 +773,7 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 			/** @param {number} j @returns {PointCorner | null} */
 			const replacement = (j) => {
 				const x = loop[j];
-				if (x === wk) return side ? { p: atA ? side.a : side.b, uv: vUv } : null;
+				if (x === wk) return side ? { p: atA ? side.a : side.b, uv: (seamless ? (atA ? side.uvA : side.uvB) : null) ?? vUv } : null;
 				const span = sub(pos(om, x), V);
 				const len = length(span);
 				if (len < 1e-9) return null;
@@ -812,7 +882,7 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 			if (pair) return [{ p: pair.before.p, uv: pair.before.uv }, { p: pair.after.p, uv: pair.after.uv }];
 			if (point === va || point === vb) {
 				const atA = point === va;
-				const corner = { p: atA ? side.a : side.b, uv };
+				const corner = { p: atA ? side.a : side.b, uv: (seamless ? (atA ? side.uvA : side.uvB) : null) ?? uv };
 				if (!(atA ? side.reflexA : side.reflexB)) return [corner];
 				// a reflex end: the vertex stays, between the strip's point and the side's other edge
 				const kept = { p: pos(om, point), uv };
@@ -828,12 +898,20 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 	}
 	const stripMaterial = materialOf(om, sides[0].face.tris[0]);
 	for (let k = 0; k < segments; k++)
-		pushQuadP(rb, [rings[k].a, rings[k].b, rings[k + 1].b, rings[k + 1].a], outward, stripMaterial, [
-			[k / segments, 0],
-			[k / segments, 1],
-			[(k + 1) / segments, 1],
-			[(k + 1) / segments, 0]
-		]);
+		pushQuadP(
+			rb,
+			[rings[k].a, rings[k].b, rings[k + 1].b, rings[k + 1].a],
+			outward,
+			stripMaterial,
+			seamless
+				? [stripUv('a', k), stripUv('b', k), stripUv('b', k + 1), stripUv('a', k + 1)]
+				: [
+						[k / segments, 0],
+						[k / segments, 1],
+						[(k + 1) / segments, 1],
+						[(k + 1) / segments, 0]
+					]
+		);
 	for (const miter of [miterA, miterB]) {
 		if (!miter) continue;
 		for (const entry of miter.plan) {
@@ -850,7 +928,17 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 			fanBest(rb, ring, materialOf(om, entry.face.tris[0]), surviving);
 		}
 		const capUv = miter.plan[0].before.uv;
-		fanBest(rb, miter.capRing.map((p) => ({ p, uv: capUv })), stripMaterial, surviving);
+		/** @type {Map<string, number[]>} the uv each cap point already has in a face beside it (seamless only) */
+		const uvAt = new Map();
+		if (seamless) {
+			for (const e of miter.plan) for (const c of [e.before, e.after]) if (!uvAt.has(key(c.p))) uvAt.set(key(c.p), c.uv);
+			const end = miter === miterA ? 'a' : 'b';
+			for (let k = 0; k <= segments; k++) {
+				const p = end === 'a' ? rings[k].a : rings[k].b;
+				if (!uvAt.has(key(p))) uvAt.set(key(p), stripUv(end, k));
+			}
+		}
+		fanBest(rb, miter.capRing.map((p) => ({ p, uv: uvAt.get(key(p)) ?? capUv })), stripMaterial, surviving);
 	}
 	for (const { v, face, loop } of endpoints) {
 		const lp = /** @type {number[]} */ (loop);
@@ -864,17 +952,18 @@ function bevelEdgeK(om, va, vb, width, segments, profile) {
 		const uv = corners.get(v) ?? [0, 0];
 		const end = v === va ? 'a' : 'b';
 		const sidePoint = (/** @type {number} */ k) => (v === va ? rings[k].a : rings[k].b);
+		const sideUv = (/** @type {number} */ k) => (seamless ? stripUv(end, k) : uv);
 		/** @type {PointCorner[]} */
 		const ring = [];
 		for (let i = 1; i < count; i++) {
 			const point = lp[(index + i) % count];
 			ring.push({ p: pos(om, point), uv: corners.get(point) ?? [0, 0] });
 		}
-		ring.unshift({ p: sidePoint(forward ? segments : 0), uv });
+		ring.unshift({ p: sidePoint(forward ? segments : 0), uv: sideUv(forward ? segments : 0) });
 		for (let k = 0; k <= segments; k++) {
 			const at = forward ? k : segments - k;
 			if (at === (forward ? segments : 0)) continue;
-			ring.push({ p: sidePoint(at), uv });
+			ring.push({ p: sidePoint(at), uv: sideUv(at) });
 		}
 		// K13 (BUG-A4): a side reflex at this end kept the vertex, so this face keeps it too, between that side's strip
 		// point and their shared neighbour (ring[0] is the next neighbour's side's point, ring[count] the previous one's)

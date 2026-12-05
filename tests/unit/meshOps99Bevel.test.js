@@ -11,6 +11,40 @@ import * as soup from './fixtures/soupOps99.js';
 import { fixtureSet } from './fixtures/meshOps99Fixtures.js';
 import { editorPartition, opMeshOf, maxDiff, snappedCorners, targetFace, EPS, SNAP } from './fixtures/meshOps99Harness.js';
 
+// K13 (fw-mesh-kernel stage 4, BUG-A13/A15): the soup gives a bevel strip a fixed 0..1 uv square and every cap corner
+// one uv; the kernel interpolates in the source face, an intended divergence. Where it shows (the MESHOPS_BIG scan67k
+// rows of the vertex and edge bevels: a sphere with a seamless uv) the rows check instead that the kernel adds no seam.
+
+/** welded position (the op weld's 1e-4 key) -> every uv its corners carry @param {ArrayLike<number>} positions
+ * @param {ArrayLike<number>} uvs per corner */
+function uvsAtPositions(positions, uvs) {
+	const at = new Map();
+	for (let c = 0; c * 3 < positions.length; c++) {
+		const key = `${Math.round(positions[c * 3] * 1e4)},${Math.round(positions[c * 3 + 1] * 1e4)},${Math.round(positions[c * 3 + 2] * 1e4)}`;
+		let list = at.get(key);
+		if (!list) at.set(key, (list = []));
+		list.push([uvs[c * 2], uvs[c * 2 + 1]]);
+	}
+	return at;
+}
+const oneUv = (list) => list.every((q) => Math.abs(q[0] - list[0][0]) <= 1e-5 && Math.abs(q[1] - list[0][1]) <= 1e-5);
+/**
+ * At every welded position that had ONE uv before, all corners there still share one uv after ("before" = the op mesh
+ * as the editor's weld builds it, so a near-duplicate the weld snaps into one key cell is not counted as a new seam).
+ * A NEW position (a strip / cap corner) must carry one uv too when every picked vertex had one; a bevel at a seam
+ * vertex (the sphere's pole) has no single mapping to continue, so its new points are not judged.
+ * @param {string[]} picked the picked vertices' keys
+ */
+function expectNoNewUvSeam(geometry, neu, picked) {
+	const src = ops.opOutput(ops.beginOp(opMeshOf(geometry, editorPartition(geometry, readTriangles(geometry)))), { order: 'appearance' });
+	const before = uvsAtPositions(src.positions, src.uvs);
+	const after = uvsAtPositions(neu.positions, neu.uvs);
+	const strict = picked.every((k) => before.has(k) && oneUv(before.get(k)));
+	const seams = [];
+	for (const [key, list] of after) if ((before.has(key) ? oneUv(before.get(key)) : strict) && !oneUv(list)) seams.push(key);
+	expect(seams).toEqual([]);
+}
+
 /** soup face bevel + composeFaces vs kernel bevelRegion + opOutput */
 export function bothFaceBevel(geometry, region, options) {
 	const tris = readTriangles(geometry);
@@ -117,7 +151,9 @@ describe('99 K4 family 2: kernel vertex bevel = the soup vertex bevel', () => {
 						expect(maxDiff(neu.positions, old.positions)).toBeLessThanOrEqual(snapped.size ? SNAP * 2 : EPS);
 						expect(neu.faces).toEqual(old.faces);
 						expect(!!neu.uvs).toBe(!!old.uvs);
-						if (old.uvs) expect(maxDiff(neu.uvs, old.uvs)).toBeLessThanOrEqual(snapped.size ? 1e-3 : EPS);
+						// K13 BUG-A15 (see expectNoNewUvSeam)
+						if (old.uvs && fx.name === 'scan67k') expectNoNewUvSeam(geometry, neu, keys);
+						else if (old.uvs) expect(maxDiff(neu.uvs, old.uvs)).toBeLessThanOrEqual(snapped.size ? 1e-3 : EPS);
 						expect(neu.groups).toEqual(old.groups);
 					});
 				}
@@ -200,7 +236,9 @@ describe('99 K4 family 2: kernel edge bevel = the soup edge bevel', () => {
 						expect(maxDiff(neu.positions, old.positions)).toBeLessThanOrEqual(snapped.size ? SNAP * 2 : EPS);
 						expect(Array.from(neu.pairs)).toEqual(Array.from(old.pairs));
 						expect(!!neu.uvs).toBe(!!old.uvs);
-						if (old.uvs) expect(maxDiff(neu.uvs, old.uvs)).toBeLessThanOrEqual(snapped.size ? 1e-3 : EPS);
+						// K13 BUG-A13 (see expectNoNewUvSeam)
+						if (old.uvs && fx.name === 'scan67k') expectNoNewUvSeam(geometry, neu, keys.flatMap((k) => k.split('|')));
+						else if (old.uvs) expect(maxDiff(neu.uvs, old.uvs)).toBeLessThanOrEqual(snapped.size ? 1e-3 : EPS);
 						expect(neu.groups).toEqual(old.groups);
 					});
 				}

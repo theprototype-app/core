@@ -1,3 +1,4 @@
+// @ts-nocheck
 // 113-consent (flag ai-together-3): the words table, the Tour rules, the new grant kinds.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 // row 6 reaches lockControl -> geometries.svelte.js (runes): the shared stub
@@ -600,5 +601,55 @@ describe('113-consent row 6: per-agent object locks (update_objects {lock}), Q7'
 		expect(validateWire({ ...base, agents: { [objs[0].uuid]: 'x'.repeat(65) } })).toBe(false);
 		expect(validateWire({ ...base, agents: ['Claude'] })).toBe(false);
 		expect(validateWire({ ...base, agents: { [objs[0].uuid]: 'Claude' } })).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------- row 7: per-peer undo (the person's own button)
+describe('113-consent row 7: History ▸ Undo <agent>\'s steps', () => {
+	it('splits the agent\'s steps: undo the clean ones newest first, keep the ones someone changed since', async () => {
+		const { peerUndoPlan } = await import('../../src/lib/undoLastCore.js');
+		const log = [
+			{ id: 'L1', peer: 'ag', at: 100, uuids: ['a'], undoable: true },
+			{ id: 'X1', peer: 'other', at: 110, uuids: ['z'], undoable: true },
+			{ id: 'L2', peer: 'ag', at: 200, uuids: ['b'], undoable: true },
+			{ id: 'L3', peer: 'ag', at: 300, uuids: ['c'], undoable: true, undone: true },
+			{ id: 'L4', peer: 'ag', at: 400, uuids: ['d'], undoable: false },
+			{ id: 'L5', peer: 'ag', at: 500, uuids: ['e'], undoable: true },
+			{ id: 'L6', peer: 'ag', at: 600, uuids: ['f'], undoable: true }
+		];
+		// the agent's own later edit is no conflict; a third peer's edit before the step is none either
+		const edits = { ag: [{ at: 650, uuid: 'b', verb: 'moved' }], p3: [{ at: 50, uuid: 'a', verb: 'moved' }, { at: 550, uuid: 'e', verb: 'recolored' }] };
+		// the person at this tab changed `a` after L1 (a step on the local stack)
+		const local = [{ kind: 'transform', uuid: 'a', at: 120 }, { kind: 'transform', uuid: 'f', at: 590 }];
+		const plan = peerUndoPlan(log, 'ag', edits, local);
+		expect(plan.undo.map((l) => l.id)).toEqual(['L6', 'L2']);
+		expect(plan.blocked.map((l) => l.id)).toEqual(['L5', 'L1']);
+		expect(plan.n).toBe(4);
+		expect(plan.k).toBe(2);
+		// steps other agents' own lines and the person's older edits never block
+		expect(peerUndoPlan(log, 'other', edits, local)).toMatchObject({ n: 1, k: 0 });
+		expect(peerUndoPlan([], 'ag', {}, [])).toMatchObject({ n: 0, k: 0, undo: [], blocked: [] });
+	});
+
+	it('the confirm says the master\'s Q8 words (k = 0 leaves the second sentence out)', () => {
+		expect(W.undoMenu('Claude')).toBe("Undo Claude's steps");
+		expect(W.undoConfirm('Claude', 4, 2)).toBe("Undo Claude's last 4 steps? Changes others made stay. 2 steps cannot be undone because someone changed those objects since.");
+		expect(W.undoConfirm('Claude', 3, 0)).toBe("Undo Claude's last 3 steps? Changes others made stay.");
+		expect([W.undoYes, W.undoNo]).toEqual(['Undo', 'Cancel']);
+	});
+});
+
+describe('113-consent row 7: the requests', () => {
+	it('asks the agent\'s page for each clean step, newest first, and stops when the agent has left', async () => {
+		const { peers } = await import('../../src/stores/appStore');
+		const { requestAgentUndos } = await import('../../src/lib/agentLog.js');
+		const sent = [];
+		const conn = { open: true, send: (/** @type {any} */ m) => sent.push(m) };
+		peers.set(/** @type {any} */ ({ peer: { id: 'me' }, connections: { ag: conn } }));
+		expect(requestAgentUndos([{ id: 'L6', peer: 'ag' }, { id: 'L2', peer: 'ag' }])).toBe(2);
+		expect(sent).toEqual([{ type: 'agentundo', id: 'L6' }, { type: 'agentundo', id: 'L2' }]);
+		conn.open = false;
+		expect(requestAgentUndos([{ id: 'L1', peer: 'ag' }])).toBe(0);
+		peers.set(/** @type {any} */ ({}));
 	});
 });

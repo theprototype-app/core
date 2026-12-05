@@ -718,7 +718,6 @@ async function codeTarget(args) {
 	return { request: { source: extOf(r.item.name) === 'js' ? 'script' : 'text', ref: { itemId: r.item.id } }, label: '"' + r.item.name + '"' };
 }
 
-/** @param {any} args @param {string} by */
 /**
  * 113-consent row 4 (Q5): the ONE open Code tab `path` (a file path, a tab title or a tabId) names, or why not: none, more
  * than one, or one with unsaved changes (`blocked: "unsaved"` + the file: never closed, never discarded).
@@ -750,6 +749,7 @@ async function closeTabAction(args, by) {
 	return { closed: tab.title, tabId: tab.id, wasActive, left: /** @type {any[]} */ (get(ws.codeTabs)).length };
 }
 
+/** @param {any} args @param {string} by */
 async function codeAction(args, by) {
 	if (String(args.state ?? '') === 'close_tab' && together3On()) return closeTabAction(args, by);
 	const target = await codeTarget(args);

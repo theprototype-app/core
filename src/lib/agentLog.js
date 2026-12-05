@@ -137,6 +137,20 @@ export function requestAgentUndo(entry) {
 	}
 }
 
+/**
+ * 113 row 7: the person's own "Undo <agent>'s steps": one request per line, newest first, on the same ordered link
+ * (the agent's page undoes each in turn). Stops at the first that cannot be sent.
+ * @param {any[]} lines newest first @returns {number} how many were sent
+ */
+export function requestAgentUndos(lines) {
+	let sent = 0;
+	for (const line of lines) {
+		if (!requestAgentUndo(line)) break;
+		sent++;
+	}
+	return sent;
+}
+
 /** the agent page's handler for an undo request (agentLogRecorder registers it) @type {((id: string, from: string) => void) | null} */
 let undoHandler = null;
 /** @param {((id: string, from: string) => void) | null} fn */

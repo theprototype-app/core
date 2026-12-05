@@ -141,6 +141,9 @@ export function summarizeThread(earlier, selfId) {
  * @property {() => {id: string, name?: string, kind?: string}[]} [peerList] 113: the other open peers (to: a name / "agents")
  * @property {(name: any, people: string[]) => {name?: string, error?: string}} [checkName] 113: the agent-name rule (agentChatCore)
  * @property {() => string[]} [toolNames] 113: this agent's tools, for its status row
+ * @property {() => boolean} [together3] 113-consent: flag ai-together-3 is on
+ * @property {() => boolean} [chatAllowed] 113-consent row 5: the person let this agent post in the Chat
+ * @property {(text: string, mark: {agent: string}) => boolean} [sendChat] 113-consent row 5: post one Chat line, marked as an agent
  */
 
 /**
@@ -521,7 +524,7 @@ export function createInbox(deps) {
 	function reply(o = {}) {
 		const me = self();
 		if (!me) return { ok: false, error: 'not connected yet' };
-		if (o.to === 'chat' && !o.prompt) return sayInChat(o);
+		if (o.to === 'chat' && !o.prompt) return /** @type {any} */ (sayInChat(o));
 		if (typeof o.to === 'string' && o.to && !o.prompt) {
 			const target = resolveTo(o.to);
 			if (target.error) return { ok: false, error: target.error };

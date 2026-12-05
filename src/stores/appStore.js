@@ -1140,7 +1140,7 @@ export const messages = writable([]);
 // merge without duplicates; a local line (a system note, an older peer's message) mints one.
 let chatSeq = 0;
 
-/** @param {{message: string, type: string, sender: any, id?: string, at?: number}} newMessage @param {string} [type] unused @param {any} [sender] unused */
+/** @param {{message: string, type: string, sender: any, id?: string, at?: number, agent?: string}} newMessage @param {string} [type] unused @param {any} [sender] unused */
 export function addMessage(newMessage, type, sender) {
 	const ts = Date.now(); // local receive time — the bubble's clock
 	const id = typeof newMessage.id === 'string' && newMessage.id ? newMessage.id : 'local-' + ++chatSeq + '-' + ts;

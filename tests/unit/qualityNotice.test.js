@@ -39,6 +39,10 @@ describe('quality notice (F12)', () => {
 	it('once per session: an announced toggle is never announced again', () => {
 		expect(toAnnounce(['water', 'post'], ['post'])).toEqual(['water']);
 		expect(toAnnounce(['water'], ['water'])).toEqual([]);
+		// 1.93 B6: no particles in the scene, no "Lowered particles"
+		expect(toAnnounce(['particles', 'shadows'], [], { particles: false })).toEqual(['shadows']);
+		expect(toAnnounce(['particles'], [], { particles: false })).toEqual([]);
+		expect(toAnnounce(['particles'], [], { particles: true })).toEqual(['particles']);
 	});
 
 	it('every toggle in the list has a lowered rule', () => {

@@ -49,6 +49,8 @@ export const VR_MAX_COUNT = 200; // drawRange cap while presenting
 
 /** @type {Map<string, any>} entry key ('ud:'+uuid or nodeId) -> entry */
 const entries = new Map();
+/** 1.93 B6: how many emitters run now (the quality notice names particles only when there are some) */
+export const particleEmitterCount = () => entries.size;
 /** @type {any} scene-root group the Points live under (set by Scene.svelte) */
 let root = null;
 /** @type {any} last objectsGroup seen (for applyBurst outside the tick) */

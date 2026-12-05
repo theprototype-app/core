@@ -14,6 +14,7 @@
 	import { get } from 'svelte/store';
 	import { qualityOverrides, qualityState, keepFullQuality } from '$lib/qualityGovernor';
 	import { simplifiedWater } from '$lib/water/simplifiedNotice.js';
+	import { particleEmitterCount } from '$lib/particleRuntime'; // 1.93 B6 (already in the boot graph: Scene)
 	import { newlyLowered, toAnnounce, noticeText, KEEP_FULL_LABEL } from '$lib/qualityNoticeCore.js';
 	import { FULL_QUALITY } from '$lib/qualityGovernorCore';
 	import { isLocked, globalRenderer } from '../stores/sceneStore';
@@ -55,7 +56,7 @@
 		function flush() {
 			timer = null;
 			if (!pending.size || away()) return; // kept until leaving Play / the headset
-			const keys = toAnnounce([...pending], announced());
+			const keys = toAnnounce([...pending], announced(), { particles: particleEmitterCount() > 0 });
 			pending.clear();
 			if (!keys.length) return;
 			remember(keys);

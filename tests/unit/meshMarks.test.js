@@ -11,7 +11,7 @@ import { buildSurfaceGeometry, edgesKey } from '$lib/subdivView.js';
 const omOf = (src) => ops.opMeshFromArrays(src);
 const boxSrc = () => {
 	const g = new THREE.BoxGeometry(2, 2, 2);
-	return { positions: g.attributes.position.array, index: g.index.array, uv: g.attributes.uv.array };
+	return { positions: g.attributes.position.array, index: /** @type {any} */ (g.index).array, uv: g.attributes.uv.array };
 };
 /** the editor's key of the edge between two points */
 const key = (/** @type {number[]} */ a, /** @type {number[]} */ b) => {
@@ -53,7 +53,7 @@ describe('edge marks (stage 3)', () => {
 		expect(ops.markCounts(om.mesh)).toEqual({ creased: 4, sharp: 0, seams: 0 });
 		expect(ops.markedEdgeKeys(om, 'crease').sort()).toEqual([...topLoop].sort());
 		const { out } = geometryOf(om);
-		expect(out.edges.at.length).toBe(4);
+		expect(out.edges?.at.length).toBe(4);
 		expect(ops.markEdges(om, ops.edgesOfKeys(om, topLoop), { crease: 1 })).toEqual({ error: 'Those edges are already marked that way' });
 		expect(ops.markEdges(om, ops.edgesOfKeys(om, topLoop), { crease: 0 })).toMatchObject({ changed: 4 });
 		expect(ops.markCounts(om.mesh).creased).toBe(0);
@@ -73,7 +73,7 @@ describe('edge marks (stage 3)', () => {
 		const plain = geometryOf(om).g;
 		ops.markEdges(om, ops.edgesOfKeys(om, topLoop), { crease: 1 });
 		const creased = geometryOf(om).g;
-		expect(geometryArrays(creased).arrays.edges.at.length).toBe(4);
+		expect(geometryArrays(creased).arrays.edges?.at.length).toBe(4);
 		expect(geometryArrays(plain).arrays.edges).toBeNull();
 		expect(edgesKey(creased)).not.toBe(edgesKey(plain));
 		const maxY = (/** @type {any} */ g) => {
@@ -121,7 +121,7 @@ describe('mesh health + Repair (owner addition, 5 Dec)', () => {
 		const h = ops.meshHealth(om.mesh);
 		expect(h.openEdges).toBeGreaterThan(0);
 		expect(ops.healthSentence(h)).toMatch(/open edges/);
-		const r = ops.repairMesh(om, { weld: (o) => ops.mergeByDistance(o, 0.001) });
+		const r = /** @type {any} */ (ops.repairMesh(om, { weld: (o) => ops.mergeByDistance(o, 0.001) }));
 		expect('error' in r).toBe(false);
 		expect(r.welded).toBeGreaterThan(0);
 		expect(r.after).toMatchObject({ openEdges: 0, clean: true });
@@ -134,14 +134,14 @@ describe('mesh health + Repair (owner addition, 5 Dec)', () => {
 		for (let i = 0; i < rev.length; i += 3) [rev[i + 1], rev[i + 2]] = [rev[i + 2], rev[i + 1]];
 		const om = omOf({ ...src, index: rev });
 		expect(signedVolume(ops.opOutput(om).positions)).toBeLessThan(0);
-		const r = ops.repairMesh(om, {});
+		const r = /** @type {any} */ (ops.repairMesh(om, {}));
 		expect(r.flipped).toBeGreaterThan(0);
 		expect(signedVolume(ops.opOutput(om).positions)).toBeCloseTo(8, 4);
 		const one = Uint16Array.from(src.index);
 		[one[1], one[2]] = [one[2], one[1]];
 		const om2 = omOf({ ...src, index: one });
 		expect(ops.meshHealth(om2.mesh).flipped).toBeGreaterThan(0);
-		const r2 = ops.repairMesh(om2, {});
+		const r2 = /** @type {any} */ (ops.repairMesh(om2, {}));
 		expect(r2.flipped).toBe(1);
 		expect(r2.after.clean).toBe(true);
 		expect(signedVolume(ops.opOutput(om2).positions)).toBeCloseTo(8, 4);
@@ -152,7 +152,7 @@ describe('mesh health + Repair (owner addition, 5 Dec)', () => {
 		const index = [0, 4, 2, 4, 1, 2, 0, 2, 3, 0, 1, 4];
 		const om = omOf({ positions, index, partition: [[0], [1], [2], [3]] });
 		expect(ops.meshHealth(om.mesh).zeroArea).toBe(1);
-		const r = ops.repairMesh(om, {});
+		const r = /** @type {any} */ (ops.repairMesh(om, {}));
 		expect(r.slivers).toBeGreaterThan(0);
 		expect(r.after.zeroArea).toBe(0);
 		const out = ops.opOutput(om).positions;

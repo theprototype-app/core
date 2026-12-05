@@ -442,5 +442,16 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113: the find detail is in the full text (what_can_you_do), not the listing', !/every node's code, the \.js files/.test(files.description));
 }
 
+// 114 (114-allow-all): "allow everything" is a value of show's existing preference action (no new tool, no new field):
+// the listing names it, and the agent package sends the call as it is (the person answers it on their screen)
+{
+	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
+	const show = cat.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
+	check('114: show lists name all under preference', /name all asks once for all \+ panel\/camera\/code/.test(show?.description ?? ''));
+	check('114: show still has the preference action and the name field, and no new tool name', show.inputSchema.properties.action.enum.includes('preference') && !!show.inputSchema.properties.name && !cat.connector.tools.some((/** @type {any} */ t) => /allow/i.test(t.name)));
+	const r = resolveFamilyCall(cat.connector.families, 'show', { action: 'preference', name: 'all' });
+	check('114: the agent package sends show {preference, name: "all"} as it is', r === null || (r.tool === 'show' && r.args.name === 'all' && r.args.action === 'preference'));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

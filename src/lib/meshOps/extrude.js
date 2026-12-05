@@ -13,6 +13,7 @@
 
 import { isolateTriangles, refaceKeep, appendToView, newGroup, cornerOf } from './opMesh.js';
 import { NONE } from '../meshKernel/kernel.js';
+import { borderQuad, borderOffsets, offsetCollapseDistance, newellNormal, uvInFace } from './polygon.js';
 
 /** @typedef {import('./opMesh.js').OpMesh} OpMesh @typedef {[number, number, number]} Vec */
 
@@ -229,13 +230,14 @@ function detachRegion(om, faces, borderVerts, target, uvAt) {
 /**
  * The soup's pushQuad as a kernel face: corners a, b, c, d wound so the first triangle faces
  * `wantDir`, triangulated a-b-c / a-c-d (or a-c-b / a-d-c flipped), uvs following the corners.
- * @param {OpMesh} om @param {number[]} q [a, b, c, d] vertex IDs @param {number[]} wantDir
+ * `wantDir` null = keep the corners' order (a quad already wound by `borderQuad`).
+ * @param {OpMesh} om @param {number[]} q [a, b, c, d] vertex IDs @param {number[] | null} wantDir
  * @param {number} material @param {number[][] | null} uvs
  */
 function pushQuad(om, q, wantDir, material, uvs) {
 	const m = om.mesh;
 	const [a, b, c, d] = q;
-	const flip = dot(triNormal(pos(om, a), pos(om, b), pos(om, c)), wantDir) < 0;
+	const flip = !!wantDir && dot(triNormal(pos(om, a), pos(om, b), pos(om, c)), wantDir) < 0;
 	// flipped: the soup's triangles [a,c,b] [a,d,c] are the quad a-d-c-b's [0,2,3] [0,1,2]
 	const verts = flip ? [a, d, c, b] : [a, b, c, d];
 	const triangles = flip ? [0, 2, 3, 0, 1, 2] : [0, 1, 2, 0, 2, 3];
@@ -262,9 +264,6 @@ export function extrudeRegion(om, tris, normal, dist) {
 	const walls = border.map((b) => {
 		const p0 = pos(om, b.va);
 		const p1 = pos(om, b.vb);
-		const tn = triangleNormal(om, b.t);
-		let out = cross(sub(p1, p0), tn);
-		const want = dot(out, out) < 1e-12 ? tn : normalize(out);
 		const uvA = uvOf(om, b.ca);
 		const uvB = uvOf(om, b.cb);
 		const along = [uvB[0] - uvA[0], uvB[1] - uvA[1]];
@@ -274,15 +273,17 @@ export function extrudeRegion(om, tris, normal, dist) {
 		const perp = uvLen > 1e-9 ? [(-along[1] / uvLen) * step, (along[0] / uvLen) * step] : [0, step];
 		const uvA2 = [uvA[0] + perp[0], uvA[1] + perp[1]];
 		const uvB2 = [uvB[0] + perp[0], uvB[1] + perp[1]];
-		return { b, want, uvs: [uvA, uvB, uvB2, uvA2], material: m.fMat[b.f] };
+		return { b, uvs: [uvA, uvB, uvB2, uvA2], material: m.fMat[b.f] };
 	});
 	const borderVerts = new Set(border.flatMap((b) => [b.va, b.vb]));
 	const dup = detachRegion(om, faces, borderVerts, (v) => {
 		const p = pos(om, v);
 		return [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]];
 	});
+	// K13 (BUG-A1): a wall is wound by its border side (`borderQuad`), never by an "outward" test: a negative
+	// distance moves the copies the other way and the test flipped every wall against its neighbours
 	const added = walls.map((w) =>
-		pushQuad(om, [w.b.va, w.b.vb, /** @type {number} */ (dup.get(w.b.vb)), /** @type {number} */ (dup.get(w.b.va))], w.want, w.material, m.attrs.uv ? w.uvs : null)
+		pushQuad(om, borderQuad(w.b.va, w.b.vb, /** @type {number} */ (dup.get(w.b.va)), /** @type {number} */ (dup.get(w.b.vb))), null, w.material, m.attrs.uv ? w.uvs : null)
 	);
 	appendToView(om, added);
 	return { walls: added.length };
@@ -331,6 +332,19 @@ function insetPiece(om, piece, t) {
 	/** @param {number[]} q @returns {[number, number]} */
 	const lerpUv = (q) => [q[0] + (uvc[0] - q[0]) * t, q[1] + (uvc[1] - q[1]) * t];
 	const border = borderOf(om, piece, faces);
+	// K13: shrinking toward the centroid is right only while every border side sees the centroid on its
+	// inner side (the piece is star-shaped from it): then no ring quad faces against its side's face and
+	// the old path below is kept, bit for bit. A C / U outline or a piece with a hole has a side that
+	// does not — its ring quad would flip and the cap would grow over it — so that piece is inset by a
+	// per-vertex offset in the face planes instead.
+	const toward = (/** @type {number[]} */ p) => [p[0] + (centroid[0] - p[0]) * t, p[1] + (centroid[1] - p[1]) * t, p[2] + (centroid[2] - p[2]) * t];
+	const star = border.every((b) => {
+		const pa = pos(om, b.va);
+		const pb = pos(om, b.vb);
+		const cn = cross(sub(pb, pa), sub(toward(pb), pa));
+		return dot(cn, cn) > 0 && dot(cn, triangleNormal(om, b.t)) >= 0;
+	});
+	if (!star && t > 0) return insetPieceByOffset(om, faces, border, t);
 	const rings = border.map((b) => {
 		const uvA = uvOf(om, b.ca);
 		const uvB = uvOf(om, b.cb);
@@ -350,6 +364,93 @@ function insetPiece(om, piece, t) {
 	const added = rings.map((r) =>
 		pushQuad(om, [r.b.va, r.b.vb, /** @type {number} */ (dup.get(r.b.vb)), /** @type {number} */ (dup.get(r.b.va))], r.want, r.material, hasUv ? r.uvs : null)
 	);
+	appendToView(om, added);
+	return added.length;
+}
+
+/**
+ * K13 inset of a piece the centroid path folds (not star-shaped from its centroid, or with a hole): every
+ * border vertex moves inward by d along the miter of its two sides' normals (`borderOffsets`, each in its
+ * own face's plane), the other region vertices stay. d = t x the deepest offset at which nothing folds:
+ * the first side collapse (`offsetCollapseDistance`), lowered until no region face's triangle reverses. A
+ * moved corner's uv is interpolated in its own face; ring quads are wound by their border side.
+ * @param {OpMesh} om @param {Set<number>} faces @param {ReturnType<typeof borderOf>} border @param {number} t
+ */
+function insetPieceByOffset(om, faces, border, t) {
+	const m = om.mesh;
+	const hasUv = !!m.attrs.uv;
+	const sides = border.map((b) => ({ a: b.va, b: b.vb, pa: pos(om, b.va), pb: pos(om, b.vb), normal: triangleNormal(om, b.t) }));
+	const dirs = borderOffsets(sides);
+	// every region face as it stands: corner positions, uvs, triangulation and facing (the fold test, the uv source)
+	const faceData = new Map(
+		[...faces].map((f) => {
+			const vs = m.faceVertices(f);
+			const P = vs.map((v) => pos(om, v));
+			const first = m.fFirst[f];
+			return [f, { vs, P, uvs: vs.map((_, i) => uvOf(om, first + i)), tri: Array.from(m.faceTriangles(f)), normal: newellNormal(P) }];
+		})
+	);
+	/** @param {number} v @param {number} d @returns {Vec} */
+	const moved = (v, d) => {
+		const p = pos(om, v);
+		const o = dirs.get(v);
+		return o ? [p[0] + o[0] * d, p[1] + o[1] * d, p[2] + o[2] * d] : p;
+	};
+	/** does any region triangle that faced along its face reverse (or vanish) at offset d @param {number} d */
+	const folds = (d) => {
+		for (const { vs, P, tri, normal } of faceData.values()) {
+			const Q = vs.map((v) => (dirs.has(v) ? moved(v, d) : null));
+			for (let i = 0; i + 2 < tri.length; i += 3) {
+				const [a, b, c] = [tri[i], tri[i + 1], tri[i + 2]];
+				if (!Q[a] && !Q[b] && !Q[c]) continue;
+				if (dot(cross(sub(P[b], P[a]), sub(P[c], P[a])), normal) <= 0) continue;
+				const qa = Q[a] ?? P[a];
+				if (dot(cross(sub(Q[b] ?? P[b], qa), sub(Q[c] ?? P[c], qa)), normal) <= 0) return true;
+			}
+		}
+		return false;
+	};
+	let dMax = offsetCollapseDistance(sides, dirs);
+	if (!Number.isFinite(dMax)) {
+		let size = 0;
+		for (const s of sides) size = Math.max(size, Math.hypot(s.pb[0] - s.pa[0], s.pb[1] - s.pa[1], s.pb[2] - s.pa[2]));
+		dMax = size;
+	}
+	if (folds(dMax * (1 - 1e-9))) {
+		let lo = 0;
+		let hi = dMax;
+		for (let i = 0; i < 48; i++) {
+			const mid = (lo + hi) / 2;
+			if (folds(mid)) hi = mid;
+			else lo = mid;
+		}
+		dMax = lo;
+	}
+	const d = dMax * t;
+	/** the uv of vertex v's moved position in face f (null = not moved: the corner keeps its own)
+	 * @param {number} f @param {number} v */
+	const uvMoved = (f, v) => {
+		const fd = faceData.get(f);
+		if (!fd || !dirs.has(v)) return null;
+		return uvInFace(fd.P, fd.uvs, fd.tri, moved(v, d));
+	};
+	const rings = border.map((b) => ({
+		b,
+		uvs: [uvOf(om, b.ca), uvOf(om, b.cb), uvMoved(b.f, b.vb) ?? uvOf(om, b.cb), uvMoved(b.f, b.va) ?? uvOf(om, b.ca)],
+		material: m.fMat[b.f]
+	}));
+	const borderVerts = new Set(border.flatMap((b) => [b.va, b.vb]));
+	const dup = detachRegion(
+		om,
+		faces,
+		borderVerts,
+		(v) => moved(v, d),
+		hasUv ? (f, _corner, local) => uvMoved(f, /** @type {any} */ (faceData.get(f)).vs[local]) : undefined
+	);
+	const added = rings.map((r) => {
+		const q = borderQuad(r.b.va, r.b.vb, /** @type {number} */ (dup.get(r.b.va)), /** @type {number} */ (dup.get(r.b.vb)));
+		return pushQuad(om, q, null, r.material, hasUv ? r.uvs : null);
+	});
 	appendToView(om, added);
 	return added.length;
 }

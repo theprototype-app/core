@@ -13,6 +13,7 @@
 
 import { isolateTriangles, appendToView, newGroup, cornerOf, NONE } from './opMesh.js';
 import { sub, add, scale, dot, cross, normalize, lerp, triNormal, pos, keyOfPos } from './rebuild.js';
+import { seesPoint, polygonTriangles, signedArea, leastTwistShift } from './polygon.js';
 
 export { keyOfPos };
 
@@ -125,11 +126,12 @@ function removeTriangles(om, tris, keepVerts) {
  * flipped, uvs following the corners. A new logical group (an authored quad).
  * @param {OpMesh} om @param {number[]} q 4 vertex IDs @param {number[][]} p their 4 positions
  * @param {number[]} want @param {number} material @param {number[][] | null} uvs
+ * @param {boolean} [force] the winding decided by the caller (K13: from the loops' own direction), no test
  */
-function addQuad(om, q, p, want, material, uvs) {
+function addQuad(om, q, p, want, material, uvs, force) {
 	const m = om.mesh;
 	const [a, b, c, d] = q;
-	const flip = dot(triNormal(p[0], p[1], p[2]), want) < 0;
+	const flip = force ?? dot(triNormal(p[0], p[1], p[2]), want) < 0;
 	// flipped: the soup's triangles [a,c,b] [a,d,c] are the quad a-d-c-b's [0,2,3] [0,1,2]
 	const verts = flip ? [a, d, c, b] : [a, b, c, d];
 	const triangles = flip ? [0, 2, 3, 0, 1, 2] : [0, 1, 2, 0, 2, 3];
@@ -190,6 +192,9 @@ export function bridgeRegions(om, setA, setB, options = {}) {
 	const cuts = options.cuts ?? 0;
 	const twist = Math.round(options.twist ?? 0) || 0;
 	const invert = !!options.invert;
+	// one piece as both ends would bridge a loop to itself: every wall collapses and the face is lost
+	const inA = new Set(setA);
+	if (setB.some((t) => inA.has(t))) return { error: 'Bridge needs two separate pieces — pick a different face for each end' };
 	const loopA = boundaryLoopOf(om, setA);
 	const loopB = boundaryLoopOf(om, setB);
 	if (!loopA || !loopB) return { error: 'Bridge pieces need one closed boundary each' };
@@ -224,13 +229,61 @@ export function bridgeRegions(om, setA, setB, options = {}) {
 		})
 			.sort((x, y) => x.a - y.a || x.i - y.i)
 			.map((x) => x.i);
-	const orderA = byAngle(PA, centA);
-	const orderB = byAngle(PB, centB);
+	let orderA = byAngle(PA, centA);
+	let orderB = byAngle(PB, centB);
+	// K13: pairing by angle about the centres is right only while each loop is star-shaped from its centre,
+	// i.e. sorting by angle walks the loop in order (either way round); that path is kept as it was. A
+	// concave loop (an L whose centre is its reflex corner) sorts out of order and the walls twist, so
+	// there the loops keep their own order, B runs against A (two ends of one tube face away from each
+	// other), and B's start is the one with the least twist; the walls are wound from the loops (below).
+	/** @param {number[]} order */
+	const inLoopOrder = (order) => {
+		const step = (order[1] - order[0] + n) % n;
+		if (step !== 1 && step !== n - 1) return false;
+		for (let k = 0; k < n; k++) if ((order[(k + 1) % n] - order[k] + n) % n !== step) return false;
+		return true;
+	};
+	const byLoop = !inLoopOrder(orderA) || !inLoopOrder(orderB);
+	/** the walls' winding on the loop path (true = the quad a-d-c-b): set once the caps are gone */
+	let loopFlip = false;
+	if (byLoop) {
+		orderA = PA.map((_, k) => k);
+		const reversed = PB.map((_, k) => (n - k) % n);
+		const tube = Math.sign(signedArea(PA, axisN)) === Math.sign(signedArea(reversed.map((i) => PB[i]), axisN));
+		const raw = tube ? reversed : PB.map((_, k) => k);
+		const shift = leastTwistShift(PA, raw.map((i) => PB[i]), centA, centB);
+		orderB = raw.map((_, k) => raw[(k + shift) % n]);
+	}
 	const tw = ((twist % n) + n) % n;
 	const segs = Math.max(1, Math.round(cuts) + 1);
 	// both caps go first (the soup filters them out, then appends the walls)
 	// (a loose piece's loop vertices stay: the walls stand on them)
 	removeTriangles(om, [...setA, ...setB], new Set([...loopA, ...loopB]));
+	if (byLoop) {
+		// a wall continues loop A's side a(k) -> a(k+1) the way the cap walked it, which meets the face left on
+		// the other side of that side (it walks it the other way). With nothing left there (loose pieces) no
+		// neighbour decides, so the walls take the angle path's guess as ONE vote — facing away from the axis —
+		// and all turn together (a per-wall test is what twisted the winding on a concave loop)
+		const held = [loopA, loopB].some((loop) =>
+			loop.some((v, k) => {
+				const e = m.findEdge(v, loop[(k + 1) % n]);
+				return e !== NONE && m.edgeFaces(e).length > 0;
+			})
+		);
+		if (!held) {
+			let vote = 0;
+			for (let k = 0; k < n; k++) {
+				const a0 = PA[orderA[k]];
+				const a1 = PA[orderA[(k + 1) % n]];
+				const b0 = PB[orderB[(k + tw) % n]];
+				const mid = scale(add(add(a0, a1), add(b0, PB[orderB[(k + 1 + tw) % n]])), 0.25);
+				const t = lengthSq(axis) > 1e-9 ? Math.min(Math.max(dot(sub(mid, centA), axis) / lengthSq(axis), 0), 1) : 0;
+				vote += dot(cross(sub(a1, a0), sub(b0, a0)), sub(mid, add(centA, scale(axis, t))));
+			}
+			loopFlip = vote < 0;
+		}
+		if (invert) loopFlip = !loopFlip;
+	}
 	// ring r (0 = loop A, segs = loop B) vertex for wall column k: the loops' own vertices at the ends,
 	// one shared new vertex per column on every intermediate ring
 	/** @type {number[][]} */
@@ -282,7 +335,7 @@ export function bridgeRegions(om, setA, setB, options = {}) {
 						[k / n, t1]
 					]
 				: null;
-			added.push(addQuad(om, q, [p00, p10, p11, p01], normalize(want), material, uvs));
+			added.push(addQuad(om, q, [p00, p10, p11, p01], normalize(want), material, uvs, byLoop ? loopFlip : undefined));
 		}
 	}
 	appendToView(om, added);
@@ -452,6 +505,13 @@ export function fillHole(om, edges) {
 			}
 			hubFan(centre, uv);
 		}
+	} else if (hubFanFolds(P, centre, normal)) {
+		// K13: the centre is outside the loop or on its outline (a C / U hole, the reflex corner of an L): a hub
+		// fan there folds or leaves zero-area triangles, so the cap is ONE n-gon ear-clipped in its own plane
+		// (the corners' own uvs, no new vertex). A hole the centre sees whole keeps the hub fan below, as before.
+		capFace(loop, UV, polygonTriangles(P));
+		appendToView(om, cap);
+		return { ok: true, loop, loopKeys: P.map(keyOfPos), centroid: false, cap };
 	} else {
 		let u = 0;
 		let v = 0;
@@ -463,6 +523,18 @@ export function fillHole(om, edges) {
 	}
 	appendToView(om, cap);
 	return { ok: true, loop, loopKeys: P.map(keyOfPos), centroid: !convex, cap };
+}
+
+/**
+ * Would a fan from `centre` over the cap ring fold: a hub triangle facing against the ring's Newell normal,
+ * or one with (next to) no area? Only a loop with a usable normal is judged (a ring with none keeps the hub).
+ * @param {Vec[]} P cap ring in cap winding @param {Vec} centre @param {Vec} newell the ring's Newell normal (unnormalised)
+ */
+function hubFanFolds(P, centre, newell) {
+	if (lengthSq(newell) < 1e-16) return false;
+	let size = 0;
+	for (const p of P) size = Math.max(size, lengthSq(sub(p, centre)));
+	return !seesPoint(P, centre, normalize(newell), size * 1e-9);
 }
 
 /**
@@ -528,6 +600,19 @@ export function solidifyRegion(om, triIndices, options = {}) {
 	if (Math.abs(thickness) < 1e-4) thickness = thickness < 0 ? -1e-4 : 1e-4;
 	const sel = [...new Set(triIndices)].filter((t) => t >= 0 && t < om.view.count).sort((a, b) => a - b);
 	if (!sel.length) return { error: 'Select a face first, then Solidify' };
+	// an edge with three or more faces (a fin) has no one side to thicken toward: its vertex normal is a sum
+	// over faces that point every way, and the back copy folds — refuse before anything changes
+	for (const f of new Set(sel.map((t) => om.view.tFace[t]))) {
+		const fv = m.faceVertices(f);
+		for (let i = 0; i < fv.length; i++) {
+			const e = m.findEdge(fv[i], fv[(i + 1) % fv.length]);
+			if (e !== NONE && m.edgeFaces(e).length > 2)
+				return {
+					error:
+						'Solidify needs a surface where every edge has at most two faces — an edge in this selection has three or more (a fin). Split the faces off that edge or select one side, then Solidify.'
+				};
+		}
+	}
 	const border = borderSides(om, sel);
 	const faces = isolateTriangles(om, sel);
 	for (const d of border) {

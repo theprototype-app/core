@@ -443,7 +443,7 @@ const near = (a, b, tol) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThan
 // ======================================================================================== BUGS (red now)
 
 describe('ops group A: bugs', () => {
-	it.fails('BUG-A1: extrude with a negative distance winds every wall against its neighbours (cubeMesh, top -0.5)', () => {
+	it('BUG-A1: extrude with a negative distance winds every wall against its neighbours (cubeMesh, top -0.5)', () => {
 		const c = cubeMesh();
 		const om = build(c.P, c.F, { uv: 'world' });
 		ops.extrudeRegion(om, trisFacing(om, [0, 1, 0]), [0, 1, 0], -0.5);
@@ -452,7 +452,7 @@ describe('ops group A: bugs', () => {
 		near(volume(om), 0.5, 1e-6); // the cube with a 0.5-deep pocket
 	});
 
-	it.fails('BUG-A2: inset of a non-star n-gon (cShapedPrism top cap, centroid outside) flips ring quads and grows the cap', () => {
+	it('BUG-A2: inset of a non-star n-gon (cShapedPrism top cap, centroid outside) flips ring quads and grows the cap', () => {
 		const c = cShapedPrism();
 		const om = build(c.P, c.F, { uv: 'world' });
 		ops.insetRegion(om, trisFacing(om, [0, 1, 0]), 0.3);
@@ -460,7 +460,7 @@ describe('ops group A: bugs', () => {
 		near(areaWhere(om, (p) => p[1] === 1), 3.28, 1e-6); // an inset keeps the cap's footprint
 	});
 
-	it.fails('BUG-A3: inset of a region with a hole (gridPlane 3x3 minus the centre) flips the inner ring and covers the hole', () => {
+	it('BUG-A3: inset of a region with a hole (gridPlane 3x3 minus the centre) flips the inner ring and covers the hole', () => {
 		const g = gridPlane(3, 1, [[1, 1]]);
 		const om = build(g.P, g.F, { uv: 'world' });
 		ops.insetRegion(om, [...Array(om.view.count).keys()], 0.2);
@@ -488,7 +488,7 @@ describe('ops group A: bugs', () => {
 		near(volume(om), 3, 0.02);
 	});
 
-	it.fails('BUG-A6: fill of a non-star concave hole (cShapedPrism without its top) fans from a centroid outside the loop', () => {
+	it('BUG-A6: fill of a non-star concave hole (cShapedPrism without its top) fans from a centroid outside the loop', () => {
 		const om = build(...Object.values(withoutFaces(cShapedPrism(), [0])));
 		const before = new Set(liveFaces(om));
 		const r = ops.fillHole(om, ops.edgesOfKeys(om, [ek([0, 1, 0], [3, 1, 0])]));
@@ -525,7 +525,7 @@ describe('ops group A: bugs', () => {
 		near(areaWhere(om, () => true), 9, 1e-6);
 	});
 
-	it.fails('BUG-A9: bridging two concave loops pairs vertices by angle about the centre and twists walls (lPlates)', () => {
+	it('BUG-A9: bridging two concave loops pairs vertices by angle about the centre and twists walls (lPlates)', () => {
 		const fx = lPlates();
 		const om = build(fx.P, fx.F);
 		const r = ops.bridgeRegions(om, trisWhere(om, (p) => p[1] === 0), trisWhere(om, (p) => p[1] === 1));
@@ -538,7 +538,7 @@ describe('ops group A: bugs', () => {
 		expect(twisted).toEqual([]);
 	});
 
-	it.fails('BUG-A10: bridge of a piece with itself returns ok and deletes the face (cubeMesh top as both pieces)', () => {
+	it('BUG-A10: bridge of a piece with itself returns ok and deletes the face (cubeMesh top as both pieces)', () => {
 		const c = cubeMesh();
 		const om = build(c.P, c.F);
 		const top = trisFacing(om, [0, 1, 0]);
@@ -555,7 +555,7 @@ describe('ops group A: bugs', () => {
 		expectClean(audit(om));
 	});
 
-	it.fails('BUG-A12: fill of an L-shaped hole puts the hub ON the reflex corner: two zero-area cap triangles (lShapedPrism)', () => {
+	it('BUG-A12: fill of an L-shaped hole puts the hub ON the reflex corner: two zero-area cap triangles (lShapedPrism)', () => {
 		const om = build(...Object.values(withoutFaces(lShapedPrism(), [0])));
 		const r = ops.fillHole(om, ops.edgesOfKeys(om, [ek([0, 1, 0], [2, 1, 0])]));
 		expect(r.ok).toBe(true);
@@ -600,7 +600,7 @@ describe('ops group A: bugs', () => {
 		else expect(r.skipped).toBe(1);
 	});
 
-	it.fails('BUG-A17: solidify of a non-manifold fin is accepted and stores a face with a flipped triangle (finEdge)', () => {
+	it('BUG-A17: solidify of a non-manifold fin is accepted and stores a face with a flipped triangle (finEdge)', () => {
 		const fx = finEdge();
 		const om = build(fx.P, fx.F);
 		const r = ops.solidifyRegion(om, [...Array(om.view.count).keys()], { thickness: 0.1 });

@@ -558,7 +558,7 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 		expect(new Float32Array(geo.colors).length).toBe(108);
 	});
 
-	it('vertex colours stay through an edit that keeps the vertex count, come back on undo after one that does not', async () => {
+	it('vertex colours stay through an edit (they ride the kernel op since K-attr) and come back on undo', async () => {
 		const colors = CUBE.vertices.map(() => [1, 0, 0]);
 		const r = await call('create_mesh', { ...CUBE, colors });
 		const uuid = r.created[0].uuid;
@@ -566,7 +566,10 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 		expect(ex.updated[0].ok).toBe(true);
 		const c = live(uuid).geometry.attributes.color;
 		expect(c.count).toBe(live(uuid).geometry.attributes.position.count);
-		expect(c.getY(0)).toBe(1); // a changed count resets to white
+		// fw-mesh-kernel 1b (DESIGN K-attr): vertex colour rides the kernel op, so the extrude keeps red (it used to
+		// reset to white when the count changed); every new corner takes its vertex's colour
+		expect([c.getX(0), c.getY(0), c.getZ(0)]).toEqual([1, 0, 0]);
+		for (let i = 0; i < c.count; i++) expect(c.getY(i), `corner ${i} green`).toBe(0);
 		history.undo();
 		const back = live(uuid).geometry.attributes.color;
 		expect([back.getX(0), back.getY(0), back.getZ(0)]).toEqual([1, 0, 0]);

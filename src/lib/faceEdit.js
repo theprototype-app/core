@@ -5708,7 +5708,7 @@ function heldOpMesh(ops, geometry, partition, partner) {
 	// 110-named-parts-2: the part bits ride the material tag (fMat) through every kernel operator, so a face made from
 	// a part's face (a wall, a ring, a grid cell, a survivor) is in its parts; commitMesh takes them out again
 	const source = parts
-		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry) }
+		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry), userData: { __edges: edges } } // K9: the marks too
 		: geometry;
 	const om = ops.opMeshFromGeometry(source, partition(), knownIds(geometry));
 	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, parts, edges, partner, om };
@@ -7523,7 +7523,7 @@ function opResult(om) {
 /** an op mesh's output triangles as a commit state: Float32 positions, the slot runs (null = all slot 0) and the uvs
  * (null = untextured) — trisToPositions / trisToGroups / trisToUVs of its soup, without the soup @param {any} om */
 function opState(om) {
-	const { positions, uv, material, count } = kernelOps().opTriangles(om);
+	const { positions, uv, material, count, edges } = kernelOps().opTriangles(om);
 	/** @type {any[] | null} */
 	let groups = null;
 	let any = false;
@@ -7540,7 +7540,8 @@ function opState(om) {
 			slot = next;
 		}
 	}
-	return { positions: Float32Array.from(positions), groups, uvs: uv ? Float32Array.from(uv) : null };
+	// K9: the op's marks ride the state (null = none: the commit clears); a state without the key carries by count
+	return { positions: Float32Array.from(positions), groups, uvs: uv ? Float32Array.from(uv) : null, edges };
 }
 
 /** an adjust result's commit state (its flat `state`, else its soup's) @param {any} result

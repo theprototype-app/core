@@ -73,6 +73,7 @@ function libraryRef(items, ref, ext) {
 /** the resolvers timelineCore reads the scene through */
 async function sceneCtx() {
 	const sounds = await libraryOf('audio');
+	const media = [...(await libraryOf('video')), ...(await libraryOf('image'))]; // 77: a video track's clips and stills
 	const clipNames = await clipNamesFn();
 	return {
 		object: (/** @type {any} */ ref) => {
@@ -82,6 +83,10 @@ async function sceneCtx() {
 		sound: (/** @type {any} */ ref) => {
 			const s = libraryRef(sounds, ref, '[a-z0-9]+');
 			return s ? { hash: s.hash, name: s.name } : null;
+		},
+		media: (/** @type {any} */ ref) => {
+			const m = libraryRef(media, ref, '[a-z0-9]+');
+			return m ? { hash: m.hash, name: m.name, kind: m.kind } : null;
 		},
 		value: (/** @type {string} */ uuid, /** @type {string} */ path) => getProp(findObject(uuid), path),
 		clipNames,
@@ -96,10 +101,12 @@ async function clipNamesFn() {
 	return (/** @type {string} */ uuid) => [...ap.clipList(uuid).map((c) => c.name), ...ai.clipInfo(uuid).map((c) => c.name)];
 }
 
-/** the sounds a sequence names reach every peer (the Timeline's own sendAsset on pick) @param {any} doc */
+/** the sounds and clips a sequence names reach every peer (the Timeline's own sendAsset on pick) @param {any} doc */
 async function shareSounds(doc) {
 	const hashes = new Set();
 	for (const tr of doc?.tracks ?? []) if (tr.kind === 'audio') for (const it of tr.items) if (it.sound) hashes.add(it.sound);
+	// 77: a video track's clips too (the cut-a editor's sendAsset on pick)
+	for (const tr of doc?.tracks ?? []) if (tr.kind === 'video') for (const it of tr.items) if (it.src) hashes.add(it.src);
 	if (!hashes.size) return;
 	const { sendAsset } = await import('../assetShare');
 	for (const h of hashes) void sendAsset(h);

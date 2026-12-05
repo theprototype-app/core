@@ -110,10 +110,12 @@ h.run(async () => {
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the owner\'s case: Code close over an unsaved notes.md ===');
+	// sections 1-2 run at the person's own Tour pace (Settings ▸ AI), so no reset (which forgets This time) is needed
+	await page.evaluate(() => window.__tp.test.v1.safeStorage.setItem('tp:ai:show-pace', 'tour'));
 	const tabId = await page.evaluate(async () => {
 		const v = window.__tp.test.v1;
 		await v.explorer.loadExplorer();
-		const item = await v.explorer.addItemFromBytes(new TextEncoder().encode('# notes\n').buffer, 'notes.md', null);
+		const item = await v.explorer.addItemFromBytes(new TextEncoder().encode('// notes\n').buffer, 'notes.md', null);
 		/** @type {any} */ (window).__e2eNotes = item.id;
 		return v.codeWorkspace.openCode({ source: 'script', ref: { itemId: item.id } });
 	});
@@ -124,7 +126,7 @@ h.run(async () => {
 	await until(() => page.locator('.cm-editor').count(), (n) => n > 0, 20000);
 	const dirtyNow = () => page.evaluate((id) => window.__tp.test.v1.codeWorkspace.dirtyTabs().some((t) => t.id === id), tabId);
 	for (let i = 0; i < 20; i++) {
-		await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.setTabCode(id, '# notes\nan unsaved line\n'), tabId);
+		await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.setTabCode(id, '// notes\n// an unsaved line\n'), tabId);
 		await page.waitForTimeout(500);
 		if (await dirtyNow()) break;
 	}
@@ -158,7 +160,6 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. close_tab: unsaved is never closed; Discard asks each time; saved, it closes ===');
-	await reset();
 	const ct1 = await show({ action: 'code', state: 'close_tab', path: 'notes.md' });
 	const blk = ct1?.result?.blocked ?? ct1?.error?.blocked ?? ct1?.error?.data?.blocked;
 	h.check((blk === 'unsaved' || /unsaved/.test(err(ct1))) && /notes\.md/.test(short(ct1)), `close_tab over unsaved notes.md: blocked "unsaved" + the file (${short(ct1)})`);
@@ -185,6 +186,7 @@ h.run(async () => {
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. Tour: asked on screen, the chip, tourUntil, Stop, No sticks ===');
+	await page.evaluate(() => window.__tp.test.v1.safeStorage.removeItem('tp:ai:show-pace'));
 	await reset();
 	const t0 = await asked('show', { action: 'pace', pace: 'tour' }, 'No', 'Let Claude Code show you things faster', CODE);
 	h.check(res(t0.first).needsConfirm === true && t0.shown === true, `Claude Code asks for Tour mode, on screen (${short(t0.first)})`);

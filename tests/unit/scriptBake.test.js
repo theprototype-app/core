@@ -1,3 +1,4 @@
+// @ts-nocheck — plain objects stand in for bones and clips
 // 96 R7 (lane mac-96-bake): the pure half of baking a script's bone poses to a .tpanim (scriptBake.bakedTracks)
 // and the round trip through the shipped writers (tpFromThreeClip -> resample -> encode / decode -> split / join).
 import { describe, it, expect } from 'vitest';

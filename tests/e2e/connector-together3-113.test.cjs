@@ -179,6 +179,17 @@ h.run(async () => {
 	}
 	const titles = () => page.evaluate(() => { let t = []; window.__tp.test.v1.codeWorkspace.codeTabs.subscribe((v) => (t = v))(); return t.map((x) => x.title); });
 	h.check((await until(titles, (t) => Array.isArray(t) && t.includes('notes.md'))) ?.includes?.('notes.md') === true, 'notes.md is open again, saved');
+	// the reopened editor (lazy CodeMirror) writes its buffer back seconds later: settle the tab saved (agent-fixes-1921's cleanCode)
+	await until(() => page.locator('.cm-editor').count(), (n) => n > 0, 20000);
+	const clean = async () => {
+		for (let i = 0; i < 20; i++) {
+			const dirty = await page.evaluate(() => { const v = window.__tp.test.v1.codeWorkspace; const t = v.dirtyTabs().find((x) => x.title === 'notes.md'); if (t) v.setTabCode(t.id, t.saved); return !!t; });
+			await page.waitForTimeout(500);
+			if (!dirty && !(await page.evaluate(() => window.__tp.test.v1.codeWorkspace.dirtyTabs().some((x) => x.title === 'notes.md')))) return true;
+		}
+		return false;
+	};
+	h.check(await clean(), 'premise: the reopened notes.md reads saved');
 	const ct2 = await asked('show', { action: 'code', state: 'close_tab', path: 'notes.md' }, 'This time', 'open and close code tabs for you');
 	h.check(res(ct2.first).needsConfirm !== true || ct2.shown === true, `the code kind asks with the widened words (${short(ct2.first)})`);
 	h.check(!err(ct2.final), `saved, close_tab closes it (${short(ct2.final)})`);

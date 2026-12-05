@@ -121,11 +121,12 @@ h.run(async () => {
 	h.check((await card()) === null, 'the card is gone');
 	const g = await call('show', pref('gizmo_style', 'box'));
 	h.check(res(g).needsConfirm === undefined && res(g).value === 'box' && /back/.test(String(res(g).undo)), `box gizmo, no question, with Back (${short(g)})`);
+	// show's line is one toast that the next line replaces: read it now
+	h.check((await toastTexts()).some((t) => /Claude set Gizmo style to box on this device/.test(t)), 'the change leaves its line');
 	const p = await call('show', pref('two_finger_pan', false));
 	h.check(res(p).needsConfirm === undefined && (await stored()).pan === false, `two-finger pan off, no question (${short(p)})`);
 	const ex = await call('show', { action: 'panel', name: 'Explorer', state: 'open' });
 	h.check(res(ex).needsConfirm === undefined && !err(ex), `the Explorer opens, no question (${short(ex)})`);
-	h.check((await toastTexts()).some((t) => /Claude set Gizmo style to box on this device/.test(t)), 'each change leaves its line');
 	h.check((await asked()) - asked0 === 1, `done in one try: one question in all (${(await asked()) - asked0})`);
 	if (hasDrawerOnly) await page.evaluate(() => window.__tp.test.v1.toastsInDrawerOnly.set(false));
 
@@ -157,7 +158,7 @@ h.run(async () => {
 	const no = await call('show', pref(undefined, undefined, { confirmId: res(other).confirmId, wait: 10 }), 'g_2');
 	h.check(res(no).cancelled === true, `No (${short(no)})`);
 	const again = await call('show', pref('all'), 'g_2');
-	h.check(res(again).denied === true && res(again).needsConfirm === undefined && (await card()) === null, `not asked again this session (${short(again)})`);
+	h.check(/said no .* not asked again this session/.test(err(again)) && res(again).needsConfirm === undefined && (await card()) === null, `not asked again this session (${short(again)})`);
 
 	console.log('\n=== 7. This session ends when the connector disconnects ===');
 	const ask7 = await call('show', pref('all'));

@@ -41,7 +41,7 @@ function dataLine(line) {
 	if (/^"[^"]*"\s*:/.test(t)) return true; // a JSON member on its own line
 	if (/^\|.*\|$/.test(t) || /^[|:\-\s]{3,}$/.test(t)) return true; // a table row, a rule
 	if (/^[=*_~-]{3,}$/.test(t)) return true;
-	if (/^[⚙🔧▶→]/u.test(t)) return true; // a tool activity line
+	if (/^[\u2699\u{1F527}▶→]/u.test(t)) return true; // a tool activity line (a gear, a wrench, an arrow)
 	return false;
 }
 

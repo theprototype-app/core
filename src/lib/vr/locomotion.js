@@ -12,7 +12,7 @@ import {
 	editorMode
 } from '../../stores/sceneStore';
 import { moduleWorldChildren } from '../moduleWorld';
-import { teleportVerdictPure, shrinkBox, BOUNDS_INSET, PROBE_HEIGHT } from '../teleportRules';
+import { teleportVerdictPure, shrinkBox, BOUNDS_INSET, PROBE_HEIGHT, teleportArms, teleportStickLatch } from '../teleportRules';
 import { walkable as dungeonWalkable } from '../dungeonPlay';
 import { resolvePlaySettings, playPublishers } from '../playSettings';
 // 60 Q1: the spawn read every spawn path shares (a Play here override first, else the scene's)
@@ -337,14 +337,12 @@ export function teleportTo(point) {
 	executeTeleport(new THREE.Vector3().fromArray(point), true);
 }
 
-/** Does a right-stick position arm the teleport arc? (up + more up than sideways). Pure for tests. @param {number} x @param {number} y */
-export function teleportArms(x, y) {
-	return y < -0.7 && Math.abs(y) > Math.abs(x);
-}
+// the pure stick rule lives in teleportRules (unit-tested there); the suites still read it here (vrControls)
+export { teleportArms };
 
-/** Teleport state for tests (157) @returns {{enabled: boolean, engaged: boolean}} */
+/** Teleport state for tests (157) @returns {{enabled: boolean, engaged: boolean, ready: boolean}} */
 export function teleportState() {
-	return { enabled: get(vrTeleportEnabled), engaged: S.teleportEngaged };
+	return { enabled: get(vrTeleportEnabled), engaged: S.teleportEngaged, ready: S.teleportReady };
 }
 
 /** @param {any} session */
@@ -364,8 +362,11 @@ export function updateTeleport(session) {
 	}
 
 	if (!S.teleportEngaged) {
-		// stick pushed clearly UP and more up than sideways -> arm (one-handed: the press held)
-		if (one ? held : teleportArms(x, y)) {
+		// stick pushed clearly UP and more up than sideways -> arm (one-handed: the press held); vr-teleport-recentre:
+		// only once the stick came back to centre after navigation stood down (frame.js), as snap turn's latch
+		const latch = teleportStickLatch(S.teleportReady, x, y, one, held);
+		S.teleportReady = latch.ready;
+		if (latch.aim) {
 			S.teleportEngaged = true;
 			contentBoundsCache = null; // re-measured once per aim
 		} else {

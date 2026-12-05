@@ -275,6 +275,8 @@
 		showGrid, pokeScene, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	// 80a K1: an object another peer holds shows read-only, with who and Request control
 	import { myLocks, holderNow } from '$lib/lockHeld';
+	// fw-mesh-features: subdivision as an object property (levels 0-3, drawn live over the cage)
+	import { subdivOf, isSubdivisible, setSubdivision, applySubdivision, subdivDisplay, SUBDIV_MAX_LEVELS } from '$lib/subdivProp';
 	import { heldReadOnly } from '$lib/ui/heldReadOnly';
 	import HeldBanner from './HeldBanner.svelte';
 	// 16-P3: grid + snapping prefs (LOCAL, like the clip planes)
@@ -4361,6 +4363,53 @@
 				     with a corner radius. Never automatic: the shape stays the same, the file gets smaller and the
 				     Geometry rows come back. One undo step. -->
 				{#await import('./RoundedBoxOffer.svelte') then m}<m.default offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />{/await}
+			{/if}
+
+			{#if $sceneRevision >= 0 && !multiCount && isSubdivisible($selectedObject) && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.terrain}
+				{@const sd = subdivOf($selectedObject)}
+				{@const shown = $subdivDisplay[$selectedObject.uuid]}
+				<!-- fw-mesh-features stage 1: Subdivision is a PROPERTY (the geometry stays the cage); Apply makes it real
+				     geometry in one undo step. The words say when this device draws a lower level than the stored one. -->
+				<Section variant="panel" label="Subdivision" aliases={['Subdivide', 'Smooth surface', 'Catmull-Clark']}>
+					<div class="ui-row items-center gap-2">
+						<span class="w-20 shrink-0 text-xs text-text-muted">Levels</span>
+						<div id="subdiv-levels" class="flex flex-wrap gap-1" role="group" aria-label="Subdivision levels" use:roving={PILLS}>
+							{#each Array.from({ length: SUBDIV_MAX_LEVELS + 1 }, (_, i) => i) as lv (lv)}
+								<button
+									id={`subdiv-level-${lv}`}
+									class={'ui-chip ' + ((sd?.levels ?? 0) === lv ? 'ins-chip-on' : '')}
+									aria-pressed={(sd?.levels ?? 0) === lv}
+									title={lv === 0 ? 'Off: the cage only' : `Draw the smooth surface ${lv} level${lv === 1 ? '' : 's'} deep`}
+									onclick={() => setSubdivision($selectedObject.uuid, lv ? { levels: lv, uv: sd?.uv ?? 'linear' } : null)}>{lv === 0 ? 'Off' : lv}</button
+								>
+							{/each}
+						</div>
+					</div>
+					{#if sd}
+						<InsToggle
+							id="subdiv-uv-smooth"
+							checked={sd.uv === 'smooth'}
+							onchange={(/** @type {any} */ e) => setSubdivision($selectedObject.uuid, { levels: sd.levels, uv: e.target.checked ? 'smooth' : 'linear' })}
+						>
+							Smooth UVs
+						</InsToggle>
+						{#if shown && shown.shown < shown.levels}
+							<p id="subdiv-held" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-warn-text">
+								Showing level {shown.shown} on this device: {shown.why}
+							</p>
+						{/if}
+						<UiButton
+							id="subdiv-apply"
+							size="sm"
+							variant="outline"
+							title="Make the smooth surface real geometry (one undo step)"
+							onclick={async () => {
+								const r = await applySubdivision($selectedObject.uuid);
+								if (!r.ok) showToast(r.error);
+							}}>Apply</UiButton
+						>
+					{/if}
+				</Section>
 			{/if}
 
 			{#if geoParams?.gtype === 'Vector' && !meshEditedLock && !multiCount}

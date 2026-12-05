@@ -6,6 +6,7 @@ import { showToast } from '../../stores/appStore';
 import { isEditOverlay } from '../editOverlays';
 import { carrierKindOf } from '../proxyCarrier.js'; // 102-int-2
 import { parkAnimatedAtBase } from '../flowRuntime';
+import { subdivExportGeometry } from '../subdivProp'; // fw-mesh-features
 import { saveBytes } from '../saveAs';
 import { writeStl, write3mf, openEdges, partsBounds, partTriangles, MM_PER_M } from './print3dCore';
 
@@ -73,6 +74,9 @@ export function collectParts(uuids) {
 				// 102-int-2: a splat's proxy box and a decal's placeholder sheet are not printable parts
 				if (carrierKindOf(o) === 'splat' || carrierKindOf(o) === 'decal') return;
 				seen.add(o);
+				// fw-mesh-features: a subdivided mesh prints its surface at the stored level, not the cage
+				const surface = subdivExportGeometry(o);
+				if (surface) o = Object.assign(Object.create(o), { geometry: surface });
 				const index = indexOf(o.geometry);
 				if (o.isInstancedMesh) {
 					const m = new THREE.Matrix4();
@@ -159,6 +163,17 @@ export function exportScene(uuids) {
 			// 102-int-2: a splat (proxy box) or a decal (placeholder sheet) would export as an empty box or sheet
 			if (carrierKindOf(root) === 'splat' || carrierKindOf(root) === 'decal') continue;
 			const copy = root.clone();
+			// fw-mesh-features: clone() keeps the tree's order, so a pair walk finds each subdivided source's copy
+			/** @type {any[]} */
+			const sources = [];
+			root.traverse((/** @type {any} */ o) => void sources.push(o));
+			let at = 0;
+			copy.traverse((/** @type {any} */ o) => {
+				const surface = subdivExportGeometry(sources[at++]);
+				if (!surface) return;
+				o.geometry = surface;
+				delete o.userData.subdiv;
+			});
 			root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
 			/** @type {any[]} */
 			const drop = [];

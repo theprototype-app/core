@@ -131,6 +131,45 @@ export async function applySubdivision(uuid) {
 	}
 }
 
+/**
+ * The geometry a FILE EXPORT (GLTF, STL, OBJ, 3MF, USDZ) writes for `object`: the subdivided surface at the STORED
+ * level (never this device's clamp), or null for "write the object as it is". A scene SAVE (.tp / .tpscene) keeps the
+ * cage + property instead: only exports for other tools bake. Null when the view is not loaded (nothing subdivided
+ * has been seen) or the build fails (the cage is written, as it is drawn).
+ * @param {any} object @returns {any}
+ */
+export function subdivExportGeometry(object) {
+	const sd = subdivOf(object);
+	if (!sd || !view || !isSubdivisible(object)) return null;
+	const shown = get(subdivDisplay)[object.uuid]?.shown;
+	if (shown === sd.levels) {
+		const g = view.surfaceGeometry(object);
+		if (g) return g;
+	}
+	try {
+		return view.buildSurfaceGeometry(object.geometry, sd.levels, sd.uv, Array.isArray(object.material)).geometry;
+	} catch (err) {
+		console.warn('[subdiv] export: the surface could not be built; the cage is written', err);
+		return null;
+	}
+}
+
+/** the export view patches (exportView.js) for every subdivided mesh under `roots`: the surface, userData without
+ * `subdiv` (a file read back is a plain mesh) @param {any[]} roots @returns {Map<any, { geometry: any, userData: any }>} */
+export function subdivExportPatches(roots) {
+	/** @type {Map<any, { geometry: any, userData: any }>} */
+	const patch = new Map();
+	if (!view) return patch;
+	for (const root of roots)
+		root?.traverse?.((/** @type {any} */ n) => {
+			const g = subdivExportGeometry(n);
+			if (!g) return;
+			const { subdiv: _drop, ...userData } = n.userData;
+			patch.set(n, { geometry: g, userData });
+		});
+	return patch;
+}
+
 /** the words for an operator that works on the cage only (boolean, simplify) @param {any} object @returns {string | null} */
 export function subdivRefusal(object) {
 	return subdivOf(object) ? 'Apply subdivision first: this object shows a subdivided surface over its cage.' : null;

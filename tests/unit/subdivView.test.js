@@ -55,3 +55,24 @@ describe('subdivision surface', () => {
 		expect(normalizeSubdiv(null)).toBeNull();
 	});
 });
+
+describe('subdivision in file exports', () => {
+	it('an export view swaps a subdivided mesh for its surface and drops the property; the live tree is untouched', async () => {
+		const { exportView } = await import('$lib/exportView.js');
+		const root = new THREE.Group();
+		const cage = new THREE.Mesh(cube(), new THREE.MeshStandardMaterial());
+		cage.userData = { subdiv: { levels: 1, uv: 'linear' }, keep: 1 };
+		root.add(cage);
+		const surface = buildSurfaceGeometry(cage.geometry, 1, 'linear', false).geometry;
+		const { subdiv: _d, ...userData } = cage.userData;
+		const view = exportView(root, { patch: new Map([[cage, { geometry: surface, userData }]]) });
+		const vc = view.children[0];
+		expect(vc.geometry).toBe(surface);
+		expect(vc.userData).toEqual({ keep: 1 });
+		expect(vc.uuid).toBe(cage.uuid);
+		expect(cage.geometry).not.toBe(surface);
+		expect(cage.userData.subdiv).toEqual({ levels: 1, uv: 'linear' });
+		// a clone of the view (the origin bake's path) carries the surface
+		expect(vc.clone().geometry).toBe(surface);
+	});
+});

@@ -1,8 +1,8 @@
 // 96 R7 (lane mac-96-bake) — BAKE WHAT A SCRIPT POSES TO A `.tpanim` CLIP.
 //
 // A Script node (96 R2: api.bone / api.ik / ...) poses a rigged model's bones every tick. Baking
-// samples those poses for N seconds, right after the flow tick posed them (a module frame task runs
-// after the flow pass and before physics), and writes them as ONE clip file through the shipped
+// samples those poses for N seconds on the frame as drawn (constraintHub.oncePosed, after the pose stage
+// where a bone script runs since the 96 union), and writes them as ONE clip file through the shipped
 // writers: tpFromThreeClip -> resample (a fixed fps) -> clipEdit.saveClip -> the model's clip refs
 // (one undo step). The file is an ordinary `.tpanim` (TPANIM_FORMAT 1, no new field): it plays, saves,
 // splits, joins and downloads like any other clip, and plays the same poses with the script off.
@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { moduleFrameTasks } from '../sdk/registries.js';
+import { oncePosed } from '../rig/constraintHub.js';
 import { clipRefsOf, setClipRefs, restPoseOf } from '../animatedImports';
 import { skeletonNodesOf, sanitizeName, tpFromThreeClip } from './format.js';
 import { resample } from './clipOps.js';
@@ -105,40 +106,62 @@ export function bakeRunning(uuid) {
 }
 
 /**
- * Sample the model's skeleton for `seconds` after every flow tick.
+ * Sample the model's skeleton for `seconds`, once per flow tick, on the frame AS DRAWN.
+ * 96 union: a Script that poses bones runs in the pose stage (Scene's task: mixer -> script -> gait ->
+ * constraints), not in the flow tick, so the bones are read at constraintHub.oncePosed, the end of that
+ * stage. The clip's clock is the flow tick's live clock (a module frame task notes it): the pose the stage
+ * draws is the one the script computed for that tick's time. A render with no new tick between (same
+ * time, same pose) is not sampled twice.
  * @param {any} root @param {any[]} nodes @param {number} seconds
- * @returns {Promise<{frames: {t: number, pose: Float32Array}[], error?: string}>}
+ * @returns {Promise<{frames: {t: number, pose: Float32Array}[], from: number, error?: string}>}
  */
 function sample(root, nodes, seconds) {
 	return new Promise((resolve) => {
 		/** @type {{t: number, pose: Float32Array}[]} */
 		const frames = [];
-		let last = NaN,
-			t = 0;
+		let tick = NaN, // the latest flow tick's live clock (s)
+			last = NaN, // the tick the last sample was taken at
+			from = NaN,
+			t = 0,
+			done = false;
 		/** @type {ReturnType<typeof setTimeout> | undefined} */
 		let guard;
+		/** @type {() => void} */
+		let forget = () => {};
 		const finish = (/** @type {string} */ error = '') => {
+			if (done) return;
+			done = true;
 			const i = moduleFrameTasks.indexOf(task);
 			if (i >= 0) moduleFrameTasks.splice(i, 1);
+			forget();
 			clearTimeout(guard);
-			resolve(error ? { frames, error } : { frames });
+			resolve(error ? { frames, from, error } : { frames, from });
 		};
 		/** @param {number} time the flow tick's live clock (s) */
 		function task(time) {
+			tick = time;
+		}
+		function posed() {
+			if (done) return;
 			if (!root.parent) return finish('the model was removed while baking');
-			if (Number.isFinite(last)) {
-				const dt = time - last;
-				t += dt > 0 && dt < MAX_GAP ? dt : 1 / 60;
+			if (Number.isFinite(tick) && tick !== last) {
+				if (!Number.isFinite(from)) from = tick;
+				else {
+					const dt = tick - last;
+					t += dt > 0 && dt < MAX_GAP ? dt : 1 / 60;
+				}
+				last = tick;
+				const pose = new Float32Array(nodes.length * 7);
+				nodes.forEach((n, i) => {
+					pose.set([n.position.x, n.position.y, n.position.z, n.quaternion.x, n.quaternion.y, n.quaternion.z, n.quaternion.w], i * 7);
+				});
+				frames.push({ t, pose });
+				if (t >= seconds) return finish();
 			}
-			last = time;
-			const pose = new Float32Array(nodes.length * 7);
-			nodes.forEach((n, i) => {
-				pose.set([n.position.x, n.position.y, n.position.z, n.quaternion.x, n.quaternion.y, n.quaternion.z, n.quaternion.w], i * 7);
-			});
-			frames.push({ t, pose });
-			if (t >= seconds) finish();
+			forget = oncePosed(posed);
 		}
 		moduleFrameTasks.push(task);
+		forget = oncePosed(posed);
 		// frames stop in a hidden tab: give up instead of waiting for ever
 		guard = setTimeout(() => finish('the scene stopped ticking (is the tab hidden?)'), seconds * 1000 + 10000);
 	});
@@ -150,7 +173,7 @@ function sample(root, nodes, seconds) {
  * then play the clip).
  * @param {string} uuid the model
  * @param {{seconds?: number, fps?: number, name?: string, loop?: boolean}} [opts]
- * @returns {Promise<{error: string} | {object: string, clip: string, file: string, hash: string, seconds: number, fps: number, frames: number, samples: number, bones: number, keyed: string[], rootMotion: 'inplace'}>}
+ * @returns {Promise<{error: string} | {object: string, clip: string, file: string, hash: string, seconds: number, fps: number, frames: number, samples: number, from: number, bones: number, keyed: string[], rootMotion: 'inplace'}>}
  */
 export async function bakeScriptClip(uuid, opts = {}) {
 	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
@@ -203,6 +226,7 @@ export async function bakeScriptClip(uuid, opts = {}) {
 			fps,
 			frames: tp.frames,
 			samples: got.frames.length,
+			from: got.from, // the flow tick's live clock at the clip's 0 (a suite lines its own samples up on it)
 			bones: nodes.length,
 			keyed: baked.keyed,
 			rootMotion: /** @type {'inplace'} */ ('inplace')

@@ -75,7 +75,7 @@
 		"@threlte/core": "^8.7.0",
 		"@threlte/extras": "^9.23.1",
 		"@threlte/xr": "^1.6.1",
-		"@xyflow/svelte": "^1.7.0",
+		"@xyflow/svelte": "^2.0.3",
 		"codemirror": "^6.0.2",
 		"devalue": "^5.9.4",
 		"fflate": "^0.8.3",

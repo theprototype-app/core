@@ -14,6 +14,7 @@ import { get } from 'svelte/store';
 import { globalScene } from '../stores/sceneStore';
 import { fromBufferGeometry, storedPartition } from './meshKernel/geometry.js';
 import { derivedFacesOf } from './triFrame';
+import { storeFaces } from './meshTopology';
 import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
@@ -38,6 +39,8 @@ const entries = new Map();
 let renderDepth = 0;
 let frames = 0;
 let scanSoon = true;
+/** @type {number | null} test seam: a pinned drop (the governor is not consulted) */
+let pinnedDrop = null;
 /** levels the preview governor takes off every shown level (0 = none) */
 let previewDrop = 0;
 /** @type {ReturnType<typeof createPreviewGovernor> | null} */
@@ -108,6 +111,12 @@ export function createPreviewGovernor(o = {}) {
 	let lockUntil = -Infinity;
 	return {
 		drop: () => drop,
+		/** test seam: start from `n` levels down, the step just taken (held) @param {number} n @param {number} t */
+		force(n, t) {
+			drop = n;
+			samples = [];
+			lastMove = t;
+		},
 		forget() {
 			samples = [];
 		},
@@ -157,7 +166,7 @@ function maxDropNow() {
 
 /** @param {number} ms @param {number} t */
 function onFrame(ms, t) {
-	if (!previewGov || !entries.size) return;
+	if (!previewGov || !entries.size || pinnedDrop !== null) return;
 	const maxDrop = maxDropNow();
 	if (maxDrop === 0 && previewDrop === 0) return previewGov.forget();
 	const allowed = get(autoQuality) && !keepingFullQuality();
@@ -184,9 +193,21 @@ export function start(d) {
 	});
 }
 
-/** test seam: drive the preview governor's outcome directly (null = back to automatic) @param {number} n */
-export function setPreviewDropForTest(n) {
-	setPreviewDrop(Math.max(0, n | 0));
+/**
+ * test seam: PIN the preview drop at `n` (suites on a slow headless renderer would otherwise see the real governor
+ * lower the level under them); `{ auto: true }` instead starts the real governor from `n` and lets it run; null
+ * unpins. @param {number | null} n @param {{ auto?: boolean }} [o]
+ */
+export function setPreviewDropForTest(n, o = {}) {
+	if (n === null) {
+		pinnedDrop = null;
+		return;
+	}
+	const d = Math.max(0, n | 0);
+	pinnedDrop = o.auto ? null : d;
+	previewGov ??= createPreviewGovernor();
+	previewGov.force(d, performance.now());
+	setPreviewDrop(d);
 }
 
 /** @param {any} object */
@@ -404,6 +425,10 @@ function rebuild(e) {
 	const object = e.object;
 	const sd = deps.subdivOf(object);
 	const geo = object.geometry;
+	// a cage with no STORED partition gets the derived one stored, once (the documented order of trust: derived once
+	// and stored). Every peer derives it from the same cage, so all agree; without it a drag that pulls a corner off
+	// its plane re-derives different faces each frame (and on each peer differently from the dragger's session).
+	if (!geo.userData?.__topo) storeFaces(geo, derivedFacesOf(geo, null));
 	const budget = quadBudget();
 	const cageOnly = !!(deps.subdivCageOnly && get(deps.subdivCageOnly) && inEditMesh(object));
 	const topo = topologyKey(geo, sd.levels, sd.uv, budget, previewDrop, cageOnly);

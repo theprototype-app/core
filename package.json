@@ -84,7 +84,7 @@
 		"libheif-js": "^1.23.5",
 		"mediabunny": "1.66.5",
 		"meshoptimizer": "^1.3.0",
-		"n8ao": "^2.1.0",
+		"n8ao": "^2.0.1",
 		"opentype.js": "1.3.4",
 		"peerjs": "^1.5.5",
 		"polygon-clipping": "0.15.7",

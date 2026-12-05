@@ -135,7 +135,7 @@ function sceneCount() {
 /**
  * clear_scene / a big delete_objects: the person's press first. null = run it now (nothing to ask, or an OK'd plan
  * covers it); else the answer to return (a card was shown; `run` is applied at the press, inside the confirmId call).
- * @param {string} tool @param {any} args @param {{by?: string, owner?: string}} [opts] @param {() => Promise<any>} run
+ * @param {string} tool @param {any} args @param {{by?: string, owner?: string} | undefined} opts @param {() => Promise<any>} run
  * @returns {Promise<any | null>}
  */
 export async function pressGate(tool, args, opts, run) {

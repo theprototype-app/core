@@ -1,3 +1,4 @@
+// @ts-nocheck
 // 102b-agent-plan: the plan as data and one sentence, the turn, and the person's press for clear / big deletes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { writable } from 'svelte/store';

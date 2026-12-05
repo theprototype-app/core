@@ -99,10 +99,14 @@ const listState = (page) =>
 		const list = document.getElementById('connect-agents-list');
 		if (!list) return null;
 		const rows = [...list.querySelectorAll('.cal-row')];
+		const by = [];
 		const covered = rows.filter((r) => {
 			const b = r.getBoundingClientRect();
-			const top = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(b.height / 2, 12));
-			return !top || !list.contains(top);
+			const y = b.top + Math.min(b.height / 2, 12);
+			const top = document.elementFromPoint(b.left + b.width / 2, y);
+			if (top && list.contains(top)) return false;
+			by.push(top ? (top.id ? '#' + top.id : top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0]) + '@' + Math.round(y) : 'off@' + Math.round(y) + '/' + innerHeight);
+			return true;
 		}).length;
 		return {
 			claude: document.getElementById('connect-agents-claude')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
@@ -110,6 +114,7 @@ const listState = (page) =>
 			stop: list.querySelectorAll('.cal-stop').length,
 			mute: list.querySelectorAll('.cal-mute').length,
 			covered,
+			by: by.join(' '),
 			rows: rows.length
 		};
 	});
@@ -161,7 +166,7 @@ h.run(async () => {
 				if (L) {
 					h.check(L.claude.includes('Claude connected through the AI assistant window'), `${tag}: the list names Claude through the AI assistant window ("${L.claude.slice(0, 60)}")`);
 					h.check(L.agents === 3, `${tag}: …and the 3 agents (${L.agents})`);
-					h.check(L.covered === 0, `${tag}: nothing covers the list (${L.covered} of ${L.rows} rows covered)`);
+					h.check(L.covered === 0, `${tag}: nothing covers the list (${L.covered} of ${L.rows} rows covered ${L.by})`);
 				}
 				if (!folded) {
 					// the drawer's header says the same numbers

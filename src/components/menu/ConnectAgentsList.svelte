@@ -14,15 +14,26 @@
 	let { anchor = null, onclose }: { anchor?: HTMLElement | null; onclose: () => void } = $props();
 
 	const WIDTH = 320;
-	let pos = $state({ left: 8, top: 56 });
+	let pos = $state<{ left: number; top: number | null; bottom: number | null; max: number }>({ left: 8, top: 56, bottom: null, max: 400 });
+	let listEl: HTMLElement | null = $state(null);
+	// 1.93 (folded phone): the icon can sit low on the screen, so the list opens on the side with room for it
+	// (below first) and is never taller than that room: every row stays on screen
 	function place() {
 		const r = anchor?.getBoundingClientRect();
 		if (!r) return;
 		const w = Math.min(WIDTH, window.innerWidth - 16);
-		pos = { left: Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))), top: Math.round(r.bottom + 6) };
+		const left = Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)));
+		const below = Math.floor(window.innerHeight - r.bottom - 14);
+		const above = Math.floor(r.top - 14);
+		const need = listEl ? listEl.scrollHeight : 0;
+		pos =
+			need <= below || below >= above
+				? { left, top: Math.round(r.bottom + 6), bottom: null, max: below }
+				: { left, top: null, bottom: Math.round(window.innerHeight - r.top + 6), max: above };
 	}
 	$effect(() => {
 		void anchor;
+		void listEl;
 		place();
 		window.addEventListener('resize', place);
 		return () => window.removeEventListener('resize', place);
@@ -57,7 +68,10 @@
 	role="dialog"
 	aria-label="AI connected to this session"
 	style:left="{pos.left}px"
-	style:top="{pos.top}px"
+	style:top={pos.top === null ? null : pos.top + 'px'}
+	style:bottom={pos.bottom === null ? null : pos.bottom + 'px'}
+	style:max-height="{pos.max}px"
+	bind:this={listEl}
 >
 	{#if claudeLine}
 		<div class="cal-row" id="connect-agents-claude" data-phase={$connectorState.phase}>
@@ -100,7 +114,6 @@
 		/* above the top-right toolbar and the lifted Connect bar (1.93 B3) */
 		z-index: calc(var(--z-popover) + 6);
 		width: min(320px, calc(100vw - 16px));
-		max-height: calc(100vh - 80px);
 		overflow-y: auto;
 		box-sizing: border-box;
 		padding: 6px;

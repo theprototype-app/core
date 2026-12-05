@@ -215,6 +215,12 @@ describe('113-consent row 3: run {action: "ui"} lists open dialogs; a private qu
 		expect(unsavedDialog(/** @type {any} */ (d), 'a.md')?.file).toBe('a.md');
 		expect(unsavedDialog(/** @type {any} */ (d), 'c.md')).toBe(null);
 	});
+	it("the Code window's close question (every unsaved file in data-file) is found by any one of them", () => {
+		const d = fakeDoc(unsaved('notes.md, b.js'));
+		expect(unsavedDialog(/** @type {any} */ (d), 'b.js')?.file).toBe('notes.md, b.js');
+		expect(unsavedDialog(/** @type {any} */ (d), 'notes.md')?.file).toBe('notes.md, b.js');
+		expect(unsavedDialog(/** @type {any} */ (d), 'b')).toBe(null);
+	});
 });
 
 describe('113-consent row 3: show {action: "dialog", choice} (kind dialog; Discard asks each time)', () => {

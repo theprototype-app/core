@@ -69,12 +69,23 @@ h.run(async () => {
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
 	const visibleText = (text) => page.getByText(text, { exact: false }).first().isVisible().catch(() => false);
+	/** poll fn until pred holds (or ms runs out) and return the last value: h.eventually returns none */
+	const until = async (fn, pred, ms = 8000) => {
+		const t0 = Date.now();
+		let v;
+		while (Date.now() - t0 < ms) {
+			v = await fn().catch(() => undefined);
+			if (pred(v)) return v;
+			await page.waitForTimeout(250);
+		}
+		return v;
+	};
 	const alwaysShown = () => page.locator('button:visible', { hasText: /^\s*Always\s*$/ }).count();
 	/** ask, check the on-screen words, answer with `label`, return the confirmed call's answer */
 	const asked = async (name, args, label, words, grant = CLAUDE) => {
 		const first = await call(name, args, grant);
 		if (!res(first).needsConfirm) return { first, final: first, shown: null };
-		const shown = await h.eventually(() => visibleText(words), (v) => v, 'the question is on screen: ' + words.slice(0, 60), 8000).catch(() => false);
+		const shown = (await until(() => visibleText(words), (v) => v === true)) === true;
 		const always = await alwaysShown();
 		await press(label);
 		const final = await call(name, { ...args, confirmId: res(first).confirmId, wait: 10 }, grant);
@@ -103,11 +114,21 @@ h.run(async () => {
 		const v = window.__tp.test.v1;
 		await v.explorer.loadExplorer();
 		const item = await v.explorer.addItemFromBytes(new TextEncoder().encode('# notes\n').buffer, 'notes.md', null);
+		/** @type {any} */ (window).__e2eNotes = item.id;
 		return v.codeWorkspace.openCode({ source: 'script', ref: { itemId: item.id } });
 	});
 	h.check(!!tabId, 'notes.md is open in Code');
 	await h.eventually(() => where('code'), (w) => w !== null, 'Code is open', 8000);
-	await page.evaluate(([id]) => window.__tp.test.v1.codeWorkspace.setTabCode(id, '# notes\nan unsaved line\n'), [tabId]);
+	// the lazy editor (CodeMirror) mounts seconds after the window and writes its text back: wait for it, then write until
+	// the tab stays unsaved (agent-fixes-1921's settleTab)
+	await until(() => page.locator('.cm-editor').count(), (n) => n > 0, 20000);
+	const dirtyNow = () => page.evaluate((id) => window.__tp.test.v1.codeWorkspace.dirtyTabs().some((t) => t.id === id), tabId);
+	for (let i = 0; i < 20; i++) {
+		await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.setTabCode(id, '# notes\nan unsaved line\n'), tabId);
+		await page.waitForTimeout(500);
+		if (await dirtyNow()) break;
+	}
+	h.check(await dirtyNow(), 'premise: notes.md is unsaved');
 	const close1 = await show({ action: 'panel', name: 'Code', state: 'close' });
 	h.check(res(close1).blocked === 'unsaved' && JSON.stringify(res(close1).files ?? []).includes('notes.md'), `Code close: blocked "unsaved" with notes.md, not closed (${short(close1)})`);
 	await h.eventually(() => page.locator('[data-ai-dialog="unsaved"]').count(), (n) => n >= 1, 'the "Save changes?" question is on screen', 8000);
@@ -150,47 +171,50 @@ h.run(async () => {
 	const s1 = await show({ action: 'dialog', choice: 'save' });
 	h.check(res(s1).pressed === true && res(s1).choice === 'save' && !res(s1).needsConfirm, `Save rides This time from before: pressed, not asked again (${short(s1)})`);
 	await h.eventually(() => page.evaluate((id) => { const v = window.__tp.test.v1.codeWorkspace; return v.dirtyTabs().some((t) => t.id === id); }, tabId), (d) => d === false, 'notes.md is saved', 8000);
-	if ((await where('code')) === null) await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.openCode({ source: 'script', ref: window.__tp.test.v1.codeWorkspace.tabById(id)?.ref }), tabId);
-	const openTabs = await page.evaluate(() => { let t = []; window.__tp.test.v1.codeTabs.codeTabs?.subscribe?.((v) => (t = v))(); return t.map((x) => x.title); }).catch(() => []);
-	if (openTabs.includes('notes.md')) {
-		const ct2 = await asked('show', { action: 'code', state: 'close_tab', path: 'notes.md' }, 'This time', 'open and close code tabs for you');
-		h.check(res(ct2.first).needsConfirm !== true || ct2.shown === true, `the code kind asks with the widened words (${short(ct2.first)})`);
-		h.check(!err(ct2.final) && /close/i.test(short(ct2.final)), `saved, close_tab closes it (${short(ct2.final)})`);
-		await h.eventually(() => page.evaluate(() => { let t = []; window.__tp.test.v1.codeTabs.codeTabs?.subscribe?.((v) => (t = v))(); return t.map((x) => x.title); }), (t) => !t.includes('notes.md'), 'the tab is gone', 8000);
-	} else h.check(true, `Save closed Code with its tab (tabs: ${short(openTabs)})`);
+	// Save all closes the window (the person's own "Save all"); open notes.md again, saved, and close only its tab
+	if ((await where('code')) === null) {
+		await page.evaluate(() => window.__tp.test.v1.codeWorkspace.openCode({ source: 'script', ref: { itemId: /** @type {any} */ (window).__e2eNotes } }));
+		await until(() => where('code'), (w) => w !== null, 8000);
+	}
+	const titles = () => page.evaluate(() => { let t = []; window.__tp.test.v1.codeWorkspace.codeTabs.subscribe((v) => (t = v))(); return t.map((x) => x.title); });
+	h.check((await until(titles, (t) => Array.isArray(t) && t.includes('notes.md'))) ?.includes?.('notes.md') === true, 'notes.md is open again, saved');
+	const ct2 = await asked('show', { action: 'code', state: 'close_tab', path: 'notes.md' }, 'This time', 'open and close code tabs for you');
+	h.check(res(ct2.first).needsConfirm !== true || ct2.shown === true, `the code kind asks with the widened words (${short(ct2.first)})`);
+	h.check(!err(ct2.final), `saved, close_tab closes it (${short(ct2.final)})`);
+	h.check(!((await until(titles, (t) => Array.isArray(t) && !t.includes('notes.md'))) ?? ['notes.md']).includes('notes.md'), 'the tab is gone');
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. Tour: asked on screen, the chip, tourUntil, Stop, No sticks ===');
+	await reset();
+	const t0 = await asked('show', { action: 'pace', pace: 'tour' }, 'No', 'Let Claude Code show you things faster', CODE);
+	h.check(res(t0.first).needsConfirm === true && t0.shown === true, `Claude Code asks for Tour mode, on screen (${short(t0.first)})`);
+	h.check(res(t0.final).cancelled === true, `the person says No (${short(t0.final)})`);
+	const t0b = await show({ action: 'pace', pace: 'tour' }, CODE);
+	h.check(/said No/.test(err(t0b)) && !res(t0b).needsConfirm, `after No, Claude Code cannot ask again (${short(t0b)})`);
 	await reset();
 	const toastsBefore = (await toasts()).length;
 	const t1 = await asked('show', { action: 'pace', pace: 'tour' }, '10 minutes', 'Let Claude show you things faster for 10 minutes? Tour mode: about one step a second. Stop any time.');
 	h.check(res(t1.first).needsConfirm === true && t1.shown === true && t1.always === 0, `the Tour question is on screen with 10 minutes / No, no Always (${short(t1.first)})`);
 	h.check(!(await toasts()).slice(toastsBefore).some((t) => /Tour mode/.test(t)), 'not a toast');
-	const until = res(t1.final).tourUntil;
-	h.check(res(t1.final).pace === 'tour' && until > Date.now() + 8 * 60_000 && until <= Date.now() + 10 * 60_000 + 5000, `10 minutes: Tour on, tourUntil about 10 min out (${short(t1.final)})`);
-	const chip = await h.eventually(() => page.locator('#tour-chip').textContent().catch(() => ''), (t) => /Tour mode · (9|10) min · Stop/.test(t ?? ''), 'the chip "Tour mode · N min · Stop"', 8000).catch(() => '');
-	h.check(/Tour mode · (9|10) min · Stop/.test(chip ?? ''), `the chip (${chip})`);
+	const until1 = res(t1.final).tourUntil;
+	h.check(res(t1.final).pace === 'tour' && until1 > Date.now() + 8 * 60_000 && until1 <= Date.now() + 10 * 60_000 + 5000, `10 minutes: Tour on, tourUntil about 10 min out (${short(t1.final)})`);
+	const chip = await until(() => page.locator('#tour-chip').textContent(), (t) => /Tour mode · (9|10) min ·\s*Stop/.test(t ?? ''));
+	h.check(/Tour mode · (9|10) min ·\s*Stop/.test(chip ?? ''), `the chip "Tour mode · N min · Stop" (${chip})`);
 	const n1 = await show({ action: 'select', mode: 'clear' });
-	h.check(res(n1).tourUntil === until, `tourUntil rides the next answer (${short(n1)})`);
+	h.check(res(n1).tourUntil === until1, `tourUntil rides the next answer (${short(n1)})`);
 	await page.locator('#tour-chip-stop').click();
-	await h.eventually(() => page.locator('#tour-chip').count(), (n) => n === 0, 'Stop: the chip is gone', 5000);
+	h.check((await until(() => page.locator('#tour-chip').count(), (n) => n === 0, 5000)) === 0, 'Stop: the chip is gone');
 	const n2 = await show({ action: 'select', mode: 'clear' });
 	h.check(!res(n2).tourUntil && res(n2).pace !== 'tour', `after Stop no tourUntil (${short(n2)})`);
 	const again = await show({ action: 'pace', pace: 'tour' });
-	h.check(/10 min|again|once/i.test(err(again)) && !res(again).needsConfirm, `Claude cannot ask again within 10 min (${short(again)})`);
-	const t2 = await asked('show', { action: 'pace', pace: 'tour' }, 'No', 'Let Claude Code show you things faster', CODE);
-	h.check(res(t2.final).cancelled === true, `Claude Code asks, the person says No (${short(t2.final)})`);
-	const t3 = await show({ action: 'pace', pace: 'tour' }, CODE);
-	h.check(!!err(t3) && !res(t3).needsConfirm, `after No, Claude Code cannot ask again (${short(t3)})`);
+	h.check(/less than 10 minutes ago/.test(err(again)) && !res(again).needsConfirm, `at most one ask per 10 min (${short(again)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. the session Chat ===');
 	const say1 = await asked('run', { action: 'say', to: 'chat', text: 'Hello from Claude' }, 'This time', "post in this session's Chat");
 	h.check(res(say1.first).needsConfirm === true && say1.shown === true, `say asks first (kind chat) (${short(say1.first)})`);
 	h.check(res(say1.final).said === true, `This time: posted (${short(say1.final)})`);
-	const line = await h
-		.eventually(() => B.page.evaluate(() => { let m = []; window.__tp.test.v1.messages.subscribe((v) => (m = v))(); return m.find((x) => /Hello from Claude/.test(String(x.text ?? x.message ?? ''))) ?? null; }), (m) => !!m, 'B gets the line', 15000)
-		.catch(() => null);
+	const line = await until(() => B.page.evaluate(() => { let m = []; window.__tp.test.v1.messages.subscribe((v) => (m = v))(); return m.find((x) => /Hello from Claude/.test(JSON.stringify(x))) ?? null; }), (m) => !!m, 15000);
 	h.check(!!line && /Claude/.test(String(line.agent ?? '')), `B's line is marked as from the agent (${short(line)})`);
 	let last = null;
 	for (let i = 2; i <= 7; i++) last = await call('run', { action: 'say', to: 'chat', text: 'line ' + i });
@@ -204,38 +228,31 @@ h.run(async () => {
 	const lk = await asked('update_objects', { updates: [{ uuid, position: [1, 0.5, 0] }], lock: true }, 'This time', 'lock the objects it is working on');
 	h.check(res(lk.first).needsConfirm === true && lk.shown === true, `lock asks first (kind lock) (${short(lk.first)})`);
 	h.check(!err(lk.final), `This time: locked (${short(lk.final)})`);
-	const held = await h
-		.eventually(
-			() => B.page.evaluate((u) => { const v = window.__tp.test.v1; let rows = []; v.lockedObjects.subscribe((x) => (rows = x))(); const row = rows.find((r) => r?.[1] === u); return row ? v.lockHeld.remoteAgentOf(String(row[0]), u) : null; }, uuid),
-			(a) => /Claude/.test(String(a ?? '')),
-			'B sees the lock held by Claude (agent)',
-			15000
-		)
-		.catch(() => null);
+	const held = await until(() => B.page.evaluate((u) => { const v = window.__tp.test.v1; let rows = []; v.lockedObjects.subscribe((x) => (rows = x))(); const row = rows.find((r) => r?.[1] === u); return row ? v.lockHeld.remoteAgentOf(String(row[0]), u) : null; }, uuid), (a) => /Claude/.test(String(a ?? '')), 15000);
 	h.check(/Claude/.test(String(held ?? '')), `B's lock note names the agent (${held})`);
 	const ul = await call('update_objects', { updates: [{ uuid }], lock: false });
 	h.check(!err(ul) && !res(ul).needsConfirm, `lock: false lets go, Free (${short(ul)})`);
 	await h.eventually(() => B.page.evaluate((u) => { let rows = []; window.__tp.test.v1.lockedObjects.subscribe((x) => (rows = x))(); return rows.some((r) => r?.[1] === u); }, uuid), (x) => x === false, 'B: the lock is gone', 15000);
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
-	console.log('\n=== 6. Undo <agent>\'s steps: Claude\'s go, Claude Code\'s stay ===');
+	console.log('\n=== 6. Undo <agent>\'s steps: the agent\'s go, the person B\'s stay ===');
+	// Agent activity groups by peer: the connector apps of one tab share A's group; the owner's case (another agent peer)
+	// is the same button on that peer's group
 	const mA = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Undo_Claude', position: [2, 0.5, 0] }] });
-	const mC = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Undo_Code', position: [-2, 0.5, 0] }] }, CODE);
 	const uA = res(mA).created?.[0]?.uuid;
-	const uC = res(mC).created?.[0]?.uuid;
-	h.check(!!uA && !!uC, 'one sphere each');
-	const btn = page.locator('#agent-log [data-undo-agent]', { hasText: /^Undo Claude's steps$/ }).first();
-	const there = await h.eventually(() => btn.isVisible().catch(() => false), (v) => v, 'the person\'s button "Undo Claude\'s steps"', 10000).catch(() => false);
-	const names = await page.locator('#agent-log [data-undo-agent]').allTextContents().catch(() => []);
-	h.check(there, `Agent activity shows "Undo Claude's steps" (${short(names)})`);
-	if (there) {
+	const uB = await B.page.evaluate(() => window.__tp.test.v1.addObjects.spawnAtPoint('/create Box 1 1 1', [-2, 0.5, 0])?.uuid ?? null);
+	const has = (u) => page.evaluate((x) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g?.getObjectByProperty('uuid', x); }, u);
+	h.check(!!uA && !!uB && (await until(() => has(uB), (x) => x === true, 15000)) === true, 'a sphere by Claude, a box by the person B (A sees it)');
+	const btn = page.locator('#agent-log [data-undo-agent]').first();
+	const label = await until(() => btn.textContent(), (t) => /^Undo .+'s steps$/.test(String(t ?? '').trim()), 10000);
+	h.check(/^Undo Claude.*'s steps$/.test(String(label ?? '').trim()), `Agent activity: the person's button "${String(label ?? '').trim()}"`);
+	if (label) {
 		await btn.click();
-		const conf = await h.eventually(() => visibleText("Changes others made stay."), (v) => v, 'the confirm', 8000).catch(() => false);
-		h.check(conf && /Undo Claude's last \d+ steps\?/.test((await page.locator('body').textContent()) ?? ''), 'the confirm words: "Undo Claude\'s last <n> steps? Changes others made stay."');
+		const conf = await until(() => page.getByText(/Undo Claude.*'s last \d+ steps\? Changes others made stay\./).first().isVisible(), (v) => v === true);
+		h.check(conf === true, 'the confirm words: "Undo <agent>\'s last <n> steps? Changes others made stay."');
 		await press('Undo');
-		const has = (u) => page.evaluate((x) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g?.getObjectByProperty('uuid', x); }, u);
-		await h.eventually(() => has(uA), (x) => x === false, "Claude's sphere is undone", 15000);
-		h.check(await has(uC), "Claude Code's sphere stays");
+		h.check((await until(() => has(uA), (x) => x === false, 15000)) === false, "Claude's sphere is undone");
+		h.check(await has(uB), "the person B's box stays");
 	}
 	await page.evaluate(() => window.__tp.test.v1.showTool.showToolResetForTest());
 	await h.finish(browser);

@@ -199,6 +199,8 @@ export function openDialogs(doc) {
 export function unsavedDialog(doc, file) {
 	if (!doc?.querySelectorAll) return null;
 	const all = [...doc.querySelectorAll('[data-ai-dialog="unsaved"]')].filter(shown);
-	const hit = file ? all.find((el) => el.getAttribute('data-file') === file) : all[all.length - 1];
+	// a window's close question names every unsaved file ("a.md, b.js"): one of them finds it too
+	const names = (/** @type {Element} */ el) => String(el.getAttribute('data-file') ?? '').split(', ');
+	const hit = file ? (all.find((el) => el.getAttribute('data-file') === file) ?? all.find((el) => names(el).includes(file))) : all[all.length - 1];
 	return hit ? { el: hit, file: String(hit.getAttribute('data-file') ?? '') } : null;
 }

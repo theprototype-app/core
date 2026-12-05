@@ -11,7 +11,7 @@
 const h = require('./helpers.cjs');
 const fs = require('node:fs');
 
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-75/75-music';
+const EVIDENCE = process.env.EVIDENCE_DIR || require('path').join(__dirname, '..', '..', 'test-results', 'music-evidence');
 
 const FAKE_MIDI = () => {
 	const cfg = () => {

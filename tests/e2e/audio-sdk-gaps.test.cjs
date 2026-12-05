@@ -13,7 +13,7 @@
 // the value that lands is the plain number, replicated.
 const h = require('./helpers.cjs');
 
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-75/75-music';
+const EVIDENCE = process.env.EVIDENCE_DIR || require('path').join(__dirname, '..', '..', 'test-results', 'music-evidence');
 
 const inPage = (page, body, arg) =>
 	page.evaluate(

@@ -159,6 +159,14 @@ export const aiAutoUnwrap = writable(
 		}
 	})()
 );
+/** the stored choice, read fresh (the store may be another module copy's in a dev page) */
+export function readAutoUnwrapOff() {
+	try {
+		return safeStorage.getItem(AUTO_UNWRAP_KEY) === 'false';
+	} catch {
+		return false;
+	}
+}
 /** @param {boolean} on */
 export function setAiAutoUnwrap(on) {
 	aiAutoUnwrap.set(!!on);

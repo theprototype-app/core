@@ -6,7 +6,11 @@
 // view with the pieces where their triangle was and renumbers the order keys to the view (toArrays then emits
 // exactly the soup's order). Edges are vertex pairs: the op weld makes a vertex one key cell, which is what the
 // soup's welded edge key is. New points reuse the vertex already in their key cell (the soup's key semantics).
-// The partition is not authored: the commit derives it, as before (the op mesh is never kept).
+// THE FACES ARE AUTHORED (fw-mesh-kernel): every piece remembers the logical face it was cut from and every edge
+// lying ON the cut is recorded; at the end each source face's triangles regroup into the connected components
+// left once adjacency across a cut edge is broken (`authorKnifeFaces`). A straight cut across a quad = two faces,
+// a cut along its hidden diagonal = two triangles, a corner inserted inside a face (no line through it) = still
+// one face; a face nothing touched keeps its group exactly. `opOutput().faces` is therefore the stored partition.
 import { isolateTriangles, cornerOf, newGroup } from './opMesh.js';
 import { pos, keyOfPos } from './rebuild.js';
 
@@ -115,7 +119,16 @@ function knifeState(om, project) {
 	const screen = new Map();
 	/** @type {Map<string, number> | null} */
 	let cells = null;
+	/** @type {Map<number, number>} piece face -> the logical group of the face it was cut from */
+	const source = new Map();
+	/** @type {Set<number>} edges (sideKey) lying on the cut */
+	const cut = new Set();
+	/** the logical group a face was cut from (its own when it is no piece) @param {number} f */
+	const sourceOf = (f) => source.get(f) ?? /** @type {number} */ (om.logical[f]);
 	return {
+		source,
+		cut,
+		sourceOf,
 		/** @param {number} v @returns {Screen} */
 		screenOf(v) {
 			let hit = screen.get(v);
@@ -169,6 +182,7 @@ function knifeState(om, project) {
 			/** @type {Map<number, number[]>} old triangle -> its new faces */
 			const made = new Map();
 			for (const [t, list] of pieces) {
+				const from = sourceOf(view.tFace[t]);
 				const faces = [];
 				for (const p of list) {
 					/** @type {Record<string, number[]>} */
@@ -180,11 +194,15 @@ function knifeState(om, project) {
 						]);
 					const f = m.addFace(p.v, { material: p.material, attrs, triangles: [0, 1, 2] });
 					newGroup(om, f);
+					source.set(f, from);
 					faces.push(f);
 				}
 				made.set(t, faces);
 			}
-			for (const f of drop) m.removeFace(f);
+			for (const f of drop) {
+				m.removeFace(f);
+				source.delete(f); // a later face may take the ID
+			}
 			let count = view.count;
 			for (const list of made.values()) count += list.length - 1;
 			const tFace = new Int32Array(count);
@@ -376,15 +394,18 @@ function insertKnifeCorner(om, st, p) {
  * (within KNIFE_ON, between its ends) and that two triangles of ONE face share. Such an edge is a triangulation
  * diagonal (the editor hides it and dissolve refuses it), so a cut along it is crossed by nothing and must split
  * the face there instead. @param {OpMesh} om @param {KnifeState} st @param {Corner[][]} all
- * @param {number[]} from @param {number[]} to @returns {Set<number>}
+ * @param {number[]} from @param {number[]} to @returns {{ tris: Set<number>, edges: number[] }} the triangles and
+ * the diagonals (sideKey) the segment runs along
  */
 function alongDiagonals(om, st, all, from, to) {
 	/** @type {Set<number>} */
 	const out = new Set();
+	/** @type {number[]} */
+	const edges = [];
 	const dx = to[0] - from[0];
 	const dy = to[1] - from[1];
 	const length = Math.hypot(dx, dy);
-	if (length < 1e-9) return out;
+	if (length < 1e-9) return { tris: out, edges };
 	/** @param {number[]} q */
 	const onSegment = (q) => {
 		const along = ((q[0] - from[0]) * dx + (q[1] - from[1]) * dy) / (length * length);
@@ -408,15 +429,19 @@ function alongDiagonals(om, st, all, from, to) {
 			list.push(t);
 		}
 	}
-	for (const faces of byEdge.values())
-		for (const list of faces.values()) if (list.length >= 2) for (const t of list) out.add(t);
-	return out;
+	for (const [key, faces] of byEdge)
+		for (const list of faces.values())
+			if (list.length >= 2) {
+				for (const t of list) out.add(t);
+				edges.push(key);
+			}
+	return { tris: out, edges };
 }
 
 /** faceEdit knifeSegment: the number of triangles cut, or -1 when the segment crossed no edge
  * @param {OpMesh} om @param {KnifeState} st @param {number[]} from @param {number[]} to */
 function knifeSegment(om, st, from, to) {
-	/** @type {Map<number, number[]>} edge -> the crossing point */
+	/** @type {Map<number, { point: number[], a: number, b: number }>} edge -> the crossing point (and its ends) */
 	const crossings = new Map();
 	const n = om.view.count;
 	/** @type {Corner[][]} */
@@ -431,11 +456,12 @@ function knifeSegment(om, st, from, to) {
 			const hit = segmentCross(from, to, a.px, b.px);
 			if (!hit) continue;
 			const u = perspectiveParam(hit.onEdge, a.w, b.w);
-			crossings.set(key, lerp3(c[e].pos, c[(e + 1) % 3].pos, u));
+			crossings.set(key, { point: lerp3(c[e].pos, c[(e + 1) % 3].pos, u), a: c[e].v, b: c[(e + 1) % 3].v });
 		}
 	}
-	const along = alongDiagonals(om, st, all, from, to);
+	const { tris: along, edges: alongEdges } = alongDiagonals(om, st, all, from, to);
 	if (!crossings.size && !along.size) return -1;
+	for (const key of alongEdges) st.cut.add(key);
 	/** @type {Map<number, { v: number[], uv: (number[] | null)[], material: number }[]>} */
 	const pieces = new Map();
 	let cut = 0;
@@ -444,7 +470,7 @@ function knifeSegment(om, st, from, to) {
 		/** @type {{ e: number, point: number[] }[]} */
 		const hits = [];
 		for (let e = 0; e < 3; e++) {
-			const point = crossings.get(sideKey(c[e].v, c[(e + 1) % 3].v));
+			const point = crossings.get(sideKey(c[e].v, c[(e + 1) % 3].v))?.point;
 			if (point) hits.push({ e, point });
 		}
 		if (hits.length !== 1 && hits.length !== 2) {
@@ -477,6 +503,7 @@ function knifeSegment(om, st, from, to) {
 			const opposite = c[(e + 2) % 3];
 			push([point, far, opposite]);
 			push([point, opposite, near]);
+			st.cut.add(sideKey(point.v, opposite.v)); // the segment runs on to (or through) the opposite corner
 		} else {
 			const [first, second] = hits.sort((x, y) => x.e - y.e);
 			const shared = first.e + 1 === second.e ? second.e : 0;
@@ -491,18 +518,104 @@ function knifeSegment(om, st, from, to) {
 			push([P, corner, Q]);
 			push([Q, other0, other1]);
 			push([Q, other1, P]);
+			st.cut.add(sideKey(P.v, Q.v));
 		}
 		pieces.set(t, list);
 		cut++;
+	}
+	// an earlier cut edge this segment crossed is now two edges, both still on the cut (a self-crossing polyline)
+	for (const [key, { point, a, b }] of crossings) {
+		if (!st.cut.has(key)) continue;
+		const x = st.vertex(point);
+		if (x === a || x === b) continue;
+		st.cut.add(sideKey(a, x));
+		st.cut.add(sideKey(x, b));
 	}
 	st.replace(pieces);
 	return cut;
 }
 
 /**
+ * Author the knife's faces: each SOURCE face's triangles (a face any piece was cut from) regroup into the
+ * connected components left when adjacency across an edge on the cut is broken; adjacency across any other edge
+ * of the same source face keeps them together. The first component (in output order) keeps the source face's
+ * group, the others take fresh ones; a face nothing touched keeps its group.
+ * @param {OpMesh} om @param {KnifeState} st
+ */
+function authorKnifeFaces(om, st) {
+	const m = om.mesh;
+	const { view } = om;
+	const n = view.count;
+	const src = new Int32Array(n);
+	/** @type {Set<number>} */
+	const touched = new Set();
+	for (let t = 0; t < n; t++) {
+		const f = view.tFace[t];
+		const s = st.source.get(f);
+		if (s !== undefined) touched.add(s);
+		src[t] = st.sourceOf(f);
+	}
+	if (!touched.size) return;
+	const parent = new Int32Array(n);
+	for (let t = 0; t < n; t++) parent[t] = t;
+	/** @param {number} t */
+	const find = (t) => {
+		while (parent[t] !== t) t = parent[t] = parent[parent[t]];
+		return t;
+	};
+	/** @param {number} a @param {number} b */
+	const union = (a, b) => {
+		const x = find(a);
+		const y = find(b);
+		if (x !== y) parent[Math.max(x, y)] = Math.min(x, y);
+	};
+	/** @type {Map<number, number>} kernel face -> its first triangle (a face's triangles stay one piece) */
+	const firstOf = new Map();
+	/** @type {Map<number, number[]>} edge off the cut -> the touched triangles on it */
+	const byEdge = new Map();
+	for (let t = 0; t < n; t++) {
+		if (!touched.has(src[t])) continue;
+		const f = view.tFace[t];
+		const first = firstOf.get(f);
+		if (first === undefined) firstOf.set(f, t);
+		else union(first, t);
+		const base = m.fFirst[f];
+		const v = [0, 1, 2].map((k) => m.cVert[base + view.tLoc[t * 3 + k]]);
+		for (let e = 0; e < 3; e++) {
+			const key = sideKey(v[e], v[(e + 1) % 3]);
+			if (st.cut.has(key)) continue;
+			let list = byEdge.get(key);
+			if (!list) byEdge.set(key, (list = []));
+			list.push(t);
+		}
+	}
+	for (const list of byEdge.values())
+		for (let i = 0; i < list.length; i++)
+			for (let j = i + 1; j < list.length; j++) if (src[list[i]] === src[list[j]]) union(list[i], list[j]);
+	/** @type {Map<number, number>} component root -> its group */
+	const groupOf = new Map();
+	/** @type {Set<number>} source groups already handed to a component */
+	const used = new Set();
+	for (let t = 0; t < n; t++) {
+		if (!touched.has(src[t])) continue;
+		const r = find(t);
+		let g = groupOf.get(r);
+		if (g === undefined) {
+			if (used.has(src[t])) g = om.nextGroup++;
+			else {
+				g = src[t];
+				used.add(g);
+			}
+			groupOf.set(r, g);
+		}
+		om.logical[view.tFace[t]] = g;
+	}
+}
+
+/**
  * THE KNIFE (faceEdit `knifeCutCore`): cut the op mesh along a screen-space polyline. `project(p)` puts a LOCAL
  * point on screen with its view depth `w` (1 for an orthographic camera). Output with `order: 'appearance'`
- * is fine for positions; the commit derives the partition.
+ * gives the authored partition (`authorKnifeFaces`): pass its `faces` to the commit.
  * @param {OpMesh} om @param {number[][]} points the polyline in pixels, at least two
  * @param {(p: number[]) => Screen} project
  * @returns {{ cut: number, corners: number } | null} null = it touched nothing
@@ -527,5 +640,6 @@ export function knifeCut(om, points, project) {
 		cut += r;
 	}
 	if (!cut && !corners) return null;
+	authorKnifeFaces(om, st);
 	return { cut, corners };
 }

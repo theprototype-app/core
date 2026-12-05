@@ -131,6 +131,8 @@ h.run(async () => {
 			const no = json(await call(B.client, 'create_mesh', { vertices, faces, name: 'RawNo', position: [-3, 3, 0], unwrap: false }));
 			h.check(!no.error && !no.created?.[0]?.unwrapped, '3. unwrap: false leaves it without (counterfactual): ' + short(no.created?.[0] ?? no));
 			await A.page.evaluate(() => window.__tp.test.v1.aiProviders.setAiAutoUnwrap(false));
+			const stored = await A.page.evaluate(() => localStorage.getItem('aiAutoUnwrap'));
+			h.check(stored === 'false', '3. premise: the host stored "Unwrap new meshes" off (' + stored + ')');
 			const off = json(await call(B.client, 'create_mesh', { vertices, faces, name: 'RawOff', position: [-3, 5, 0] }));
 			await A.page.evaluate(() => window.__tp.test.v1.aiProviders.setAiAutoUnwrap(true));
 			h.check(!off.error && !off.created?.[0]?.unwrapped, '3. the host\'s "Unwrap new meshes" off leaves it without: ' + short(off.created?.[0] ?? off));

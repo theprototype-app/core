@@ -20,7 +20,7 @@ import { LOFT_GTYPE, loadVectorCore, isVectorObject } from '$lib/vector/vectorGa
 import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
-import { aiAutoUnwrap } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
+import { aiAutoUnwrap, readAutoUnwrapOff } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
 import * as THREE from 'three';
 import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
 import { peers, specatorMode } from '../../stores/appStore.js';
@@ -677,7 +677,7 @@ const meshSources = new Map();
  * or it wrote nothing. @param {any} data @returns {Promise<{ uvs: number[], answer: any } | null>}
  */
 async function autoUnwrapData(data) {
-	if (!get(aiAutoUnwrap)) return null;
+	if (!get(aiAutoUnwrap) || readAutoUnwrapOff()) return null;
 	const g = new THREE.BufferGeometry();
 	g.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
 	if (data.partition?.length) g.userData.__topo = { counts: data.partition.map((/** @type {number[]} */ f) => f.length), tris: data.partition.flat() };

@@ -285,7 +285,7 @@ describe('bugs', () => {
 		expect(sent).toEqual([f0, f1]);
 	});
 
-	it.fails('BUG-K6: toMeshGeo -> fromMeshGeo draws a triangle no group covered (slot -1 becomes slot 0)', () => {
+	it('BUG-K6: toMeshGeo -> fromMeshGeo draws a triangle no group covered (slot -1 becomes slot 0)', () => {
 		const { mesh } = hiddenSecondTriangle();
 		expect(Array.from(mesh.faceIds()).map((f) => mesh.faceMaterial(f))).toEqual([0, -1]);
 		const back = fromMeshGeo(structuredClone(toMeshGeo(mesh))).mesh;
@@ -319,7 +319,7 @@ describe('bugs', () => {
 		});
 	});
 
-	it.fails('BUG-K7: flipFace reverses the winding but leaves the corner normals pointing the old way', () => {
+	it('BUG-K7: flipFace reverses the winding but leaves the corner normals pointing the old way', () => {
 		const { m, f } = flatQuadWithNormals();
 		m.flipFace(f);
 		const fn = m.faceNormal(f);
@@ -328,7 +328,7 @@ describe('bugs', () => {
 		expect(zs).toEqual([-1, -1, -1, -1]);
 	});
 
-	it.fails('BUG-K8: splitEdge lerps corner normals without renormalising (a 90 degree bend gives length 0.707)', () => {
+	it('BUG-K8: splitEdge lerps corner normals without renormalising (a 90 degree bend gives length 0.707)', () => {
 		const { m, v } = bentQuad();
 		const { vertex } = m.splitEdge(m.findEdge(v[0], v[1]));
 		const c = m.vertexCorners(vertex)[0];

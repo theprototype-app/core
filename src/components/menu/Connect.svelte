@@ -1443,32 +1443,10 @@
 		font-variant-numeric: tabular-nums;
 		cursor: pointer;
 	}
-	.cx-count:hover,
-	.cx-agent:hover {
+	.cx-count:hover {
 		background: var(--surface-hover);
 	}
-	.cx-agent {
-		display: inline-grid;
-		place-items: center;
-		width: 28px;
-		height: 28px;
-		padding: 0;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		cursor: pointer;
-	}
-	.cx-agent-more {
-		width: auto;
-		min-width: 28px;
-		padding: 0 4px;
-		border-radius: var(--radius-pill);
-		color: var(--text-2);
-		font-size: var(--fs-badge);
-		font-variant-numeric: tabular-nums;
-	}
 	.cx-count:focus-visible,
-	.cx-agent:focus-visible,
 	.cx-tip:focus-visible {
 		outline: var(--focus-ring-width) solid var(--focus-ring);
 		outline-offset: var(--focus-ring-offset);
@@ -1578,15 +1556,5 @@
 	.cx-claude:focus-visible {
 		outline: var(--focus-ring-width) solid var(--focus-ring);
 		outline-offset: var(--focus-ring-offset);
-	}
-	.cx-claude-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--ink-good);
-	}
-	.cx-claude-warn .cx-claude-dot {
-		background: transparent;
-		border: 2px solid var(--ink-warn);
 	}
 </style>

@@ -4,6 +4,7 @@
 	// menu already offers (same rules: agentChat's canStop / canMuteAgents). Nothing here asks for or grants anything:
 	// the connector's switch and its Disconnect stay in the AI assistant, which the first row opens.
 	import Icon from '../ui/Icon.svelte';
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import PeerAvatar from '../ui/PeerAvatar.svelte';
 	import { sessionPeople } from '$lib/sessionPeople';
 	import { connectorState, connectorLine } from '$lib/connector/connectorStore';
@@ -51,6 +52,7 @@
 
 <div
 	id="connect-agents-list"
+	use:minimalScroll
 	class="cal tp-ui hud-glass"
 	role="dialog"
 	aria-label="AI connected to this session"

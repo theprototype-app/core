@@ -1377,7 +1377,7 @@
 			onclick={() => peersPanelOpen.update((v) => !v)}
 		>
 			<!-- 1.93 B2: the people icon always stands by its number (a bare "1" read as nothing) -->
-			<Icon name="users" size={18} aria-hidden="true" />
+			<Icon name="users" size={20} aria-hidden="true" />
 			{#if trPeople.length}
 				<div class="flex items-center gap-1.5 px-0.5">
 					{#each trPeople as user (user[0])}

@@ -12,6 +12,7 @@
 // in place. Every face keeps its ID; a region face keeps its corner order and triangulation.
 
 import { isolateTriangles, refaceKeep, appendToView, newGroup, cornerOf } from './opMesh.js';
+import { NONE } from '../meshKernel/kernel.js';
 
 /** @typedef {import('./opMesh.js').OpMesh} OpMesh @typedef {[number, number, number]} Vec */
 
@@ -185,6 +186,16 @@ function detachRegion(om, faces, borderVerts, target, uvAt) {
 		if (split) dup.set(v, m.addVertex(p[0], p[1], p[2]));
 		else m.setPosition(v, p[0], p[1], p[2]);
 	}
+	// K9: every region edge's data by vertex pair, read before any face is re-pointed
+	/** @type {[number, number, number, number][]} */
+	const edgeData = [];
+	for (const f of faces) {
+		const fv = m.faceVertices(f);
+		for (let i = 0; i < fv.length; i++) {
+			const e = m.findEdge(fv[i], fv[(i + 1) % fv.length]);
+			if (e !== NONE && (m.edgeMark(e) || m.edgeCrease(e) > 0)) edgeData.push([fv[i], fv[(i + 1) % fv.length], m.edgeMark(e), m.edgeCrease(e)]);
+		}
+	}
 	for (const f of faces) {
 		const verts2 = m.faceVertices(f);
 		const changed = verts2.some((v) => dup.has(v));
@@ -201,6 +212,16 @@ function detachRegion(om, faces, borderVerts, target, uvAt) {
 			}
 		}
 		refaceKeep(m, f, verts2.map((v) => dup.get(v) ?? v), attrs);
+	}
+	// K9: the region keeps its edge data; a moved copy (an end was duplicated) takes seam + sharp, not
+	// the crease (DESIGN K9); the base side keeps its own; walls / ring spokes are new edges and get none
+	for (const [a, b, mark, crease] of edgeData) {
+		const a2 = dup.get(a) ?? a;
+		const b2 = dup.get(b) ?? b;
+		const e = m.findEdge(a2, b2);
+		if (e === NONE) continue;
+		if (mark) m.setEdgeMark(e, mark);
+		if (a2 === a && b2 === b && crease > m.edgeCrease(e)) m.setEdgeCrease(e, crease);
 	}
 	return dup;
 }

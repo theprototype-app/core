@@ -153,6 +153,15 @@
 	let squeezed = $state(false);
 	/** …and a tap on the dot shows the full bar over the row until a press elsewhere (or room returns) */
 	let peek = $state(false);
+	/** 1.93 O3/B10 (owner): FLOATING never becomes the full-width strip (that is what PINNED is). With no room on the
+	 *  top row even for the compact form, the floating pill takes its own line UNDER the row, between the logo and
+	 *  the right sidebar, and wraps there — it never runs off the screen. */
+	let below = $state(false);
+	let belowBox = $state({ left: 8, right: 8 });
+	/** 1.93 B4: the compact form's MEASURED width per content state (the estimate is only for before its first draw) */
+	const compactByKey = new Map<string, number>();
+	/** 1.93 B5: the drawn pill's height (it wraps when the docked row is too narrow), for the bar height */
+	let pillH = $state(0);
 	/** the natural width per content state, so a squeezed pill knows what it would need without drawing it */
 	const naturalByKey = new Map<string, number>();
 	// last natural (undocked) width of the pill content — frozen while docked so the
@@ -234,6 +243,8 @@
 			naturalWidth = Math.max(pillEl.scrollWidth, pillEl.offsetWidth) || naturalWidth;
 			naturalByKey.set(key, naturalWidth);
 		} else if (naturalByKey.has(key)) naturalWidth = naturalByKey.get(key)!;
+		// 1.93 B4: the compact form drawn on the row (not wrapped below it) tells its own width
+		if (squeezed && !peek && !docked && !below) compactByKey.set(key, Math.max(pillEl.scrollWidth, pillEl.offsetWidth));
 		else if (squeezed) {
 			// a content state never seen full: draw it full once to learn its width, then decide
 			squeezed = false;
@@ -252,6 +263,7 @@
 		const available = 2 * Math.min(centerX - (leftRight + gap), (rightLeft - gap) - centerX);
 		// 44 M14: PINNED = its own full-width row, always; FLOATING = centred while it fits, else COMPACT (dot +
 		// chevron) — and its own row only when even the compact form has no room (or on a phone-width window)
+		below = false;
 		if (!pillShown || (placedPill && vw > 640 && !$connectPinned)) {
 			// 44 M12b: hidden, or MOVED by the person (Edit positions) — a placed pill is drawn full where it was put
 			docked = false;
@@ -263,15 +275,22 @@
 			docked = false;
 			squeezed = false;
 		} else {
-			squeezed = compactWidth() <= available;
-			docked = !squeezed;
+			// 1.93 O3: floating stays floating — compact on the row, else compact on its own line under it
+			docked = false;
+			squeezed = true;
+			if (compactWidth() > available) {
+				below = true;
+				cxShift = 0;
+				// between the logo / an open left column and an open right column (pinned or not)
+				belowBox = { left: Math.round(Math.max(leftRight, g.freeLeft || 0) + 8), right: Math.round((g.freeRight || 0) + 8) };
+			}
 		}
 		if (!squeezed) peek = false;
-		(window as any).__connectDock = { docked, squeezed, peek, pinned: $connectPinned, naturalWidth, available, left: leftRight, right: rightLeft };
+		(window as any).__connectDock = { docked, squeezed, below, peek, pinned: $connectPinned, naturalWidth, available, left: leftRight, right: rightLeft };
 		// 45 N3: the pill moved — tell the row beside the logo, whose stacking is measured against the pill (and the
 		// pill against the row: its class change re-measures us through the MutationObserver below). Flushed first so
 		// the row reads where the pill now IS; the exchange settles in microtasks, so it is painted ONCE, at the end.
-		const placedKey = `${docked}|${squeezed}|${cxShift}`;
+		const placedKey = `${docked}|${squeezed}|${below}|${cxShift}`;
 		if (placedKey !== lastPlaced) {
 			lastPlaced = placedKey;
 			queueMicrotask(() => {
@@ -291,6 +310,8 @@
 	const COMPACT_W = 104;
 	/** 1.92.1: the compact form also carries Join (idle) and the status chips: a dot, the Claude icon, the agents */
 	function compactWidth() {
+		const seen = compactByKey.get(naturalKey());
+		if (seen) return seen;
 		const icons = agentsIconShown ? 1 : 0;
 		return COMPACT_W + (connState === 'idle' ? 76 : 0) + ($connectBadge ? 24 : 0) + icons * 30;
 	}
@@ -303,6 +324,7 @@
 		void $connectPinned;
 		docked = false;
 		squeezed = false;
+		below = false;
 		tick().then(measureDock);
 	});
 	/** the peek ends on a press outside the bar (or Escape) */
@@ -358,8 +380,8 @@
 		const barVisible = drawerVisible; // track
 		let bh = 0;
 		if (docksChrome) {
-			const pillH = pillEl?.offsetHeight || 46;
-			bh = pillH + (barVisible ? TAB_STRIP_H : 0);
+			// 1.93 B5: the DRAWN height (pillH, watched below): a docked row that wraps is taller than one row
+			bh = (pillH || pillEl?.offsetHeight || 46) + (barVisible ? TAB_STRIP_H : 0);
 		}
 		connectBarHeight.set(bh);
 		// publish as a CSS var so side drawers (Inspector) can tuck right under the bar,
@@ -406,6 +428,15 @@
 		drawerVisible; // track
 		$showRoomsButton; // rooms button presence changes the natural width
 		tick().then(measureDock);
+	});
+	// 1.93 B5: the pill's own height, so the bar height follows a docked row that wraps (it pushes the toolbar down)
+	$effect(() => {
+		const el = pillEl;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		pillH = el.offsetHeight;
+		const ro = new ResizeObserver(() => (pillH = el.offsetHeight));
+		ro.observe(el);
+		return () => ro.disconnect();
 	});
 	onMount(() => {
 		measureDock();
@@ -719,7 +750,7 @@
 	 re-enables them. Narrow screens drop the bar to its own row BELOW the logo
 	 (left) and the peers/profile chrome (right) instead of squeezing between them. -->
 <svelte:window bind:innerWidth={vw} onpointerdown={onPeekDown} onkeydown={onPeekKey} />
-<div class="connect-wrap" data-key-scope="keep" class:docked class:squeezed={squeezedView} class:cx-narrow={squeezedView && !docked} class:peek class:body-open={$connectDrawerOpen} class:cx-lift={!!tip} class:cx-hidden={!pillShown} style:--cx-shift="{cxShift}px">
+<div class="connect-wrap" data-key-scope="keep" class:docked class:squeezed={squeezedView} class:cx-narrow={squeezedView && !docked} class:cx-below={below && !docked} class:peek class:body-open={$connectDrawerOpen} class:cx-lift={!!tip} class:cx-hidden={!pillShown} style:--cx-shift="{cxShift}px" style:--cx-below-l="{belowBox.left}px" style:--cx-below-r="{belowBox.right}px">
 	<!-- 38 R8: one glass bar (styles/hud.css) — your invite id as a mono chip, the dial field
 	     with ONE primary button, status as a Badge, icon buttons for the rest. Every id,
 	     testid, placeholder and button name the suites and the tour read is unchanged. -->
@@ -964,6 +995,25 @@
 		z-index: var(--z-chrome-top);
 		pointer-events: none;
 		max-width: 100vw;
+		/* 1.93 B4/B10: as wide as the pill — a fixed box at left 50% shrank to the room right of its left edge and
+		   clamped the pill, whose icons then drew outside its background */
+		width: max-content;
+	}
+	/* 1.93 O3/B10: no room on the top row even compact — its own line under the row, never off the screen */
+	.connect-wrap.cx-below {
+		top: calc(var(--hud-inset) + var(--hud-row-h) + 6px);
+		left: var(--cx-below-l);
+		right: var(--cx-below-r);
+		width: auto;
+		transform: none;
+		display: flex;
+		justify-content: center;
+	}
+	.connect-wrap.cx-below .connect-pill {
+		max-width: 100%;
+		flex-wrap: wrap;
+		height: auto;
+		min-height: var(--hud-row-h);
 	}
 	/* 44 M12b / 45 N1: a pill the person PLACED (Edit positions, or Move from its menu) is drawn where Controls'
 	   layoutClusters put it. Here, not in hud.css: that file is a LAYERED import and the unlayered rule above won. */
@@ -991,9 +1041,8 @@
 		border-radius: var(--hud-radius);
 		padding: 0 5px 0 6px;
 		white-space: nowrap;
-		/* reserve room for the logo (left) + peers/profile (right) so the centred pill
-		   shrinks its field instead of sliding under that chrome */
-		max-width: calc(100vw - 280px);
+		/* 1.93 B4: never clamped below its content (measureDock squeezes it, or moves it under the row, instead) */
+		max-width: calc(100vw - 16px);
 	}
 	/* while the tabbed drawer is open, square the pill's BOTTOM corners and drop its
 	   bottom border so the drawer (hanging flush below) reads as one surface */
@@ -1262,6 +1311,7 @@
 	.connect-wrap.docked {
 		top: 0;
 		left: 0;
+		width: auto;
 		transition: none;
 		right: 0;
 		transform: none;
@@ -1270,6 +1320,11 @@
 	.connect-pill.docked {
 		width: 100%;
 		max-width: none;
+		/* 1.93 B5: a row too narrow for its content wraps and grows (the bar height follows it), never spills over
+		   the toolbar under it */
+		height: auto;
+		min-height: var(--hud-row-h);
+		flex-wrap: wrap;
 		border-radius: 0 0 var(--radius-window) var(--radius-window);
 		border-top: 0;
 		white-space: normal;

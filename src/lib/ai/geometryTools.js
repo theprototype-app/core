@@ -781,7 +781,7 @@ function wordContext(object, tris, topo, parsed, slots, loops) {
 	// fw-mesh-tools T3: a list's context = what each of its selects needs
 	if (parsed.any) return Object.assign({}, ...parsed.any.map((/** @type {any} */ p) => wordContext(object, tris, topo, p, slots, loops)));
 	const w = parsed.words;
-	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], tris?: any[], named?: {loops: Set<number>[], rings: Set<number>[]} | null}} */
+	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], tris?: any[], named?: {loops: Set<number>[], rings: Set<number>[]} | null, markedEdges?: Set<number>}} */
 	const ctx = {};
 	if (w.outer) ctx.tris = tris;
 	// fw-mesh-tools T11: "loop 2" / "ring 1" = summary's own numbering, worked out on the mesh as it is now
@@ -807,6 +807,24 @@ function wordContext(object, tris, topo, parsed, slots, loops) {
 			ctx.islands = groups.length;
 			ctx.islandOfFace = (f) => ofTri.get(topo.faces[f].tris[0]) ?? -1;
 		}
+	}
+	if (w.marked) {
+		// the stored marks (corner-keyed: corner c's edge runs to the next corner of its triangle) as edge numbers
+		const st = object.geometry.userData?.__edges;
+		const bit = w.marked === 'crease' ? 255 : w.marked === 'sharp' ? 512 : 256;
+		/** @type {Set<number>} */
+		const set = new Set();
+		const n = Math.min(st?.at?.length ?? 0, st?.val?.length ?? 0);
+		for (let i = 0; i < n; i++) {
+			if (!(Number(st.val[i]) & bit)) continue;
+			const c = Number(st.at[i]);
+			const t = Math.floor(c / 3);
+			const a = tris[t]?.[c % 3];
+			const b = tris[t]?.[(c + 1) % 3];
+			const e = a && b ? topo.edgeAt.get(edgeKey(vertexKey(a), vertexKey(b))) : undefined;
+			if (e !== undefined) set.add(e);
+		}
+		ctx.markedEdges = set;
 	}
 	if (w.newLoop !== null) ctx.newLoops = loops.map((keys) => /** @type {number[]} */ (keys.map((k) => topo.edgeAt.get(k)).filter((i) => i !== undefined)));
 	return ctx;

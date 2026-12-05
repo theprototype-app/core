@@ -288,6 +288,9 @@ function ensureSkyCube(renderer, src, file) {
 				generateMipmaps: false
 			});
 			target.fromEquirectangularTexture(renderer, equirect.texture);
+			// a cube target's texture has no way back to it (three sets that for 2D targets only), and the
+			// Cinematic hand-over refills the target through it
+			target.texture.renderTarget = target;
 			target.texture.name = 'hdri:' + src + '|sky-' + file;
 			return { target, texture: target.texture, width };
 		} finally {
@@ -410,6 +413,7 @@ async function prefilter(renderer, src, tier) {
 		const width = recovered.width;
 		recovered.dispose();
 		const texture = target.texture;
+		texture.renderTarget = target; // the Cinematic hand-over's way back (a PMREM is a cube since r187)
 		texture.name = 'hdri:' + src + '|' + tier;
 		pmremTargets.set(texture, target);
 		return { texture, width, size: target.height, ms: Math.round(performance.now() - t0) };
@@ -434,6 +438,7 @@ async function prefilter(renderer, src, tier) {
 	generator.dispose();
 	equirect.dispose();
 	const texture = target.texture;
+	texture.renderTarget = target;
 	texture.name = 'hdri:' + src + '|' + tier;
 	// the render target owns the GPU memory; keep it reachable for dispose
 	pmremTargets.set(texture, target);

@@ -258,7 +258,7 @@ function prepareScene(scene, renderer, pkg) {
 	let gradient = null;
 	/** @type {any} */
 	let readable = null;
-	/** @type {Record<string, any>} a sky cube on the background that is not the environment */
+	/** a sky cube on the background that is not the environment @type {any} */
 	let readableSky = null;
 	/** what the tracer was handed for light: none | hemi | cube | equirect | pmrem (the 98-int HDRI fix) */
 	let env = scene.environment ? (scene.environment.isCubeTexture ? 'cube' : 'equirect') : 'none';

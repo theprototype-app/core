@@ -79,7 +79,7 @@ export function toMeshGeo(mesh, options = {}) {
 /**
  * A `meshgeo` payload as a kernel. With `ids` the vertex / face IDs are the sender's; without,
  * corners weld by exact position (`weld` to change that) and faces come from the CSR partition.
- * @param {{ positions: any, groups?: any, uvs?: any, colors?: any, faceCounts?: any, faceTris?: any, ids?: { cornerVertex?: any, triFace?: any } }} msg
+ * @param {{ positions: any, groups?: any, uvs?: any, colors?: any, faceCounts?: any, faceTris?: any, ids?: { cornerVertex?: any, triFace?: any }, edges?: any }} msg
  * @param {import('./arrays.js').ImportOptions} [options]
  */
 export function fromMeshGeo(msg, options = {}) {

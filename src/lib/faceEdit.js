@@ -9012,7 +9012,7 @@ export const WHOLE_MESH_OPS = /** @type {const} */ (['symmetrize', 'merge', 'rec
  * other loop through the picked quad}; bridge {cuts 0-20, twist -20..20, invert}; solidify {thickness, + = into the
  * surface}; symmetrize {axis x|y|z, keep +1 | -1}; merge {distance, default 0.001 m}.
  * @param {string} uuid @param {string} op @param {number[]} triIndices @param {any} [options]
- * @returns {{ok: true, triangles: number, kept: number[] | null, note?: string} | {ok: false, error: string}}
+ * @returns {{ok: true, triangles: number, kept: number[] | null, note?: string, report?: any} | {ok: false, error: string}}
  */
 export function meshOpOnObject(uuid, op, triIndices, options = {}) {
 	interruptOpAdjust();

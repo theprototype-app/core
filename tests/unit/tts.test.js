@@ -1,17 +1,18 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { TTS_PRESETS, ttsPresetFor, normalizeTtsConfig, ttsConfig, setTtsConfig, setTtsVoice, applyTtsPreset, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, listTtsChoices, describeTtsError, speakReplies } from '../../src/lib/ai/tts.js';
+import { TTS_PRESETS, ttsPresetFor, normalizeTtsConfig, ttsConfig, setTtsConfig, setTtsVoice, applyTtsPreset, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, listTtsChoices, describeTtsError, resetTts } from '../../src/lib/ai/tts.js';
 import { createSpeechQueue } from '../../src/lib/ai/ttsPlayback.js';
 import { AiHttpError } from '../../src/lib/ai/client.js';
-import { replySpeech } from '../../src/lib/ai/aiState.js';
+import { replySpeech, speakReplies, loadSpeech } from '../../src/lib/ai/aiState.js';
 
 // fw-voice-replies: the spoken-replies config, the OpenAI-style /audio/speech call, and the one queue
 // (order, the next sentence fetched while one plays, stop at once, a failed sentence drops the rest).
 
 afterEach(() => {
 	vi.unstubAllGlobals();
-	applyTtsPreset('browser');
-	setTtsConfig({ speak: false, speed: 1, length: 'short', format: 'mp3', apiKey: '' });
+	resetTts();
+	setTtsConfig({ apiKey: '' });
+	speakReplies.set(false);
 });
 
 describe('engines', () => {
@@ -22,12 +23,10 @@ describe('engines', () => {
 		expect(ttsPresetFor('lab')).toMatchObject({ baseUrl: '', needsKey: false, server: true, label: 'Mac/PC lab (OpenAI-style)' });
 		expect(ttsPresetFor('nope').preset).toBe('browser');
 	});
-	it('the default is off, on the browser voice, short replies', () => {
-		expect(normalizeTtsConfig(null)).toEqual({ speak: false, preset: 'browser', baseUrl: '', apiKey: '', format: 'mp3', speed: 1, length: 'short', voices: { en: { model: '', voice: '' }, ru: { model: '', voice: '' } } });
+	it('the default is the browser voice, short replies', () => {
+		expect(normalizeTtsConfig(null)).toEqual({ preset: 'browser', baseUrl: '', apiKey: '', format: 'mp3', speed: 1, length: 'short', voices: { en: { model: '', voice: '' }, ru: { model: '', voice: '' } } });
 	});
-	it('normalising: only `true` switches it on; speed is clamped; a pasted /audio/speech tail is forgiven', () => {
-		expect(normalizeTtsConfig({ speak: 'yes' }).speak).toBe(false);
-		expect(normalizeTtsConfig({ speak: true }).speak).toBe(true);
+	it('normalising: speed is clamped; a pasted /audio/speech tail is forgiven', () => {
 		expect(normalizeTtsConfig({ speed: 9 }).speed).toBe(2);
 		expect(normalizeTtsConfig({ speed: 0.1 }).speed).toBe(0.5);
 		expect(normalizeTtsConfig({ speed: 'fast' }).speed).toBe(1);
@@ -36,10 +35,10 @@ describe('engines', () => {
 		expect(normalizeTtsConfig({ preset: 'custom', baseUrl: 'http://127.0.0.1:8000/v1/audio/speech' }).baseUrl).toBe('http://127.0.0.1:8000/v1');
 		expect(normalizeTtsConfig({ preset: 'browser', baseUrl: 'http://x/v1' }).baseUrl).toBe('');
 	});
-	it('switching engine moves the address and the voices but keeps the key, the switch and the speed', () => {
-		setTtsConfig({ speak: true, apiKey: 'sk-1', speed: 1.25 });
+	it('switching engine moves the address and the voices but keeps the key and the speed', () => {
+		setTtsConfig({ apiKey: 'sk-1', speed: 1.25 });
 		applyTtsPreset('openai');
-		expect(get(ttsConfig)).toMatchObject({ speak: true, preset: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-1', speed: 1.25, voices: { en: { model: 'gpt-4o-mini-tts', voice: 'alloy' }, ru: { model: 'gpt-4o-mini-tts', voice: 'alloy' } } });
+		expect(get(ttsConfig)).toMatchObject({ preset: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-1', speed: 1.25, voices: { en: { model: 'gpt-4o-mini-tts', voice: 'alloy' }, ru: { model: 'gpt-4o-mini-tts', voice: 'alloy' } } });
 		applyTtsPreset('lab');
 		expect(get(ttsConfig)).toMatchObject({ preset: 'lab', baseUrl: '', voices: { en: { model: '', voice: '' }, ru: { model: '', voice: '' } } });
 	});
@@ -56,13 +55,22 @@ describe('engines', () => {
 		expect(ttsReady()).toBe(true);
 		expect(ttsMissing()).toBe('');
 	});
-	it('the switch is one store a preference row can bind', () => {
+	it('the switch is its own store and key (aiSpeak), apart from the engine config; only `true` switches it on', () => {
 		expect(get(speakReplies)).toBe(false);
 		speakReplies.set(true);
-		expect(get(ttsConfig).speak).toBe(true);
 		expect(get(speakReplies)).toBe(true);
+		expect('speak' in get(ttsConfig)).toBe(false);
 		speakReplies.set(/** @type {any} */ ('on'));
-		expect(get(ttsConfig).speak).toBe(false);
+		expect(get(speakReplies)).toBe(false);
+	});
+	it('a Settings reset goes back to the browser voice and keeps the key', () => {
+		applyTtsPreset('openai');
+		setTtsConfig({ apiKey: 'sk-1', speed: 1.5, length: 'full' });
+		resetTts();
+		expect(get(ttsConfig)).toMatchObject({ preset: 'browser', baseUrl: '', apiKey: 'sk-1', speed: 1, length: 'short' });
+	});
+	it('the one loader is exported by the boot leaf (the e2e suite ai-speak drives it: the assistant chunk does not load under vitest)', () => {
+		expect(typeof loadSpeech).toBe('function');
 	});
 });
 
@@ -276,7 +284,8 @@ describe('the preference row (show {action: "preference"})', () => {
 		const { PREF_BINDINGS } = await import('../../src/lib/ai/prefsTool.js');
 		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
 		PREF_BINDINGS.speak_replies.write(true);
-		expect(get(ttsConfig)).toMatchObject({ speak: true, preset: 'browser', baseUrl: '', apiKey: '' });
+		expect(get(speakReplies)).toBe(true);
+		expect(get(ttsConfig)).toMatchObject({ preset: 'browser', baseUrl: '', apiKey: '' }); // the engine is not the row's
 		PREF_BINDINGS.speak_replies.write(false);
 		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
 	});
@@ -287,7 +296,7 @@ describe('the reply feed (aiState.replySpeech)', () => {
 		// ttsPlayback is imported above: its queue is the feed now. Off = nothing is cut, queued or fetched
 		const fetchMock = vi.fn();
 		vi.stubGlobal('fetch', fetchMock);
-		expect(get(ttsConfig).speak).toBe(false);
+		expect(get(speakReplies)).toBe(false);
 		replySpeech.feed('r1', 'Added three trees. They stand by the fire.', true);
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(() => replySpeech.stop()).not.toThrow();

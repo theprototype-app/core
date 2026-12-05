@@ -113,7 +113,7 @@ import { colocatedGhostHands } from '../colocationPresence';
 import { setAiEnabled } from '../ai/providers';
 import { setMeshGenEnabled } from '../ai/meshProviders';
 import { setSttConfig, sttPresetFor } from '../ai/stt.js';
-import { setTtsConfig, applyTtsPreset } from '../ai/tts.js';
+import { speakReplies, loadSpeech } from '../ai/aiState.js';
 import { peerServerConfig } from '../peerServer';
 import { peerRateLimits } from '../peerRateGate';
 import { DEFAULT_RATE_PRESET } from '../peerRateLimit';
@@ -292,8 +292,10 @@ const RESETS = {
 		const p = sttPresetFor('openai');
 		setSttConfig({ preset: p.preset, baseUrl: p.baseUrl, model: p.defaultModel, language: '', enabled: true });
 		// fw-voice-replies: spoken replies go back to off on the browser's own voice (the API key stays, like every key here)
-		applyTtsPreset('browser');
-		setTtsConfig({ speak: false, speed: 1, length: 'short', format: 'mp3' });
+		// (the stored engine goes, the loaded one is reset if the speech code is in this tab)
+		speakReplies.set(false);
+		const ttsKey = safeStorage.getItem('aiTts');
+		if (ttsKey) void loadSpeech().then((s) => s.tts.resetTts()).catch(() => {});
 		safeStorage.removeItem('tools:blender');
 		void import('../tools/builtinTools.js').then((m) => m.setBlenderEnabled(true)).catch(() => {});
 	},

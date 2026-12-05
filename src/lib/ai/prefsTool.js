@@ -22,7 +22,7 @@ import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
 import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
-import { speakReplies } from './tts.js'; // fw-voice-replies: the switch only (tts.js is the config leaf, no speech code)
+import { speakReplies } from './aiState.js'; // fw-voice-replies: the switch only (a boot leaf: no speech code, no engine config)
 import { PREFS, findPref, prefGroup, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE } from './prefsCore.js';
 
 /** @param {import('svelte/store').Writable<any>} store */

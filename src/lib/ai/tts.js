@@ -3,11 +3,12 @@ import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
 import { AiHttpError, describeAiError } from './aiErrors.js';
 import { normalizeEndpointUrl } from './url.js';
-import { registerSpeechLoader } from './aiState.js';
 
-// Text to speech (lane fw-voice-replies): SPOKEN REPLIES for the AI window and the VR AI panel. ONE local
-// per-device config, the stt.js pattern (plaintext safeStorage, like every AI key here). Every engine is the
-// person's own choice and nothing is downloaded into the app:
+// Text to speech (lane fw-voice-replies): SPOKEN REPLIES for the AI window and the VR AI panel: the engines and
+// their ONE local per-device config, the stt.js pattern (plaintext safeStorage, like every AI key here). The
+// "Speak replies" switch itself is aiState.speakReplies (key aiSpeak), because the boot path reads it.
+// LOADED LAZILY with the assistant's chunk: reach this module through aiState `loadSpeech()`, never by a static
+// import from the UI. Every engine is the person's own choice and nothing is downloaded into the app:
 //   browser  the browser's own speechSynthesis: no key, no server, the default. Some browser voices are
 //            cloud-backed (Chrome, Android), which the setting's hint says.
 //   openai   POST {base}/audio/speech {model, voice, input, response_format}
@@ -20,7 +21,6 @@ import { registerSpeechLoader } from './aiState.js';
  * @typedef {{model: string, voice: string}} LangVoice browser engine: `voice` is a voiceURI ('' = the device's own
  *   pick) and `model` is unused; a server engine sends both
  * @typedef {Object} TtsConfig
- * @property {boolean} speak the "Speak replies" switch
  * @property {string} preset 'browser' | 'openai' | 'custom' | 'lab'
  * @property {string} baseUrl OpenAI-style base (no trailing /audio/speech)
  * @property {string} apiKey bearer token (plaintext; may be empty for the person's own server)
@@ -49,11 +49,6 @@ export const langOf = (tag) =>
 		.toLowerCase()
 		.split(/[-_]/)[0];
 
-/** is a reply being spoken right now (written by the queue, ttsPlayback.js) */
-export const speaking = writable(false);
-/** why the last sentence stayed silent, in words for the switch's hint ('' = nothing to say) */
-export const ttsHint = writable('');
-
 /** @param {string} preset */
 export function ttsPresetFor(preset) {
 	return TTS_PRESETS.find((p) => p.preset === preset) ?? TTS_PRESETS[0];
@@ -78,7 +73,7 @@ function presetVoices(preset) {
 
 /** @returns {TtsConfig} the default: off, the browser's own voice */
 function defaultConfig() {
-	return { speak: false, preset: 'browser', baseUrl: '', apiKey: '', format: 'mp3', speed: 1, length: 'short', voices: presetVoices('browser') };
+	return { preset: 'browser', baseUrl: '', apiKey: '', format: 'mp3', speed: 1, length: 'short', voices: presetVoices('browser') };
 }
 
 const clean = (/** @type {unknown} */ v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -97,7 +92,6 @@ export function normalizeTtsConfig(raw) {
 	}
 	const speed = Number(raw.speed);
 	return {
-		speak: raw.speak === true,
 		preset: preset.preset,
 		baseUrl: preset.server ? normalizeEndpointUrl(String(raw.baseUrl ?? preset.baseUrl), { tails: TTS_TAILS }) : '',
 		apiKey: clean(raw.apiKey, 400),
@@ -131,10 +125,16 @@ export function setTtsConfig(patch) {
 	return next;
 }
 
-/** Switch engine: the address and the voices follow it, the key, the switch and the speed stay @param {string} preset */
+/** Switch engine: the address and the voices follow it, the key and the speed stay @param {string} preset */
 export function applyTtsPreset(preset) {
 	const p = ttsPresetFor(preset);
 	return setTtsConfig({ preset: p.preset, baseUrl: p.baseUrl, voices: presetVoices(p.preset) });
+}
+
+/** Settings reset: back to the browser's own voice at the default speed and length; the API key stays (like every key here) */
+export function resetTts() {
+	applyTtsPreset('browser');
+	return setTtsConfig({ speed: 1, length: 'short', format: 'mp3' });
 }
 
 /** one language's model or voice @param {string} lang @param {Partial<LangVoice>} patch */
@@ -142,12 +142,6 @@ export function setTtsVoice(lang, patch) {
 	const cfg = get(ttsConfig);
 	return setTtsConfig({ voices: { ...cfg.voices, [lang]: { ...cfg.voices[lang], ...patch } } });
 }
-
-/** the "Speak replies" switch, as one store a preference row can bind (show {action: "preference"}) */
-export const speakReplies = {
-	subscribe: (/** @type {(v: boolean) => void} */ run) => ttsConfig.subscribe((c) => run(c.speak)),
-	set: (/** @type {boolean} */ on) => void setTtsConfig({ speak: on === true })
-};
 
 /** does this device have a speech engine of its own at all? */
 export const browserSpeech = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
@@ -267,30 +261,6 @@ export function namesFromList(body) {
 	}
 	return [...names].sort((a, b) => a.localeCompare(b));
 }
-
-// ---------------------------------------------------------------- the queue, loaded when it is first wanted
-
-/** @type {Promise<typeof import('./ttsPlayback.js')> | null} */
-let playback = null;
-/**
- * The speech queue (ttsPlayback.js: speak, stopSpeaking, speakTest, feedReply, spokenLog). It rides the assistant's
- * lazy chunk, so it costs the editor's boot nothing and the build no file; this is the ONE way to it.
- * @returns {Promise<typeof import('./ttsPlayback.js')>}
- */
-export function loadPlayback() {
-	return (playback ??= import('./assistant.js')
-		.then((m) => m.ttsPlayback)
-		.catch((e) => {
-			playback = null;
-			throw e;
-		}));
-}
-// a reply that streams while the switch is on fetches the queue (aiState keeps what streamed meanwhile)
-registerSpeechLoader(() => {
-	if (!get(ttsConfig).speak) return false;
-	void loadPlayback().catch(() => {});
-	return true;
-});
 
 // ---------------------------------------------------------------- the browser's own voices
 

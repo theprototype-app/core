@@ -35,12 +35,11 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi } from '$lib/ai/aiState.js';
+	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech } from '$lib/ai/aiState.js'; // + fw-voice-replies
 	import { sttConfig, sttReady } from '$lib/ai/stt';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
-	import { ttsConfig, setTtsConfig, ttsMissing, speaking, ttsHint, loadPlayback } from '$lib/ai/tts.js'; // fw-voice-replies (the queue itself loads lazily)
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
@@ -176,15 +175,15 @@
 
 	// fw-voice-replies: "Speak replies", this device's switch. On = each reply is read out sentence by sentence as it
 	// arrives; the mic, Esc, a new message and Stop cut it. The engine and the voices are in Settings > AI > Voice.
-	function toggleSpeak() {
-		const on = !$ttsConfig.speak;
-		setTtsConfig({ speak: on });
-		if (on) void loadPlayback().catch(() => {}); // fetched on the press, so the first reply is not kept waiting
-		const missing = on ? ttsMissing() : '';
+	async function toggleSpeak() {
+		const on = !$speakReplies;
+		speakReplies.set(on); // on also fetches the speech code (it is not on the boot path)
+		if (!on) return;
+		const missing = await loadSpeech().then((s) => s.tts.ttsMissing()).catch(() => '');
 		if (missing) showToast('Spoken replies: ' + missing + '. Set it up in Settings > AI > Voice.');
 	}
 	const speakTitle = $derived(
-		!$ttsConfig.speak
+		!$speakReplies
 			? 'Speak replies (off)'
 			: $ttsHint || 'Speak replies (on). Esc or the mic stops the voice. Some browser voices send the text to a cloud service; choose the voice in Settings > AI > Voice.'
 	);
@@ -360,15 +359,15 @@
 			<button
 				id="ai-speak"
 				class="ai-mic shrink-0"
-				class:ai-speak-on={$ttsConfig.speak}
+				class:ai-speak-on={$speakReplies}
 				class:ai-speak-now={$speaking}
 				aria-label="Speak replies"
-				aria-pressed={$ttsConfig.speak}
+				aria-pressed={$speakReplies}
 				title={speakTitle}
 				data-hint={$ttsHint}
 				onclick={toggleSpeak}
 			>
-				<Icon name={$ttsConfig.speak ? 'volume-2' : 'volume-x'} size={16} />
+				<Icon name={$speakReplies ? 'volume-2' : 'volume-x'} size={16} />
 			</button>
 			<button
 				id="ai-mic"

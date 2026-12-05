@@ -306,9 +306,9 @@ export const DEBUG_HOOKS = [
 	['vrAiPanel', () => import('./vr/aiPanel.js')],
 	['aiStt', () => import('./ai/stt.js')],
 	['sttCapture', () => import('./ai/sttCapture.js')],
-	// fw-voice-replies: the spoken-replies config. The queue (spokenLog, feedReply, stopSpeaking) is aiAssistant.ttsPlayback:
-	// it rides the assistant's lazy chunk, and a hook of its own here would make it a build file of its own
-	['aiTts', () => import('./ai/tts.js')],
+	// fw-voice-replies: spoken replies have no hook of their own (a hook's import() would make them a build file): the
+	// engines and the queue are aiAssistant.speech.tts / .ttsPlayback, the switch and its stores aiState.speakReplies / …
+	['aiState', () => import('./ai/aiState.js')],
 	['faceEdit', () => import('./faceEdit')],
 	['meshToolParams', () => import('./meshToolParams')],
 	['avatarModel', () => import('./avatarModel')],

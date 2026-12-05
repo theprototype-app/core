@@ -1,8 +1,8 @@
 import { get } from 'svelte/store';
 import { ensureAudioContext, resumeAudio, bus } from '../audioEngine';
-import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES, speaking, ttsHint } from './tts.js';
+import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES } from './tts.js';
 import { createReplyCutter, detectLang, pickVoice, speakableText, splitSentences } from './speakableCore.js';
-import { registerReplySpeech } from './aiState.js';
+import { registerReplySpeech, speakReplies, speaking, ttsHint } from './aiState.js';
 import { dictation } from './sttCapture.js';
 
 // Spoken replies (lane fw-voice-replies): the ONE playback queue. A reply is fed here as it streams
@@ -15,9 +15,9 @@ import { dictation } from './sttCapture.js';
 // bus (which ends at this device's speakers). Nothing here touches the microphone or the voice-chat stream
 // peers receive, and nothing here can be started by an app: an assistant's own `reply` is what is spoken.
 
-// LOADED LAZILY: this module rides the assistant's lazy chunk and is reached only through tts.js `loadPlayback()`
-// (a static import from boot code would put it, and speakableCore, on the editor's boot). The two stores the UI
-// reads, `speaking` and `ttsHint`, therefore live in tts.js.
+// LOADED LAZILY: this module rides the assistant's lazy chunk and is reached only through aiState `loadSpeech()`
+// (a static import from boot code would put it, tts.js and speakableCore on a page's boot). The switch and the two
+// stores the UI reads (`speakReplies`, `speaking`, `ttsHint`) therefore live in aiState.js.
 /** the last sentences handed to an engine, newest last (tests and the debug hook read it) @type {{text: string, lang: string, engine: string, voice: string}[]} */
 export const spokenLog = [];
 const LOG_CAP = 40;
@@ -295,7 +295,7 @@ const cutters = new Map();
 /** may a reply be spoken now: the switch is on, the engine is set up, the tab is in front */
 function mayStart() {
 	const cfg = get(ttsConfig);
-	if (!cfg.speak) return false;
+	if (!get(speakReplies)) return false;
 	if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
 	if (!ttsReady(cfg)) {
 		ttsHint.set('Spoken replies: ' + ttsMissing(cfg) + '. Set it up in Settings > AI > Voice.');
@@ -360,8 +360,7 @@ export async function speakTest(lang) {
 registerReplySpeech({ feed: feedReply, stop: stopSpeaking });
 // the mic: voice typing in the AI window, hold-to-talk in VR. Listening and speaking never overlap
 dictation.subscribe((d) => d.state === 'recording' && stopSpeaking());
-// the switch going off is a stop
-ttsConfig.subscribe((c) => !c.speak && !testCtl && stopSpeaking());
+// (the switch going off is a stop too: aiState.speakReplies.set calls replySpeech.stop)
 if (typeof window !== 'undefined') {
 	// Esc stops the voice and is left to do whatever else it does
 	window.addEventListener('keydown', (e) => e.key === 'Escape' && get(speaking) && stopSpeaking(), true);

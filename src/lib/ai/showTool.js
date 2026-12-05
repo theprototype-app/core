@@ -864,6 +864,7 @@ async function tourAsk(a, ctx, by) {
  */
 async function dialogAction(a, ctx, by) {
 	const choice = String(a.choice ?? '').toLowerCase();
+	if (a.file === undefined && a.path !== undefined) a = { ...a, file: a.path }; // the listing names it path
 	if (!['save', 'cancel', 'discard'].includes(choice)) return fail('choice: save, cancel or discard');
 	const doc = typeof document === 'undefined' ? null : document;
 	const confirm = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';

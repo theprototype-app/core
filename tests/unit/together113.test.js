@@ -653,3 +653,14 @@ describe('113-consent row 7: the requests', () => {
 		peers.set(/** @type {any} */ ({}));
 	});
 });
+
+describe('113-consent: the connector can reach rows 3-4 (show schema)', () => {
+	it('show lists action dialog with choice, and state close_tab', async () => {
+		const { PERSON_AI_TOOLS } = await import('../../src/lib/ai/personTools.js');
+		const show = PERSON_AI_TOOLS.find((t) => t.function?.name === 'show');
+		const p = show.function.parameters.properties;
+		expect(p.action.enum).toContain('dialog');
+		expect(p.state.enum).toContain('close_tab');
+		expect(p.choice.enum).toEqual(['save', 'cancel', 'discard']);
+	});
+});

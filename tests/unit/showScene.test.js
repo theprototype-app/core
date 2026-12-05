@@ -66,7 +66,7 @@ describe('show + scene: schemas', () => {
 	});
 	it('show: panels | panel | layout | camera | code | reveal | select | flow | guide_marks | clear_guide_marks | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace']); // 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace', 'dialog']); // 113-consent: dialog; 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
 		expect(s.description).toMatch(/preference = one of this device's own preferences/); // 110: an allow-list, never the Settings dialog
 		expect(s.description).toMatch(/Settings dialog is never opened or read/);
 		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything

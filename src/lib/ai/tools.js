@@ -2064,7 +2064,7 @@ export const AI_TOOLS = [
 							required: ['uuid']
 						}
 					},
-					lock: { type: 'boolean', description: "true: nobody else may change the rows' objects (asks once; then repeat with confirmId); false: let go (updates [] = all)" } // 113-consent row 6
+					lock: { type: 'boolean', description: "true: only you may change these objects (asks once); false: let go ([] = all)" } // 113-consent row 6
 				},
 				required: ['updates']
 			}

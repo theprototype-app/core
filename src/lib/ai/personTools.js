@@ -123,12 +123,12 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace', 'dialog'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form)'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check', 'close_tab'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form). code: close_tab = close that tab (never one with unsaved changes)'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
@@ -148,6 +148,7 @@ export const PERSON_AI_TOOLS = [
 					focus: { type: 'boolean', description: 'code: true = focus their editor with the caret on it (default: highlight only)' },
 					// 113-show-pace
 					steps: { type: 'array', items: { type: 'object' }, description: 'steps: up to 8 show actions, one call, one Back' },
+					choice: { type: 'string', enum: ['save', 'cancel', 'discard'], description: 'dialog: the button to press (path: its file)' },
 					pace: { type: 'string', enum: ['calm', 'normal', 'tour'], description: 'pace: go slower (only the person raises it)' },
 					open: { type: 'boolean', description: 'reveal: true = into the folder' },
 					frame: { type: 'array', items: { type: 'string' }, description: 'camera: object uuids to frame together' },

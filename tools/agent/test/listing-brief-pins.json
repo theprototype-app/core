@@ -61,7 +61,7 @@
 	},
 	"show": {
 		"description": "9be4ac8c14cd",
-		"brief": "26fcc61f018a"
+		"brief": "4eadf7db3229"
 	},
 	"create_shape.from_image": {
 		"description": "e3b0c44298fc",
@@ -233,7 +233,7 @@
 	},
 	"flow_debug": {
 		"description": "aa3799062e2d",
-		"brief": "e7ea6e9f43b5"
+		"brief": "ac73fca9ed4f"
 	},
 	"select_hud": {
 		"description": "b6b59dc0ca8c",
@@ -257,7 +257,11 @@
 	},
 	"perf_recording": {
 		"description": "befa52d26c28",
-		"brief": "abd65601c228"
+		"brief": "ea8a4df9b52f"
+	},
+	"chat_say": {
+		"description": "21f1b5608128",
+		"brief": "5862a4e266af"
 	},
 	"terrain": {
 		"description": "f69b1c79a7b4",

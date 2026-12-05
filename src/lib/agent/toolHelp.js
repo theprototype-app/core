@@ -31,6 +31,27 @@ function plain(t) {
 }
 
 /**
+ * fw-mcp-enhance M2: which tool a help call names, however the agent wrote it. `what_can_you_do {name: "rig"}` or
+ * {tool: "create_shape.tube"} used to fall through to the spoken summary, so the full text looked unreachable.
+ * @param {any} args @returns {{tool: string, action: string} | null} null = the summary was asked for
+ */
+export function helpArgs(args) {
+	if (!args || typeof args !== 'object') return null;
+	let tool = '';
+	for (const k of ['tool', 'name', 'tool_name', 'toolName', 'family']) {
+		if (typeof args[k] === 'string' && args[k].trim()) {
+			tool = args[k].trim();
+			break;
+		}
+	}
+	if (!tool) return null;
+	let action = typeof args.action === 'string' ? args.action.trim() : '';
+	const m = /^([A-Za-z_]+)\s*[.:/ ]\s*([A-Za-z_]+)$/.exec(tool);
+	if (m && !action) [, tool, action] = m;
+	return { tool, action };
+}
+
+/**
  * @param {any[]} tools what this page answers (each with name, description, parameters)
  * @param {{tool?: unknown, action?: unknown}} args `tool` = a listed name (a family such as set_look, or a tool's own
  *   name such as set_material); `action` = one action of a family

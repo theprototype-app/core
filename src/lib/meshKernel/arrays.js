@@ -8,7 +8,7 @@
 // same triangles, in the same order, with the same corner values — the round-trip contract the
 // scene tests hold every mesh to.
 
-import { MeshKernel, NONE } from './kernel.js';
+import { MeshKernel, NONE, EDGE_SEAM, EDGE_SHARP } from './kernel.js';
 import { SpatialHash } from './spatialHash.js';
 
 /**
@@ -21,8 +21,12 @@ import { SpatialHash } from './spatialHash.js';
  *   groups?: Group[]|null,
  *   faces?: number[][]|null,
  *   cornerVertex?: ArrayLike<number>|null,
- *   triFace?: ArrayLike<number>|null
+ *   triFace?: ArrayLike<number>|null,
+ *   edges?: EdgeChannel|null
  * }} MeshArrays
+ * @typedef {{ at: ArrayLike<number>, val: ArrayLike<number> }} EdgeChannel K9: one entry per marked edge. `at[i]` is
+ *   an output corner c: the triangle side from c to the next corner of its triangle. `val[i]` = crease (bits 0-7,
+ *   0..255) | seam (bit 8) | sharp (bit 9).
  * @typedef {{ weld?: number|false|{ key: number } }} ImportOptions `{ key: s }` welds by the editor's position KEY
  *   (`Math.round(x * s)` per axis, faceEdit's keyOf at s = 1e4): exactly the vertices the soup operators treat as one
  * @typedef {{ triangles: number, faces: number, ngons: number, degenerate: number, fallbackFaces: number, partition: 'used'|'absent'|'invalid'|'ids', vertices: number }} ImportReport
@@ -334,6 +338,7 @@ export function fromArrays(src, options = {}) {
 		for (let t = 0; t < triCount; t++) addTriangle(t);
 	}
 	mesh.nextOrder = Math.max(mesh.nextOrder, triCount);
+	if (src.edges) applyEdgeChannel(mesh, src.edges, vt, cornerCount);
 	mesh.trim(); // the import sized every table for the worst case (a soup: one vertex per corner)
 	report.faces = mesh.numFaces - mesh.numDegenerate;
 	report.degenerate = mesh.numDegenerate;
@@ -394,7 +399,8 @@ function epsilonWeld(p, n, eps) {
  *   material: Int32Array,
  *   triFace: Int32Array,
  *   cornerVertex: Int32Array,
- *   faces: number[][]
+ *   faces: number[][],
+ *   edges: { at: Uint32Array, val: Uint16Array }|null
  * }} OutputArrays
  */
 
@@ -491,6 +497,68 @@ export function toArrays(mesh) {
 		material,
 		triFace,
 		cornerVertex,
-		faces: [...facesOf.values()]
+		faces: [...facesOf.values()],
+		edges: edgeChannelOf(mesh, cornerVertex, total)
 	};
+}
+
+/** K9 channel bits (`EdgeChannel.val`) */
+export const EDGE_VAL_SEAM = 256;
+export const EDGE_VAL_SHARP = 512;
+
+/**
+ * K9: the kernel's edge data as the sparse corner-keyed channel (null when nothing is marked).
+ * Each marked edge is named by the FIRST output corner whose triangle side walks it; an edge no
+ * triangle side walks (a wire edge) cannot be named and is left out.
+ * @param {MeshKernel} mesh @param {Int32Array} cornerVertex @param {number} triCount
+ * @returns {{ at: Uint32Array, val: Uint16Array }|null}
+ */
+export function edgeChannelOf(mesh, cornerVertex, triCount) {
+	if (!mesh.hasEdgeData()) return null;
+	const seen = new Uint8Array(mesh.eTop);
+	/** @type {number[]} */
+	const at = [];
+	/** @type {number[]} */
+	const val = [];
+	for (let t = 0; t < triCount; t++)
+		for (let k = 0; k < 3; k++) {
+			const a = cornerVertex[t * 3 + k];
+			const b = cornerVertex[t * 3 + ((k + 1) % 3)];
+			if (a === b) continue;
+			const e = mesh.findEdge(a, b);
+			if (e === NONE || seen[e]) continue;
+			seen[e] = 1;
+			const crease = Math.round(Math.min(Math.max(mesh.eCrease[e], 0), 1) * 255);
+			const mark = mesh.eMark[e];
+			if (crease === 0 && mark === 0) continue;
+			at.push(t * 3 + k);
+			val.push(crease | (mark & EDGE_SEAM ? EDGE_VAL_SEAM : 0) | (mark & EDGE_SHARP ? EDGE_VAL_SHARP : 0));
+		}
+	return at.length ? { at: Uint32Array.from(at), val: Uint16Array.from(val) } : null;
+}
+
+/**
+ * K9: write a corner-keyed edge channel onto a freshly imported kernel. Entries out of range or
+ * naming no kernel edge are skipped (never thrown on: the channel arrives from peers).
+ * @param {MeshKernel} mesh @param {EdgeChannel} ch @param {Int32Array} vt kernel vertex per corner @param {number} cornerCount
+ * @returns {number} entries applied
+ */
+function applyEdgeChannel(mesh, ch, vt, cornerCount) {
+	const n = Math.min(ch.at?.length ?? 0, ch.val?.length ?? 0);
+	let applied = 0;
+	for (let i = 0; i < n; i++) {
+		const c = Number(ch.at[i]);
+		if (!(c >= 0 && c < cornerCount) || c !== Math.floor(c)) continue;
+		const t = Math.floor(c / 3);
+		const a = vt[c];
+		const b = vt[t * 3 + ((c - t * 3 + 1) % 3)];
+		if (a === b) continue;
+		const e = mesh.findEdge(a, b);
+		if (e === NONE) continue;
+		const v = Number(ch.val[i]) & 0x3ff;
+		mesh.eCrease[e] = (v & 255) / 255;
+		mesh.eMark[e] = (v & EDGE_VAL_SEAM ? EDGE_SEAM : 0) | (v & EDGE_VAL_SHARP ? EDGE_SHARP : 0);
+		applied++;
+	}
+	return applied;
 }

@@ -72,6 +72,23 @@ function growF32(arr, need) {
 	return out;
 }
 
+/** K9 edge mark bits (`eMark`): a UV seam, a sharp (hard-shaded) edge */
+export const EDGE_SEAM = 1;
+export const EDGE_SHARP = 2;
+
+/** K8: normalise the last 3 values of a corner-normal list in place (a zero vector stays zero) @param {number[]} list */
+function renormLast(list) {
+	const n = list.length;
+	const x = list[n - 3];
+	const y = list[n - 2];
+	const z = list[n - 1];
+	const len = Math.hypot(x, y, z);
+	if (!(len > 0)) return;
+	list[n - 3] = x / len;
+	list[n - 2] = y / len;
+	list[n - 1] = z / len;
+}
+
 /** The typed-array fields, in one list: transfer, byte counting and compaction walk it. */
 const FIELDS = /** @type {const} */ ([
 	'vPos',
@@ -81,6 +98,8 @@ const FIELDS = /** @type {const} */ ([
 	'eDisk',
 	'eCorner',
 	'eFlag',
+	'eCrease',
+	'eMark',
 	'cVert',
 	'cEdge',
 	'cFace',
@@ -122,6 +141,8 @@ export class MeshKernel {
 		/** next edge around end 0 / end 1 */ this.eDisk = new Int32Array(ne * 2).fill(NONE);
 		/** head of the radial cycle */ this.eCorner = new Int32Array(ne).fill(NONE);
 		this.eFlag = new Uint8Array(ne);
+		/** K9 edge data: crease 0..1 per edge */ this.eCrease = new Float32Array(ne);
+		/** K9 edge marks: EDGE_SEAM | EDGE_SHARP bits per edge */ this.eMark = new Uint8Array(ne);
 		this.cVert = new Int32Array(nc).fill(NONE);
 		this.cEdge = new Int32Array(nc).fill(NONE);
 		this.cFace = new Int32Array(nc).fill(NONE);
@@ -189,6 +210,8 @@ export class MeshKernel {
 		this.eDisk = growI32(this.eDisk, cap * 2);
 		this.eCorner = growI32(this.eCorner, cap);
 		this.eFlag = growU8(this.eFlag, cap);
+		this.eCrease = growF32(this.eCrease, cap);
+		this.eMark = growU8(this.eMark, cap);
 	}
 	/** @param {number} n */
 	_ensureCorners(n) {
@@ -368,6 +391,8 @@ export class MeshKernel {
 		this.eDisk[e * 2 + 1] = NONE;
 		this.eCorner[e] = NONE;
 		this.eFlag[e] = ALIVE;
+		this.eCrease[e] = 0;
+		this.eMark[e] = 0;
 		this._diskInsert(e, a);
 		this._diskInsert(e, b);
 		this.numEdges++;
@@ -380,6 +405,30 @@ export class MeshKernel {
 		if (!this.hasVertex(a) || !this.hasVertex(b)) throw new Error('mesh kernel: edge on a dead vertex');
 		const e = this.findEdge(a, b);
 		return e !== NONE ? e : this._newEdge(a, b);
+	}
+
+	/** K9: the edge's crease, 0..1 @param {number} e */
+	edgeCrease(e) {
+		return this.eCrease[e];
+	}
+	/** K9: set an edge's crease (clamped to 0..1; NaN = 0) @param {number} e @param {number} c */
+	setEdgeCrease(e, c) {
+		if (!this.hasEdge(e)) throw new Error('mesh kernel: crease on a dead edge');
+		this.eCrease[e] = c > 0 ? Math.min(c, 1) : 0;
+	}
+	/** K9: the edge's mark bits (EDGE_SEAM | EDGE_SHARP) @param {number} e */
+	edgeMark(e) {
+		return this.eMark[e];
+	}
+	/** K9: set (on = true) or clear the given mark bits of an edge @param {number} e @param {number} bits @param {boolean} [on] */
+	setEdgeMark(e, bits, on = true) {
+		if (!this.hasEdge(e)) throw new Error('mesh kernel: mark on a dead edge');
+		this.eMark[e] = on ? this.eMark[e] | bits : this.eMark[e] & ~bits;
+	}
+	/** K9: true when any live edge carries a crease or a mark */
+	hasEdgeData() {
+		for (let e = 0; e < this.eTop; e++) if (this.eFlag[e] & ALIVE && (this.eCrease[e] > 0 || this.eMark[e] !== 0)) return true;
+		return false;
 	}
 
 	/** @param {number} e */
@@ -876,6 +925,8 @@ export class MeshKernel {
 						const y = old[name][j * attr.size + k];
 						attrs[name].push(x + (y - x) * s);
 					}
+				// K8: a lerped normal is renormalised (a 90 degree bend lerps to length 0.707)
+				if (this.attrs.normal?.size === 3) renormLast(attrs.normal);
 			}
 			this._detachFace(f);
 			rebuilt.push({ f, verts, attrs });
@@ -885,6 +936,9 @@ export class MeshKernel {
 		this.eVert[e * 2 + 1] = m;
 		this._diskInsert(e, m);
 		const fresh = this._newEdge(m, b);
+		// K9: both halves of a split edge keep its crease and marks
+		this.eCrease[fresh] = this.eCrease[e];
+		this.eMark[fresh] = this.eMark[e];
 		for (const { f, verts, attrs } of rebuilt) {
 			this._attachFace(f, verts, attrs);
 			this._dropTriangulation(f);
@@ -1062,7 +1116,13 @@ export class MeshKernel {
 		for (const { f } of plans) this._detachFace(f);
 		for (const e of this.vertexEdges(drop)) {
 			const x = this.otherVertex(e, drop);
-			if (x === keep || this.findEdge(keep, x) !== NONE) {
+			const twin = x === keep ? NONE : this.findEdge(keep, x);
+			if (x === keep || twin !== NONE) {
+				// K9: two edges become one -> max crease, OR of marks (a collapsed edge's data dies)
+				if (twin !== NONE) {
+					this.eCrease[twin] = Math.max(this.eCrease[twin], this.eCrease[e]);
+					this.eMark[twin] |= this.eMark[e];
+				}
 				// collapses, or keep already has it: this edge is now faceless (we detached) and goes
 				if (this.eCorner[e] === NONE) this._killEdge(e);
 				continue;
@@ -1149,7 +1209,10 @@ export class MeshKernel {
 		const attrs = {};
 		for (const [name, attr] of Object.entries(this.attrs)) {
 			attrs[name] = [];
-			for (let i = n - 1; i >= 0; i--) for (let k = 0; k < attr.size; k++) attrs[name].push(old[name][i * attr.size + k]);
+			// K7: a flipped face's corner normals point the other way too
+			const sign = name === 'normal' && attr.size === 3 ? -1 : 1;
+			for (let i = n - 1; i >= 0; i--)
+				for (let k = 0; k < attr.size; k++) attrs[name].push(sign * old[name][i * attr.size + k] + 0);
 		}
 		this.ensureTriangulation(f);
 		const tf = this.fTriFirst[f];
@@ -1488,6 +1551,8 @@ export class MeshKernel {
 			const b = vMap[this.eVert[e * 2 + 1]];
 			eMap[e] = next.findEdge(a, b);
 			if (eMap[e] === NONE) eMap[e] = next.addEdge(a, b);
+			next.eCrease[eMap[e]] = this.eCrease[e];
+			next.eMark[eMap[e]] = this.eMark[e];
 		}
 		for (const key of FIELDS) /** @type {any} */ (this)[key] = /** @type {any} */ (next)[key];
 		for (const key of COUNTERS) /** @type {any} */ (this)[key] = /** @type {any} */ (next)[key];
@@ -1508,6 +1573,8 @@ export class MeshKernel {
 			eDisk: this.eTop * 2,
 			eCorner: this.eTop,
 			eFlag: this.eTop,
+			eCrease: this.eTop,
+			eMark: this.eTop,
 			cVert: this.cTop,
 			cEdge: this.cTop,
 			cFace: this.cTop,
@@ -1551,6 +1618,9 @@ export class MeshKernel {
 		if (packed?.kind !== 'tp-mesh-kernel' || packed.version !== 1) throw new Error('mesh kernel: not a kernel transfer');
 		const mesh = new MeshKernel({ vertices: 1, faces: 1, corners: 3 });
 		for (const key of FIELDS) /** @type {any} */ (mesh)[key] = packed[key];
+		// a transfer from before K9 edge data: no marks
+		if (!packed.eCrease) mesh.eCrease = new Float32Array(packed.eFlag.length);
+		if (!packed.eMark) mesh.eMark = new Uint8Array(packed.eFlag.length);
 		for (const key of COUNTERS) /** @type {any} */ (mesh)[key] = packed[key];
 		mesh.attrs = {};
 		for (const [name, attr] of Object.entries(packed.attrs ?? {}))

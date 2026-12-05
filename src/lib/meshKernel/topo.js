@@ -61,11 +61,17 @@ export function toMeshGeo(mesh, options = {}) {
 	/** @type {any} */
 	const msg = {
 		positions: out.positions,
-		groups: out.groups && out.groups.some((g) => (g.materialIndex ?? 0) > 0) ? out.groups : null,
+		// K6: groups also travel when a triangle no group covers exists (slot -1, not drawn)
+		groups:
+			out.groups && (out.groups.some((g) => (g.materialIndex ?? 0) > 0) || out.material.some((m) => m < 0))
+				? out.groups
+				: null,
 		uvs: out.attributes.uv?.array ?? null,
 		colors: out.attributes.color?.itemSize === 3 ? out.attributes.color.array : null,
 		...(packed ?? {})
 	};
+	// K9: the optional edge channel (raw bytes; an older peer ignores the field)
+	if (out.edges) msg.edges = { at: out.edges.at.buffer, val: out.edges.val.buffer };
 	if (options.ids) msg.ids = { cornerVertex: out.cornerVertex.buffer, triFace: out.triFace.buffer };
 	return msg;
 }
@@ -92,8 +98,18 @@ export function fromMeshGeo(msg, options = {}) {
 			groups: Array.isArray(msg.groups) ? msg.groups : null,
 			faces: faceWireToPartition(msg.faceCounts, msg.faceTris, triCount),
 			cornerVertex: ints(msg.ids?.cornerVertex),
-			triFace: ints(msg.ids?.triFace)
+			triFace: ints(msg.ids?.triFace),
+			edges: edgeChannelIn(msg.edges)
 		},
 		options
 	);
+}
+
+/** K9: a wire `edges` field as typed arrays, or null when absent / malformed @param {any} e */
+export function edgeChannelIn(e) {
+	if (!e || typeof e !== 'object') return null;
+	const at = e.at instanceof ArrayBuffer ? new Uint32Array(e.at.slice(0, e.at.byteLength - (e.at.byteLength % 4))) : ArrayBuffer.isView(e.at) ? Uint32Array.from(/** @type {any} */ (e.at)) : null;
+	const val = e.val instanceof ArrayBuffer ? new Uint16Array(e.val.slice(0, e.val.byteLength - (e.val.byteLength % 2))) : ArrayBuffer.isView(e.val) ? Uint16Array.from(/** @type {any} */ (e.val)) : null;
+	if (!at || !val || at.length !== val.length) return null;
+	return { at, val };
 }

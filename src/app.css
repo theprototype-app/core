@@ -157,3 +157,7 @@
 * { 
     --tw-ring-opacity: 0 !important;
   }
+/* fw-mesh-features stage 3: edge mark words in Edit Mesh wear their wire colour (MARK_COLORS in faceEdit.js) */
+.tbx-cmd.mark-crease { box-shadow: inset 0 -2px 0 #ff2bd6; }
+.tbx-cmd.mark-sharp { box-shadow: inset 0 -2px 0 #00b8ff; }
+.tbx-cmd.mark-seam { box-shadow: inset 0 -2px 0 #ff3b30; }

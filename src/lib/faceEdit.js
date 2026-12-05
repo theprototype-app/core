@@ -148,7 +148,9 @@ import {
 	bisectPlaced,
 	faceGizmoSpace,
 	meshGizmoEnabled,
-	pathGesture
+	pathGesture,
+	meshHealthLine,
+	meshHealthFacts
 } from './faceEditState';
 import { applyMeshGeo, smoothWeldedNormals, meshNormals, smoothShaded, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
 import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
@@ -850,7 +852,71 @@ export function buildEditWireframe(object) {
 	overlay.name = 'edit-overlay';
 	overlay.raycast = () => {};
 	overlay.visible = get(meshEditWireframe);
+	const marks = editMarksLines(object.geometry);
+	if (marks) overlay.add(marks);
 	return overlay;
+}
+
+/** fw-mesh-features stage 3: mark colours in the edit wire (seam wins over sharp, sharp over crease) */
+export const MARK_COLORS = { seam: 0xff3b30, sharp: 0x00b8ff, crease: 0xff2bd6 };
+
+/**
+ * The stored edge marks (`__edges`) as coloured line segments, a child of the edit wire (so it follows the object,
+ * hides with the wire and is parked with it by the serializers). Crease = magenta, brighter with weight; sharp =
+ * blue; seam = red. null when nothing is marked. @param {any} geometry
+ */
+export function editMarksLines(geometry) {
+	const edges = readStoredEdges(geometry);
+	const position = geometry?.attributes?.position;
+	if (!edges || !position) return null;
+	const index = geometry.index;
+	const n = edges.at.length;
+	const pos = new Float32Array(n * 6);
+	const col = new Float32Array(n * 6);
+	const c = new THREE.Color();
+	const base = new THREE.Color(0x404040);
+	for (let i = 0; i < n; i++) {
+		const corner = edges.at[i];
+		const t = Math.floor(corner / 3);
+		const next = t * 3 + ((corner - t * 3 + 1) % 3);
+		const a = index ? index.getX(corner) : corner;
+		const b = index ? index.getX(next) : next;
+		pos.set([position.getX(a), position.getY(a), position.getZ(a), position.getX(b), position.getY(b), position.getZ(b)], i * 6);
+		const v = edges.val[i];
+		if (v & 256) c.setHex(MARK_COLORS.seam);
+		else if (v & 512) c.setHex(MARK_COLORS.sharp);
+		else c.copy(base).lerp(new THREE.Color(MARK_COLORS.crease), 0.35 + 0.65 * ((v & 255) / 255));
+		col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+	g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+	const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: true }));
+	lines.name = 'edit-marks';
+	lines.raycast = () => {};
+	lines.renderOrder = 2;
+	/** @type {any} */ (lines.userData).markCounts = markCountsOfVals(edges.val);
+	return lines;
+}
+
+/** @param {ArrayLike<number>} vals */
+function markCountsOfVals(vals) {
+	let creased = 0;
+	let sharp = 0;
+	let seams = 0;
+	for (let i = 0; i < vals.length; i++) {
+		if (vals[i] & 255) creased++;
+		if (vals[i] & 512) sharp++;
+		if (vals[i] & 256) seams++;
+	}
+	return { creased, sharp, seams };
+}
+
+/** e2e: what the marks overlay draws now @returns {{ segments: number, creased: number, sharp: number, seams: number }} */
+export function marksDebug() {
+	const m = wire?.children?.find((/** @type {any} */ ch) => ch.name === 'edit-marks');
+	if (!m) return { segments: 0, creased: 0, sharp: 0, seams: 0 };
+	return { segments: m.geometry.attributes.position.count / 2, ...m.userData.markCounts };
 }
 
 /** e2e (and a sanity probe): what the face-mode wire actually draws.
@@ -888,8 +954,7 @@ function updateFaceWireframe() {
 function refreshFaceWireframe() {
 	if (wire) {
 		wire.parent?.remove(wire);
-		wire.geometry?.dispose?.();
-		wire.material?.dispose?.();
+		disposeWire(wire);
 		wire = null;
 	}
 	wireSource = null;
@@ -897,6 +962,17 @@ function refreshFaceWireframe() {
 	wire = buildEditWireframe(FS.object);
 	FS.object.add(wire);
 	wireSource = FS.object.geometry;
+	scheduleHealth(); // a geometry swap (an op, undo, a peer's edit): the health line follows, never per frame
+}
+
+/** @param {any} w */
+function disposeWire(w) {
+	for (const ch of w.children ?? []) {
+		ch.geometry?.dispose?.();
+		ch.material?.dispose?.();
+	}
+	w.geometry?.dispose?.();
+	w.material?.dispose?.();
 }
 
 /**
@@ -3649,6 +3725,142 @@ export function dissolveEdges() {
 	return true;
 }
 
+/** @param {number} n @param {string} one @param {string} [many] */
+const nWord = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+
+/**
+ * fw-mesh-features stage 3 (DESIGN 5): mark the selected edges — `crease` 0..1, `sharp` / `seam` true = mark, false
+ * = clear. One commit (the `edges` channel changes, positions do not), one undo step that brings the pick back.
+ * @param {{ crease?: number, sharp?: boolean, seam?: boolean }} what @returns {{ changed: number } | null}
+ */
+export function markSelectedEdges(what) {
+	interruptOpAdjust();
+	if (!FS.object) return null;
+	const sel = get(edgeEditSelected);
+	if (!sel.length) {
+		showToast('Pick edges first, then mark them');
+		return null;
+	}
+	const r = sessionKernelCommit((ops, om) => ops.markEdges(om, ops.edgesOfKeys(om, sel), what), undefined, { record: 'op' });
+	if (!r) return null;
+	showToast(markSentence(r.changed, what) + (what.crease && !FS.object?.userData?.subdiv ? ' (a crease shows with Subdivision on: Inspector › Subdivision)' : ''));
+	return r;
+}
+
+/** @param {number} n @param {{ crease?: number, sharp?: boolean, seam?: boolean }} what */
+export function markSentence(n, what) {
+	const e = nWord(n, 'edge');
+	if (typeof what.crease === 'number') return what.crease > 0 ? 'Creased ' + e + ' (' + Math.round(what.crease * 100) + '%)' : 'Cleared the crease on ' + e;
+	if (typeof what.sharp === 'boolean') return (what.sharp ? 'Marked ' : 'Cleared ') + e + (what.sharp ? ' sharp' : ' of sharp');
+	return (what.seam ? 'Marked ' : 'Cleared ') + e + (what.seam ? ' as seams' : ' of seams');
+}
+
+/**
+ * Select the edges carrying a mark ("select similar": creased / sharp / seam), in edges mode.
+ * @param {'crease' | 'sharp' | 'seam'} kind @returns {number} how many (-1 = the tools are still loading)
+ */
+export function selectMarkedEdges(kind) {
+	if (!FS.object) return 0;
+	const om = sessionOpMesh();
+	if (!om) {
+		showToast(KERNEL_LOADING);
+		return -1;
+	}
+	const real = realEdgeMap();
+	const keys = editSession.ops.markedEdgeKeys(om, kind).filter((/** @type {string} */ k) => real.has(k));
+	withSelectionHistory('edges', () => {
+		if (get(faceEditSubmode) !== 'edges') setFaceSubmode('edges');
+		edgeEditSelected.set(keys);
+		refreshEdgeOverlay();
+		return true;
+	});
+	const word = kind === 'crease' ? 'creased' : kind === 'sharp' ? 'sharp' : 'seam';
+	showToast(keys.length ? 'Selected ' + nWord(keys.length, word + ' edge') : 'No ' + word + ' edges');
+	return keys.length;
+}
+
+/**
+ * The derived helpers (DESIGN 5): sharp from angle (picked edges, else the whole mesh), seams from UV islands,
+ * crease from sharp. One commit each. @param {'sharp-angle' | 'seams-islands' | 'crease-sharp'} kind
+ * @param {{ angle?: number }} [o] @returns {{ changed: number } | null}
+ */
+export function deriveEdgeMarks(kind, o = {}) {
+	interruptOpAdjust();
+	if (!FS.object) return null;
+	const sel = get(faceEditSubmode) === 'edges' ? get(edgeEditSelected) : [];
+	const angle = o.angle ?? 30;
+	const r = sessionKernelCommit(
+		(ops, om) => {
+			if (kind === 'seams-islands') return ops.seamsFromIslands(om);
+			if (kind === 'crease-sharp') return ops.creaseFromSharp(om);
+			const only = sel.length ? ops.edgesOfKeys(om, sel).map((/** @type {[number, number]} */ [a, b]) => (a >= 0 && b >= 0 ? om.mesh.findEdge(a, b) : -1)).filter((/** @type {number} */ e) => e >= 0) : null;
+			return ops.sharpFromAngle(om, angle, only);
+		},
+		undefined,
+		{ record: 'op' }
+	);
+	if (!r) return null;
+	showToast(
+		kind === 'seams-islands'
+			? 'Marked ' + nWord(r.changed, 'seam') + ' along the UV island borders'
+			: kind === 'crease-sharp'
+				? 'Creased ' + nWord(r.changed, 'sharp edge')
+				: 'Marked ' + nWord(r.changed, 'edge') + ' sharp (faces meeting over ' + angle + '°)'
+	);
+	return r;
+}
+
+/**
+ * Owner addition (5 Dec): Repair — weld (Merge by Distance's rule at `threshold`), drop slivers, fix normals; one
+ * commit, one undo step; the toast says what changed and the health after. @param {number} [threshold]
+ * @returns {{ welded: number, slivers: number, flipped: number, after: any } | null}
+ */
+export function repairMeshNow(threshold = 0.001) {
+	interruptOpAdjust();
+	if (!FS.object) return null;
+	const r = sessionKernelCommit(
+		(ops, om) => ops.repairMesh(om, { weld: (/** @type {any} */ o) => ops.mergeByDistance(o, threshold) }),
+		() => {
+			faceEditSelectedTris.set([]);
+			faceEditHighlight.set(-1);
+			clearEdgeSelectionInner();
+		}
+	);
+	if (!r) return null;
+	showToast(editSession.ops.repairSentence(r));
+	return r;
+}
+
+/** the health line's pending idle measure */
+let healthPending = false;
+
+/** Measure the session mesh's health at the next idle moment (after an operation; never per frame). */
+export function scheduleHealth() {
+	if (healthPending || !FS.object) return;
+	healthPending = true;
+	const object = FS.object;
+	loadKernelOps().then(() => {
+		const run = () => {
+			healthPending = false;
+			if (FS.object !== object || FS.adjust || FS.grab) return;
+			measureHealth();
+		};
+		const idle = typeof window !== 'undefined' ? /** @type {any} */ (window).requestIdleCallback : null;
+		if (idle) idle(run, { timeout: 1500 });
+		else setTimeout(run, 0);
+	});
+}
+
+/** the health facts of the session mesh now (also the e2e / agent read) */
+export function measureHealth() {
+	const om = sessionOpMesh();
+	if (!om) return null;
+	const h = editSession.ops.meshHealth(om.mesh);
+	meshHealthFacts.set(h);
+	meshHealthLine.set(editSession.ops.healthSentence(h));
+	return h;
+}
+
 /**
  * 19-A P5a: DELETE the selected edges — every triangle that USES one of them goes.
  *
@@ -5461,10 +5673,11 @@ export function exitFaceEdit() {
 	FS.overlay = null;
 	if (wire) {
 		wire.parent?.remove(wire);
-		wire.geometry?.dispose?.();
-		wire.material?.dispose?.();
+		disposeWire(wire);
 		wire = null;
 	}
+	meshHealthLine.set('');
+	meshHealthFacts.set(null);
 	FS.object = null;
 	FS.frame = EMPTY_FRAME;
 	wireReuse = null;

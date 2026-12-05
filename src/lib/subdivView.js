@@ -271,7 +271,8 @@ export function surfaceOf(uuid) {
 }
 
 /** @param {any} geometry */
-/** everything but the cage positions: a change here rebuilds the refiner */
+/** everything but the cage positions: a change here rebuilds the refiner
+ * @param {any} geometry @param {number} levels @param {string} uv @param {number} budget @param {number} drop @param {boolean} cageOnly */
 function topologyKey(geometry, levels, uv, budget, drop, cageOnly) {
 	const p = geometry.attributes.position;
 	const t = geometry.userData?.__topo;

@@ -36,6 +36,8 @@ import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
 import { agentBudgetReport } from '$lib/sceneBudget';
 import { recentLogs } from '$lib/ai/runtimeTools.js'; // 85b R3
+import { simulating, remoteSimulating } from '$lib/physics.js'; // fw-mcp-enhance M6 (in this graph through tools.js)
+import { callerAges } from '$lib/ai/sceneSince.js';
 import { scriptErrors } from '../../stores/flowStore';
 import { sessionHost, snapshotPending, peerJoinedAt } from '$lib/connectionState';
 import { firstArrived } from '$lib/rosterTrust'; // 80a R3
@@ -560,6 +562,8 @@ export function createTpAgent(extra = {}) {
 		behaviourErrors: () => /** @type {any} */ (behaviourHost())?.errors?.() ?? [],
 		sceneBudget: () => agentBudgetReport(), // mcp-shapes
 		recentLogs: () => recentLogs(), // 85b R3
+		simulating: () => !!get(simulating) || !!get(remoteSimulating), // fw-mcp-enhance M6
+		agents: () => callerAges(),
 		scriptErrors: () => Object.entries(/** @type {Record<string, string>} */ (get(scriptErrors))).slice(0, 20).map(([node, message]) => ({ node: node.slice(0, 64), message: String(message).slice(0, 200) })),
 		hostAway: () => hostAwayState(),
 		// 1.2: a scene still arriving — the join snapshot (the uuids the sender announced and we lack) or a

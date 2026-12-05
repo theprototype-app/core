@@ -16,6 +16,7 @@ import {
 	edgesStamp
 } from '$lib/meshTopology.js';
 import { validateObjectJson } from '$lib/sceneSchema.js';
+import { meshNormals, smoothWeldedNormals } from '$lib/meshGeoApply.js';
 import { scrubUserData } from '$lib/userDataKeys.js';
 
 const SHARP = 0x200;
@@ -247,13 +248,13 @@ describe('kernel operators carry the marks (op mesh import -> opOutput)', () => 
 		const out = ops.opOutput(om, { order: 'appearance' });
 		expect(out.edges).not.toBeNull();
 		const got = [...sides(out.positions, out.edges)];
-		const sharpTop = got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((p) => p.split(',')[1] === '0.8000'));
+		const sharpTop = got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((/** @type {string} */ p) => p.split(',')[1] === '0.8000'));
 		expect(sharpTop.length).toBe(1);
 		// the base side keeps its own mark
-		expect(got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((p) => p.split(',')[1] === '0.5000')).length).toBe(1);
+		expect(got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((/** @type {string} */ p) => p.split(',')[1] === '0.5000')).length).toBe(1);
 		// no mark on a vertical (wall) side
 		const vertical = got.filter((s) => {
-			const [a, b] = s.split(':')[0].split('|').map((p) => p.split(',').map(Number));
+			const [a, b] = s.split(':')[0].split('|').map((/** @type {string} */ p) => p.split(',').map(Number));
 			return a[0] === b[0] && a[2] === b[2];
 		});
 		expect(vertical).toEqual([]);
@@ -273,7 +274,7 @@ describe('kernel operators carry the marks (op mesh import -> opOutput)', () => 
 		expect(got.length).toBe(2);
 		// the two marked sides are parallel (a spoke would run at an angle to the base side)
 		const dir = got.map((s) => {
-			const [a, b] = s.split(':')[0].split('|').map((p) => p.split(',').map(Number));
+			const [a, b] = s.split(':')[0].split('|').map((/** @type {string} */ p) => p.split(',').map(Number));
 			const d = [b[0] - a[0], b[2] - a[2]];
 			const l = Math.hypot(d[0], d[1]);
 			return [d[0] / l, d[1] / l];
@@ -284,5 +285,70 @@ describe('kernel operators carry the marks (op mesh import -> opOutput)', () => 
 	it('an op mesh with no marks outputs none (null: the commit clears)', () => {
 		const out = ops.opOutput(ops.beginOp(ops.opMeshFromGeometry(box(), null, null)));
 		expect(out.edges).toBeNull();
+	});
+});
+
+describe('K10: one normals routine, sharp-aware', () => {
+	/** the box with smooth normals, its top border marked sharp (from the top triangles' axis-aligned sides) */
+	const sharpTopBox = (/** @type {boolean} */ mark) => {
+		const g = box();
+		const P = g.getAttribute('position').array;
+		const at = [];
+		for (let t = 0; t < P.length / 9; t++) {
+			if (![0, 1, 2].every((k) => Math.abs(P[(t * 3 + k) * 3 + 1] - 0.5) < 1e-6)) continue;
+			for (let k = 0; k < 3; k++) {
+				const c = t * 3 + k;
+				const d = t * 3 + ((k + 1) % 3);
+				const differ = [0, 1, 2].filter((x) => Math.abs(P[c * 3 + x] - P[d * 3 + x]) > 1e-6).length;
+				if (differ === 1) at.push(c);
+			}
+		}
+		if (mark) expect(storeEdges(g, { at, val: at.map(() => SHARP) })).toBe(true);
+		meshNormals(g, true);
+		return g;
+	};
+
+	it('flat: three\'s per-triangle normals, byte-identical to computeVertexNormals', () => {
+		const a = box();
+		a.computeVertexNormals();
+		const b = box();
+		meshNormals(b, false);
+		expect(Array.from(b.getAttribute('normal').array)).toEqual(Array.from(a.getAttribute('normal').array));
+	});
+
+	it('smooth, no marks: byte-identical to the receiver\'s old rule (computeVertexNormals + smoothWeldedNormals)', () => {
+		const a = box();
+		a.computeVertexNormals();
+		smoothWeldedNormals(a);
+		const b = box();
+		meshNormals(b, true);
+		expect(Array.from(b.getAttribute('normal').array)).toEqual(Array.from(a.getAttribute('normal').array));
+	});
+
+	it('a sharp loop splits the normals: the top stays flat (0,1,0), the walls average sideways only', () => {
+		const g = sharpTopBox(true);
+		const P = g.getAttribute('position').array;
+		const N = g.getAttribute('normal').array;
+		let top = 0;
+		let wall = 0;
+		for (let t = 0; t < P.length / 9; t++) {
+			const allTop = [0, 1, 2].every((k) => Math.abs(P[(t * 3 + k) * 3 + 1] - 0.5) < 1e-6);
+			for (let k = 0; k < 3; k++) {
+				const c = t * 3 + k;
+				if (allTop) {
+					expect([N[c * 3], N[c * 3 + 1], N[c * 3 + 2]].map((v) => +v.toFixed(5))).toEqual([0, 1, 0]);
+					top++;
+				} else if (Math.abs(P[c * 3 + 1] - 0.5) < 1e-6 && Math.abs(N[c * 3 + 1]) < 0.9) {
+					// a wall corner on the top rim: no y in its normal (the top face no longer bends it)
+					expect(Math.abs(N[c * 3 + 1])).toBeLessThan(1e-6);
+					wall++;
+				}
+			}
+		}
+		expect(top).toBe(6);
+		expect(wall).toBeGreaterThan(0);
+		// unmarked control: the same corners bend toward the top
+		const u = sharpTopBox(false).getAttribute('normal').array;
+		expect(Math.abs(u[1])).toBeGreaterThan(0.1);
 	});
 });

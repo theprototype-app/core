@@ -9,7 +9,7 @@ import { pokeScene } from '../stores/sceneStore';
 import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
-import { clearStoredFaces, applyFacesWire, carryFaces, applyEdges } from './meshTopology';
+import { clearStoredFaces, applyFacesWire, carryFaces, applyEdges, readStoredEdges } from './meshTopology';
 import { applyPartsState, carryParts } from './meshPartsBase.js';
 
 /**
@@ -149,19 +149,12 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(floats, 3));
 	const previous = object.geometry;
-	const smooth = !!(object.userData.terrain || object.userData.shading === 'smooth');
+	const smooth = smoothShaded(object);
 	// 99 K5: a MOVE (same triangles, some corners elsewhere) updates only the touched normals, from the previous
 	// geometry's — the live grab's own policy (triFrame.normalPlan), so a peer and an undo land the same normals as
 	// the editor that made the move, authored normals elsewhere stay byte-identical, and a stroke on a dense mesh
 	// skips the full recompute. Anything else recomputes in full, as before.
-	if (!incrementalNormals(geometry, previous, smooth)) {
-		geometry.computeVertexNormals();
-		// T-2: terrain reads smooth, not faceted — average normals across
-		// position-welded vertices (deterministic: every peer derives the same
-		// shading from the same positions; nothing extra on the wire). M6 makes the
-		// same treatment a per-object CHOICE, so it has to survive every swap.
-		if (smooth) smoothWeldedNormals(geometry);
-	}
+	const incremental = incrementalNormals(geometry, previous, smooth);
 	geometry.computeBoundingSphere();
 	preserveMaterialGroups(geometry, previous, object, groups);
 	preserveUVs(geometry, previous, uvs == null ? null : Array.from(toFloats(uvs)));
@@ -170,6 +163,9 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	else if (!carryFaces(geometry, previous)) clearStoredFaces(geometry);
 	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
 	applyEdges(geometry, previous, edges);
+	// T-2 / M6 / K10: anything but a move recomputes in full with THE routine (smooth = averaged across
+	// position-welded corners, split at sharp marks: every peer derives the same shading, nothing extra on the wire)
+	if (!incremental) meshNormals(geometry, smooth);
 	previous?.dispose?.();
 	object.geometry = geometry;
 	object.userData.faceEdited = true; // parametric Geometry rows disable (like vertexEdited)
@@ -213,14 +209,93 @@ function incrementalNormals(geometry, previous, smooth) {
 	return true;
 }
 
+/**
+ * K10: THE normals routine of a mesh edit. The session commit, a peer's or an undo's meshgeo and the vertex tools all
+ * call it, so the editor and every peer draw the same picture by construction (BUG-S3). Flat: three's per-triangle
+ * normals. Smooth: averaged across position-welded corners, split along the sides the K9 channel marks sharp.
+ * Call it AFTER the geometry's `__edges` are in place.
+ * @param {any} geometry @param {boolean} smooth
+ */
+export function meshNormals(geometry, smooth) {
+	geometry.computeVertexNormals();
+	if (smooth) smoothWeldedNormals(geometry);
+}
+
+/** the object's shading rule (terrain reads smooth; M6 makes it a per-object choice) @param {any} object */
+export function smoothShaded(object) {
+	return !!(object?.userData?.terrain || object?.userData?.shading === 'smooth');
+}
+
+/** @param {string} a @param {string} b */
+const sideKey = (a, b) => (a < b ? a + '#' + b : b + '#' + a);
+
+/**
+ * K10: the welded sides marked sharp (bit 9 of the K9 channel), or null when none (the unmarked rule is unchanged).
+ * @param {any} geometry @param {string[]} keys the welded position key of each corner
+ */
+function sharpSides(geometry, keys) {
+	if (geometry.index) return null;
+	const edges = readStoredEdges(geometry);
+	if (!edges) return null;
+	/** @type {Set<string>} */
+	const set = new Set();
+	for (let k = 0; k < edges.at.length; k++) {
+		if (!(Number(edges.val[k]) & 0x200)) continue;
+		const c = Number(edges.at[k]);
+		const t = c - (c % 3);
+		const d = t + ((c - t + 1) % 3);
+		if (keys[c] !== undefined && keys[d] !== undefined) set.add(sideKey(keys[c], keys[d]));
+	}
+	return set.size ? set : null;
+}
+
+/**
+ * K10: the corners at one welded position split into fans: two corners join when their triangles share a side
+ * through this position that is not sharp. @param {number[]} indices @param {string[]} keys @param {Set<string>} sharp
+ */
+function fansOf(indices, keys, sharp) {
+	const parent = indices.map((_, k) => k);
+	/** @param {number} k */
+	const find = (k) => {
+		while (parent[k] !== k) k = parent[k] = parent[parent[k]];
+		return k;
+	};
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	indices.forEach((i, k) => {
+		const t = i - (i % 3);
+		for (let j = t; j < t + 3; j++) {
+			if (j === i || keys[j] === keys[i]) continue;
+			const side = sideKey(keys[i], keys[j]);
+			if (sharp.has(side)) continue;
+			const other = seen.get(side);
+			if (other === undefined) seen.set(side, k);
+			else parent[find(k)] = find(other);
+		}
+	});
+	/** @type {Map<number, number[]>} */
+	const fans = new Map();
+	indices.forEach((i, k) => {
+		const r = find(k);
+		let list = fans.get(r);
+		if (!list) fans.set(r, (list = []));
+		list.push(i);
+	});
+	return [...fans.values()];
+}
+
 /** Average normals across position-welded vertices of a NON-INDEXED geometry
- * (computeVertexNormals on split tris gives flat shading). @param {any} geometry */
+ * (computeVertexNormals on split tris gives flat shading). K10: a side the K9 channel marks sharp splits the
+ * average (each fan between sharp sides averages on its own); unmarked, the rule is byte-identical to before.
+ * @param {any} geometry */
 export function smoothWeldedNormals(geometry) {
 	const position = geometry.attributes.position;
 	const normal = geometry.attributes.normal;
 	if (!position || !normal) return;
 	/** @type {Map<string, number[]>} */
 	const groups = new Map();
+	/** @type {string[]} */
+	const keys = new Array(position.count);
 	for (let i = 0; i < position.count; i++) {
 		const key =
 			Math.round(position.getX(i) * 1e4) +
@@ -228,17 +303,22 @@ export function smoothWeldedNormals(geometry) {
 			Math.round(position.getY(i) * 1e4) +
 			'|' +
 			Math.round(position.getZ(i) * 1e4);
+		keys[i] = key;
 		let list = groups.get(key);
 		if (!list) groups.set(key, (list = []));
 		list.push(i);
 	}
+	const sharp = sharpSides(geometry, keys);
 	const sum = new THREE.Vector3();
-	for (const indices of groups.values()) {
-		if (indices.length < 2) continue;
-		sum.set(0, 0, 0);
-		for (const i of indices) sum.add(new THREE.Vector3(normal.getX(i), normal.getY(i), normal.getZ(i)));
-		sum.normalize();
-		for (const i of indices) normal.setXYZ(i, sum.x, sum.y, sum.z);
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		for (const indices of sharp ? fansOf(group, keys, sharp) : [group]) {
+			if (indices.length < 2) continue;
+			sum.set(0, 0, 0);
+			for (const i of indices) sum.add(new THREE.Vector3(normal.getX(i), normal.getY(i), normal.getZ(i)));
+			sum.normalize();
+			for (const i of indices) normal.setXYZ(i, sum.x, sum.y, sum.z);
+		}
 	}
 	normal.needsUpdate = true;
 }

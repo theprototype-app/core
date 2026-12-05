@@ -19,7 +19,7 @@ const { applyMeshGeo } = await import('../../src/lib/meshGeoApply.js');
 const { session } = await import('../../src/lib/editSessionState.js');
 const { sealEditHistorySession } = await import('../../src/lib/editSession.js');
 const ops = await import('../../src/lib/meshOps/index.js');
-const { readStoredFaces, unpackFaces, applyFacesWire, packFaces } = await import('../../src/lib/meshTopology.js');
+const { readStoredFaces, unpackFaces, applyFacesWire, packFaces, storeEdges, readStoredEdges } = await import('../../src/lib/meshTopology.js');
 const { compactMeshState, stateFaceFields, meshGeoMessage } = await import('../../src/lib/meshCommit.js');
 const { entryBytes, HISTORY_BYTES, MAX_SNAPSHOT, MAX_LIVE_PREVIEW } = await import('../../src/lib/meshBudget.js');
 const { validateWireMessage } = await import('../../src/lib/wireValidate.js');
@@ -153,7 +153,7 @@ describe('bugs', () => {
 		expect(white, 'pre-op corners turned white').toBe(0);
 	});
 
-	it.fails('BUG-S3: a session operator on a smooth-shaded mesh lands FLAT normals locally while every peer lands smooth ones', () => {
+	it('BUG-S3 (fixed by K10): a session operator on a smooth-shaded mesh lands FLAT normals locally while every peer lands smooth ones', () => {
 		const m = smoothBox();
 		fe.enterFaceEdit(m.uuid);
 		fe.setShadingSmooth(true);
@@ -167,6 +167,78 @@ describe('bugs', () => {
 		let maxDiff = 0;
 		for (let i = 0; i < mine.length; i++) maxDiff = Math.max(maxDiff, Math.abs(mine[i] - theirs[i]));
 		expect(maxDiff, 'max |normal(sender) - normal(peer)|').toBeLessThan(1e-5);
+	});
+
+	/** the top border of a non-indexed box marked sharp (the top triangles' axis-aligned sides) */
+	const markTopSharp = (g) => {
+		const P = g.attributes.position.array;
+		const at = [];
+		for (let t = 0; t < P.length / 9; t++) {
+			if (![0, 1, 2].every((k) => P[(t * 3 + k) * 3 + 1] > 0.49)) continue;
+			for (let k = 0; k < 3; k++) {
+				const c = t * 3 + k;
+				const d = t * 3 + ((k + 1) % 3);
+				if ([0, 1, 2].filter((x) => Math.abs(P[c * 3 + x] - P[d * 3 + x]) > 1e-6).length === 1) at.push(c);
+			}
+		}
+		expect(storeEdges(g, { at, val: at.map(() => 0x200) })).toBe(true);
+	};
+	const maxNormalDiff = (a, b) => {
+		expect(a.length).toBe(b.length);
+		let d = 0;
+		for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+		return d;
+	};
+
+	it('K9: the click-apply (adjust) extrude keeps the marks, and its meshgeo carries them', () => {
+		const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), new THREE.MeshStandardMaterial());
+		group.add(m);
+		storeEdges(m.geometry, { at: [0, 3], val: [0x200, 0x100] });
+		fe.enterFaceEdit(m.uuid);
+		const faces = fe.currentFaces();
+		fe.highlightFaceByTriangle(faces[faces.findIndex((f) => f.normal.y > 0.9)].triIndices[0]);
+		fe.setFaceOp('extrude');
+		expect(fe.autoApplyFaceOp()).toBe(true);
+		fe.exitFaceEdit();
+		const kept = readStoredEdges(live(m.uuid).geometry);
+		expect(kept?.at.length).toBe(2);
+		expect(lastMeshGeo().edges).toBeDefined();
+	});
+
+	it('K10: smooth + sharp marks: the sender and a peer land the same normals, and the marks split them', () => {
+		const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), new THREE.MeshStandardMaterial());
+		group.add(m);
+		markTopSharp(m.geometry);
+		fe.enterFaceEdit(m.uuid);
+		fe.setShadingSmooth(true);
+		const peer = peerReplica(m);
+		faceEditSelectedTris.set(topTris(m.geometry));
+		expect(fe.commitFaceOp('extrude', 0.3)).toBe(true);
+		const msg = lastMeshGeo();
+		expect(msg.edges).toBeDefined();
+		const mine0 = get(objectsGroup);
+		objectsGroup.set(peer.group);
+		try {
+			applyMeshGeo(msg.uuid, msg.positions, msg.groups, msg.uvs, msg.faceCounts, msg.faceTris, msg.colors, undefined, msg.edges);
+		} finally {
+			objectsGroup.set(mine0);
+		}
+		const mineG = live(m.uuid).geometry;
+		expect(readStoredEdges(mineG)?.at.length).toBeGreaterThan(0);
+		expect(maxNormalDiff(mineG.attributes.normal.array, peer.object.geometry.attributes.normal.array)).toBeLessThan(1e-6);
+		// the cap (moved copy of the marked top) stays flat: every corner at y = 0.8 on an up-facing triangle is (0,1,0)
+		const P = mineG.attributes.position.array;
+		const N = mineG.attributes.normal.array;
+		let cap = 0;
+		for (let t = 0; t < P.length / 9; t++) {
+			if (![0, 1, 2].every((k) => Math.abs(P[(t * 3 + k) * 3 + 1] - 0.8) < 1e-5)) continue;
+			for (let k = 0; k < 3; k++) {
+				const c = t * 3 + k;
+				expect(Math.abs(N[c * 3 + 1] - 1)).toBeLessThan(1e-6);
+				cap++;
+			}
+		}
+		expect(cap).toBe(6);
 	});
 
 	it.fails('BUG-S4: undo of my step silently reverts a LATER edit a peer made to the same object (no stamp, no rebase)', () => {

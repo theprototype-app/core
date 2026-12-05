@@ -147,7 +147,7 @@ import {
 	meshGizmoEnabled,
 	pathGesture
 } from './faceEditState';
-import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
+import { applyMeshGeo, smoothWeldedNormals, meshNormals, smoothShaded, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
 import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
@@ -6106,7 +6106,6 @@ export function duplicateSelectedFaces() {
 function applyGeometrySnapshot(positions, groups, uvs, faces, parts, colors, edges) {
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-	geometry.computeVertexNormals();
 	geometry.computeBoundingSphere();
 	const previous = FS.object.geometry;
 	preserveMaterialGroups(geometry, previous, FS.object, groups);
@@ -6120,6 +6119,7 @@ function applyGeometrySnapshot(positions, groups, uvs, faces, parts, colors, edg
 	// triangle count is, else said lost
 	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
 	applyEdges(geometry, previous, edges); // K9
+	meshNormals(geometry, smoothShaded(FS.object)); // K10 (BUG-S3): the receiver's routine, after the marks
 	rebuildFaces();
 	refreshFaceOverlay();
 	refreshEdgeHighlight(); // M4: baked in world space, same as the face overlay

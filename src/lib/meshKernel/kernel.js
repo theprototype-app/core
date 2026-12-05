@@ -37,6 +37,7 @@ export const MAX_VERTICES = 1 << 26;
 
 /**
  * @typedef {{ size: number, data: Float32Array<ArrayBuffer> }} CornerAttribute
+ * @typedef {{ mark: Uint8Array, moved: number[], topology: boolean, marks: boolean }} KernelJournal
  * @typedef {{ material?: number, attrs?: Record<string, ArrayLike<number>>, triangles?: ArrayLike<number>|null, orders?: ArrayLike<number>|null, id?: number }} FaceOptions
  */
 
@@ -187,6 +188,45 @@ export class MeshKernel {
 		/** @type {Record<string, CornerAttribute>} */
 		this.attrs = {};
 		for (const [name, size] of Object.entries(capacity.attributes ?? {})) this.addCornerAttribute(name, size);
+		/** K12 change journal (session-only: never packed, never sent); null = off. @type {KernelJournal | null} */
+		this.journal = null;
+	}
+
+	// ---- K12 change journal -------------------------------------------------------------------
+
+	/** Start recording changes: moved vertex IDs (setPosition) and a "topology changed" flag (any
+	 * vertex / edge / face link change, a material slot, a crease) plus a "marks changed" flag. One
+	 * consumer drains it (the edit session) and hands the result to the refiner and the normals. */
+	startJournal() {
+		this.journal = { mark: new Uint8Array(Math.max(16, this.vTop)), moved: [], topology: false, marks: false };
+	}
+	stopJournal() {
+		this.journal = null;
+	}
+	/** What changed since the last drain (null when the journal is off); resets it.
+	 * @returns {{ moved: Uint32Array, topology: boolean, marks: boolean } | null} */
+	drainJournal() {
+		const j = this.journal;
+		if (!j) return null;
+		const moved = Uint32Array.from(j.moved);
+		for (const v of j.moved) j.mark[v] = 0;
+		j.moved.length = 0;
+		const out = { moved, topology: j.topology, marks: j.marks };
+		j.topology = false;
+		j.marks = false;
+		return out;
+	}
+	/** @param {number} v */
+	_journalMove(v) {
+		const j = /** @type {KernelJournal} */ (this.journal);
+		if (v >= j.mark.length) {
+			const m = new Uint8Array(Math.max(v + 1, j.mark.length * 2));
+			m.set(j.mark);
+			j.mark = m;
+		}
+		if (j.mark[v]) return;
+		j.mark[v] = 1;
+		j.moved.push(v);
 	}
 
 	// ---- attributes ---------------------------------------------------------------------------
@@ -312,6 +352,7 @@ export class MeshKernel {
 		if (v >= MAX_VERTICES) throw new Error('mesh kernel: vertex limit');
 		this._ensureVerts(v + 1);
 		this.vTop = v + 1;
+		if (this.journal) this.journal.topology = true;
 		this.vPos[v * 3] = x;
 		this.vPos[v * 3 + 1] = y;
 		this.vPos[v * 3 + 2] = z;
@@ -323,6 +364,7 @@ export class MeshKernel {
 
 	/** @param {number} v @param {number} x @param {number} y @param {number} z */
 	setPosition(v, x, y, z) {
+		if (this.journal) this._journalMove(v);
 		this.vPos[v * 3] = x;
 		this.vPos[v * 3 + 1] = y;
 		this.vPos[v * 3 + 2] = z;
@@ -357,11 +399,13 @@ export class MeshKernel {
 	}
 	/** @param {number} e @param {number} v */
 	_diskInsert(e, v) {
+		if (this.journal) this.journal.topology = true;
 		this.eDisk[this._diskSlot(e, v)] = this.vEdge[v];
 		this.vEdge[v] = e;
 	}
 	/** @param {number} e @param {number} v */
 	_diskRemove(e, v) {
+		if (this.journal) this.journal.topology = true;
 		const next = this.diskNext(e, v);
 		if (this.vEdge[v] === e) {
 			this.vEdge[v] = next;
@@ -429,6 +473,7 @@ export class MeshKernel {
 	setEdgeCrease(e, c) {
 		if (!this.hasEdge(e)) throw new Error('mesh kernel: crease on a dead edge');
 		this.eCrease[e] = c > 0 ? Math.min(c, 1) : 0;
+		if (this.journal) this.journal.topology = true; // a crease changes the refiner's weights
 	}
 	/** K9: the edge's mark bits (EDGE_SEAM | EDGE_SHARP) @param {number} e */
 	edgeMark(e) {
@@ -438,6 +483,7 @@ export class MeshKernel {
 	setEdgeMark(e, bits, on = true) {
 		if (!this.hasEdge(e)) throw new Error('mesh kernel: mark on a dead edge');
 		this.eMark[e] = on ? this.eMark[e] | bits : this.eMark[e] & ~bits;
+		if (this.journal) this.journal.marks = true;
 	}
 	/** K9: true when any live edge carries a crease or a mark */
 	hasEdgeData() {
@@ -598,6 +644,7 @@ export class MeshKernel {
 	}
 	/** @param {number} f @param {number} slot */
 	setFaceMaterial(f, slot) {
+		if (this.journal) this.journal.topology = true;
 		this.fMat[f] = slot;
 		if (slot !== 0) this.hasMaterials = 1;
 	}
@@ -700,6 +747,7 @@ export class MeshKernel {
 	 * @param {number} f @param {ArrayLike<number>} verts @param {Record<string, ArrayLike<number>>|null} attrs
 	 */
 	_attachFace(f, verts, attrs) {
+		if (this.journal) this.journal.topology = true;
 		const n = verts.length;
 		const base = this._allocCorners(n);
 		this.fFirst[f] = base;
@@ -742,6 +790,7 @@ export class MeshKernel {
 	/** Unlink a face's corners from their edges (the edges stay, possibly as wire edges).
 	 * @param {number} f @returns {number[]} the edges it was on */
 	_detachFace(f) {
+		if (this.journal) this.journal.topology = true;
 		const first = this.fFirst[f];
 		const n = this.fLen[f];
 		/** @type {number[]} */
@@ -977,6 +1026,93 @@ export class MeshKernel {
 			this._dropTriangulation(f);
 		}
 		return { vertex: m, edge: fresh };
+	}
+
+	/**
+	 * K11 / BUG-B4: split MANY edges at `t` in one pass. The result equals `splitEdge` on each edge in turn
+	 * (same new vertex and edge IDs, same corners, same attribute lerps, same crease / mark carry), but every
+	 * face on them is re-laid ONCE, so an n-gon with all its sides split costs O(n) corner slots, not O(n^2).
+	 * A repeated or dead edge throws like `splitEdge`. @param {ArrayLike<number>} edges @param {number} [t]
+	 * @returns {{ vertex: number, edge: number }[]} one entry per edge, in the given order
+	 */
+	splitEdges(edges, t = 0.5) {
+		/** @type {Map<number, number>} edge -> its index in `list` */
+		const at = new Map();
+		/** @type {number[]} */
+		const list = [];
+		for (let i = 0; i < edges.length; i++) {
+			const e = edges[i];
+			if (!this.hasEdge(e)) throw new Error('mesh kernel: split of a dead edge');
+			if (at.has(e)) throw new Error('mesh kernel: an edge split twice in one pass');
+			at.set(e, list.length);
+			list.push(e);
+		}
+		/** @type {number[]} */
+		const mids = [];
+		for (const e of list) {
+			const a = this.eVert[e * 2] * 3;
+			const b = this.eVert[e * 2 + 1] * 3;
+			const P = this.vPos;
+			mids.push(this.addVertex(P[a] + (P[b] - P[a]) * t, P[a + 1] + (P[b + 1] - P[a + 1]) * t, P[a + 2] + (P[b + 2] - P[a + 2]) * t));
+		}
+		// every face on a split edge, first seen; rebuilt with all its new corners at once
+		/** @type {Set<number>} */
+		const seen = new Set();
+		/** @type {{ f: number, verts: number[], attrs: Record<string, number[]> }[]} */
+		const rebuilt = [];
+		const named = Object.entries(this.attrs);
+		for (const e of list)
+			for (const f of this.edgeFaces(e)) {
+				if (seen.has(f)) continue;
+				seen.add(f);
+				const first = this.fFirst[f];
+				const n = this.fLen[f];
+				const old = this._faceAttrs(f);
+				/** @type {number[]} */
+				const verts = [];
+				/** @type {Record<string, number[]>} */
+				const attrs = {};
+				for (const [name] of named) attrs[name] = [];
+				for (let i = 0; i < n; i++) {
+					const c = first + i;
+					verts.push(this.cVert[c]);
+					for (const [name, attr] of named)
+						for (let k = 0; k < attr.size; k++) attrs[name].push(old[name][i * attr.size + k]);
+					const idx = at.get(this.cEdge[c]);
+					if (idx === undefined) continue;
+					const ce = list[idx];
+					const s = this.cVert[c] === this.eVert[ce * 2] ? t : 1 - t;
+					const j = (i + 1) % n;
+					verts.push(mids[idx]);
+					for (const [name, attr] of named)
+						for (let k = 0; k < attr.size; k++) {
+							const x = old[name][i * attr.size + k];
+							const y = old[name][j * attr.size + k];
+							attrs[name].push(x + (y - x) * s);
+						}
+					if (this.attrs.normal?.size === 3) renormLast(attrs.normal);
+				}
+				this._detachFace(f);
+				rebuilt.push({ f, verts, attrs });
+			}
+		/** @type {{ vertex: number, edge: number }[]} */
+		const out = [];
+		list.forEach((e, i) => {
+			const m = mids[i];
+			const b = this.eVert[e * 2 + 1];
+			this._diskRemove(e, b);
+			this.eVert[e * 2 + 1] = m;
+			this._diskInsert(e, m);
+			const fresh = this._newEdge(m, b);
+			this.eCrease[fresh] = this.eCrease[e];
+			this.eMark[fresh] = this.eMark[e];
+			out.push({ vertex: m, edge: fresh });
+		});
+		for (const { f, verts, attrs } of rebuilt) {
+			this._attachFace(f, verts, attrs);
+			this._dropTriangulation(f);
+		}
+		return out;
 	}
 
 	/**

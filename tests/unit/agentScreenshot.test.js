@@ -209,3 +209,13 @@ describe('104 A4 subject content + A5 frame text', async () => {
 		expect(core.compassSide([-5, 0, 0], [0, 0, 0])).toBe('the west');
 	});
 });
+
+describe('fw-mcp-enhance B: a shot answers its camera in millimetres', () => {
+	it('rounds to 3 decimals, with no -0 and no exponent', async () => {
+		const { mm } = await import('../../src/lib/agent/screenshotCore.js');
+		const out = mm([7.015213248361003, 1.5749998688697815, 1.4901161193847656e-8, -0.0001, 40]);
+		expect(out).toEqual([7.015, 1.575, 0, 0, 40]);
+		expect(JSON.stringify(out)).toBe('[7.015,1.575,0,0,40]');
+		expect(Object.is(out[3], -0)).toBe(false);
+	});
+});

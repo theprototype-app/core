@@ -408,3 +408,25 @@ export function terseChanged(block, named = []) {
 	if (more) out.more = more;
 	return out;
 }
+
+/**
+ * fw-mcp-enhance C: N rows that failed for the SAME reason say it once. The first row keeps the text, each later
+ * one answers "same as item <i>" at its own place (rows stay in the order asked, and still count as failed).
+ * A short text is left alone: the pointer would be no shorter.
+ * @template {any[]} T @param {T} rows @returns {T}
+ */
+export function foldSameErrors(rows) {
+	if (!Array.isArray(rows) || rows.length < 2) return rows;
+	/** @type {Map<string, number>} */
+	const first = new Map();
+	let folded = false;
+	const out = rows.map((row, i) => {
+		const text = row && typeof row === 'object' ? row.error : null;
+		if (typeof text !== 'string' || text.length < 24) return row;
+		const at = first.get(text);
+		if (at === undefined) return (first.set(text, i), row);
+		folded = true;
+		return { ...row, error: 'same as item ' + at };
+	});
+	return /** @type {T} */ (folded ? out : rows);
+}

@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { playwrightCli } from '../src/browserEngine.js';
+import { installCommand, playwrightCli } from '../src/browserEngine.js';
 
 let pass = 0;
 let fail = 0;
@@ -84,6 +84,10 @@ try {
 }
 check('guard: `cli.js install` still takes --only-shell', /--only-shell/.test(help));
 
+// --- the hand-run command is pinned to the installed playwright-core ---
+check('install hint, headless: ' + installCommand(true), installCommand(true) === 'npx -y playwright-core@' + pw.version + ' install --only-shell chromium');
+check('install hint, --headed needs the full Chromium: ' + installCommand(false), installCommand(false) === 'npx -y playwright-core@' + pw.version + ' install chromium');
+
 // --- a missing CLI is a clear error, not a stack trace ---
 const fake = mkdtempSync(join(tmpdir(), 'tp-pwcli-'));
 try {
@@ -95,7 +99,7 @@ try {
 	} catch (e) {
 		msg = /** @type {any} */ (e).message;
 	}
-	check('no CLI on disk: the error names the version and the manual install command', msg.includes('9.9.9') && msg.includes('npx playwright-core install --only-shell chromium'));
+	check('no CLI on disk: the error names the manual install command pinned to that version', msg.includes('npx -y playwright-core@9.9.9 install --only-shell chromium'));
 } finally {
 	rmSync(fake, { recursive: true, force: true });
 }

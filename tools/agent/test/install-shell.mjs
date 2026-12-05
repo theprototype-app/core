@@ -1,6 +1,7 @@
 // The bridge's launch on a machine without Chromium: no browser anywhere, so launchChromium downloads
 // Playwright's headless shell (~100 MB, network) and then starts it. Not in `npm test` (network, slow).
-// Run: PLAYWRIGHT_BROWSERS_PATH=<an EMPTY dir> node test/install-shell.mjs
+// Run: PLAYWRIGHT_BROWSERS_PATH=<an EMPTY dir> node test/install-shell.mjs [--headed]
+//      --headed: the full Chromium (~170 MB) and a headed launch, which needs a display
 //      (without it, a fresh dir is made under the OS temp dir and removed at the end)
 // A system Chrome / Edge answers before the download is reached: the run then FAILs on the download rows.
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -19,6 +20,8 @@ const check = (name, cond) => {
 	}
 };
 
+const headed = process.argv.includes('--headed');
+const want = headed ? 'chromium-' : 'chromium_headless_shell-';
 const own = !process.env.PLAYWRIGHT_BROWSERS_PATH;
 const dir = process.env.PLAYWRIGHT_BROWSERS_PATH || mkdtempSync(join(tmpdir(), 'tp-install-shell-'));
 // set before playwright-core is imported: it reads the browsers path when it loads
@@ -40,7 +43,7 @@ let browser = null;
 let err = null;
 const t0 = Date.now();
 try {
-	browser = await launchChromium({ headless: true, log });
+	browser = await launchChromium({ headless: !headed, log });
 } catch (e) {
 	err = e;
 	console.log('launch error: ' + String((e && e.message) || e).split('\n')[0]);
@@ -48,10 +51,10 @@ try {
 console.log('launch took ' + Math.round((Date.now() - t0) / 1000) + ' s');
 
 check('launch did not throw', !err);
-check('the download path ran (no Chromium was found)', logs.some((m) => /downloading Playwright's headless shell/.test(m)));
-check('the headless shell installed', logs.includes('browser installed'));
+check('the download path ran (no Chromium was found)', logs.some((m) => (headed ? /downloading Playwright's Chromium for --headed/ : /downloading Playwright's headless shell/).test(m)));
+check((headed ? 'Chromium' : 'the headless shell') + ' installed', logs.includes('browser installed'));
 const after = readdirSync(dir);
-check('the headless shell landed in the browsers dir (' + after.join(', ') + ')', after.some((n) => n.startsWith('chromium_headless_shell-')));
+check('it landed in the browsers dir (' + after.join(', ') + ')', after.some((n) => n.startsWith(want)));
 
 if (browser) {
 	const version = browser.version();
@@ -65,11 +68,11 @@ if (browser) {
 // the second start finds the shell it downloaded: no download, even with install off
 let again = null;
 try {
-	again = await launchChromium({ headless: true, install: false });
+	again = await launchChromium({ headless: !headed, install: false });
 } catch (e) {
 	console.log('second launch error: ' + String((e && e.message) || e).split('\n')[0]);
 }
-check('a second launch finds the downloaded shell without installing', !!again);
+check('a second launch finds the download without installing', !!again);
 if (again) await again.close();
 
 if (own) rmSync(dir, { recursive: true, force: true });

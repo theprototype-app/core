@@ -184,10 +184,10 @@ export async function launchChromium(opts = {}) {
 		}
 	}
 	if (opts.install === false) {
-		throw new Error('no Chromium found (' + firstLine(last) + '). Install one with: npx playwright install chromium');
+		throw new Error('no Chromium found (' + firstLine(last) + '). Install one with: ' + installCommand(base.headless));
 	}
-	log('no Chromium found — downloading Playwright\'s headless shell (one time, ~100 MB)…');
-	await installHeadlessShell(log);
+	log(base.headless ? 'no Chromium found — downloading Playwright\'s headless shell (one time, ~100 MB)…' : 'no Chromium found — downloading Playwright\'s Chromium for --headed (one time, ~170 MB)…');
+	await installBrowser(log, base.headless);
 	return chromium.launch(base);
 }
 
@@ -211,24 +211,41 @@ export function playwrightCli(req = createRequire(import.meta.url)) {
 	const bin = typeof pkg.bin === 'string' ? pkg.bin : (pkg.bin && pkg.bin['playwright-core']) || 'cli.js';
 	const cli = join(root, bin);
 	if (!existsSync(cli)) {
-		throw new Error(
-			'playwright-core ' + (pkg.version || '?') + ' has no CLI at ' + cli + ', so no browser can be downloaded: install one with: npx playwright-core install --only-shell chromium'
-		);
+		throw new Error('playwright-core ' + (pkg.version || '?') + ' has no CLI at ' + cli + ', so no browser can be downloaded: install one with: ' + installCommand(true, pkg.version));
 	}
 	return cli;
 }
 
-/** @param {(m: string) => void} log */
-function installHeadlessShell(log) {
+/** @param {any} [req] */
+function playwrightVersion(req = createRequire(import.meta.url)) {
+	try {
+		return String(JSON.parse(readFileSync(req.resolve('playwright-core/package.json'), 'utf8')).version || '');
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * The command a person runs by hand. Pinned to the installed playwright-core: an unpinned npx fetches the
+ * latest, whose browser build this bridge's playwright-core may not launch.
+ * @param {boolean} headless the headless shell is enough; --headed needs the full Chromium
+ * @param {string} [version]
+ */
+export function installCommand(headless, version = playwrightVersion()) {
+	return 'npx -y playwright-core' + (version ? '@' + version : '') + ' install ' + (headless ? '--only-shell ' : '') + 'chromium';
+}
+
+/** @param {(m: string) => void} log @param {boolean} headless */
+function installBrowser(log, headless) {
 	const cli = playwrightCli();
 	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { stdio: ['ignore', 2, 2] });
+		const child = spawn(process.execPath, [cli, 'install', ...(headless ? ['--only-shell'] : []), 'chromium'], { stdio: ['ignore', 2, 2] });
 		child.on('error', reject);
 		child.on('exit', (code) => {
 			if (code === 0) {
 				log('browser installed');
 				resolve(undefined);
-			} else reject(new Error('browser install failed (exit ' + code + '): run npx playwright install chromium'));
+			} else reject(new Error('browser install failed (exit ' + code + '): run ' + installCommand(headless)));
 		});
 	});
 }

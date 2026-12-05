@@ -50,7 +50,9 @@
 // 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
 // motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
 // additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
-export const TP_AGENT_VERSION = '1.20.0';
+// 1.21.0 (67-panels, revived): agent panels on the agent page: open_panel / update_panel / close_panel / list_panels, panel
+// events through wait_for_message (additive: four new agent-page tool names, nothing renamed; the connector lists none)
+export const TP_AGENT_VERSION = '1.21.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -71,7 +73,11 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 	'reply',
 	'ask',
 	'chatStatus',
-	'thread'
+	'thread',
+	// 1.21.0 (roadmap 67): agent panels — the tools are open_panel / update_panel / close_panel / list_panels in
+	// tools(); their events arrive through nextMessage (kind 'panel'). These two are the bridge's
+	'panelIdentity',
+	'declareTool'
 ]);
 
 /** Camera views `screenshot` renders from (A5). */

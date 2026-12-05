@@ -11,6 +11,7 @@
 //   6. move to the right sidebar and Back; maximize a docked panel and restore; collapse / expand the Explorer tree
 //   7. layouts: save under a new name (an existing name is refused), apply, Back
 //   8. (107-int) a named layout without Code, applied over a dirty Code tab (107b L1: after the person's Apply): text kept, tab still dirty after reopen
+//   9. (67) a person's own tool panel: listed under custom, show panel by its title focuses / sets / closes it
 // Run: APP_URL='https://theprototype.app:7240/' npm run e2e -- connector-show-panels
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -203,6 +204,55 @@ h.run(async () => {
 	await show({ action: 'panel', name: 'Code' });
 	await h.eventually(() => page.locator('.code-tab[data-dirty="true"]').count(), (n) => n >= 1, 'reopened Code shows the tab with the unsaved marker', 15000);
 	h.check((await dirtyOf())?.code === EDIT, 'and the reopened tab holds the unsaved text');
+
+	// 9. (67-panels-rebase) a person's own tool panel is a row of the read (custom) and answers show {panel: <its title>}:
+	//    focus, set a value as the person would, a press is refused truthfully with no link to its tool, close; a
+	//    move is refused (a tool panel is a floating window); with no tool panel open the read has no custom field
+	await reset();
+	h.check(!('custom' in ((await panels()) ?? {})), 'no tool panel open: the read has no custom field');
+	await page.evaluate(() =>
+		window.__stores.agentPanels.applyAgentPanelMessage('e2e-tool-agent', {
+			op: 'open',
+			panel: {
+				id: 'p1',
+				owner: 'nobody',
+				shared: true,
+				agentName: 'E2E tool',
+				spec: {
+					v: 1,
+					title: 'Sprite tool',
+					controls: [
+						{ type: 'slider', id: 'scale', label: 'Scale', min: 1, max: 8, step: 1, value: 2 },
+						{ type: 'button', id: 'render', label: 'Render' }
+					]
+				}
+			}
+		})
+	);
+	await h.eventually(() => page.locator('[data-agent-panel]').count(), (n) => n === 1, 'the tool panel window is drawn (the one lazy chunk)', 15000);
+	const row = (await panels())?.custom?.[0];
+	h.check(row?.title === 'Sprite tool' && row.by === 'E2E tool' && row.usable === true && row.controls?.map((c) => c.id).join() === 'scale,render', `the read lists it under custom with its controls (${short(row)})`);
+	const f9 = await show({ action: 'panel', name: 'sprite TOOL', state: 'focus' });
+	h.check(f9?.result?.custom === true && f9.result.front === true, `show panel by its title (any case) focuses it (${short(f9)})`);
+	const s9 = await show({ action: 'panel', name: 'Sprite tool', set: { scale: 5 } });
+	h.check(s9?.result?.values?.scale === 5, `set moves the slider as the person would (${short(s9)})`);
+	await h.eventually(() => page.locator('[data-agent-panel] [data-control="scale"] input[type=range]').inputValue(), (v) => v === '5', 'the slider on screen reads 5', 5000);
+	const bad9 = await show({ action: 'panel', name: 'Sprite tool', set: { nope: 1 } });
+	h.check(/no control "nope"/.test(errOf(bad9)) && /scale slider/.test(errOf(bad9)), `an unknown control is refused with the list (${short(bad9)})`);
+	await reset(); // show is paced at 6 a minute
+	const p9 = await show({ action: 'panel', name: 'Sprite tool', press: 'render' });
+	h.check(/did not reach E2E tool/.test(errOf(p9)), `a press with no link to the tool says so, not success (${short(p9)})`);
+	const m9 = await show({ action: 'panel', name: 'Sprite tool', state: 'move', to: 'dock' });
+	h.check(/floating window/.test(errOf(m9)), `a move is refused: a tool panel is a floating window (${short(m9)})`);
+	await reset(); // show is paced at 6 a minute
+	const anim9 = await show({ action: 'panel', name: 'Animation' });
+	h.check(anim9?.result?.panel === 'Animation', 'the app\'s own panel names still resolve to the registry');
+	await reset(); // show is paced at 6 a minute
+	const c9 = await show({ action: 'panel', name: 'Sprite tool', state: 'close' });
+	h.check(c9?.result?.state === 'closed', `close closes it (${short(c9)})`);
+	await h.eventually(() => page.locator('[data-agent-panel]').count(), (n) => n === 0, 'the window is gone', 5000);
+	const gone9 = await show({ action: 'panel', name: 'Sprite tool' });
+	h.check(/no panel "Sprite tool"/.test(errOf(gone9)), `once closed the title is unknown again (${short(gone9)})`);
 
 	await h.finish(browser);
 });

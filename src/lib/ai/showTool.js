@@ -229,6 +229,46 @@ async function layoutLockedWhy() {
 /** 107b L1: what showLayout.js needs from show's rules @param {string} by */
 const layoutCtx = (by) => ({ by, fail, line, push, inVR });
 
+/**
+ * 67: show {panel: <a custom panel's title>}: open / focus brings it forward, close closes this screen's copy (the
+ * owner's close closes it for its agent too, as the person's ✕ does), `set` {controlId: value} and `press` controlId do
+ * what the person's own hand does, as the person (the agent hears a change / press from them). A custom panel is a
+ * floating tool window: it does not dock, move or collapse.
+ * @param {any} p the panel (agentPanels.js) @param {any} args @param {string} by
+ */
+async function customPanelAction(p, args, by) {
+	const notNow = await panelsNotNow();
+	if (notNow) return fail(notNow.error, notNow.extra);
+	const m = await import('../agentPanels.js');
+	const label = p.spec.title;
+	const state = String(args.state ?? 'open');
+	if (!['open', 'focus', 'close', 'toggle'].includes(state)) return fail(label + ' is a tool panel (a floating window): state open, focus or close. It does not dock, move or collapse');
+	if (state === 'close' || (state === 'toggle' && get(m.focusedPanel) === p.key)) {
+		m.closeAgentPanel(p.key);
+		line(by + ' closed ' + label);
+		return { panel: label, custom: true, state: 'closed', changed: true, note: 'A closed tool panel comes back when its tool opens it again: there is no Back for it.' };
+	}
+	m.focusedPanel.set(p.key);
+	const done = [];
+	if (args.set !== undefined || args.press !== undefined) {
+		if (!m.canUse(p)) return fail(label + ': ' + (p.live ? 'this panel belongs to another person and is not shared with them' : 'its tool is not connected (' + (p.waiting || 'waiting') + ')'), { refused: true });
+		const set = args.set && typeof args.set === 'object' ? args.set : {};
+		for (const [id, value] of Object.entries(set)) {
+			if (!m.changeControl(p.key, id, value)) return fail(label + ': no control "' + id + '" takes a value (controls: ' + m.controlsOf(p.spec).map((/** @type {any} */ c) => c.id + ' ' + c.type).join(', ') + ')', { done });
+			done.push('set ' + id);
+		}
+		if (args.press !== undefined) {
+			const btn = m.controlsOf(p.spec).find((/** @type {any} */ c) => c.id === String(args.press) && c.type === 'button');
+			if (!btn || btn.disabled) return fail(label + ': no button "' + args.press + '" to press' + (btn ? ' (it is disabled)' : ''), { done });
+			if (!m.pressControl(p.key, btn.id)) return fail(label + ': the press did not reach ' + p.agentName + ' (its link is down); nothing happened', { done });
+			done.push('pressed ' + args.press);
+		}
+		line(by + ' ' + done.join(', ') + ' in ' + label);
+	}
+	const now = m.panelByKey(p.key);
+	return { panel: label, custom: true, state: 'open', front: true, values: now?.values ?? {}, ...(done.length ? { done } : {}) };
+}
+
 /** @param {any} args @param {string} by */
 async function panelAction(args, by) {
 	const core = await import('./panelsCore.js');
@@ -237,6 +277,9 @@ async function panelAction(args, by) {
 	const blocked = core.blockedError(asked);
 	if (blocked) return fail(blocked.error, { refused: true, reason: blocked.reason, surface: blocked.surface, blocked: blocked.blocked });
 	if (!core.panelOf(asked) && !core.targetOf(asked)) {
+		// 67: a person's own tool panel, by its title (the app's own panels win a clash: they were checked first)
+		const custom = await (await import('./panels.js')).customPanelOf(asked);
+		if (custom) return customPanelAction(custom, args, by);
 		const e = core.unknownPanelError(asked);
 		return fail(e.error, { valid: e.valid, blocked: e.blocked });
 	}
@@ -695,7 +738,8 @@ export async function showTool(args, ctx = {}) {
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
-		if (!asked || deniedPanel(asked) || (!panelOf(asked) && !targetOf(asked))) return panelAction(a, by);
+		// 67: a custom panel's title is a known name: it asks like any panel change (the same first-use kind)
+		if (!asked || deniedPanel(asked) || (!panelOf(asked) && !targetOf(asked) && !(await (await import('./panels.js')).customPanelOf(asked)))) return panelAction(a, by);
 	}
 	// 107-panels: nobody is asked about a panel change that cannot happen now (Play, a dialog, spectating)
 	if (raw === 'panel' || raw === 'layout' || raw === 'arrange' || MORE_KIND[raw]) {

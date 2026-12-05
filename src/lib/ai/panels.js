@@ -14,8 +14,8 @@
 //            front is front
 
 import { get } from 'svelte/store';
-import { PANELS, PANEL_BY_ID, TARGETS, blockedList, paneOf } from './panelsCore.js';
-import { inspectorClose, inspectorKind, chatHidden, chatTab, showSidebar, closeSelectionInspector } from '../../stores/appStore';
+import { PANELS, PANEL_BY_ID, TARGETS, blockedList, paneOf, normalName } from './panelsCore.js';
+import { inspectorClose, inspectorKind, chatHidden, chatTab, showSidebar, closeSelectionInspector, agentPanelsLive } from '../../stores/appStore';
 import { isLocked } from '../../stores/sceneStore';
 import { sectionList } from '../inspectorSections.js';
 
@@ -186,8 +186,10 @@ export async function readPanels() {
 	const layouts = /** @type {any[]} */ (get(uiLayouts)).map((l) => l.name);
 	const activeId = get(activeLayoutId);
 	const active = /** @type {any[]} */ (get(uiLayouts)).find((l) => l.id === activeId)?.name ?? null;
+	const custom = await customPanels();
 	return {
 		panels,
+		...(custom.length ? { custom } : {}),
 		blocked: blockedList(),
 		...targetsState(m),
 		focusMode: get(m.focusMode.focusMode),
@@ -196,6 +198,45 @@ export async function readPanels() {
 		layouts: { names: layouts, active },
 		targets: Object.values(TARGETS).map((t) => ({ id: t.id, title: t.title, description: t.description }))
 	};
+}
+
+// ---------------------------------------------------------------- custom panels (67)
+// A person's own tool panels (a tool or an agent declared them: agentPanels.js) are not in PANELS: they come and go.
+// They are rows of the same read and answer show {panel: <their title>}, so the registry stays the one way an AI finds
+// and focuses a panel. Read only while one is open: a session without them loads none of the panel code.
+
+/** the open custom panels as the read lists them @returns {Promise<any[]>} */
+export async function customPanels() {
+	if (!(get(agentPanelsLive) > 0)) return [];
+	const m = await import('../agentPanels.js');
+	const front = get(m.focusedPanel);
+	return /** @type {any[]} */ (get(m.agentPanels)).map((p) => ({
+		title: p.spec.title,
+		custom: true,
+		by: p.agentName,
+		mine: m.isOwner(p),
+		shared: !!p.shared,
+		usable: m.canUse(p),
+		front: front === p.key,
+		...(p.waiting ? { waiting: p.waiting } : {}),
+		controls: m.controlsOf(p.spec).map((/** @type {any} */ c) => ({
+			id: c.id,
+			type: c.type,
+			label: c.label,
+			...(p.values[c.id] !== undefined ? { value: p.values[c.id] } : {}),
+			...(c.disabled ? { disabled: true } : {})
+		}))
+	}));
+}
+
+/** a custom panel by its title (as typed, case and spaces ignored) @param {string} name @returns {Promise<any | null>} */
+export async function customPanelOf(name) {
+	if (!(get(agentPanelsLive) > 0)) return null;
+	const want = normalName(name);
+	if (!want) return null;
+	const m = await import('../agentPanels.js');
+	const list = /** @type {any[]} */ (get(m.agentPanels));
+	return list.find((p) => normalName(p.spec.title) === want) ?? null;
 }
 
 // ---------------------------------------------------------------- acting

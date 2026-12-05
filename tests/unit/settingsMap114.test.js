@@ -7,7 +7,7 @@ import { GRANT_KINDS, GRANTS_KEY } from '../../src/lib/ai/showGrants.js';
 import { personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 
-const pref = (args) => showTool({ action: 'preference', ...args }, { by: 'Claude' });
+const pref = (/** @type {any} */ args) => showTool({ action: 'preference', ...args }, { by: 'Claude' });
 
 beforeEach(() => {
 	showToolResetForTest();
@@ -103,7 +103,7 @@ describe('114: show {preference} answers by tier', () => {
 	it('a Settings page name lists its rows with their tiers', async () => {
 		const r = await pref({ name: 'Export' });
 		expect(r.count).toBe(7);
-		expect(r.items.find((i) => i.name === 'include_vr_button')).toMatchObject({ tier: 'ask' });
+		expect(r.items.find((/** @type {any} */ i) => i.name === 'include_vr_button')).toMatchObject({ tier: 'ask' });
 	});
 });
 

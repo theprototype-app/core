@@ -245,6 +245,7 @@ export function updateVRControls() {
 		// queued teleport or an instant snap — disarm while suppressed; the
 		// stick has to return to center before navigating again
 		S.teleportEngaged = false;
+		S.teleportReady = false; // vr-teleport-recentre: the teleport waits for centre too (locomotion.js updateTeleport)
 		S.snapArmed = false;
 		hideArc();
 	}

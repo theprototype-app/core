@@ -2,7 +2,7 @@
 // 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, editorMode, worldRig } from '../../stores/sceneStore';
+import { globalScene, editorMode, worldRig, objectsGroup } from '../../stores/sceneStore';
 import { resolvePlaySettings, playPublishers } from '../playSettings';
 import { hudDocs, isGameHud } from '../hudDocs';
 import { setEditorMode, toggleEditorMode } from '../objectActions';
@@ -19,6 +19,10 @@ import { arTableActive } from '../arTableState.js';
 // 60 Q1: Play here in a headset — the same spawn rule and override the desktop press uses
 import { currentSpawn, playHereSpawnFrom, headingOf, setPlayHereSpawn } from '../playSpawn';
 import { surfaceBelow, playingHere } from '../playHere';
+import { meshFloorBelow } from '../playHereCore';
+import { setPlayFloorProbe } from '../charController';
+import { ensureBoundsTrees } from '../bvhPicking';
+import { locomotionPolicy } from '../locomotionPolicy';
 
 // ---- 30b P4: ENTER INTERACT, SWITCH IN VR, SPAWN ------------------------------------------
 // Contract C1: pressing Play in VR on a GAME enters Interact; the left Y button toggles
@@ -99,6 +103,12 @@ let playHerePending = false;
 /** @type {{space: any, rig: {p: number[], q: number[], s: number[]} | null} | null} */
 let playHereSaved = null;
 
+/** a VR Play here round's floor probe (charController.setPlayFloorProbe): the top of the first mesh under a point
+ * @param {number} x @param {number} z @param {number} fromY @returns {number | null} */
+function vrRoundFloor(x, z, fromY) {
+	return meshFloorBelow(get(objectsGroup), x, fromY, z);
+}
+
 /** the radial's press @returns {boolean} whether a Play here was queued */
 export function requestVRPlayHere() {
 	if (!renderer?.xr?.getSession?.() || get(editorMode) === 'interact') return false;
@@ -129,7 +139,17 @@ export function payPendingPlayHere() {
 		yaw -= headingOf(rig.quaternion);
 	}
 	resetWorldRig();
-	setPlayHereSpawn(playHereSpawnFrom({ eye: head.toArray(), yaw }, surfaceBelow, currentSpawn(), viewer.headHeight));
+	const spawn = playHereSpawnFrom({ eye: head.toArray(), yaw }, surfaceBelow, currentSpawn(), viewer.headHeight);
+	setPlayHereSpawn(spawn);
+	// play-here-vr-surface (owner ruling 5 Dec): the surface you picked (and any mesh under you) is the walker's ground
+	// for the round while no world runs, as the desktop round's probe (playHere.js); the world is at 1:1 now, so the
+	// probe and the walker's feet are both content-frame numbers. A flying scene keeps its ordinary floor.
+	if (spawn.source === 'surface' && !locomotionPolicy('interact', resolvePlaySettings(get(globalScene)).locomotion).fly) {
+		/** @type {any} */
+		const group = get(objectsGroup);
+		if (group?.children?.length) ensureBoundsTrees(group);
+		setPlayFloorProbe(vrRoundFloor, spawn.position[1]);
+	}
 	playingHere.set(true);
 	// → the editorMode subscription → enterInteractVR → spawnPlayer, which reads the override
 	setEditorMode('interact');
@@ -142,6 +162,7 @@ function endVRPlayHere(/** @type {boolean} */ restore) {
 	playHereSaved = null;
 	if (!was) return;
 	setPlayHereSpawn(null);
+	setPlayFloorProbe(null);
 	playingHere.set(false);
 	if (!restore) return;
 	try {

@@ -5,7 +5,8 @@ import {
 	normalizeSpawn,
 	yawForward,
 	yawOf,
-	vrSpawnOffsets
+	vrSpawnOffsets,
+	movesViewer
 } from '../../src/lib/locomotionPolicy.js';
 
 // 30b P3/P4: who may fly or teleport, and the VR spawn as WebXR offsets.
@@ -34,6 +35,26 @@ describe('locomotionPolicy', () => {
 	});
 	it('only a literal true allows (truthy strings do not)', () => {
 		expect(locomotionPolicy('interact', /** @type {any} */ ({ teleport: 'yes', fly: 1 })).teleport).toBe(false);
+	});
+});
+
+// coloc-iwer29: a phone AR session (an AR table, a room join, Film's walk) is not a headset. The phone's
+// tracking IS its view of the physical room, so nothing may offset its reference space: the scene is
+// placed by the rig (arTable.js, colocation.applyRoomAlignment). The Interact walker used to run there
+// (VRControls.svelte's stick task) and its gravity lifted the phone's view by 1.6 m minus the phone's height
+// over its floor (no base space in AR: Scene skips onVRSessionStart), so a room join read 1.85 m off in
+// the e2e once iwer 2.9 honoured offset spaces (2.7 made every offset space NaN and hid it).
+describe('locomotionPolicy in a phone AR session', () => {
+	it('moves nothing: no walk, gravity, fly, teleport or world gestures, whatever the play block allows', () => {
+		const still = { walk: false, fly: false, teleport: false, collide: false, gravity: false, worldGestures: false };
+		expect(locomotionPolicy('phone-ar', null)).toEqual(still);
+		expect(locomotionPolicy('phone-ar', { teleport: true, fly: true, worldGrab: true })).toEqual(still);
+	});
+	it('movesViewer: Edit and Interact move the viewer, a phone AR session never does', () => {
+		expect(movesViewer(locomotionPolicy('edit', null))).toBe(true);
+		expect(movesViewer(locomotionPolicy('interact', null))).toBe(true);
+		expect(movesViewer(locomotionPolicy('interact', { fly: true, teleport: true }))).toBe(true);
+		expect(movesViewer(locomotionPolicy('phone-ar', { fly: true, teleport: true, worldGrab: true }))).toBe(false);
 	});
 });
 

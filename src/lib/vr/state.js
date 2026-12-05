@@ -10,6 +10,8 @@ export const S = {
 	scaleGrab: null,
 	snapArmed: true,
 	teleportEngaged: false,
+	/** vr-teleport-recentre: false after navigation stood down until the teleport stick is back at centre */
+	teleportReady: true,
 	/** 31 R1: the radial sector a THUMBSTICK is holding highlighted this frame (null when the
 	 * hover came from a ray or nothing). The trigger picks it when its own ray misses the ring —
 	 * before, only a ray hit could be triggered, so a stick-lit sector fell through to a select. */

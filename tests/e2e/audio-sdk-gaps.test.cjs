@@ -14,6 +14,7 @@
 const h = require('./helpers.cjs');
 
 const EVIDENCE = process.env.EVIDENCE_DIR || require('path').join(__dirname, '..', '..', 'test-results', 'music-evidence');
+require('fs').mkdirSync(EVIDENCE, { recursive: true });
 
 const inPage = (page, body, arg) =>
 	page.evaluate(

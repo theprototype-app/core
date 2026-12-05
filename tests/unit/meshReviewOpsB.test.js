@@ -324,7 +324,7 @@ function outputChecks(om) {
 // ================================================================================================ PART 1: Catmull-Clark
 
 describe('BUGS: Catmull-Clark', () => {
-	it.fails('BUG-B1: a vertex with more than two border edges (bow-tie) is smoothed from two ARBITRARY border neighbours', () => {
+	it('BUG-B1: a vertex with more than two border edges (bow-tie) is smoothed from two ARBITRARY border neighbours', () => {
 		// two point-symmetric fans touching at the origin: any symmetric rule (corner, or all border edges) keeps it there
 		const m = kernelOf(bowTiePoly());
 		catmullClarkStep(m);
@@ -332,7 +332,7 @@ describe('BUGS: Catmull-Clark', () => {
 		expect(m.position(0).map((x) => +x.toFixed(6))).toEqual([0, 0, 0]);
 	});
 
-	it.fails('BUG-B2: the end of a non-manifold fin edge (3 border edges) leaves the fin axis', () => {
+	it('BUG-B2: the end of a non-manifold fin edge (3 border edges) leaves the fin axis', () => {
 		// three quads 120 degrees apart on the z axis: the configuration is symmetric about the axis, so the end vertex
 		// must stay ON it (OpenSubdiv: > 2 sharp/boundary edges = a corner, it does not move at all)
 		const m = kernelOf(finPoly());
@@ -783,7 +783,7 @@ function hexPrismPoly() {
 const uvPlanar = (poly) => (f, fi, k) => [poly.vertices[f[k]][0], poly.vertices[f[k]][1]];
 
 describe('BUGS: other ops', () => {
-	it.fails('BUG-B4: one Catmull-Clark level on a single n-gon allocates O(n^2) corner slots (a 2000-gon: millions)', () => {
+	it('BUG-B4: one Catmull-Clark level on a single n-gon allocates O(n^2) corner slots (a 2000-gon: millions)', () => {
 		const n = 2000;
 		const m = kernelOf(ngonPoly(n));
 		catmullClarkStep(m);

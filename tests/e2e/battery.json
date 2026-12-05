@@ -451,6 +451,7 @@
 	},
 	"setup": {
 		"agent-assist": "agent",
+		"agent-plan-102b": "agent",
 		"agent-bridge": "agent",
 		"agent-chat": "agent",
 		"agent-data-eyes-110": "agent",
@@ -490,6 +491,7 @@
 		"add-flow-scene": 31,
 		"agent-api": 48,
 		"agent-assist": 75,
+		"agent-plan-102b": 240,
 		"agent-bones": 300,
 		"agent-bridge": 48,
 		"agent-chat": 89,
@@ -633,6 +635,7 @@
 		"connector-join": 120,
 		"connector-layout-107b": 150,
 		"connector-look-107": 200,
+		"connector-plan-102b": 120,
 		"connector-nodes-107b": 90,
 		"connector-shaders-108": 270,
 		"connector-physics": 41,
@@ -1417,7 +1420,7 @@
 		"built-serve": ["stale-deploy-swap"],
 		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","contact-switch-106","light-aim","play-viewer-plays","quality-phone","servo-65","sprite2d-flat","walker-step-off"],
 		"local-note": "S7 (claude:9 on #814; 191-int moved walker-step-off 4.2 to desk.gpu: a Deck --exclusive slot samples 9.2 fps < its 20 fps premise): judged ONLY on a Deck-local slot (deck-local tier), elsewhere SECTION NOT RUN and owed to it: physics-pace sec 1 (the handoff), fb-water-phone hold on steady frames, agent-assist no-CORS row, cinematic-offer-net control (navigator.gpu). The closing gate (BATTERY-DONE sections:) is red when no Deck-local attempt ran them, so a Mac-only or pc-only int is red there by design.",
-		"local": ["agent-assist","cinematic-fx","cinematic-light-106","cinematic-offer-net","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","physics-pace","quality-phone","throw-peer"],
+		"local": ["agent-assist","agent-plan-102b","cinematic-fx","cinematic-light-106","cinematic-offer-net","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","physics-pace","quality-phone","throw-peer"],
 		"peer-self": ["arch-primitives","game-race"],
 		"prod-host": ["agent-mcp","error-reports"],
 		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]

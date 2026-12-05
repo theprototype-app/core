@@ -17,6 +17,8 @@ import { askPerson } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
 import { normalizePlan, planSentence, turnName, pressNeeded, planCovers, PLAN_DELETE_N } from '../agent/planCore.js';
 import { objectsGroup } from '../../stores/sceneStore';
+import { agentRequested } from '../agent/agentMode.js';
+import { sessionHost } from '../connectionState';
 
 /** a turn lives at most this long after its OK (a forgotten turn never lends its OK to a later delete) */
 export const TURN_TTL_MS = 30 * 60 * 1000;
@@ -49,6 +51,20 @@ export function isPlanCall(args) {
 	return args.confirmId !== undefined && planAsks.has(String(args.confirmId));
 }
 
+/**
+ * The person's press, wherever the person is. In their own tab (the connector, the in-app assistant): a card here with
+ * the question's own buttons (personAsk). On an agent page the person is the HOST: the confirm gate's relay
+ * (agentconfirmreq, Allow / Deny, an older host reads it as before); no host = nobody to press, refused.
+ * @param {string} tool @param {any} args @param {{summary: string, prompt: string, choices: any[], apply: (v: string) => any, onAnswer?: (v: string) => void}} q
+ * @param {{by?: string, owner?: string}} [opts]
+ */
+async function askThePerson(tool, args, q, opts) {
+	if (!agentRequested()) return askPerson(tool, args, { ...q, owner: opts?.owner });
+	if (!get(sessionHost)) return { error: 'nobody can press OK here: this agent page is not in anyone\'s session. Nothing changed.' };
+	const [{ gateScenewide }, { callerOf }] = await Promise.all([import('../agent/confirmGate.js'), import('../agent/confirmCore.js')]);
+	return gateScenewide('undo_last', args, { summary: q.summary, apply: () => q.apply('ok') }, callerOf(opts) ?? undefined);
+}
+
 /** the app's name on the card @param {{by?: string}} [opts] */
 const whoOf = (opts) => String(opts?.by || 'The assistant').slice(0, 40);
 
@@ -63,9 +79,9 @@ export async function planTool(args, opts) {
 	if (plan && 'error' in plan) return { error: plan.error };
 	const sentence = plan ? planSentence(plan, whoOf(opts)) : '';
 	if (plan) debug.planned++;
-	const r = await askPerson('undo_last', reading ? { confirmId: args.confirmId, wait: args.wait } : { plan: args.plan }, {
-		owner,
-		summary: sentence,
+	const r = await askThePerson('undo_last', reading ? { confirmId: args.confirmId, wait: args.wait } : { plan: args.plan }, {
+		// the host's relayed card reads "<app> wants to <summary>"
+		summary: plan ? sentence.replace(/^.*? plans, for (".*?"), to /, 'do this for $1: ') : '',
 		prompt: sentence,
 		choices: [
 			{ label: 'OK', value: 'ok' },
@@ -93,7 +109,7 @@ export async function planTool(args, opts) {
 				note: 'The person said OK. Go ahead. undo_last (no count) now takes back this whole turn' + (plan.clear || plan.delete.count ? '; the deletes in this plan need no second press' : '') + '.'
 			};
 		}
-	});
+	}, opts);
 	if (r && typeof r.confirmId === 'string') planAsks.add(r.confirmId);
 	return r && typeof r === 'object' && r.needsConfirm ? { ...r, plan: sentence || undefined, say: sentence || undefined } : r;
 }
@@ -138,8 +154,7 @@ export async function pressGate(tool, args, opts, run) {
 	}
 	const n = tool === 'clear_scene' ? sceneCount() : pressNeeded(tool, args, 0);
 	const what = tool === 'clear_scene' ? 'clear the scene (' + n + ' object' + (n === 1 ? '' : 's') + ')' : 'delete ' + n + ' objects';
-	return askPerson(tool, args, {
-		owner: opts?.owner,
+	return askThePerson(tool, args, {
 		summary: what,
 		prompt: whoOf(opts) + ' wants to ' + what + '. Only you can allow a delete this big.',
 		choices: [
@@ -147,7 +162,7 @@ export async function pressGate(tool, args, opts, run) {
 			{ label: 'Cancel', value: 'cancel', cancel: true }
 		],
 		apply: () => run()
-	});
+	}, opts);
 }
 
 /** the words the tool descriptions use */

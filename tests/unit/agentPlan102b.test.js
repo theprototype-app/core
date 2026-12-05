@@ -18,6 +18,15 @@ vi.mock('$lib/agentLogRecorder.js', () => ({
 	restoreCheckpoint: async (name, owner) => (restored.push([name, owner]), { restored: name, undone: [{ tool: 'create_objects', text: 'added 3 boxes' }], count: 1 })
 }));
 
+let agentPage = false;
+vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => agentPage }));
+const host = writable(/** @type {string | null} */ (null));
+vi.mock('../../src/lib/connectionState', () => ({ sessionHost: host }));
+const relayed = [];
+vi.mock('../../src/lib/agent/confirmGate.js', () => ({
+	gateScenewide: async (tool, args, change) => (relayed.push({ tool, summary: change.summary, apply: change.apply }), { needsConfirm: true, confirmId: 'c-relay' })
+}));
+
 const core = await import('../../src/lib/agent/planCore.js');
 const turn = await import('../../src/lib/ai/planTurn.js');
 const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
@@ -28,7 +37,9 @@ const B = { by: 'Claude', owner: 'connector:b' };
 const ids = (n) => Array.from({ length: n }, (_, i) => 'u' + i);
 
 beforeEach(() => {
-	cards.length = saved.length = restored.length = 0;
+	cards.length = saved.length = restored.length = relayed.length = 0;
+	agentPage = false;
+	host.set(null);
 	group.children = [];
 	turn.planTurnResetForTest();
 });
@@ -156,5 +167,27 @@ describe('the press for clear and big deletes (roadmap 110 tier)', () => {
 		press('OK');
 		await turn.planTool({ plan: p2, confirmId: r2.confirmId }, A);
 		expect(await turn.pressGate('clear_scene', {}, A, async () => ({}))).toBeNull();
+	});
+});
+
+describe('an agent page: the person is the host', () => {
+	it("relays the plan to the host's card (the confirm gate, Allow / Deny), not a card nobody sees", async () => {
+		agentPage = true;
+		host.set('host-peer');
+		const r = await turn.planTool({ plan: { request: 'a roof', add: ['Roof'] } }, A);
+		expect(r).toMatchObject({ needsConfirm: true, confirmId: 'c-relay' });
+		expect(cards.length).toBe(0);
+		expect(relayed[0]).toMatchObject({ tool: 'undo_last', summary: 'do this for "a roof": add 1 object (Roof).' });
+		expect(turn.isPlanCall({ confirmId: 'c-relay' })).toBe(true);
+		// the host's Allow runs the OK: the turn opens
+		await relayed[0].apply();
+		expect(turn.openTurnName(A.owner)).toBe('Before: a roof');
+	});
+	it('with no host nobody can press: refused, nothing runs', async () => {
+		agentPage = true;
+		group.children = ids(2).map((uuid) => ({ uuid }));
+		let ran = 0;
+		expect(await turn.pressGate('clear_scene', {}, A, async () => ++ran)).toHaveProperty('error');
+		expect(ran).toBe(0);
 	});
 });

@@ -55,6 +55,8 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A');
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
+	// stage 2: pin the preview at its full level (a slow headless renderer would let the real governor lower it)
+	for (const P of [A, B]) await P.page.evaluate(async () => (await window.__tp.test.v1.subdivProp.loadSubdivView()).setPreviewDropForTest(0));
 
 	const box = await A.page.evaluate(async () => {
 		const s = window.__tp?.test.v1;

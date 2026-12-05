@@ -143,7 +143,7 @@ import {
 	meshGizmoEnabled,
 	pathGesture
 } from './faceEditState';
-import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs } from './meshGeoApply';
+import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
 import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
@@ -1585,7 +1585,7 @@ export function commitLoopCut(cuts = 1, position = 0.5) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
@@ -2548,7 +2548,7 @@ export function bevelVertices(uuid, vertexKeys, options = {}) {
 		);
 		return false;
 	}
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, true, pick)) return false;
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	showToast(
@@ -3012,7 +3012,7 @@ export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions, groups: out.groups, uvs: out.uvs, colors: out.colors, ids: out.ids },
 		stampFaces: true,
 		record: 'op',
 		cap: false,
@@ -3287,7 +3287,7 @@ export function knifePolyline(points) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions, groups: out.groups, uvs: out.uvs, colors: out.colors, ids: out.ids },
 		stampFaces: true,
 		record: 'op',
 		cap: false,
@@ -4525,7 +4525,7 @@ export function connectVertices(uuid, vertexKeys) {
 		showToast(r.error);
 		return false;
 	}
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, true, pick)) return false;
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	showToast('Connected — the face is split in two');
@@ -5823,7 +5823,7 @@ function commitKernelFaceOp(op, face, amount) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
@@ -5887,7 +5887,7 @@ function sessionKernelCommit(run, beforeSwap, options = {}) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: options.record ?? 'op',
@@ -6094,8 +6094,9 @@ export function duplicateSelectedFaces() {
  * @param {number[] | null} [uvs] texture coordinates (M1)
  * @param {number[][] | null} [faces] P9: the partition the operator AUTHORED. Omitted
  *   means "derive it here", which this function then STORES — see storeDerivedFaces.
- * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them) */
-function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
+ * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them)
+ * @param {ArrayLike<number> | null} [colors] DESIGN K-attr: the vertex colours the op carried (absent = carry by count) */
+function applyGeometrySnapshot(positions, groups, uvs, faces, parts, colors) {
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
 	geometry.computeVertexNormals();
@@ -6103,6 +6104,7 @@ function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
 	const previous = FS.object.geometry;
 	preserveMaterialGroups(geometry, previous, FS.object, groups);
 	preserveUVs(geometry, previous, uvs);
+	preserveColors(geometry, previous, colors ?? null);
 	previous?.dispose?.();
 	FS.object.geometry = geometry;
 	FS.object.userData.faceEdited = true;
@@ -6246,6 +6248,11 @@ export function commitMesh(c) {
 	if (partsBefore && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && !('parts' in before))
 		before = { ...before, parts: partsBefore };
 	const bare = Array.isArray(after) || ArrayBuffer.isView(after);
+	// DESIGN K-attr (BUG-S1): an operator that carried the vertex colours says so in `after`; the `before` it built
+	// holds positions / groups / uvs only, so the live colours go in too, or its undo would whiten the mesh
+	const liveColor = !bare && after.colors != null ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
+	if (liveColor && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && before.colors == null)
+		before = { ...before, colors: Array.from(liveColor.array) };
 	const positions = bare ? after : after.positions;
 	if (c.cap !== false && positions.length > MAX_SNAPSHOT) {
 		showToast(tooLargeMessage(positions.length, c.cap || 'edit'));
@@ -6254,7 +6261,7 @@ export function commitMesh(c) {
 	const groups = bare ? undefined : after.groups;
 	const uvs = bare ? undefined : after.uvs;
 	if (c.apply === 'session') {
-		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts);
+		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts, bare ? undefined : after.colors);
 	} else if (c.apply === 'inplace') {
 		// 99 K5: the session geometry already holds `after` (a live edit wrote it in place).
 		// 99-int: a mesh's FIRST edit stores its partition, exactly as the swap path does (applyGeometrySnapshot ->
@@ -8714,7 +8721,7 @@ function kernelOpOnObject(uuid, object, op, face, partition, tris, amount) {
 		editSession.opMesh = null; // edited in place: re-kept only by a commit
 	}
 	if (out.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(out.positions.length, 'edit') };
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after)) return { ok: false, error: 'the edit could not be committed' };
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	return { ok: true, triangles: out.positions.length / 9, kept: face.triIndices };
@@ -8759,7 +8766,7 @@ function objectKernelCommit(uuid, object, partition, tris, run, options = {}) {
 	}
 	if (out.positions.length > MAX_SNAPSHOT) return { error: tooLargeMessage(out.positions.length, 'edit') };
 	const faces = options.faces ? options.faces(out.positions.length / 9) : out.faces;
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, !!options.op, pick)) return { error: 'the edit could not be committed' };
 	if (faces === out.faces) keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	return result;

@@ -47,14 +47,17 @@ export function preserveMaterialGroups(geometry, previous, object, groups) {
  * else the previous attribute is carried when the vertex count is unchanged (a move, a smooth, a sculpt stroke) and
  * reset to WHITE when it is not — corners an op invented have no colour, and carrying by index would scramble them.
  * A mesh that never had colours gets none (the common case stays byte-identical).
- * @param {any} geometry @param {any} previous @param {Float32Array | null} colors
+ * DESIGN K-attr: given colours with 4 values per vertex (an op mesh carried an alpha colour) keep their alpha.
+ * @param {any} geometry @param {any} previous @param {ArrayLike<number> | null} colors
  */
-function preserveColors(geometry, previous, colors) {
+export function preserveColors(geometry, previous, colors) {
 	const count = geometry.attributes.position.count;
 	if (colors?.length) {
-		const array = new Float32Array(count * 3).fill(1);
-		array.set(colors.length > array.length ? colors.subarray(0, array.length) : colors);
-		geometry.setAttribute('color', new THREE.BufferAttribute(array, 3));
+		const size = colors.length === count * 4 ? 4 : 3;
+		const array = new Float32Array(count * size).fill(1);
+		const given = Float32Array.from(colors);
+		array.set(given.length > array.length ? given.subarray(0, array.length) : given);
+		geometry.setAttribute('color', new THREE.BufferAttribute(array, size));
 		return;
 	}
 	const old = previous?.attributes?.color;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SpatialHash } from './meshKernel/spatialHash.js';
 
 // B10 (36-mesh-ops): the PURE half of the CSG booleans — imports three and nothing
 // else, so the unit layer runs it in node (the app wrapper, meshBoolean.js, owns the
@@ -36,10 +37,11 @@ export function openEdgeCount(tris) {
  * @returns {THREE.BufferGeometry} non-indexed, in A's local frame
  */
 export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
-	/** world-space copy carrying exactly `attrs` @param {any} geometry @param {any} matrix @param {string[]} attrs */
-	const prepare = (geometry, matrix, attrs) => {
+	/** world-space copy carrying exactly `attrs` (`given` replaces one) @param {any} geometry @param {any} matrix
+	 * @param {string[]} attrs @param {Record<string, any>} [given] */
+	const prepare = (geometry, matrix, attrs, given = {}) => {
 		const g = new THREE.BufferGeometry();
-		for (const name of attrs) g.setAttribute(name, geometry.getAttribute(name).clone());
+		for (const name of attrs) g.setAttribute(name, given[name] ?? geometry.getAttribute(name).clone());
 		if (geometry.index) g.setIndex(geometry.index.clone());
 		if (!g.getAttribute('normal')) g.computeVertexNormals();
 		g.applyMatrix4(matrix);
@@ -47,8 +49,18 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
 	};
 	const uv = !!geomA.getAttribute('uv') && !!geomB.getAttribute('uv');
 	const attrs = ['position', ...(geomA.getAttribute('normal') && geomB.getAttribute('normal') ? ['normal'] : []), ...(uv ? ['uv'] : [])];
+	// DESIGN K-attr (BUG-C9): the TARGET's vertex colours ride the boolean; a cutter without the same colours takes,
+	// per vertex, the colour of the nearest target vertex (a cut wall is the colour of what it cuts into)
+	const colorA = geomA.getAttribute('color');
+	const colorB = geomB.getAttribute('color');
+	/** @type {Record<string, any>} */
+	const givenB = {};
+	if (colorA && (colorA.itemSize === 3 || colorA.itemSize === 4)) {
+		attrs.push('color');
+		if (!colorB || colorB.itemSize !== colorA.itemSize) givenB.color = nearestColours(geomA, matrixA, geomB, matrixB);
+	}
 	const a = new csg.Brush(prepare(geomA, matrixA, attrs));
-	const b = new csg.Brush(prepare(geomB, matrixB, attrs));
+	const b = new csg.Brush(prepare(geomB, matrixB, attrs, givenB));
 	a.updateMatrixWorld();
 	b.updateMatrixWorld();
 	const evaluator = new csg.Evaluator();
@@ -62,6 +74,51 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
 	a.geometry.dispose();
 	b.geometry.dispose();
 	return out;
+}
+
+/**
+ * The colour of the nearest vertex of A (world space) for every vertex of B, as a colour attribute the size of A's.
+ * A grid search: rings of SpatialHash cells widen until a vertex is found (each found candidate is only accepted
+ * within the radius searched, so the nearest wins).
+ * @param {THREE.BufferGeometry} geomA @param {THREE.Matrix4} matrixA @param {THREE.BufferGeometry} geomB
+ * @param {THREE.Matrix4} matrixB @returns {THREE.BufferAttribute}
+ */
+function nearestColours(geomA, matrixA, geomB, matrixB) {
+	const colour = /** @type {THREE.BufferAttribute} */ (geomA.getAttribute('color'));
+	const size = colour.itemSize;
+	const posA = geomA.getAttribute('position');
+	const posB = geomB.getAttribute('position');
+	const pa = new Float64Array(posA.count * 3);
+	const v = new THREE.Vector3();
+	const box = new THREE.Box3();
+	for (let i = 0; i < posA.count; i++) {
+		v.fromBufferAttribute(posA, i).applyMatrix4(matrixA);
+		pa.set([v.x, v.y, v.z], i * 3);
+		box.expandByPoint(v);
+	}
+	const out = new Float32Array(posB.count * size).fill(1);
+	if (!posA.count) return new THREE.BufferAttribute(out, size);
+	const diag = Math.max(box.getSize(new THREE.Vector3()).length(), 1e-6);
+	const cell = diag / Math.max(1, Math.cbrt(posA.count));
+	const hash = new SpatialHash(pa, { cellSize: cell });
+	for (let j = 0; j < posB.count; j++) {
+		v.fromBufferAttribute(posB, j).applyMatrix4(matrixB);
+		let best = -1;
+		let bestD = Infinity;
+		for (let r = cell; best < 0; r *= 2) {
+			hash.query(v.x, v.y, v.z, r, (i) => {
+				const d = (pa[i * 3] - v.x) ** 2 + (pa[i * 3 + 1] - v.y) ** 2 + (pa[i * 3 + 2] - v.z) ** 2;
+				if (d < bestD || (d === bestD && i < best)) {
+					bestD = d;
+					best = i;
+				}
+			});
+			if (r > 4 * diag + box.distanceToPoint(v) * 2) break;
+		}
+		if (best < 0) continue;
+		for (let k = 0; k < size; k++) out[j * size + k] = colour.array[best * size + k];
+	}
+	return new THREE.BufferAttribute(out, size);
 }
 
 /**
@@ -79,7 +136,7 @@ export function booleanGeometry(csg, geomA, matrixA, geomB, matrixB, op) {
  * @returns {THREE.BufferGeometry} a new non-indexed geometry
  */
 export function repairTJunctions(geometry) {
-	const names = ['position', 'normal', 'uv'].filter((n) => geometry.getAttribute(n));
+	const names = ['position', 'normal', 'uv', 'color'].filter((n) => geometry.getAttribute(n));
 	const sizes = names.map((n) => geometry.getAttribute(n).itemSize);
 	/** @type {number[][][]} triangles -> 3 corners -> flat [attr0..., attr1..., ...] */
 	let tris = [];

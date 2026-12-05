@@ -128,7 +128,7 @@ function snapshot(g) {
 // ---- BUGS -----------------------------------------------------------------------------------------------------
 
 describe('bugs', () => {
-	it.fails('BUG-S1: a session operator on a vertex-coloured mesh drops the colour attribute (local) and sends no colours', () => {
+	it('BUG-S1: a session operator on a vertex-coloured mesh drops the colour attribute (local) and sends no colours', () => {
 		const m = redBox();
 		fe.enterFaceEdit(m.uuid);
 		faceEditSelectedTris.set(topTris(m.geometry));
@@ -141,7 +141,7 @@ describe('bugs', () => {
 		expect({ local, wire, afterUndo }).toEqual({ local: true, wire: true, afterUndo: true });
 	});
 
-	it.fails('BUG-S2: a headless/agent extrude (faceOpOnObject) whitens EVERY corner of a coloured mesh, untouched ones too', () => {
+	it('BUG-S2: a headless/agent extrude (faceOpOnObject) whitens EVERY corner of a coloured mesh, untouched ones too', () => {
 		const m = redBox();
 		const r = fe.faceOpOnObject(m.uuid, 'extrude', topTris(m.geometry), { amount: 0.3 });
 		expect(r.ok).toBe(true);

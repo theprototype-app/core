@@ -6,6 +6,16 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.93.0 — Spoken replies
+
+- The assistant can read its replies aloud: press the speaker button in the AI window or in the VR AI panel, or turn on Speak replies in Settings > AI > Voice. It starts at the first complete sentence, while the rest is still being written.
+- Esc, the mic, Stop, a new message or the switch cut the voice at once. Listening and speaking never overlap.
+- You choose the voice engine: the browser's own voice (default, nothing to set up), OpenAI with your key, or your own OpenAI-style speech server. Nothing is downloaded into the app. Some browser voices send the text to a cloud service; the page says so.
+- One voice per language, English and Russian: a reply is spoken with the voice set for its language, and stays silent with a hint when there is none.
+- Code, links and ids are skipped; Short reads the first two sentences, Full reads on.
+- Voice typing and spoken replies share one Voice page in Settings > AI.
+- A connected AI app can switch Speak replies on or off when you ask; it cannot choose the engine, the server or the key.
+
 ## 1.92.1 — Agent fixes and the Connect row
 
 - The refresh rate reads the same everywhere: status, ui state, the quality budget and the Profiler. <!-- #834 -->

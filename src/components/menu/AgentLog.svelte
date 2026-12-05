@@ -9,7 +9,6 @@
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { agentLog, requestAgentUndo, requestAgentUndos } from '$lib/agentLog';
 	import { together3On, TOGETHER3_WORDS as W3 } from '$lib/ai/together3.js';
-	import { peerUndoPlan } from '$lib/undoLastCore.js';
 	import { peerEditLog } from '$lib/peerFacts';
 	import { undoStack } from '$lib/history';
 	import { showChoiceEx } from '$lib/confirmDialog';
@@ -62,8 +61,9 @@
 	async function undoAgentSteps(g) {
 		const me = String(/** @type {any} */ (get(peers))?.peer?.id || 'me').toLowerCase();
 		// a connector's own steps share this tab's stack: they are its own, not a person's later edit
-		const own = g.peer === me ? (await import('$lib/agentLogRecorder.js')).stepTextOf() : null;
-		const plan = peerUndoPlan(get(agentLog), g.peer, peerEditLog(), get(undoStack), { isAgentStep: (e) => !!own?.(e) });
+		const rec = await import('$lib/agentLogRecorder.js');
+		const own = g.peer === me ? rec.stepTextOf() : null;
+		const plan = rec.peerUndoPlan(get(agentLog), g.peer, peerEditLog(), get(undoStack), { isAgentStep: (e) => !!own?.(e) });
 		if (!plan.n) return;
 		const who = g.name || 'AI agent';
 		const answer = await showChoiceEx({

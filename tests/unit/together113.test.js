@@ -430,7 +430,7 @@ import { sessionHost } from '../../src/lib/connectionState';
 import { myLocks, lockMessage, claimLocks, dropMyLocks } from '../../src/lib/lockHeld';
 import { pinAgentLock, locksOf, agentsField, idleAgentLocks, unpinAgentLocks, noteRemoteAgents, resetAgentLocksForTest, isAgentPinned } from '../../src/lib/agentLocks.js';
 import { LOCKS_PER_AGENT, LOCK_IDLE_MS } from '../../src/lib/ai/together3.js';
-import { lockHolder, lockNoteText } from '../../src/lib/ai/lockNote.js';
+import { lockHolder, lockNoteText, lockSkip } from '../../src/lib/ai/lockNote.js';
 import { connectorState } from '../../src/lib/connector/connectorStore.js';
 import * as SafeStore from '../../src/lib/safeStorage';
 void writableStore;
@@ -466,7 +466,7 @@ describe('113-consent row 6: per-agent object locks (update_objects {lock}), Q7'
 	// objectActions loads animationPreview lazily at module start: let it finish before the environment goes
 	afterAll(async () => void (await import('../../src/lib/animationPreview.js')));
 	const tool = async (/** @type {any} */ a, rows = /** @type {any[]} */ ([])) =>
-		(await import('../../src/lib/ai/showTool.js')).lockObjectsTool(a, { by: 'Claude' }, async (r) => (rows.push(...r), { updated: r.map((x) => ({ uuid: x.uuid })) }));
+		(await import('../../src/lib/ai/showTool.js')).lockObjectsTool(a, { by: 'Claude', lockSkip }, async (r) => (rows.push(...r), { updated: r.map((x) => ({ uuid: x.uuid })) }));
 
 	it('the pure rules: at most 50 per agent, one agent per object, idle after 10 minutes, the names for the wire', () => {
 		for (let i = 0; i < LOCKS_PER_AGENT; i++) expect(pinAgentLock('u' + i, 'Claude', 0)).toBe('');

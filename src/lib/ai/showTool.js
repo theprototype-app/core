@@ -1443,7 +1443,7 @@ const lockTargets = (args) => [
  * and holds each row's object for this agent: at most LOCKS_PER_AGENT, each ending on disconnect, after LOCK_IDLE_MS
  * without an edit, on lock: false, on the person's Release, or on the host's ask. lock: false is Free (it only lets go;
  * no uuids = all of this agent's locks). On an agent's OWN page (a bridge peer) nobody is there to answer: refused.
- * @param {any} args @param {{by?: string, owner?: string}} ctx @param {(rows: any[]) => Promise<any>} applyRows
+ * @param {any} args @param {{by?: string, owner?: string, lockSkip?: (uuid: string, obj: any) => string | null}} ctx @param {(rows: any[]) => Promise<any>} applyRows
  */
 export async function lockObjectsTool(args, ctx, applyRows) {
 	const by = String(ctx?.by || 'The assistant');
@@ -1465,7 +1465,6 @@ export async function lockObjectsTool(args, ctx, applyRows) {
 	if (!uuids.length && !confirming) return { ...edited, ...fail('updates: [{uuid}] rows naming the objects to lock') };
 	const take = async () => {
 		const { heldByOther } = await import('../lockHeld.js');
-		const { lockSkip } = await import('./lockNote.js');
 		const { sendMyLocks } = await import('../lockControl.js');
 		/** @type {string[]} */
 		const locked = [];
@@ -1474,7 +1473,7 @@ export async function lockObjectsTool(args, ctx, applyRows) {
 		for (const u of uuids) {
 			const obj = get(objectsGroup)?.getObjectByProperty?.('uuid', u);
 			const no = !obj ? 'no object with that uuid' : heldByOther(u) ? '' : pinAgentLock(u, by, clock());
-			if (obj && heldByOther(u)) skipped.push(lockSkip(u, obj) ?? u + ': locked by someone else');
+			if (obj && heldByOther(u)) skipped.push(ctx.lockSkip?.(u, obj) ?? u + ': locked by someone else');
 			else if (no) skipped.push(u + ': ' + no);
 			else locked.push(u);
 		}

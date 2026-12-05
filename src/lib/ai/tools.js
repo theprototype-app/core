@@ -1505,7 +1505,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 				};
 				// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
 				if (args?.lock !== undefined)
-					return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner }, applyRows);
+					return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own
 				const updates = Array.isArray(args?.updates) ? args.updates : [];
 				if (!updates.length) return { error: 'no updates provided' };
 				return applyRows(updates);

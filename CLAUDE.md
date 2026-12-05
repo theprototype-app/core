@@ -3667,6 +3667,29 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   agent package's connector listing), `connector-perf-107b` row 7 and `agent-diorama2` row 10 on the one question. The
   allow-list `prefsCore.PREFS` is
   FROZEN at 20 names by `prefs110.test.js`: a new row needs claude:9's read.
+- **114 (114-allow-all) — "ALLOW EVERYTHING": ONE QUESTION FOR THE ASK-ONCE ROWS AND SHOW'S KINDS** (owner 4 Dec, Q1;
+  behind the flag `ai-allow-all`, OFF by default: localStorage `flag:ai-allow-all` = `on`; off = "all" is no preference).
+  `show {action: "preference", name: "all"}` asks ONE question (`allowAll.js` leaf + `showTool.allowAllAction`) on a
+  CARD OF ITS OWN (`AllowAllCard.svelte` beside `<Toasts />` in Menu.svelte; store `appStore.allowAllCard`, so boot pays a
+  store only): NOT a toast, because "Toasts in drawer only" and an open drawer hide toasts. `personAsk` grew a `present`
+  option (the card instead of the toast; it returns what takes the card down at the press or at the end of life). The
+  card is `data-tree-skip` (an agent never reads or presses a consent question). Buttons This session / Always / No;
+  Always only for a named app (an "an AI app" gets none and a stored one does not count). The grant is the `all` kind of
+  showGrants (This session = this page's answers, ENDED when the connector leaves connected/reconnecting; Always = this
+  app on this device), listed in Settings ▸ Privacy as "<app>: preferences and screen without asking" with Revoke
+  (AssistantViewSettings: Claude's `all` Always is a row, not hidden behind a switch). COVERS: show's panel / camera /
+  code (`allowed()`), and the ask-once rows of prefsCore.PREFS (`askOnceRows`: a row with no `tier` is ask-once) by NAME
+  (`gatePrefsKind(..., row)`; set_quality passes `quality`). NEVER: never rows, prepare rows, the pace preset and camera
+  speed, and the kinds with a question of their own (undo, play, press, read, assistant; 113's dialog / chat / lock).
+  Q1's words are ONE table, `showCore.ALLOW_ALL_WORDS` (re-exported by allowAll and showGrants so Settings reads it
+  through the grants chunk, no new build file). Q1's two open points are `ALLOW_ALL_OPEN`, as PROPOSED until the owner
+  answers: `laterRowsAskOnce` (an Always keeps the rows it covered, `show:all-rows`; a later row asks once) and
+  `overridesEarlierNo` (`saidNo()`: the grant overturns an earlier No for what it covers). After a No the app is not
+  asked again this page (`onAnswer` records it at the press); a confirm re-call without the name still reads its own
+  question (`allAskIds`). Listing: show's preference text names `name all` and got shorter (114,988 -> 114,965 bytes).
+  Suites: vitest `allowAll114` (+ `uiState107` pins the new kind); e2e `connector-allow-all-114` (the owner's case through
+  the agent package's listing on the fake relay, the card with toasts in the drawer, Settings Revoke, a second app's No,
+  the disconnect); agent `catalog.test` 114 rows.
 - **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
   new tool name, message, history kind or build file; listing -2 B (it may add none).
   · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP

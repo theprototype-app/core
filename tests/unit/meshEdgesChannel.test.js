@@ -235,9 +235,7 @@ describe('kernel operators carry the marks (op mesh import -> opOutput)', () => 
 		expect(sides(out.positions, readStoredEdges(next))).toEqual(want);
 	});
 
-	// OPEN (r3 checkpoint): after extrudeRegion no sharp mark is found at y = 0.8; the no-op round trip above keeps it.
-	// Next round: probe where K9's extrude rule puts the mark (base edge at y = 0.5? the marked side a quad diagonal?)
-	it.skip('extrude: the moved copy of a marked top edge keeps its sharp mark, the new walls get none', () => {
+	it('extrude: the moved copy of a marked top edge keeps its sharp mark, the new walls get none', () => {
 		const g = box();
 		const c = cornerAtY(g, 0.5);
 		storeEdges(g, { at: [c], val: [SHARP] });
@@ -251,12 +249,36 @@ describe('kernel operators carry the marks (op mesh import -> opOutput)', () => 
 		const got = [...sides(out.positions, out.edges)];
 		const sharpTop = got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((p) => p.split(',')[1] === '0.8000'));
 		expect(sharpTop.length).toBe(1);
+		// the base side keeps its own mark
+		expect(got.filter((s) => s.endsWith(':' + SHARP) && s.split(':')[0].split('|').every((p) => p.split(',')[1] === '0.5000')).length).toBe(1);
 		// no mark on a vertical (wall) side
 		const vertical = got.filter((s) => {
 			const [a, b] = s.split(':')[0].split('|').map((p) => p.split(',').map(Number));
 			return a[0] === b[0] && a[2] === b[2];
 		});
 		expect(vertical).toEqual([]);
+	});
+
+	it('inset: the inner copy of a marked side keeps the mark, the outer side keeps its own, spokes get none', () => {
+		const g = box();
+		const c = cornerAtY(g, 0.5);
+		storeEdges(g, { at: [c], val: [SEAM] });
+		const om = ops.beginOp(ops.opMeshFromGeometry(g, null, null));
+		const top = [];
+		const P = g.getAttribute('position').array;
+		for (let t = 0; t < P.length / 9; t++) if ([0, 1, 2].every((k) => Math.abs(P[(t * 3 + k) * 3 + 1] - 0.5) < 1e-6)) top.push(t);
+		ops.insetRegion(om, top, 0.25);
+		const out = ops.opOutput(om, { order: 'appearance' });
+		const got = [...sides(out.positions, out.edges)].filter((s) => s.endsWith(':' + SEAM));
+		expect(got.length).toBe(2);
+		// the two marked sides are parallel (a spoke would run at an angle to the base side)
+		const dir = got.map((s) => {
+			const [a, b] = s.split(':')[0].split('|').map((p) => p.split(',').map(Number));
+			const d = [b[0] - a[0], b[2] - a[2]];
+			const l = Math.hypot(d[0], d[1]);
+			return [d[0] / l, d[1] / l];
+		});
+		expect(Math.abs(dir[0][0] * dir[1][1] - dir[0][1] * dir[1][0])).toBeLessThan(1e-6);
 	});
 
 	it('an op mesh with no marks outputs none (null: the commit clears)', () => {

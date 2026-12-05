@@ -371,6 +371,48 @@ function insertKnifeCorner(om, st, p) {
 	return true;
 }
 
+/**
+ * The triangles a segment runs ALONG an internal edge of: an edge whose two screen ends both lie on the segment
+ * (within KNIFE_ON, between its ends) and that two triangles of ONE face share. Such an edge is a triangulation
+ * diagonal (the editor hides it and dissolve refuses it), so a cut along it is crossed by nothing and must split
+ * the face there instead. @param {OpMesh} om @param {KnifeState} st @param {Corner[][]} all
+ * @param {number[]} from @param {number[]} to @returns {Set<number>}
+ */
+function alongDiagonals(om, st, all, from, to) {
+	/** @type {Set<number>} */
+	const out = new Set();
+	const dx = to[0] - from[0];
+	const dy = to[1] - from[1];
+	const length = Math.hypot(dx, dy);
+	if (length < 1e-9) return out;
+	/** @param {number[]} q */
+	const onSegment = (q) => {
+		const along = ((q[0] - from[0]) * dx + (q[1] - from[1]) * dy) / (length * length);
+		const off = Math.abs((q[0] - from[0]) * dy - (q[1] - from[1]) * dx) / length;
+		return off < KNIFE_ON && along >= -1e-6 && along <= 1 + 1e-6;
+	};
+	/** @type {Map<number, Map<number, number[]>>} edge -> face -> its triangles on that edge */
+	const byEdge = new Map();
+	for (let t = 0; t < all.length; t++) {
+		const c = all[t];
+		for (let e = 0; e < 3; e++) {
+			const a = c[e].v;
+			const b = c[(e + 1) % 3].v;
+			if (!onSegment(st.screenOf(a).px) || !onSegment(st.screenOf(b).px)) continue;
+			const key = sideKey(a, b);
+			let faces = byEdge.get(key);
+			if (!faces) byEdge.set(key, (faces = new Map()));
+			const f = om.view.tFace[t];
+			let list = faces.get(f);
+			if (!list) faces.set(f, (list = []));
+			list.push(t);
+		}
+	}
+	for (const faces of byEdge.values())
+		for (const list of faces.values()) if (list.length >= 2) for (const t of list) out.add(t);
+	return out;
+}
+
 /** faceEdit knifeSegment: the number of triangles cut, or -1 when the segment crossed no edge
  * @param {OpMesh} om @param {KnifeState} st @param {number[]} from @param {number[]} to */
 function knifeSegment(om, st, from, to) {
@@ -392,7 +434,8 @@ function knifeSegment(om, st, from, to) {
 			crossings.set(key, lerp3(c[e].pos, c[(e + 1) % 3].pos, u));
 		}
 	}
-	if (!crossings.size) return -1;
+	const along = alongDiagonals(om, st, all, from, to);
+	if (!crossings.size && !along.size) return -1;
 	/** @type {Map<number, { v: number[], uv: (number[] | null)[], material: number }[]>} */
 	const pieces = new Map();
 	let cut = 0;
@@ -404,7 +447,15 @@ function knifeSegment(om, st, from, to) {
 			const point = crossings.get(sideKey(c[e].v, c[(e + 1) % 3].v));
 			if (point) hits.push({ e, point });
 		}
-		if (hits.length !== 1 && hits.length !== 2) continue;
+		if (hits.length !== 1 && hits.length !== 2) {
+			// a triangle the segment runs ALONG a triangulation diagonal of: it becomes a face of its own (the
+			// soup is unchanged, the face it belonged to is split along the line)
+			if (!hits.length && along.has(t)) {
+				pieces.set(t, [{ v: c.map((x) => x.v), uv: c.map((x) => x.uv), material: st.material(t) }]);
+				cut++;
+			}
+			continue;
+		}
 		const material = st.material(t);
 		const faceNormal = triDir(c.map((x) => x.pos));
 		/** @type {{ v: number[], uv: (number[] | null)[], material: number }[]} */

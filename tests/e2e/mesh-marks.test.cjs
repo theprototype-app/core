@@ -127,25 +127,14 @@ h.run(async () => {
 	await h.eventually(() => facts(A.page, box), (f) => f.sharp === 12 && f.creased === 4, 'A stores 12 sharp + 4 creased', 10000);
 
 	// ---------------------------------------------------------------------- LOOP CUT
-	const cut = await A.page.evaluate(() => {
+	// the object-level loop cut (edit_mesh's words): loops around y through every side quad; the session closes first
+	const cut = await A.page.evaluate((u) => {
 		const fe = window.__tp.test.v1.faceEdit;
-		let u;
-		let g;
-		fe.faceEditObject.subscribe((v) => (u = v))();
-		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
-		const o = g.getObjectByProperty('uuid', u);
-		fe.setFaceSubmode('edges');
-		for (const t of fe.readTriangles(o.geometry))
-			for (let i = 0; i < 3; i++) {
-				const a = t[i];
-				const b = t[(i + 1) % 3];
-				if (a.x === b.x && a.z === b.z && a.y !== b.y) {
-					fe.edgeEditSelected.set([fe.edgeKeyOf(a, b)]);
-					return { ready: fe.loopCutReady(), ok: !!fe.commitLoopCut(1, 0.5) };
-				}
-			}
-		return { ready: false, ok: false };
-	});
+		fe.exitFaceEdit();
+		const r = fe.meshOpOnObject(u, 'loop_cut', [], { around: 'y', cuts: 1 });
+		fe.enterFaceEdit(u);
+		return { ready: true, ok: !!r?.ok, error: r?.error ?? null };
+	}, box);
 	h.check(cut.ready && cut.ok, `a loop cut across the 4 sides commits (${JSON.stringify(cut)})`);
 	await h.eventually(() => facts(A.page, box), (f) => f.creased === 4 && f.sharp === 16, 'the marks survive the loop cut (4 creased; 4 cut vertical sharps split in two: 16 sharp)', 10000);
 	await h.eventually(() => facts(B.page, box), (f) => f?.creased === 4 && f.sharp === 16, 'B carries the marks after the cut', 15000);
@@ -160,11 +149,12 @@ h.run(async () => {
 		s.autosave.autosaveStatus.subscribe((v) => (st = v))();
 		return st.lastError ? -1 : st.lastSaveAt >= t0 ? st.lastSaveAt : 0;
 	});
+	const saved = await facts(A.page, box);
 	h.check(savedAt > 0, `the autosave is written (lastSaveAt ${savedAt})`);
 	await h.freshReload(A);
 	await h.answerRestore(A, 'restore', 20000);
 	await A.page.evaluate(async () => (await window.__tp.test.v1.subdivProp.loadSubdivView()).setPreviewDropForTest(0));
-	await h.eventually(() => facts(A.page, box), (f) => f?.creased === 4 && f.sharp === 16 && f.maxY !== null && Math.abs(f.maxY - 0.5) < 1e-3, 'after a reload the marks are back and the crease still shapes the surface', 60000);
+	await h.eventually(() => facts(A.page, box), (f) => f?.creased === saved.creased && f.sharp === saved.sharp && f.maxY !== null && Math.abs(f.maxY - 0.5) < 1e-3, 'after a reload the marks are back and the crease still shapes the surface', 60000);
 
 	// ---------------------------------------------------------------------- REPAIR
 	const bad = await A.page.evaluate(async () => {

@@ -3250,7 +3250,8 @@ export function knifePolyline(points) {
 			w
 		};
 	};
-	// 99 K4 family 3: on the session's op mesh, IDs carried (the partition is derived by the commit, as before)
+	// 99 K4 family 3: on the session's op mesh, IDs carried; the knife AUTHORS its faces (a cut splits the logical
+	// face it crosses, a cut along a quad's hidden diagonal splits the quad there), so the commit stores them
 	const om = sessionOpMesh();
 	if (!om) {
 		showToast(KERNEL_LOADING);
@@ -3273,7 +3274,7 @@ export function knifePolyline(points) {
 		result = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])));
 		if (result) out = ops.opOutput(om, { order: 'appearance' });
 	} finally {
-		editSession.opMesh = null; // edited in place; its faces are not the derived partition, so never re-kept
+		editSession.opMesh = null; // edited in place: re-kept only by the commit
 	}
 	if (!result) {
 		showToast('Knife: that line did not cross the mesh');
@@ -3292,11 +3293,13 @@ export function knifePolyline(points) {
 		apply: 'session',
 		before,
 		after: { positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
+		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
 		cap: false,
 		selectionBefore: pick
 	});
+	keepOpMesh(FS.object.uuid, om, out, FS.quadPartner);
 	showToast(
 		'Knife: cut ' +
 			result.cut +

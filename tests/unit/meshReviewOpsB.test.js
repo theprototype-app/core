@@ -745,6 +745,25 @@ function tinyCubePoly(s = 0.005) {
 const topDown = (p) => ({ px: [400 + p[0] * 100, 300 - p[1] * 100], w: 1 });
 const toPx = (x, y) => [400 + x * 100, 300 - y * 100];
 
+/**
+ * The authored partition of a knifed grid op mesh: each face with its triangles, the grid cells its triangles sit
+ * in and the sides of `side(centroid)` they lie on (default: the diagonal y - x). `cells(i, j)` = the faces in cell (i, j).
+ */
+function knifeFacesOf(om, side = (c) => c[1] - c[0]) {
+	const out = ops.opOutput(om, { order: 'appearance' });
+	const P = out.positions;
+	const centroid = (t) => [0, 1, 2].map((a) => (P[t * 9 + a] + P[t * 9 + 3 + a] + P[t * 9 + 6 + a]) / 3);
+	const faces = out.faces.map((tris) => {
+		const cs = tris.map(centroid);
+		return {
+			tris,
+			cellKeys: new Set(cs.map((c) => `${Math.floor(c[0])},${Math.floor(c[1])}`)),
+			sides: new Set(cs.map((c) => Math.sign(Math.round(side(c) * 1e6))))
+		};
+	});
+	return { faces, cells: (i, j) => faces.filter((f) => f.cellKeys.has(`${i},${j}`)) };
+}
+
 /** an L-shaped (concave) hexagon in z = 0 */
 const concavePoly = () => ({
 	vertices: [[0, 0, 0], [2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0]],
@@ -811,9 +830,64 @@ describe('BUGS: loop cut / knife', () => {
 		// a 3x3 grid; the line (0,0)-(3,3) crosses three quads corner to corner. The diagonal is a triangulation
 		// artifact (the editor hides it and dissolve refuses it), so the user sees quads and expects them split.
 		// The other diagonal (antiDiagonal in holds) does cut.
+		// fw-mesh-kernel: the knife AUTHORS its faces, so each of the three crossed quads is split into two faces
+		// (one triangle each) instead of being re-paired by the commit (the silent no-op the editor showed).
 		const { om, partition } = omOf(gridPoly(3));
+		expect(partition.length).toBe(9);
 		const r = ops.knifeCut(om, [toPx(-0.5, -0.5), toPx(3.5, 3.5)], topDown);
 		expect(r).not.toBe(null);
+		expect(om.mesh.validate()).toEqual([]);
+		const { faces, cells } = knifeFacesOf(om);
+		expect(faces.length).toBe(12);
+		for (let i = 0; i < 3; i++) {
+			const inCell = cells(i, i);
+			expect(inCell.length, `quad (${i},${i})`).toBe(2);
+			for (const face of inCell) {
+				expect(face.tris.length).toBe(1);
+				expect(face.sides.size, 'a face on one side of the cut').toBe(1);
+			}
+			expect(new Set(inCell.map((f) => [...f.sides][0])).size).toBe(2);
+		}
+		// every other quad is untouched: one face of two triangles
+		for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) if (i !== j) expect(cells(i, j).map((f) => f.tris.length)).toEqual([2]);
+	});
+
+	it('fw-mesh-kernel: a straight cut across one quad yields two faces from it (the knife authors its faces)', () => {
+		const { om, partition } = omOf(gridPoly(1), { uvOf: uvPlanar(gridPoly(1)) });
+		expect(partition.length).toBe(1);
+		const r = ops.knifeCut(om, [toPx(-0.5, 0.4), toPx(1.5, 0.6)], topDown);
+		expect(r && r.cut).toBeGreaterThan(0);
+		expect(om.mesh.validate()).toEqual([]);
+		const { faces } = knifeFacesOf(om, (c) => c[1] - (0.45 + 0.1 * c[0]));
+		expect(faces.length).toBe(2);
+		for (const f of faces) expect(f.sides.size, 'each face on one side of the line').toBe(1);
+		expect(new Set(faces.map((f) => [...f.sides][0])).size).toBe(2);
+		expect(om.mesh.topologyReport().boundaryLoops).toBe(1);
+	});
+
+	it('fw-mesh-kernel: a cut that ends inside a face does not split it; the quad it crossed splits (9 -> 10 faces)', () => {
+		const { om } = omOf(gridPoly(3));
+		const r = ops.knifeCut(om, [toPx(-0.5, 1.5), toPx(1.4, 1.6)], topDown);
+		expect(r).not.toBe(null);
+		expect(om.mesh.validate()).toEqual([]);
+		const { faces, cells } = knifeFacesOf(om, (c) => c[1] - 1.55);
+		expect(faces.length).toBe(10);
+		expect(cells(0, 1).length).toBe(2);
+		expect(cells(1, 1).length, 'the face the cut ends in stays one face').toBe(1);
+	});
+
+	it('fw-mesh-kernel: the anti-diagonal cut splits the three quads it crosses; along a face border splits none', () => {
+		const anti = omOf(gridPoly(3));
+		ops.knifeCut(anti.om, [toPx(-0.5, 3.5), toPx(3.5, -0.5)], topDown);
+		expect(anti.om.mesh.validate()).toEqual([]);
+		const a = knifeFacesOf(anti.om, (c) => c[0] + c[1] - 3);
+		expect(a.faces.length).toBe(12);
+		for (const i of [0, 1, 2]) expect(a.cells(i, 2 - i).length).toBe(2);
+		for (const f of a.faces) expect(f.sides.size).toBe(1);
+		const along = omOf(gridPoly(3));
+		ops.knifeCut(along.om, [toPx(-0.5, 1), toPx(3.5, 1)], topDown);
+		expect(along.om.mesh.validate()).toEqual([]);
+		expect(knifeFacesOf(along.om).faces.length).toBe(9);
 	});
 
 });

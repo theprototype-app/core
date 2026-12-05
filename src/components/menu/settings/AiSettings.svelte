@@ -6,7 +6,8 @@
 		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis'],
 		// 113-show-pace (row 9)
 		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
-		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves']
+		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
+		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -88,7 +89,9 @@
 		PROVIDER_PRESETS,
 		presetFor,
 		normalizeBaseUrl,
-		chatEndpointFor
+		chatEndpointFor,
+		aiAutoUnwrap,
+		setAiAutoUnwrap
 	} from '$lib/ai/providers';
 	// sk3-int: the chat client is loaded by the Test / model-list actions, not by the Settings boot
 	const aiClient = () => import('$lib/ai/client');
@@ -574,6 +577,12 @@
 							e.currentTarget.value = String(v);
 						}}
 					/>
+				</SettingRow>
+			</Section>
+			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
+			<Section variant="card" label="Meshes an AI builds" badge="This device">
+				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh an AI builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped.">
+					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
 				</SettingRow>
 			</Section>
 		</div>

@@ -1907,7 +1907,7 @@
 		{
 			"name": "create_mesh",
 			"title": "Make a mesh from data",
-			"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
+			"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1943,6 +1943,9 @@
 							"minItems": 2,
 							"maxItems": 2
 						}
+					},
+					"unwrap": {
+						"type": "boolean"
 					},
 					"smooth": {
 						"type": "boolean"
@@ -4011,7 +4014,7 @@
 		{
 			"name": "uv_unwrap",
 			"title": "Unwrap UVs",
-			"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical. faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.",
+			"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams (flattened pieces cut at the edges edit_mesh marked as seams; answers islands + problems). faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -4030,7 +4033,8 @@
 							"planar",
 							"smart",
 							"cylindrical",
-							"spherical"
+							"spherical",
+							"seams"
 						]
 					},
 					"faces": {
@@ -11407,6 +11411,7 @@
 										"type": "array"
 									}
 								},
+								"unwrap": {},
 								"smooth": {},
 								"flatShading": {
 									"description": "true = one flat normal per triangle (low-poly look)"
@@ -11485,7 +11490,7 @@
 								"vertices",
 								"faces"
 							],
-							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. materials + faceMaterials colour its parts."
+							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. No uvs = unwrapped at its sharp edges. materials + faceMaterials colour its parts."
 						},
 						"text": {
 							"type": "object",
@@ -12620,7 +12625,8 @@
 										"planar",
 										"smart",
 										"cylindrical",
-										"spherical"
+										"spherical",
+										"seams"
 									]
 								},
 								"faces": {
@@ -12630,7 +12636,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical…"
+							"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams…"
 						},
 						"uv": {
 							"type": "object",

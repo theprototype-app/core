@@ -97,7 +97,7 @@ const MAX_LIST = 200;
 const FACES_LISTED = 100;
 const FACES_READ_MAX_TRIS = 60000;
 const MATERIAL_TYPES = ['MeshBasicMaterial', 'MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshPhongMaterial', 'MeshLambertMaterial', 'MeshToonMaterial'];
-const UNWRAP_METHODS = /** @type {Record<string, string>} */ ({ box: 'box', planar: 'planar', smart: 'smart', cylindrical: 'cylindrical', spherical: 'spherical' });
+const UNWRAP_METHODS = /** @type {Record<string, string>} */ ({ box: 'box', planar: 'planar', smart: 'smart', cylindrical: 'cylindrical', spherical: 'spherical', seams: 'seams' });
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -2150,7 +2150,7 @@ async function uvUnwrapTool(args) {
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
 	const method = UNWRAP_METHODS[String(args?.method ?? 'smart')];
-	if (!method) return { error: 'method: box, planar, smart, cylindrical or spherical' };
+	if (!method) return { error: 'method: box, planar, smart, cylindrical, spherical or seams' };
 	const ue = await import('$lib/uvEditor');
 	/** @type {any[]} */
 	const updated = [];
@@ -2177,8 +2177,13 @@ async function uvUnwrapTool(args) {
 			only = new Set(picked.tris);
 		}
 		// 107b-faces: new texture coordinates change how big the texture is on it: every slot's tiling and metres
-		if (await ue.unwrapObject(uuid, method, {}, only)) updated.push({ uuid, ok: true, method, slots: await everySlotTiling(objectOf(uuid) ?? object) });
-		else skipped.push({ uuid, reason: 'that unwrap produced nothing' });
+		// stage 4 (fw-mesh-features): seams answers per island (flat pieces unwrapped) and the problems in words
+		/** @type {any} */
+		let report = null;
+		const ok = await ue.unwrapObject(uuid, method, { quiet: true, onReport: (/** @type {any} */ r) => (report = r) }, only);
+		const islands = report?.islands ? { islands: report.islands.slice(0, 20), ...(report.islands.length > 20 ? { moreIslands: report.islands.length - 20 } : {}), ...(report.problems?.length ? { problems: report.problems.slice(0, 10) } : {}) } : {};
+		if (ok) updated.push({ uuid, ok: true, method, ...islands, slots: await everySlotTiling(objectOf(uuid) ?? object) });
+		else skipped.push({ uuid, reason: report?.problems?.length ? report.problems.slice(0, 3).join('; ') : report?.error ?? (method === 'seams' ? 'no seams to unwrap from: edit_mesh mark { seam: true } on edges first' : 'that unwrap produced nothing'), ...islands });
 	}
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was unwrapped', skipped };
 	return { updated, ...(skipped.length ? { skipped } : {}) };
@@ -2893,7 +2898,7 @@ export const LOOK_AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'uv_unwrap',
-			description: 'New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical. faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.',
+			description: 'New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams (flattened pieces cut at the edges edit_mesh marked as seams; answers islands + problems). faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: { objects: OBJECTS_SCHEMA, method: { type: 'string', enum: Object.keys(UNWRAP_METHODS) }, faces: FACES_SCHEMA },

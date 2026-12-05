@@ -185,6 +185,34 @@ h.run(async () => {
 	h.check((await cards()).length === 0 && (await toasts()).filter((t) => t.id !== 'show-line').length <= n0, 'none of them put a question up');
 	h.check(!(await page.locator('#settings-main').first().isVisible().catch(() => false)) && !(await page.locator('#settings-search').first().isVisible().catch(() => false)), 'the Settings dialog never opened');
 
+	// ---- 6b (114 row 4) ------------------------------------------------------------------------------------------
+	console.log('\n=== 6b. Prepare: the agent fills it, the person presses Apply (flag ai-prepare-card) ===');
+	await page.evaluate(() => localStorage.setItem('flag:ai-prepare-card', 'on'));
+	const auto0 = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(typeof auto0 === 'boolean', `a prepare row reads its value (${auto0})`);
+	const onOff = (v) => (v ? 'on' : 'off');
+	const prep = await call(SHOW, pref('Autosave', !auto0));
+	h.check(res(prep).status === 'pending' && res(prep).waitingFor === 'the person' && /^waiting for the person/.test(res(prep).note ?? '') && !res(prep).needsConfirm, `the agent is told "waiting for the person" (${short(prep)})`);
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	const prepText = await page.evaluate(() => document.getElementById('prepare-card-text')?.textContent ?? '');
+	h.check(prepText === `Claude prepared a change: Autosave from ${onOff(auto0)} to ${onOff(!auto0)}. Apply it?`, `the card says master Q2 (${short(prepText)})`);
+	const skip = await page.evaluate(() => { const c = document.getElementById('prepare-card'); return !!c && c.hasAttribute('data-tree-skip') && c.getAttribute('role') === 'alertdialog'; });
+	h.check(skip, 'the card is skipped by the ui tree: no agent reads or presses it');
+	const autoMid = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(autoMid === auto0, `nothing changed before the press (${autoMid})`);
+	const reading = call(SHOW, pref('Autosave', undefined, { confirmId: res(prep).confirmId, wait: 20 }));
+	await page.locator('#prepare-card-apply').click();
+	const applied = await reading;
+	h.check(res(applied).applied === true && res(applied).value === !auto0 && res(applied).answer === 'Apply', `the person's Apply wrote it; the agent reads applied (${short(applied)})`);
+	h.check((await page.locator('#prepare-card').count()) === 0, 'the card is gone after the press');
+	const prep2 = await call(SHOW, pref('Keep a recycle bin', false));
+	await page.locator('#prepare-card-not-now').click();
+	const notNow = await call(SHOW, pref('Keep a recycle bin', undefined, { confirmId: res(prep2).confirmId, wait: 5 }));
+	h.check(res(notNow).cancelled === true, `Not now: nothing changed (${short(notNow)})`);
+	const backPrep = await call(SHOW, { action: 'back' });
+	h.check(!err(backPrep) && res(await call(SHOW, pref('Autosave'))).preference?.value === auto0, `Back undoes the applied change (${short(backPrep)})`);
+	await page.evaluate(() => localStorage.removeItem('flag:ai-prepare-card'));
+
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. another app is asked for itself ===');
 	const gptList = await call(SHOW, pref('gizmo'), 'g_2');

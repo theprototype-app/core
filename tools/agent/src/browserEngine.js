@@ -18,7 +18,8 @@
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { parseLink, pageUrl, redactLink, isLocalOrigin } from './link.js';
+import { lookup } from 'node:dns/promises';
+import { parseLink, pageUrl, redactLink, redactText, isLocalOrigin, isLoopbackHost, isProductionHost, checkOrigin } from './link.js';
 
 const BOOT_TIMEOUT = 90000;
 
@@ -84,18 +85,19 @@ function compatShim() {
 }
 
 /** Runs IN THE PAGE: prefs a fresh agent profile needs before the app boots. */
-export function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
+export function agentStorage(/** @type {{name: string, compat: boolean, shareImports?: boolean}} */ o) {
 	const set = (/** @type {string} */ k, /** @type {string} */ v) => {
 		try {
 			localStorage.setItem(k, v);
 		} catch {}
 	};
 	// A profile THIS PACKAGE made (empty storage at its first load, marked from then on) holds only what the
-	// agent brings, so its own files setting is "share what I add". A profile with anything in it that we did
-	// not mark is somebody's browser: its setting is left as it is (start() says so in the log).
+	// agent brings. Its files setting is "ask" (nobody presses in a headless page, so nothing it imports leaves
+	// this device) unless the person running the bridge chose `--share-imports`. A profile with anything in it
+	// that we did not mark is somebody's browser: its setting is left as it is (start() says so in the log).
 	try {
 		if (localStorage.length === 0) localStorage.setItem('tpAgent:profile', '1');
-		if (localStorage.getItem('tpAgent:profile') === '1' && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', 'always');
+		if (localStorage.getItem('tpAgent:profile') === '1' && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', o.shareImports === true ? 'always' : 'ask');
 	} catch {}
 	set('agentApi', '1'); // 55 A2: the in-page agent API (the `&agent` hash says the same)
 	set('hasSeenDisclaimer', 'true');
@@ -125,7 +127,7 @@ function agentFilesSetting() {
 export function filesSettingNote(f) {
 	if (!f || f.setting === 'always') return '';
 	if (!f.ours) return 'this browser profile was not made by the agent package, so its files setting is left as it is: files the agent imports stay on this device unless that setting shares them';
-	return 'files the agent imports stay on this device: this profile\'s files setting is "' + (f.setting ?? 'ask') + '"';
+	return 'files the agent imports stay on this device: this profile\'s files setting is "' + (f.setting ?? 'ask') + '" (start the bridge with --share-imports to share them with the session)';
 }
 
 /** The `window.tpAgent` contract major this bridge speaks (plans review #34: a breaking change to the
@@ -168,7 +170,8 @@ export async function launchChromium(opts = {}) {
 	const log = opts.log || (() => {});
 	const { chromium } = await import('playwright-core');
 	const args = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
-	const base = { headless: opts.headless !== false, args };
+	// the page is a web page from the network: Chromium's own sandbox stays on (Playwright turns it off by default)
+	const base = { headless: opts.headless !== false, args, chromiumSandbox: true };
 	/** @type {any[]} */
 	const tries = [];
 	if (process.env.TP_AGENT_BROWSER) tries.push({ executablePath: process.env.TP_AGENT_BROWSER });
@@ -179,6 +182,15 @@ export async function launchChromium(opts = {}) {
 			return await chromium.launch({ ...base, ...t });
 		} catch (e) {
 			last = e;
+			if (!sandboxRefused(e)) continue;
+			// the OS forbids the sandbox (some containers, CI): run without it, and say so once
+			try {
+				const b = await chromium.launch({ ...base, ...t, chromiumSandbox: false });
+				console.error(NO_SANDBOX_LINE);
+				return b;
+			} catch (e2) {
+				last = e2;
+			}
 		}
 	}
 	if (opts.install === false) {
@@ -186,7 +198,43 @@ export async function launchChromium(opts = {}) {
 	}
 	log('no Chromium found — downloading Playwright\'s headless shell (one time, ~100 MB)…');
 	await installHeadlessShell(log);
-	return chromium.launch(base);
+	try {
+		return await chromium.launch(base);
+	} catch (e) {
+		if (!sandboxRefused(e)) throw e;
+		console.error(NO_SANDBOX_LINE);
+		return chromium.launch({ ...base, chromiumSandbox: false });
+	}
+}
+
+const NO_SANDBOX_LINE = '[agent] this system does not allow Chromium\'s sandbox; the agent browser runs without it';
+
+/** a launch that failed because the OS refuses Chromium's sandbox @param {any} e */
+export function sandboxRefused(e) {
+	return /no usable sandbox|setuid sandbox|namespace sandbox|sandbox_host_linux|--no-sandbox/i.test(String((e && e.message) || e || ''));
+}
+
+/**
+ * Whether the link's server is this machine, so its local certificate is accepted: a loopback host, or one
+ * of theprototype.app's own names on an explicit port that this machine's hosts file points at itself (a
+ * dev server). Any other server keeps the certificate check.
+ * @param {string} origin @param {(h: string) => Promise<{address: string}[]>} [resolve]
+ */
+export async function localServer(origin, resolve = (h) => lookup(h, { all: true })) {
+	let u;
+	try {
+		u = new URL(origin);
+	} catch {
+		return false;
+	}
+	if (isLoopbackHost(u.hostname)) return true;
+	if (!u.port || !isProductionHost(u.hostname)) return false;
+	try {
+		const addrs = await resolve(u.hostname);
+		return addrs.length > 0 && addrs.every((a) => /^127\./.test(a.address) || a.address === '::1');
+	} catch {
+		return false;
+	}
 }
 
 /** @param {(m: string) => void} log */
@@ -207,7 +255,7 @@ function installHeadlessShell(log) {
 
 /** @param {any} e */
 function firstLine(e) {
-	return String((e && e.message) || e || 'unknown').split('\n')[0];
+	return redactText(String((e && e.message) || e || 'unknown').split('\n')[0]);
 }
 
 export class BrowserEngine extends EventEmitter {
@@ -221,16 +269,21 @@ export class BrowserEngine extends EventEmitter {
 	 * @param {boolean} [opts.install] download a browser when none is found (default true)
 	 * @param {number} [opts.bootTimeout] ms to wait for the agent API
 	 * @param {boolean} [opts.verbose]
+	 * @param {string[]} [opts.allowOrigins] servers beyond theprototype.app and this machine the bridge may open
+	 * @param {boolean} [opts.shareImports] the agent profile shares what the agent imports (default: asks = stays here)
 	 * @param {(o: any) => Promise<any>} [opts.launch] injectable for tests
 	 */
 	constructor(opts) {
 		super();
 		this.kind = 'browser';
 		this.link = parseLink(opts.link);
+		checkOrigin(this.link, opts.allowOrigins);
+		this.shareImports = opts.shareImports === true;
 		this.name = opts.name || 'Claude';
 		this.compat = !!opts.compat;
 		this.headless = opts.headless !== false;
-		this.insecure = opts.insecure ?? isLocalOrigin(this.link.origin);
+		/** @type {boolean | undefined} undefined = decided at start (localServer) */
+		this.insecure = opts.insecure ?? (isLocalOrigin(this.link.origin) ? true : undefined);
 		this.install = opts.install !== false;
 		this.bootTimeout = opts.bootTimeout || BOOT_TIMEOUT;
 		this.verbose = !!opts.verbose;
@@ -249,7 +302,7 @@ export class BrowserEngine extends EventEmitter {
 
 	/** @param {string} m */
 	log(m) {
-		if (this.verbose) console.error('[browser] ' + m);
+		if (this.verbose) console.error('[browser] ' + redactText(m));
 	}
 
 	get hostId() {
@@ -261,9 +314,10 @@ export class BrowserEngine extends EventEmitter {
 		if (this.state === 'ready') return;
 		try {
 			this.state = 'launching';
+			if (this.insecure === undefined) this.insecure = await localServer(this.link.origin);
 			this.browser = await this._launch({ headless: this.headless, install: this.install, log: (m) => console.error('[agent] ' + m) });
 			const ctx = await this.browser.newContext({ ignoreHTTPSErrors: this.insecure, viewport: { width: 1280, height: 720 } });
-			await ctx.addInitScript(agentStorage, { name: this.name, compat: this.compat });
+			await ctx.addInitScript(agentStorage, { name: this.name, compat: this.compat, shareImports: this.shareImports });
 			if (this.compat) await ctx.addInitScript(compatShim);
 			// a diagnostic / test seam: one more init script in the agent page (the e2e gives it roles this way)
 			if (process.env.TP_AGENT_INIT_SCRIPT) await ctx.addInitScript({ path: process.env.TP_AGENT_INIT_SCRIPT });
@@ -306,7 +360,7 @@ export class BrowserEngine extends EventEmitter {
 			this.state = 'failed';
 			this.error = firstLine(e);
 			await this._closeBrowser();
-			throw e;
+			throw new Error(this.error); // the first line, token redacted: a navigation error names the URL
 		}
 	}
 

@@ -66,11 +66,12 @@ export const myKind = () => (isAgentSession() ? 'agent' : undefined);
 /** a roster row's kind (userdata slot 6, `{kind}`) @param {any} row @returns {'agent' | 'person'} */
 export const kindOfRow = (row) => (Array.isArray(row) && row[6] && row[6].kind === 'agent' ? 'agent' : 'person');
 
-/** is this peer an agent? (self-declared — intent and visibility, never security) @param {string} peerId */
+/** is this peer an agent? Its dial's or row's own claim, OR (on the host) the kind of the invite it came in
+ * by: a peer that joined by an agent invite stays an agent whatever its dial says @param {string} peerId */
 export function isAgentPeer(peerId) {
 	const id = String(peerId || '').toLowerCase();
 	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
-	return kindOfRow(row) === 'agent' || dialKinds.get(id) === 'agent';
+	return kindOfRow(row) === 'agent' || dialKinds.get(id) === 'agent' || grants.get(id)?.kind === 'agent';
 }
 
 /** the kind each dial declared, kept so a card and a roster row agree before userdata lands @type {Map<string, string>} */
@@ -250,24 +251,29 @@ export function verifyInviteDial(peerId, meta, hostId, who = {}) {
 	const id = String(peerId || '').toLowerCase();
 	if (who.kind === 'agent') dialKinds.set(id, 'agent');
 	const res = checkInvite(get(invites), meta, id, hostId);
-	// 71 AS4: a failed proof is COUNTED and goes to the collapsed row (never a card); past the
-	// limit invite joins pause, and every invite dial meanwhile — good or bad — hears 'paused'
+	// 71 AS4: a failed proof goes to the collapsed row (never a card). A bad proof for an invite this host
+	// holds is COUNTED: past the limit invite joins pause, and failed dials meanwhile hear 'paused'. A dial
+	// naming no invite we hold (anyone who knows the session id can send one) shows in the row but never
+	// counts, and a VALID proof is never paused.
 	if (!res.ok) {
 		const rec = /** @type {any} */ (res).record;
-		const f = joinGate.fail(id, res.reason, { kind: who.kind, link: rec ? { id: rec.id, kind: rec.kind, uses: rec.uses.length, max: rec.maxUses } : undefined });
+		const f = joinGate.fail(id, res.reason, { kind: who.kind, counted: !!rec, link: rec ? { id: rec.id, kind: rec.kind, uses: rec.uses.length, max: rec.maxUses } : undefined });
 		// 1.92.1: what Review needs to let this dial in with its invite's role (host memory only, never shown)
 		failedDials.delete(id);
 		failedDials.set(id, { meta, inviteId: rec?.id ?? null, kind: who.kind === 'agent' ? 'agent' : 'person', at: Date.now() });
 		while (failedDials.size > 64) failedDials.delete(failedDials.keys().next().value ?? '');
 		publishFailed();
-		return { ok: false, reason: f.paused && !f.justPaused ? 'paused' : res.reason, failed: true, justPaused: f.justPaused, inWindow: f.inWindow };
+		return { ok: false, reason: f.paused && !f.justPaused && rec ? 'paused' : res.reason, failed: true, justPaused: f.justPaused, inWindow: f.inWindow };
 	}
-	if (joinGate.paused()) return { ok: false, reason: 'paused' };
 	const { record, again } = res;
 	// 71 AS4: one invite letting the same peer back in again and again is slowed
 	if (again && !joinGate.rejoin(record.id, id).ok) return { ok: false, reason: 'slow' };
-	if (!again) updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { name: who.name, kind: who.kind }) : r)));
-	grants.set(id, { inviteId: record.id, role: record.role, kind: who.kind === 'agent' ? 'agent' : 'person', meta, at: Date.now() });
+	// the kind is the RECORD's (this host minted it) or the dial's own claim to be an agent; a dial that
+	// leaves the claim out cannot turn an agent invite into a person
+	const kind = record.kind === 'agent' || who.kind === 'agent' ? 'agent' : 'person';
+	if (kind === 'agent') dialKinds.set(id, 'agent');
+	if (!again) updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { name: who.name, kind }) : r)));
+	grants.set(id, { inviteId: record.id, role: record.role, kind, meta, at: Date.now() });
 	noteJoinedVia(id, 'invite');
 	if (again) notify();
 	return { ok: true, role: record.role, kind: record.kind, again, inviteId: record.id };
@@ -297,8 +303,10 @@ export function grantFromReview(peerId, hostId) {
 	const role = reviewInviteRole(record, dial.meta, id, hostId, dial.at);
 	if (!role || !record) return null;
 	failedDials.delete(id);
-	updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { kind: dial.kind, review: true }) : r)));
-	grants.set(id, { inviteId: record.id, role, kind: dial.kind, meta: dial.meta, at: dial.at });
+	const kind = record.kind === 'agent' || dial.kind === 'agent' ? 'agent' : 'person';
+	if (kind === 'agent') dialKinds.set(id, 'agent');
+	updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { kind, review: true }) : r)));
+	grants.set(id, { inviteId: record.id, role, kind, meta: dial.meta, at: dial.at });
 	noteJoinedVia(id, 'invite');
 	return role;
 }

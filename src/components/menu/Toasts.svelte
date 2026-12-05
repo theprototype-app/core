@@ -698,6 +698,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         <div class="tp-toast-main">
             {#if toast?.source}<div class="tp-toast-src">{apiSourceLine(toast.source)}</div>{/if}
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
+            {#if toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
             {#if typeof toast !== 'string' && toast.actions?.length}
                 <div class="tp-toast-actions">
                     {#each toast.actions as entry}
@@ -843,6 +844,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast-action:hover { text-decoration: underline; }
     /* mac-play-notices-3: a module's / plugin's / scene script's toast: its source line, neutral icon and plain buttons */
     .tp-toast-src { font-size: var(--fs-badge); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
+    .tp-toast-sub { font-size: var(--fs-badge); color: var(--text-muted); font-family: var(--font-ui-mono); line-height: 1.4; }
     .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
     .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
     .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }

@@ -1177,7 +1177,7 @@ export class PeerConnection {
 			let knockLabel = '';
 			// 55 A4: what the dial says it is — self-declared, so it decides intent and what the
 			// host SEES (the robot on the card), never what anybody may do
-			const dialKind = conn?.metadata?.kind === 'agent' ? 'agent' : undefined;
+			let dialKind = conn?.metadata?.kind === 'agent' ? 'agent' : undefined;
 			if (dialKind) noteDialKind(conn.peer, dialKind);
 			// 55 owner finding 1(a): an AGENT page is never anybody's host — nothing auto-admits through it
 			// (no invite check, no plugin admit). A mesh dial that beat the roster takes the ordinary card
@@ -1197,6 +1197,9 @@ export class PeerConnection {
 						invite = verifyInviteDial(conn.peer, inviteMeta, this.peer.id, { kind: dialKind });
 						log('info', 'net', 'invite dial', { peer: conn.peer, ok: invite.ok, reason: invite.ok ? undefined : invite.reason });
 					}
+					// a peer that came in by an AGENT invite is an agent whatever its dial says: the invite
+					// record is this host's own, the dial's kind is only the dialer's claim
+					if (!dialKind && isAgentPeer(conn.peer)) dialKind = 'agent';
 					// 29 (rooms access): a provider with `decide(peerId, cloudMeta)` answers
 					// 'admit' | 'deny' | {label} (knock). 'deny' refuses with no card — told to a
 					// joiner that can hear it. Without `decide`, `authorize` as before.

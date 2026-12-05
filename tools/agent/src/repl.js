@@ -9,8 +9,8 @@
 import readline from 'node:readline';
 import { runChat } from './llmClient.js';
 import { mapHostTools } from './mcpTools.js';
-import { redactLink } from './link.js';
-import { execBridged } from './chat.js';
+import { redactLink, redactText } from './link.js';
+import { execBridged, createPathPolicy, SESSION_NOTE } from './chat.js';
 
 /** how often a streamed reply is pushed to the window (each push carries the full text so far) */
 const FLUSH_MS = 250;
@@ -26,11 +26,13 @@ const APP_WAIT_MS = 25000;
  * @param {(s: string) => void} [o.log] stderr notes
  * @param {number} [o.flushMs]
  * @param {number} [o.appWaitMs]
+ * @param {string[]} [o.allowDirs] folders (beyond the working directory) a terminal request's local `path`s may be in
  */
 export function createReplSession(o) {
 	const { engine, cfg } = o;
+	const pathPolicy = createPathPolicy({ allowDirs: o.allowDirs });
 	const out = o.out ?? ((s) => process.stdout.write(s));
-	const log = o.log ?? ((s) => console.error('[agent] ' + s));
+	const log = o.log ?? ((s) => console.error('[agent] ' + redactText(s)));
 	const flushMs = o.flushMs ?? FLUSH_MS;
 	/** does this page take app messages? (browser engine on tpAgent 1.1.0) */
 	let chatOn = engine.kind === 'browser' && typeof engine.chat === 'function';
@@ -113,7 +115,9 @@ export function createReplSession(o) {
 				cfg,
 				messages: history,
 				tools: await toolsFor(),
-				executeTool: (name, a) => execBridged(engine, name, a), // local `path`s for import_model / import_file
+				// local `path`s for import_model / import_file: a terminal request only (A1); a request typed in the
+				// app comes from a session member, and the bridge reads no local file for it
+				executeTool: (name, a) => execBridged(engine, name, a, ids?.via === 'cli' ? pathPolicy : SESSION_PATHS),
 				onTool: (name, a) => out('\n  · ' + name + ' ' + summarizeArgs(a) + '\n'),
 				onDelta: (t, round) => s.delta(t, round),
 				stopOn: (r) => {
@@ -162,6 +166,7 @@ export function createReplSession(o) {
 				history.push({ role: 'system', content: 'Earlier in this chat (' + msg.chatId + '). ' + (msg.summary || '') + '\n' + lines.join('\n') });
 			}
 			let text = '[' + who + ' in the app' + (msg.answers ? ', answering your question' : '') + ']: ' + (msg.text || '');
+			text += '\n(' + SESSION_NOTE + ')';
 			if (msg.role === 'viewer') text += '\n(This person is a VIEWER: answer, but do not change the scene for them — edits are refused.)';
 			const user = msg.images?.length
 				? [{ type: 'text', text }, ...msg.images.map((/** @type {any} */ im) => ({ type: 'image_url', image_url: { url: 'data:' + im.mimeType + ';base64,' + im.data } }))]
@@ -256,7 +261,7 @@ export async function runRepl(args, link, makeEngine) {
 		}
 		await new Promise((r) => setTimeout(r, 500));
 	}
-	session = createReplSession({ engine, cfg });
+	session = createReplSession({ engine, cfg, allowDirs: listArg(args['allow-dir']) });
 	const s = session;
 	console.error(
 		'[agent] in the session. Type a request, or /help. Ctrl+C to quit.' +
@@ -266,7 +271,7 @@ export async function runRepl(args, link, makeEngine) {
 
 	const interactive = !!process.stdin.isTTY;
 	const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: 'scene> ', terminal: interactive });
-	s.appLoop().catch((e) => console.error('[agent] app messages stopped: ' + e.message));
+	s.appLoop().catch((e) => console.error('[agent] app messages stopped: ' + redactText(e.message)));
 	rl.prompt();
 
 	rl.on('line', async (line) => {
@@ -282,10 +287,28 @@ export async function runRepl(args, link, makeEngine) {
 		}
 		rl.prompt();
 	});
-	// a closed stdin (a script, `--repl < /dev/null`) keeps the agent answering the app; Ctrl+C quits
-	rl.on('close', () => {
-		if (interactive || !s.chatOn) quit(0);
-	});
+	endOnInputClose(rl, quit);
+}
+
+/**
+ * A closed stdin ends the agent, chat on or not (A8): with nobody left at the terminal, app messages would
+ * keep spending the model's credit with no one to stop it.
+ * @param {{on: (ev: 'close', fn: () => void) => any}} rl @param {(code: number) => any} quit
+ */
+export function endOnInputClose(rl, quit) {
+	rl.on('close', () => quit(0));
+}
+
+/** the policy for a request typed in the app: no local file at all */
+const SESSION_PATHS = {
+	resolve(/** @type {string} */ _p, /** @type {string} */ tool) {
+		throw new Error(tool + ': a request from the session cannot read local files; ask the person at the terminal');
+	}
+};
+
+/** a repeatable flag → its values @param {any} v @returns {string[]} */
+function listArg(v) {
+	return (Array.isArray(v) ? v : v == null || v === true ? [] : [v]).map(String).filter(Boolean);
 }
 
 /** @param {any} a */

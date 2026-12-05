@@ -8,7 +8,7 @@ const { cards, sent, peersStore, rows, agentPage, people, writable } = await vi.
 	return {
 		writable,
 		/** the cards shown, with their buttons */
-		cards: /** @type {{text: string, actions: {label: string, action: () => void}[]}[]} */ ([]),
+		cards: /** @type {{text: string, actions: {label: string, action: () => void}[], sub?: string}[]} */ ([]),
 		/** what went over the wire: [peer, message] */
 		sent: /** @type {[string, any][]} */ ([]),
 		peersStore: writable(/** @type {any} */ (null)),
@@ -22,7 +22,8 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	userdata: people,
 	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
 	// 110-int: on 1.91 personAsk's question is a sticky ask card (decision-toasts-sweep, #776)
-	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions, /** @type {any} */ _close, /** @type {any} */ opts) =>
+		cards.push({ text, actions: actions ?? [], ...(opts?.sub ? { sub: opts.sub } : {}) }),
 	withdrawAskToast: () => {},
 	dismissToastById: () => {}
 }));
@@ -318,7 +319,9 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 	it('owner: the card names the image from this tab\'s own record; a view-only peer may ask to see', () => {
 		ask();
 		expect(cards.length).toBe(1);
+		// the name reads as the person chose it; the peer code (names are self-chosen) is the card's muted second line
 		expect(cards[0].text).toBe('Ben\'s Claude wants to see your reference image "Logo". The picture goes from here to that AI app.');
+		expect(cards[0].sub).toBe('GUEST2');
 		expect(cards[0].actions.map((a) => a.label)).toEqual(['Yes', 'All my shared references (this session)', 'No']);
 		expect(answers()).toEqual([]);
 		press('Yes');
@@ -331,6 +334,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		ask({ who: 'ChatGPT', id: 'r' + '3'.repeat(32) });
 		expect(cards.length).toBe(2);
 		expect(cards[1].text).toMatch(/^Ben's ChatGPT wants to see/);
+		expect(cards[1].sub).toBe('GUEST2');
 	});
 
 	it('owner: a reference that is not shared, not mine, or not there is refused in one sentence, with no card', () => {

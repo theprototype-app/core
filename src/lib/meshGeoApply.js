@@ -120,6 +120,13 @@ function toFloats(data) {
 	return new Float32Array(data);
 }
 
+/** @param {Float32Array} floats */
+function wholeFiniteTriangles(floats) {
+	if (floats.length % 9) return false;
+	for (let i = 0; i < floats.length; i++) if (!Number.isFinite(floats[i])) return false;
+	return true;
+}
+
 /**
  * Swap an object's geometry to a positions snapshot (remote msg / undo replay).
  * @param {string} uuid @param {number[]} positions
@@ -141,6 +148,8 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;
 	const floats = toFloats(positions);
+	// whole, finite triangles only (the validator refuses the rest off the wire; history replays are checked here)
+	if (!wholeFiniteTriangles(floats)) return;
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(floats, 3));
 	const previous = object.geometry;

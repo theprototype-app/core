@@ -8,6 +8,7 @@
 //
 // THE TOKEN IS A SECRET. An invite token in a link auto-approves (and on cloud builds grants
 // edit), so nothing here logs it: `redactLink` is what goes to stderr and into `status`.
+import { readFileSync, statSync } from 'node:fs';
 
 /** Where theprototype.app's own sessions signal (test flight 2, T3): never the public cloud. */
 export const PRODUCTION = Object.freeze({
@@ -126,7 +127,7 @@ export function pageUrl(link, opts = {}) {
 
 /** A link safe to print: the invite token becomes `…`. @param {string | ReturnType<typeof parseLink>} link */
 export function redactLink(link) {
-	if (typeof link === 'string') return link.replace(/(invite=)[^&~\s]*/gi, '$1…');
+	if (typeof link === 'string') return redactText(link);
 	return redactLink(pageUrl(link)).replace('&agent', link.agent ? '&agent' : '');
 }
 
@@ -177,14 +178,70 @@ export function endpointsFor(link, opts = {}) {
 	};
 }
 
-/** Loopback / dev origins whose certificate is the local dev cert. @param {string} origin */
+/** A hostname that IS this machine (no name lookup). @param {string} hostname */
+export function isLoopbackHost(hostname) {
+	return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/i.test(String(hostname || ''));
+}
+
+/** Loopback origins (a local dev server's own certificate is accepted there). An explicit port alone says
+ * nothing: `theprototype.app:5456` (the e2e dev server via /etc/hosts) is decided by localServer in
+ * browserEngine.js, which looks the name up. @param {string} origin */
 export function isLocalOrigin(origin) {
 	try {
-		const u = new URL(origin);
-		// `theprototype.app:5456` is how the e2e suite reaches a dev server (/etc/hosts → 127.0.0.1):
-		// production never names a port
-		return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname) || !!u.port;
+		return isLoopbackHost(new URL(origin).hostname);
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * The bridge opens theprototype.app's own deployments and this machine; any other server only when the
+ * person running it names that origin with `--allow-origin`. Off this machine the link must be https.
+ * Throws a readable error (the link's token never in it).
+ * @param {{origin: string}} link a parsed link @param {string[]} [allowOrigins]
+ */
+export function checkOrigin(link, allowOrigins = []) {
+	let u;
+	try {
+		u = new URL(link.origin);
+	} catch {
+		throw new Error('not a session link');
+	}
+	const loop = isLoopbackHost(u.hostname);
+	if (u.protocol !== 'https:' && !loop) throw new Error('a session link that is not on this machine must be https: ' + u.origin);
+	if (loop || isProductionHost(u.hostname)) return;
+	const allowed = allowOrigins.map((o) => {
+		try {
+			return new URL(String(o)).origin.toLowerCase();
+		} catch {
+			return '';
+		}
+	});
+	if (allowed.includes(u.origin.toLowerCase())) return;
+	throw new Error('this bridge opens theprototype.app and this machine only; ' + u.origin + ' is neither. Start it with --allow-origin ' + u.origin + ' if you trust that server.');
+}
+
+/** Any text that may hold a link → the same text with every invite token replaced. @param {any} s */
+export function redactText(s) {
+	return String(s ?? '').replace(/(invite(?:=|%3D))[^&~\s"'<>]*/gi, '$1…');
+}
+
+/**
+ * The link from a file: refused when anyone but its owner may read it (POSIX), first non-empty line used.
+ * @param {string} path @param {{readFile?: (p: string) => string, mode?: (p: string) => number, platform?: string}} [io]
+ */
+export function readLinkFile(path, io = {}) {
+	const mode = io.mode ?? ((/** @type {string} */ p) => statSync(p).mode);
+	let m;
+	try {
+		m = mode(path);
+	} catch (e) {
+		throw new Error('--link-file: cannot read ' + path + ' (' + String(/** @type {any} */ (e).code || /** @type {any} */ (e).message) + ')');
+	}
+	if ((io.platform ?? process.platform) !== 'win32' && (m & 0o077) !== 0)
+		throw new Error('--link-file: ' + path + ' can be read by other users; make it private first: chmod 600 ' + path);
+	const text = (io.readFile ?? ((/** @type {string} */ p) => readFileSync(p, 'utf8')))(path);
+	const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+	if (!line) throw new Error('--link-file: ' + path + ' is empty');
+	return line;
 }

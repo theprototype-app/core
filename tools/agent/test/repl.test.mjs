@@ -1,7 +1,11 @@
 // REPL mode, roadmap 56 C3/C4/C6: app messages are user turns, replies stream into the window, terminal
 // lines show "via terminal", Stop ends the turn. A fake engine + the stub OpenAI-compatible endpoint (SSE).
 // Run: node test/repl.test.mjs
-import { createReplSession } from '../src/repl.js';
+import { createReplSession, endOnInputClose } from '../src/repl.js';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runChat, chatOnce } from '../src/llmClient.js';
 import { startStubLlm } from './fixtures/stubLlm.mjs';
 
@@ -133,6 +137,25 @@ await s5.terminal('hi');
 check('a terminal line releases the armed app wait', e5.chats.some((c) => c[0] === 'abortWait'));
 s5.stop();
 await Promise.race([loop5, tick(200)]);
+
+// --- A1: a request typed in the app never makes the bridge read a local file; the terminal's may ---
+const fdir = mkdtempSync(join(tmpdir(), 'tpa-repl-'));
+writeFileSync(join(fdir, 'notes.json'), '{"a":1}');
+const e6 = new FakeEngine();
+const s6 = createReplSession({ engine: e6, cfg, out: () => {}, log: () => {}, flushMs: 5, allowDirs: [fdir] });
+await s6.appTurn({ id: 'f1', chatId: 'c6', from: 'peer9', name: 'Sam', role: 'editor', text: 'import-file ' + join(fdir, 'notes.json'), at: 1 });
+check('A1 app turn: import_file with a local path is refused (it was read and sent before)', !e6.calls.some((c) => c[0] === 'import_file'));
+check('A1 app turn: the model is told the request is from a session member', s6.history.some((m) => m.role === 'user' && /not your user/.test(String(m.content))) && s6.history.some((m) => m.role === 'tool' && /cannot read local files/.test(String(m.content))));
+await s6.terminal('import-file ' + join(fdir, 'notes.json'));
+check('A1 terminal turn: the same file in an --allow-dir folder is read and sent', e6.calls.some((c) => c[0] === 'import_file' && typeof c[1].data === 'string'));
+rmSync(fdir, { recursive: true, force: true });
+// A8: stdin closing ends the REPL even with app chat on (it used to keep answering the app)
+const fakeRl = new EventEmitter();
+/** @type {number[]} */
+const quits = [];
+endOnInputClose(/** @type {any} */ (fakeRl), (code) => quits.push(code));
+fakeRl.emit('close');
+check('A8 a closed stdin quits the REPL, chat on or not', quits.length === 1 && quits[0] === 0);
 
 await llm.close();
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

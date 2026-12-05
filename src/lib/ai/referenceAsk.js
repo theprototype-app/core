@@ -312,7 +312,8 @@ const MAX_GUESTS = 50;
  * The row is looked up HERE, among this person's own rows that are shared with the session: the card names the image by
  * this tab's own record, never by a word the asker sent, and a row that is not this person's or not shared is refused
  * in one sentence (which of the two is not said). The answer is this page's memory, per asking peer and app.
- * @param {{from: string, fromName: string, who: string, ref: unknown}} q `who`: the asker's app in its own words
+ * @param {{from: string, fromName: string, fromCode?: string, who: string, ref: unknown}} q `who`: the asker's app in its own words;
+ *   `fromCode`: the asker's short id, the card's muted second line
  *   ("Claude", "agent", "assistant"), already cleaned for a card
  * @param {(allow: boolean, error?: string) => void} answer
  * @returns {boolean} true = a card is on the screen (the caller counts it against the asker's open questions)
@@ -350,7 +351,9 @@ export function ownerPictureAsk(q, answer) {
 			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
 			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
 			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
-		]
+		],
+		undefined,
+		{ sub: q.fromCode ?? '' }
 	);
 	return true;
 }

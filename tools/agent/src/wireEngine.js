@@ -4,7 +4,7 @@
 // server drives either. The PeerBridge and its native WebRTC load lazily: a browser-engine
 // install never needs the native module.
 import { EventEmitter } from 'node:events';
-import { parseLink, redactLink, endpointsFor } from './link.js';
+import { parseLink, redactLink, redactText, endpointsFor } from './link.js';
 import { TOOL_SCHEMAS, executeTool, systemPrompt } from './tools.js';
 
 export class WireEngine extends EventEmitter {
@@ -48,7 +48,7 @@ export class WireEngine extends EventEmitter {
 			bridge.connectToHost(this.hostId);
 			bridge.waitUntilConnected().catch(() => {});
 		} catch (e) {
-			this.error = (e && /** @type {any} */ (e).message) || String(e);
+			this.error = redactText((e && /** @type {any} */ (e).message) || String(e));
 			throw e;
 		} finally {
 			this._starting = false;

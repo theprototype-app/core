@@ -137,12 +137,12 @@ async function shareAll(items) {
 }
 
 /** import_file's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
- * add_image's answer stays plain): an agent page made by an older agent package has no sharing rule of its
- * own, so its files stay local until the package is updated.
+ * add_image's answer stays plain): an agent page shares what the agent imports only when the person running the
+ * bridge started it with --share-imports (1.92.2); an older agent package has no sharing rule of its own.
  * @param {any} res an importFileTool answer @returns {any} */
 export function withAgentUpdateHint(res) {
 	if (!res || typeof res.sharing !== 'string' || res.sharing.startsWith('Shared')) return res;
-	return { ...res, sharing: res.sharing + " If this is an agent's own page, the agent package needs an update: a current one shares what the agent brings." };
+	return { ...res, sharing: res.sharing + " If this is an agent's own page, its files stay on that device unless the person running the agent bridge started it with --share-imports (an older agent package needs an update first)." };
 }
 
 /**

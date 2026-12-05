@@ -401,7 +401,7 @@ h.run(async () => {
 	h.check((await page.evaluate(() => new Promise((r) => window.__tp.test.v1.settingsOpen.subscribe((v) => r(v))()))) === false, 'Set up leaves Settings for the invite sheet');
 	await page.click('#invite-create');
 	await page.waitForSelector('#invite-mcp', { timeout: 10000 });
-	h.check(/^claude mcp add theprototype -- npx -y @theprototype\/agent mcp /.test(await page.locator('#invite-mcp').inputValue()), 'the MCP setup command is ready to copy');
+	h.check(/^claude mcp add theprototype -e TP_AGENT_LINK='.*' -- npx -y @theprototype\/agent mcp$/.test(await page.locator('#invite-mcp').inputValue()), 'the MCP setup command is ready to copy');
 	h.check(
 		h.pageErrors(A).length === 0,
 		`no page errors (${h.pageErrors(A).join(' | ').slice(0, 200)})`

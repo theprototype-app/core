@@ -135,7 +135,7 @@ h.run(async () => {
 	console.log('\n=== 1. a fresh MCP client joins from an invite link ===');
 	const inv = await mintInSheet(A, 'agent', 'edit');
 	console.log('agent link: ' + redact(inv.link));
-	h.check(/&agent&invite=/.test(inv.link) && inv.mcp.includes(inv.link) && inv.mcp.startsWith('claude mcp add theprototype -- npx -y @theprototype/agent mcp'), 'the sheet hands over the link and the MCP command');
+	h.check(/&agent&invite=/.test(inv.link) && inv.mcp.includes(inv.link) && inv.mcp.startsWith('claude mcp add theprototype -e TP_AGENT_LINK=') && inv.mcp.endsWith(' -- npx -y @theprototype/agent mcp'), 'the sheet hands over the link and the MCP command');
 	if (cloud) h.check(inv.hasRole && /edit/.test(inv.preselected), `cloud: the AI agent tab preselects Edit (${inv.preselected})`);
 	const t0 = Date.now();
 	const B = await startBridge([inv.link]);

@@ -91,6 +91,19 @@ function nameOf(peerId) {
 	return row?.[1] ? String(row[1]) : String(peerId).toUpperCase();
 }
 
+/** a decision card's name for a peer: its chosen name, or its id when it has none @param {string} peerId */
+export function cardName(peerId) {
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((u) => Array.isArray(u) && u[0] === peerId);
+	return row?.[1] ? String(row[1]) : String(peerId).toUpperCase();
+}
+
+/** a decision card's muted second line for a named peer: its short id, since names are self-chosen and two peers
+ * may share one ('' for a peer with no name: its id is the name already) @param {string} peerId */
+export function cardCode(peerId) {
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((u) => Array.isArray(u) && u[0] === peerId);
+	return row?.[1] ? String(peerId).slice(0, 6).toUpperCase() : '';
+}
+
 /** the row's status, after expiry @param {Ask} ask */
 function statusOf(ask) {
 	if (ask.status !== 'pending') return ask.status;
@@ -206,7 +219,7 @@ function waitFor(ask, seconds) {
 
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1) */
-function promptHere(text, answer, no = 'Deny', more = []) {
+function promptHere(text, answer, no = 'Deny', more = [], sub = '') {
 	return showToast(
 		text,
 		[
@@ -214,7 +227,7 @@ function promptHere(text, answer, no = 'Deny', more = []) {
 			...more,
 			{ label: no, action: () => answer(false) }
 		],
-		{ keep: true }
+		{ keep: true, sub }
 	);
 }
 
@@ -400,7 +413,7 @@ export function handleConfirmRelay(from, data) {
 				if (card) showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 				card = false;
 			};
-			card = ownerPictureAsk({ from, fromName: nameOf(from), who: cleanWho(data.who), ref: data.ref }, (allow, error) => {
+			card = ownerPictureAsk({ from, fromName: cardName(from), fromCode: cardCode(from), who: cleanWho(data.who), ref: data.ref }, (allow, error) => {
 				if (done) return;
 				done = true;
 				release();
@@ -461,7 +474,7 @@ export function handleConfirmRelay(from, data) {
 					}
 				]
 			: [];
-		promptHere(nameOf(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more);
+		promptHere(cardName(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from));
 	} catch (e) {
 		console.warn('confirm relay', e);
 	}

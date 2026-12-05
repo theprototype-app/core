@@ -89,7 +89,9 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	let changed = 0;
-	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
+	// 1.92.2: what an agent imports waits for the person by default (agent-diorama2 section 6 asserts that);
+	// this suite reads the files on the host, so the person running the bridge opts in to sharing them
+	const B = await startBridge([BASE + '/#' + A.id, '--share-imports'], () => changed++);
 	const make = async (name, position, extra = {}) => {
 		const r = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name, position, ...extra }] }));
 		const id = r.created?.[0]?.uuid;
@@ -143,7 +145,8 @@ h.run(async () => {
 			canvas: { width: 64, height: 64, background: '#334455', ops: [{ op: 'noise', scale: 4, opacity: 0.5, colors: ['#222222', '#dddddd'] }, { op: 'checker', cols: 2, rows: 2, colors: ['#ff000040', '#00000000'] }, { op: 'text', text: 'Hi', x: 4, y: 4, size: 16, fill: 'white' }] }
 		}));
 		h.check(/^[0-9a-f]+$/i.test(canvas.hash || '') && canvas.pixels?.w === 64, 'canvas: a hash and 64 px: ' + short(canvas));
-		await h.eventually(() => inLibrary(A.page, canvas.hash), (x) => x === true, '4. the drawn image is in the HOST\'s library by hash', 40000);
+		h.check(/^Shared with the session/.test(String(canvas.sharing)), '4. with --share-imports the answer says the image is shared with the session: ' + short(canvas.sharing));
+		await h.eventually(() => inLibrary(A.page, canvas.hash), (x) => x === true, '4. the drawn image is in the HOST\'s library by hash (shared because the bridge was started with --share-imports)', 40000);
 		const crate = await make('Crate', [-3, 0.5, 0]);
 		const textured = json(await call(B.client, 'update_objects', { updates: [{ uuid: crate, materialParams: { map: canvas.hash } }] }));
 		h.check(!textured.warning, 'the hash goes into a texture slot: ' + short(textured));

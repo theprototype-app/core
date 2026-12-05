@@ -46,6 +46,30 @@ export function isVec3(v) {
 	return isFiniteArray(v, 3);
 }
 
+/**
+ * Mesh positions off the wire (a list, an ArrayBuffer or a typed-array view read as float32): whole
+ * triangles (9 numbers each) and every number finite.
+ * @param {unknown} v
+ */
+export function isTriangleSoup(v) {
+	/** @type {ArrayLike<number>} */
+	let floats;
+	if (Array.isArray(v)) floats = v;
+	else if (v instanceof ArrayBuffer) {
+		if (v.byteLength % 36) return false;
+		floats = new Float32Array(v);
+	} else if (ArrayBuffer.isView(v)) {
+		if (v.byteLength % 36) return false;
+		floats = new Float32Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+	} else return false;
+	if (floats.length % 9) return false;
+	for (let i = 0; i < floats.length; i++) {
+		const x = floats[i];
+		if (typeof x !== 'number' || !Number.isFinite(x)) return false;
+	}
+	return true;
+}
+
 /** A rotation on the wire is an Euler triple or a quaternion. @param {unknown} v */
 export function isQuatOrEuler(v) {
 	return isFiniteArray(v, 3) || isFiniteArray(v, 4) || isEulerWithOrder(v);
@@ -301,8 +325,10 @@ export const VALIDATORS = {
 		// 102b-flows: WHICH watched object fired (a many-target selector's member); older peers ignore it
 		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
 	nodedefs: (d) => isArray(d.defs),
-	verts: (d) => isUuid(d.uuid) && isArray(d.indices),
-	meshgeo: (d) => isUuid(d.uuid) && (Array.isArray(d.positions) || d.positions instanceof ArrayBuffer || ArrayBuffer.isView(d.positions)),
+	// one vertex move: whole non-negative indices and a finite position (the applier writes it to each index)
+	verts: (d) => isUuid(d.uuid) && isArray(d.indices) && d.indices.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0) && isVec3(d.position),
+	// a whole mesh: whole, finite triangles (a ragged or non-finite soup breaks the bounds and the spatial queries)
+	meshgeo: (d) => isUuid(d.uuid) && isTriangleSoup(d.positions),
 	assetstart: (d) => typeof d.hash === 'string' && Number.isInteger(d.chunks) && d.chunks > 0 && d.chunks <= 4096 && typeof d.size === 'number',
 	assetchunk: (d) => typeof d.hash === 'string' && Number.isInteger(d.seq),
 	assetfile: (d) => typeof d.hash === 'string',

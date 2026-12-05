@@ -81,7 +81,9 @@ describe('tokens and the link', () => {
 		expect(agent).toBe('https://theprototype.app/#A1B2C&agent&invite=' + t);
 		expect(inviteLink('https://x/', HOST, t, 'person')).toBe('https://x/#A1B2C&invite=' + t);
 		expect(parseHashParams(new URL(agent).hash)).toMatchObject({ peerId: 'A1B2C', agent: true, invite: t });
-		expect(mcpCommand(agent)).toBe("claude mcp add theprototype -- npx -y @theprototype/agent mcp '" + agent + "'");
+		// 1.92.2: the link rides in the environment, never as an argument (it was the last argument before)
+		expect(mcpCommand(agent)).toBe("claude mcp add theprototype -e TP_AGENT_LINK='" + agent + "' -- npx -y @theprototype/agent mcp");
+		expect(mcpCommand(agent).endsWith("mcp '" + agent + "'")).toBe(false);
 		expect(chatSentence(agent, 'agent')).toContain(agent);
 	});
 });

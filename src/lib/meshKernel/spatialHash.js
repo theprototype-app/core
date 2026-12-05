@@ -15,6 +15,17 @@ const P3 = 83492791;
 /** windows up to this many cells dedupe buckets without allocating */
 const SCRATCH = 64;
 
+const CELL_LIMIT = 2147483648;
+
+/**
+ * every cell index of the window a whole number a double can count through (|i| < 2^31; NaN fails)
+ * @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number} z0 @param {number} z1
+ */
+function safeCells(x0, x1, y0, y1, z0, z1) {
+	const m = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1), Math.abs(z0), Math.abs(z1));
+	return m < CELL_LIMIT;
+}
+
 export class SpatialHash {
 	/**
 	 * @param {ArrayLike<number>} positions x,y,z per point
@@ -75,9 +86,22 @@ export class SpatialHash {
 		const y1 = Math.floor((y + radius) * this.inv);
 		const z0 = Math.floor((z - radius) * this.inv);
 		const z1 = Math.floor((z + radius) * this.inv);
+		const cells = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+		// a window with more cells than points, or cell indices a double cannot step through (a far or
+		// non-finite point or radius: `ix++` stalls past 2^53 and at Infinity), scans the points instead
+		if (!(cells <= this.items.length * 8 + 64) || !safeCells(x0, x1, y0, y1, z0, z1)) {
+			for (let k = 0; k < this.items.length; k++) {
+				const i = this.items[k];
+				const dx = p[i * 3] - x;
+				const dy = p[i * 3 + 1] - y;
+				const dz = p[i * 3 + 2] - z;
+				const d2 = dx * dx + dy * dy + dz * dz;
+				if (d2 <= r2 && visit(i, d2) === false) return;
+			}
+			return;
+		}
 		// one bucket can be reached from two cells of the window: visit each bucket once (a small
 		// window dedupes in a scratch array, a big one in a Set)
-		const cells = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
 		/** @type {Set<number>|null} */
 		const seen = cells > SCRATCH ? new Set() : null;
 		const scratch = this._scratch;

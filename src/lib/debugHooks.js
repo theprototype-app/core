@@ -83,6 +83,9 @@ export const DEBUG_HOOKS = [
 	['agentPresence', () => import('./agentPresence.js')],
 	['vrHands', () => import('./vr/handInput.js')],
 	['tourVR', () => import('./tours/vrPanel.js')],
+	// 67: agent panels on a person's page + the headset board
+	['agentPanels', () => import('./agentPanels.js')],
+	['agentPanelsVR', () => import('./agentPanelsVR.js')],
 	// 36-share (B13): the recorder + its stores
 	['recording', () => import('./recording/recorder.js')],
 	['recordingStores', () => import('./recording/recordingStores.js')],

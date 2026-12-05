@@ -831,7 +831,8 @@ async function showToolInner(a, ctx, by) {
 	// 110: this device's own preferences. Its own kind and its own question (gatePrefsKind), never show's combined one
 	if (raw === 'preference') {
 		// 114 (flag ai-allow-all): name "all" is the one question for every ask-once row and show's panel / camera / code
-		if (allowAllOn() && String(a?.name ?? '').trim().toLowerCase() === ALL_KIND) return allowAllAction(a, by, ctx);
+		// (a confirm re-call reads its own question, with or without the name)
+		if (allowAllOn() && (String(a?.name ?? '').trim().toLowerCase() === ALL_KIND || allAskIds.has(String(a?.confirmId ?? '')))) return allowAllAction(a, by, ctx);
 		return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by) || !!allHeld(by), gate: gatePrefsKind });
 	}
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
@@ -1159,6 +1160,9 @@ export async function gatePrefsKind(tool, args, by, run, owner, what, row) {
 
 // ---------------------------------------------------------------- 114 (114-allow-all): "allow everything"
 
+/** the confirmIds of this page's "allow everything" questions (a re-call without the name still reads its own) */
+const allAskIds = new Set();
+
 /** what the grant covers, as the agent reads it */
 const allCovers = () => ({
 	preferences: askOnceRows().map((r) => r.name),
@@ -1184,7 +1188,7 @@ async function allowAllAction(a, by, ctx) {
 		if (busy) return fail(busy + ': ask again in a moment', { busy: true, retryAfter: 3 });
 	}
 	const B = ALLOW_ALL_WORDS.buttons;
-	return askPerson('show', a, {
+	const r = await askPerson('show', a, {
 		owner: ctx.owner,
 		summary: KIND_WORDS[ALL_KIND],
 		prompt: ALLOW_ALL_WORDS.question(by.replace(/^An /, 'an '), allowAllGroups()),
@@ -1207,6 +1211,8 @@ async function allowAllAction(a, by, ctx) {
 			};
 		}
 	});
+	if (r?.needsConfirm && r.confirmId) allAskIds.add(String(r.confirmId));
+	return r;
 }
 
 // ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
@@ -1263,6 +1269,7 @@ export function marksGate(by, phase) {
 /** unit / e2e: forget this page's answers and pacing */
 export function showToolResetForTest() {
 	allowAllResetForTest();
+	allAskIds.clear();
 	clearMarks('reset');
 	markCalls.reset();
 	answers.clear();

@@ -187,6 +187,15 @@ describe('114: show {preference, name: "all"}', () => {
 		expect((await pref({ name: 'two_finger_pan', value: false })).needsConfirm).toBe(true);
 		expect(get(panEnabled)).toBe(true);
 	});
+	it('a confirm re-call without the name reads its own question (and a No there is the grant\'s No, not a row\'s)', async () => {
+		const ask = await askAll('Gemini');
+		expect(answerNewestAsk('No')).toBe(true);
+		const r = await pref({ confirmId: ask.confirmId, wait: 1 }, 'Gemini');
+		expect(r.cancelled).toBe(true);
+		expect((await askAll('Gemini')).denied).toBe(true);
+		const row = await pref({ name: 'pen_only_draws', value: true }, 'Gemini');
+		expect(row.needsConfirm).toBe(true);
+	});
 	it('the grant is a kind of its own in the one list of kinds, and no tool argument writes it', async () => {
 		expect(GRANT_KINDS).toContain(ALL_KIND);
 		// a made-up answer field on the call grants nothing

@@ -71,6 +71,23 @@ export function toSoup(om) {
 }
 
 /**
+ * DESIGN K-attr: the geometry's per-vertex attributes an operator must carry besides position and uv: today the
+ * vertex colour (3 or 4 components), the one the geometry swap and the meshgeo wire carry. Normals are left out
+ * (every swap recomputes them, K10); `uv1` waits for a wire field (an op mesh carries any name, but a seam in a set
+ * nobody re-applies would only split faces). Null when there is none. @param {any} geometry
+ */
+export function cornerAttributesOf(geometry) {
+	/** @type {Record<string, { array: ArrayLike<number>, itemSize: number }> | null} */
+	let out = null;
+	for (const [name, attr] of Object.entries(geometry.attributes ?? {})) {
+		if (name !== 'color' || !attr || attr.itemSize < 3 || attr.itemSize > 4) continue;
+		const plain = plainAttribute(attr);
+		(out ??= {})[name] = { array: plain.array, itemSize: plain.itemSize };
+	}
+	return out;
+}
+
+/**
  * A geometry as an op mesh: its positions, index, uvs and material groups, the partition the editor
  * sees, and the element IDs it is known to carry (null = weld). @param {any} geometry
  * @param {number[][] | null} partition @param {any} ids
@@ -81,6 +98,7 @@ export function opMeshFromGeometry(geometry, partition, ids) {
 		positions: plainAttribute(geometry.attributes.position).array,
 		index: geometry.index ? plainAttribute(geometry.index).array : null,
 		uv: uv ? plainAttribute(uv).array : null,
+		corner: cornerAttributesOf(geometry),
 		groups: geometry.groups,
 		partition,
 		ids

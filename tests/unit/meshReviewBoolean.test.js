@@ -468,7 +468,7 @@ describe('bugs (red at v1.92.1)', () => {
 		expect({ vol: +r.vol.toFixed(4), open: r.open }).toEqual({ vol: 1.875, open: 0 });
 	});
 
-	it.fails('BUG-C9: wrapper — vertex colours of the target are wiped to white by any boolean', async () => {
+	it('BUG-C9: wrapper — vertex colours of the target are wiped to white by any boolean', async () => {
 		const a = sceneMesh(colouredCube());
 		const b = sceneMesh(box(), M(0.5, 0.5, 0.5));
 		const r = await booleanObjectsResult(a.uuid, b.uuid, 'subtract');

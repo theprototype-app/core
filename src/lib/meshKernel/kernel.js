@@ -76,6 +76,20 @@ function growF32(arr, need) {
 export const EDGE_SEAM = 1;
 export const EDGE_SHARP = 2;
 
+/**
+ * DESIGN K-attr: what a corner attribute IS, from its name. `normal` (negated on flip, renormalised on lerp),
+ * `uv` (uv, uv1, uv2...: zero when an operator gives none, seams stay seams), `color` (and color_1...),
+ * `generic` (anything else: skin weights, custom data). Colour and generic corners an operator does not
+ * author take their vertex's existing value (`_fillFromVertices`).
+ * @param {string} name @returns {'normal' | 'uv' | 'color' | 'generic'}
+ */
+export function attributeKind(name) {
+	if (name === 'normal') return 'normal';
+	if (/^uv\d*$/.test(name)) return 'uv';
+	if (/^color(_\d+)?$/.test(name)) return 'color';
+	return 'generic';
+}
+
 /** K8: normalise the last 3 values of a corner-normal list in place (a zero vector stays zero) @param {number[]} list */
 function renormLast(list) {
 	const n = list.length;
@@ -652,6 +666,24 @@ export class MeshKernel {
 		for (let k = 0; k < attr.size; k++) attr.data[c * attr.size + k] = value[k] ?? 0;
 	}
 
+	/**
+	 * DESIGN K-attr (BUG-S1/S2/C9): a new face's corners that the operator gave no value for, for a `color` or
+	 * `generic` attribute, take the value an existing corner at the same vertex holds (a wall grown from a red cap
+	 * is red where it meets it); a vertex with no corner yet gets `fallback` (white for colour, as the geometry
+	 * swap pads). Runs before the face is linked, so only OLDER corners are read.
+	 * @param {number} base @param {ArrayLike<number>} verts @param {CornerAttribute} attr @param {number} fallback
+	 */
+	_fillFromVertices(base, verts, attr, fallback) {
+		const size = attr.size;
+		const data = attr.data;
+		for (let i = 0; i < verts.length; i++) {
+			const at = (base + i) * size;
+			const from = this.vEdge[verts[i]] === NONE ? [] : this.vertexCorners(verts[i]);
+			if (from.length) data.copyWithin(at, from[0] * size, from[0] * size + size);
+			else data.fill(fallback, at, at + size);
+		}
+	}
+
 	// ---- building faces -----------------------------------------------------------------------
 
 	/** @param {number} n @returns {number} the first corner of a fresh block */
@@ -686,7 +718,8 @@ export class MeshKernel {
 			const size = attr.size;
 			const data = attr.data;
 			if (src) for (let k = 0; k < n * size; k++) data[base * size + k] = src[k];
-			else data.fill(0, base * size, (base + n) * size);
+			else if (attributeKind(name) === 'uv' || attributeKind(name) === 'normal') data.fill(0, base * size, (base + n) * size);
+			else this._fillFromVertices(base, verts, attr, attributeKind(name) === 'color' ? 1 : 0);
 		}
 		if (degenerate) {
 			if (!(this.fFlag[f] & DEGENERATE)) this.numDegenerate++;

@@ -76,9 +76,11 @@ export function buildView(mesh) {
  * An op mesh from plain arrays (a geometry's, or a triangle soup's).
  * @param {{
  *   positions: ArrayLike<number>, index?: ArrayLike<number> | null, uv?: ArrayLike<number> | null,
+ *   corner?: Record<string, { array: ArrayLike<number>, itemSize: number }> | null,
  *   groups?: { start: number, count: number, materialIndex?: number }[] | null,
  *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null } | null
- * }} src `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
+ * }} src `corner` = more per-vertex attributes to carry as corner attributes (colour, uv1...: DESIGN K-attr,
+ *   their kind comes from the name); `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
  *   IDs to keep — a history state's channels, or the session kernel's vertex map (skips the weld)
  * @returns {OpMesh}
  */
@@ -86,6 +88,8 @@ export function opMeshFromArrays(src) {
 	/** @type {Record<string, { array: ArrayLike<number>, itemSize: number }>} */
 	const attributes = {};
 	if (src.uv) attributes.uv = { array: src.uv, itemSize: 2 };
+	for (const [name, attr] of Object.entries(src.corner ?? {}))
+		if (name !== 'position' && name !== 'uv' && attr?.array && attr.itemSize > 0) attributes[name] = attr;
 	const arrays = {
 		positions: src.positions,
 		index: src.index ?? null,
@@ -363,7 +367,10 @@ export function opPartition(om, order) {
  * The op mesh as the state commitMesh records: Float32 positions / uvs (null when untextured),
  * material groups (null when every slot is 0), the ID channels and the stored partition (partitionOf).
  * @param {OpMesh} om @param {{ order?: Order }} [options]
- * @returns {{ positions: Float32Array, uvs: Float32Array | null, groups: any[] | null, ids: IdChannels, faces: number[][] }}
+ * `corner` = every other corner attribute (DESIGN K-attr), `colors` / `colorSize` its `color` for the state's
+ * existing `colors` field (null when the mesh has none).
+ * @returns {{ positions: Float32Array, uvs: Float32Array | null, groups: any[] | null, ids: IdChannels, faces: number[][],
+ *   corner: Record<string, { array: Float32Array, itemSize: number }> | null, colors: Float32Array | null, colorSize: number }}
  */
 export function opOutput(om, options = {}) {
 	const out = toArrays(om.mesh);
@@ -372,9 +379,20 @@ export function opOutput(om, options = {}) {
 		positions: out.positions,
 		uvs: out.attributes.uv?.array ?? null,
 		groups,
+		corner: extraCornerAttributes(out.attributes),
+		colors: out.attributes.color?.array ?? null,
+		colorSize: out.attributes.color?.itemSize ?? 3,
 		ids: { cornerVertex: out.cornerVertex, triFace: out.triFace },
 		faces: partitionOf(om, out.triFace, options.order)
 	};
+}
+
+/** the output's corner attributes other than uv (null when none) @param {Record<string, { array: Float32Array, itemSize: number }>} attributes */
+function extraCornerAttributes(attributes) {
+	/** @type {Record<string, { array: Float32Array, itemSize: number }> | null} */
+	let out = null;
+	for (const [name, attr] of Object.entries(attributes)) if (name !== 'uv') (out ??= {})[name] = attr;
+	return out;
 }
 
 /**

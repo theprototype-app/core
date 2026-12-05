@@ -115,6 +115,8 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	}
 	const inputTris = readTriangles(target.geometry);
 	const tris = readTriangles(result);
+	// DESIGN K-attr (BUG-C9): the result's colours (the target's, carried through the boolean), corner for corner
+	const resultColors = result.getAttribute('color')?.array ?? null;
 	result.dispose();
 	if (!tris.length) {
 		return {
@@ -130,7 +132,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	};
 	// one slot: the result wears the target's first material (the documented limit)
 	for (const t of tris) t.mi = 0;
-	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null };
+	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
 	const openIn = openEdgeCount(inputTris) + openEdgeCount(readTriangles(cutter.geometry));
 	const openOut = openEdgeCount(tris);
 	// 107b-small: inside an open batch (an agent call) the call's batch is the one step; beginHistoryBatch would flush it

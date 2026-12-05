@@ -101,6 +101,7 @@ export function opMeshFromGeometry(geometry, partition, ids) {
 		corner: cornerAttributesOf(geometry),
 		groups: geometry.groups,
 		partition,
-		ids
+		ids,
+		edges: geometry.userData?.__edges ?? null // K9 (meshTopology's channel; the kernel skips a corner that does not fit)
 	});
 }

@@ -12,7 +12,7 @@ import {
 	faceEditObject
 } from './faceEdit';
 import { editingObject } from './meshEdit';
-import { readStoredFaces } from './meshTopology';
+import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
 import { booleanGeometry, openEdgeCount } from './meshBooleanCore';
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
@@ -128,11 +128,12 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		positions: trisToPositions(inputTris),
 		groups: trisToGroups(inputTris),
 		uvs: trisToUVs(inputTris),
-		faces: readStoredFaces(target.geometry)
+		faces: readStoredFaces(target.geometry),
+		edges: readStoredEdges(target.geometry) // K9: the undo brings the marks back
 	};
 	// one slot: the result wears the target's first material (the documented limit)
 	for (const t of tris) t.mi = 0;
-	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
+	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null, edges: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
 	const openIn = openEdgeCount(inputTris) + openEdgeCount(readTriangles(cutter.geometry));
 	const openOut = openEdgeCount(tris);
 	// 107b-small: inside an open batch (an agent call) the call's batch is the one step; beginHistoryBatch would flush it
@@ -146,9 +147,13 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	// have it carried onto unrelated ones, so the swap derives faces afresh (`before.faces` keeps the old for undo)
 	const staleTopo = target.geometry.userData?.__topo;
 	if (staleTopo) delete target.geometry.userData.__topo;
+	// K9 / K-S: the edge marks are keyed by the OLD corners: dropped the same way (the undo side keeps them)
+	const staleEdges = target.geometry.userData?.__edges;
+	if (staleEdges) delete target.geometry.userData.__edges;
 	try {
 		ok = commitMeshGeoTriple(targetUuid, before, after);
 		if (!ok && staleTopo) target.geometry.userData.__topo = staleTopo;
+		if (!ok && staleEdges) target.geometry.userData.__edges = staleEdges;
 		if (ok && oneSlot) showToast('The result uses the first material slot only');
 		if (ok && !options.keepCutter) deleteObjectsByUuid([cutterUuid]);
 	} finally {

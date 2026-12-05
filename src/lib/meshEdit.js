@@ -70,6 +70,7 @@ import {
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import { frameFromNormal, objectAxesWorld, normalToWorld, vertexSetNormal } from './gizmo/gizmoFrames.js';
 import { session as editSession } from './editSessionState';
+import { meshNormals, smoothShaded } from './meshGeoApply';
 /** 99 K3: the vertex part of the one edit session (declared before every module-eval reader) */
 const VS = editSession.vertex;
 
@@ -1268,7 +1269,7 @@ function writeHandle(index, local) {
 function refreshGeometryAfterWrite() {
 	if (!VS.object) return;
 	VS.object.geometry.attributes.position.needsUpdate = true;
-	VS.object.geometry.computeVertexNormals();
+	meshNormals(VS.object.geometry, smoothShaded(VS.object)); // K10 (BUG-S3): a smooth mesh stays smooth, as on peers
 	VS.object.geometry.computeBoundingSphere();
 	if (VS.overlay) {
 		VS.overlay.geometry.dispose();
@@ -1953,7 +1954,7 @@ export function applyVerts(uuid, indices, positionArray) {
 	indices.forEach((i) => position.setXYZ(i, positionArray[0], positionArray[1], positionArray[2]));
 	position.needsUpdate = true;
 	object.userData.vertexEdited = true; // geometry-param rebuilds warn first (78)
-	object.geometry.computeVertexNormals();
+	meshNormals(object.geometry, smoothShaded(object)); // K10: the sender's routine
 	object.geometry.computeBoundingSphere();
 	// if we are editing this object right now, keep the handles in sync
 	if (VS.object === object) {

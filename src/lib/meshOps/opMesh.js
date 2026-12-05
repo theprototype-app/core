@@ -78,7 +78,8 @@ export function buildView(mesh) {
  *   positions: ArrayLike<number>, index?: ArrayLike<number> | null, uv?: ArrayLike<number> | null,
  *   corner?: Record<string, { array: ArrayLike<number>, itemSize: number }> | null,
  *   groups?: { start: number, count: number, materialIndex?: number }[] | null,
- *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null } | null
+ *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null } | null,
+ *   edges?: any
  * }} src `corner` = more per-vertex attributes to carry as corner attributes (colour, uv1...: DESIGN K-attr,
  *   their kind comes from the name); `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
  *   IDs to keep — a history state's channels, or the session kernel's vertex map (skips the weld)
@@ -431,7 +432,8 @@ export { NONE };
 /**
  * The op mesh as per-corner arrays in output order, positions at full (Float64) precision — what a
  * triangle-soup caller rebuilds its triangles from. @param {OpMesh} om
- * @returns {{ positions: Float64Array, uv: Float32Array | null, material: Int32Array, count: number }}
+ * @returns {{ positions: Float64Array, uv: Float32Array | null, material: Int32Array, count: number,
+ *   edges: { at: Uint32Array, val: Uint16Array } | null }}
  */
 export function opTriangles(om) {
 	const { mesh, view } = om;

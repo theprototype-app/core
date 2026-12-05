@@ -37,6 +37,9 @@ import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, 
 import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
+// 114: "allow everything" (flag ai-allow-all), one question on a card of its own
+import { ALL_KIND, ALL_SHOW_KINDS, ALLOW_ALL_WORDS, ALLOW_ALL_OPEN, allowAllOn, allowAllGroups, askOnceRows, allCoversRow, noteAllRows, presentAllowAll, allowAllResetForTest } from './allowAll.js';
+import { connectorState } from '../connector/connectorStore.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -122,9 +125,45 @@ const answerKey = (kind, by) => kind + '\n' + by;
 /** is this kind allowed without asking @param {string} kind @param {string} by */
 function allowed(kind, by) {
 	if (answers.get(answerKey(kind, by)) === 'session') return true;
+	// 114: "allow everything" covers show's panel / camera / code (the ask-once rows: covers(), per row)
+	if (ALL_SHOW_KINDS.includes(/** @type {any} */ (kind)) && allHeld(by)) return true;
 	if (!trustedApp(by)) return false;
 	return alwaysAllowed(kind, by);
 }
+
+/** 114: this app's "allow everything" answer, when the flag is on: 'session' | 'always' | '' @param {string} by */
+function allHeld(by) {
+	if (!allowAllOn()) return '';
+	if (answers.get(answerKey(ALL_KIND, by)) === 'session') return 'session';
+	return trustedApp(by) && alwaysAllowed(ALL_KIND, by) ? 'always' : '';
+}
+
+/** 114: does "allow everything" cover this kind (a prefs row only by its name) @param {string} kind @param {string} by @param {string} [row] */
+function covers(kind, by, row) {
+	const held = allHeld(by);
+	if (!held) return false;
+	if (ALL_SHOW_KINDS.includes(/** @type {any} */ (kind))) return true;
+	return kind === PREFS_KIND && !!row && allCoversRow(by, row, /** @type {'session' | 'always'} */ (held));
+}
+
+/** this page's No for a kind; 114 (Q1 open point 2, proposal): a later "allow everything" overturns it for what it
+ * covers @param {string} kind @param {string} by @param {string} [row] */
+function saidNo(kind, by, row) {
+	return answers.get(answerKey(kind, by)) === 'no' && !(ALLOW_ALL_OPEN.overridesEarlierNo && covers(kind, by, row));
+}
+
+// 114: "This session" ends when the connector disconnects (Always stays; a No stays until the page reloads)
+const LIVE_PHASES = ['connected', 'reconnecting'];
+let connectorPhase = '';
+connectorState.subscribe((s) => {
+	const was = connectorPhase;
+	connectorPhase = String(s?.phase ?? '');
+	if (!LIVE_PHASES.includes(was) || LIVE_PHASES.includes(connectorPhase)) return;
+	for (const [key, value] of [...answers]) {
+		const [kind, app] = key.split('\n');
+		if (kind === ALL_KIND && value === 'session' && app !== 'The assistant') answers.delete(key);
+	}
+});
 
 /** why the view is not free to move (a recording, Film on the phone, a sequence shot), or '' */
 export async function busyCamera() {
@@ -790,7 +829,11 @@ async function showToolInner(a, ctx, by) {
 		if (no) return no;
 	}
 	// 110: this device's own preferences. Its own kind and its own question (gatePrefsKind), never show's combined one
-	if (raw === 'preference') return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by), gate: gatePrefsKind });
+	if (raw === 'preference') {
+		// 114 (flag ai-allow-all): name "all" is the one question for every ask-once row and show's panel / camera / code
+		if (allowAllOn() && String(a?.name ?? '').trim().toLowerCase() === ALL_KIND) return allowAllAction(a, by, ctx);
+		return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by) || !!allHeld(by), gate: gatePrefsKind });
+	}
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
 	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, preference, guide_marks, clear_guide_marks, steps, pace or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
@@ -809,14 +852,14 @@ async function showToolInner(a, ctx, by) {
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
-	if (raw === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
+	if (raw === 'camera' && !saidNo(action, by)) {
 		const gap = cameraGap(by) - (Date.now() - lastCameraAt);
 		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000), retryAfterMs: gap });
 	}
 	// 104-int: refused before the person is asked, so nobody says Always to a move that cannot happen now
 	const filming = action === 'camera' ? await busyCamera() : '';
 	if (filming) return fail(filming, { refused: true, busy: true });
-	if (answers.get(answerKey(action, by)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[action] + ' in this session: describe where to look instead', { refused: true, denied: true });
+	if (saidNo(action, by)) return fail('the person said no to letting you ' + KIND_WORDS[action] + ' in this session: describe where to look instead', { refused: true, denied: true });
 	// 113 row 2: close, collapse (and reads) add or move nothing: never counted
 	const free = isFreeShow(a);
 	const paced = free ? null : pacedFail(by);
@@ -907,7 +950,7 @@ async function stepsAction(a, ctx, by) {
 	const bad = steps.findIndex((s) => !STEP_ACTIONS.includes(String(s.action ?? '')));
 	if (bad >= 0) return fail('step ' + (bad + 1) + ': action ' + STEP_ACTIONS.join(', ') + '. Nothing changed.', { step: bad + 1 });
 	const kinds = [...new Set(steps.map(kindOfStep))];
-	const no = kinds.find((k) => answers.get(answerKey(k, by)) === 'no');
+	const no = kinds.find((k) => saidNo(k, by));
 	if (no) return fail('the person said no to letting you ' + KIND_WORDS[no] + ' in this session: describe where to look instead', { refused: true, denied: true });
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
@@ -1040,7 +1083,7 @@ export async function gateShowKind(kind, args, by, run, owner) {
 	const filming = kind === 'camera' ? await busyCamera() : '';
 	if (filming) return fail(filming, { refused: true, busy: true });
 	if (kind === 'camera' && inVR()) return fail('the person is in a VR headset: their view is not moved there', { refused: true });
-	if (answers.get(answerKey(kind, who)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
+	if (saidNo(kind, who)) return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
 	const paced = pacedFail(who);
 	if (paced) return paced;
 	const go = async () => {
@@ -1079,9 +1122,10 @@ export const PREFS_PROMPT_TAIL = ' Each change shows here and can be put back. P
  * @param {string} tool the asking tool (a confirmId only answers the tool that asked) @param {any} args @param {string} by
  * @param {() => Promise<any>} run the change @param {string} [owner] the call's own identity
  * @param {string} [what] the first change, in words (the question names it)
+ * @param {string} [row] 114: the row's name (prefsCore), so "allow everything" covers it only when it is an ask-once row
  * @returns {Promise<any>}
  */
-export async function gatePrefsKind(tool, args, by, run, owner, what) {
+export async function gatePrefsKind(tool, args, by, run, owner, what, row) {
 	const who = String(by || 'The assistant');
 	const kind = PREFS_KIND;
 	/** @param {any} r */
@@ -1091,7 +1135,7 @@ export async function gatePrefsKind(tool, args, by, run, owner, what) {
 	};
 	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '')
 		return askPerson(tool, args, { owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
-	if (answers.get(answerKey(kind, who)) === 'no')
+	if (saidNo(kind, who, row))
 		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: tell them which row to change instead', { refused: true, denied: true });
 	const wait = prefsPace.check();
 	if (wait) return fail('preference changes are paced (' + PREFS_PER_MINUTE + ' a minute): wait ' + wait + ' s', { retryAfter: wait });
@@ -1099,7 +1143,7 @@ export async function gatePrefsKind(tool, args, by, run, owner, what) {
 		prefsPace.note();
 		return run();
 	};
-	if (allowed(kind, who)) return go();
+	if (allowed(kind, who) || (row && covers(kind, who, row))) return go();
 	return askPerson(tool, args, {
 		owner,
 		summary: KIND_WORDS[kind] + (what ? ', first: ' + what : ''),
@@ -1111,6 +1155,58 @@ export async function gatePrefsKind(tool, args, by, run, owner, what) {
 			return go();
 		}
 	}).then(heard);
+}
+
+// ---------------------------------------------------------------- 114 (114-allow-all): "allow everything"
+
+/** what the grant covers, as the agent reads it */
+const allCovers = () => ({
+	preferences: askOnceRows().map((r) => r.name),
+	groups: allowAllGroups(),
+	show: [...ALL_SHOW_KINDS],
+	never: 'sign-in, account, privacy, payment, publishing, sharing, the pace preset and camera speed; a prepared change waits for the person\'s Apply; undo, play, game buttons, reading controls and the Assistant ask on their own'
+});
+
+/**
+ * show {action: "preference", name: "all"} (flag ai-allow-all): THE ONE QUESTION, on a card of its own on the person's
+ * screen (never a toast: toasts can be hidden), with Q1's words (allowAll.ALLOW_ALL_WORDS). This session / Always (a
+ * named app only) / No. Only the person's press writes the grant; after a No this app is not asked again this page.
+ * Already held: says so, asks nothing. @param {any} a @param {string} by @param {{owner?: string}} ctx
+ */
+async function allowAllAction(a, by, ctx) {
+	const confirming = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	if (!confirming) {
+		if (answers.get(answerKey(ALL_KIND, by)) === 'no')
+			return fail('the person said no to letting you ' + KIND_WORDS[ALL_KIND] + ': they are not asked again this session. Change one row at a time (each asks once)', { refused: true, denied: true });
+		const held = allHeld(by);
+		if (held) return { allowed: true, answer: held === 'always' ? ALLOW_ALL_WORDS.buttons.always : ALLOW_ALL_WORDS.buttons.session, for: held === 'always' ? 'this app on this device' : 'this session', covers: allCovers() };
+		const busy = busyReason();
+		if (busy) return fail(busy + ': ask again in a moment', { busy: true, retryAfter: 3 });
+	}
+	const B = ALLOW_ALL_WORDS.buttons;
+	return askPerson('show', a, {
+		owner: ctx.owner,
+		summary: KIND_WORDS[ALL_KIND],
+		prompt: ALLOW_ALL_WORDS.question(by.replace(/^An /, 'an '), allowAllGroups()),
+		present: presentAllowAll,
+		choices: [{ label: B.session, value: 'session' }, ...(trustedApp(by) ? [{ label: B.always, value: 'always' }] : []), { label: B.no, value: 'no', cancel: true }],
+		// the No holds from the press, whether or not the app reads the answer
+		onAnswer: (value) => {
+			if (value === 'no') answers.set(answerKey(ALL_KIND, by), 'no');
+		},
+		apply: async (value) => {
+			const always = value === 'always';
+			if (always) setAlways(ALL_KIND, true, by);
+			else answers.set(answerKey(ALL_KIND, by), 'session');
+			noteAllRows(by, always);
+			return {
+				allowed: true,
+				for: always ? 'this app on this device' : 'this session',
+				covers: allCovers(),
+				note: 'Each change still shows on the person\'s screen with Back. Settings ▸ Privacy lists this with Revoke.'
+			};
+		}
+	});
 }
 
 // ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
@@ -1166,6 +1262,7 @@ export function marksGate(by, phase) {
 
 /** unit / e2e: forget this page's answers and pacing */
 export function showToolResetForTest() {
+	allowAllResetForTest();
 	clearMarks('reset');
 	markCalls.reset();
 	answers.clear();

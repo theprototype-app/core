@@ -67,7 +67,8 @@ const names = () => PREFS.map((p) => p.name).join(', ');
  * @property {(label: string, undo: () => string) => void} push show's Back stack
  * @property {() => string | null} busy why the person's hands are busy, or null
  * @property {boolean} mayRead this app holds the person's answer for preferences (values are shown only then)
- * @property {(tool: string, args: any, by: string, run: () => Promise<any>, owner?: string, what?: string) => Promise<any>} gate the ONE question
+ * @property {(tool: string, args: any, by: string, run: () => Promise<any>, owner?: string, what?: string, row?: string) => Promise<any>} gate the ONE question
+ *   (114: `row` lets "allow everything" cover an ask-once row by its name)
  */
 
 /** @param {any} a the call's arguments @param {PrefsCtx} ctx @returns {Promise<any>} */
@@ -113,5 +114,5 @@ export async function preferenceAction(a, ctx) {
 			note: 'Only this device: nothing in the scene changed and nothing was sent.'
 		};
 	};
-	return ctx.gate('show', a, ctx.by, run, ctx.owner, row.label + ': ' + String(parsed.said));
+	return ctx.gate('show', a, ctx.by, run, ctx.owner, row.label + ': ' + String(parsed.said), row.name);
 }

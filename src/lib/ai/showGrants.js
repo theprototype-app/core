@@ -19,8 +19,10 @@ import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
  * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too), then
  * 108 A1's `assistant` (give tasks to your Assistant: the connector's run {assistant}; its own question, never covered by
  * an older or a newer "Allow everything"), then 110's `prefs` (this device's own preferences: show {preference} and
- * set_quality ask it, ONE question of its own; the list of rows is prefsCore.PREFS and nothing else) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant', 'prefs']);
+ * set_quality ask it, ONE question of its own; the list of rows is prefsCore.PREFS and nothing else), then 114's `all`
+ * ("allow everything", behind the flag ai-allow-all: show {preference, name: "all"} asks it on a card of its own; it
+ * covers the ask-once rows and panel / camera / code, never the kinds above it that ask on their own; allowAll.js) */
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant', 'prefs', 'all']);
 /** the kinds older builds stored as `show:allow:<kind>` (only these three ever were; a later kind is never moved over) */
 const OLD_KINDS = ['panel', 'camera', 'code'];
 /** 107b G1: every kind one answer can grant — the first-use kinds above, then the scene-wide look kinds (agent/confirmCore) */

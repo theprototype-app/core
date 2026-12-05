@@ -17,6 +17,7 @@ import { appendToView, newGroup, isolateTriangles } from './opMesh.js';
 import { sub, add, scale, dot, cross, triNormal, pos, keyOfPos } from './rebuild.js';
 import { lengthSq, triVerts, triUv, pairKey, removeTriangles, boundaryLoopOf } from './bridgeFill.js';
 import { SpatialHash } from '../meshKernel/spatialHash.js';
+import { newellNormal, seesPoint, polygonTriangles } from './polygon.js';
 
 /** @typedef {import('./opMesh.js').OpMesh} OpMesh @typedef {[number, number, number]} Vec */
 
@@ -539,7 +540,7 @@ export function dissolveEdgeRegions(om, pairs) {
 	removeTriangles(om, [...drop], new Set(plans.flatMap((p) => p.ring)));
 	/** @type {number[]} */
 	const added = [];
-	for (const p of plans) addFan(om, p.ring, p.uvs, p.material, avoid, p.ends, added);
+	for (const p of plans) addFan(om, p.ring, p.uvs, p.material, avoid, p.ends, added, true);
 	appendToView(om, added);
 	return { ok: true, dissolved, faces: plans.length, border, corner, outline };
 }
@@ -580,13 +581,61 @@ function fanStart(om, ring, avoid, preferNot) {
 	return best >= 0 && bestArea > 1e-12 ? best : -1;
 }
 
+/** twice the area of local triangle i,j,k of `P` along `normal` @param {Vec[]} P @param {number} i
+ * @param {number} j @param {number} k @param {Vec} normal */
+const twiceArea = (P, i, j, k, normal) => dot(cross(sub(P[j], P[i]), sub(P[k], P[i])), normal);
+
+/** does a triangle of `triangles` face against the ring's `normal` (Newell, any length)? @param {Vec[]} P
+ * @param {number[]} triangles @param {Vec} normal */
+function facesAgainst(P, triangles, normal) {
+	const floor = -1e-12 * Math.sqrt(lengthSq(normal));
+	for (let k = 0; k < triangles.length; k += 3) if (twiceArea(P, triangles[k], triangles[k + 1], triangles[k + 2], normal) < floor) return true;
+	return false;
+}
+
+/**
+ * K13: the ring as ONE n-gon ear-clipped by `polygonTriangles`, for a ring the fan and the hub fold on. The clip is
+ * tried from each corner in turn (the clipper's answer depends on where the loop starts) and the first answer
+ * kept that faces the ring's way with no zero-area triangle and no inner edge on an `avoid` pair (a side that stays
+ * or an edge just dissolved); failing that, the first that only faces right. null = no clean clip.
+ * @param {OpMesh} om @param {number[]} ring @param {Vec[]} P @param {Vec} normal @param {Set<number>} avoid
+ * @returns {number[] | null}
+ */
+function clipRing(om, ring, P, normal, avoid) {
+	const n = ring.length;
+	const floor = 1e-12 * Math.sqrt(lengthSq(normal));
+	/** @type {number[] | null} */
+	let fallback = null;
+	for (let r = 0; r < n; r++) {
+		const local = polygonTriangles(P.map((_, i) => P[(i + r) % n]));
+		if (local.length !== 3 * (n - 2)) continue;
+		const triangles = local.map((i) => (i + r) % n);
+		let clean = true;
+		for (let k = 0; k < triangles.length && clean; k += 3)
+			if (!(twiceArea(P, triangles[k], triangles[k + 1], triangles[k + 2], normal) > floor)) clean = false;
+		if (!clean) continue;
+		let spokeFree = true;
+		for (let k = 0; k < triangles.length && spokeFree; k += 3)
+			for (let e = 0; e < 3 && spokeFree; e++) {
+				const a = triangles[k + e];
+				const b = triangles[k + ((e + 1) % 3)];
+				const side = (b - a + n) % n === 1 || (a - b + n) % n === 1;
+				if (!side && avoid.has(pairKey(om, ring[a], ring[b]))) spokeFree = false;
+			}
+		if (spokeFree) return triangles;
+		if (!fallback) fallback = triangles;
+	}
+	return fallback;
+}
+
 /**
  * Add one polygon as fanBest emits it, ONE stored face: an n-gon fanned from its best start, or (no valid start)
  * a hub vertex at the centroid and one triangle face per side. @param {OpMesh} om @param {number[]} ring
  * @param {number[][]} uvs per ring corner @param {number} material @param {Set<number>} avoid
  * @param {Set<number>} preferNot @param {number[]} added receives the new face IDs
+ * @param {boolean} clip K13: a fan / hub that folds becomes one ear-clipped n-gon (off = the soup's recipe as is)
  */
-function addFan(om, ring, uvs, material, avoid, preferNot, added) {
+function addFan(om, ring, uvs, material, avoid, preferNot, added, clip) {
 	const m = om.mesh;
 	const n = ring.length;
 	const hasUv = !!m.attrs.uv;
@@ -600,11 +649,16 @@ function addFan(om, ring, uvs, material, avoid, preferNot, added) {
 		om.logical[f] = group;
 		added.push(f);
 	};
+	const P = ring.map((v) => pos(om, v));
+	const normal = newellNormal(P);
 	const s = fanStart(om, ring, avoid, preferNot);
-	if (s >= 0) {
-		/** @type {number[]} */
-		const triangles = [];
-		for (let i = 1; i < n - 1; i++) triangles.push(s, (s + i) % n, (s + i + 1) % n);
+	/** @type {number[]} */
+	const triangles = [];
+	if (s >= 0) for (let i = 1; i < n - 1; i++) triangles.push(s, (s + i) % n, (s + i + 1) % n);
+	// K13: the fan (or the hub below) is right while the ring is star-shaped from its start (or its centroid), and
+	// then it is kept exactly. A non-star ring (an L / U region, a reflex corner) gets a fan triangle facing against
+	// the ring, or a hub outside the ring that folds over: then the ring is ONE n-gon ear-clipped in its own plane.
+	if (s >= 0 && (!clip || !facesAgainst(P, triangles, normal))) {
 		face(ring, uvs, triangles);
 		return;
 	}
@@ -617,8 +671,49 @@ function addFan(om, ring, uvs, material, avoid, preferNot, added) {
 		hubUv[1] += uvs[i][1] / n;
 	}
 	hubPos = scale(hubPos, 1 / n);
+	if (clip && (s >= 0 || !seesPoint(P, hubPos, normal))) {
+		const clipped = clipRing(om, ring, P, normal, avoid);
+		if (clipped) {
+			face(ring, uvs, clipped);
+			return;
+		}
+		if (s >= 0) {
+			// nothing clips cleanly either (a folded, non-planar ring): the old fan, as before
+			face(ring, uvs, triangles);
+			return;
+		}
+	}
 	const hub = m.addVertex(hubPos[0], hubPos[1], hubPos[2]);
 	for (let i = 0; i < n; i++) face([hub, ring[i], ring[(i + 1) % n]], [hubUv, uvs[i], uvs[(i + 1) % n]], [0, 1, 2]);
+}
+
+/**
+ * Would a new face on `ring` have the very corners of a face that stays (outside `drop`) or of an earlier plan? The
+ * pole of a cone dissolves to the base outline, which IS the base face: two faces on one outline, a zero-volume
+ * pillow. Refused (the vertex is skipped). @param {OpMesh} om @param {number[]} ring @param {Set<number>} drop
+ * @param {{ ring: number[] }[]} earlier
+ */
+function duplicatesFace(om, ring, drop, earlier) {
+	const sig = (/** @type {Iterable<number>} */ vs) => [...new Set(vs)].sort((x, y) => x - y).join(',');
+	const want = sig(ring);
+	if (earlier.some((p) => sig(p.ring) === want)) return true;
+	const { view } = om;
+	/** @type {Set<number>} the stored faces that stay with a triangle on the ring's first corner */
+	const groups = new Set();
+	for (let t = 0; t < view.count; t++) if (!drop.has(t) && triVerts(om, t).includes(ring[0])) groups.add(om.logical[view.tFace[t]]);
+	if (!groups.size) return false;
+	/** @type {Map<number, number[]>} */
+	const cornersOf = new Map();
+	for (let t = 0; t < view.count; t++) {
+		if (drop.has(t)) continue;
+		const g = om.logical[view.tFace[t]];
+		if (!groups.has(g)) continue;
+		let list = cornersOf.get(g);
+		if (!list) cornersOf.set(g, (list = []));
+		list.push(...triVerts(om, t));
+	}
+	for (const corners of cornersOf.values()) if (sig(corners) === want) return true;
+	return false;
 }
 
 /**
@@ -722,6 +817,7 @@ export function dissolveVertices(om, verts) {
 					});
 			}
 		}
+		if (ok && plans.some((p, i) => duplicatesFace(om, p.ring, drop, plans.slice(0, i)))) ok = false;
 		if (!ok) {
 			skipped++;
 			continue;
@@ -729,7 +825,9 @@ export function dissolveVertices(om, verts) {
 		removeTriangles(om, union, new Set(plans.flatMap((p) => p.ring)));
 		/** @type {number[]} */
 		const added = [];
-		for (const p of plans) addFan(om, p.ring, p.uvs, p.material, avoid, p.preferNot, added);
+		// K13's clip is on here too: the soup's fan stores a flipped triangle on a non-star union (a bug on every
+		// peer), so a fan that flips is clipped instead; the family-5 parity rows that pinned it assert no flip now
+		for (const p of plans) addFan(om, p.ring, p.uvs, p.material, avoid, p.preferNot, added, true);
 		appendToView(om, added);
 		done++;
 	}

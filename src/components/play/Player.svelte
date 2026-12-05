@@ -25,8 +25,12 @@
     // 55 A7: an AI agent is presence, not a person — no body, no hands; a small "AI" camera
     // marker where its last screenshot looked instead (Settings, default on)
     import { kindOfRow } from '$lib/inviteStore'
-    import { agentViews, showAgentMarkers } from '$lib/agentLog'
+    import { agentViews, showAgentMarkers, agentMarkerShown } from '$lib/agentLog'
     import AgentMarker from './AgentMarker.svelte'
+    // 1.93 B7 (owner): a VIEWER does not see the agents' camera frustums ("AI" cones in the scene) unless they turn
+    // the helpers on (Show helpers in Play); editors keep Settings' "Show where AI agents look"
+    import { rolesInfo } from '$lib/cloudHooks'
+    import { helpersInPlay } from '$lib/helperLayer'
     // 92-input GC4: YOUR body, drawn where you stand while a third / side / top view is in force
     import { selfBody } from '$lib/playViewSeam'
 
@@ -131,7 +135,7 @@
         {#if !colocated && !agent}
           <AvatarRig {user} />
         {/if}
-        {#if agent && $showAgentMarkers && $agentViews[user[0]]}
+        {#if agent && agentMarkerShown($showAgentMarkers, ($rolesInfo as any)?.myRole, $helpersInPlay) && $agentViews[user[0]]}
           <AgentMarker view={$agentViews[user[0]]} peerId={user[0]} />
         {/if}
 

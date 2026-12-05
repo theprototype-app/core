@@ -403,6 +403,10 @@ export default defineConfig({
 				codeSplitting: {
 					groups: [
 						{ name: 'three.module', priority: 100000, test: /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.(core|module)\.js$/ },
+						// 193-budget-diet: SvelteKit's runtime imports devalue, so the kit page boots whatever chunk holds it. The boot
+						// groups never take kit code, but a member that imports devalue (shallowHistory) pulled it into its group, so the
+						// kit page fetched that whole group. Its own file keeps the kit page's boot to devalue alone (as it was).
+						{ name: 'devalue', priority: 99999, test: /[\\/]node_modules[\\/]devalue[\\/]/ },
 						// fix-export-files: boot code regrouped by WHEN it runs on each page (scripts/boot-chunk-groups.cjs)
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them

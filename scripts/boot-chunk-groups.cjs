@@ -30,6 +30,11 @@
 // where every other lazy load, on every page, fetches exactly what it did (the growth cap, 0). The pages
 // a person uses fetch the same code at the same moments; the editor boot is the same module set in fewer
 // files. Measured on v1.88.0: 172 -> 133 groups, the build 900 -> 852 files (play boot 33 chunks, as before).
+// 193-budget-diet: the merge threshold went 16 KB -> 256 KB (TP_BOOT_CHUNKS_MERGE's default). Same rules, bigger groups:
+// on the 1.93 union the export 896 -> 869 files, play boot 33 -> 26 chunks and -4.0 KB gz, editor boot 174 -> 152 chunks
+// and -16.8 KB gz (fewer chunk wrappers and imports, and gzip finds more to share). Checked with a TP_SOURCEMAP=1 build:
+// the editor, play and kit pages boot the same module sets as at 16 KB. The cost is lazy and off the player's path:
+// editor surfaces /play can reach but no player starts (pass 2) and the kit page's lazy chunks fetch bigger files.
 // Never grouped: SvelteKit's own runtime + generated files (kit keeps its own chunk group and finds
 // its runtime chunk by its own rules), and so nothing that imports them. Lazy-only code (B empty)
 // keeps rolldown's default split.
@@ -461,7 +466,7 @@ function graphFrom(startId, ctx) {
  * chunking `ctx` to every call of one pass, so the classification is keyed by it. A build with more
  * groups than slots leaves the rest to the default split (the build log says so).
  */
-function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 16384), relax = process.env.TP_BOOT_CHUNKS_RELAX !== '0' } = {}) {
+function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 262144), relax = process.env.TP_BOOT_CHUNKS_RELAX !== '0' } = {}) {
 	/** @type {{names: Map<string, string>, order: string[], slotOf: Map<string, number>} | null} */
 	let plan = null;
 	let forCtx = null;

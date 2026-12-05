@@ -31,47 +31,26 @@ const load = () =>
 // the two stores the buttons read, and `replySpeech`, which the reply streams (assistant.js, agentChat.js) call. No
 // speech code is behind any of it here. The engines, their config (tts.js) and the queue (ttsPlayback.js) ride the
 // assistant's lazy chunk: `loadSpeech()` is the ONE way to them (a static import from anywhere else would put them on
-// a page's boot, or make them a build file of their own). The queue registers itself when it has loaded and takes
-// what streamed in meanwhile.
-const SPEAK_KEY = 'aiSpeak';
-const speakOn = writable(
-	(() => {
-		try {
-			return safeStorage.getItem(SPEAK_KEY) === '1';
-		} catch {
-			return false;
-		}
-	})()
-);
+// a page's boot, or make them a build file of their own). KEEP THIS SMALL: every byte here is on the play page's boot.
+const speakOn = writable(safeStorage.getItem('aiSpeak') === '1');
 /** is a reply being spoken right now (written by the queue) */
 export const speaking = writable(false);
 /** why the last sentence stayed silent, in words for the switch's hint ('' = nothing to say) */
 export const ttsHint = writable('');
-/** @typedef {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void}} ReplySpeech */
-/** @type {ReplySpeech | null} */
-let speech = null;
-/** the newest text of each reply that streamed while the queue was loading @type {Map<string, {text: string, final: boolean}>} */
-const pendingSpeech = new Map();
 /** the engines' config and the queue: {tts, ttsPlayback} @returns {Promise<typeof import('./assistant.js').speech>} */
 export const loadSpeech = () => load().then((m) => m.speech);
-/** @param {ReplySpeech} s */
-export function registerReplySpeech(s) {
-	speech = s;
-	for (const [id, p] of pendingSpeech) s.feed(id, p.text, p.final);
-	pendingSpeech.clear();
-}
+/** counts the stops: text fed before a stop is never spoken after it, however late the queue loads */
+let stops = 0;
 export const replySpeech = {
-	/** a reply as it streams: the full text so far, then once more with `final` @param {string} id @param {string} fullText @param {boolean} [final] */
+	/** a reply as it streams: the full text so far, then once more with `final` (in order: one promise chain) @param {string} id @param {string} fullText @param {boolean} [final] */
 	feed(id, fullText, final = false) {
-		if (speech) return speech.feed(id, fullText, final);
-		if (!get(speakOn)) return;
-		if (pendingSpeech.size < 8 || pendingSpeech.has(id)) pendingSpeech.set(id, { text: fullText, final });
-		void loadSpeech().catch(() => {});
+		const n = stops;
+		if (get(speakOn)) void loadSpeech().then((s) => n === stops && s.ttsPlayback.feedReply(id, fullText, final), () => {});
 	},
 	/** the person spoke, typed or pressed Stop: cut the voice now */
 	stop() {
-		pendingSpeech.clear();
-		speech?.stop();
+		stops++;
+		loaded?.speech.ttsPlayback.stopSpeaking();
 	}
 };
 /** the "Speak replies" switch. On fetches the queue (on the press, so the first reply is not kept waiting); off cuts the voice */
@@ -79,12 +58,9 @@ export const speakReplies = {
 	subscribe: speakOn.subscribe,
 	/** @param {boolean} on */
 	set(on) {
-		const next = on === true;
-		speakOn.set(next);
-		try {
-			safeStorage.setItem(SPEAK_KEY, next ? '1' : '0');
-		} catch {}
-		if (next) void loadSpeech().catch(() => {});
+		speakOn.set(on === true);
+		safeStorage.setItem('aiSpeak', on === true ? '1' : '0');
+		if (on === true) void loadSpeech().catch(() => {});
 		else replySpeech.stop();
 	}
 };

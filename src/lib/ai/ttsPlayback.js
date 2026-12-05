@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { ensureAudioContext, resumeAudio, bus } from '../audioEngine';
 import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES } from './tts.js';
 import { createReplyCutter, detectLang, pickVoice, speakableText, splitSentences } from './speakableCore.js';
-import { registerReplySpeech, speakReplies, speaking, ttsHint } from './aiState.js';
+import { speakReplies, speaking, ttsHint } from './aiState.js';
 import { dictation } from './sttCapture.js';
 
 // Spoken replies (lane fw-voice-replies): the ONE playback queue. A reply is fed here as it streams
@@ -356,8 +356,7 @@ export async function speakTest(lang) {
 
 // ---------------------------------------------------------------- what stops a reply
 
-// the feed the reply streams call (aiState.replySpeech), live from the moment this module loads
-registerReplySpeech({ feed: feedReply, stop: stopSpeaking });
+// aiState.replySpeech (the boot leaf) calls feedReply / stopSpeaking here once this module has loaded
 // the mic: voice typing in the AI window, hold-to-talk in VR. Listening and speaking never overlap
 dictation.subscribe((d) => d.state === 'recording' && stopSpeaking());
 // (the switch going off is a stop too: aiState.speakReplies.set calls replySpeech.stop)

@@ -128,7 +128,7 @@ async function ask(page, text) {
 	const input = page.locator('#ai-assistant-window input[type="text"]');
 	await input.fill(text);
 	await page.locator('#ai-send').click();
-	await h.eventually(() => store(page, 'aiMessages'), (list) => list.some((m) => m.role === 'user' && m.content === text) && list[list.length - 1]?.role === 'assistant' && !list[list.length - 1]?.streaming, 'premise: the assistant answered "' + text.slice(0, 30) + '"', 20000);
+	await h.eventually(() => store(page, 'aiAssistant.aiMessages'), (list) => list.some((m) => m.role === 'user' && m.content === text) && list[list.length - 1]?.role === 'assistant' && !list[list.length - 1]?.streaming, 'premise: the assistant answered "' + text.slice(0, 30) + '"', 20000);
 }
 
 async function openVoicePage(page) {
@@ -433,13 +433,14 @@ h.run(async () => {
 		const got = json(await waiting);
 		h.check(got.text === 'plant three trees', 'premise: the agent received the person\'s message');
 		// a PARTIAL reply: its first sentence is complete, the second is still being written
-		await call(B.client, 'reply', { text: 'Planting three trees now. They will stand' });
+		await call(B.client, 'reply', { text: 'Planting three trees now. They will stand by the fire' });
 		await h.eventually(() => spoken(page), (s) => s.length === 1, 'the first sentence is spoken while the reply still streams', 15000);
 		h.check((await spoken(page))[0].text === 'Planting three trees now.', 'it is the first complete sentence, not the unfinished tail');
-		await call(B.client, 'reply', { text: 'Planting three trees now. They will stand by the fire. Done: three trees with uuid 3f2504e0-4f89-41d3-9a0c-0305e82c3301.', final: true });
+		// a second reply({text}) call ADDS a paragraph to the same streamed reply (agentInboxCore): the paragraph break completes the tail
+		await call(B.client, 'reply', { text: 'Done: three trees with uuid 3f2504e0-4f89-41d3-9a0c-0305e82c3301.', final: true });
 		await h.eventually(() => spoken(page), (s) => s.length === 3, 'the rest is spoken when the reply is final', 15000);
 		const agentSaid = (await spoken(page)).map((s) => s.text);
-		h.check(agentSaid.join('|') === 'Planting three trees now.|They will stand by the fire.|Done: three trees with uuid.', 'each sentence once, in order, the uuid never read out: ' + JSON.stringify(agentSaid));
+		h.check(agentSaid.join('|') === 'Planting three trees now.|They will stand by the fire|Done: three trees with uuid.', 'each sentence once, in order, the uuid never read out: ' + JSON.stringify(agentSaid));
 		// Esc empties the queue of an agent's reply too
 		await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === false, 'premise: quiet again', 10000);
 		await page.evaluate(() => {

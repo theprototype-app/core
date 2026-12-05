@@ -78,7 +78,7 @@ export function buildView(mesh) {
  *   positions: ArrayLike<number>, index?: ArrayLike<number> | null, uv?: ArrayLike<number> | null,
  *   corner?: Record<string, { array: ArrayLike<number>, itemSize: number }> | null,
  *   groups?: { start: number, count: number, materialIndex?: number }[] | null,
- *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null } | null,
+ *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null, cornerLocal?: ArrayLike<number> | null } | null,
  *   edges?: any
  * }} src `corner` = more per-vertex attributes to carry as corner attributes (colour, uv1...: DESIGN K-attr,
  *   their kind comes from the name); `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
@@ -99,6 +99,7 @@ export function opMeshFromArrays(src) {
 		faces: src.partition ?? null,
 		cornerVertex: src.ids?.cornerVertex ?? null,
 		triFace: src.ids?.triFace ?? null,
+		cornerLocal: src.ids?.cornerLocal ?? null, // K2: the exact corner order of a pinched / degenerate face
 		edges: src.edges ?? null // K9 edge marks (`__edges`): the kernel maps each corner pair onto its edge
 	};
 	let { mesh } = fromArrays(arrays, { weld: OP_WELD });
@@ -106,7 +107,7 @@ export function opMeshFromArrays(src) {
 	let logical = logicalOf(mesh, view, src.partition ?? null);
 	if (!logical && arrays.triFace) {
 		// the supplied face IDs disagree with the partition (a stale channel): keep the vertex IDs only
-		({ mesh } = fromArrays({ ...arrays, triFace: null }, { weld: OP_WELD }));
+		({ mesh } = fromArrays({ ...arrays, triFace: null, cornerLocal: null }, { weld: OP_WELD }));
 		view = buildView(mesh);
 		logical = logicalOf(mesh, view, src.partition ?? null);
 	}

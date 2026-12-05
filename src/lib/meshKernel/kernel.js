@@ -190,6 +190,13 @@ export class MeshKernel {
 		for (const [name, size] of Object.entries(capacity.attributes ?? {})) this.addCornerAttribute(name, size);
 		/** K12 change journal (session-only: never packed, never sent); null = off. @type {KernelJournal | null} */
 		this.journal = null;
+		/** K10: vertex -> the degenerate faces on it, built on first use and kept in step by attach /
+		 * detach (session-only, rebuilt after a transfer or compact). @type {Map<number, number[]> | null} */
+		this._degAt = null;
+		/** K12: face -> the EXTRA material slots that also draw it (an import whose groups overlap:
+		 * three draws such a triangle once per group). Rare, so a map; null when none.
+		 * @type {Map<number, number[]> | null} */
+		this.fOverlay = null;
 	}
 
 	// ---- K12 change journal -------------------------------------------------------------------
@@ -647,6 +654,23 @@ export class MeshKernel {
 		if (this.journal) this.journal.topology = true;
 		this.fMat[f] = slot;
 		if (slot !== 0) this.hasMaterials = 1;
+		this.setFaceOverlay(f, null); // a slot set by hand is THE slot
+	}
+
+	/** K12: the extra slots that also draw the face (overlapping source groups), or null @param {number} f */
+	faceOverlay(f) {
+		return this.fOverlay?.get(f) ?? null;
+	}
+	/** @param {number} f @param {number[]|null} slots */
+	setFaceOverlay(f, slots) {
+		if (slots && slots.length) {
+			if (!this.fOverlay) this.fOverlay = new Map();
+			this.fOverlay.set(f, slots.slice());
+			this.hasMaterials = 1;
+		} else if (this.fOverlay) {
+			this.fOverlay.delete(f);
+			if (!this.fOverlay.size) this.fOverlay = null;
+		}
 	}
 
 	/** faces sharing an edge with `f` @param {number} f @returns {number[]} */
@@ -772,6 +796,7 @@ export class MeshKernel {
 		if (degenerate) {
 			if (!(this.fFlag[f] & DEGENERATE)) this.numDegenerate++;
 			this.fFlag[f] |= DEGENERATE;
+			if (this._degAt) this._degIndex(f, true);
 			return;
 		}
 		if (this.fFlag[f] & DEGENERATE) this.numDegenerate--;
@@ -791,6 +816,7 @@ export class MeshKernel {
 	 * @param {number} f @returns {number[]} the edges it was on */
 	_detachFace(f) {
 		if (this.journal) this.journal.topology = true;
+		if (this._degAt && this.fFlag[f] & DEGENERATE) this._degIndex(f, false);
 		const first = this.fFirst[f];
 		const n = this.fLen[f];
 		/** @type {number[]} */
@@ -898,6 +924,7 @@ export class MeshKernel {
 		this.fTriLen[f] = 0;
 		this.fTriFirst[f] = NONE;
 		this.numFaces--;
+		if (this.fOverlay) this.setFaceOverlay(f, null);
 		if (options.keepEdges) return;
 		for (const e of edges) if (this.eFlag[e] & ALIVE && this.eCorner[e] === NONE) this._killEdge(e);
 	}
@@ -910,20 +937,37 @@ export class MeshKernel {
 		if (this.eFlag[e] & ALIVE) this._killEdge(e);
 	}
 
-	/** degenerate faces using `v` (they are not linked, so this scans; they are rare) @param {number} v */
+	/** add / remove a degenerate face in the K10 index under each vertex it visits @param {number} f @param {boolean} add */
+	_degIndex(f, add) {
+		const map = /** @type {Map<number, number[]>} */ (this._degAt);
+		const first = this.fFirst[f];
+		for (let i = 0; i < this.fLen[f]; i++) {
+			const v = this.cVert[first + i];
+			let list = map.get(v);
+			if (add) {
+				if (!list) map.set(v, (list = []));
+				if (!list.includes(f)) list.push(f);
+			} else if (list) {
+				const at = list.indexOf(f);
+				if (at >= 0) list.splice(at, 1);
+				if (!list.length) map.delete(v);
+			}
+		}
+	}
+
+	/** degenerate faces using `v`. They are not linked, so K10 keeps an index (built by one scan on
+	 * first use): an edit next to one never scans the mesh. @param {number} v */
 	_degenerateFacesAt(v) {
 		/** @type {number[]} */
 		const out = [];
 		if (!this.numDegenerate) return out;
-		for (let f = 0; f < this.fTop; f++) {
-			if ((this.fFlag[f] & (ALIVE | DEGENERATE)) !== (ALIVE | DEGENERATE)) continue;
-			const first = this.fFirst[f];
-			for (let i = 0; i < this.fLen[f]; i++)
-				if (this.cVert[first + i] === v) {
-					out.push(f);
-					break;
-				}
+		if (!this._degAt) {
+			this._degAt = new Map();
+			for (let f = 0; f < this.fTop; f++)
+				if ((this.fFlag[f] & (ALIVE | DEGENERATE)) === (ALIVE | DEGENERATE)) this._degIndex(f, true);
 		}
+		for (const f of this._degAt.get(v) ?? []) if ((this.fFlag[f] & (ALIVE | DEGENERATE)) === (ALIVE | DEGENERATE)) out.push(f);
+		out.sort((a, b) => a - b); // ascending, the order the scan gave
 		return out;
 	}
 
@@ -950,6 +994,7 @@ export class MeshKernel {
 			this.fFlag[f] = 0;
 			this.fTriLen[f] = 0;
 			this.numFaces--;
+			if (this.fOverlay) this.setFaceOverlay(f, null);
 			for (const e of edges) if (this.eFlag[e] & ALIVE && this.eCorner[e] === NONE) this._killEdge(e);
 			return false;
 		}
@@ -1127,7 +1172,14 @@ export class MeshKernel {
 		const ia = verts.indexOf(va);
 		const ib = verts.indexOf(vb);
 		if (ia < 0 || ib < 0 || ia === ib) throw new Error('mesh kernel: split needs two corners of the face');
-		if ((ia + 1) % n === ib || (ib + 1) % n === ia) throw new Error('mesh kernel: split corners are neighbours');
+		// K3: a pinched face visits a vertex twice, so check EVERY corner pair: neighbours through any
+		// visit already share a side, and a split along it would walk that side twice
+		for (let i = 0; i < n; i++) {
+			if (verts[i] !== va && verts[i] !== vb) continue;
+			const j = (i + 1) % n;
+			if ((verts[i] === va && verts[j] === vb) || (verts[i] === vb && verts[j] === va))
+				throw new Error('mesh kernel: split corners are neighbours');
+		}
 		const old = this._faceAttrs(f);
 		/** @param {number} from @param {number} to */
 		const run = (from, to) => {
@@ -1156,6 +1208,7 @@ export class MeshKernel {
 		this._attachFace(f, one.verts, one.attrs);
 		this._dropTriangulation(f);
 		const g = this.addFace(two.verts, { material: this.fMat[f], attrs: two.attrs });
+		if (this.fOverlay) this.setFaceOverlay(g, this.faceOverlay(f));
 		for (const e of edges) if (this.eFlag[e] & ALIVE && this.eCorner[e] === NONE) this._killEdge(e);
 		return { face: g, edge: this.findEdge(va, vb) };
 	}
@@ -1261,6 +1314,22 @@ export class MeshKernel {
 			const keepIdx = [];
 			for (let i = 0; i < n; i++) if (raw[i] !== raw[(i + n - 1) % n] || n === 1) keepIdx.push(i);
 			if (keepIdx.length === 0) keepIdx.push(0);
+			// K4: a side walked there and straight back (x, y, x: a merge across a diagonal) is a
+			// 2-gon pinched off the face. It goes (Blender's rule), so no face walks an edge twice;
+			// a quad merged across its diagonal is two 2-gons and goes whole.
+			for (let spur = true; spur && keepIdx.length >= 3; ) {
+				spur = false;
+				const k = keepIdx.length;
+				for (let i = 0; i < k; i++) {
+					if (raw[keepIdx[(i + k - 1) % k]] !== raw[keepIdx[(i + 1) % k]]) continue;
+					// drop y and the second x (indices i and i + 1, cyclic)
+					const j = (i + 1) % k;
+					keepIdx.splice(Math.max(i, j), 1);
+					keepIdx.splice(Math.min(i, j), 1);
+					spur = true;
+					break;
+				}
+			}
 			/** @type {Record<string, number[]>} */
 			const attrs = {};
 			for (const [name, attr] of Object.entries(this.attrs)) {
@@ -1316,6 +1385,7 @@ export class MeshKernel {
 			this.fFlag[f] = 0;
 			this.fTriLen[f] = 0;
 			this.numFaces--;
+			if (this.fOverlay) this.setFaceOverlay(f, null);
 			return false;
 		}
 		this._attachFace(f, verts, attrs);
@@ -1506,23 +1576,31 @@ export class MeshKernel {
 		};
 	}
 
-	/** how many separate face fans meet at a vertex (1 = a manifold vertex) @param {number} v */
+	/** how many separate face fans meet at a vertex (1 = a manifold vertex). K9: fans are made of
+	 * CORNERS, so a face that visits `v` twice (a pinch) is two fans unless a side joins them.
+	 * @param {number} v */
 	_fanCount(v) {
-		const faces = this.vertexFaces(v);
-		if (faces.length <= 1) return faces.length;
-		const parent = new Map(faces.map((f) => [f, f]));
-		/** @param {number} f @returns {number} */
-		const find = (f) => {
-			let r = f;
+		const corners = this.vertexCorners(v);
+		if (corners.length <= 1) return corners.length;
+		const parent = new Map(corners.map((c) => [c, c]));
+		/** @param {number} c @returns {number} */
+		const find = (c) => {
+			let r = c;
 			while (parent.get(r) !== r) r = /** @type {number} */ (parent.get(r));
-			parent.set(f, r);
+			parent.set(c, r);
 			return r;
 		};
 		for (const e of this.vertexEdges(v)) {
-			const fs = this.edgeFaces(e);
-			for (let i = 1; i < fs.length; i++) parent.set(find(fs[i]), find(fs[0]));
+			// the corner at v of each face side on e: the side's own corner when it leaves v, else the next
+			let first = NONE;
+			for (const c of this.edgeCorners(e)) {
+				const at = this.cVert[c] === v ? c : this.cornerNext(c);
+				if (!parent.has(at)) continue;
+				if (first === NONE) first = at;
+				else parent.set(find(at), find(first));
+			}
 		}
-		return new Set(faces.map(find)).size;
+		return new Set(corners.map(find)).size;
 	}
 
 	/** faces grouped into edge-connected components @returns {number[][]} */
@@ -1726,6 +1804,12 @@ export class MeshKernel {
 		for (const key of FIELDS) /** @type {any} */ (this)[key] = /** @type {any} */ (next)[key];
 		for (const key of COUNTERS) /** @type {any} */ (this)[key] = /** @type {any} */ (next)[key];
 		this.attrs = next.attrs;
+		this._degAt = null; // K10: renumbered, rebuilt on next use
+		if (this.fOverlay) {
+			const old = this.fOverlay;
+			this.fOverlay = null;
+			for (const [f, slots] of old) if (fMap[f] !== NONE) this.setFaceOverlay(fMap[f], slots);
+		}
 		return { vertices: vMap, edges: eMap, faces: fMap };
 	}
 
@@ -1763,6 +1847,8 @@ export class MeshKernel {
 		for (const key of COUNTERS) out[key] = /** @type {any} */ (this)[key];
 		for (const [name, attr] of Object.entries(this.attrs))
 			out.attrs[name] = { size: attr.size, data: attr.data.slice(0, this.cTop * attr.size) };
+		// K12: overlapping-group slots, only when there are any (a plain list: [face, slots[]] pairs)
+		if (this.fOverlay) out.overlay = [...this.fOverlay].map(([f, slots]) => [f, slots.slice()]);
 		return out;
 	}
 
@@ -1794,6 +1880,7 @@ export class MeshKernel {
 		mesh.attrs = {};
 		for (const [name, attr] of Object.entries(packed.attrs ?? {}))
 			mesh.attrs[name] = { size: /** @type {any} */ (attr).size, data: /** @type {any} */ (attr).data };
+		if (Array.isArray(packed.overlay)) for (const [f, slots] of packed.overlay) if (mesh.hasFace(f)) mesh.setFaceOverlay(f, slots);
 		// capacity == length now; the grow helpers double on the next add
 		return mesh;
 	}

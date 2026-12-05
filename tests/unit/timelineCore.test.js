@@ -244,3 +244,43 @@ describe('a clip file in words', () => {
 		expect(attempt(() => describeClipFile(tp, { track: 3 }))).toEqual({ error: expect.stringContaining('tracks 0 to 0') });
 	});
 });
+
+// 77 (video desk): the AI reaches the cut and the captions through the same timeline tool
+describe('the cut and captions in words (77)', () => {
+	const mctx = {
+		...ctx,
+		media: (/** @type {string} */ ref) => (ref === 'beach.mp4' || ref === 'feedbeef00112233' ? { hash: 'feedbeef00112233', name: 'beach.mp4', kind: 'video' } : ref === 'card.png' || ref === 'cafe0011' ? { hash: 'cafe0011', name: 'card.png', kind: 'image' } : null)
+	};
+	const film = {
+		name: 'Cut',
+		tracks: [
+			{ kind: 'video', items: [{ t: 0, dur: 4, clip: 'beach.mp4' }, { t: 4, dur: 2, clip: 'card.png', trans: { kind: 'crossfade', dur: 0.5 }, fadeOut: 0.5 }] },
+			{ kind: 'title', items: [{ t: 0.5, dur: 2, text: 'Summer', sub: 'a short film', preset: 'lower' }] },
+			{ kind: 'captions', items: [{ t: 1, dur: 2, text: 'Hello there', speaker: 'Ana' }] }
+		]
+	};
+	it('creates video, title and caption tracks the document understands', () => {
+		const { doc } = buildSequence(film, {}, mctx);
+		expect(doc.tracks.map((/** @type {any} */ t) => t.kind)).toEqual(['video', 'title', 'caption']);
+		expect(doc.tracks[0].items[0]).toMatchObject({ src: 'feedbeef00112233', name: 'beach.mp4', media: 'video' });
+		expect(doc.tracks[0].items[1]).toMatchObject({ media: 'image', trans: { kind: 'crossfade', dur: 0.5 }, fadeOut: 0.5 });
+		expect(doc.tracks[1].items[0]).toMatchObject({ text: 'Summer', sub: 'a short film', preset: 'lower' });
+		expect(doc.tracks[2].items[0]).toMatchObject({ text: 'Hello there', speaker: 'Ana' });
+	});
+	it('edits a cue and takes a transition off, and reads them back in its own words', () => {
+		const { id, doc } = buildSequence(film, {}, mctx);
+		const cue = doc.tracks[2].items[0].id;
+		const still = doc.tracks[0].items[1].id;
+		const r = editSequenceDoc(doc, { change: [{ id: cue, text: 'Hi' }, { id: still, trans: null }] }, { [id]: doc }, mctx);
+		expect(r.doc.tracks[2].items[0]).toMatchObject({ text: 'Hi', speaker: 'Ana' });
+		expect(r.doc.tracks[0].items[1].trans).toBeUndefined();
+		const read = describeSequence(r.doc, () => '', { full: true });
+		expect(JSON.stringify(read)).toContain('Hi');
+	});
+	it('refuses what it cannot place', () => {
+		expect(attempt(() => buildSequence({ tracks: [{ kind: 'video', items: [{ t: 0, clip: 'nope.mp4' }] }] }, {}, mctx)).error).toMatch(/no video or image/);
+		expect(attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, preset: 'huge' }] }] }, {}, mctx)).error).toMatch(/preset/);
+		expect(attempt(() => buildSequence({ tracks: [{ kind: 'caption', items: [{ t: 0 }] }] }, {}, mctx)).error).toMatch(/needs text/);
+		expect(attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, trans: 'spin' }] }] }, {}, mctx)).error).toMatch(/crossfade/);
+	});
+});

@@ -25,6 +25,7 @@ function find(parent, x) {
 }
 
 /** next corner in the face (flat arrays) */
+/** @param {any} mesh @param {any} c */
 function nextCorner(mesh, c) {
 	const f = mesh.cFace[c];
 	const first = mesh.fFirst[f];
@@ -37,6 +38,7 @@ function nextCorner(mesh, c) {
  * accepted by `inSet`); otherwise NONE. `why` (optional) receives 'open' | 'seam' | 'nonManifold' |
  * 'winding' | 'outside'.
  */
+/** @param {any} mesh @param {any} c @param {any} seams @param {any} inSet @param {any} why */
 function joinPartner(mesh, c, seams, inSet, why) {
 	const e = mesh.cEdge[c];
 	let c0 = mesh.eCorner[e];
@@ -77,9 +79,10 @@ function joinPartner(mesh, c, seams, inSet, why) {
 /**
  * Split vertices: union the corners of `faces` that share a vertex across a joining edge. Every
  * class is one island vertex (a seam therefore gives the two sides their own copies).
- * @returns {{ cornerSplit: Int32Array (by global corner, -1 outside), count: number,
- *   splitVertex: Int32Array (kernel vertex of each split vertex), boundarySides: number, sides: number }}
+ * @returns {{ cornerSplit: Int32Array, count: number,
+ *   splitVertex: Int32Array, boundarySides: number, sides: number }}
  */
+/** @param {any} mesh @param {any} faces @param {any} seams @param {any} inSet */
 function splitVertices(mesh, faces, seams, inSet) {
 	const parent = new Int32Array(mesh.cTop);
 	for (let i = 0; i < parent.length; i++) parent[i] = i;
@@ -136,6 +139,7 @@ function splitVertices(mesh, faces, seams, inSet) {
  * Boundary loops of an island over its split vertices: each boundary side goes split(c) ->
  * split(next c). Returns loops as split-vertex lists with their 3D length.
  */
+/** @param {any} mesh @param {any} faces @param {any} seams @param {any} inSet @param {any} split */
 function islandBoundaryLoops(mesh, faces, seams, inSet, split) {
 	/** @type {Map<number, number[]>} */
 	const out = new Map();
@@ -349,8 +353,8 @@ export function unwrapIsland(mesh, faces, seams = new Set(), opts = {}) {
 		}
 
 	// pins
-	let pins = opts.pins;
-	if (!pins) pins = choosePins(mesh, faces, seams, inSet, split);
+	/** @type {number[]} */
+	const pins = opts.pins ?? choosePins(mesh, faces, seams, inSet, split);
 	const [pa, pb] = pins;
 	const pinDist = Math.max(dist3(P, split.splitVertex[pa], split.splitVertex[pb]), 1e-9);
 	const free = new Uint8Array(n); // 1 = solved for
@@ -375,7 +379,7 @@ export function unwrapIsland(mesh, faces, seams = new Set(), opts = {}) {
 	const Np = new Float64Array(2 * n);
 
 	/** out = A^T A v (all columns), returns |A v|^2 */
-	const applyN = (v, out) => {
+	const applyN = (/** @type {Float64Array} */ v, /** @type {Float64Array} */ out) => {
 		out.fill(0);
 		let qq = 0;
 		for (let k = 0; k < triCount; k++) {
@@ -497,16 +501,19 @@ export function unwrapIsland(mesh, faces, seams = new Set(), opts = {}) {
 	};
 }
 
+/** @param {any} adj1 @param {any} adj2 @param {any} opp */
 function angleFrom(adj1, adj2, opp) {
 	const c = (adj1 * adj1 + adj2 * adj2 - opp * opp) / (2 * adj1 * adj2);
 	return Math.acos(Math.max(-1, Math.min(1, c)));
 }
 
+/** @param {any} P @param {any} a @param {any} b */
 function dist3(P, a, b) {
 	return Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
 }
 
 /** the two far ends of the longest boundary loop (double sweep), else of the whole island */
+/** @param {any} mesh @param {any} faces @param {any} seams @param {any} inSet @param {any} split */
 function choosePins(mesh, faces, seams, inSet, split) {
 	const loops = islandBoundaryLoops(mesh, faces, seams, inSet, split);
 	let cand;
@@ -517,7 +524,7 @@ function choosePins(mesh, faces, seams, inSet, split) {
 		cand = Array.from({ length: split.count }, (_, i) => i);
 	}
 	const P = mesh.vPos;
-	const far = (from) => {
+	const far = (/** @type {number} */ from) => {
 		let best = cand[0];
 		let bestD = -1;
 		for (const v of cand) {
@@ -535,6 +542,7 @@ function choosePins(mesh, faces, seams, inSet, split) {
 }
 
 /** planar projection on the area-weighted normal, aligned by a similarity so the pins land on (0,0), (d,0) */
+/** @param {any} mesh @param {any} faces @param {any} split @param {any} x @param {any} pa @param {any} pb @param {any} pinDist */
 function projectInit(mesh, faces, split, x, pa, pb, pinDist) {
 	let nx = 0, ny = 0, nz = 0;
 	const fn = [0, 0, 0];
@@ -580,6 +588,7 @@ function projectInit(mesh, faces, split, x, pa, pb, pinDist) {
 	}
 }
 
+/** @param {any} mesh @param {any} faces @param {any} split @param {any} x @param {any} free @param {any} pa @param {any} pb */
 function fillOrphans(mesh, faces, split, x, free, pa, pb) {
 	const known = new Uint8Array(split.count);
 	for (let j = 0; j < split.count; j++) known[j] = free[j] || j === pa || j === pb ? 1 : 0;
@@ -614,9 +623,11 @@ function fillOrphans(mesh, faces, split, x, free, pa, pb) {
 }
 
 /** flips, angle distortion (degrees), area ratio spread over the live triangles */
+/** @param {any} tv @param {any} tArea @param {any} tAng @param {any} x @param {any} triCount */
 function distortion(tv, tArea, tAng, x, triCount) {
 	let areaUV = 0;
 	let pos = 0, neg = 0;
+	/** @type {number[]} */
 	const ratios = [];
 	let maxAngle = 0, sumAngle = 0, nAngle = 0;
 	const sArea = new Float64Array(triCount);
@@ -632,7 +643,7 @@ function distortion(tv, tArea, tAng, x, triCount) {
 		else neg++;
 	}
 	const sign = pos >= neg ? 1 : -1;
-	const total3D = tArea.reduce((acc, a) => acc + a, 0) || 1;
+	const total3D = tArea.reduce((/** @type {number} */ acc, /** @type {number} */ a) => acc + a, 0) || 1;
 	const norm = areaUV / total3D || 1;
 	for (let k = 0; k < triCount; k++) {
 		if (tArea[k] === 0) continue;
@@ -657,8 +668,8 @@ function distortion(tv, tArea, tAng, x, triCount) {
 	}
 	const flipped = Math.min(pos, neg);
 	ratios.sort((a, b) => a - b);
-	const pick = (q) => ratios[Math.min(ratios.length - 1, Math.floor(q * (ratios.length - 1)))];
-	const spread = (lo, hi) => (lo > 0 ? hi / lo : Infinity);
+	const pick = (/** @type {number} */ q) => ratios[Math.min(ratios.length - 1, Math.floor(q * (ratios.length - 1)))];
+	const spread = (/** @type {number} */ lo, /** @type {number} */ hi) => (lo > 0 ? hi / lo : Infinity);
 	return {
 		areaUV,
 		flipped,
@@ -677,7 +688,7 @@ function distortion(tv, tArea, tAng, x, triCount) {
  * `margin` (in uv units) around every box; the common scale is the largest one that fits (bisection).
  * Mutates each island's splitUV and returns { scale, boxes }.
  * @param {{ splitUV: Float64Array, splitCount: number, area3D: number, areaUV: number }[]} islands
- * @param {{ margin?: number }} [opts]
+ * @param {{ margin?: number, rotate?: boolean }} [opts]
  */
 export function packIslands(islands, opts = {}) {
 	const g = opts.margin ?? 0.01;
@@ -699,7 +710,7 @@ export function packIslands(islands, opts = {}) {
 		return { k, uMin, vMin, w: Math.max(uMax - uMin, 1e-12), h: Math.max(vMax - vMin, 1e-12), x: 0, y: 0 };
 	});
 	const order = boxes.map((_, i) => i).sort((a, b) => boxes[b].h - boxes[a].h);
-	const place = (s, commit) => {
+	const place = (/** @type {number} */ s, /** @type {boolean} */ commit) => {
 		let cx = g, cy = g, shelfH = 0;
 		for (const i of order) {
 			const w = boxes[i].w * s, h = boxes[i].h * s;
@@ -746,12 +757,13 @@ export function packIslands(islands, opts = {}) {
 }
 
 /** rotate an island's splitUV in place to its minimum-area bounding box, taller than wide */
+/** @param {any} isl */
 function alignIsland(isl) {
 	const x = isl.splitUV;
 	const n = isl.splitCount;
 	if (n < 3) return;
 	const idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => x[2 * a] - x[2 * b] || x[2 * a + 1] - x[2 * b + 1]);
-	const cross = (o, a, b) => (x[2 * a] - x[2 * o]) * (x[2 * b + 1] - x[2 * o + 1]) - (x[2 * a + 1] - x[2 * o + 1]) * (x[2 * b] - x[2 * o]);
+	const cross = (/** @type {number} */ o, /** @type {number} */ a, /** @type {number} */ b) => (x[2 * a] - x[2 * o]) * (x[2 * b + 1] - x[2 * o + 1]) - (x[2 * a + 1] - x[2 * o + 1]) * (x[2 * b] - x[2 * o]);
 	const lower = [], upper = [];
 	for (const i of idx) {
 		while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], i) <= 0) lower.pop();
@@ -953,6 +965,7 @@ export function unwrap(mesh, opts = {}) {
 	const seams = opts.seams ?? seamSetOf(mesh);
 	const only = opts.only ?? null;
 	const found = findIslands(mesh, seams, only);
+	/** @type {any[]} */
 	const problems = [...found.problems];
 	const max = opts.maxIslandTriangles ?? SEAM_UNWRAP_MAX_ISLAND;
 	/** @type {any[]} */

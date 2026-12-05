@@ -19,7 +19,7 @@ import * as THREE from 'three';
  * a triangle in OBJECT space plus its index, as `readTriangles` order
  * @typedef {{ uvs: number[][][], islands: number[][] }} UnwrapResult
  *   `uvs[i]` = the three [u,v] corners for face i; `islands` = groups of face indices
- * @typedef {(faces: UnwrapFace[], options?: any) => UnwrapResult} UnwrapBackend
+ * @typedef {(faces: UnwrapFace[], options?: any) => UnwrapResult|Promise<any>|null} UnwrapBackend
  */
 
 /** @type {Map<string, {label: string, run: UnwrapBackend}>} */

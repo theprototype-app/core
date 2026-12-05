@@ -838,7 +838,7 @@ export async function unwrapObject(uuid, backend, options = {}, onlyTris = null)
 	before.groups = before.groups ?? null;
 	targets.forEach((triIndex, k) => {
 		const corners = result.uvs[k];
-		if (corners) triangles[triIndex].uv = corners.map((pair) => [pair[0], pair[1]]);
+		if (corners) triangles[triIndex].uv = corners.map((/** @type {number[]} */ pair) => [pair[0], pair[1]]);
 	});
 	const positions = trisToPositions(triangles);
 	if (positions.length > MAX_SNAPSHOT) {

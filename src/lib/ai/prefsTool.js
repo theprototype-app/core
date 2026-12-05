@@ -23,6 +23,7 @@ import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
 import { PREFS, findPref, prefGroup, prefKey, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE, findSetting, settingSections, sectionRows, closestSettings } from './prefsCore.js';
+import { prepareOn, prepareAction } from './prepareCard.js';
 
 /** @param {import('svelte/store').Writable<any>} store */
 const ofStore = (store) => ({ read: () => get(store), write: (/** @type {any} */ v) => store.set(v) });
@@ -74,6 +75,12 @@ export async function preferenceAction(a, ctx) {
 	const asked = String(a?.name ?? '').trim();
 	const confirming = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
 	// a confirm re-call reads its own question's answer: the stored change runs (at most once), whatever else the call carries
+	// 114 row (4): a prepared change's answer is read from its card (the person's press), never through the question
+	if (confirming && String(a.confirmId).startsWith('prep-')) {
+		const prepared = findSetting(asked);
+		if (prepared?.tier === 'prepare' && prepareOn()) return prepareAction(a, prepared, ctx);
+		return ctx.fail('no prepared change "' + String(a.confirmId).slice(0, 40) + '" is open: nothing changed.');
+	}
 	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
 	const group = prefGroup(asked);
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
@@ -86,6 +93,8 @@ export async function preferenceAction(a, ctx) {
 		const where = (/** @type {import('./prefsCore.js').SettingRow} */ s) => 'Settings > ' + s.section;
 		const setting = findSetting(asked);
 		if (setting?.tier === 'never') return ctx.fail('"' + setting.label + '" is never changed by an app, not even with a question: ' + setting.reason + '. The person changes it themselves in ' + where(setting) + '.', { refused: true, never: true, tier: 'never', surface: setting.reason });
+		// 114 row (4), flag ai-prepare-card: the agent fills it, a card asks the person, only their Apply writes it
+		if (setting?.tier === 'prepare' && prepareOn()) return prepareAction(a, setting, ctx);
 		if (setting?.tier === 'prepare') return ctx.fail('"' + setting.label + '": prepare is not on yet: the person changes this in Settings (' + where(setting) + '); nothing changed.', { refused: true, tier: 'prepare', where: where(setting) });
 		if (setting?.tier === 'read') {
 			if (a.value !== undefined) return ctx.fail('"' + setting.label + '" is read only: an app never changes it; nothing changed.', { refused: true, tier: 'read' });

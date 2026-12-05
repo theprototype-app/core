@@ -376,3 +376,47 @@ export function prefChanged(row, before, after) {
 		preferences: [{ name: row.name, before, after }]
 	};
 }
+
+// ---------------------------------------------------------------- 114 row (4): PREPARE (the person presses Apply)
+// Behind the flag `ai-prepare-card` (localStorage `flag:ai-prepare-card` = `on`; absent = off: a prepare row answers
+// "prepare is not on yet"). The agent fills the change; a card on the person's own screen shows it; ONLY the person's
+// press on Apply writes it (prepareCard.js). The words are master Q2, verbatim, in ONE table: PREPARE_WORDS.
+
+/** the flag's storage key: 'on' turns the card on (dev, tests); absent = off */
+export const PREPARE_FLAG_KEY = 'flag:ai-prepare-card';
+/** how long the card stays when nobody presses (master Q2: 10 minutes), ms */
+export const PREPARE_TTL_MS = 10 * 60 * 1000;
+
+/** master Q2, verbatim (the owner's OK on these words is relayed by claude:2 before the card merges) */
+export const PREPARE_WORDS = Object.freeze({
+	prompt: '<agent name> prepared a change: <row> from <old> to <new>. Apply it?',
+	apply: 'Apply',
+	notNow: 'Not now',
+	waiting: 'waiting for the person'
+});
+
+/** a value as the card says it @param {any} v */
+const cardValue = (v) => (v === true ? 'on' : v === false ? 'off' : String(v));
+
+/** the card's one line @param {string} agent @param {string} row @param {any} old @param {any} now */
+export const prepareText = (agent, row, old, now) =>
+	PREPARE_WORDS.prompt.replace('<agent name>', agent).replace('<row>', row).replace('<old>', cardValue(old)).replace('<new>', cardValue(now));
+
+/** the prepare rows an app can fill today (each bound by hand in prepareCard.js; the other prepare rows answer "cannot be
+ * prepared yet"). Names are the map's names (SETTINGS_MAP), shapes are PREFS' (prefValue reads them) @type {readonly Pref[]} */
+export const PREPARE_PREFS = Object.freeze(
+	/** @type {any[]} */ ([
+		{ name: 'autosave', label: 'Autosave', where: 'Settings > Scene', type: 'bool' },
+		{ name: 'auto_restore_on_load', label: 'Auto-restore on load', where: 'Settings > Scene', type: 'bool' },
+		{ name: 'keep_automatic_checkpoints', label: 'Keep automatic checkpoints', where: 'Settings > Scene > Checkpoints', type: 'bool' },
+		{ name: 'auto_checkpoints_on_large_scenes', label: 'Auto checkpoints on large scenes', where: 'Settings > Scene > Checkpoints', type: 'bool' },
+		{ name: 'automatic_checkpoint_every', label: 'Automatic checkpoint every', where: 'Settings > Scene > Checkpoints', type: 'enum', values: ['5', '10', '30', '60'], stored: { 5: 5, 10: 10, 30: 30, 60: 60 } },
+		{ name: 'keep_versions_per_scene', label: 'Keep versions per scene', where: 'Settings > Explorer', type: 'number', min: 0, max: 200 },
+		{ name: 'keep_a_recycle_bin', label: 'Keep a recycle bin', where: 'Settings > Explorer', type: 'bool' },
+		{ name: 'keep_deleted_files_after_a_reload', label: 'Keep deleted files after a reload', where: 'Settings > Explorer', type: 'bool' },
+		{ name: 'deleted_files_log', label: 'Deleted files log', where: 'Settings > Explorer', type: 'bool' }
+	]).map((p) => Object.freeze({ ...p, group: 'prepare' }))
+);
+
+/** a prepare row an app can fill, by its map name @param {string} name */
+export const findPreparePref = (name) => PREPARE_PREFS.find((p) => p.name === name) ?? null;

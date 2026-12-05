@@ -269,7 +269,7 @@ function endRun(run, opts) {
 	releaseProps(run.id);
 	// 77 C1: a paused PREVIEW parks its playhead, and its cues stay up under it (like a scrub)
 	if (run.mode !== 'preview' || opts.restore || run.done) hideSubtitles(run.id);
-	if (program?.id === run.id \&\& !program.scrub) program = null;
+	if (program?.id === run.id && !program.scrub) program = null;
 	seqTransport.update((map) => {
 		const cur = map[run.id];
 		return cur ? { ...map, [run.id]: { ...cur, playing: false } } : map;

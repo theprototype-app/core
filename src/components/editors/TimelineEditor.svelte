@@ -116,8 +116,7 @@
 		snapTargets,
 		contentEnd,
 		MIN_ITEM,
-		clamp,
-		isTrackKind
+		clamp
 	} from '$lib/sequenceCore';
 	import {
 		splitAt,
@@ -1489,7 +1488,7 @@
 								e.stopPropagation();
 								if (e.button === 0) scrubTo(m.t, true);
 							}}
-							oncontextmenu={(e) => markerMenu(e, m)}
+							use:ownMenu={(e: MouseEvent) => markerMenu(e, m)}
 							><Icon name="flag" size={16} />{#if m.name}<span class="tl-marker-name"
 									>{m.name}</span
 								>{/if}</button

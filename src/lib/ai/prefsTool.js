@@ -22,7 +22,7 @@ import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
 import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
-import { PREFS, findPref, prefGroup, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE } from './prefsCore.js';
+import { PREFS, findPref, prefGroup, prefKey, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE, findSetting, settingSections, sectionRows, closestSettings } from './prefsCore.js';
 
 /** @param {import('svelte/store').Writable<any>} store */
 const ofStore = (store) => ({ read: () => get(store), write: (/** @type {any} */ v) => store.set(v) });
@@ -56,7 +56,6 @@ export const PREF_BINDINGS = {
 /** the stored value of one row now @param {import('./prefsCore.js').Pref} row */
 const readRow = (row) => PREF_BINDINGS[row.name].read();
 const same = (/** @type {any} */ a, /** @type {any} */ b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : a === b);
-const names = () => PREFS.map((p) => p.name).join(', ');
 
 /**
  * @typedef {object} PrefsCtx what showTool hands over (its own helpers: this file imports nothing of show's)
@@ -78,12 +77,25 @@ export async function preferenceAction(a, ctx) {
 	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
 	const group = prefGroup(asked);
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
-	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' };
+	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once. A Settings page name (' + settingSections().join(', ') + ') lists its rows with their tier.' };
+	// 114: a Settings page lists every row on it with its tier (a read: no question)
+	const page = sectionRows(prefKey(asked));
+	if (page.length) return { count: page.length, items: page.map((r) => ({ name: r.name, label: r.label, tier: r.tier })), more: 0 };
 	const row = findPref(asked);
 	if (!row) {
+		const where = (/** @type {import('./prefsCore.js').SettingRow} */ s) => 'Settings > ' + s.section;
+		const setting = findSetting(asked);
+		if (setting?.tier === 'never') return ctx.fail('"' + setting.label + '" is never changed by an app, not even with a question: ' + setting.reason + '. The person changes it themselves in ' + where(setting) + '.', { refused: true, never: true, tier: 'never', surface: setting.reason });
+		if (setting?.tier === 'prepare') return ctx.fail('"' + setting.label + '": prepare is not on yet: the person changes this in Settings (' + where(setting) + '); nothing changed.', { refused: true, tier: 'prepare', where: where(setting) });
+		if (setting?.tier === 'read') {
+			if (a.value !== undefined) return ctx.fail('"' + setting.label + '" is read only: an app never changes it; nothing changed.', { refused: true, tier: 'read' });
+			return { preference: { name: setting.name, label: setting.label, tier: 'read' }, where: where(setting) };
+		}
+		if (setting?.tier === 'ask') return ctx.fail('"' + setting.label + '" is ask once, but an app cannot change it yet: the person changes it in ' + where(setting) + '; nothing changed.', { refused: true, tier: 'ask', where: where(setting) });
+		if (setting) return ctx.fail('"' + setting.label + '" is about you, the agent, not a preference: ' + (setting.name === 'lower_its_own_screen_pace' ? 'show {"action": "pace", "pace": "calm"}' : 'not through show') + '; nothing changed.', { refused: true, tier: setting.tier });
 		const surface = neverSurface(asked);
 		if (surface) return ctx.fail('"' + asked.slice(0, 60) + '" belongs to ' + surface + ': an app never changes it, not even with a question. The person changes it themselves in Settings.', { refused: true, never: true, surface });
-		return ctx.fail('no preference "' + asked.slice(0, 60) + '" that an app can change: nothing changed. Names: ' + names() + '. ' + PREFS_NEVER_NOTE, { refused: true, preferences: PREFS.map((p) => p.name) });
+		return ctx.fail('no preference "' + asked.slice(0, 60) + '": nothing changed. Nearest: ' + closestSettings(asked).map((c) => c.name).join(', ') + '. ' + PREFS_NEVER_NOTE, { refused: true, closest: closestSettings(asked), groups: settingSections() });
 	}
 	if (a.value === undefined) return { preference: prefItem(row, ctx.mayRead ? saidValue(row, readRow(row)) : undefined), where: row.where };
 	const parsed = prefValue(row, a.value);

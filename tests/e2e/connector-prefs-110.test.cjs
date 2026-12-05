@@ -167,12 +167,19 @@ h.run(async () => {
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. Never, and nothing by guess ===');
 	const n0 = (await toasts()).length;
-	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['comfort_vignette', 'safety'], ['sharing', 'sharing']]) {
+	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['vr_comfort', 'safety'], ['sharing', 'sharing']]) {
 		const r = await call(SHOW, pref(name, true));
 		h.check(new RegExp('belongs to ' + surface).test(err(r)) && /an app never changes it, not even with a question/.test(err(r)) && !res(r).needsConfirm, `"${name}" is refused by name (${short(err(r)).slice(0, 150)})`);
 	}
 	const theme = await call(SHOW, pref('theme', 'dark'));
-	h.check(/no preference "theme" that an app can change: nothing changed/.test(err(theme)) && /gizmo_style/.test(err(theme)), `a row outside the list is refused and the names are given (${short(err(theme)).slice(0, 130)})`);
+	// 114: every Settings row answers by its own tier (the owner's approved map)
+	h.check(/"Theme" is ask once, but an app cannot change it yet/.test(err(theme)) && /nothing changed/.test(err(theme)) && !res(theme).needsConfirm, `an ask-once row with no binding says so (${short(err(theme)).slice(0, 130)})`);
+	const turning = await call(SHOW, pref('Turning', 'smooth'));
+	h.check(/"Turning" is never changed by an app, not even with a question: motion comfort/.test(err(turning)) && !res(turning).needsConfirm, `a VR comfort row is an explicit never (${short(err(turning)).slice(0, 130)})`);
+	const autosave = await call(SHOW, pref('Autosave', false));
+	h.check(/prepare is not on yet: the person changes this in Settings/.test(err(autosave)) && !res(autosave).needsConfirm, `a prepare row waits for the person (${short(err(autosave)).slice(0, 130)})`);
+	const near = await call(SHOW, pref('shadowz', 'low'));
+	h.check(/no preference "shadowz": nothing changed\. Nearest: shadow_quality/.test(err(near)) && err(near).length < 700, `no such row names the 5 nearest (${short(err(near)).slice(0, 130)})`);
 	const wrong = await call(SHOW, pref('gizmo_style', 'banana'));
 	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'auto', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
 	h.check((await cards()).length === 0 && (await toasts()).filter((t) => t.id !== 'show-line').length <= n0, 'none of them put a question up');

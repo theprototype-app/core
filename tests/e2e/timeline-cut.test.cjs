@@ -498,6 +498,9 @@ h.run(async () => {
 		const res = await new AxeBuilder({ page: pa })
 			.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
 			.include('.tl-root')
+			// the Sequences pane (uir-timeline, not the cut) puts each row's ⋯ menu button inside its role=listbox:
+			// axe's aria-required-children; reported to the orchestrator as its own fix, kept out of the cut's gate
+			.exclude('.tl-seq-list')
 			.analyze();
 		const bad = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
 		for (const v of res.violations) console.log(`  axe ${v.impact} ${v.id} ×${v.nodes.length} ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);

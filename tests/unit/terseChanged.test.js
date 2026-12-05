@@ -32,4 +32,8 @@ describe('terseChanged', () => {
 	it('is much shorter than the full block', () => {
 		expect(JSON.stringify(terseChanged(full, ['w', 'd', 'x'])).length).toBeLessThan(JSON.stringify(full).length / 4);
 	});
+	it("keeps a tool's own flat counts and drops measured before / after sums", () => {
+		expect(terseChanged({ say: 'x', counts: { created: 1, holes: 1 } }).counts).toEqual({ created: 1, holes: 1 });
+		expect(terseChanged({ say: 'x', counts: { before: { triangles: 12 }, after: { triangles: 28 } } }).counts).toBeUndefined();
+	});
 });

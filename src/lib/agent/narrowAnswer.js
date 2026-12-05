@@ -292,8 +292,16 @@ export function changedFrom(before, after, options = {}) {
 	}
 	const added = entries.filter((e) => e.what.includes('added')).length;
 	const removed = entries.filter((e) => e.what.includes('removed')).length;
-	const cb = sumCounts(pairs.map((p) => p.b?.counts ?? {}));
-	const ca = sumCounts(pairs.map((p) => p.a?.counts ?? {}));
+	// a group's counts already hold its children's: a child whose ancestor is in the sum too is not counted twice
+	/** @param {ObjectSnap | undefined} s @param {Map<string, ObjectSnap>} side @param {Set<string>} inSum */
+	const nested = (s, side, inSum) => {
+		for (let p = s?.parent, n = 0; p && n < 64; p = side.get(p)?.parent, n++) if (inSum.has(p)) return true;
+		return false;
+	};
+	const inB = new Set(pairs.filter((p) => p.b?.counts).map((p) => /** @type {ObjectSnap} */ (p.b).uuid));
+	const inA = new Set(pairs.filter((p) => p.a?.counts).map((p) => /** @type {ObjectSnap} */ (p.a).uuid));
+	const cb = sumCounts(pairs.map((p) => (nested(p.b, was, inB) ? {} : (p.b?.counts ?? {}))));
+	const ca = sumCounts(pairs.map((p) => (nested(p.a, now, inA) ? {} : (p.a?.counts ?? {}))));
 	const bb = unionBounds(pairs.map((p) => p.b?.bounds));
 	const ba = unionBounds(pairs.map((p) => p.a?.bounds));
 	return {
@@ -386,9 +394,11 @@ export function mergeChanged(own, measured) {
 export function terseChanged(block, named = []) {
 	if (!block || typeof block !== 'object' || block.preview === true) return block;
 	const own = named instanceof Set ? named : new Set(named);
-	const { objects, counts: _c, bounds: _b, size: _s, added, removed, more, ...rest } = block;
+	const { objects, counts, bounds: _b, size: _s, added, removed, more, ...rest } = block;
 	/** @type {any} */
 	const out = { ...rest };
+	// a tool's own flat record ({created: 1, holes: 1}) is its answer and stays; measured before / after sums go
+	if (counts && typeof counts === 'object' && !('before' in counts) && !('after' in counts)) out.counts = counts;
 	if (Array.isArray(objects)) {
 		const rows = objects.filter((/** @type {any} */ o) => o && !own.has(o.uuid)).map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, what: o.what }));
 		if (rows.length) out.objects = rows;

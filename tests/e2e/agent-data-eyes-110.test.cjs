@@ -128,7 +128,7 @@ h.run(async () => {
 		console.log('\n=== 2. request 4: "align these five lamps along that wall" ===');
 		const TURN = 0.5236;
 		const lampSpecs = [[-1, 2.5], [0.6, 3.1], [1.9, 1.7], [-2.2, 3.4], [2.8, 2.9]].map(([x, z], i) => ({ kind: 'primitive', primitive: 'Cylinder', params: [0.15, 0.15, 1.5], name: 'Lamp ' + (i + 1), position: [x, 0.75, z] }));
-		const seed = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [6, 2.5, 0.2], name: 'Wall', position: [0, 1.25, 0], rotation: [0, TURN, 0] }, ...lampSpecs] }));
+		const seed = json(await call(B.client, 'create_objects', { verbose: true, objects: [{ kind: 'primitive', primitive: 'Box', params: [6, 2.5, 0.2], name: 'Wall', position: [0, 1.25, 0], rotation: [0, TURN, 0] }, ...lampSpecs] }));
 		const [wallId, ...lampIds] = (seed.created ?? []).map((/** @type {any} */ c) => c.uuid);
 		h.check(!!wallId && lampIds.length === 5 && lampIds.every(Boolean), 'premise: a 6 m wall turned 30 degrees and five lamps were made');
 		h.check(seed.changed?.added === 6 && seed.changed?.objects?.length === 6 && seed.changed.objects.every((/** @type {any} */ o) => o.what[0] === 'added' && o.bounds?.after), '2. create_objects answers changed: 6 added, each with the box it fills: ' + short(seed.changed?.say));
@@ -136,7 +136,7 @@ h.run(async () => {
 		const alongDir = [Math.cos(TURN), -Math.sin(TURN)];
 		const normal = [Math.sin(TURN), Math.cos(TURN)];
 		const spots = [-2.4, -1.2, 0, 1.2, 2.4].map((s) => [s * alongDir[0] + 0.27 * normal[0], 0.75, s * alongDir[1] + 0.27 * normal[1]]);
-		const moved = await ask('request 4', 'update_objects', { updates: lampIds.map((uuid, i) => ({ uuid, position: spots[i] })) });
+		const moved = await ask('request 4', 'update_objects', { verbose: true, updates: lampIds.map((uuid, i) => ({ uuid, position: spots[i] })) });
 		h.check(moved.changed?.objects?.length === 5 && moved.changed.objects.every((/** @type {any} */ o, /** @type {number} */ i) => same(o.what, ['moved']) && near(o.position?.after?.[0], spots[i][0]) && near(o.position?.after?.[2], spots[i][2]) && Array.isArray(o.position?.before)), '2. update_objects answers changed: five moved, each from where to where: ' + short(moved.changed?.say).slice(0, 140));
 		const row = await ask('request 4', 'probe', { relate: [...lampIds, wallId] });
 		h.check(row.count === 5 && row.summary?.relation === 'in front of', '2. ONE probe {relate}: each lamp is in front of the wall: ' + short(row.summary?.say));
@@ -151,13 +151,13 @@ h.run(async () => {
 
 		console.log('\n=== 3. request 3: "… as a flat shape" ===');
 		const outline = [[-2, -1], [0.5, -1], [0.5, -1.5], [2, 0], [0.5, 1.5], [0.5, 1], [-2, 1]];
-		const traced = await ask('request 3', 'create_vector', { kind: 'path', vertices: outline, closed: true, name: 'Trace', position: [-8, 0, 0], rotation: [-90, 0, 0] });
+		const traced = await ask('request 3', 'create_vector', { verbose: true, kind: 'path', vertices: outline, closed: true, name: 'Trace', position: [-8, 0, 0], rotation: [-90, 0, 0] });
 		const traceId = traced.changed?.objects?.[0]?.uuid;
 		const box0 = traced.changed?.objects?.[0]?.bounds?.after;
 		h.check(!!traceId && traced.changed?.added === 1 && box0 && box0.min[1] < -0.3 && box0.max[1] > 0.3, '3. create_vector answers changed with the box the shape fills: it runs through the ground (y ' + box0?.min?.[1] + ' to ' + box0?.max?.[1] + '), not flat');
 		const tilted = await ask('request 3', 'probe', { relate: [traceId, 'ground'] });
 		h.check(same(tilted.relation, ['sunk into']) && tilted.a?.lies === 'tilted' && tilted.a?.tiltDeg > 20, '3. probe {relate: [shape, "ground"]} says it: ' + short(tilted.say));
-		const fixed = await ask('request 3', 'update_objects', { updates: [{ uuid: traceId, rotation: [-1.5708, 0, 0] }] });
+		const fixed = await ask('request 3', 'update_objects', { verbose: true, updates: [{ uuid: traceId, rotation: [-1.5708, 0, 0] }] });
 		h.check(fixed.changed?.objects?.[0]?.what?.includes('turned') && fixed.changed.objects[0].turnedDeg > 20, '3. the fix answers changed: turned ' + fixed.changed?.objects?.[0]?.turnedDeg + ' deg: ' + short(fixed.changed?.say).slice(0, 120));
 		const flat = await ask('request 3', 'probe', { relate: [traceId, 'ground'] });
 		h.check(same(flat.relation, ['on']) && flat.a?.lies === 'flat' && flat.a?.tiltDeg === 0, '3. … and now: ' + short(flat.say));
@@ -170,7 +170,7 @@ h.run(async () => {
 		h.check(plain.count === 6 && same(plain.items, []) && same(plain.summary?.counts, { faces: 6, triangles: 12, vertices: 8, edges: 12 }) && plain.summary?.closedLoops === 0 && plain.summary?.closed === true, '4. edit_mesh {summary: true} on the plain arm: ' + short(plain.summary?.say));
 		h.check(JSON.stringify(plain).length < 2600, '4. the summary is narrow: ' + JSON.stringify(plain).length + ' characters, no face or vertex list');
 		// the scout's first cut (n65): accepted, and wrong; its shot showed nothing
-		const cut1 = await ask('request 7', 'edit_mesh', { object: armId, select: { normal: 'top' }, ops: [{ op: 'loop_cut', cuts: 3 }] });
+		const cut1 = await ask('request 7', 'edit_mesh', { verbose: true, object: armId, select: { normal: 'top' }, ops: [{ op: 'loop_cut', cuts: 3 }] });
 		const after1 = await ask('request 7', 'edit_mesh', { object: armId, summary: true });
 		const ringsX = (/** @type {any} */ s) => (s?.loops ?? []).filter((/** @type {any} */ l) => l.around === 'x' && l.edges === 4).map((/** @type {any} */ l) => l.at).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b);
 		h.check(cut1.updated?.[0]?.ok === true && !same(ringsX(after1.summary), [-0.25, 0, 0.25]), '4. after the scout\'s first loop cut ONE summary says the rings are not there: ' + short(after1.summary?.say).slice(0, 220));
@@ -187,7 +187,7 @@ h.run(async () => {
 		const boxId = boxMade.created?.[0]?.uuid;
 		const before = await ask('taller', 'probe', { measure: [boxId + ':bottom', boxId + ':top'] });
 		h.check(before.distance === 1 && same(before.b?.point, [0, 1, 8]), '5. probe {measure: ["uuid:bottom", "uuid:top"]} = 1 m: ' + short(before.say));
-		const taller = await ask('taller', 'edit_mesh', { object: boxId, select: { normal: 'top' }, ops: [{ op: 'move', distance: 0.1 }] });
+		const taller = await ask('taller', 'edit_mesh', { verbose: true, object: boxId, select: { normal: 'top' }, ops: [{ op: 'move', distance: 0.1 }] });
 		h.check(same(taller.changed?.objects?.[0]?.size, { before: [1, 1, 1], after: [1, 1.1, 1] }) && /taller by 0\.1 m/.test(taller.changed?.say ?? ''), '5. the edit\'s own answer says it: ' + short(taller.changed?.say));
 		h.check(same(taller.changed?.bounds, { before: { min: [-0.5, 0, 7.5], max: [0.5, 1, 8.5] }, after: { min: [-0.5, 0, 7.5], max: [0.5, 1.1, 8.5] } }), '5. changed.bounds before and after (world): ' + short(taller.changed?.bounds));
 		const after = await ask('taller', 'probe', { measure: [boxId + ':bottom', boxId + ':top'] });
@@ -205,7 +205,7 @@ h.run(async () => {
 		h.check(!!(await onHost(A.page, dimId)), '6. … and changed nothing (the measurement is still on the host)');
 		const slabs = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [2, 0.4, 2], name: 'Slab', position: [8, 0.2, 8] }, { kind: 'primitive', primitive: 'Box', params: [0.6, 1, 4], name: 'Cutter', position: [8, 0.2, 8] }] }));
 		const [slabId, cutterId] = (slabs.created ?? []).map((/** @type {any} */ c) => c.uuid);
-		const cut = json(await call(B.client, 'boolean_objects', { object: slabId, cutter: cutterId, op: 'subtract' }));
+		const cut = json(await call(B.client, 'boolean_objects', { verbose: true, object: slabId, cutter: cutterId, op: 'subtract' }));
 		const slab = cut.changed?.objects?.find((/** @type {any} */ o) => o.uuid === slabId);
 		h.check(!!slab && slab.what.includes('reshaped') && slab.counts?.after?.triangles !== slab.counts?.before?.triangles && same(slab.bounds?.after, slab.bounds?.before), '6. boolean_objects answers changed: the slab reshaped, counts before and after, same box: ' + short(cut.changed?.say).slice(0, 160));
 

@@ -119,7 +119,7 @@ h.run(async () => {
 		const [wall, ...lamps] = ids;
 		await h.eventually(() => onHost(A.page, lamps[4]), (o) => !!o, 'premise: the host has the lamps', 20000);
 		// THE request, in one call
-		const al = json(await call(B.client, 'align_objects', { objects: lamps, along: wall, side: 'front', spread: 'even' }));
+		const al = json(await call(B.client, 'align_objects', { verbose: true, objects: lamps, along: wall, side: 'front', spread: 'even' }));
 		h.check(al.moved === 5 && al.side === 'front', '2. one align_objects call moved the five, in front: ' + short(al));
 		h.check(JSON.stringify(al.row?.steps) === '[1.2,1.2,1.2,1.2]' && al.row?.out?.length === 1, '2. the answer says the row: one distance out, 1.2 m steps: ' + short(al.row));
 		h.check(!!al.changed?.bounds?.before && !!al.changed?.bounds?.after, '2. the answer carries changed {bounds before, after}');

@@ -122,7 +122,7 @@ h.run(async () => {
 		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.triangles === 12, 'premise: the host has the head, 12 triangles', 20000);
 
 		console.log('\n=== 2. "name the front face of this box nose" ===');
-		const r2 = json(await call(B.client, 'edit_mesh', { object: headId, name: 'nose', select: { normal: 'front' } }));
+		const r2 = json(await call(B.client, 'edit_mesh', { verbose: true, object: headId, name: 'nose', select: { normal: 'front' } }));
 		const nose2 = (r2.parts ?? []).find((/** @type {any} */ p) => p.name === 'nose');
 		h.check(r2.ok === true && nose2?.faces === 1 && nose2.triangles === 2 && nose2.area === 1, '2. one call, in one try: the part "nose" = 1 face, 2 triangles, 1 m2: ' + short(r2.error ?? r2.parts));
 		h.check(same(r2.changed?.counts?.before, r2.changed?.counts?.after), '2. changed: the mesh itself did not change');
@@ -137,7 +137,7 @@ h.run(async () => {
 		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.triangles > 12 && o?.parts?.nose?.tris === 2, '3. on the host too: more triangles, the nose still 2', 20000);
 
 		console.log('\n=== 4. "make the nose longer" ===');
-		const r4 = json(await call(B.client, 'edit_mesh', { object: headId, select: { part: 'nose' }, ops: [{ op: 'inset', amount: 0.1 }, { op: 'extrude', distance: 0.3 }] }));
+		const r4 = json(await call(B.client, 'edit_mesh', { verbose: true, object: headId, select: { part: 'nose' }, ops: [{ op: 'inset', amount: 0.1 }, { op: 'extrude', distance: 0.3 }] }));
 		const nose4 = (r4.updated?.[0]?.parts ?? []).find((/** @type {any} */ p) => p.name === 'nose');
 		h.check(r4.updated?.[0]?.ok === true && nose4?.faces === 9, '4. one call, in one try: the nose = the 9 faces made from it (inset ring, four walls, cap): ' + short(r4.error ?? nose4));
 		h.check(nose4?.bounds?.min?.[2] === 0.5 && nose4?.bounds?.max?.[2] === 0.8, '4. it reaches from z 0.5 to 0.8: ' + short(nose4?.bounds));

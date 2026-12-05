@@ -140,7 +140,7 @@ h.run(async () => {
 		h.check(pick.picked?.mode === 'edges' && pick.picked.count === 16 && pick.picked.items?.length === 16 && pick.picked.more === 0, '3. the pick as data: 16 edges, listed (it used to be refused: "give indices, normal, box, slot or all"): ' + short(pick.error ?? pick.picked?.summary));
 		h.check(pick.picked?.loops?.length === 1 && pick.picked.loops[0].closed === true && pick.picked.loops[0].edges === 16 && same(pick.picked.loops[0].center, [0, 0.5, 0]), '3. the pick holds ONE closed loop of 16 edges, centred on the top: ' + short(pick.picked?.loops));
 		h.check(same(pick.picked?.worldBounds, { min: [2.5, 1, -0.5], max: [3.5, 1, 0.5] }), '3. its world bounds: the rim at 1 m, around x = 3: ' + short(pick.picked?.worldBounds));
-		const r6 = json(await call(B.client, 'edit_mesh', { object: cylId, select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] }));
+		const r6 = json(await call(B.client, 'edit_mesh', { verbose: true, object: cylId, select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] }));
 		const op6 = r6.updated?.[0]?.ops?.[0];
 		h.check(op6?.op === 'bevel' && op6.edges === 16 && op6.note === 'bevelled 16 edges in 1 segment', '3. one call, in one try: the 16 rim edges bevelled: ' + short(r6.error ?? op6));
 		h.check(same(r6.changed?.bounds?.before, r6.changed?.bounds?.after), '3. changed.bounds: the cylinder kept its size');
@@ -151,7 +151,7 @@ h.run(async () => {
 		h.check(cyl && cyl.open === 0 && wall === 0.48 && cap > 0.47 && cap < 0.485, '3. on the host: closed, the wall\'s top 2 cm lower (' + wall + '), the cap\'s rim about 2 cm in (' + Math.round(cap * 1000) / 1000 + ')');
 
 		console.log('\n=== 4. request 7: "add three loop cuts around the arm and pull the middle one out" ===');
-		const r7 = json(await call(B.client, 'edit_mesh', { object: armId, ops: [{ op: 'loop_cut', around: 'x', cuts: 3 }, { op: 'transform', select: { mode: 'edges', newLoop: 1 }, scale: [1, 1.5, 1.5] }] }));
+		const r7 = json(await call(B.client, 'edit_mesh', { verbose: true, object: armId, ops: [{ op: 'loop_cut', around: 'x', cuts: 3 }, { op: 'transform', select: { mode: 'edges', newLoop: 1 }, scale: [1, 1.5, 1.5] }] }));
 		const ops7 = r7.updated?.[0]?.ops ?? [];
 		h.check(ops7[0]?.op === 'loop_cut' && ops7[0].newLoops === 3 && ops7[0].note === '3 loops around x through 4 quads', '4. one call, in one try: 3 loops around x through the four long faces: ' + short(r7.error ?? ops7[0]));
 		h.check(ops7[1]?.op === 'transform' && ops7[1].edges === 4 && same(ops7[1].pivot, [0, 0, 0]), '4. the middle loop (4 edges) scaled about its own centre: ' + short(ops7[1]));

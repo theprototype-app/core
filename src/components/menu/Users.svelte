@@ -2,6 +2,7 @@
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { cameraPreviews, joinPeerPreview, previewLabel } from '$lib/cameraPreview';
 	import Icon from '../ui/Icon.svelte';
+	import { sessionPeople } from '$lib/sessionPeople'; // 1.93 B1: the one count of who is here
 	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // 53 A3: the top-right group is one tab stop; mac-keyboard-path-2: the Peers view pair too
 	import * as THREE from 'three';
@@ -194,7 +195,13 @@
 	});
 	/** the flat list: you and the people, then the agents under their own head */
 	const flatPeople = $derived(($userdata as any[]).filter((u, i) => i === 0 || kindOfRow(u) !== 'agent'));
-	const flatAgents = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) === 'agent'));
+	// 1.93 B1: the agents CONNECTED now (sessionPeople's), not every agent row the roster still holds
+	const openAgentIds = $derived(new Set($sessionPeople.agents.map((a) => a.id)));
+	const flatAgents = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) === 'agent' && openAgentIds.has(String(u[0]))));
+	/** 1.93 B1: the people on the trigger (you included, no agents): the avatars and the number agree with the Connect bar */
+	const trPeople = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) !== 'agent').slice(0, 3));
+	/** 1.93 O1: the Connect bar's one agent icon stands for the agents; the toolbar shows them only when that bar is hidden */
+	const connectBarShowsAgents = $derived($phoneShellActive || $toolbarSlots.connect !== false);
 	$effect(() => {
 		if (cardFor && !($userdata as any[]).some((u) => u[0] === cardFor!.peerId)) cardFor = null;
 	});
@@ -1345,9 +1352,9 @@
 	 already in your mesh could never show you the people who are not. -->
 {#if trShown('peers') && (($userdata && $userdata.length > 1 && $peers && $peers.openedPeers?.size > 0) || crossRooms.length > 0 || inviteRows.length > 0 || $blockedPeers.length > 0 || $olderPeers.length > 0)}
 	<div class="relative flex items-center gap-1" style:order={trOrder('peers')}>
-		{#if flatAgents.length}
-			<!-- 1.92.1 B/C: the agents sign stays on the toolbar whatever the Connect bar does (pinned, floating,
-			     compact); a press opens the list at its Agents section -->
+		{#if flatAgents.length && !connectBarShowsAgents}
+			<!-- 1.92.1 B/C, 1.93 O1: the agents sign, only while the Connect bar (whose one agent icon lists them) is
+			     hidden; a press opens the list at its Agents section -->
 			<button
 				type="button"
 				id="peers-agents-trigger"
@@ -1366,14 +1373,19 @@
 			class="hud-cell hud-tr-peers"
 			class:on={$peersPanelOpen}
 			title="Connected peers"
+			aria-label={'People here: ' + $sessionPeople.peopleCount}
 			onclick={() => peersPanelOpen.update((v) => !v)}
 		>
-			<div class="flex items-center gap-1.5 px-0.5">
-				{#each $userdata.slice(1, 4) as user (user[0])}
-					<PeerAvatar id={user[0]} row={user} size={22} speaking={$speakingPeers.includes(user[0])} class="hud-tr-av" />
-				{/each}
-			</div>
-			<span class="hud-tr-count">{$userdata.length}</span>
+			<!-- 1.93 B2: the people icon always stands by its number (a bare "1" read as nothing) -->
+			<Icon name="users" size={18} aria-hidden="true" />
+			{#if trPeople.length}
+				<div class="flex items-center gap-1.5 px-0.5">
+					{#each trPeople as user (user[0])}
+						<PeerAvatar id={user[0]} row={user} size={22} speaking={$speakingPeers.includes(user[0])} class="hud-tr-av" />
+					{/each}
+				</div>
+			{/if}
+			<span class="hud-tr-count">{$sessionPeople.peopleCount}</span>
 		</button>
 
 		{#if $peersPanelOpen}

@@ -494,6 +494,8 @@ export function simplifyRefusal(f) {
 	if (f.parametric) return 'This shape is still parametric (its Geometry settings drive it). Bake it to a mesh first.';
 	if (f.vrm) return 'VRM avatars keep their own format — simplify the model in a VRM tool.';
 	if (f.morph) return 'This mesh has morph targets (shape keys), which would not survive simplifying.';
+	// fw-mesh-features: the words are subdivProp.subdivRefusal's (this module stays import-free)
+	if (f.subdiv) return 'Apply subdivision first: this object shows a subdivided surface over its cage.';
 	if ((f.triangles ?? 0) <= MIN_TRIANGLES) return 'This mesh is already as simple as it gets.';
 	return '';
 }

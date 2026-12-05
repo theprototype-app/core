@@ -46,6 +46,7 @@ import { reduceModel, plannedTriangles, retainOriginal, originalOf, textureCapFo
 import { shortCount } from './importBudget';
 import { localOnlyRoots, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
 import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { subdivExportPatches } from './subdivProp'; // fw-mesh-features: exports write the subdivided surface
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp: exports carry no scratch `__` keys
 
 //Access objects Store
@@ -175,10 +176,12 @@ function bakedForExporter(roots) {
  * undone by the put-back. `excluded` counts every draft in the scene, as the lift did.
  * @param {any[]} roots @returns {{roots: any[], excluded: number}}
  */
-function draftsLeftOut(roots) {
-	const skip = localOnlyRoots();
-	if (!skip.length) return { roots, excluded: 0 };
-	return { roots: roots.map((root) => exportView(root, { skip })), excluded: skip.length };
+function draftsLeftOut(roots, keepLocal = false) {
+	const skip = keepLocal ? [] : localOnlyRoots();
+	// fw-mesh-features: a subdivided mesh exports its SURFACE (a GLTF is for other tools; a scene save keeps the cage)
+	const patch = subdivExportPatches(roots);
+	if (!skip.length && !patch.size) return { roots, excluded: 0 };
+	return { roots: roots.map((root) => exportView(root, { skip, patch })), excluded: skip.length };
 }
 
 /** Run the GLTFExporter over a root (or array of roots) and download it.
@@ -198,7 +201,7 @@ function exportGltf(format, input, opts = {}) {
 	const shaderDriven = opts.shaderNote === false ? 0 : shaderDrivenCount();
 	const shaderSlots = opts.shaderNote === false ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
 	// fix-batch-2 (1.45.1): a WHOLE-SCENE export leaves local objects (drafts) out
-	const drafts = opts.excludeLocal ? draftsLeftOut(Array.isArray(input) ? input : [input]) : null;
+	const drafts = draftsLeftOut(Array.isArray(input) ? input : [input], !opts.excludeLocal);
 	noteLocalObjectsExcluded(drafts?.excluded ?? 0);
 	// saves store animation BASE poses, not the current swing (88)
 	// 102 M7: "Bake constraints" keeps the constrained pose (everything else still parks)
@@ -207,7 +210,7 @@ function exportGltf(format, input, opts = {}) {
 	// geometry on the way out or the exported model pivots where it originally
 	// did. Bake on CLONES — never the live objects, which would cost them their
 	// parametric Geometry rows (meshgeo stamps faceEdited).
-	const roots = drafts ? drafts.roots : Array.isArray(input) ? input : [input];
+	const roots = drafts.roots;
 	let carriesOrigin = false;
 	for (const root of roots)
 		root?.traverse?.((/** @type {any} */ object) => {
@@ -297,8 +300,8 @@ export function gltfBytesFor(roots, opts = {}) {
 	if (!list.length) return Promise.resolve(null);
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
 	// `dropLocal` leaves them out without the note (saveAs says it once for the whole save)
-	if (opts.excludeLocal || opts.dropLocal) {
-		const drafts = draftsLeftOut(list);
+	{
+		const drafts = draftsLeftOut(list, !(opts.excludeLocal || opts.dropLocal));
 		if (opts.excludeLocal) noteLocalObjectsExcluded(drafts.excluded);
 		list = drafts.roots;
 	}

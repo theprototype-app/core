@@ -209,11 +209,15 @@ h.run(async () => {
 	fs.writeFileSync(
 		initScript,
 		`localStorage.setItem('debugStores', 'true');
+		 const roles = ${JSON.stringify({ [V.id]: 'viewer', [V.id.toLowerCase()]: 'viewer' })};
+		 const put = (h) => h.rolesInfo.set({ myId: null, myRole: 'editor', amAdmin: false, order: [], roleOf: (id) => roles[id] || roles[String(id).toLowerCase()] || 'editor', setRole: () => {} });
+		 // the dev server's own module first: the debug rows (__stores) load every lazy panel and can land after the
+		 // agent joined and declared its tools, which told the viewer (67-panels-rebase run 1)
+		 import('/src/lib/cloudHooks.js').then(put).catch(() => {});
 		 (function poll() {
 		   const h = window.__stores && window.__stores.cloudHooks;
 		   if (!h || !h.rolesInfo) return setTimeout(poll, 200);
-		   const roles = ${JSON.stringify({ [V.id]: 'viewer', [V.id.toLowerCase()]: 'viewer' })};
-		   h.rolesInfo.set({ myId: null, myRole: 'editor', amAdmin: false, order: [], roleOf: (id) => roles[id] || roles[String(id).toLowerCase()] || 'editor', setRole: () => {} });
+		   put(h);
 		 })();`
 	);
 	const toolsDir = path.join(tmp, 'tools');

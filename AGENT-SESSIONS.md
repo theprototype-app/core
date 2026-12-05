@@ -229,6 +229,13 @@ is drawn as text); an image that is not a `data:image/…;base64` URL (a panel n
 more than 60 controls, 8 tabs, 4 images (1.5 MB each) or 64 KB of spec without images. At most 6
 panels per person: a page shows 6 and refuses a 7th (you hear `closed` with `reason: "cap"`).
 
+**The person's own AI sees them too.** In the person's tab (the connector, the in-app assistant) an open
+tool panel is a row of `show {action: "panels"}` under `custom` (title, who made it, whether this person can use
+it, its controls and values). `show {action: "panel", name: "<its title>"}` brings it forward or closes it, and
+`set: {controlId: value}` / `press: "<button id>"` do what the person's hand does: the agent hears a change or a
+press from that person. The app's own panel names win a clash; a tool panel does not dock, move or collapse.
+The four tools above are the agent page's own: the connector does not list them.
+
 **In a headset** the focused panel is a board in front of the person; the controller's laser and
 trigger press its buttons, set a slider where the laser points on its track, step number fields
 (− / +) and walk its choices. Text and colour fields are read-only there.

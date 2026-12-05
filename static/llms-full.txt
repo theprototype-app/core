@@ -37,6 +37,9 @@
   `spec_path`): filed in Explorer ▸ Generated for everyone, the generator's spec
   beside it, an image placed as a card (`filter: "nearest"`, `frame`, `facing`).
   Recipe: generate pixel art with Pixling and Claude Code (in the agent guide).
+- A person's tool panels in their own tab: `show {action: "panels"}` lists open
+  ones under `custom`; `show {action: "panel", name: "<title>"}` focuses or
+  closes one, with `set: {controlId: value}` / `press: "<button id>"`.
 - Agent panels (contract 1.21): `open_panel {spec}` puts a small tool window in
   front of the person you work for — spec `{v: 1, title, controls | sections |
   tabs}`, controls slider / number / select / toggle / colour / text / textarea /

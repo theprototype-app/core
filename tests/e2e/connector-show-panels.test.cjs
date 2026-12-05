@@ -239,12 +239,15 @@ h.run(async () => {
 	await h.eventually(() => page.locator('[data-agent-panel] [data-control="scale"] input[type=range]').inputValue(), (v) => v === '5', 'the slider on screen reads 5', 5000);
 	const bad9 = await show({ action: 'panel', name: 'Sprite tool', set: { nope: 1 } });
 	h.check(/no control "nope"/.test(errOf(bad9)) && /scale slider/.test(errOf(bad9)), `an unknown control is refused with the list (${short(bad9)})`);
+	await reset(); // show is paced at 6 a minute
 	const p9 = await show({ action: 'panel', name: 'Sprite tool', press: 'render' });
 	h.check(/did not reach E2E tool/.test(errOf(p9)), `a press with no link to the tool says so, not success (${short(p9)})`);
 	const m9 = await show({ action: 'panel', name: 'Sprite tool', state: 'move', to: 'dock' });
 	h.check(/floating window/.test(errOf(m9)), `a move is refused: a tool panel is a floating window (${short(m9)})`);
+	await reset(); // show is paced at 6 a minute
 	const anim9 = await show({ action: 'panel', name: 'Animation' });
 	h.check(anim9?.result?.panel === 'Animation', 'the app\'s own panel names still resolve to the registry');
+	await reset(); // show is paced at 6 a minute
 	const c9 = await show({ action: 'panel', name: 'Sprite tool', state: 'close' });
 	h.check(c9?.result?.state === 'closed', `close closes it (${short(c9)})`);
 	await h.eventually(() => page.locator('[data-agent-panel]').count(), (n) => n === 0, 'the window is gone', 5000);

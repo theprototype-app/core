@@ -120,7 +120,7 @@ export const PERSON_AI_TOOLS = [
 				type: 'object',
 				properties: {
 					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
-					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
+					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar, or a tool panel\'s title (panels: custom); layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
 						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check'],
@@ -135,6 +135,8 @@ export const PERSON_AI_TOOLS = [
 					tags: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'publish: up to 6 tags' },
 					bundle: { type: 'boolean', description: 'publish: true also measures the bundle against the publish size limit (slower)' },
 					value: { description: 'preference: the new value' },
+					set: { type: 'object', description: 'panel, a tool panel (panels lists them under custom): control id -> value, as the person would set it' },
+					press: { type: 'string', description: 'panel, a tool panel: the id of a button to press' },
 					pane: { type: 'string', description: 'panel collapse / expand: one of the panel\'s own sidebars (panels lists paneNames: tree, files, tools, ...)' },
 					moves: { type: 'array', items: { type: 'object' }, description: 'arrange: the steps, in order (at most 12)' },
 					section: { type: 'string', description: 'Inspector / Configure Scene: a section name ("Fog", "Physics") or "Section:row"' },

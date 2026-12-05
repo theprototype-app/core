@@ -415,3 +415,4 @@ userdata.subscribe(() => queueMicrotask(retryWaiting));
 export { default as AgentPanelsView } from '../components/menu/AgentPanels.svelte';
 export { mountAgentPanelsVR, pressAgentPanelVR, setAgentPanelHead, agentPanelVRFrame, agentPanelsVRDebug } from './agentPanelsVR.js';
 export { panelHost, setPanelIdentity, receivePanelMessage, panelsPeerOpened } from './agent/panelHost.js';
+export { controlsOf } from './agentPanelCore.js';

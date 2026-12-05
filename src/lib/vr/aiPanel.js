@@ -17,7 +17,9 @@
 // 56 C7 — TALK TO AN AGENT WITH THE HEADSET ON: the panel follows the desktop window's target. With an AI
 // agent picked there (agentChat.chatTarget), the rows are that agent's conversation (its A8 steps as ⚙
 // rows), the keyboard and the mic SEND to the agent (`agentchat`, like the window's composer), Stop cancels
-// its running request, and the header names it. Text only back (no TTS in roadmap 56). agentChat.js is
+// its running request, and the header names it. SPOKEN back since fw-voice-replies: the header's speaker button is
+// the same "Speak replies" switch as the desktop window's (ai/tts.js; the reply streams feed ai/ttsPlayback.js), and
+// in a headset a speech SERVER is usually what speaks (the Quest browser has no usable voice of its own). agentChat.js is
 // store-only (the agentLog shape), so a static edge from here closes no loop.
 //
 // IMPORT-CYCLE GUARD (plan F): ai/assistant reaches ai/tools → the scene/flow family, and shortcuts already
@@ -40,6 +42,8 @@ import {
 import { aiReady, aiEnabled, aiProviders, aiActiveProvider } from '../ai/providers.js';
 import { sttConfig, sttReady } from '../ai/stt.js';
 import { dictation, startDictation, stopDictation, cancelDictation } from '../ai/sttCapture.js';
+import { ttsConfig, setTtsConfig, ttsMissing } from '../ai/tts.js'; // fw-voice-replies
+import { stopSpeaking, ttsHint } from '../ai/ttsPlayback.js';
 import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
 import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
 import { registerPanelGroupProvider, registerVRTriggerHooks } from './hooks.js';
@@ -96,6 +100,8 @@ function notice(text) {
 	vrAiNotice.set(text);
 	noticeTimer = setTimeout(() => vrAiNotice.set(''), 5000);
 }
+// fw-voice-replies: why a reply stayed silent (no voice for its language, a server error), said where the headset reads
+ttsHint.subscribe((hint) => hint && get(vrAiPanelOpen) && notice(hint));
 
 // troika rebuilds a Text's glyphs on every change, and a streamed answer changes per token: while the last
 // message streams, the mirror passes at most ~5 updates a second (plan F1); every other change goes straight through
@@ -249,7 +255,17 @@ export function handleAiAction(action) {
 		vrAiPanelOpen.set(false);
 		return;
 	}
+	if (action === 'speak') {
+		// "Speak replies", this device's switch (the desktop window's own); off also cuts the voice
+		const on = !get(ttsConfig).speak;
+		setTtsConfig({ speak: on });
+		hapticPulse(0.4, 40);
+		const missing = on ? ttsMissing() : '';
+		notice(missing ? 'Spoken replies: ' + missing + ' (Settings ▸ AI ▸ Voice on desktop)' : on ? 'Replies are spoken now' : 'Replies are text only now');
+		return;
+	}
 	if (action === 'stop') {
+		stopSpeaking();
 		if (agentMode) stopAgentRequest(get(activeChatId) ?? '');
 		else assistantRef?.stopAi();
 		return;

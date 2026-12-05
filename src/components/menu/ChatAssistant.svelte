@@ -40,6 +40,8 @@
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
+	import { ttsConfig, setTtsConfig, ttsMissing } from '$lib/ai/tts.js'; // fw-voice-replies
+	import { speaking, ttsHint } from '$lib/ai/ttsPlayback.js';
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
@@ -172,6 +174,20 @@
 		const ok = await startDictation('desktop');
 		if (!ok && $dictation.error) showToast('Voice typing: ' + $dictation.error);
 	}
+
+	// fw-voice-replies: "Speak replies", this device's switch. On = each reply is read out sentence by sentence as it
+	// arrives; the mic, Esc, a new message and Stop cut it. The engine and the voices are in Settings > AI > Voice.
+	function toggleSpeak() {
+		const on = !$ttsConfig.speak;
+		setTtsConfig({ speak: on });
+		const missing = on ? ttsMissing() : '';
+		if (missing) showToast('Spoken replies: ' + missing + '. Set it up in Settings > AI > Voice.');
+	}
+	const speakTitle = $derived(
+		!$ttsConfig.speak
+			? 'Speak replies (off)'
+			: $ttsHint || 'Speak replies (on). Esc or the mic stops the voice. Some browser voices send the text to a cloud service; choose the voice in Settings > AI > Voice.'
+	);
 
 	// autoscroll the transcript on new content
 	let lastLen = 0;
@@ -342,6 +358,19 @@
 			<!-- 56 C8: pictures for the next message (+ menu, paste, drop, Explorer drag) -->
 			<ChatAttach bind:pending disabled={inputDisabled} {vision} />
 			<button
+				id="ai-speak"
+				class="ai-mic shrink-0"
+				class:ai-speak-on={$ttsConfig.speak}
+				class:ai-speak-now={$speaking}
+				aria-label="Speak replies"
+				aria-pressed={$ttsConfig.speak}
+				title={speakTitle}
+				data-hint={$ttsHint}
+				onclick={toggleSpeak}
+			>
+				<Icon name={$ttsConfig.speak ? 'volume-2' : 'volume-x'} size={16} />
+			</button>
+			<button
 				id="ai-mic"
 				class="ai-mic shrink-0"
 				class:ai-mic-on={$dictation.state === 'recording'}
@@ -462,6 +491,13 @@
 	.ai-mic-on {
 		color: var(--ink-bad);
 		animation: ai-blink 1.2s step-end infinite;
+	}
+	/* fw-voice-replies: the switch is on (accent), and a reply is being spoken right now (a soft ring) */
+	.ai-speak-on {
+		color: var(--accent-text);
+	}
+	.ai-speak-now {
+		box-shadow: inset 0 0 0 1.5px var(--accent-text);
 	}
 	/* the streaming caret: a thin bar, not a glyph */
 	.ai-caret {

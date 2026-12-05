@@ -9,6 +9,7 @@
 	import { vrHovered, controllerIndexFor } from '$lib/vrControls'
 	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel } from '$lib/vr/aiPanel.js'
 	import { dictation } from '$lib/ai/sttCapture.js'
+	import { ttsConfig } from '$lib/ai/tts.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vrRadialMenu'
@@ -123,6 +124,17 @@
 			anchorY="middle"
 			position={[-WIDTH / 2 + 0.026, top - HEADER_H / 2 + 0.004, 0.002]}
 		/>
+		<!-- fw-voice-replies: "Speak replies", the same switch as the desktop window's -->
+		<T.Mesh name="vrai-speak" position={[WIDTH / 2 - 0.036, top - HEADER_H / 2 + 0.004, 0]}>
+			<T.CircleGeometry args={[0.009, 20]} />
+			<T.MeshBasicMaterial color={$vrHovered === 'ai:speak' ? '#4b3aa8' : $ttsConfig.speak ? '#6a55d8' : '#3a3f4a'} side={THREE.DoubleSide} />
+		</T.Mesh>
+		{#if vrIconTexture('volume-2')}
+			<T.Mesh position={[WIDTH / 2 - 0.036, top - HEADER_H / 2 + 0.004, 0.002]}>
+				<T.PlaneGeometry args={[0.011, 0.011]} />
+				<T.MeshBasicMaterial map={vrIconTexture('volume-2')} color={$ttsConfig.speak ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
+			</T.Mesh>
+		{/if}
 		<T.Mesh name="vrai-close" position={[WIDTH / 2 - 0.012, top - HEADER_H / 2 + 0.004, 0]}>
 			<T.CircleGeometry args={[0.009, 20]} />
 			<T.MeshBasicMaterial color={$vrHovered === 'ai:close' ? '#ff4000' : '#463a80'} side={THREE.DoubleSide} />

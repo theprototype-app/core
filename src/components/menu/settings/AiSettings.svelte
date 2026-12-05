@@ -84,7 +84,7 @@
 		else if (kind === 'chat:new') aiStartAdd();
 		else if (kind === 'mesh') meshStartEdit(ref);
 		else if (kind === 'mesh:new') meshStartAdd();
-		else if (kind === 'voice') nav.openSub('ai:stt', 'Voice typing', PAGE);
+		else if (kind === 'voice') nav.openSub('ai:stt', 'Voice', PAGE);
 	}
 	// T5: a missing-tool link lands on the hub, never inside a form left open earlier
 	$effect(() => {

@@ -22,6 +22,7 @@ import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
 import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
+import { speakReplies } from './tts.js'; // fw-voice-replies: the switch only (tts.js is the config leaf, no speech code)
 import { PREFS, findPref, prefGroup, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE } from './prefsCore.js';
 
 /** @param {import('svelte/store').Writable<any>} store */
@@ -44,6 +45,7 @@ export const PREF_BINDINGS = {
 	invert_look_y: ofGamepad('invertY'),
 	stick_deadzone: ofGamepad('deadzone'),
 	look_sensitivity: ofGamepad('lookSensitivity'),
+	speak_replies: ofStore(/** @type {any} */ (speakReplies)),
 	node_editor_mouse: ofStore(flowMouseBindings),
 	gizmo_style: ofStore(gizmoStyle),
 	gizmo_size: ofStore(gizmoSize),

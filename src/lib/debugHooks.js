@@ -306,6 +306,9 @@ export const DEBUG_HOOKS = [
 	['vrAiPanel', () => import('./vr/aiPanel.js')],
 	['aiStt', () => import('./ai/stt.js')],
 	['sttCapture', () => import('./ai/sttCapture.js')],
+	// fw-voice-replies: the spoken-replies config and the queue (spokenLog, feedReply, stopSpeaking)
+	['aiTts', () => import('./ai/tts.js')],
+	['ttsPlayback', () => import('./ai/ttsPlayback.js')],
 	['faceEdit', () => import('./faceEdit')],
 	['meshToolParams', () => import('./meshToolParams')],
 	['avatarModel', () => import('./avatarModel')],

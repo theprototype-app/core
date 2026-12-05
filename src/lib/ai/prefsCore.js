@@ -47,6 +47,9 @@ export const PREFS = Object.freeze(
 		{ name: 'invert_look_y', group: 'controls', label: 'Invert look Y', where: 'Settings > Input', type: 'bool' },
 		{ name: 'stick_deadzone', group: 'controls', label: 'Stick deadzone', where: 'Settings > Input', type: 'number', min: 0.05, max: 0.4 },
 		{ name: 'look_sensitivity', group: 'controls', label: 'Look sensitivity', where: 'Settings > Input', type: 'number', min: 0.5, max: 3 },
+		// fw-voice-replies (owner, 5 Dec 2026): the AI window's "Speak replies" switch. Only the switch: the voice engine, its
+		// address and key stay refused by name (NEVER: voice, speech, key, server), and nothing here opens the microphone
+		{ name: 'speak_replies', group: 'controls', label: 'Speak replies', where: 'Settings > AI > Voice', type: 'bool' },
 		{ name: 'node_editor_mouse', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
 		{
 			name: 'gizmo_style',
@@ -158,7 +161,7 @@ export const PREFS_NEVER_NOTE =
 	'Never, not even with a question: privacy, safety, consent and permission answers, sign-in, account, AI keys, connection, connected apps, sharing, publishing and payment. Every other Settings row is the person\'s own to change.';
 
 /**
- * The list as a narrow answer: {count, summary, items, more}. One page holds every row (there are at most 20).
+ * The list as a narrow answer: {count, summary, items, more}. One page holds every row (there are 21).
  * @param {string} group '' = every group @param {(row: Pref) => any} [read] the value now (absent = values are not shown)
  */
 export function prefsList(group, read) {

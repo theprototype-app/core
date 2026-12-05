@@ -1,6 +1,6 @@
 <script module>
 	// what the I4 settings search matches this section by, beyond its row names
-	export const keywords = ['voice', 'voice typing', 'speech', 'speech to text', 'stt', 'whisper', 'dictation', 'dictate', 'microphone', 'mic', 'transcription', 'openai', 'groq', 'self-hosted', 'faster-whisper', 'vr', 'ai'];
+	export const keywords = ['voice', 'voice typing', 'speech', 'speech to text', 'stt', 'whisper', 'dictation', 'dictate', 'microphone', 'mic', 'transcription', 'openai', 'groq', 'self-hosted', 'faster-whisper', 'vr', 'ai', 'speak replies', 'spoken replies', 'text to speech', 'tts', 'read aloud', 'speaker', 'kokoro', 'piper', 'russian voice'];
 </script>
 
 <script>
@@ -14,11 +14,22 @@
 	// connections hub's Voice typing row now, and the preset picker moved into the sub-page.
 	// `subpage` renders that form (the
 	// AI page passes it while the sub-page is open). Same store, same key (aiStt).
+	//
+	// fw-voice-replies: the page is "Voice" now, typing AND replies. SPOKEN REPLIES sit below the typing form in this
+	// same file (no new component: the build is at its file ceiling): the "Speak replies" switch, the engine (browser
+	// voice / OpenAI / a custom OpenAI-style server / the person's own Mac or PC), a voice PER LANGUAGE (English,
+	// Russian) with a Test each, speed and length. Config: lib/ai/tts.js, key aiTts, this device only.
 	import Section from '../ui/Section.svelte';
 	import SettingRow from '../ui/SettingRow.svelte';
 	import Segmented from '../ui/Segmented.svelte';
 	import Button from '../ui/Button.svelte';
 	import Badge from '../ui/Badge.svelte';
+	import Toggle from '../ui/Toggle.svelte';
+	import Slider from '../ui/Slider.svelte';
+	import ThemedSelect from '../ui/ThemedSelect.svelte';
+	import { TTS_PRESETS, TTS_FORMATS, LANG_NAMES, ttsConfig, setTtsConfig, setTtsVoice, applyTtsPreset, ttsMissing, ttsPresetFor, listTtsChoices, describeTtsError, browserVoiceList, loadBrowserVoices } from '$lib/ai/tts.js';
+	import { speakTest, stopSpeaking, speaking, ttsHint } from '$lib/ai/ttsPlayback.js';
+	import { VOICE_LANGS, langOf } from '$lib/ai/speakableCore.js';
 	import { STT_PRESETS, sttConfig, setSttConfig, applySttPreset, sttReady, sttPresetFor, transcribe, describeSttError, silentWav } from '$lib/ai/stt.js';
 
 	/** @type {{subpage?: boolean}} */
@@ -45,6 +56,71 @@
 
 	const preset = $derived(sttPresetFor($sttConfig.preset));
 	const ready = $derived(sttReady($sttConfig));
+	// ---- fw-voice-replies: spoken replies ----
+	const ttsPreset = $derived(ttsPresetFor($ttsConfig.preset));
+	const ttsNeeds = $derived(ttsMissing($ttsConfig));
+	const TTS_ENGINES = TTS_PRESETS.map((p) => ({ value: p.preset, label: p.short, title: p.label }));
+	/** @type {Record<string, string>} */
+	const ENGINE_NOTES = {
+		browser: 'This device’s own voices: no key, no server, nothing to download. Some browser voices (Chrome, Android) send the text to a cloud service to speak it.',
+		openai: 'OpenAI’s speech API with your key. Each spoken sentence is sent to OpenAI.',
+		custom: 'Any server with an OpenAI-style /audio/speech call (Kokoro-FastAPI, openedai-speech and others). Each spoken sentence is sent to that server.',
+		lab: 'A speech server on your own Mac or PC (Kokoro, Piper, Qwen3-TTS behind an OpenAI-style API). Type its address; the sentences stay on your machines.'
+	};
+	/** what the server offers, for the fields' suggestions (free text always works) */
+	/** @type {{models: string[], voices: string[]}} */
+	let choices = $state({ models: [], voices: [] });
+	let listNote = $state('');
+	let listing = $state(false);
+	async function loadLists() {
+		if (!ttsPreset.server) return;
+		listing = true;
+		choices = await listTtsChoices();
+		listing = false;
+		listNote = !$ttsConfig.baseUrl
+			? ''
+			: choices.models.length || choices.voices.length
+				? choices.models.length + ' models and ' + choices.voices.length + ' voices offered: pick from the fields’ lists, or type a name'
+				: 'This server offers no lists: type the model and the voice by name';
+	}
+	// the lists follow the engine, the address and the key; the device's voices are read once the page is open
+	$effect(() => {
+		void $ttsConfig.preset;
+		void $ttsConfig.baseUrl;
+		void $ttsConfig.apiKey;
+		if (!subpage) return;
+		choices = { models: [], voices: [] };
+		listNote = '';
+		if (ttsPreset.server) void loadLists();
+		else void loadBrowserVoices();
+	});
+	/** @param {string} lang */
+	const deviceVoices = (lang) => $browserVoiceList.filter((v) => langOf(v.lang) === lang);
+	/** @param {string} lang */
+	const voiceItems = (lang) => [
+		{ value: '', name: 'Automatic' },
+		...deviceVoices(lang).map((v) => ({ value: v.voiceURI, name: v.name + (v.localService ? '' : ' (online)'), title: v.lang + (v.localService ? ', on this device' : ', may use a cloud service') }))
+	];
+	/** @type {{lang: string, ok: boolean, detail: string} | null} */
+	let ttsTest = $state(null);
+	let ttsTesting = $state('');
+	/** @param {string} lang */
+	async function testVoice(lang) {
+		if (ttsTesting) {
+			stopSpeaking();
+			return;
+		}
+		ttsTesting = lang;
+		ttsTest = null;
+		try {
+			await speakTest(lang);
+			ttsTest = { lang, ok: true, detail: 'Spoken' };
+		} catch (error) {
+			if (/** @type {any} */ (error)?.name !== 'AbortError') ttsTest = { lang, ok: false, detail: error instanceof Error && error.name === 'Error' ? error.message : describeTtsError(error) };
+		}
+		ttsTesting = '';
+	}
+
 	const PRESETS = STT_PRESETS.map((p) => ({ value: p.preset, label: p.preset === 'custom' ? 'Self-hosted' : p.label, title: p.label }));
 </script>
 
@@ -80,6 +156,75 @@
 				{/snippet}
 			</SettingRow>
 		</Section>
+
+		<!-- fw-voice-replies: SPOKEN REPLIES (text to speech), the other half of the Voice page -->
+		<Section variant="card" label="Spoken replies" badge="This device">
+			<SettingRow id="row-tts-speak" label="Speak replies" description="Reads the assistant’s replies out loud as they arrive, in the AI window and in VR. The mic, Esc, Stop or a new message cuts the voice.">
+				<Toggle id="ai-tts-speak" checked={$ttsConfig.speak} label="Speak replies" onchange={() => setTtsConfig({ speak: !$ttsConfig.speak })} />
+				{#snippet extra()}
+					{#if $ttsHint}<span id="ai-tts-hint" class="stt-bad">{$ttsHint}</span>{/if}
+				{/snippet}
+			</SettingRow>
+			<SettingRow id="row-tts-preset" label="Voice engine" description={ENGINE_NOTES[$ttsConfig.preset]} wide>
+				<Segmented id="ai-tts-preset" label="Voice engine" options={TTS_ENGINES} value={$ttsConfig.preset} onchange={(v) => { applyTtsPreset(v); ttsTest = null; }} />
+				<span id="ai-tts-status"><Badge tone={ttsNeeds ? 'warn' : 'ok'} text={ttsNeeds || 'Ready'} /></span>
+			</SettingRow>
+			{#if ttsPreset.server}
+				<SettingRow id="row-tts-base" label="Base URL" description="The OpenAI-style endpoint, ending in /v1. From this https page a plain http address works only for this computer (localhost): use https for another machine." wide>
+					<input id="ai-tts-base" class="settings-text" placeholder={ttsPreset.placeholder} autocomplete="off" value={$ttsConfig.baseUrl} onchange={(e) => setTtsConfig({ baseUrl: value(e) })} />
+				</SettingRow>
+				<SettingRow id="row-tts-key" label="API key" description={ttsPreset.needsKey ? 'Needed for this provider.' : 'Only if your server asks for one.'} wide>
+					<input id="ai-tts-key" class="settings-text" type="password" placeholder="API key" autocomplete="new-password" value={$ttsConfig.apiKey} onchange={(e) => setTtsConfig({ apiKey: value(e) })} />
+				</SettingRow>
+				<SettingRow id="row-tts-lists" label="Models and voices" description="Asks the server for its lists (/models and /audio/voices). A server without them still works: type the names.">
+					<Button id="ai-tts-lists" size="sm" variant="outline" disabled={listing || !$ttsConfig.baseUrl} onclick={loadLists}>{listing ? 'Asking…' : 'Refresh'}</Button>
+					{#snippet extra()}
+						{#if listNote}<span id="ai-tts-lists-note" class="stt-note">{listNote}</span>{/if}
+					{/snippet}
+				</SettingRow>
+				<datalist id="ai-tts-models">{#each choices.models as m (m)}<option value={m}></option>{/each}</datalist>
+				<datalist id="ai-tts-voices">{#each choices.voices as v (v)}<option value={v}></option>{/each}</datalist>
+			{/if}
+			{#each VOICE_LANGS as lang (lang)}
+				{@const none = !ttsPreset.server && $browserVoiceList.length > 0 && !deviceVoices(lang).length}
+				<SettingRow
+					id={'row-tts-voice-' + lang}
+					label={LANG_NAMES[lang] + ' voice'}
+					description={ttsPreset.server
+						? 'The model and the voice for ' + LANG_NAMES[lang] + ' replies. Both blank: ' + LANG_NAMES[lang] + ' replies stay silent.'
+						: none
+							? 'This device has no ' + LANG_NAMES[lang] + ' voice: ' + LANG_NAMES[lang] + ' replies stay silent. Add one in the system’s speech settings, or choose a speech server.'
+							: 'Replies in ' + LANG_NAMES[lang] + ' use this voice.'}
+					wide
+				>
+					{#if ttsPreset.server}
+						<input id={'ai-tts-model-' + lang} class="settings-text tts-half" list="ai-tts-models" placeholder="model" aria-label={LANG_NAMES[lang] + ' model'} autocomplete="off" value={$ttsConfig.voices[lang].model} onchange={(e) => setTtsVoice(lang, { model: value(e) })} />
+						<input id={'ai-tts-voice-' + lang} class="settings-text tts-half" list="ai-tts-voices" placeholder="voice" aria-label={LANG_NAMES[lang] + ' voice'} autocomplete="off" value={$ttsConfig.voices[lang].voice} onchange={(e) => setTtsVoice(lang, { voice: value(e) })} />
+					{:else if none}
+						<span id={'ai-tts-novoice-' + lang}><Badge tone="warn" text={'No ' + LANG_NAMES[lang] + ' voice'} /></span>
+					{:else}
+						<ThemedSelect id={'ai-tts-voice-' + lang} items={voiceItems(lang)} value={$ttsConfig.voices[lang].voice} onchange={(v) => setTtsVoice(lang, { voice: v })} />
+					{/if}
+					<Button id={'ai-tts-test-' + lang} size="sm" variant="outline" disabled={!!ttsNeeds || (!!ttsTesting && ttsTesting !== lang)} onclick={() => testVoice(lang)}>{ttsTesting === lang ? ($speaking ? 'Stop' : 'Testing…') : 'Test'}</Button>
+					{#snippet extra()}
+						{#if ttsTest && ttsTest.lang === lang}
+							<span id={'ai-tts-test-result-' + lang} class={ttsTest.ok ? 'stt-ok' : 'stt-bad'}>{ttsTest.ok ? '✓' : '✗'} {ttsTest.detail}</span>
+						{/if}
+					{/snippet}
+				</SettingRow>
+			{/each}
+			<SettingRow id="row-tts-speed" label="Speed">
+				<Slider id="ai-tts-speed" label="Speaking speed" min={0.5} max={2} step={0.05} value={$ttsConfig.speed} format={(v) => v.toFixed(2) + '×'} onchange={(v) => setTtsConfig({ speed: v })} />
+			</SettingRow>
+			<SettingRow id="row-tts-length" label="How much to say" description="The first two sentences of each reply, or the whole reply (up to about 1,500 characters). Code, lists of numbers, links and ids are never read out.">
+				<Segmented id="ai-tts-length" label="How much to say" options={[{ value: 'short', label: 'First sentences' }, { value: 'full', label: 'Whole reply' }]} value={$ttsConfig.length} onchange={(v) => setTtsConfig({ length: v === 'full' ? 'full' : 'short' })} />
+			</SettingRow>
+			{#if ttsPreset.server}
+				<SettingRow id="row-tts-format" label="Audio format" description="What the server is asked for. mp3 works everywhere; wav starts fastest on a local server.">
+					<ThemedSelect id="ai-tts-format" items={TTS_FORMATS.map((f) => ({ value: f, name: f }))} value={$ttsConfig.format} onchange={(v) => setTtsConfig({ format: v })} />
+				</SettingRow>
+			{/if}
+		</Section>
 	{/if}
 </div>
 
@@ -90,6 +235,14 @@
 	.stt-ok {
 		font-size: var(--fs-desc);
 		color: var(--ink-good);
+	}
+	.stt-note {
+		font-size: var(--fs-desc);
+		color: var(--text-muted);
+	}
+	.tts-half {
+		flex: 1 1 7rem;
+		min-width: 0;
 	}
 	.stt-bad {
 		font-size: var(--fs-desc);

@@ -26,8 +26,23 @@ const load = () =>
 		throw e;
 	}));
 
+// fw-voice-replies: SPOKEN REPLIES. ttsPlayback.js (the AI window's and the VR panel's code) registers its queue here;
+// until it has loaded both calls do nothing, so the reply streams (assistant.js, agentChat.js) can call them from
+// the boot path without pulling any speech code in.
+/** @type {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void} | null} */
+let speech = null;
+/** @param {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void} | null} s */
+export const registerReplySpeech = (s) => void (speech = s);
+export const replySpeech = {
+	/** a reply as it streams: the full text so far, then once more with `final` @param {string} id @param {string} fullText @param {boolean} [final] */
+	feed: (id, fullText, final = false) => speech?.feed(id, fullText, final),
+	/** the person spoke, typed or pressed Stop: cut the voice now */
+	stop: () => speech?.stop()
+};
+
 /** Send a prompt (loads the assistant on first use). @param {string} text @param {any[]} [images] */
 export async function runPrompt(text, images = []) {
+	replySpeech.stop(); // a new message from the person ends the voice of the last answer
 	const m = await load();
 	return m.runPrompt(text, images);
 }
@@ -42,6 +57,7 @@ export function setHandedRun(stop) {
 
 /** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
 export function stopAi() {
+	replySpeech.stop();
 	handedStop?.();
 	loaded?.stopAi();
 }

@@ -57,7 +57,7 @@ import {
 	slotOfTri
 } from './meshSelectCore.js';
 // 110-mesh-words: edges mode, selection by words, the transform op, the pick as data
-import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights } from './meshWordsCore.js';
+import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights, namedSetsOn, NAMED_MAX_TRIANGLES } from './meshWordsCore.js';
 import { islandsOf } from './uvToolsCore.js';
 import { changedBlock } from '$lib/agent/narrowAnswer.js';
 import { uiStateViews } from './uiStateCore.js';
@@ -701,9 +701,19 @@ const cutsAlong = (op) => op?.op === 'loop_cut' && (op.around !== undefined || o
  * @param {any} object @param {any[]} tris @param {import('./meshWordsCore.js').Topo} topo @param {any} parsed @param {number} slots @param {string[][]} loops
  */
 function wordContext(object, tris, topo, parsed, slots, loops) {
+	// fw-mesh-tools T3: a list's context = what each of its selects needs
+	if (parsed.any) return Object.assign({}, ...parsed.any.map((/** @type {any} */ p) => wordContext(object, tris, topo, p, slots, loops)));
 	const w = parsed.words;
-	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][]}} */
+	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], tris?: any[], named?: {loops: Set<number>[], rings: Set<number>[]} | null}} */
 	const ctx = {};
+	if (w.outer) ctx.tris = tris;
+	// fw-mesh-tools T11: "loop 2" / "ring 1" = summary's own numbering, worked out on the mesh as it is now
+	if (w.named) {
+		/** @type {import('./meshFactsCore.js').NamedSets} */
+		const keep = {};
+		if (tris.length <= NAMED_MAX_TRIANGLES) meshFacts(tris, topo.faces.map((f) => f.tris), { keep });
+		ctx.named = namedSetsOn(topo, keep);
+	}
 	object.updateWorldMatrix(true, false);
 	const m = object.matrixWorld;
 	const v = new THREE.Vector3();
@@ -786,6 +796,27 @@ function shearOp(/** @type {any} */ fe, /** @type {string} */ uuid, /** @type {a
  * @returns {{tris: any[], topo: import('./meshWordsCore.js').Topo, picked: any[], outOfRange: number[], note?: string} | {error: string}}
  */
 function resolveSelection(fe, object, mode, parsed, slots, loops = []) {
+	// fw-mesh-tools T3: a list of selects = the union of what each picks, numbered on the mesh as it is now
+	if (parsed?.any) {
+		/** @type {Set<number>} */
+		const all = new Set();
+		/** @type {Set<number>} */
+		const out = new Set();
+		/** @type {string[]} */
+		const notes = [];
+		/** @type {any} */
+		let last = null;
+		for (let i = 0; i < parsed.any.length; i++) {
+			const r = resolveSelection(fe, object, mode, parsed.any[i], slots, loops);
+			if ('error' in r) return { error: '[' + i + '] ' + r.error };
+			r.picked.forEach((/** @type {any} */ row) => all.add(row.index));
+			r.outOfRange.forEach((/** @type {number} */ n) => out.add(n));
+			if (r.note) notes.push(r.note);
+			last = r;
+		}
+		const rows = mode === 'faces' ? last.topo.faces : mode === 'vertices' ? last.topo.vertices : last.topo.edges;
+		return { tris: last.tris, topo: last.topo, picked: [...all].sort((a, b) => a - b).map((n) => rows[n]), outOfRange: [...out], ...(notes.length ? { note: notes.join('; ') } : {}) };
+	}
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
 	// 110-named-parts: a part's faces on the mesh as it is NOW (an earlier op of the call may have grown it)
 	if (parsed?.base?.part) {
@@ -1266,14 +1297,16 @@ async function editMeshTool(args, opts) {
 	const { materialsOf } = await import('$lib/materialsHandler');
 	const slots = materialsOf(object).length;
 	// 110-named-parts: select {part} = the faces of a part saved on this mesh (checked here, bound again per op)
-	const bind = (/** @type {any} */ parsed) =>
+	/** @param {any} parsed @returns {string | null} */
+	const bind = (parsed) => (parsed?.any ? (parsed.any.map(bindOne).find(Boolean) ?? null) : bindOne(parsed));
+	const bindOne = (/** @type {any} */ parsed) =>
 		bindSlot(parsed?.base, slots, (ref) => slotIndexOf(materialsOf(object), ref)) ??
 		(parsed?.base?.part ? bindPart(parsed.base, readParts(object.geometry), fe.facePartitionOf(object.geometry).tris, lostPartsOf(object.geometry)) : null);
 	// 110-mesh-words: "edges" is a mode (it used to be read as faces without a word); anything else is said
-	const topMode = args.select?.mode;
+	const topMode = Array.isArray(args.select) ? args.select[0]?.mode : args.select?.mode;
 	/** @param {any} s the op's own select @param {any} op @returns {MeshMode} */
 	const modeOf = (s, op) => {
-		const m = s?.mode ?? topMode;
+		const m = (Array.isArray(s) ? s[0]?.mode : s?.mode) ?? topMode;
 		if (SELECT_MODES.includes(m)) return m;
 		if (op && !FACE_OPS.includes(op.op)) {
 			if (VERTEX_OPS.includes(op.op)) return 'vertices';
@@ -2298,6 +2331,9 @@ const SELECT = {
 	}
 };
 
+/** fw-mesh-tools T3: edit_mesh's select may be a list of selects (their union) */
+const SELECT_OR_LIST = { ...SELECT, type: ['object', 'array'], items: { type: 'object' } };
+
 export const GEOMETRY_AI_TOOLS = [
 	{
 		type: 'function',
@@ -2416,7 +2452,7 @@ export const GEOMETRY_AI_TOOLS = [
 					object: { type: 'string', description: 'the mesh uuid' },
 					summary: { type: 'boolean' }, // 110: said in the description (the listing's 600 bytes)
 					onError: { enum: ['stop', 'skip'] }, // fw-mesh-tools T4: said in the description
-					select: SELECT,
+					select: SELECT_OR_LIST,
 					// 110-mesh-words: a preview's page (the listing allowance keeps their words in the description above)
 					from: { type: 'integer' },
 					limit: { type: 'integer' },
@@ -2439,7 +2475,7 @@ export const GEOMETRY_AI_TOOLS = [
 							type: 'object',
 							properties: {
 								op: { type: 'string', enum: [...new Set([...FACE_OPS, ...VERTEX_OPS, ...EDGE_OPS])] },
-								select: SELECT,
+								select: SELECT_OR_LIST,
 								distance: { type: 'number' },
 								amount: { type: 'number' },
 								width: { type: 'number' },

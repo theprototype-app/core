@@ -1375,8 +1375,11 @@
 						]
 					},
 					"select": {
-						"type": "object",
-						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
+						"type": [
+							"object",
+							"array"
+						],
+						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\", or the name summary gives: \"loop 2\"), ring (edges: the parallel rungs; \"ring 1\" = summary's ring), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, outer (faces that see out: not a sill or floor inside an opening), largest (the biggest connected piece of the pick), island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). A list of selects [{...}, {...}] picks their union. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 						"properties": {
 							"mode": {
 								"type": "string",
@@ -1433,6 +1436,9 @@
 							"all": {
 								"type": "boolean"
 							}
+						},
+						"items": {
+							"type": "object"
 						}
 					},
 					"from": {
@@ -1519,8 +1525,11 @@
 									]
 								},
 								"select": {
-									"type": "object",
-									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
+									"type": [
+										"object",
+										"array"
+									],
+									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\", or the name summary gives: \"loop 2\"), ring (edges: the parallel rungs; \"ring 1\" = summary's ring), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, outer (faces that see out: not a sill or floor inside an opening), largest (the biggest connected piece of the pick), island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). A list of selects [{...}, {...}] picks their union. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 									"properties": {
 										"mode": {
 											"type": "string",
@@ -1577,6 +1586,9 @@
 										"all": {
 											"type": "boolean"
 										}
+									},
+									"items": {
+										"type": "object"
 									}
 								},
 								"distance": {
@@ -11612,7 +11624,10 @@
 									]
 								},
 								"select": {
-									"type": "object",
+									"type": [
+										"object",
+										"array"
+									],
 									"description": "which part of the mesh, in its OWN (local) space…",
 									"properties": {
 										"mode": {
@@ -11651,6 +11666,9 @@
 										},
 										"part": {},
 										"all": {}
+									},
+									"items": {
+										"type": "object"
 									}
 								},
 								"from": {},
@@ -11723,7 +11741,10 @@
 												]
 											},
 											"select": {
-												"type": "object",
+												"type": [
+													"object",
+													"array"
+												],
 												"description": "which part of the mesh, in its OWN (local) space…",
 												"properties": {
 													"mode": {
@@ -11762,6 +11783,9 @@
 													},
 													"part": {},
 													"all": {}
+												},
+												"items": {
+													"type": "object"
 												}
 											},
 											"distance": {},
@@ -11855,7 +11879,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading) need none. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel, dissolve, slide, extrude, fill. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. An op with no select goes on with the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts (with ops: after them). onError: \"skip\" takes back only a failing op. session: open / keep / close = the person's own Edit Mesh (keepMode: true = their mode tab stays; view = which tab). play {seconds, speed, step} plays the ops in their view; play: pause / slower / step… steers it. Distances are metres."
+							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading) need no select. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like, outer (not inside openings), largest, \"loop 2\" (summary names); a list = union. Edges: bevel, dissolve, slide, extrude, fill. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. No select = the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts (after any ops); onError: \"skip\" undoes only a failing op. session: open / keep / close = the person's own Edit Mesh (keepMode / view: their mode tab). play {seconds, speed, step} plays the ops in their view (pause / slower / step… steer it). Distances are metres."
 						},
 						"update": {
 							"type": "object",

@@ -34,7 +34,8 @@ const edgeKey = (/** @type {number} */ a, /** @type {number} */ b) => (a < b ? a
 /**
  * @param {any[]} tris triangles, each three corners {x, y, z} (own frame)
  * @param {number[][]} partition the faces, as triangle indices
- * @param {{slotOf?: (tri: any) => number, slotNames?: string[], shading?: string, primitive?: string | null, name?: string, uuid?: string, world?: {min: number[], max: number[]} | null}} [info]
+ * @param {{slotOf?: (tri: any) => number, slotNames?: string[], shading?: string, primitive?: string | null, name?: string, uuid?: string, world?: {min: number[], max: number[]} | null, keep?: NamedSets}} [info]
+ *   keep (fw-mesh-tools T11): filled with the members of each named loop and ring, for select {loop: "loop 2"}
  */
 export function meshFacts(tris, partition, info = {}) {
 	// welded vertices
@@ -158,18 +159,21 @@ export function meshFacts(tris, partition, info = {}) {
 
 	const big = tris.length > FACTS_MAX_TRIANGLES;
 	if (big) summary.note = 'over ' + FACTS_MAX_TRIANGLES + ' triangles: loops, borders, sharp edges and symmetry are not worked out';
-	else Object.assign(summary, topology(pos, faces, edges, min, max));
+	else Object.assign(summary, topology(pos, faces, edges, min, max, info.keep));
 
 	summary.say = sayFacts(summary);
 	return narrowAnswer(faces, { summary, items: false });
 }
 
+/** @typedef {{loops?: number[][][][], rings?: number[][]}} NamedSets loops: each loop's edges as [a, b] positions; rings: each ring's faces */
+
 /**
  * Loops, rings, borders, sharp edges, loose vertices, pieces, symmetry.
  * @param {number[][]} pos @param {{area: number, normal: number[], centre: number[], edges: string[], slot: number}[]} faces
  * @param {Map<string, {a: number, b: number, faces: number[], length: number}>} edges @param {number[]} min @param {number[]} max
+ * @param {NamedSets} [keep] fw-mesh-tools T11: filled with the named loops' and rings' members
  */
-function topology(pos, faces, edges, min, max) {
+function topology(pos, faces, edges, min, max, keep) {
 	/** @type {string[][]} the edges at each vertex */
 	const at = pos.map(() => []);
 	for (const [k, e] of edges) {
@@ -241,6 +245,7 @@ function topology(pos, faces, edges, min, max) {
 	};
 	const loopChains = chains([...edges.keys()], E, across);
 	const closedLoops = loopChains.filter((c) => c.closed && c.keys.length >= 3);
+	if (keep) keep.loops = closedLoops.map((c) => c.keys.map((k) => [pos[E(k).a], pos[E(k).b]]));
 	const loops = closedLoops.map((c, i) => ({ name: 'loop ' + (i + 1), edges: c.keys.length, length: r3(c.keys.reduce((s, k) => s + E(k).length, 0)), ...lie(c.keys.flatMap((k) => [E(k).a, E(k).b])) }));
 
 	// face rings: through a quad, leave by the edge opposite the one you came in by
@@ -248,7 +253,7 @@ function topology(pos, faces, edges, min, max) {
 	const opposite = (f, k) => faces[f].edges.find((x) => x !== k && E(x).a !== E(k).a && E(x).a !== E(k).b && E(x).b !== E(k).a && E(x).b !== E(k).b);
 	/** @type {Set<string>} */
 	const walked = new Set();
-	/** @type {{faces: number, closed: boolean, verts: Set<number>, lean: number[]}[]} */
+	/** @type {{faces: number, closed: boolean, verts: Set<number>, lean: number[], list: number[]}[]} */
 	const strips = [];
 	for (let f = 0; f < faces.length; f++) {
 		if (faces[f].edges.length !== 4) continue;
@@ -276,9 +281,10 @@ function topology(pos, faces, edges, min, max) {
 			}
 			// how much its faces lean along each axis: a ring goes round the axis none of them faces
 			const lean = [0, 1, 2].map((k) => ring.reduce((sum, x) => sum + Math.abs(faces[x].normal[k]), 0));
-			if (closed && ring.length >= 3) strips.push({ faces: ring.length, closed, verts: new Set(ring.flatMap((x) => faces[x].edges.flatMap((k) => [E(k).a, E(k).b]))), lean });
+			if (closed && ring.length >= 3) strips.push({ list: ring, faces: ring.length, closed, verts: new Set(ring.flatMap((x) => faces[x].edges.flatMap((k) => [E(k).a, E(k).b]))), lean });
 		}
 	}
+	if (keep) keep.rings = strips.map((s) => s.list);
 	const rings = strips.map((s, i) => {
 		const where = lie(s.verts);
 		let thin = 0;

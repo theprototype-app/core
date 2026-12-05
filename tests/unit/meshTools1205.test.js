@@ -115,3 +115,101 @@ describe('fw-mesh-tools T5: summary after ops', () => {
 		expect(JSON.stringify(r)).toMatch(/"faces":6\b/);
 	});
 });
+
+// a tunnel through a 1 m cube along z: inset the front and the back, bridge the two inner faces (picked as a LIST)
+const CENTRE = (z) => ({ box: { min: [-0.1, -0.1, z - 0.1], max: [0.1, 0.1, z + 0.1] } });
+async function tunnel() {
+	const b = box('Tunnel');
+	const r = await edit(b, {
+		ops: [
+			{ op: 'inset', select: { normal: 'front' }, amount: 0.3 },
+			{ op: 'inset', select: { normal: 'back' }, amount: 0.3 },
+			{ op: 'bridge', select: [CENTRE(0.5), CENTRE(-0.5)] }
+		]
+	});
+	return { b, r };
+}
+const tops = (b, select) => edit(b, { select: { normal: 'top', ...select }, ops: [] });
+
+describe('fw-mesh-tools T3: a list of selects = their union', () => {
+	it('two face picks in one select bridge into a tunnel (no index read from an earlier answer)', async () => {
+		const { b, r } = await tunnel();
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].ops.map((d) => d.op)).toEqual(['inset', 'inset', 'bridge']);
+		expect(r.updated[0].ops[2].faces).toBe(2);
+		// the floor of the tunnel faces up inside the cube
+		expect((await tops(b, {})).picked.count).toBe(2);
+	});
+
+	it('a preview of a list answers the union; an item error names its place', async () => {
+		const b = box();
+		const p = await edit(b, { select: [{ normal: 'top' }, { normal: 'bottom' }], ops: [] });
+		expect(p.picked.count).toBe(2);
+		const bad = await edit(b, { select: [{ normal: 'top' }, { normal: 'sideways' }], ops: [] });
+		expect(bad.error).toMatch(/\[1\]/);
+		const mixed = await edit(b, {
+			select: [{ normal: 'top' }, { mode: 'edges', border: 'top' }],
+			ops: []
+		});
+		expect(mixed.error).toMatch(/same mode/);
+	});
+});
+
+describe('fw-mesh-tools T2: outer and largest keep a normal pick out of openings', () => {
+	it('outer: the top of the cube, not the tunnel floor (its ray meets the tunnel roof)', async () => {
+		const { b } = await tunnel();
+		const p = await tops(b, { outer: true });
+		expect(p.picked.count).toBe(1);
+		expect(p.picked.bounds.min[1]).toBeCloseTo(0.5, 3);
+		expect(p.note ?? '').toMatch(/outer left out 1/);
+	});
+
+	it('largest: the biggest connected piece of the pick (the top, not the smaller floor)', async () => {
+		const { b } = await tunnel();
+		const p = await tops(b, { largest: true });
+		expect(p.picked.count).toBe(1);
+		expect(p.picked.bounds.min[1]).toBeCloseTo(0.5, 3);
+	});
+
+	it('a cornice extrude with outer leaves the tunnel floor where it was', async () => {
+		const { b } = await tunnel();
+		const r = await edit(b, {
+			select: { normal: 'top', outer: true },
+			ops: [{ op: 'extrude', distance: 0.1 }]
+		});
+		expect(r.error).toBeUndefined();
+		expect((await tops(b, {})).picked.count).toBe(2);
+		expect(r.changed.bounds.after.max[1]).toBeCloseTo(0.6, 3);
+	});
+
+	it('outer is a faces word', async () => {
+		const r = await edit(box(), { select: { mode: 'edges', normal: 'top', outer: true }, ops: [] });
+		expect(r.error).toMatch(/outer: a faces word/);
+	});
+});
+
+describe('fw-mesh-tools T11: a loop or ring by the name summary gives it', () => {
+	it('select {mode: "edges", loop: "loop 1"} picks the edges summary counts for loop 1', async () => {
+		const b = box();
+		await edit(b, { ops: [{ op: 'loop_cut', around: 'y', cuts: 1 }] });
+		const facts = await edit(b, { summary: true });
+		const s = facts.summary ?? facts;
+		expect(s.loops.length).toBeGreaterThan(0);
+		const one = s.loops[0];
+		const p = await edit(b, { select: { mode: 'edges', loop: one.name }, ops: [] });
+		expect(p.error).toBeUndefined();
+		expect(p.picked.count).toBe(one.edges);
+		const missing = await edit(b, { select: { mode: 'edges', loop: 'loop 99' }, ops: [] });
+		expect(missing.error).toMatch(/"loop 99" does not exist: summary names loop 1 to loop/);
+	});
+
+	it('select {ring: "ring 1"} picks that ring\'s faces', async () => {
+		const b = box();
+		const facts = await edit(b, { summary: true });
+		const s = facts.summary ?? facts;
+		expect(s.rings.length).toBeGreaterThan(0);
+		const p = await edit(b, { select: { ring: s.rings[0].name }, ops: [] });
+		expect(p.error).toBeUndefined();
+		expect(p.picked.count).toBe(s.rings[0].faces);
+	});
+});

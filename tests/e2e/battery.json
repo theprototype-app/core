@@ -480,6 +480,7 @@
 		"agent-scene": "agent",
 		"agent-shapes": "agent",
 		"agent-tour-110": "agent",
+		"agent-video-desk-77": "agent",
 		"agent-defects-110": "agent",
 		"agent-world": "agent",
 		"import-file": "agent"
@@ -532,6 +533,7 @@
 		"agent-scene": 240,
 		"agent-shapes": 25,
 		"agent-tour-110": 240,
+		"agent-video-desk-77": 240,
 		"agent-defects-110": 25,
 		"agent-travel": 240,
 		"agent-world": 57,

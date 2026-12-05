@@ -138,6 +138,62 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	h.check((await info(A.page, a)).tris === 12, 'undo restores it');
 
+	// ------------------------------------------- CHAINED CUTS (fw-mesh-kernel K14)
+	// each cut runs on the previous result and the cutters overlap each other's cuts: before the K14 guards (CDT
+	// clipping, a bbox-relative weld, slivers removed) the cracks accumulated (2921 open edges by step 7 in the unit row)
+	const chain = await A.page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		s.commandsHandler.sceneCommand('/clear all');
+		s.commandsHandler.sceneCommand('/create Box 2 2 2');
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const target = g.children[g.children.length - 1];
+		target.position.set(0, 0, 0);
+		let peer;
+		s.peers.subscribe((v) => (peer = v))();
+		const cutters = [];
+		const places = [
+			[0.9, 0.9, 0, 0.5, 0, 0.3],
+			[0.7, 0.9, 0.4, 0, 0.6, 0.2],
+			[-0.9, 0.8, 0.2, 0.3, 0.3, 0],
+			[-0.6, 0.9, -0.3, 0.7, 0, 0.5],
+			[0, -0.9, 0.9, 0.2, 0.9, 0.1],
+			[0.3, -0.7, 0.7, 0.4, 0.2, 0.8]
+		];
+		for (const [x, y, z, rx, ry, rz] of places) {
+			s.commandsHandler.sceneCommand('/create Box 0.8 0.8 0.8');
+			const c = g.children[g.children.length - 1];
+			c.position.set(x, y, z);
+			c.rotation.set(rx, ry, rz);
+			peer?.send({ type: 'move', uuid: c.uuid, pos: c.position.toArray(), rot: [rx, ry, rz], scale: [1, 1, 1] });
+			cutters.push(c.uuid);
+		}
+		peer?.send({ type: 'move', uuid: target.uuid, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] });
+		return { target: target.uuid, cutters };
+	});
+	await h.eventually(
+		async () => (await Promise.all(chain.cutters.map((c) => exists(B.page, c)))).every(Boolean),
+		(v) => v === true,
+		"B has all six cutters (premise)",
+		20000
+	);
+	const steps = [await info(A.page, chain.target)];
+	let chainRan = true;
+	for (const c of chain.cutters) {
+		const r = await runMenu(A.page, chain.target, c, 'Subtract');
+		chainRan = chainRan && r.result === true;
+		steps.push(await info(A.page, chain.target));
+	}
+	const volumes = steps.map((x) => x.volume.toFixed(3)).join(' > ');
+	h.check(chainRan, `six chained Subtracts all ran (${steps.map((x) => x.tris).join(', ')} triangles)`);
+	h.check(steps.every((x) => x.open === 0), `CLOSED after every cut (open edges ${steps.map((x) => x.open).join(', ')})`);
+	h.check(steps.every((x, i) => i === 0 || x.volume < steps[i - 1].volume - 1e-4), `each cut removed material: ${volumes}`);
+	const last = steps[steps.length - 1];
+	await h.eventually(() => info(B.page, chain.target), (v) => v && v.checksum === last.checksum, `B holds the chained result byte for byte (${last.checksum})`, 20000);
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	const back = await info(A.page, chain.target);
+	h.check(back.checksum === steps[steps.length - 2].checksum && back.open === 0, 'ONE undo steps back exactly one cut, still closed');
+
 	// --------------------------------------------------------------- REFUSALS
 	[a, b] = await twoBoxes(A.page, 5);
 	const pre = await info(A.page, a);

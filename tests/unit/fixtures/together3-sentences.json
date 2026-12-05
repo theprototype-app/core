@@ -1,0 +1,28 @@
+{
+	"Q2 tour question": "Let Claude show you things faster for 10 minutes? Tour mode: about one step a second. Stop any time.",
+	"Q2 tour buttons": [
+		"10 minutes",
+		"No"
+	],
+	"Q2 chip (9 min left)": "Tour mode · 9 min · Stop",
+	"Q3 server refusal (59 s)": "Too many screen actions from this connection: wait 59 s",
+	"Q4 dialog question (Always / This time / No)": "Let Claude answer the app's Save changes questions for you (Save or Cancel)?",
+	"Q4 discard question (asked each time)": "Let Claude discard your changes to Scripts/door.js? They cannot be got back.",
+	"Q4 a private dialog in run ui": "a question only you can answer",
+	"Q5 code question, widened": "Let Claude open and close code tabs for you?",
+	"Q6 chat question": "Let Claude post in this session's Chat? Everyone here sees its messages, marked as from Claude (agent).",
+	"Q7 lock question": "Let Claude lock the objects it is working on? Nobody else can change a locked object until it unlocks; you and the host can always unlock it.",
+	"Q8 button": "Undo Claude's steps",
+	"Q8 confirm (n 4, k 2)": "Undo Claude's last 4 steps? Changes others made stay. 2 steps cannot be undone because someone changed those objects since.",
+	"Q8 confirm (n 3, k 0)": "Undo Claude's last 3 steps? Changes others made stay.",
+	"Q8 buttons": [
+		"Undo",
+		"Cancel"
+	],
+	"Settings ▸ Privacy rows (kind words)": {
+		"dialog": "answer the app's Save changes questions for you (Save or Cancel)",
+		"chat": "post in this session's Chat",
+		"lock": "lock the objects it is working on",
+		"code": "open and close code tabs for you"
+	}
+}

@@ -664,3 +664,35 @@ describe('113-consent: the connector can reach rows 3-4 (show schema)', () => {
 		expect(p.choice.enum).toEqual(['save', 'cancel', 'discard']);
 	});
 });
+
+// ---------------------------------------------------------------- the consent fixture: every new sentence, word for word
+describe('113-consent: every new sentence is pinned (tests/unit/fixtures/together3-sentences.json)', () => {
+	it('matches the fixture (refresh with UPDATE_TOGETHER3_FIXTURE=1 only after the owner edits the words)', async () => {
+		const fs = await import('node:fs');
+		const FIX = new URL('./fixtures/together3-sentences.json', import.meta.url);
+		setTogether3ForTest(true);
+		const ask = (/** @type {string} */ kind, tail = '') => 'Let Claude ' + KIND_WORDS[kind] + '?' + tail;
+		const now = {
+			'Q2 tour question': W.tourPrompt('Claude'),
+			'Q2 tour buttons': [W.tourYes, W.tourNo],
+			'Q2 chip (9 min left)': W.tourChip(9) + W.tourStop,
+			'Q3 server refusal (59 s)': W.serverCap(59),
+			'Q4 dialog question (Always / This time / No)': ask('dialog'),
+			'Q4 discard question (asked each time)': W.discardPrompt('Claude', 'Scripts/door.js'),
+			'Q4 a private dialog in run ui': W.dialogHidden,
+			'Q5 code question, widened': ask('code'),
+			'Q6 chat question': ask('chat', W.chatTail('Claude')),
+			'Q7 lock question': ask('lock', W.lockTail),
+			'Q8 button': W.undoMenu('Claude'),
+			'Q8 confirm (n 4, k 2)': W.undoConfirm('Claude', 4, 2),
+			'Q8 confirm (n 3, k 0)': W.undoConfirm('Claude', 3, 0),
+			'Q8 buttons': [W.undoYes, W.undoNo],
+			'Settings ▸ Privacy rows (kind words)': { dialog: GRANT_WORDS.dialog, chat: GRANT_WORDS.chat, lock: GRANT_WORDS.lock, code: GRANT_WORDS.code }
+		};
+		if (process.env.UPDATE_TOGETHER3_FIXTURE) {
+			fs.mkdirSync(new URL('./fixtures/', import.meta.url), { recursive: true });
+			fs.writeFileSync(FIX, JSON.stringify(now, null, '\t') + '\n');
+		}
+		expect(JSON.parse(fs.readFileSync(FIX, 'utf8'))).toEqual(JSON.parse(JSON.stringify(now)));
+	});
+});

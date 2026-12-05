@@ -131,7 +131,11 @@ h.run(async () => {
 	const cut = await A.page.evaluate((u) => {
 		const fe = window.__tp.test.v1.faceEdit;
 		fe.exitFaceEdit();
-		const r = fe.meshOpOnObject(u, 'loop_cut', [], { around: 'y', cuts: 1 });
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const n = g.getObjectByProperty('uuid', u).geometry.attributes.position.count / 3;
+		// every face (edit_mesh with no select passes them all), loops around y through the side quads
+		const r = fe.meshOpOnObject(u, 'loop_cut', [...Array(n).keys()], { around: 'y', cuts: 1 });
 		fe.enterFaceEdit(u);
 		return { ready: true, ok: !!r?.ok, error: r?.error ?? null };
 	}, box);

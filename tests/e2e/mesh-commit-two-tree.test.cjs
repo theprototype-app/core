@@ -736,8 +736,28 @@ h.run(async () => {
 		let g;
 		s.objectsGroup.subscribe((v) => (g = v))();
 		const geometry = g.getObjectByProperty('uuid', uuid).geometry;
-		// triangle 0's first side sharp (bit 9), triangle 1's first side a seam (bit 8)
-		mt.storeEdges(geometry, { at: [0, 3], val: [0x200, 0x100] });
+		// two sides that are real edges: a side two triangles of the SAME stored face share is that n-gon's diagonal,
+		// not an edge, and the kernel rightly drops a mark on it (run 2 marked corners 0 + 3 and kept 1)
+		const P = geometry.attributes.position.array;
+		const key = (c) => [0, 1, 2].map((x) => Math.round(P[c * 3 + x] * 1e4)).join(',');
+		const faces = mt.readStoredFaces(geometry) ?? [];
+		const faceOf = new Map();
+		faces.forEach((f, i) => f.forEach((t) => faceOf.set(t, i)));
+		const sideOf = (c) => [key(c), key(c - (c % 3) + (((c % 3) + 1) % 3))].sort().join('|');
+		const inner = new Set();
+		for (const f of faces) {
+			const seen = new Set();
+			for (const t of f)
+				for (let k = 0; k < 3; k++) {
+					const sd = sideOf(t * 3 + k);
+					if (seen.has(sd)) inner.add(sd);
+					seen.add(sd);
+				}
+		}
+		const at = [];
+		for (let c = 0; c < P.length / 3 && at.length < 2; c++) if (!inner.has(sideOf(c))) at.push(c);
+		// the first real side sharp (bit 9), the second a seam (bit 8)
+		mt.storeEdges(geometry, { at, val: [0x200, 0x100] });
 		return mt.readStoredEdges(geometry)?.at.length ?? 0;
 	}, uuid);
 	h.check(marked === 2, `5z0. the branch stored two edge marks (premise, ${marked})`);
@@ -746,7 +766,7 @@ h.run(async () => {
 	const z1 = await agree('5z1. branch extrude of a marked mesh (meshgeo + edges) -> the release peer holds the same bytes + partition');
 	h.check(z1.facts.tris > z1pre.tris, `5z1. ...and the extrude grew the mesh (${z1pre.tris} -> ${z1.facts.tris} tris)`);
 	const z1L = await edgeInfo(L);
-	h.check(z1L.count >= 2, `5z1. ...the branch kept its marks through the kernel op (${z1L.count})`);
+	h.check(z1L.count === 2, `5z1. ...the branch kept its marks through the kernel op (${z1L.count})`);
 	const z1O = await edgeInfo(O);
 	h.check(z1O.raw === 'absent', `5z1. ...the release peer ignored the edges field (no channel: ${z1O.raw})`);
 	await release(L, uuid);

@@ -21,7 +21,7 @@ import { explorerItems, itemByHash, itemBlob, addItemFromBytes } from './explore
 import { requestAsset, sendAsset } from './assetShare';
 import { registerSceneAssetSource } from './sceneAssets';
 import { TEXT_FONTS, TEXT_FONTS_PATH, SOLID_FONTS_PATH, fontById, normalizeTextPath } from './textPathCore.js';
-import { sniffFont, fontLicence, licenceLabel, cleanFamilyName, googleCssUrl, pickGoogleFontUrl, fontFileName } from './text3dCore.js';
+import { sniffFont, fontLicence, licenceLabel, withoutColourTables, cleanFamilyName, googleCssUrl, pickGoogleFontUrl, fontFileName } from './text3dCore.js';
 
 /** the biggest font file the Library takes (a CJK family runs to ~16 MB; the shared cap is 25) */
 export const MAX_FONT_BYTES = 20 * 1024 * 1024;
@@ -151,6 +151,18 @@ function opentype() {
 	return opentypeMod;
 }
 
+/** bytes -> a Font; a font whose colour tables the parser chokes on is read without them @param {ArrayBuffer} buffer */
+async function parseFont(buffer) {
+	const ot = await opentype();
+	try {
+		return ot.parse(buffer);
+	} catch (error) {
+		const plain = withoutColourTables(buffer);
+		if (!plain) throw error;
+		return ot.parse(plain);
+	}
+}
+
 /** url -> parsed Font @type {Map<string, Promise<any>>} */
 const parsed = new Map();
 
@@ -164,8 +176,7 @@ export function fontFromUrl(url) {
 		job = (async () => {
 			const res = await fetch(url);
 			if (!res.ok) throw new Error('font fetch ' + res.status);
-			const ot = await opentype();
-			return ot.parse(await res.arrayBuffer());
+			return parseFont(await res.arrayBuffer());
 		})();
 		parsed.set(url, job);
 		job.catch(() => parsed.delete(url));
@@ -175,9 +186,8 @@ export function fontFromUrl(url) {
 
 /** @param {ArrayBuffer | Uint8Array} bytes */
 async function parseBytes(bytes) {
-	const ot = await opentype();
 	const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-	return ot.parse(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+	return parseFont(/** @type {ArrayBuffer} */ (u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)));
 }
 
 /** how long the decoder may take to start + decode before the import says so (it never hangs a caller) */

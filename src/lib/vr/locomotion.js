@@ -17,7 +17,8 @@ import { walkable as dungeonWalkable } from '../dungeonPlay';
 import { resolvePlaySettings, playPublishers } from '../playSettings';
 // 60 Q1: the spawn read every spawn path shares (a Play here override first, else the scene's)
 import { mySpawn } from '../playSpawn';
-import { locomotionPolicy, vrSpawnOffsets, yawForward } from '../locomotionPolicy';
+import { locomotionPolicy, movesViewer, vrSpawnOffsets, yawForward } from '../locomotionPolicy';
+import { arTableActive } from '../arTableState.js';
 import { resolveWalk, charControl } from '../charController';
 import { noteWalk } from '../walkPath.js';
 import { kitPlayRules } from '../kit/runtime.js';
@@ -647,7 +648,8 @@ export function heightLiftDebug() {
 
 /** 30b P3: the locomotion rules in force right now (mode + the resolved play block). */
 export function vrLocomotionNow() {
-	const mode = get(editorMode) === 'interact' ? 'interact' : 'edit';
+	// coloc-iwer29: a phone AR session moves nothing (locomotionPolicy 'phone-ar')
+	const mode = arTableActive() ? 'phone-ar' : get(editorMode) === 'interact' ? 'interact' : 'edit';
 	return locomotionPolicy(mode, resolvePlaySettings(get(globalScene)).locomotion);
 }
 
@@ -720,11 +722,13 @@ export function vrWalkStep(input) {
 
 /**
  * 30b P3: the Interact half of VRControls.svelte's stick task. Returns false in Edit (the
- * caller then runs the editor's own stick code unchanged).
+ * caller then runs the editor's own stick code unchanged). coloc-iwer29: true in a phone AR
+ * session, which moves nothing — the caller stops there (no walk, gravity or editor stick move).
  * @param {number} dt seconds @param {any} session
  */
 export function tickVRInteractLocomotion(dt, session) {
 	const policy = vrLocomotionNow();
+	if (!movesViewer(policy)) return true;
 	if (!policy.walk) return false;
 	const viewer = viewerNow();
 	if (!viewer) return true;

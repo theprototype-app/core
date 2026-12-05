@@ -271,6 +271,17 @@ describe('createSpeechQueue', () => {
 	});
 });
 
+describe('the preference row (show {action: "preference"})', () => {
+	it('speak_replies is bound to the switch and to nothing else', async () => {
+		const { PREF_BINDINGS } = await import('../../src/lib/ai/prefsTool.js');
+		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
+		PREF_BINDINGS.speak_replies.write(true);
+		expect(get(ttsConfig)).toMatchObject({ speak: true, preset: 'browser', baseUrl: '', apiKey: '' });
+		PREF_BINDINGS.speak_replies.write(false);
+		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
+	});
+});
+
 describe('the reply feed (aiState.replySpeech)', () => {
 	it('is registered by the playback module, and says nothing while the switch is off', () => {
 		// ttsPlayback is imported above: its queue is the feed now. Off = nothing is cut, queued or fetched

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { speakableText, splitSentences, createReplyCutter, detectLang, pickVoice, langOf, namesFromList, SENTENCE_MAX, SPEAK_LIMITS } from '../../src/lib/ai/speakableCore.js';
+import { speakableText, splitSentences, createReplyCutter, detectLang, pickVoice, langOf, SENTENCE_MAX, SPEAK_LIMITS } from '../../src/lib/ai/speakableCore.js';
+import { namesFromList, langOf as ttsLangOf } from '../../src/lib/ai/tts.js';
 
 // fw-voice-replies: the pure half of spoken replies. What is never said (code, JSON, ids, URLs, markdown), where a
 // streamed reply is cut into sentences, which language a reply is in and which voice speaks it.
@@ -167,6 +168,7 @@ describe('pickVoice', () => {
 		expect(langOf('ru_RU')).toBe('ru');
 		expect(langOf('EN-gb')).toBe('en');
 		expect(langOf(undefined)).toBe('');
+		for (const tag of ['ru_RU', 'EN-gb', 'de', '', undefined]) expect(ttsLangOf(tag)).toBe(langOf(tag)); // tts.js keeps a copy (the core imports nothing)
 	});
 });
 

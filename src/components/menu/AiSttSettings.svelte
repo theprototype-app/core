@@ -27,9 +27,7 @@
 	import Toggle from '../ui/Toggle.svelte';
 	import Slider from '../ui/Slider.svelte';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
-	import { TTS_PRESETS, TTS_FORMATS, LANG_NAMES, ttsConfig, setTtsConfig, setTtsVoice, applyTtsPreset, ttsMissing, ttsPresetFor, listTtsChoices, describeTtsError, browserVoiceList, loadBrowserVoices } from '$lib/ai/tts.js';
-	import { speakTest, stopSpeaking, speaking, ttsHint } from '$lib/ai/ttsPlayback.js';
-	import { VOICE_LANGS, langOf } from '$lib/ai/speakableCore.js';
+	import { TTS_PRESETS, TTS_FORMATS, LANG_NAMES, VOICE_LANGS, langOf, ttsConfig, setTtsConfig, setTtsVoice, applyTtsPreset, ttsMissing, ttsPresetFor, listTtsChoices, describeTtsError, browserVoiceList, loadBrowserVoices, speaking, ttsHint, loadPlayback } from '$lib/ai/tts.js';
 	import { STT_PRESETS, sttConfig, setSttConfig, applySttPreset, sttReady, sttPresetFor, transcribe, describeSttError, silentWav } from '$lib/ai/stt.js';
 
 	/** @type {{subpage?: boolean}} */
@@ -106,14 +104,15 @@
 	let ttsTesting = $state('');
 	/** @param {string} lang */
 	async function testVoice(lang) {
+		// the queue loads on first use (it rides the assistant's lazy chunk)
 		if (ttsTesting) {
-			stopSpeaking();
+			(await loadPlayback()).stopSpeaking();
 			return;
 		}
 		ttsTesting = lang;
 		ttsTest = null;
 		try {
-			await speakTest(lang);
+			await (await loadPlayback()).speakTest(lang);
 			ttsTest = { lang, ok: true, detail: 'Spoken' };
 		} catch (error) {
 			if (/** @type {any} */ (error)?.name !== 'AbortError') ttsTest = { lang, ok: false, detail: error instanceof Error && error.name === 'Error' ? error.message : describeTtsError(error) };
@@ -160,7 +159,7 @@
 		<!-- fw-voice-replies: SPOKEN REPLIES (text to speech), the other half of the Voice page -->
 		<Section variant="card" label="Spoken replies" badge="This device">
 			<SettingRow id="row-tts-speak" label="Speak replies" description="Reads the assistant’s replies out loud as they arrive, in the AI window and in VR. The mic, Esc, Stop or a new message cuts the voice.">
-				<Toggle id="ai-tts-speak" checked={$ttsConfig.speak} label="Speak replies" onchange={() => setTtsConfig({ speak: !$ttsConfig.speak })} />
+				<Toggle id="ai-tts-speak" checked={$ttsConfig.speak} label="Speak replies" onchange={() => { setTtsConfig({ speak: !$ttsConfig.speak }); if ($ttsConfig.speak) void loadPlayback().catch(() => {}); }} />
 				{#snippet extra()}
 					{#if $ttsHint}<span id="ai-tts-hint" class="stt-bad">{$ttsHint}</span>{/if}
 				{/snippet}

@@ -3,7 +3,7 @@ import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
 import { AiHttpError, describeAiError } from './aiErrors.js';
 import { normalizeEndpointUrl } from './url.js';
-import { namesFromList, VOICE_LANGS } from './speakableCore.js';
+import { registerSpeechLoader } from './aiState.js';
 
 // Text to speech (lane fw-voice-replies): SPOKEN REPLIES for the AI window and the VR AI panel. ONE local
 // per-device config, the stt.js pattern (plaintext safeStorage, like every AI key here). Every engine is the
@@ -40,6 +40,19 @@ export const TTS_PRESETS = [
 	{ preset: 'custom', label: 'Custom server (OpenAI-style)', short: 'Custom', server: true, baseUrl: '', defaultModel: '', defaultVoice: '', needsKey: false, placeholder: 'https://…/v1' },
 	{ preset: 'lab', label: 'Mac/PC lab (OpenAI-style)', short: 'Mac/PC lab', server: true, baseUrl: '', defaultModel: '', defaultVoice: '', needsKey: false, placeholder: 'http://127.0.0.1:PORT/v1' }
 ];
+
+/** the languages a voice is chosen for; anything else is 'other' (spoken only where a voice covers every language) */
+export const VOICE_LANGS = /** @type {const} */ (['en', 'ru']);
+/** 'ru-RU', 'ru_RU' (Android), 'RU' -> 'ru' @param {unknown} tag */
+export const langOf = (tag) =>
+	String(tag ?? '')
+		.toLowerCase()
+		.split(/[-_]/)[0];
+
+/** is a reply being spoken right now (written by the queue, ttsPlayback.js) */
+export const speaking = writable(false);
+/** why the last sentence stayed silent, in words for the switch's hint ('' = nothing to say) */
+export const ttsHint = writable('');
 
 /** @param {string} preset */
 export function ttsPresetFor(preset) {
@@ -237,6 +250,47 @@ export function describeTtsError(error) {
 	if (error instanceof Error && !(error instanceof AiHttpError) && error.name === 'Error') return error.message;
 	return describeAiError(error);
 }
+
+/**
+ * The names a speech server offers, from whatever its list looks like: OpenAI's `{data: [{id}]}`, Kokoro-FastAPI's
+ * `{voices: ["af_heart", …]}`, `[{voice_id | id | name}]`. Sorted, unique, at most 400, each at most 80 characters.
+ * @param {any} body @returns {string[]}
+ */
+export function namesFromList(body) {
+	const list = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : Array.isArray(body?.voices) ? body.voices : Array.isArray(body?.models) ? body.models : [];
+	/** @type {Set<string>} */
+	const names = new Set();
+	for (const item of list) {
+		const name = typeof item === 'string' ? item : (item?.id ?? item?.voice_id ?? item?.name ?? '');
+		if (typeof name === 'string' && name.trim() && name.length <= 80) names.add(name.trim());
+		if (names.size >= 400) break;
+	}
+	return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+// ---------------------------------------------------------------- the queue, loaded when it is first wanted
+
+/** @type {Promise<typeof import('./ttsPlayback.js')> | null} */
+let playback = null;
+/**
+ * The speech queue (ttsPlayback.js: speak, stopSpeaking, speakTest, feedReply, spokenLog). It rides the assistant's
+ * lazy chunk, so it costs the editor's boot nothing and the build no file; this is the ONE way to it.
+ * @returns {Promise<typeof import('./ttsPlayback.js')>}
+ */
+export function loadPlayback() {
+	return (playback ??= import('./assistant.js')
+		.then((m) => m.ttsPlayback)
+		.catch((e) => {
+			playback = null;
+			throw e;
+		}));
+}
+// a reply that streams while the switch is on fetches the queue (aiState keeps what streamed meanwhile)
+registerSpeechLoader(() => {
+	if (!get(ttsConfig).speak) return false;
+	void loadPlayback().catch(() => {});
+	return true;
+});
 
 // ---------------------------------------------------------------- the browser's own voices
 

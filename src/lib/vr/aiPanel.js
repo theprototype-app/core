@@ -42,8 +42,7 @@ import {
 import { aiReady, aiEnabled, aiProviders, aiActiveProvider } from '../ai/providers.js';
 import { sttConfig, sttReady } from '../ai/stt.js';
 import { dictation, startDictation, stopDictation, cancelDictation } from '../ai/sttCapture.js';
-import { ttsConfig, setTtsConfig, ttsMissing } from '../ai/tts.js'; // fw-voice-replies
-import { stopSpeaking, ttsHint } from '../ai/ttsPlayback.js';
+import { replySpeech } from '../ai/aiState.js'; // fw-voice-replies: a leaf (this module is on the play page's boot: no speech code here)
 import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
 import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
 import { registerPanelGroupProvider, registerVRTriggerHooks } from './hooks.js';
@@ -100,8 +99,13 @@ function notice(text) {
 	vrAiNotice.set(text);
 	noticeTimer = setTimeout(() => vrAiNotice.set(''), 5000);
 }
-// fw-voice-replies: why a reply stayed silent (no voice for its language, a server error), said where the headset reads
-ttsHint.subscribe((hint) => hint && get(vrAiPanelOpen) && notice(hint));
+/** fw-voice-replies: a line for the panel's notice row (VRAiPanel says why a reply stayed silent) @param {string} text */
+export const vrAiSay = (text) => void (get(vrAiPanelOpen) && notice(text));
+/** the "Speak replies" switch, handed in by VRAiPanel.svelte (the editor's lazy panel holds the speech config; this
+ * module must not) @type {(() => string) | null} */
+let speakSwitch = null;
+/** @param {(() => string) | null} toggle flips the switch and answers the line to show */
+export const registerVrSpeakSwitch = (toggle) => void (speakSwitch = toggle);
 
 // troika rebuilds a Text's glyphs on every change, and a streamed answer changes per token: while the last
 // message streams, the mirror passes at most ~5 updates a second (plan F1); every other change goes straight through
@@ -257,15 +261,12 @@ export function handleAiAction(action) {
 	}
 	if (action === 'speak') {
 		// "Speak replies", this device's switch (the desktop window's own); off also cuts the voice
-		const on = !get(ttsConfig).speak;
-		setTtsConfig({ speak: on });
 		hapticPulse(0.4, 40);
-		const missing = on ? ttsMissing() : '';
-		notice(missing ? 'Spoken replies: ' + missing + ' (Settings ▸ AI ▸ Voice on desktop)' : on ? 'Replies are spoken now' : 'Replies are text only now');
+		if (speakSwitch) notice(speakSwitch());
 		return;
 	}
 	if (action === 'stop') {
-		stopSpeaking();
+		replySpeech.stop();
 		if (agentMode) stopAgentRequest(get(activeChatId) ?? '');
 		else assistantRef?.stopAi();
 		return;

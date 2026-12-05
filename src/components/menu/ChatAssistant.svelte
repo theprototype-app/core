@@ -40,8 +40,7 @@
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
-	import { ttsConfig, setTtsConfig, ttsMissing } from '$lib/ai/tts.js'; // fw-voice-replies
-	import { speaking, ttsHint } from '$lib/ai/ttsPlayback.js';
+	import { ttsConfig, setTtsConfig, ttsMissing, speaking, ttsHint, loadPlayback } from '$lib/ai/tts.js'; // fw-voice-replies (the queue itself loads lazily)
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
@@ -180,6 +179,7 @@
 	function toggleSpeak() {
 		const on = !$ttsConfig.speak;
 		setTtsConfig({ speak: on });
+		if (on) void loadPlayback().catch(() => {}); // fetched on the press, so the first reply is not kept waiting
 		const missing = on ? ttsMissing() : '';
 		if (missing) showToast('Spoken replies: ' + missing + '. Set it up in Settings > AI > Voice.');
 	}

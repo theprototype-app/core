@@ -7,9 +7,9 @@
 	import { Text } from '@threlte/extras'
 	import { vrAiPanelOpen, vrMenuHand } from '../../stores/sceneStore'
 	import { vrHovered, controllerIndexFor } from '$lib/vrControls'
-	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel } from '$lib/vr/aiPanel.js'
+	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel, registerVrSpeakSwitch, vrAiSay } from '$lib/vr/aiPanel.js'
 	import { dictation } from '$lib/ai/sttCapture.js'
-	import { ttsConfig } from '$lib/ai/tts.js'
+	import { ttsConfig, setTtsConfig, ttsMissing, ttsHint, loadPlayback } from '$lib/ai/tts.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vrRadialMenu'
@@ -41,6 +41,24 @@
 	})
 
 	onMount(() => mountVRAiPanel())
+
+	// fw-voice-replies: the header's speaker is the desktop window's "Speak replies" switch. The switch and its config
+	// live here, in the editor's lazy panel, and are handed to aiPanel.js (which rides the play page's boot)
+	onMount(() => {
+		registerVrSpeakSwitch(() => {
+			const on = !$ttsConfig.speak
+			setTtsConfig({ speak: on })
+			if (on) void loadPlayback().catch(() => {})
+			const missing = on ? ttsMissing() : ''
+			return missing ? 'Spoken replies: ' + missing + ' (Settings ▸ AI ▸ Voice on desktop)' : on ? 'Replies are spoken now' : 'Replies are text only now'
+		})
+		// why a reply stayed silent (no voice for its language, a server error), said where the headset reads
+		const stop = ttsHint.subscribe((hint) => hint && vrAiSay(hint))
+		return () => {
+			stop()
+			registerVrSpeakSwitch(null)
+		}
+	})
 
 	let recent = $derived(($vrAiMessages as any[]).slice(-MAX))
 	const panelH = HEADER_H + MAX * ROW_H + 0.075

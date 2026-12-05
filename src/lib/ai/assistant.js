@@ -19,6 +19,10 @@ import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
 // 2.0-int: the stores live in the aiState leaf (the chat UI reads them on boot; this module loads on the first prompt)
 import { aiMessages, aiBusy, aiStatus, replySpeech } from './aiState.js';
 export { aiMessages, aiBusy, aiStatus };
+// fw-voice-replies: the speech queue rides THIS lazy chunk (the build is at its file ceiling: a chunk of its own would
+// be a new build file). tts.js `loadPlayback()` is the one way to it; nothing else may import ttsPlayback.js.
+import * as ttsPlayback from './ttsPlayback.js';
+export { ttsPlayback };
 
 /** @type {AbortController|null} */
 let controller = null;

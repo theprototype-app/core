@@ -1,6 +1,6 @@
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import { ensureAudioContext, resumeAudio, bus } from '../audioEngine';
-import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES } from './tts.js';
+import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES, speaking, ttsHint } from './tts.js';
 import { createReplyCutter, detectLang, pickVoice, speakableText, splitSentences } from './speakableCore.js';
 import { registerReplySpeech } from './aiState.js';
 import { dictation } from './sttCapture.js';
@@ -15,10 +15,9 @@ import { dictation } from './sttCapture.js';
 // bus (which ends at this device's speakers). Nothing here touches the microphone or the voice-chat stream
 // peers receive, and nothing here can be started by an app: an assistant's own `reply` is what is spoken.
 
-/** is a reply being spoken right now */
-export const speaking = writable(false);
-/** why the last sentence stayed silent, in words for the switch's hint ('' = nothing to say) */
-export const ttsHint = writable('');
+// LOADED LAZILY: this module rides the assistant's lazy chunk and is reached only through tts.js `loadPlayback()`
+// (a static import from boot code would put it, and speakableCore, on the editor's boot). The two stores the UI
+// reads, `speaking` and `ttsHint`, therefore live in tts.js.
 /** the last sentences handed to an engine, newest last (tests and the debug hook read it) @type {{text: string, lang: string, engine: string, voice: string}[]} */
 export const spokenLog = [];
 const LOG_CAP = 40;

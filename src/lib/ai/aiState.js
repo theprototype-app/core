@@ -26,18 +26,37 @@ const load = () =>
 		throw e;
 	}));
 
-// fw-voice-replies: SPOKEN REPLIES. ttsPlayback.js (the AI window's and the VR panel's code) registers its queue here;
-// until it has loaded both calls do nothing, so the reply streams (assistant.js, agentChat.js) can call them from
-// the boot path without pulling any speech code in.
-/** @type {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void} | null} */
+// fw-voice-replies: SPOKEN REPLIES. The reply streams (assistant.js, agentChat.js) call `replySpeech` from the boot
+// path; no speech code is behind it there. tts.js (the editor's AI window) registers a LOADER that answers true while
+// the "Speak replies" switch is on and fetches the queue (ttsPlayback.js, which rides the assistant's lazy chunk);
+// the queue registers itself when it has loaded and takes what streamed in meanwhile. Play pages register neither.
+/** @typedef {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void}} ReplySpeech */
+/** @type {ReplySpeech | null} */
 let speech = null;
-/** @param {{feed: (id: string, fullText: string, final?: boolean) => void, stop: () => void} | null} s */
-export const registerReplySpeech = (s) => void (speech = s);
+/** @type {(() => boolean) | null} */
+let speechLoader = null;
+/** the newest text of each reply that streamed while the queue was loading @type {Map<string, {text: string, final: boolean}>} */
+const pendingSpeech = new Map();
+/** @param {() => boolean} loader true = the switch is on and the queue is on its way */
+export const registerSpeechLoader = (loader) => void (speechLoader = loader);
+/** @param {ReplySpeech} s */
+export function registerReplySpeech(s) {
+	speech = s;
+	for (const [id, p] of pendingSpeech) s.feed(id, p.text, p.final);
+	pendingSpeech.clear();
+}
 export const replySpeech = {
 	/** a reply as it streams: the full text so far, then once more with `final` @param {string} id @param {string} fullText @param {boolean} [final] */
-	feed: (id, fullText, final = false) => speech?.feed(id, fullText, final),
+	feed(id, fullText, final = false) {
+		if (speech) return speech.feed(id, fullText, final);
+		if (!speechLoader?.()) return;
+		if (pendingSpeech.size < 8 || pendingSpeech.has(id)) pendingSpeech.set(id, { text: fullText, final });
+	},
 	/** the person spoke, typed or pressed Stop: cut the voice now */
-	stop: () => speech?.stop()
+	stop() {
+		pendingSpeech.clear();
+		speech?.stop();
+	}
 };
 
 /** Send a prompt (loads the assistant on first use). @param {string} text @param {any[]} [images] */

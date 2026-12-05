@@ -20,8 +20,6 @@ export const SPEAK_LIMITS = Object.freeze({
 export const SENTENCE_MIN = 12;
 /** a sentence longer than this is cut at a comma or a space */
 export const SENTENCE_MAX = 220;
-/** the languages a voice is chosen for; anything else is 'other' (spoken only by a browser voice of its own) */
-export const VOICE_LANGS = /** @type {const} */ (['en', 'ru']);
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 /** an id nobody says: 10+ characters of hex or of mixed letters and digits with no vowel pattern (a hash, a key) */
@@ -248,21 +246,4 @@ export function pickVoice(voices, lang, chosen = '') {
 		if (hit) return hit;
 	}
 	return mine.find((v) => v.default) ?? mine.find((v) => v.localService) ?? mine[0];
-}
-
-/**
- * The names a speech server offers, from whatever its list looks like: OpenAI's `{data: [{id}]}`, Kokoro-FastAPI's
- * `{voices: ["af_heart", …]}`, `[{voice_id | id | name}]`. Sorted, unique, at most 400, each at most 80 characters.
- * @param {any} body @returns {string[]}
- */
-export function namesFromList(body) {
-	const list = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : Array.isArray(body?.voices) ? body.voices : Array.isArray(body?.models) ? body.models : [];
-	/** @type {Set<string>} */
-	const names = new Set();
-	for (const item of list) {
-		const name = typeof item === 'string' ? item : (item?.id ?? item?.voice_id ?? item?.name ?? '');
-		if (typeof name === 'string' && name.trim() && name.length <= 80) names.add(name.trim());
-		if (names.size >= 400) break;
-	}
-	return [...names].sort((a, b) => a.localeCompare(b));
 }

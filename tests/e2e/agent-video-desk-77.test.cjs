@@ -6,6 +6,10 @@
 //   2  list_sequences {sequence} reads them back in the tool's words
 //   3  edit_sequence changes the cue's text and takes the title's transition off (null)
 //   4  a video item naming no Library clip is refused with a reason (nothing written)
+//   5  77-cut-b K4: create_sequence with a ducked music track, a dialogue track and a volume curve; list reads
+//      them back; edit takes ducking (duck: false) and the curve (vol: null) off
+//   6  77-cut-b K6: take_photo films a 2 s cut (title + one cue) with captions: 'file': 24 frames written, a
+//      .vtt beside it; an unknown captions choice is refused
 // Counterfactual: on 1.92.1 create_sequence refuses `kind: caption` ("track kind ...: camera, clip, audio, event or property").
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-video-desk-77.test.cjs
 const path = require('path');
@@ -108,6 +112,45 @@ h.run(async () => {
 		const badText = bad.content?.map((c) => c.text).join(' ') ?? '';
 		h.check(/no video or image/.test(badText), '4. a video item naming no Library clip is refused with a reason: ' + badText.slice(0, 200));
 		h.check(JSON.stringify(await seqsOnHost(A.page)) === before, '4. ...and nothing was written');
+
+		console.log('\n=== 5. 77-cut-b K4: the mix through the timeline tools (vol curve, fades, dialogue, ducking) ===');
+		const mix = json(await call(B.client, 'create_sequence', { name: 'Mix', duration: 3, tracks: [
+			{ kind: 'audio', name: 'Music', duck: 0.2, items: [{ t: 0, dur: 3, caption: 'beat', trans: 'fade', fadeOut: 1, vol: [{ t: 0, v: 1 }, { t: 2, v: 0.5 }] }] },
+			{ kind: 'audio', name: 'Voice', voice: true, items: [{ t: 1, dur: 1, caption: 'line' }] }
+		] }));
+		const mid = mix?.created?.id;
+		h.check(!!mid && !mix.error, '5. create_sequence takes duck / voice tracks and a volume curve: ' + short(mix));
+		const mixHost = await h.eventually(async () => (await seqsOnHost(A.page)).find((s) => s.id === mid), (s) => !!s, 'the mix on the host', 15000).then(async () => (await seqsOnHost(A.page)).find((s) => s.id === mid));
+		const mus = mixHost?.tracks?.find((t) => t.name === 'Music');
+		const voi = mixHost?.tracks?.find((t) => t.name === 'Voice');
+		h.check(mus?.duck === 0.2 && voi?.voice === true, '5. the host holds the music ducking under the dialogue track: ' + short({ duck: mus?.duck, voice: voi?.voice }));
+		const mi = mus?.items?.[0];
+		h.check(Array.isArray(mi?.vol) && mi.vol.length === 2 && mi.vol[1].t === 2 && mi.vol[1].v === 0.5 && mi.fadeOut === 1 && mi.trans?.kind === 'fade', '5. ...and the music item with its volume curve, fade in and fade out: ' + short(mi));
+		const mixRead = json(await call(B.client, 'list_sequences', { sequence: mid }));
+		const mr = mixRead?.tracks?.find((t) => t.name === 'Music');
+		h.check(mr?.duck === 0.2 && mr.items?.[0]?.vol?.length === 2 && mixRead.tracks.find((t) => t.name === 'Voice')?.voice === true, '5. list_sequences reads the mix back in words: ' + short(mr));
+		const mixEd = json(await call(B.client, 'edit_sequence', { sequence: mid, change: [{ id: mus?.id, duck: false }, { id: mi?.id, vol: null }] }));
+		h.check(!mixEd.error, '5. edit_sequence answers: ' + short(mixEd));
+		const mixAfter = await h.eventually(async () => (await seqsOnHost(A.page)).find((s) => s.id === mid), (s) => s?.tracks?.find((t) => t.name === 'Music')?.duck === false, 'the mix edit on the host', 15000).then(async () => (await seqsOnHost(A.page)).find((s) => s.id === mid));
+		const ma = mixAfter?.tracks?.find((t) => t.name === 'Music');
+		h.check(ma?.duck === false && ma.items?.[0] && !('vol' in ma.items[0]) && ma.items[0].fadeOut === 1, '5. duck off and vol: null take ducking and the curve off (the fade stays): ' + short(ma));
+
+		console.log('\n=== 6. 77-cut-b K6: the cut filmed with its captions as a .vtt beside it ===');
+		const subs = json(await call(B.client, 'create_sequence', { name: 'Subs', duration: 2, tracks: [
+			{ kind: 'caption', items: [{ t: 0.5, dur: 1, text: 'In sync', speaker: 'Ana' }] },
+			{ kind: 'title', items: [{ t: 0, dur: 2, text: 'Teaser', preset: 'title' }] }
+		] }));
+		h.check(!subs.error, '6. premise: a 2 s cut with a title and one cue: ' + short(subs.error ?? subs.created));
+		const vArgs = { video: { sequence: 'Subs', format: 'webm', fps: 12, captions: 'file' } };
+		let v = json(await call(B.client, 'take_photo', vArgs));
+		for (let i = 0; i < 6 && v.filming; i++) {
+			console.log('   still filming: ' + short(v.filming));
+			v = json(await call(B.client, 'take_photo', vArgs));
+		}
+		h.check(!v.error && v.video?.frames === 24 && v.video.written === 24, '6. frame count exact: 2 s at 12 fps = 24 frames written: ' + short(v.video ?? v));
+		h.check(v.captionsFile?.cues === 1 && /\.vtt$/.test(v.captionsFile.name), '6. a .vtt captions file is written beside the video: ' + short(v.captionsFile ?? v));
+		const bad6 = json(await call(B.client, 'take_photo', { video: { sequence: 'Subs', captions: 'sometimes' } }));
+		h.check(/burn, file/.test(String(bad6?.error ?? '')), '6. an unknown captions choice is refused with the choices: ' + short(bad6));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
 	}

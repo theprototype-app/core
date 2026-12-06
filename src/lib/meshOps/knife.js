@@ -106,16 +106,35 @@ function triDir(t) {
 /**
  * The knife's working state over the op mesh: corners per view triangle, the screen cache by vertex, the
  * key-cell vertex map and the in-place replace.
- * @param {OpMesh} om @param {(p: number[]) => Screen} project
+ * `only` (mesh-knife-picked) = the view triangles the cut is limited to: `allowed` follows them through every
+ * replace (a piece is allowed when its triangle was); null = every triangle.
+ * @param {OpMesh} om @param {(p: number[]) => Screen} project @param {Iterable<number> | null} [only]
  */
-function knifeState(om, project) {
+function knifeState(om, project, only) {
 	const m = om.mesh;
+	/** @type {Uint8Array | null} */
+	let allowed = null;
+	if (only) {
+		allowed = new Uint8Array(om.view.count);
+		for (const t of only) if (t >= 0 && t < allowed.length) allowed[t] = 1;
+	}
 	const uvAttr = m.attrs.uv;
 	/** @type {Map<number, Screen>} */
 	const screen = new Map();
 	/** @type {Map<string, number> | null} */
 	let cells = null;
 	return {
+		/** may the line cut this view triangle? @param {number} t */
+		open(t) {
+			return !allowed || allowed[t] === 1;
+		},
+		/** the view triangles the pick is now (its pieces), or null without a pick @returns {number[] | null} */
+		picked() {
+			if (!allowed) return null;
+			const out = [];
+			for (let t = 0; t < allowed.length; t++) if (allowed[t]) out.push(t);
+			return out;
+		},
 		/** @param {number} v @returns {Screen} */
 		screenOf(v) {
 			let hit = screen.get(v);
@@ -189,9 +208,11 @@ function knifeState(om, project) {
 			for (const list of made.values()) count += list.length - 1;
 			const tFace = new Int32Array(count);
 			const tLoc = new Int32Array(count * 3);
+			const next = allowed ? new Uint8Array(count) : null;
 			let at = 0;
 			for (let t = 0; t < view.count; t++) {
 				const list = made.get(t);
+				if (next && allowed) next.fill(allowed[t], at, at + (list ? list.length : 1));
 				if (list)
 					for (const f of list) {
 						tFace[at] = f;
@@ -207,6 +228,7 @@ function knifeState(om, project) {
 				}
 			}
 			om.view = { tFace, tLoc, count };
+			allowed = next;
 			// order keys = view index, so the output order is the soup's (pieces where their triangle was)
 			for (let i = 0; i < count; i++) {
 				const f = tFace[i];
@@ -251,6 +273,7 @@ function snapKnifePoint(om, st, p) {
 	let front = null;
 	let frontDepth = Infinity;
 	for (let t = 0; t < om.view.count; t++) {
+		if (!st.open(t)) continue;
 		const s = st.corners(t).map((c) => st.screenOf(c.v));
 		const bary = screenBary(p, s[0].px, s[1].px, s[2].px);
 		if (!bary) continue;
@@ -301,6 +324,8 @@ function insertKnifeCorner(om, st, p) {
 	const all = new Array(n);
 	for (let t = 0; t < n; t++) {
 		const c = (all[t] = st.corners(t));
+		// a triangle outside the pick only takes the points its picked neighbours put on a shared edge (below)
+		if (!st.open(t)) continue;
 		const s = c.map((x) => st.screenOf(x.v));
 		if (s.some((corner) => Math.hypot(p[0] - corner.px[0], p[1] - corner.px[1]) < KNIFE_ON))
 			continue;
@@ -381,6 +406,7 @@ function knifeSegment(om, st, from, to) {
 	const all = new Array(n);
 	for (let t = 0; t < n; t++) {
 		const c = (all[t] = st.corners(t));
+		if (!st.open(t)) continue;
 		for (let e = 0; e < 3; e++) {
 			const key = sideKey(c[e].v, c[(e + 1) % 3].v);
 			if (crossings.has(key)) continue;
@@ -404,7 +430,10 @@ function knifeSegment(om, st, from, to) {
 			const point = crossings.get(sideKey(c[e].v, c[(e + 1) % 3].v));
 			if (point) hits.push({ e, point });
 		}
-		if (hits.length !== 1 && hits.length !== 2) continue;
+		// mesh-knife-picked: a triangle OUTSIDE the pick is here only because a picked neighbour's edge was cut: it
+		// takes the new vertices (so the mesh stays closed, no T-junction) and is not counted as cut
+		const outside = !st.open(t);
+		if (hits.length !== 1 && hits.length !== 2 && !(outside && hits.length === 3)) continue;
 		const material = st.material(t);
 		const faceNormal = triDir(c.map((x) => x.pos));
 		/** @type {{ v: number[], uv: (number[] | null)[], material: number }[]} */
@@ -418,7 +447,12 @@ function knifeSegment(om, st, from, to) {
 		};
 		/** @param {number[]} p */
 		const at = (p) => ({ v: st.vertex(p), pos: p, uv: uvOf(p, c) });
-		if (hits.length === 1) {
+		if (hits.length === 3) {
+			// all three edges border cut picked faces: the middle triangle and one at each corner
+			const mid = hits.sort((x, y) => x.e - y.e).map((h) => at(h.point));
+			for (let k = 0; k < 3; k++) push([c[k], mid[k], mid[(k + 2) % 3]]);
+			push([mid[0], mid[1], mid[2]]);
+		} else if (hits.length === 1) {
 			const e = hits[0].e;
 			const point = at(hits[0].point);
 			const near = c[e];
@@ -442,7 +476,7 @@ function knifeSegment(om, st, from, to) {
 			push([Q, other1, P]);
 		}
 		pieces.set(t, list);
-		cut++;
+		if (!outside) cut++;
 	}
 	st.replace(pieces);
 	return cut;
@@ -452,12 +486,16 @@ function knifeSegment(om, st, from, to) {
  * THE KNIFE (faceEdit `knifeCutCore`): cut the op mesh along a screen-space polyline. `project(p)` puts a LOCAL
  * point on screen with its view depth `w` (1 for an orthographic camera). Output with `order: 'appearance'`
  * is fine for positions; the commit derives the partition.
+ * `only` (mesh-knife-picked) limits the cut to those view triangles: the line snaps to them and cuts them alone
+ * (nothing behind or beside them); a neighbour outside the pick that shares a cut edge takes the new vertex, so
+ * the mesh stays closed.
  * @param {OpMesh} om @param {number[][]} points the polyline in pixels, at least two
- * @param {(p: number[]) => Screen} project
- * @returns {{ cut: number, corners: number } | null} null = it touched nothing
+ * @param {(p: number[]) => Screen} project @param {Iterable<number> | null} [only]
+ * @returns {{ cut: number, corners: number, picked: number[] | null } | null} null = it touched nothing; picked =
+ * the pick's triangles after the cut (with `only`)
  */
-export function knifeCut(om, points, project) {
-	const st = knifeState(om, project);
+export function knifeCut(om, points, project, only) {
+	const st = knifeState(om, project, only);
 	let corners = 0;
 	/** @type {number[][]} */
 	const placed = [];
@@ -476,5 +514,5 @@ export function knifeCut(om, points, project) {
 		cut += r;
 	}
 	if (!cut && !corners) return null;
-	return { cut, corners };
+	return { cut, corners, picked: st.picked() };
 }

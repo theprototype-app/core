@@ -42,6 +42,7 @@
 		subdivideLevelCount,
 		subdivideSmooth,
 		bisectFill,
+		knifeOnlyPicked,
 		bisectClear,
 		edgeExtrudeDistance,
 		smoothFactor,
@@ -809,6 +810,12 @@
 	<div class="tbx-row text-xs text-text-muted">
 		Click one end of the cut, then the other. Shift+click places a corner and keeps going
 		(a polyline); Enter ends at the last corner, Backspace takes one back, Esc drops the cut.
+	</div>
+	<div id="knife-params" class="tbx-row text-xs text-text-2">
+		<label class="flex items-center gap-1" title="Cut only the picked faces: nothing behind or beside them (off, or none picked = all the line crosses, the far side too)">
+			<input id="knife-only-picked" class="tbx-check" type="checkbox" bind:checked={$knifeOnlyPicked} />
+			only picked faces
+		</label>
 	</div>
 	<!-- 37 R11: touch has no Enter/Backspace — the same two actions as buttons -->
 	{#if $knifePreview}

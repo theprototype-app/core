@@ -4,6 +4,8 @@ import { EventEmitter } from 'node:events';
 import { PeerBridge } from '../src/peerBridge.js';
 import { fetchTurn, iceServersFrom } from '../src/turn.js';
 import { WireEngine } from '../src/wireEngine.js';
+import { Registry } from '../src/registry.js';
+import { executeTool, systemPrompt } from '../src/tools.js';
 
 let pass = 0;
 let fail = 0;
@@ -171,6 +173,67 @@ const wpub = new WireEngine({ link: 'F0FD3', server: 'public', makeBridge: async
 check('wire: --peer-server public is the one way to the public cloud', wpub.endpoints.server === null && wpub.describe().signaling === 'public PeerJS cloud');
 await we.close();
 check('wire: close() leaves', we.bridge === null);
+
+// ---- the wire engine cannot show the person a card: what #866 asks about, it refuses past the count ----
+{
+	const mk = () => {
+		const reg = new Registry();
+		/** @type {any[]} */
+		const sent = [];
+		return { registry: reg, agentId: 'agent1', sent, broadcast: (/** @type {any} */ m) => (sent.push(m), reg.observeOutgoing(m)) };
+	};
+	const ids = (/** @type {string} */ p, /** @type {number} */ n) => Array.from({ length: n }, (_, i) => p + i);
+	const fill = (/** @type {any} */ b, /** @type {string[]} */ list) => list.forEach((id) => b.registry.upsert(id, { kind: 'primitive', name: id }, 'full'));
+	const says = (/** @type {any} */ x) => typeof x?.error === 'string' && /wire engine cannot ask the person/.test(x.error) && /browser engine/.test(x.error) && !/\n/.test(x.error);
+
+	let b = mk();
+	fill(b, ids('o', 30));
+	let x = executeTool(b, 'delete_objects', { uuids: ids('o', 10) });
+	check('wire count: ten deletes go on the agent\'s own word', x.deleted === 10 && b.sent.length === 10);
+	x = executeTool(b, 'delete_objects', { uuids: ['o10'] });
+	check('wire count: the eleventh is refused in one plain line, nothing sent', says(x) && b.sent.length === 10 && b.registry.objects.has('o10'));
+	x = executeTool(b, 'update_objects', { updates: [{ uuid: 'o11', visible: false }] });
+	check('wire count: a hide after the ten is refused too (one count for all three ways)', says(x) && b.sent.length === 10);
+	x = executeTool(b, 'update_objects', { updates: [{ uuid: 'o11', color: '#ff0000' }, { uuid: 'o12', position: [1, 0, 0] }] });
+	check('wire count: an ordinary update still goes after the ten', Array.isArray(x.updated) && x.updated.length === 2 && b.sent.length === 12);
+
+	b = mk();
+	fill(b, ids('o', 30));
+	x = executeTool(b, 'delete_objects', { uuids: ids('o', 11) });
+	check('wire count: eleven in one call: none goes', says(x) && b.sent.length === 0);
+	x = executeTool(b, 'delete_objects', { uuids: [...ids('o', 10), 'o0', 'joint:j1', 'note:n1'] });
+	check('wire count: a refused call did not use the count; a repeated uuid and joint / note references are not objects', x.deleted === 13 && !says(x));
+
+	b = mk();
+	fill(b, ids('o', 30));
+	x = executeTool(b, 'update_objects', { updates: ids('o', 4).map((uuid) => ({ uuid, visible: false })) });
+	check('wire count: four hidden', Array.isArray(x.updated) && b.sent.length === 4);
+	x = executeTool(b, 'update_objects', { updates: ids('o', 4).map((uuid) => ({ uuid, visible: false })) });
+	x = executeTool(b, 'update_objects', { updates: ['o4', 'o5', 'o6'].map((uuid) => ({ uuid, scale: [0, 1, 1] })) });
+	check('wire count: hiding the hidden again counts nothing; three scaled to 0 make seven', Array.isArray(x.updated) && x.updated.length === 3);
+	x = executeTool(b, 'update_objects', { updates: ['o7', 'o8', 'o9'].map((uuid) => ({ uuid, position: [0, 500, 0] })) });
+	check('wire count: three moved far away make ten', Array.isArray(x.updated) && x.updated.length === 3);
+	const n = b.sent.length;
+	x = executeTool(b, 'update_objects', { updates: [{ uuid: 'o20', name: 'kept' }, { uuid: 'o21', position: ['100000', 0, 0] }] });
+	check('wire count: the eleventh out of view (a number as a string) refuses the whole call', says(x) && b.sent.length === n && b.registry.objects.get('o20').name === 'o20');
+	x = executeTool(b, 'update_objects', { updates: [{ uuid: 'o21', position: [50, 0, 0] }, { uuid: 'o22', scale: [0.5, 0.5, 0.5] }, { uuid: 'o23', visible: true }] });
+	check('wire count: a near move, a small scale and a show are not removals', Array.isArray(x.updated) && x.updated.length === 3);
+
+	b = mk();
+	fill(b, ['g', ...ids('o', 12)]);
+	ids('o', 12).forEach((id) => b.registry.upsert(id, { parent: 'g' }, undefined));
+	x = executeTool(b, 'delete_objects', { uuids: ['g'] });
+	check('wire count: a group counts with what is inside it (12 + 1)', says(x) && b.sent.length === 0);
+	x = executeTool(b, 'update_objects', { updates: [{ uuid: 'g', visible: false }] });
+	check('wire count: hiding that group is the same thirteen', says(x) && b.sent.length === 0);
+
+	b = mk();
+	fill(b, ['o0']);
+	x = executeTool(b, 'clear_scene', {});
+	check('wire count: clear_scene always needs the press: the same line, nothing sent', says(x) && b.sent.length === 0 && b.registry.size === 1);
+	check('wire count: the count is per bridge (a new bridge starts at 0)', executeTool(mk(), 'delete_objects', { uuids: ids('z', 10) }).deleted === 10);
+	check('wire count: the model is told in its system prompt', /wire engine cannot ask the person/.test(systemPrompt()));
+}
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

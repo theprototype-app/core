@@ -27,6 +27,7 @@ export const PREF_GROUPS = /** @type {const} */ (['quality', 'controls', 'gizmo'
  * @property {Readonly<Record<string, string>>} [stored] enum: said value -> the stored value, where they differ
  * @property {number} [min] number
  * @property {number} [max] number
+ * @property {string} [effect] what follows the change beyond this device's screen, said in the list and in the answer (fable-read-193)
  */
 
 const ON_OFF_AUTO = Object.freeze(['auto', 'on', 'off']);
@@ -49,7 +50,16 @@ export const PREFS = Object.freeze(
 		{ name: 'look_sensitivity', group: 'controls', label: 'Look sensitivity', where: 'Settings > Input', type: 'number', min: 0.5, max: 3 },
 		// fw-voice-replies (owner, 5 Dec 2026): the AI window's "Speak replies" switch. Only the switch: the voice engine, its
 		// address and key stay refused by name (NEVER: voice, speech, key, server), and nothing here opens the microphone
-		{ name: 'speak_replies', group: 'controls', label: 'Speak replies', where: 'Settings > AI > Voice', type: 'bool' },
+		// fable-read-193: the switch makes sound and, with a server engine, sends each reply's text to it: the answer says so
+		// (`effect`), never "nothing was sent"
+		{
+			name: 'speak_replies',
+			group: 'controls',
+			label: 'Speak replies',
+			where: 'Settings > AI > Voice',
+			type: 'bool',
+			effect: 'On: replies to this person are read aloud on this device, by the voice engine they chose in Settings > AI > Voice (a server engine receives the text of each reply). Off: silent.'
+		},
 		{ name: 'node_editor_mouse', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
 		{
 			name: 'gizmo_style',
@@ -152,6 +162,7 @@ export function prefItem(row, value) {
 		group: row.group,
 		label: row.label,
 		...(row.type === 'bool' ? { values: [true, false] } : row.type === 'number' ? { range: [row.min, row.max] } : { values: [...(row.values ?? [])] }),
+		...(row.effect ? { effect: row.effect } : {}),
 		...(value === undefined ? {} : { value })
 	};
 }
@@ -183,7 +194,7 @@ export function prefsList(group, read) {
  */
 export function prefChanged(row, before, after) {
 	return {
-		say: row.label + ': ' + String(before) + ' -> ' + String(after) + ' (this device only: nothing in the scene changed, nothing was sent)',
+		say: row.label + ': ' + String(before) + ' -> ' + String(after) + (row.effect ? ' (this device only: nothing in the scene changed)' : ' (this device only: nothing in the scene changed, nothing was sent)'),
 		objects: [],
 		added: 0,
 		removed: 0,

@@ -112,7 +112,7 @@ export async function preferenceAction(a, ctx) {
 			where: row.where,
 			changed: prefChanged(row, was, parsed.said),
 			undo: 'show {"action": "back"}, or the Back on the person\'s line',
-			note: 'Only this device: nothing in the scene changed and nothing was sent.'
+			note: row.effect ? 'Only this device: nothing in the scene changed. ' + row.effect : 'Only this device: nothing in the scene changed and nothing was sent.'
 		};
 	};
 	return ctx.gate('show', a, ctx.by, run, ctx.owner, row.label + ': ' + String(parsed.said));

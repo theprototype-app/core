@@ -8,8 +8,8 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, shareFields, slimSchema } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
+import { DIET, withoutDefaults, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, shareFields, slimSchema } from './listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
@@ -539,6 +539,22 @@ export function connectorView(plain, excluded) {
 	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
 }
 
+/**
+ * local-tool-compact (Q22): the agent bridge's `--tools compact` profile — the connector's short family list built from
+ * the host tools the bridge holds (live or the static catalog). Every host tool stays reachable: a tool in no connector
+ * list (the ones the connector leaves out, a newer host's tool) is listed on its own, shortened like any standalone.
+ * Calls to a family go back to the fine tool through resolveFamilyCall, as in the Worker.
+ * @param {{name: string, description: string, inputSchema: any}[]} fine the host tools, mapped
+ * @returns {{tools: any[], families: Record<string, Record<string, string>>}}
+ */
+export function compactView(fine) {
+	const plain = fine.map(annotate);
+	const member = new Set(Object.values(CONNECTOR_FAMILIES).flatMap((f) => [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]));
+	const loose = plain.map((t) => t.name).filter((n) => !member.has(n) && !CONNECTOR_STANDALONE.includes(n));
+	const v = connectorView(plain, loose);
+	return { tools: v.tools, families: v.families };
+}
+
 /** the call that answers a tool's full text (107 T0) @param {string} tool @param {string} [action] */
 export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + '"' + (action ? ', "action": "' + action + '"' : '') + '}';
 
@@ -576,7 +592,7 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-	const inputSchema = slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole));
+	const inputSchema = slimSchema(dietSchema(NO_DEFAULTS.has(t.name) ? withoutDefaults(t.inputSchema) : t.inputSchema, DIET.ownField, '', DIET.inner, whole));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'All of it: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };

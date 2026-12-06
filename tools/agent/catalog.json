@@ -2909,7 +2909,7 @@
 						]
 					},
 					"path": {
-						"description": "sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed, smooth}",
+						"description": "sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed}",
 						"anyOf": [
 							{
 								"type": "string"
@@ -2929,9 +2929,6 @@
 										}
 									},
 									"closed": {
-										"type": "boolean"
-									},
-									"smooth": {
 										"type": "boolean"
 									}
 								}
@@ -10342,7 +10339,7 @@
 						},
 						"bounds": {
 							"type": "object",
-							"description": "optional: only objects inside this WORLD box — by: origin = their position (the default)…",
+							"description": "optional: only objects inside this WORLD box — by: origin = their position…",
 							"properties": {
 								"min": {
 									"type": "array",

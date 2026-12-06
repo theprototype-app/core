@@ -143,6 +143,8 @@ export function summarizeThread(earlier, selfId) {
  * @property {() => string[]} [toolNames] 113: this agent's tools, for its status row
  * @property {() => boolean} [together3] 113-consent: flag ai-together-3 is on
  * @property {() => boolean} [chatAllowed] 113-consent row 5: the person let this agent post in the Chat
+ * @property {(name: string) => 'allowed' | 'denied' | 'pending' | 'none'} [chatAsk] owner Q6a: ask the person who
+ *   invited this agent (none = nobody to ask); 'pending' = the question is on their screen now
  * @property {(text: string, mark: {agent: string}) => boolean} [sendChat] 113-consent row 5: post one Chat line, marked as an agent
  */
 
@@ -417,10 +419,17 @@ export function createInbox(deps) {
 	function sayInChat(o) {
 		if (!deps.together3?.()) return { ok: false, error: 'to: "chat" is not available in this session yet' };
 		if (muted) return { ok: false, muted: true, error: 'the host has muted you: nothing was posted' };
-		if (!deps.chatAllowed?.()) return { ok: false, refused: true, error: "the person has not let you post in this session's Chat: ask them (they answer on their own screen)" };
 		const text = str(o.text ?? o.delta ?? '', 1000).trim();
 		if (!text) return { ok: false, error: 'text: what to say in the Chat' };
 		if (text.startsWith('/')) return { ok: false, error: 'a Chat line from an agent is never a / command' };
+		if (!deps.chatAllowed?.()) {
+			// owner Q6a (6 Dec): the person who invited this agent answers, on their own screen (deps.chatAsk)
+			const st = deps.chatAsk?.(myLabel() || 'AI agent') ?? 'none';
+			if (st === 'pending')
+				return { ok: false, pending: true, asked: true, error: "asked the person who invited you, on their screen, whether you may post in this session's Chat: nothing was posted. Call again once they answer" };
+			if (st === 'denied') return { ok: false, refused: true, denied: true, error: "the person who invited you said no to your posting in this session's Chat: nothing was posted" };
+			if (st !== 'allowed') return { ok: false, refused: true, error: "the person has not let you post in this session's Chat: ask them (they answer on their own screen)" };
+		}
 		const at = now();
 		chatTimes = chatTimes.filter((t) => at - t < 60_000);
 		if (chatTimes.length >= CHAT_SAY_PER_MIN) return { ok: false, limited: true, retryAfterMs: 60_000 - (at - chatTimes[0]), error: 'at most ' + CHAT_SAY_PER_MIN + ' Chat messages a minute: wait' };

@@ -14,6 +14,7 @@ import { checkAgentName } from '../agentChatCore.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { isAgentPeer } from '../inviteStore.js';
 import { together3On } from '../ai/together3.js';
+import { inviterChatState, inviterChatAnswer } from './confirmGate.js';
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -67,7 +68,10 @@ export function agentInbox() {
 			p.sendMessage(text, 'sent', mark);
 			return true;
 		},
-		// chatAllowed: not wired: who answers Q6 for an invited agent is the owner's question (STATUS); until then refused
+		// owner Q6a (6 Dec): the person who invited this agent answers "Let <agent> post in this session's Chat?" on their
+		// own screen (the host's tab: invites are made and checked there); one answer for this page's session
+		chatAllowed: () => inviterChatState() === 'allowed',
+		chatAsk: (name) => inviterChatAnswer(name),
 		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
 		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
 		peerList: () => {

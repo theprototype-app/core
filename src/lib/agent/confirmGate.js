@@ -26,6 +26,7 @@ import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS,
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
 import { ownerPictureAsk } from '$lib/ai/referenceAsk.js'; // 110: the owner's half of a reference image's picture question
+import { together3On, TOGETHER3_WORDS } from '$lib/ai/together3.js'; // owner Q6a: an invited agent's Chat question
 
 /** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
  * The wait ends the moment the answer lands, so only a host with no grant (a person must answer) costs the whole of it;
@@ -367,6 +368,76 @@ export async function gateOwner(tool, args, change, caller, to) {
 	return pendingResult(ask);
 }
 
+// ---------------------------------------------------------------- owner Q6a (6 Dec): an invited agent's session Chat
+// An agent page (a bridge) asks the person who invited it whether it may post in this session's Chat. Invites are
+// minted and checked in the host's tab, so that is where the question goes: one `agentconfirmreq` with the additive
+// field `own: "chat"`; the host's tab words the card itself (TOGETHER3_WORDS, never the asker's text) and answers with
+// the usual `agentconfirmans`. One answer lasts for this page's session; a No is not asked again here.
+
+/** the agent page's one Chat question @type {string} */
+let chatAskId = '';
+
+/** the answer so far, without asking: 'allowed' | 'denied' | 'pending' | 'none' */
+export function inviterChatState() {
+	const ask = chatAskId ? asks.get(chatAskId) : null;
+	const st = ask ? statusOf(ask) : 'none';
+	return st === 'allowed' || st === 'applied' ? 'allowed' : st === 'denied' || st === 'pending' ? st : 'none';
+}
+
+/**
+ * The answer, asking the inviter when nobody has yet (or the last question expired unanswered).
+ * @param {string} name this agent's name (the host's tab shows the name it knows, not this one)
+ * @returns {'allowed' | 'denied' | 'pending' | 'none'} none = no host to ask (not in a session, or the link is down)
+ */
+export function inviterChatAnswer(name) {
+	const st = inviterChatState();
+	if (st !== 'none') return st;
+	const host = get(sessionHost);
+	if (!host || !together3On()) return 'none';
+	/** @type {Ask} */
+	const ask = { id: questionId('q'), owner: 'agent', tool: 'chat_say', summary: TOGETHER3_WORDS.chat, status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], remote: true };
+	if (!sendTo(host, { type: 'agentconfirmreq', id: ask.id, tool: 'chat_say', summary: ask.summary, own: 'chat', who: cleanWho(name) })) return 'none';
+	asks.set(ask.id, ask);
+	chatAskId = ask.id;
+	return 'pending';
+}
+
+/** unit tests: forget the page's Chat question */
+export function resetInviterChatForTest() {
+	chatAskId = '';
+}
+
+/**
+ * The host's half: the card "Let <agent> post in this session's Chat? ..." with Allow / No. Only from an agent peer, only
+ * in the host's own tab, only with the flag on, one card per agent at a time.
+ * @param {string} from @param {string} id
+ */
+function inviterChatQuestion(from, id) {
+	const no = (/** @type {string} */ error) => sendTo(from, { type: 'agentconfirmans', id, allow: false, error });
+	if (!together3On()) return no('to: "chat" is not available in this session yet');
+	if (!isAgentPeer(from)) return no('only an invited agent asks this');
+	if (get(sessionHost) !== null) return no('ask the host: the person who invited you answers this');
+	if ((showing.get(from) ?? 0) >= 1) return no('a question from you is already waiting for an answer');
+	showing.set(from, (showing.get(from) ?? 0) + 1);
+	let answered = false;
+	const answer = (/** @type {boolean} */ allow) => {
+		if (answered) return;
+		answered = true;
+		showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+		sendTo(from, { type: 'agentconfirmans', id, allow });
+	};
+	setTimeout(() => {
+		if (answered) return;
+		answered = true;
+		showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+	}, CONFIRM_TTL_MS);
+	const name = nameOf(from);
+	showToast('Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), [
+		{ label: 'Allow', action: () => answer(true) },
+		{ label: 'No', action: () => answer(false) }
+	], { keep: true });
+}
+
 /**
  * Dispatch one message (peerHandler, lazily). Never throws.
  * @param {string} from @param {any} data
@@ -385,6 +456,12 @@ export function handleConfirmRelay(from, data) {
 		/** @type {any} */
 		const roles = get(rolesInfo);
 		const role = typeof roles?.roleOf === 'function' ? (roles.roleOf(from) ?? null) : null;
+		// owner Q6a: an invited agent's Chat question (words of this tab's own)
+		if (data.own !== undefined && data.own !== null) {
+			if (data.own === 'chat') inviterChatQuestion(from, id);
+			else sendTo(from, { type: 'agentconfirmans', id, allow: false, error: 'that question cannot be asked here' });
+			return;
+		}
 		// 110 reference-trace: a question that names a reference image (`ref`) asks to SEE this person's own picture, not
 		// to change the scene. It is answered by the holder alone, whatever the asker's role (a view-only peer may ask to
 		// see), from this tab's own record of the row; the cap on open questions and the summary check stay

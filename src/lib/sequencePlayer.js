@@ -201,10 +201,10 @@ export function playSequence(ref, opts = {}) {
 	// a mid-way start brings up what is already running at `from`: clips and sounds with
 	// their offset (an event in the past stays in the past)
 	for (const { item } of liveItems(seq, from, 'anim')) if (item.t < from) startAnim(run, seq, item);
-	for (const { item } of liveItems(seq, from, 'audio'))
-		if (item.t < from) startAudio(run, seq, item);
-	for (const { item } of liveItems(seq, from, 'video'))
-		if (item.t < from) startClipAudio(run, seq, item);
+	for (const { item, track } of liveItems(seq, from, 'audio'))
+		if (item.t < from) startAudio(run, seq, item, false, track);
+	for (const { item, track } of liveItems(seq, from, 'video'))
+		if (item.t < from) startClipAudio(run, seq, item, track);
 	setTransport(seq.id, { t: from, playing: true, mode });
 	tickRun(run, seq, syncedNow());
 	return true;
@@ -321,8 +321,8 @@ function tickRun(run, seq, now) {
 function crossRange(run, seq, prev, t, now) {
 	for (const { item, track } of crossedStarts(seq, prev, t)) {
 		if (track.kind === 'anim') startAnim(run, seq, item);
-		else if (track.kind === 'audio') startAudio(run, seq, item);
-		else if (track.kind === 'video') startClipAudio(run, seq, item);
+		else if (track.kind === 'audio') startAudio(run, seq, item, false, track);
+		else if (track.kind === 'video') startClipAudio(run, seq, item, track);
 		else if (track.kind === 'event') {
 			if (run.mode === 'game') fireEvent(run, seq, item.name);
 			seqFlash.update((map) => ({ ...map, [item.id]: now }));
@@ -373,14 +373,14 @@ function startAnim(run, seq, item) {
 
 // ---- audio --------------------------------------------------------------------
 
-/** 77 K1: a video clip's own sound, as an audio item over its source window. @param {Run} run @param {any} seq @param {any} item */
-function startClipAudio(run, seq, item) {
+/** 77 K1: a video clip's own sound, as an audio item over its source window. @param {Run} run @param {any} seq @param {any} item @param {any} [track] */
+function startClipAudio(run, seq, item, track) {
 	if (item.media === 'image' || !item.src || !(item.gain > 0)) return;
-	startAudio(run, seq, { ...item, sound: item.src, caption: undefined }, true);
+	startAudio(run, seq, { ...item, sound: item.src, caption: undefined }, true, track);
 }
 
-/** @param {Run} run @param {any} seq @param {any} item @param {boolean} [quiet] a clip with no sound is not an error */
-function startAudio(run, seq, item, quiet = false) {
+/** @param {Run} run @param {any} seq @param {any} item @param {boolean} [quiet] a clip with no sound is not an error @param {any} [track] its track (77 K4 ducking) */
+function startAudio(run, seq, item, quiet = false, track) {
 	const moment = itemMoment(run, seq, item);
 	// 53 (A6/A5): the clip's caption for the rest of its window (a caption with no sound yet is
 	// still a subtitle); the player's / 53-scale's Captions switch decides whether it shows
@@ -403,6 +403,15 @@ function startAudio(run, seq, item, quiet = false) {
 			// the item's length is the clip window: cut at its end like an editor would
 			voice.stop(ae.audioTimeFor(sessionNow() + (moment + item.dur - now) * 1000));
 			run.voices.push(voice);
+			// 77 K4: fades, a volume curve or ducking -> the mix's envelope on this voice's gain (lazy chunk)
+			if (track && (item.vol?.length || item.trans || item.fadeOut > 0 || (track.duck != null && track.duck !== false))) {
+				const mix = await import('./cut/mixCore.js');
+				const base = ae.audioTimeFor(sessionNow() + (moment - now) * 1000) - item.t;
+				const env = mix.gainEnvelope(seq, track, item, item.t + late, item.t + item.dur);
+				const g = voice.output.gain;
+				if (env.length) g.setValueAtTime(env[0][1], Math.max(0, base + env[0][0]));
+				for (let n = 1; n < env.length; n++) g.linearRampToValueAtTime(env[n][1], base + env[n][0]);
+			}
 		})
 		.catch((error) => {
 			if (!quiet) console.warn('sequence audio:', error);

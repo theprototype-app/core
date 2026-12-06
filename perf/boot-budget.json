@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1771520,
+			"maxJsGzBytes": 1772544,
 			"maxFirstFrameMs": 20000
 		},
 		"editor": {
@@ -384,6 +384,13 @@
 			"play": "v1.92.0 1728.5 KB -> 1729.0 KB (+0.5), line 1730.0 KB unchanged (1.0 KB room)",
 			"editor": "v1.92.0 2623.3 KB -> 2625.1 KB (+1.8; +1.2 in the page node: Connect.svelte's Join + pills + agent icons) -> line 2630.0 KB (the int boot rule: merged tag + the union, rounded up to the next 5 KB)",
 			"note": "1921-int union: #834 four agent fixes, #839 admit with the invite's role, #840 Connect row on phones (its lane measured editor +1.3 KB alone). Base and union built on the PC (tp-lanes) in the same hour; v1.92.0 read 2623.1 on the Deck."
+		},
+		{
+			"date": "2026-12-07",
+			"lane": "play-hud-options (on v1.93.0, f7ea18d85)",
+			"play": "v1.93.0 1771352 B (1729.8 KB) -> 1771593 B (+241 B: the exit button as its own choice, Auto-hide's fade clock, the centre-dot switch) -> line 1730.0 -> 1731.0 KB (v1.93.0 left 168 B of room; trimmed twice from +320 B)",
+			"editor": "v1.93.0 2689427 B -> 2690031 B (+604 B, the two Settings rows), line 2630.0 KB unchanged",
+			"note": "measured with node 24.19.0 (CI zlib), scripts/boot-size.cjs on a full build; build files 876 (+0)"
 		}
 	],
 	"throttle": {

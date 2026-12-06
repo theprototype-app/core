@@ -155,7 +155,7 @@ h.run(async () => {
 		// (and `#id`) used to read as the PRODUCTION origin: a new engine, and "not in the session yet" ever after.
 		for (const again of [link, hostId.toUpperCase(), '#' + hostId]) {
 			const r2 = json(await call(B.client, 'connect', { link: again }));
-			h.check(r2.joined === true && r2.already === true && r2.session?.peerId === agentId && !!r2.session?.role, `connect twice keeps the session (${again === link ? 'same link' : again.startsWith('#') ? '#id' : 'bare id'}): joined, the same agent peer, role ${r2.session?.role}`);
+			h.check(r2.joined === true && r2.already === true && r2.session?.peerId === agentId && r2.session?.role === st?.session?.role, `connect twice keeps the session (${again === link ? 'same link' : again.startsWith('#') ? '#id' : 'bare id'}): joined, the same agent peer and role (${JSON.stringify({ joined: r2.joined, already: r2.already, peer: r2.session?.peerId, role: r2.session?.role })})`);
 		}
 		const after2 = await call(B.client, 'list_scene');
 		h.check(!after2.isError && !/not in the session/.test(JSON.stringify(json(after2))), 'connect twice: a scene call after it still runs');

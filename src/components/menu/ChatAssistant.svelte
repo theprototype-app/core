@@ -648,6 +648,13 @@
 		text-decoration: underline;
 		cursor: pointer;
 	}
+	/* voice-hf-vr-phones: on a touch screen the Speaking line is the stop control, so it gets a full-size target (it was 18 px) */
+	@media (pointer: coarse) {
+		.ai-hf-stop {
+			min-height: 44px;
+			width: 100%;
+		}
+	}
 	.ai-hf-phones {
 		display: inline-flex;
 		align-items: center;

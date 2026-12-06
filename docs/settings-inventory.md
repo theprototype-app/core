@@ -311,6 +311,7 @@ also sits here. Writes `vrBindings` (unchanged).
 | 5 | Voice typing | Voice typing server (Base URL, API key, Model, Language, Test connection) | form | D | `sttConfig.*` (json) | | **nav "Server"** (value = host) | **SUBMENU** below |
 | 5a | **Spoken replies** (1.93.0) | Speak replies | — (new) | D | `speakReplies` → `aiSpeak` | | toggle (`#ai-tts-speak`), on the **Voice** sub-page; the same switch is the speaker button in the AI window and in the VR AI panel | AI-reachable: `show {action:"preference", name:"speak_replies"}` |
 | 5b | Spoken replies | Voice engine (Browser voice · OpenAI · Custom · Mac/PC lab), server (Base URL, API key), Models and voices (one model + voice per language: English, Russian; lists fetched from the server when it has them), Speed, How much to say, Audio format, Test | — (new) | D | `ttsConfig.*` → `aiTts` (json) | | on the **Voice** sub-page | never AI-reachable (engine, address, key) |
+| 5c | **Hands-free** (1.94.0) | I am wearing headphones | — (new) | D | `handsFree.headphones` → `aiHandsFree` (json `{headphones, seen}`) | | toggle (`#ai-hf-headphones`), on the **Voice** sub-page under Spoken replies, with two lines of text: how to start (the button in the AI window) and that the reaction times were set from recordings and will be retuned with a room test. Lets talking interrupt the assistant; off by default; the app turns it off itself when the assistant hears itself. The mode has NO setting and is never stored | never AI-reachable (it widens what the microphone does) |
 | 6 | **Mesh generation** | Mesh generation | toggle | D | `meshGenEnabled` → `meshGenEnabled` | | toggle | |
 | 7 | Mesh generation | Mesh providers (list + "+ Add mesh provider") | list | D | `meshProviders` → `meshProviders` (json), `meshActiveProvider` → `meshActiveProvider` | — | **nav** per provider + **nav "Add mesh provider"** | **SUBMENU** below |
 | 8 | Mesh generation | New / Edit mesh provider (inline form) | form | D | writes `meshProviders` | — | the mesh provider sub-page | |
@@ -434,7 +435,7 @@ behind a store's back.
 but **keeps** your loaded themes (they are files you added, not preferences). Removing one stays its ✕.
 
 - **G. The AI reset keeps your providers and API keys.** It switches the assistant and mesh generation off and puts the
-  voice-typing preset back. It does not delete `aiProviders`, `aiActiveProvider`, `meshProviders` or
+  voice-typing preset back (1.94.0: it also clears `aiHandsFree`, the headphones switch and the first-start answer). It does not delete `aiProviders`, `aiActiveProvider`, `meshProviders` or
   `meshActiveProvider`, because re-typing keys after a misclick would be expensive. Remove a provider on its own
   sub-page. "Reset all settings" still wipes everything, as today.
 

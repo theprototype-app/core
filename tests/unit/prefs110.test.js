@@ -224,6 +224,13 @@ describe('fable-read-193: speak_replies is the switch only, and says what it doe
 			expect(r.never, name).toBe(true);
 			expect(r.needsConfirm, name).toBeUndefined();
 		}
+		// voice-hf-core: hands-free and the headphones switch open or widen the microphone: never a row, refused by name
+		for (const name of ['hands_free', 'Hands-free', 'handsfree', 'headphones', 'I am wearing headphones', 'microphone', 'mic']) {
+			expect(findPref(name), name).toBeNull();
+			const r = await pref({ name, value: true });
+			expect(r.refused && r.never === true && r.needsConfirm === undefined, name).toBe(true);
+		}
+		expect(PREFS.some((p) => /hands|headphone|micro/.test(p.name + ' ' + p.label.toLowerCase()))).toBe(false);
 		// a name outside every list is refused just the same (nothing is guessed to the nearest row)
 		for (const name of ['tts', 'speak', 'replies', 'speak_replies_engine']) expect((await pref({ name, value: true })).refused, name).toBe(true);
 		expect(personAskDebug().asked).toBe(asked);

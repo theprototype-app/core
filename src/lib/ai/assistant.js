@@ -24,7 +24,9 @@ export { aiMessages, aiBusy, aiStatus };
 // else may import tts.js or ttsPlayback.js.
 import * as tts from './tts.js';
 import * as ttsPlayback from './ttsPlayback.js';
-export const speech = { tts, ttsPlayback, state: { speakReplies, speaking, ttsHint } };
+// voice-hf-core: hands-free rides the same lazy chunk, reached the same way (speech.handsFree)
+import * as handsFree from './handsFree.js';
+export const speech = { tts, ttsPlayback, handsFree, state: { speakReplies, speaking, ttsHint } };
 
 /** @type {AbortController|null} */
 let controller = null;

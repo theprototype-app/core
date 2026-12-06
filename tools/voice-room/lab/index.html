@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands-free room test (Phase 0 lab)</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header>
+	<h1>Hands-free room test</h1>
+	<p class="sub">Phase 0 lab. Nothing leaves this device: the results stay here until you press Download.</p>
+	<div id="meter" aria-live="off">
+		<div class="bar"><div id="lvl"></div><div id="flr"></div></div>
+		<div class="nums"><span id="dot" class="dot"></span> level <b id="lvlN">-</b> dB, room <b id="flrN">-</b> dB, <span id="stateN">microphone closed</span></div>
+	</div>
+</header>
+
+<main>
+<section id="s-setup" class="card">
+	<h2>1. This device</h2>
+	<label>Device <input id="device" placeholder="e.g. HONOR phone, MacBook, Quest 3"></label>
+	<label>Sound comes out of
+		<select id="output">
+			<option value="laptop-speakers">laptop speakers</option>
+			<option value="phone-speaker">phone speaker</option>
+			<option value="bt-speaker">Bluetooth speaker</option>
+			<option value="wired-headphones">wired headphones</option>
+			<option value="bt-headphones">Bluetooth headphones</option>
+			<option value="quest-speakers">Quest speakers</option>
+			<option value="other">other</option>
+		</select>
+	</label>
+	<label>Language of the voice <select id="lang"><option value="en">English</option><option value="ru">Russian</option></select></label>
+	<label class="check"><input type="checkbox" id="tv"> TV or music on in the room</label>
+	<label>People in the room <input id="people" type="number" min="1" max="9" value="1"></label>
+	<button id="openMic" class="big">Open microphone</button>
+	<pre id="micInfo" class="info"></pre>
+	<details>
+		<summary>Numbers (leave as they are unless asked)</summary>
+		<div id="params" class="grid"></div>
+		<label>Server voice (optional, OpenAI-style <code>/v1/audio/speech</code> URL; empty = built-in clips)
+			<input id="ttsUrl" placeholder="https://.../v1/audio/speech"></label>
+		<label>Key for it (kept in memory only, never saved) <input id="ttsKey" type="password" autocomplete="off"></label>
+		<label>Voice name <input id="ttsVoice" value="alloy"></label>
+	</details>
+</section>
+
+<section id="s-room" class="card">
+	<h2>2. Quiet room</h2>
+	<p>Press Start and say nothing for <span class="dur" data-k="room">30</span> seconds. Then again with the TV on (tick it above).</p>
+	<button id="roomGo" class="big" disabled>Start</button>
+	<div id="roomOut" class="out"></div>
+</section>
+
+<section id="s-echo" class="card">
+	<h2>3. Echo and tail (page audio)</h2>
+	<p>Say nothing. The page plays three short replies. It measures how much of them the microphone still hears, and for how long after each ends.</p>
+	<button id="echoGo" class="big" disabled>Start</button>
+	<div id="echoOut" class="out"></div>
+	<div class="ticks" data-q="audible">With the microphone open, the replies were:
+		<button data-v="clear">clear</button><button data-v="quiet">too quiet</button><button data-v="earpiece">in the earpiece</button><button data-v="none">not heard</button>
+	</div>
+</section>
+
+<section id="s-synth" class="card">
+	<h2>4. System voice (speechSynthesis)</h2>
+	<p>Say nothing. The same kind of reply, spoken by the browser's own voice. Run it once per browser.</p>
+	<button id="synthGo" class="big" disabled>Start</button>
+	<div id="synthOut" class="out"></div>
+	<div class="ticks" data-q="synthHeard">The system voice was:
+		<button data-v="clear">clear</button><button data-v="quiet">too quiet</button><button data-v="none">silent</button>
+	</div>
+</section>
+
+<section id="s-talk" class="card">
+	<h2>5. Talk (half-duplex)</h2>
+	<p>Press Start, then say the phrases below one at a time, as you would to the assistant. After each pause the page answers; while it answers the microphone is ignored. Press <b>Stop speech</b> (or Esc, or tap the state line) to cut an answer short. Tick how each turn felt.</p>
+	<ol id="phrases" class="phrases"></ol>
+	<label class="check"><input type="checkbox" id="hanging"> Treat my turns as ending in "and..." (wait <span id="hangMs">1200</span> ms instead of <span id="silMs">700</span> ms)</label>
+	<label class="check"><input type="checkbox" id="cue"> Short beep when listening starts again (brief 12.6)</label>
+	<div class="row"><button id="talkGo" class="big" disabled>Start</button><button id="talkStop" class="big stop" disabled>Stop speech</button></div>
+	<div id="talkState" class="state" role="button" tabindex="0">-</div>
+	<div id="talkOut" class="out"></div>
+</section>
+
+<section id="s-barge" class="card">
+	<h2>6. Headphones: stop it by speaking</h2>
+	<p>Only with headphones on (and once on speakers, to see how often it stops itself). The page reads a long reply. Say "stop" (or anything) whenever you like; it should stop within about a third of a second. Tick each stop.</p>
+	<div class="row"><button id="bargeGo" class="big" disabled>Start</button><button id="bargeQuiet" class="big" disabled>Silent minute</button><button id="bargeEnd" class="big stop" disabled>End</button></div>
+	<div id="bargeOut" class="out"></div>
+</section>
+
+<section id="s-end" class="card">
+	<h2>7. Notes and results</h2>
+	<label>Anything that felt wrong or right <textarea id="notes" rows="4"></textarea></label>
+	<div class="row"><button id="download" class="big">Download results</button><button id="clear" class="small">Clear all</button></div>
+	<pre id="summary" class="info"></pre>
+</section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

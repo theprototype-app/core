@@ -3872,6 +3872,37 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   {action:"preference", name:"speak_replies"}` (the switch only, ask-once tier); engine, address, key and the mic
   are never AI-reachable. Suites: vitest `speakable`, `tts`; e2e `ai-speak` (mock `/audio/speech`, fake
   `speechSynthesis`, the agent package's streamed reply).
+- **voice-hf-core (1.94.0) — HANDS-FREE (Step 2 of spoken replies).** The AI window's Hands-free button
+  (`#ai-handsfree`): listen, send what was said as this window's own message with no press, speak the reply, listen
+  again. THREE RULINGS (owner, 6 Dec 2026): (1) HALF-DUPLEX by default: while the app speaks the hands-free clone is
+  disabled and its frames are dropped; Esc, the Speaking line, Stop or the mic button cut the voice. (2) Voice
+  interruption ONLY behind "I am wearing headphones" (key `aiHandsFree` `{headphones, seen}`, off by default; two
+  self-heard interruptions in 60 s turn it off). (3) PAGE AUDIO ONLY: it starts only with a speech SERVER engine
+  (Web Audio into `bus('voice')`, which the echo canceller knows); the Browser voice (`speechSynthesis`) is refused
+  with its message. Files: `ai/handsFreeCore.js` (PURE: `HF` thresholds, `LevelDetector` + `NoiseFloor`,
+  `Segmenter`, hanging words, silence phrases, echo check, `Downsampler`, `pcmToWav`, `createHandsFreeCore` = the
+  state machine off/listening/hearing/sending/thinking/speaking; every timer counts 20 ms worklet FRAMES, no wall
+  clock), `ai/handsFree.js` (the microphone clone, the worklet, wiring to `transcribe()`, `ttsPlayback` and the AI
+  window's send; store `handsFree` `{state, ask, notice, headphones}`), `ai/handsFree.worklet.js` (posts raw 20 ms
+  frames, writes no output). +0 BUILD FILES: the worklet's source is a `?raw` import loaded from a Blob URL. NOT
+  `new URL('./x.worklet.js', import.meta.url)`: the build inlines a file that small as a `data:` URL and the CSP
+  (`csp.config.js` script-src: self, wasm, `blob:`) refuses `data:` scripts, so it works on dev and fails in a build. THRESHOLDS ARE FROM RECORDINGS (12 dB / 100 / 320 / 700 /
+  1200 ms, tail guard 350 ms): retune with the room test, `tools/voice-room` (a stand-alone page, not in the build).
+  TRAPS: digital-silence frames (<= -110 dBFS: a track's first frames, a disabled clone) must never reach the noise
+  floor, and nothing is voice until the floor has its 3 s window of REAL frames after the microphone opens;
+  `ttsPlayback` stops speech when `dictation.state === 'recording'`, so hands-free NEVER uses the `dictation` store
+  for its open microphone; `enabled` is set on the hands-free clone only (voice chat's track and push-to-talk are
+  untouched); while it is on `setHandsFreeSpeech` swaps `aiState.replySpeech.feed` for the queue's own (replies are
+  spoken without the stored Speak replies switch, +0 boot bytes) and puts it back at the end; the AI window closing
+  does NOT unmount `ChatAssistant` (`aiAssistantHidden` is what ends the mode). LAZY: static imports of the
+  assistant's chunk, reached at `loadSpeech().handsFree` / tests `aiAssistant.speech.handsFree` (`handsFreeTest.
+  setMicSource` = a fake microphone); no dynamic import, no debugHooks row. Ends (track stopped in the same tick):
+  the button, the tab or window out of sight, a hidden tab, the track ending, 5 idle minutes, 5 dropped turns, an
+  engine switched to Browser, a voice typing error. Never stored, never started by an app. AI: NO for the mode and
+  for the headphones switch (both open or widen the microphone = a permission answer, never tier); no tool, action
+  or preference row was added; a spoken turn reaches an agent as an ordinary message with no mark. Out: the VR
+  panel and phones (Phase C), voice interruption on speakers, any in-browser voice model, wake words. Suites:
+  vitest `handsFreeCore`; e2e `ai-handsfree` (fake microphone, mocked servers, the agent package).
 - **110-int (1.92.0) — THE WAVE'S TEST RULES.** (1) New suites in `tests/e2e/battery.json`: agent-mesh-words-110,
   agent-named-parts-110, agent-mesh-session-110, mesh-kernel-fixes-110, agent-scene-check-110, agent-data-eyes-110,
   agent-data-eyes-2-110, agent-reference-110(b), connector-reference-110(b), connector-reference-peer-110,

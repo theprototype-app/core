@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { ensureAudioContext, resumeAudio, bus } from '../audioEngine';
 import { ttsConfig, ttsPresetFor, ttsReady, ttsMissing, serverVoiceFor, fetchSpeech, describeTtsError, loadBrowserVoices, browserSpeech, LANG_NAMES } from './tts.js';
 import { createReplyCutter, detectLang, pickVoice, speakableText, splitSentences } from './speakableCore.js';
-import { speakReplies, speaking, ttsHint } from './aiState.js';
+import { speakReplies, speaking, ttsHint, replySpeech } from './aiState.js';
 import { dictation } from './sttCapture.js';
 
 // Spoken replies (lane fw-voice-replies): the ONE playback queue. A reply is fed here as it streams
@@ -114,9 +114,27 @@ export function createSpeechQueue(engine, onState = () => {}) {
 
 const note = (/** @type {SpeechItem} */ item, /** @type {string} */ engine, /** @type {string} */ voice) => {
 	spokenLog.push({ text: item.text, lang: item.lang, engine, voice });
+	handsFreeSpoken?.(item.text);
 	if (spokenLog.length > LOG_CAP) spokenLog.splice(0, spokenLog.length - LOG_CAP);
 };
 const langName = (/** @type {string} */ lang) => LANG_NAMES[lang] ?? 'this language';
+
+/**
+ * voice-hf-core: HANDS-FREE is on (handsFree.js sets it, with a listener for each sentence as it starts to play).
+ * While it is on, replies are spoken whatever the "Speak replies" switch says (the switch is not changed), and
+ * ONLY through a speech server: page audio, which the browser's echo canceller knows. The Browser voice stays silent.
+ * @type {((text: string) => void) | null}
+ */
+let handsFreeSpoken = null;
+/** the boot seam's own feed, put back when hands-free ends */
+const seamFeed = replySpeech.feed;
+/** @param {((text: string) => void) | null} onSpoken */
+export function setHandsFreeSpeech(onSpoken) {
+	handsFreeSpoken = onSpoken;
+	// aiState.replySpeech.feed asks the stored switch before it reaches this module. Hands-free speaks without the
+	// switch, so while it is on the seam's feed is this module's (no byte added to a boot for it)
+	replySpeech.feed = onSpoken ? (id, fullText, final = false) => feedReply(id, fullText, final) : seamFeed;
+}
 
 /** the utterance being spoken: Chrome collects an utterance nobody holds and its `end` never fires @type {any} */
 let liveUtterance = null;
@@ -295,7 +313,7 @@ const cutters = new Map();
 /** may a reply be spoken now: the switch is on, the engine is set up, the tab is in front */
 function mayStart() {
 	const cfg = get(ttsConfig);
-	if (!get(speakReplies)) return false;
+	if (handsFreeSpoken ? !ttsPresetFor(cfg.preset).server : !get(speakReplies)) return false;
 	if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
 	if (!ttsReady(cfg)) {
 		ttsHint.set('Spoken replies: ' + ttsMissing(cfg) + '. Set it up in Settings > AI > Voice.');

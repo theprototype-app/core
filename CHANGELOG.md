@@ -6,6 +6,15 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.94.0 — Hands-free
+
+- Hands-free: talk to the assistant without pressing anything. Press the Hands-free button in the AI window; it listens, answers aloud and listens again.
+- While the assistant speaks, the microphone is ignored. Esc, a click on the Speaking line or Stop cuts the voice.
+- With headphones you can interrupt by talking: turn on I am wearing headphones in Settings > AI > Voice. Without headphones leave it off; the app turns it off itself if the assistant starts hearing its own voice.
+- Hands-free needs voice typing and a speech server (OpenAI or your own). It turns itself off after 5 minutes of silence, when the tab is hidden or when the AI window closes, and never starts by itself.
+- A connected AI app cannot turn hands-free or the headphones switch on or off.
+- How fast it reacts was set from recordings, not yet from a real room; it will be retuned. Not in this release: hands-free in the VR AI panel, interrupting by voice on speakers, wake words.
+
 ## 1.93.0 — Spoken replies
 
 - The assistant can read its replies aloud: press the speaker button in the AI window or in the VR AI panel, or turn on Speak replies in Settings > AI > Voice. It starts at the first complete sentence, while the rest is still being written.

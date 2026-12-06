@@ -24,6 +24,7 @@ import { aiAutoUnwrap, readAutoUnwrapOff } from './providers.js'; // fw-mesh-fea
 import * as THREE from 'three';
 import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
 import { peers, specatorMode } from '../../stores/appStore.js';
+import { meshReplacedNote } from '$lib/meshGeoApply';
 import { applyGeometry, geometryParamsOf } from '$lib/geometryEdit';
 import { GEOMETRY_PARAMS, geometrySpec } from '$lib/geometryParams';
 import { PROFILE_MAX_POINTS, OUTLINE_MAX_POINTS, OUTLINE_MAX_HOLES } from '$lib/customGeometries';
@@ -1342,6 +1343,8 @@ let openPlayBatches = null;
 /** @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] person = the in-app assistant, personTab = the connector */
 async function editMeshTool(args, opts) {
 	const uuid = String(args?.object ?? args?.uuid ?? '');
+	// Q10 part 2: this caller's last commit of the mesh was replaced by a peer's of the same moment: say so with this answer
+	const replacedBefore = meshReplacedNote(uuid, 120000);
 	const object = objectOf(uuid);
 	if (!object) return { error: 'object: no object with that uuid' };
 	if (!object.isMesh || !object.geometry?.attributes?.position) return { error: 'object: not a mesh (a group or a light has no faces) — pick one of its child meshes' };
@@ -1691,6 +1694,7 @@ async function editMeshTool(args, opts) {
 	return {
 		updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length, ...partRows }],
 		changed,
+		...(replacedBefore ? { replaced: replacedBefore + '. That was the edit before this one; this call worked on the mesh as it is now.' } : {}),
 		...playAnswer,
 		...(faceted ? { note: 'it draws with flat facets now; ops [{op: "shading", smooth: true}] rounds it again' } : {}),
 		...(skipped.length ? { skipped, warning: skipped.length + ' op(s) failed and were taken back alone (onError "skip"): ' + skipped.map((k) => k.op).join(', ') + '; the other ops stay' } : {}),

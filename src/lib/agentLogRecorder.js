@@ -22,6 +22,7 @@ import { pickUndoLines, entryUuids, personEntriesAbove, undoConflicts, conflictW
 // 113-consent row 7: AgentLog reaches the plan through this (already lazy) module, so undoLastCore gets no chunk of its own
 export { peerUndoPlan } from './undoLastCore.js';
 import { ownerOf } from './agent/confirmCore.js';
+import { meshRevHooks } from './meshGeoApply.js';
 
 /** line id -> the history entries the call recorded @type {Map<string, any[]>} */
 const historyOf = new Map();
@@ -66,6 +67,9 @@ function settled() {
 		setTimeout(poll, 0);
 	});
 }
+
+/** Q10 part 2: the log line of an agent's mesh edit that a peer's edit of the same moment replaced @param {string} on the object's name @param {string} by the peer's name */
+export const meshEditReplacedLine = (on, by) => 'lost its edit of the mesh' + (on ? ' of ' + on : '') + ': ' + by + ' changed it at the same moment, and that edit is kept';
 
 /**
  * Start recording. Idempotent.
@@ -121,6 +125,39 @@ export function startAgentRecorder(opts = {}) {
 			return job;
 		};
 	});
+	// Q10 part 2: a commit of this mesh made HERE was replaced by a peer's of the same moment. It was the agent's when
+	// the newest history step belongs to one of its edit_mesh lines: then the log says so, once (the person gets the toast)
+	meshRevHooks.replaced = (uuid, _words, by) => {
+		const top = get(undoStack).at(-1);
+		/** @type {any} */
+		const p = get(peers);
+		const me = String(p?.peer?.id || 'me').toLowerCase();
+		if (!top) return;
+		// the line of a call is written just after its answer: look again for a moment (the crossing may beat it)
+		let tries = 0;
+		const look = () => {
+			const line = [...get(agentLog)].reverse().find((e) => e.peer === me && e.tool === 'edit_mesh' && !e.undone && historyOf.get(e.id)?.includes(top));
+			if (line) return say(line);
+			if (started && ++tries < 30) setTimeout(look, 100);
+		};
+		/** @param {any} line */
+		const say = (line) => {
+			const on = nameOf(uuid);
+			publishAgentEntry({
+				id: entryId(me, ++seq),
+				peer: me,
+				name: line.name,
+				tool: 'edit_mesh',
+				text: meshEditReplacedLine(on, by),
+				uuids: [uuid],
+				at: Date.now(),
+				ok: false,
+				undoable: false,
+				chatId: line.chatId
+			});
+		};
+		look();
+	};
 	setAgentUndoHandler((id, from) => {
 		const entry = get(agentLog).find((e) => e.id === id);
 		const steps = historyOf.get(id);
@@ -142,6 +179,7 @@ export function stopAgentRecorder() {
 	simWatch?.();
 	simWatch = null;
 	setAiToolObserver(null);
+	meshRevHooks.replaced = null;
 }
 
 /** does THIS call belong to the recorded agent? (an in-app assistant beside the connector does not)

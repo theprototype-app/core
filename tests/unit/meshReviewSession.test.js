@@ -771,6 +771,27 @@ describe('Q10 part 2: mesh revision stamp', () => {
 	});
 
 	// ---- the residual of the design (section 5): ONE peer's stamp walked up by targeted sends -------------------------------
+	it('U17: a replaced commit is told to the recorder hook once (mesh, words, name); my next commit of that mesh clears the note', () => {
+		/** @type {any[][]} */
+		const calls = [];
+		rv.meshRevHooks.replaced = (...args) => void calls.push(args);
+		try {
+			const m = texturedBox();
+			expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
+			const shifted = () => Float32Array.from(live(m.uuid).geometry.attributes.position.array).map((v, i) => (i % 3 === 0 ? v + 1 : v));
+			expect(rv.receivePeerMeshGeo('aaa', { rev: 1, on: '' }, m.uuid, shifted().buffer)).toBe(true);
+			expect(calls).toEqual([[m.uuid, 'aaa changed this mesh at the same moment: their edit is kept, yours was replaced', 'aaa']]);
+			// a commit made ON the kept one is nobody's loss: no second call
+			expect(rv.receivePeerMeshGeo('aaa', { rev: 2, on: 'aaa' }, m.uuid, shifted().buffer)).toBe(true);
+			expect(calls.length).toBe(1);
+			expect(rv.meshReplacedNote(m.uuid)).toBe(calls[0][1]);
+			expect(fe.faceOpOnObject(m.uuid, 'move', topTris(live(m.uuid).geometry), { amount: 0.1 }).ok).toBe(true);
+			expect(rv.meshReplacedNote(m.uuid)).toBeNull();
+		} finally {
+			rv.meshRevHooks.replaced = null;
+		}
+	});
+
 	it('N1: a peer that drops a commit as stale tells its author what it holds (once per 5 s); the author heals it and the next commit applies', () => {
 		const { a, b: v, uuid, editA, editB } = crossing(['peerA', 'peerV']);
 		const forged = meshGeoMessage(uuid, editB);

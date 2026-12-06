@@ -13,6 +13,8 @@
 //   4  close = Done: Edit Mesh leaves the tab; undo_last then takes the session back
 //   5  refusals change nothing: Play, and Edit Mesh open on another object
 //   6  the agent package: session is a note, the person's tab opens nothing, the edit lands on the host
+//   8  (Q10 part 2) the agent's edit_mesh crosses the person's commits: both end on the person's mesh, the agent log has
+//      one "lost its edit" line, undo_last is refused with words, the next edit_mesh answer carries `replaced` once
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-mesh-session-110.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -249,6 +251,65 @@ h.run(async () => {
 		await sleep(1500);
 		const kept = await mesh(C.page, cId);
 		h.check(kept?.min?.[0] === 0.5 && kept.max[1] === 1, '7. ...and the person\'s edit (and the extrude under it) is still there (' + short(kept) + ')');
+
+		console.log('\n=== 8. Q10 part 2: the agent\'s edit_mesh and the person\'s commits at the same moment ===');
+		// the person's commits are held on the wire until the agent's own commit has reached the host (and was dropped
+		// there as the older one): the agent's page then gets them late, as in a real crossing. Two of them, so the
+		// agent's edit is the replaced one whichever peer id is lower.
+		const pre8 = await mesh(C.page, cId);
+		await C.page.evaluate(async (u) => {
+			const s = window.__tp.test.v1;
+			const rv = await import('/src/lib/meshGeoApply.js');
+			let p;
+			s.peers.subscribe((v) => (p = v))();
+			const q = (window.__q10 = { held: [], stale0: rv.meshRevStats().stale, freed: 0 });
+			const raw = p.sendTo;
+			p.sendTo = function (peerId, conn, payload) {
+				if (!q.freed && payload?.type === 'meshgeo' && payload.uuid === u) return void q.held.push([peerId, conn, payload]);
+				return raw.call(this, peerId, conn, payload);
+			};
+			const timer = setInterval(() => {
+				if (rv.meshRevStats().stale === q.stale0) return;
+				clearInterval(timer);
+				q.freed = q.held.length;
+				p.sendTo = raw;
+				for (const a of q.held.splice(0)) raw.call(p, ...a);
+			}, 20);
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			for (let k = 0; k < 2; k++) {
+				const before = Array.from(g.getObjectByProperty('uuid', u).geometry.attributes.position.array);
+				const after = before.slice();
+				for (let i = 0; i < after.length; i += 3) after[i] += 1;
+				s.faceEdit.commitMeshGeoSnapshot(u, before, after);
+			}
+		}, cId);
+		const person8 = await mesh(C.page, cId);
+		h.check(person8?.min?.[0] === pre8.min[0] + 2 && person8.triangles === pre8.triangles, 'premise: the person moved the box twice, both commits held from the agent (' + short(person8?.min) + ')');
+		const r8 = json(await mcpCall(B.client, 'edit_mesh', { object: cId, select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.25 }] }));
+		h.check(r8?.updated?.[0]?.ok === true && r8.updated[0].trianglesBefore === pre8.triangles && r8.replaced === undefined, '8. the agent\'s edit_mesh was made on the mesh it held (' + short(r8?.updated?.[0]?.triangles) + ' triangles), nothing to report yet');
+		await h.eventually(() => C.page.evaluate(() => window.__q10.freed), (n) => n === 2, '8. the host dropped the agent\'s older commit and its two held commits went out (premise)', 30000);
+		const lineOf = () =>
+			C.page.evaluate(async () => {
+				const { agentLog } = await import('/src/lib/agentLog.js');
+				let log;
+				agentLog.subscribe((v) => (log = v))();
+				return (log ?? []).filter((e) => /^lost its edit of the mesh/.test(String(e.text))).map((e) => ({ text: e.text, ok: e.ok, undoable: e.undoable, tool: e.tool }));
+			});
+		await h.eventually(lineOf, (rows) => rows.length === 1, '8. the agent log has ONE line saying its edit was replaced', 30000);
+		const line8 = (await lineOf())[0];
+		h.check(/^lost its edit of the mesh of Box: .+ changed it at the same moment, and that edit is kept$/.test(String(line8?.text)) && line8.ok === false && line8.undoable === false && line8.tool === 'edit_mesh', '8. ...with the words, not undoable (' + short(line8) + ')');
+		const host8 = await mesh(C.page, cId);
+		h.check(host8?.min?.[0] === person8.min[0] && host8.max[1] === person8.max[1] && host8.triangles === person8.triangles, '8. the host keeps the person\'s mesh (' + short(host8) + ')');
+		const u8 = json(await mcpCall(B.client, 'undo_last', {}));
+		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u8?.error)) && !u8.undone?.length, '8. undo_last of the replaced edit is refused with words, nothing undone (' + short(u8) + ')');
+		const r8b = json(await mcpCall(B.client, 'edit_mesh', { object: cId, select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.25 }] }));
+		h.check(r8b?.updated?.[0]?.ok === true && r8b.updated[0].trianglesBefore === person8.triangles, '8. the agent\'s next edit_mesh works on the person\'s mesh: both ended the same (' + short(r8b?.updated?.[0]?.trianglesBefore) + ' triangles before)');
+		h.check(/changed this mesh at the same moment: their edit is kept, yours was replaced\. That was the edit before this one/.test(String(r8b?.replaced)), '8. ...and its answer says the edit before it was replaced (' + short(r8b?.replaced) + ')');
+		await h.eventually(() => mesh(C.page, cId), (m) => m?.max?.[1] === person8.max[1] + 0.25 && m.min[0] === person8.min[0], '8. ...that edit lands on the host, on the person\'s moved box', 20000);
+		const r8c = json(await mcpCall(B.client, 'edit_mesh', { object: cId, select: { normal: 'top' }, ops: [{ op: 'inset', amount: 0.1 }] }));
+		h.check(r8c?.updated?.[0]?.ok === true && r8c.replaced === undefined, '8. the note is said once: the call after has none (' + short(r8c?.replaced) + ')');
+		h.check((await lineOf()).length === 1, '8. ...and the log still has the one line');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

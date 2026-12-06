@@ -22,7 +22,7 @@ import { setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.
 import { releaseMainContext, restoreMainContext } from './mainContext.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
-import { holdShadowUpdates } from '../render/shadowUpdates.js';
+import { holdShadowUpdates, renderHeldShadows } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
@@ -386,7 +386,8 @@ async function enterSteps() {
 	r.shadowMap.enabled = gl.shadowMap.enabled;
 	r.shadowMap.type = THREE.PCFShadowMap;
 	// r187-leak-fix: the WebGL view left every light `shadow.autoUpdate = false` (render/shadowUpdates.js) and
-	// three's WebGPU shadow node then never redraws its map: back to three's every-frame redraw while this view is live
+	// three's WebGPU shadow node then never redraws its map. shadow-needsupdate: this view holds the wrapper and
+	// drives its redraw-on-change itself, one renderHeldShadows per frame (every map redraws once on enter)
 	holdShadowUpdates(true);
 	useCopies(scene, env);
 	padNewSkeletons();
@@ -574,7 +575,7 @@ function draw(_delta) {
 	}
 	try {
 		g.water?.beforeRender();
-		g.built.render();
+		renderHeldShadows(g.scene, g.camera, () => g.built.render());
 	} catch (e) {
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(a), render: String(/** @type {any} */ (e)?.message ?? e).slice(0, 300) });
 	} finally {
@@ -789,7 +790,7 @@ export async function viewStill(plan) {
 function renderWith(g, built) {
 	g.water?.beforeRender();
 	try {
-		built.render();
+		renderHeldShadows(g.scene, g.camera, () => built.render());
 	} finally {
 		g.water?.afterRender();
 	}

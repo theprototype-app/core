@@ -364,6 +364,7 @@ export function refreshVertexEditSession() {
 	if (VS.overlay) {
 		VS.overlay.geometry.dispose();
 		VS.overlay.geometry = faceEditNow()?.editWireGeometry(VS.object.geometry);
+		faceEditNow()?.syncEditMarks(VS.overlay, VS.object.geometry);
 	}
 }
 // applyMeshGeo calls back through this whenever a snapshot lands on the object
@@ -1274,6 +1275,7 @@ function refreshGeometryAfterWrite() {
 	if (VS.overlay) {
 		VS.overlay.geometry.dispose();
 		VS.overlay.geometry = faceEditNow()?.editWireGeometry(VS.object.geometry);
+		faceEditNow()?.syncEditMarks(VS.overlay, VS.object.geometry);
 	}
 }
 
@@ -1966,6 +1968,7 @@ export function applyVerts(uuid, indices, positionArray) {
 		if (VS.overlay) {
 			VS.overlay.geometry.dispose();
 			VS.overlay.geometry = faceEditNow()?.editWireGeometry(object.geometry);
+			faceEditNow()?.syncEditMarks(VS.overlay, object.geometry);
 		}
 	}
 	pokeScene();

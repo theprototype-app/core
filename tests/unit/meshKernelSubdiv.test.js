@@ -649,3 +649,94 @@ describe('K11 splitEdges (BUG-B4)', () => {
 		expect(m.validate()).toEqual([]);
 	});
 });
+
+// ---- lane mesh-followups: sharp cage edges split the surface's normals ---------------------------------
+describe('sharp marks on the refined surface', async () => {
+	const { EDGE_SHARP } = await import('$lib/meshKernel/kernel.js');
+	const { applySplitNormals } = await import('$lib/meshKernel/subdiv.js');
+	/** the top loop of the cube: the 4 edges of face [4, 5, 6, 7] */
+	const topLoop = (m) => [m.findEdge(4, 5), m.findEdge(5, 6), m.findEdge(6, 7), m.findEdge(7, 4)];
+
+	it('no sharp mark = no split table (the surface is built as before)', () => {
+		const R = buildRefiner(kernelOf(cube()), { levels: 2 });
+		expect(R.split).toBe(null);
+	});
+
+	it('a sharp loop: each row on it has two fans (above and below), every other row has none', () => {
+		const m = kernelOf(cube());
+		for (const e of topLoop(m)) m.setEdgeMark(e, EDGE_SHARP);
+		const R = buildRefiner(m, { levels: 2 });
+		const sp = R.split;
+		expect(sp).not.toBe(null);
+		// 4 cage edges, each split into 4 at level 2: 16 rows on the loop, 4 quad corners around each
+		const fansOfRow = new Map();
+		for (let i = 0; i < sp.corner.length; i++) {
+			const row = R.quads[sp.corner[i]];
+			if (!fansOfRow.has(row)) fansOfRow.set(row, new Map());
+			const f = fansOfRow.get(row);
+			f.set(sp.fan[i], (f.get(sp.fan[i]) ?? 0) + 1);
+		}
+		expect(fansOfRow.size).toBe(16);
+		for (const [row, fans] of fansOfRow) {
+			expect(fans.size, `row ${row}`).toBe(2);
+		}
+		// the split normals: the two fans of a row differ, and the fan facing up has the larger y
+		const pos = evaluate(R, cagePositions(R, m), new Float64Array(R.vertexCount * 3));
+		const nrm = computeNormals(R, pos, new Float64Array(R.vertexCount * 3));
+		const N = new Float32Array(R.quads.length * 3);
+		for (let c = 0; c < R.quads.length; c++) for (let k = 0; k < 3; k++) N[c * 3 + k] = nrm[R.quads[c] * 3 + k];
+		const smooth = Float32Array.from(N);
+		applySplitNormals(R, pos, N);
+		const listed = new Set(sp.corner);
+		for (let c = 0; c < R.quads.length; c++)
+			if (!listed.has(c)) for (let k = 0; k < 3; k++) expect(N[c * 3 + k]).toBe(smooth[c * 3 + k]); // untouched elsewhere
+		const byRow = new Map();
+		for (let i = 0; i < sp.corner.length; i++) {
+			const row = R.quads[sp.corner[i]];
+			const n = [N[sp.corner[i] * 3], N[sp.corner[i] * 3 + 1], N[sp.corner[i] * 3 + 2]];
+			expect(Math.hypot(...n)).toBeCloseTo(1, 5);
+			if (!byRow.has(row)) byRow.set(row, new Map());
+			const prior = byRow.get(row).get(sp.fan[i]);
+			if (prior) expect(n).toEqual(prior); // one normal per fan
+			else byRow.get(row).set(sp.fan[i], n);
+		}
+		for (const fans of byRow.values()) {
+			const [a, b] = [...fans.values()];
+			const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+			expect(dot).toBeLessThan(0.99); // a break across the marked line (an unmarked row has dot = 1)
+			// face [4, 5, 6, 7] is the +z cap of this cube: one fan leans to +z more than the other
+			expect(Math.abs(a[2] - b[2])).toBeGreaterThan(0.05);
+		}
+		// counterfactual: the smooth normals give those corners ONE normal per row
+		for (const row of byRow.keys()) {
+			const seen = new Set();
+			for (let i = 0; i < sp.corner.length; i++)
+				if (R.quads[sp.corner[i]] === row) seen.add(`${smooth[sp.corner[i] * 3]},${smooth[sp.corner[i] * 3 + 1]},${smooth[sp.corner[i] * 3 + 2]}`);
+			expect(seen.size).toBe(1);
+		}
+	});
+
+	it('one sharp edge (a dart): its inner rows split in two, its end rows stay whole', () => {
+		const m = kernelOf(cube());
+		m.setEdgeMark(m.findEdge(4, 5), EDGE_SHARP);
+		const R = buildRefiner(m, { levels: 2 });
+		const fansOfRow = new Map();
+		for (let i = 0; i < R.split.corner.length; i++) {
+			const row = R.quads[R.split.corner[i]];
+			if (!fansOfRow.has(row)) fansOfRow.set(row, new Set());
+			fansOfRow.get(row).add(R.split.fan[i]);
+		}
+		const sizes = [...fansOfRow.values()].map((s) => s.size).sort();
+		expect(sizes).toEqual([1, 1, 2, 2, 2]); // 5 rows on the edge: the two ends are joined around the far side
+	});
+
+	it('Apply keeps the sharp mark on both halves of each split edge', () => {
+		const m = kernelOf(cube());
+		for (const e of topLoop(m)) m.setEdgeMark(e, EDGE_SHARP);
+		const om = copyOf(m);
+		catmullClark(om, 2);
+		const sharp = [...om.edgeIds()].filter((e) => om.edgeMark(e) & EDGE_SHARP);
+		expect(sharp.length).toBe(16);
+		expect(om.validate()).toEqual([]);
+	});
+});

@@ -4,6 +4,8 @@
 import { MeshKernel, fromArrays, toArrays } from './meshKernel/index.js';
 // stage 4 (lane fw-mesh-features): seam unwrap runs here too, one job per worker (cancel = terminate)
 import { seamUnwrapArrays } from './meshKernel/seamUnwrap.js';
+// lane mesh-followups: the subdivision view's surface build for a heavy cage (subdivView.js decides which)
+import { buildSurfaceArrays, packSurface } from './meshKernel/subdivSurface.js';
 
 self.onmessage = (event) => {
 	const { id, arrays, weld, type, options } = event.data ?? {};
@@ -14,6 +16,23 @@ self.onmessage = (event) => {
 				onProgress: (/** @type {number} */ done, /** @type {number} */ total) => self.postMessage({ id, progress: [done, total] })
 			});
 			/** @type {any} */ (self).postMessage({ id, ...out }, [out.uv.buffer]);
+		} catch (error) {
+			self.postMessage({ id, error: String(/** @type {any} */ (error)?.message ?? error) });
+		}
+		return;
+	}
+	if (type === 'subdivSurface') {
+		try {
+			const { faceCounts, faceTris, levels, uv, slots } = event.data;
+			/** @type {number[][]} */
+			const faces = [];
+			for (let f = 0, at = 0; f < faceCounts.length; f++) {
+				const face = new Array(faceCounts[f]);
+				for (let k = 0; k < face.length; k++) face[k] = faceTris[at++];
+				faces.push(face);
+			}
+			const { message, transfer } = packSurface(buildSurfaceArrays({ ...arrays, faces }, levels, uv, slots));
+			/** @type {any} */ (self).postMessage({ id, surface: message }, transfer);
 		} catch (error) {
 			self.postMessage({ id, error: String(/** @type {any} */ (error)?.message ?? error) });
 		}

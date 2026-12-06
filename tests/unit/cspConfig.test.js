@@ -43,3 +43,27 @@ describe('csp.config', () => {
 		expect(originOf('not a url')).toBe('');
 	});
 });
+
+// lane csp-worklet: an AudioWorklet module loaded as `new URL('./x.worklet.js', import.meta.url)` is inlined by the build
+// as a data: URL when it is small, and script-src (self, wasm-unsafe-eval, blob:) refuses data:. Load it from a Blob
+// URL of a ?raw import instead (recording/sceneAudio.js, ai/handsFree.js). The built-app proof is e2e csp-build.
+describe('worklets under the policy', () => {
+	it('no source file hands addModule an import.meta.url URL', async () => {
+		const { readdirSync, readFileSync } = await import('node:fs');
+		const { join } = await import('node:path');
+		/** @type {string[]} */
+		const bad = [];
+		const walk = (/** @type {string} */ dir) => {
+			for (const e of readdirSync(dir, { withFileTypes: true })) {
+				const p = join(dir, e.name);
+				if (e.isDirectory()) walk(p);
+				else if (/\.(js|ts|svelte)$/.test(e.name) && !/\.test\./.test(e.name)) {
+					if (/addModule\(\s*new URL\([^)]*import\.meta\.url/.test(readFileSync(p, 'utf8'))) bad.push(p);
+				}
+			}
+		};
+		walk('src');
+		expect(bad).toEqual([]);
+		expect(cspDirectives({})['script-src']).not.toContain('data:');
+	});
+});

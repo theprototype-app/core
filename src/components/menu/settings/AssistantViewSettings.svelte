@@ -83,7 +83,7 @@
 		void version;
 		const g = G;
 		if (!g) return { claude: /** @type {Record<string, boolean>} */ ({}), list: /** @type {any[]} */ ([]) };
-		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
+		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP) || g.heldByAll(r.kind, APP)])), list: g.showGrants() };
 	});
 	const allow = $derived(grants.claude);
 	/** 108: the Guide marks switches, one per app (on by default; not a grant, so Revoke all leaves them) */
@@ -97,7 +97,9 @@
 		g.setMarksEnabled(app, on);
 	}
 	/** every grant the switches do not show: another app's, and any "This time" */
-	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP)));
+	// Claude's Always for a kind with a switch above is that switch; every other grant (114: Claude's "allow everything"
+	// too, which has no switch) is a row with Revoke
+	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP && [...ROWS, ...LOOK_ROWS].some((r) => r.kind === g.kind))));
 	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no') || refGrants.length > 0);
 	/** an app name as an id part @param {string} app */
 	const slug = (app) => String(app || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -141,8 +143,9 @@
 			</SettingRow>
 		{/if}
 		{#each others as g (g.kind + '\n' + g.app + '\n' + g.answer)}
-			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={(g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
-				{#snippet desc()}{g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
+			<!-- 114: the "allow everything" grant says Q1's words (showCore.ALLOW_ALL_WORDS) -->
+			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={g.kind === 'all' ? G?.ALLOW_ALL_WORDS.settingsRow(g.app || 'The assistant') : (g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
+				{#snippet desc()}{g.kind === 'all' ? (g.answer === 'always' ? G?.ALLOW_ALL_WORDS.settingsAlways : G?.ALLOW_ALL_WORDS.settingsSession) : g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
 				<Button id={'show-grant-revoke-' + g.kind + '-' + slug(g.app)} size="sm" variant="outline" onclick={() => G?.revokeGrant(g.kind, g.app)}>Revoke</Button>
 			</SettingRow>
 		{/each}

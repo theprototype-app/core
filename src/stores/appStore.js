@@ -1070,6 +1070,10 @@ function dropAskButtons(id) {
     return next;
   });
 }
+/** 114 (114-allow-all): the "allow everything" question's card, or null (allowAll.presentAllowAll writes it; AllowAllCard
+ * renders it; not a toast, so "Toasts in drawer only" cannot hide it) @type {import('svelte/store').Writable<{id: string, prompt: string, choices: {label: string, press: () => void}[]} | null>} */
+export const allowAllCard = writable(null);
+
 /**
  * @param {string} id the ask's own id (one card per ask)
  * @param {string} text @param {{label: string, action: () => void}[]} actions

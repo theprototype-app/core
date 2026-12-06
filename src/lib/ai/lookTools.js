@@ -2064,7 +2064,7 @@ async function setQualityTool(args, opts) {
  */
 async function gateQuality(args, opts, what, apply) {
 	if ((await import('$lib/agent/agentMode.js')).agentRequested()) return args?.confirmId !== undefined ? { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for set_quality' } : apply();
-	return (await import('./showTool.js')).gatePrefsKind('set_quality', args, askerOf(opts), apply, opts?.owner, what);
+	return (await import('./showTool.js')).gatePrefsKind('set_quality', args, askerOf(opts), apply, opts?.owner, what, 'quality'); // 114: the quality row (allow everything covers it as an ask-once row)
 }
 
 /**

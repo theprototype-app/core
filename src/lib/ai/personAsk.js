@@ -27,7 +27,7 @@ export const ASK_MAX_WAIT_S = 60;
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], status: 'pending'|'answered'|'expired'|'applied',
  *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
- *   onAnswer?: (value: string) => void, owner: string}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
+ *   onAnswer?: (value: string) => void, owner: string, drop?: () => void}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
  *   assistant): only a call of the same owner reads the answer
  */
 
@@ -70,9 +70,12 @@ const debug = { asked: 0, answered: 0, applied: 0, last: /** @type {null | {tool
 
 /** @param {Ask} ask @param {string} value */
 function answer(ask, value) {
-	if (ask.status !== 'pending') return;
+	// a press counts only while the question is open (past its life it is no answer, whatever a late timer has done)
+	if (statusOf(ask) !== 'pending') return;
 	ask.status = 'answered';
 	ask.value = value;
+	// 114: a question on a card of its own takes its card down at the press
+	ask.drop?.();
 	// 108 A1: the asker hears the press itself (a No that holds whether or not the app reads the answer)
 	try {
 		ask.onAnswer?.(value);
@@ -86,9 +89,21 @@ function answer(ask, value) {
 function statusOf(ask) {
 	if (ask.status === 'pending' && Date.now() - ask.at > ASK_TTL_MS) {
 		ask.status = 'expired';
-		withdrawAskToast(ask.toastId);
+		if (ask.drop) ask.drop();
+		else withdrawAskToast(ask.toastId);
 	}
 	return ask.status;
+}
+
+/** take an open question down unanswered (its asker can no longer read an answer): it reads as expired @param {unknown} id */
+export function withdrawPersonQuestion(id) {
+	const ask = asks.get(String(id));
+	if (!ask || ask.status !== 'pending') return false;
+	ask.status = 'expired';
+	if (ask.drop) ask.drop();
+	else withdrawAskToast(ask.toastId);
+	for (const wake of ask.waiters.splice(0)) wake();
+	return true;
 }
 
 /** @param {Ask} ask @param {number} seconds */
@@ -124,10 +139,13 @@ function pending(ask) {
  * Ask, or read the answer of an earlier ask.
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
- * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string}} q
+ * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void, owner?: string,
+ *   present?: (id: string, prompt: string, choices: {label: string, action: () => void}[]) => () => void}} q
  *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made.
  *   `owner`: the asking call's own identity (its connection for a connector call; absent = this tab's own assistant): a
- *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist
+ *   confirmId is read only by its owner, and another owner's is refused in the words of an id that does not exist.
+ *   `present` (114): the question goes on a card of its own instead of a toast (toasts can be hidden); it returns
+ *   what takes the card down (at the press or at the question's end of life)
  * @returns {Promise<any>}
  */
 export async function askPerson(tool, args, q) {
@@ -178,11 +196,9 @@ export async function askPerson(tool, args, q) {
 	debug.asked++;
 	// decision-toasts-sweep: the connector waits on this answer for up to ASK_TTL_MS (2 min), so the card is sticky (one
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
-	showAskToast(
-		ask.toastId,
-		q.prompt,
-		q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }))
-	);
+	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
+	if (q.present) ask.drop = q.present(ask.toastId, q.prompt, buttons);
+	else showAskToast(ask.toastId, q.prompt, buttons);
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	return pending(ask);
 }
@@ -206,7 +222,7 @@ export function answerNewestAsk(label) {
 	const c = ask.choices.find((x) => x.label === label || x.value === label);
 	if (!c) return false;
 	answer(ask, c.value);
-	return true;
+	return ask.status === 'answered';
 }
 
 /** 107b G1: the questions open on this screen that the caller asked (status lists them with confirmGate's): another

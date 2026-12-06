@@ -26,7 +26,9 @@ import {
 	registerSequenceHistory
 } from './sequences';
 import { normalizeSequence } from './sequenceCore';
-import { mergeSequences, isStamped, stampChanges, sameContent, applyDelta } from './sequenceMerge';
+import { adoptSequenceSync } from './sequenceBoot';
+import { isStamped, stampChanges } from './sequenceMerge';
+import { mergeSequences, sameContent, applyDelta } from './sequenceMergeJoin'; // boot-diet-195: the lazy half
 
 // ---- outbound -------------------------------------------------------------------
 
@@ -163,19 +165,22 @@ let disposers = [];
 /** Install the seams. Idempotent. */
 export function startSequenceSync() {
 	if (disposers.length) return;
-	disposers.push(
-		registerSequenceBroadcast((id, doc) => {
-			if (gestures.has(id)) return; // endSequenceGesture sends the settled doc once
-			broadcast(id, doc);
-		})
-	);
-	disposers.push(
-		registerSequenceHistory((id, before, after) => {
-			if (gestures.has(id)) return;
-			if (sameDoc(before, after)) return;
-			recordEntry({ kind: 'seq', key: id, before, after });
-		})
-	);
+	disposers.push(registerSequenceBroadcast(localBroadcast));
+	disposers.push(registerSequenceHistory(localHistory));
+}
+
+/** a local write -> the peers (sequenceBoot hands over the ones made before this module loaded)
+ * @param {string} id @param {any} doc */
+export function localBroadcast(id, doc) {
+	if (gestures.has(id)) return; // endSequenceGesture sends the settled doc once
+	broadcast(id, doc);
+}
+
+/** a local write -> one undo step @param {string} id @param {any} before @param {any} after */
+export function localHistory(id, before, after) {
+	if (gestures.has(id)) return;
+	if (sameDoc(before, after)) return;
+	recordEntry({ kind: 'seq', key: id, before, after });
 }
 
 /** Test seam. */
@@ -189,3 +194,6 @@ export function stopSequenceSync() {
 export function sequenceSyncDebug() {
 	return { wired: disposers.length > 0, gestures: [...gestures.keys()] };
 }
+
+// boot-diet-195: the boot's door (sequenceBoot) gets this module the moment it runs, and hands over what waited
+adoptSequenceSync({ startSequenceSync, localBroadcast, localHistory, applyRemoteSequence, applyRemoteSequenceDelete, applyRemoteSequences, sendSequences });

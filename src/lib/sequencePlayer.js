@@ -53,7 +53,7 @@ import { fireSequenceEvent } from './flowRuntime';
 import { showCaption, setSubtitles } from './captions';
 // 77: clips, titles and transitions draw through the lazy cut runtime (lib/cut/)
 import { hasCutContent } from './sequenceCore';
-import { seqTransport, previewShots, seqFlash } from './sequenceBoot';
+import { seqTransport, previewShots, seqFlash, adoptSequencePlayer } from './sequenceBoot';
 
 /** flow seconds of day — the unit trigger stamps use (flowRuntime / animationPreview) */
 function syncedNow() {
@@ -649,3 +649,6 @@ export function sequencePlayerDebug() {
 		subtitleAt: Object.fromEntries(subtitleAt)
 	};
 }
+
+// boot-diet-195: the boot's door (sequenceBoot) ticks the runs through this module once it has run
+adoptSequencePlayer({ tickSequences });

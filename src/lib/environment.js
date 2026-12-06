@@ -551,8 +551,12 @@ export function applyEnvironment() {
 				cam.right = r;
 				cam.top = r;
 				cam.bottom = -r;
-				cam.near = 0.5;
-				cam.far = r * 4;
+				// the shadow camera sits AT the sun (a preset's 12-17 m out), so a near of 0.5 dropped every caster
+				// farther toward the sun than that from the map (a 20 m box cast half a shadow, shadow-levels-106 on a
+				// GPU). An orthographic near may be negative: start the depth window behind the fitted sphere and keep
+				// its length (4r - 0.5), so the bias stays the same in metres
+				cam.near = Math.min(0.5, sun.position.length() - r);
+				cam.far = cam.near + r * 4 - 0.5;
 				cam.updateProjectionMatrix();
 			}
 		} else sun.visible = false;

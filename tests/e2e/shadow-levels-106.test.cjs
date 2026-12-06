@@ -447,14 +447,18 @@ h.run(async () => {
 	// 5. a small scene: Soft draws its full kernel and softer edges than Basic
 	await page.evaluate(() => window.__t106.small(true));
 	const smallFit = await settleFit('small scene, Basic', (w) => w <= 60);
-	const spose = () => page.evaluate(() => window.__t106.pose([0, 2.2, 3], [0, 0, -1]));
-	await spose();
-	await page.evaluate(() => window.__t106.snap('s-basic1'));
-	await page.evaluate(() => window.__t106.snap('s-basic2'));
+	// pose and snap in ONE evaluate (section 4's rule): the app's camera controls re-aim the camera on their next
+	// frame, so a pose made in an earlier evaluate is gone by the snap on a fast (GPU) slot: the floor read 51 %
+	const ssnap = (name) =>
+		page.evaluate(
+			(n) => (window.__t106.pose([0, 2.2, 3], [0, 0, -1]), window.__t106.snap(n)),
+			name
+		);
+	await ssnap('s-basic1');
+	await ssnap('s-basic2');
 	await setLevel('soft');
-	await spose();
 	const softSmall = await page.evaluate(() => window.__t106.fit());
-	await page.evaluate(() => window.__t106.snap('s-soft'));
+	await ssnap('s-soft');
 	const [sSoft, sFloor] = await page.evaluate(() => [
 		window.__t106.cmp('s-basic1', 's-soft'),
 		window.__t106.cmp('s-basic1', 's-basic2')

@@ -11,7 +11,7 @@
 //   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
 
 import { get } from 'svelte/store';
-import { peers, userdata, showToast, notificationActions } from '../../stores/appStore.js';
+import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
 import { isAgentPeer } from '$lib/inviteStore';
@@ -402,10 +402,20 @@ export function inviterChatAnswer(name) {
 	return 'pending';
 }
 
-/** unit tests: forget the page's Chat question */
+/** unit tests: forget the page's Chat question (and, host side, who was told No) */
 export function resetInviterChatForTest() {
 	chatAskId = '';
+	chatRefused.clear();
 }
+
+/**
+ * fable-read-193: host side, the agents this tab said No to (peer id, and the name the host knows them by: a reloaded
+ * agent comes back under a new id). The agent's own page forgets a No on reload, so the host's tab keeps it: no second
+ * card for the rest of this tab's life.
+ * @type {Set<string>}
+ */
+const chatRefused = new Set();
+const refusedKeys = (/** @type {string} */ from) => ['id:' + String(from).toLowerCase(), 'name:' + String(nameOf(from) ?? '').toLowerCase().replace(/\s+/g, '')];
 
 /**
  * The host's half: the card "Let <agent> post in this session's Chat? ..." with Allow / No. Only from an agent peer, only
@@ -417,22 +427,33 @@ function inviterChatQuestion(from, id) {
 	if (!together3On()) return no('to: "chat" is not available in this session yet');
 	if (!isAgentPeer(from)) return no('only an invited agent asks this');
 	if (get(sessionHost) !== null) return no('ask the host: the person who invited you answers this');
+	// fable-read-193: a No is kept here, in the host's tab (the agent's page forgets it on reload)
+	if (refusedKeys(from).some((k) => chatRefused.has(k))) return no('the person who invited you said No: Chat stays off for you in this session');
 	if ((showing.get(from) ?? 0) >= 1) return no('a question from you is already waiting for an answer');
 	showing.set(from, (showing.get(from) ?? 0) + 1);
+	const cardId = 'agent-chat-ask:' + from;
 	let answered = false;
 	const answer = (/** @type {boolean} */ allow) => {
 		if (answered) return;
 		answered = true;
 		showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+		if (!allow) refusedKeys(from).forEach((k) => chatRefused.add(k));
 		sendTo(from, { type: 'agentconfirmans', id, allow });
 	};
+	// fable-read-193: the question is the agent's for CONFIRM_TTL_MS; after that the card goes too (a late Allow would
+	// answer nothing, and the agent's next reply would put up a second card beside it)
 	setTimeout(() => {
 		if (answered) return;
 		answered = true;
 		showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+		withdrawAskToast(cardId);
 	}, CONFIRM_TTL_MS);
 	const name = nameOf(from);
-	promptHere('Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), answer, 'No');
+	// a sticky ask card (one per agent, never an agent offer: only the person answers it)
+	showAskToast(cardId, 'Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), [
+		{ label: 'Allow', action: () => answer(true) },
+		{ label: 'No', action: () => answer(false) }
+	]);
 }
 
 /**

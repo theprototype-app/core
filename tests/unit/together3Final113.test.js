@@ -3,12 +3,14 @@
 // (invites are made and checked in the host's tab); the host's tab words the card itself and answers `agentconfirmans`.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { cards, sent, peersStore, people, hostStore, writable } = await vi.hoisted(async () => {
+const { cards, sent, withdrawn, isAgent, peersStore, people, hostStore, writable } = await vi.hoisted(async () => {
 	const { writable } = await import('svelte/store');
 	return {
 		writable,
 		cards: /** @type {{text: string, actions: {label: string, action: () => void}[]}[]} */ ([]),
 		sent: /** @type {[string, any][]} */ ([]),
+		withdrawn: /** @type {string[]} */ ([]),
+		isAgent: new Set(['AGENT']),
 		peersStore: writable(/** @type {any} */ (null)),
 		people: writable(/** @type {any[]} */ ([])),
 		hostStore: writable(/** @type {string | null} */ (null))
@@ -19,13 +21,13 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	userdata: people,
 	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
 	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
-	withdrawAskToast: () => {},
+	withdrawAskToast: (/** @type {string} */ id) => withdrawn.push(id),
 	dismissToastById: () => {},
 	notificationActions: writable({})
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));
 vi.mock('$lib/connectionState', () => ({ sessionHost: hostStore }));
-vi.mock('$lib/inviteStore', () => ({ isAgentPeer: (/** @type {string} */ id) => id === 'AGENT' }));
+vi.mock('$lib/inviteStore', () => ({ isAgentPeer: (/** @type {string} */ id) => isAgent.has(id) }));
 vi.mock('$lib/debugHookRegistry.js', () => ({ registerDebugHook: () => {} }));
 vi.mock('../../src/lib/debugHookRegistry.js', () => ({ registerDebugHook: () => {} }));
 vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => true }));
@@ -42,6 +44,7 @@ const open = (/** @type {string[]} */ ids, me = 'ME') =>
 beforeEach(() => {
 	cards.length = 0;
 	sent.length = 0;
+	withdrawn.length = 0;
 	resetInviterChatForTest();
 	setTogether3ForTest(true);
 	people.set([['AGENT', 'Builder', 0, 0, 0, {}, { kind: 'agent' }]]);
@@ -115,6 +118,51 @@ describe('Q6a: the host\'s card (words of its own, Allow / No)', () => {
 		expect(sent[0][1]).toMatchObject({ id: 'q-2', allow: false });
 		cards[0].actions[1].action();
 		expect(sent[1]).toEqual(['AGENT', { type: 'agentconfirmans', id: 'q-1', allow: false }]);
+	});
+	// fable-read-193: the agent's page forgets a No on reload; the host's tab keeps it
+	it('a No is kept in the host\'s tab: the same agent, or one back under a new id with the same name, gets no second card', () => {
+		hostStore.set(null);
+		open(['AGENT', 'AGENT2']);
+		handleConfirmRelay('AGENT', ask);
+		cards[0].actions[1].action();
+		handleConfirmRelay('AGENT', { ...ask, id: 'q-3' });
+		expect(cards).toHaveLength(1);
+		expect(sent[1]).toEqual(['AGENT', { type: 'agentconfirmans', id: 'q-3', allow: false, error: 'the person who invited you said No: Chat stays off for you in this session' }]);
+		// reloaded: a new peer id, the name the host knows is the same
+		people.set([['AGENT', 'Builder', 0, 0, 0, {}, { kind: 'agent' }], ['AGENT2', ' builder', 0, 0, 0, {}, { kind: 'agent' }]]);
+		isAgent.add('AGENT2');
+		handleConfirmRelay('AGENT2', { ...ask, id: 'q-4' });
+		isAgent.delete('AGENT2');
+		expect(cards).toHaveLength(1);
+		expect(sent[2][1]).toMatchObject({ id: 'q-4', allow: false });
+	});
+	it('an Allow is not a No: nothing is kept against the agent', () => {
+		hostStore.set(null);
+		open(['AGENT']);
+		handleConfirmRelay('AGENT', ask);
+		cards[0].actions[0].action();
+		handleConfirmRelay('AGENT', { ...ask, id: 'q-5' });
+		expect(cards).toHaveLength(2);
+		cards[1].actions[0].action();
+	});
+	it('an unanswered card is withdrawn when the question expires; a late press answers nothing; the next ask gets a new card', () => {
+		vi.useFakeTimers();
+		try {
+			hostStore.set(null);
+			open(['AGENT']);
+			handleConfirmRelay('AGENT', ask);
+			expect(withdrawn).toEqual([]);
+			vi.advanceTimersByTime(10 * 60 * 1000 + 1);
+			expect(withdrawn).toEqual(['agent-chat-ask:AGENT']);
+			cards[0].actions[0].action();
+			expect(sent).toEqual([]);
+			handleConfirmRelay('AGENT', { ...ask, id: 'q-6' });
+			expect(cards).toHaveLength(2);
+			cards[1].actions[0].action();
+			expect(sent).toEqual([['AGENT', { type: 'agentconfirmans', id: 'q-6', allow: true }]]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	it('refused with no card: a person (not an agent), a tab that is not the host, the flag off, another own kind', () => {
 		open(['AGENT', 'PERSON']);

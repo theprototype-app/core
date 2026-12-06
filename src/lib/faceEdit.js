@@ -10,6 +10,14 @@ import { session as editSession } from './editSessionState';
 import {
 	frameOfGeometry,
 	frameOfTris,
+	weld,
+	shellsOf,
+	normalPlan,
+	applyNormalPlan,
+	changedCorners,
+	keyOf as frameKeyOf
+} from './triFrame';
+import {
 	EMPTY_FRAME,
 	hasTri,
 	slotOf,
@@ -17,8 +25,6 @@ import {
 	triOf,
 	keyAt,
 	normalOf,
-	weld,
-	shellsOf,
 	componentsOf,
 	groupFacesOf,
 	pairQuadsOf,
@@ -30,12 +36,8 @@ import {
 	edgeIdOf,
 	centroidOf,
 	stateOf,
-	normalPlan,
-	applyNormalPlan,
-	changedCorners,
-	edgeKey,
-	keyOf as frameKeyOf
-} from './triFrame';
+	edgeKey
+} from './triFrameEdit';
 import { peers, showToast } from '../stores/appStore';
 import {
 	registerHistoryKind,

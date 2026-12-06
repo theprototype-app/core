@@ -79,11 +79,15 @@ const SETUP = () => {
 		cam.lookAt(new T.Vector3(...at));
 		cam.updateMatrixWorld(true);
 	};
+	/** the grid and helpers are not shadows. The editor grid is a shader MESH (not a Line): its fade follows the camera
+	 * a frame late, so the first frame at a new pose draws it differently (4.29 % of pixels on a GPU slot) */
+	const helper = (o) =>
+		o.isLine || o.isLineSegments || o.isSprite || o.isPoints || o.name === 'editor-grid';
 	/** render now (lines hidden: grid and helpers are not shadows) and read every requested world point (5x5 mean) */
 	const sample = (points) => {
 		const hidden = [];
 		scene.traverse((o) => {
-			if ((o.isLine || o.isLineSegments || o.isSprite || o.isPoints) && o.visible) {
+			if (helper(o) && o.visible) {
 				o.visible = false;
 				hidden.push(o);
 			}
@@ -136,7 +140,7 @@ const SETUP = () => {
 		const x = k.getContext('2d', { willReadFrequently: true });
 		const hidden = [];
 		scene.traverse((o) => {
-			if ((o.isLine || o.isLineSegments || o.isSprite || o.isPoints) && o.visible) {
+			if (helper(o) && o.visible) {
 				o.visible = false;
 				hidden.push(o);
 			}
@@ -408,6 +412,18 @@ h.run(async () => {
 	const diff = (a, b) =>
 		a.filter((v, i) => v !== null && b[i] !== null && Math.abs(v - b[i]) > 0.02).length / a.length;
 	const farFrame = await frame();
+	// Far's own job is REACH: Basic's scene map stops at 120 m, so compare where the 200 m cube's shadow falls (the
+	// view above holds the 1 m and 20 m shadows, which every level draws alike; its old 15 % margin was the grid's fade)
+	const reachFrame = () =>
+		page.evaluate(() => {
+			const { pose, sample } = window.__t106;
+			pose([0, 60, -110], [-10, 0, -185]);
+			const pts = [];
+			for (let i = 0; i < 13; i++)
+				for (let j = 0; j < 14; j++) pts.push([-40 + i * 5, 0, -150 - j * 5]);
+			return sample(pts).lum;
+		});
+	const farReach = await reachFrame();
 	const snap = (name) =>
 		page.evaluate(
 			(n) => (window.__t106.pose([0, 9, 18], [0, 0, -20]), window.__t106.snap(n)),
@@ -419,6 +435,8 @@ h.run(async () => {
 	await setLevel('basic');
 	const basic1 = await frame();
 	const basic2 = await frame();
+	const basicReach1 = await reachFrame();
+	const basicReach2 = await reachFrame();
 	await snap('basic1');
 	await snap('basic2');
 	const floor = diff(basic1, basic2);
@@ -434,8 +452,8 @@ h.run(async () => {
 		`big scene (${bigFit.width} m map): Soft draws radius ${by.soft.fit.radius} (capped to 6 cm of blur; ${(pxSoft * 100).toFixed(2)} % of pixels differ from Basic, floor ${(pxFloor * 100).toFixed(2)} %; grid ${(diff(basic1, softFrame) * 100).toFixed(1)} %)`
 	);
 	h.check(
-		diff(basic1, farFrame) > floor + 0.01,
-		`Far draws differently from Basic (${(diff(basic1, farFrame) * 100).toFixed(1)} %)`
+		diff(basicReach1, farReach) > diff(basicReach1, basicReach2) + 0.01,
+		`Far draws differently from Basic where Basic's map ends (${(diff(basicReach1, farReach) * 100).toFixed(1)} % of samples, floor ${(diff(basicReach1, basicReach2) * 100).toFixed(1)} %; near view ${(diff(basic1, farFrame) * 100).toFixed(1)} %)`
 	);
 	h.check(
 		diff(basic0, basic1) <= floor + 0.005,
@@ -447,14 +465,18 @@ h.run(async () => {
 	// 5. a small scene: Soft draws its full kernel and softer edges than Basic
 	await page.evaluate(() => window.__t106.small(true));
 	const smallFit = await settleFit('small scene, Basic', (w) => w <= 60);
-	const spose = () => page.evaluate(() => window.__t106.pose([0, 2.2, 3], [0, 0, -1]));
-	await spose();
-	await page.evaluate(() => window.__t106.snap('s-basic1'));
-	await page.evaluate(() => window.__t106.snap('s-basic2'));
+	// pose and snap in ONE evaluate (section 4's rule): the app's camera controls re-aim the camera on their next
+	// frame, so a pose made in an earlier evaluate is gone by the snap on a fast (GPU) slot: the floor read 51 %
+	const ssnap = (name) =>
+		page.evaluate(
+			(n) => (window.__t106.pose([0, 2.2, 3], [0, 0, -1]), window.__t106.snap(n)),
+			name
+		);
+	await ssnap('s-basic1');
+	await ssnap('s-basic2');
 	await setLevel('soft');
-	await spose();
 	const softSmall = await page.evaluate(() => window.__t106.fit());
-	await page.evaluate(() => window.__t106.snap('s-soft'));
+	await ssnap('s-soft');
 	const [sSoft, sFloor] = await page.evaluate(() => [
 		window.__t106.cmp('s-basic1', 's-soft'),
 		window.__t106.cmp('s-basic1', 's-basic2')

@@ -25,6 +25,10 @@ const SCENES = (
 	.filter(Boolean);
 const VIEW = { width: 1280, height: 720 };
 const TOL = 0.001;
+// EXPECTED CHANGE (claude:2 ruling): the sun map keeps its depth span (far - near, the casters it reaches), so
+// shadows that the old far plane clipped now draw. Measured A vs B on still pixels: forest-clearing 0.14 %,
+// market-square 0.29 %. These two scenes alone may differ by that; every other scene keeps TOL.
+const EXPECTED_SHARE = { 'forest-clearing': 0.0015, 'market-square': 0.003 };
 
 /**
  * 103-int-1 (claude:9 Q8 ruling for #640): LAND ONLY — the A vs B share on pixels that hold still on both pages AND
@@ -246,7 +250,7 @@ const frame = (page, pose) =>
 					sh?.mapSize?.y,
 					sh?.radius,
 					c?.isOrthographicCamera ? +(c.right - c.left).toFixed(2) : 'p',
-					c ? +c.far.toFixed(2) : null
+					c ? +(c.far - c.near).toFixed(2) : null
 				].join('|')
 			);
 		});
@@ -479,7 +483,7 @@ h.run(async () => {
 			}
 		}
 		h.check(
-			sd.still >= 0.2 && (sd.share <= TOL || ctrlOk),
+			sd.still >= 0.2 && (sd.share <= (EXPECTED_SHARE[slug] ?? TOL) || ctrlOk),
 			`${slug}: pixel-identical where the frame holds still (${(sd.still * 100).toFixed(1)} % of it): A vs B ${(sd.share * 100).toFixed(3)} % of those > 2/255 (moving pixels: A vs B ${(ab * 100).toFixed(3)} % of the frame, frame-to-frame floor ${(floor * 100).toFixed(3)} %)${ctrlNote}`
 		);
 	}

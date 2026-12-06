@@ -173,7 +173,8 @@ h.run(async () => {
 	h.check(g2?.picked?.count === 5 && (await tab(page)).tris === 10, '2. select {picked: true, grow: 1}: the extruded cap and the four walls, lit in the tab (' + short(g2?.picked?.summary ?? g2) + ')');
 
 	console.log('\n=== 3. vertices ===');
-	const r3 = await call('edit_mesh', { object: boxId, session: 'open', select: { mode: 'vertices', box: { min: [-1, 0.9, -1], max: [1, 1.1, 1] } }, ops: [{ op: 'transform', scale: 0.5 }] });
+	// owner Q26 (6 Dec): keepMode is on by default; this row checks the switch to the vertex session, so it opts out
+	const r3 = await call('edit_mesh', { object: boxId, session: 'open', keepMode: false, select: { mode: 'vertices', box: { min: [-1, 0.9, -1], max: [1, 1.1, 1] } }, ops: [{ op: 'transform', scale: 0.5 }] });
 	const t3 = await tab(page);
 	h.check(t3.vertex === boxId && t3.face === null && t3.tabs.vertices === true, '3. the vertex session is open on the box, the toolbox on its Vertices tab (' + short(t3) + ')');
 	h.check(r3?.updated?.[0]?.ok === true && r3.updated[0].ops?.[0]?.vertices === 4 && r3.session?.mode === 'vertices', '3. the transform ran on the cap\'s 4 corners and the answer says vertices (' + short(r3?.session ? { mode: r3.session.mode, count: r3.session.picked?.count } : r3) + ')');

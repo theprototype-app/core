@@ -1,0 +1,182 @@
+// mesh-undo-agents (Qwen4 council risk) — THE UNDO BUDGET WITH SEVERAL ACTORS IN ONE TAB, through a real connector tab
+// (the fake relay, two apps connected: Claude g_1 and Claude Code g_2, calls named as the agent package's connector
+// listing names them). One tab = one undo stack: the person's steps and every connected app's steps share 50 steps and
+// 256 MiB. An app that floods a 100,000-triangle mesh (about 16 MB a step) must only ever push out ITS OWN old steps.
+//   1  premise: the heavy mesh, what one step holds
+//   2  the flood: Claude edits the heavy mesh 24 times back to back; the person's steps and Claude Code's steps stay,
+//      the stack stays inside the budget, the answer says how many of its steps are left once one was dropped
+//   3  undo_last still answers right: Claude Code takes back its own step; Claude takes back its newest; asked for
+//      more than it has left, it says how many could be undone; the person's Ctrl+Z still reaches their steps
+//   4  the count: 60 cheap steps from one app leave the person's steps on the stack
+// Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/connector-mesh-undo-budget.test.cjs
+const path = require('path');
+const { pathToFileURL } = require('url');
+const h = require('./helpers.cjs');
+const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+
+const agentDir = path.resolve(__dirname, '../../tools/agent');
+const FLOOD = Number(process.env.UNDO_FLOOD || 24);
+const MIB = 1024 * 1024;
+
+const CAP_MS = 20 * 60 * 1000;
+setTimeout(() => {
+	console.error('SCRIPT FAILED: connector-mesh-undo-budget passed its ' + CAP_MS / 60000 + ' min cap');
+	process.exit(2);
+}, CAP_MS).unref();
+
+h.run(async () => {
+	const catalog = require(path.join(agentDir, 'catalog.json'));
+	const { resolveFamilyCall } = await import(pathToFileURL(path.join(agentDir, 'src/catalog.js')).href);
+	const browser = await h.launch();
+	const A = await h.setupPage(browser, 'A');
+	const page = A.page;
+	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
+	const relay = await fakeRelay(page, undefined, {
+		connection: { id: 'L1', client: 'Claude', app: 'Claude', account: 'ann' },
+		connections: [
+			{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'] },
+			{ id: 'g_2', client: 'Claude Code', app: 'Claude Code', scopes: ['session:read', 'session:edit'] }
+		]
+	});
+	await installProvider(page);
+	await page.locator('#connect-claude-switch').click();
+	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
+	let seq = 0;
+	const CLAUDE = 'g_1';
+	const CODE = 'g_2';
+	/** a call as the agent package's connector listing names it */
+	const call = async (name, args = {}, grant = CLAUDE, timeout = 120000) => {
+		const r = resolveFamilyCall(catalog.connector.families, name, args);
+		if (r && r.error) return { error: { message: r.error } };
+		if (!catalog.connector.tools.some((t) => t.name === name)) return { error: { message: 'not in the connector listing: ' + name } };
+		const id = 'u' + ++seq;
+		relay.call(id, r ? r.tool : name, r ? r.args : args, 'edit', grant);
+		return relay.answer(id, timeout);
+	};
+	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
+	const err = (r) => String(r?.error?.message ?? r?.result?.error ?? '');
+	const res = (r) => r?.result ?? {};
+	/** the tab's undo stack as facts */
+	const stack = () =>
+		page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			let list = [];
+			s.history.undoStack.subscribe((v) => (list = v))();
+			const rows = list.map((e) => ({ id: e.id, kind: e.kind ?? 'transform', by: e.by, label: e.label ?? '', bytes: s.meshBudget.entryBytes(e) }));
+			/** @type {any} */ const mem = /** @type {any} */ (performance).memory;
+			return { rows, n: rows.length, bytes: s.meshBudget.historyBytes(list), budget: s.meshBudget.HISTORY_BYTES, heap: mem ? mem.usedJSHeapSize : 0 };
+		});
+	const byCount = (s) => {
+		/** @type {Record<string, number>} */ const out = {};
+		for (const r of s.rows) out[r.by] = (out[r.by] ?? 0) + 1;
+		return out;
+	};
+	const tris = (uuid) =>
+		page.evaluate((u) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			const o = g?.getObjectByProperty('uuid', u);
+			return o ? (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 : -1;
+		}, uuid);
+	const nameOf = (uuid) =>
+		page.evaluate((u) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return g?.getObjectByProperty('uuid', u)?.name ?? null;
+		}, uuid);
+	const make = async (name, x, grant) => res(await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name, position: [x, 0.5, 0] }] }, grant))?.created?.[0]?.uuid;
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.showGrants.revokeAllGrants();
+		s.showGrants.sessionAnswers.clear();
+	});
+
+	// ---- 1 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 1. premise: the heavy mesh ===');
+	const heavy = await make('Heavy', 0, CLAUDE);
+	h.check(typeof heavy === 'string', 'premise: Claude makes the box Heavy');
+	// 6 quads x 4 x 4 (subdivide twice) x 5 x 5 x 5 x 5 (inset four times) = 60,000 quads = 120,000 triangles
+	const all = { mode: 'faces', all: true };
+	let built = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'subdivide' }, { op: 'subdivide' }] });
+	for (let i = 0; i < 4 && !err(built); i++) built = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'inset', amount: 0.2 }] }, CLAUDE, 240000);
+	const heavyTris = await tris(heavy);
+	h.check(!err(built) && heavyTris >= 100000, `premise: Heavy has at least 100,000 triangles (${heavyTris}; ${err(built)})`);
+	// a clean start: the build's own steps are not the subject
+	await page.evaluate(() => window.__tp.test.v1.history.undoStack.set([]));
+	const mine2 = await make('Lamp', 4, CODE);
+	const e1 = await call('edit_mesh', { object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] }, CODE);
+	const e2 = await call('edit_mesh', { object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] }, CODE);
+	h.check(!err(e1) && !err(e2) && (await tris(mine2)) > 12, `premise: Claude Code makes Lamp and extrudes its top twice (${await tris(mine2)} triangles)`);
+	const chair = await make('Chair', -4, CLAUDE);
+	await page.evaluate(() => window.__tp.test.v1.history.undoStack.update((s) => s.slice(0, -1))); // the Chair's create is not a subject either
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Stool'), chair);
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Bench'), chair);
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Sofa'), chair);
+	const s0 = await stack();
+	const c0 = byCount(s0);
+	console.log('    before the flood: ' + short({ n: s0.n, by: c0, MiB: +(s0.bytes / MIB).toFixed(1) }));
+	h.check(c0.you === 3 && c0['Claude Code'] === 3, `premise: 3 steps by the person, 3 by Claude Code (${short(c0)})`);
+
+	// ---- 2 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 2. the flood ===');
+	let peakBytes = s0.bytes;
+	let peakHeap = s0.heap;
+	let stepBytes = 0;
+	let firstLoss = null;
+	let saidLeft = null;
+	let floodErrors = 0;
+	const t0 = Date.now();
+	for (let i = 0; i < FLOOD; i++) {
+		const r = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'move', distance: i % 2 ? -0.002 : 0.002 }] }, CLAUDE, 240000);
+		if (err(r)) floodErrors++;
+		if (saidLeft === null && res(r).undo) saidLeft = { at: i + 1, undo: res(r).undo };
+		const s = await stack();
+		peakBytes = Math.max(peakBytes, s.bytes);
+		peakHeap = Math.max(peakHeap, s.heap);
+		stepBytes = Math.max(stepBytes, s.rows[s.rows.length - 1]?.bytes ?? 0);
+		const c = byCount(s);
+		if (!firstLoss && ((c.you ?? 0) < 3 || (c['Claude Code'] ?? 0) < 3)) firstLoss = { at: i + 1, by: c };
+	}
+	const ms = Date.now() - t0;
+	const s1 = await stack();
+	const c1 = byCount(s1);
+	console.log(`    ${FLOOD} edits in ${ms} ms (${Math.round(ms / FLOOD)} ms each), one step holds ${(stepBytes / MIB).toFixed(1)} MiB; peak ${(peakBytes / MIB).toFixed(1)} MiB of ${(s1.budget / MIB).toFixed(0)}; JS heap peak ${(peakHeap / MIB).toFixed(0)} MiB`);
+	console.log('    after the flood: ' + short({ n: s1.n, by: c1, MiB: +(s1.bytes / MIB).toFixed(1), firstLoss }));
+	h.check(floodErrors === 0, `2. every flood edit ran (${floodErrors} errors)`);
+	h.check(stepBytes * FLOOD > s1.budget, `2. premise: the flood is bigger than the budget (${FLOOD} x ${(stepBytes / MIB).toFixed(1)} MiB)`);
+	h.check(peakBytes <= s1.budget, `2. the stack never held more than the budget (peak ${(peakBytes / MIB).toFixed(1)} MiB)`);
+	h.check(c1.you === 3, `2. the person's 3 steps are still on the stack (${c1.you ?? 0}; first loss ${short(firstLoss)})`);
+	h.check(c1['Claude Code'] === 3, `2. Claude Code's 3 steps are still on the stack (${c1['Claude Code'] ?? 0})`);
+	h.check((c1.Claude ?? 0) >= 2 && (c1.Claude ?? 0) < FLOOD, `2. Claude keeps its newest steps, its oldest were dropped (${c1.Claude ?? 0} of ${FLOOD})`);
+	h.check(saidLeft !== null && saidLeft.undo?.left >= 1 && saidLeft.undo?.dropped >= 1, `2. the answer says it once a step was dropped: how many of its steps are left (${short(saidLeft)})`);
+
+	// ---- 3 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 3. undo_last answers right ===');
+	const lampBefore = await tris(mine2);
+	const u2 = await call('undo_last', {}, CODE);
+	h.check(!err(u2) && res(u2).undone?.length === 1 && (await tris(mine2)) < lampBefore, `3. Claude Code takes back its own newest step, the Lamp's second extrude (${short(res(u2)).slice(0, 160)}; ${err(u2)})`);
+	const u1 = await call('undo_last', {}, CLAUDE, 240000);
+	h.check(!err(u1) && res(u1).undone?.length === 1, `3. Claude takes back its newest edit of Heavy (${short(res(u1)).slice(0, 160)}; ${err(u1)})`);
+	const left = byCount(await stack()).Claude ?? 0;
+	const uMany = await call('undo_last', { count: FLOOD }, CLAUDE, 240000);
+	const took = res(uMany).undone?.length ?? 0;
+	h.check(!err(uMany) && took === left && /Only \d+ of yours/.test(String(res(uMany).note ?? '')), `3. asked for ${FLOOD}, Claude takes back the ${left} it has left and says so (${took}; ${short(res(uMany).note ?? err(uMany))})`);
+	const uNone = await call('undo_last', {}, CLAUDE);
+	h.check(/nothing of yours left/i.test(String(res(uNone).note ?? '')) && !(res(uNone).undone?.length > 0), `3. then there is nothing of Claude's left to undo, said in words (${short(res(uNone))})`);
+	const sAfter = byCount(await stack());
+	h.check(sAfter.you === 3 && sAfter['Claude Code'] === 2, `3. none of that touched the person's steps or Claude Code's other steps (${short(sAfter)})`);
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
+	await h.eventually(() => nameOf(chair), (n) => n === 'Bench', "3. the person's Undo still takes back their own rename (Sofa -> Bench)", 8000);
+
+	// ---- 4 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 4. the count: 60 cheap steps from one app ===');
+	const cube = await make('Cube', 8, CLAUDE);
+	for (let i = 0; i < 60; i++) await call('update_objects', { objects: [{ uuid: cube, position: [8, 0.5, i * 0.01] }] }, CLAUDE);
+	const s4 = await stack();
+	const c4 = byCount(s4);
+	console.log('    after 60 moves: ' + short({ n: s4.n, by: c4 }));
+	h.check(s4.n <= 50, `4. the stack holds at most 50 steps (${s4.n})`);
+	h.check(c4.you === 2 && c4['Claude Code'] === 2, `4. the person's 2 steps and Claude Code's 2 are still there (${short(c4)})`);
+
+	await h.finish(browser);
+});

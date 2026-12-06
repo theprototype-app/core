@@ -66,6 +66,8 @@ import {
 	appendedQuads,
 	edgesWireFields
 } from './meshTopologyEdit';
+// the debug hook reads these through faceEdit (a hook row of their own would give the module its own build file)
+export { facesWireFields, composeFaces, appendedQuads } from './meshTopologyEdit';
 // 18-A: LOCAL viewport line colours (store-only module, imports nothing — no cycle)
 import { viewPrefs, editWireOverride } from './viewPrefs';
 // W9: where the viewport is. A leaf (svelte/store + sceneStore), so it adds no edge

@@ -65,7 +65,7 @@ export function bridgeTools(engine = 'browser') {
 			name: 'connect',
 			description:
 				'Join a theprototype.app session. Pass the link the host shared (https://theprototype.app/#F0FD3, possibly with &invite=…) or the bare session id. ' +
-				'An invite link joins at once; a plain link asks the host to Approve. The scene tools appear once the agent page is up; call status to see whether you are in.',
+				'An invite link joins at once; a plain link asks the host to Approve. The scene tools appear once the agent page is up; call status to see whether you are in. Again for the session you are in: no change.',
 			inputSchema: {
 				type: 'object',
 				properties: {

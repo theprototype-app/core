@@ -108,6 +108,12 @@ h.run(async () => {
 	const lookSt = (await relay.answer('su-read'))?.result;
 	h.check(lookSt?.peers?.length === 1 && lookSt.peers[0].id === B.id && lookSt.otherPeople >= 1 && !JSON.stringify(lookSt).includes(aId), `a read scope's status names only the person and counts A (${JSON.stringify({ peers: lookSt?.peers, otherPeople: lookSt?.otherPeople })})`);
 
+	// agent-connect-rejoin: join_session again for the session the tab is in (its link to A is open now) → joined, no card, nothing changes
+	relay.call('j2', 'join_session', { link });
+	const j2 = await relay.answer('j2', 10000);
+	await B.page.waitForTimeout(500);
+	h.check(j2?.result?.joined === true && j2.result.already === true && (await B.page.locator(CARD).count()) === 0 && String((await sessionHostOf(B)) || '').toLowerCase() === aId.toLowerCase(), `join_session twice: joined, no card, still in A's session (${JSON.stringify(j2).slice(0, 160)})`);
+
 	// ---- where_are_users: the person from this tab's camera, A from the avatar A's camera stream poses -------
 	const camOf = (peer) => peer.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => { c.updateWorldMatrix(true, false); r(Array.from(c.matrixWorld.elements)); })()));
 	let w = null, n = 0;

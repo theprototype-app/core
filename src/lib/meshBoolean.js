@@ -12,9 +12,10 @@ import {
 	faceEditObject
 } from './faceEdit';
 import { editingObject } from './meshEdit';
-import { readStoredFaces } from './meshTopology';
+import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
-import { booleanGeometry, openEdgeCount } from './meshBooleanCore';
+import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook } from './meshBooleanCore';
+import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsHandler';
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
 export { openEdgeCount } from './meshBooleanCore';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
@@ -34,8 +35,12 @@ import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 // three-bvh-csg is LAZY-loaded: it is ~1.4 MB unpacked and only this action
 // needs it, so it never touches the editor's first load.
 //
-// Limits, said in the toasts and the docs: the result wears the TARGET's first
-// material slot (the cutter's materials are not merged in); the inputs should
+// Materials (wave decision Q9): every result triangle knows which input it came
+// from. A triangle of the TARGET keeps the slot it had; a triangle of the CUTTER
+// (the cut walls of a Subtract, the cutter's side of a Union or Intersect) wears
+// the CUTTER's material: a target slot with the same look is reused, else the
+// cutter's material is added as a new slot of the target (`materials` message,
+// same undo step). Limits, said in the toasts and the docs: the inputs should
 // be CLOSED meshes — the library still answers for open ones, but the result
 // then has holes, and the toast reports how many open edges came out.
 
@@ -75,7 +80,7 @@ const VIEWER = 'You can look but not edit here (a viewer)';
  * same checks, the same commit, the same ONE undo step; inside a batch that is already open (an agent call) it adds
  * to that batch instead of flushing it.
  * @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} [options]
- * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, oneSlot: boolean} | {ok: false, error: string}>}
+ * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, warnings?: string[]} | {ok: false, error: string}>}
  */
 export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
 	const group = get(objectsGroup);
@@ -114,8 +119,58 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		return { ok: false, error: 'The boolean failed on these shapes — try closed meshes (no holes)' };
 	}
 	const inputTris = readTriangles(target.geometry);
-	const tris = readTriangles(result);
+	let tris = readTriangles(result);
+	// DESIGN K-attr (BUG-C9): the result's colours (the target's, carried through the boolean), corner for corner
+	let resultColors = result.getAttribute('color')?.array ?? null;
+	/** @type {{source?: Int32Array | null, notes?: string[]}} K14: per-triangle sources + what the guards did */
+	const info = result.userData?.boolean ?? {};
 	result.dispose();
+	// Q9: the slot of every result triangle. Target triangles keep theirs (a one-material target is all slot 0,
+	// whatever groups its primitive ships); cutter triangles take the target slot that holds the cutter's material
+	const targetMats = materialsOf(target);
+	const cutterMats = materialsOf(cutter);
+	/** @type {any[]} the cutter materials that become NEW slots of the target, in slot order */
+	const addedMats = [];
+	if (info.source && info.source.length === tris.length && targetMats.length && cutterMats.length) {
+		const cutterTris = readTriangles(cutter.geometry);
+		const manyT = targetMats.length > 1;
+		const manyC = cutterMats.length > 1;
+		/** @type {Map<number, number>} cutter slot -> target slot */
+		const seat = new Map();
+		const seatOf = (/** @type {number} */ c) => {
+			let at = seat.get(c);
+			if (at !== undefined) return at;
+			const m = cutterMats[c] ?? cutterMats[0];
+			at = targetMats.findIndex((t) => sameLook(t, m));
+			if (at < 0) {
+				let added = addedMats.findIndex((t) => sameLook(t, m));
+				if (added < 0) added = addedMats.push(m) - 1;
+				at = targetMats.length + added;
+			}
+			seat.set(c, at);
+			return at;
+		};
+		const mi = resultSlots(
+			info.source,
+			(t) => (manyT ? Math.min(inputTris[t]?.mi || 0, targetMats.length - 1) : 0),
+			(t) => seatOf(manyC ? Math.min(cutterTris[t]?.mi || 0, cutterMats.length - 1) : 0)
+		);
+		// three draws a slot list group by group: the triangles go in slot order (stable), so a slot is ONE group
+		const order = slotOrder(mi);
+		if (order) {
+			const src = info.source;
+			const size = resultColors ? resultColors.length / (tris.length * 3) : 0;
+			const colors = resultColors ? resultColors.slice() : null;
+			const old = tris;
+			tris = order.map((from, to) => {
+				if (colors && resultColors) colors.set(resultColors.subarray(from * 3 * size, (from + 1) * 3 * size), to * 3 * size);
+				return old[from];
+			});
+			info.source = Int32Array.from(order, (from) => src[from]);
+			order.forEach((from, to) => (tris[to].mi = mi[from]));
+			if (colors) resultColors = colors;
+		} else tris.forEach((t, i) => (t.mi = mi[i]));
+	} else for (const t of tris) t.mi = 0; // no sources (should not happen): everything on the first slot, as before Q9
 	if (!tris.length) {
 		return {
 			ok: false,
@@ -126,28 +181,50 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		positions: trisToPositions(inputTris),
 		groups: trisToGroups(inputTris),
 		uvs: trisToUVs(inputTris),
-		faces: readStoredFaces(target.geometry)
+		faces: readStoredFaces(target.geometry),
+		edges: readStoredEdges(target.geometry) // K9: the undo brings the marks back
 	};
-	// one slot: the result wears the target's first material (the documented limit)
-	for (const t of tris) t.mi = 0;
-	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null };
+	// K14 (BUG-C11): a target with a stored n-gon partition keeps it — every output triangle knows its source face
+	const faces = before.faces && info.source ? facesFromSources(tris, info.source, before.faces, readStoredFaces(cutter.geometry)) : null;
+	const after = { positions: trisToPositions(tris), groups: slotGroups(tris, targetMats.length + addedMats.length), uvs: trisToUVs(tris), faces, edges: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
 	const openIn = openEdgeCount(inputTris) + openEdgeCount(readTriangles(cutter.geometry));
 	const openOut = openEdgeCount(tris);
 	// 107b-small: inside an open batch (an agent call) the call's batch is the one step; beginHistoryBatch would flush it
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	let ok = false;
-	// a single-slot result on a multi-slot material would draw nothing past slot 0 — keep slot 0 and say so (the
-	// material array itself is left alone)
-	const oneSlot = Array.isArray(target.material) && target.material.length > 1;
+	// BUG-C12: the target's stored partition describes the OLD triangles; a result with the same triangle count would
+	// have it carried onto unrelated ones, so the swap derives faces afresh (`before.faces` keeps the old for undo)
+	const staleTopo = target.geometry.userData?.__topo;
+	if (staleTopo) delete target.geometry.userData.__topo;
+	// K9 / K-S: the edge marks are keyed by the OLD corners: dropped the same way (the undo side keeps them)
+	const staleEdges = target.geometry.userData?.__edges;
+	if (staleEdges) delete target.geometry.userData.__edges;
 	try {
 		ok = commitMeshGeoTriple(targetUuid, before, after);
-		if (ok && oneSlot) showToast('The result uses the first material slot only');
+		if (!ok && staleTopo) target.geometry.userData.__topo = staleTopo;
+		if (!ok && staleEdges) target.geometry.userData.__edges = staleEdges;
+		// Q9: the cutter's material(s) join the target's slot list AFTER the geometry (whose groups already name the
+		// new slots): the list commit keeps the groups it finds, and one undo takes both back
+		if (ok && addedMats.length) {
+			commitMaterialList(targetUuid, (materials) => ({
+				groups: after.groups ?? undefined,
+				materials: [
+					...materials,
+					...addedMats.map((m) => {
+						const fresh = cloneSlotMaterial(m);
+						if (fresh.userData) delete fresh.userData.slot; // a new slot is a new slot (addMaterialSlot's rule)
+						return fresh;
+					})
+				]
+			}));
+		}
 		if (ok && !options.keepCutter) deleteObjectsByUuid([cutterUuid]);
 	} finally {
 		if (own) endHistoryBatch(LABEL[op] ?? 'Boolean');
 	}
 	if (!ok) return { ok: false, error: 'The result is too large to sync' };
+	const warnings = info.notes ?? [];
 	return {
 		ok: true,
 		note:
@@ -155,9 +232,90 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 			' done — ' +
 			tris.length +
 			' triangles' +
-			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : ''),
+			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : '') +
+			(warnings.length ? '; ' + warnings.join('; ') : ''),
 		triangles: tris.length,
 		openEdges: openOut,
-		oneSlot
+		slots: targetMats.length + addedMats.length,
+		addedSlots: addedMats.length,
+		...(warnings.length ? { warnings } : {})
 	};
+}
+
+/**
+ * Q9: the groups of a result whose triangles are in slot order. A one-material result needs none; a slot list ALWAYS
+ * gets them (three draws a material array by walking the groups: none = nothing drawn), slot 0 included.
+ * @param {any[]} tris @param {number} slots how many materials the result wears @returns {any[] | null}
+ */
+function slotGroups(tris, slots) {
+	if (slots <= 1) return null;
+	return trisToGroups(tris) ?? [{ start: 0, count: tris.length * 3, materialIndex: 0 }];
+}
+
+/**
+ * K14 (BUG-C11): the result's face partition from each output triangle's SOURCE. Triangles that came from one
+ * source face (the target's stored partition; the cutter's stored partition, else one cutter plane) and touch
+ * across a welded edge are one face again — an untouched n-gon comes back whole, a cut one as its pieces.
+ * @param {any[]} tris the result @param {Int32Array} source per triangle: A triangle t -> t, B triangle t -> -(t + 1)
+ * @param {number[][]} facesA the target's stored partition @param {number[][] | null} facesB the cutter's
+ * @returns {number[][] | null}
+ */
+export function facesFromSources(tris, source, facesA, facesB) {
+	if (source.length !== tris.length) return null;
+	/** @param {number[][] | null} faces */
+	const faceOf = (faces) => {
+		/** @type {Map<number, number>} */
+		const m = new Map();
+		(faces ?? []).forEach((f, i) => f.forEach((t) => m.set(t, i)));
+		return m;
+	};
+	const ofA = faceOf(facesA);
+	const ofB = faceOf(facesB);
+	const key = (/** @type {number} */ i) => {
+		const s = source[i];
+		if (s >= 0) return 'a' + (ofA.get(s) ?? 't' + s);
+		return facesB ? 'b' + (ofB.get(-s - 1) ?? 't' + (-s - 1)) : 'p';
+	};
+	const keys = tris.map((_, i) => key(i));
+	const normals = tris.map((t) => new THREE.Vector3().crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0])).normalize());
+	const inv = weldScaleOf(tris);
+	const vk = (/** @type {any} */ v) => `${Math.round(v.x * inv)},${Math.round(v.y * inv)},${Math.round(v.z * inv)}`;
+	const parent = tris.map((_, i) => i);
+	const find = (/** @type {number} */ a) => {
+		while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+		return a;
+	};
+	/** @type {Map<string, number[]>} */
+	const edges = new Map();
+	tris.forEach((t, i) => {
+		for (let e = 0; e < 3; e++) {
+			const a = vk(t[e]);
+			const b = vk(t[(e + 1) % 3]);
+			const k = a < b ? a + '|' + b : b + '|' + a;
+			const list = edges.get(k);
+			if (list) list.push(i);
+			else edges.set(k, [i]);
+		}
+	});
+	for (const list of edges.values())
+		for (let x = 0; x < list.length; x++)
+			for (let y = x + 1; y < list.length; y++) {
+				const i = list[x];
+				const j = list[y];
+				if (keys[i] !== keys[j]) continue;
+				// a cutter with no stored partition: one face per plane
+				if (keys[i] === 'p' && normals[i].dot(normals[j]) < 1 - 1e-6) continue;
+				const a = find(i);
+				const b = find(j);
+				if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
+			}
+	/** @type {Map<number, number[]>} */
+	const groups = new Map();
+	tris.forEach((_, i) => {
+		const r = find(i);
+		const g = groups.get(r);
+		if (g) g.push(i);
+		else groups.set(r, [i]);
+	});
+	return [...groups.values()];
 }

@@ -1784,7 +1784,10 @@ async function booleanObjectsTool(args) {
 	return {
 		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
-		...(r.oneSlot ? { note: 'the result wears the first material slot only' } : {})
+		// Q9: cutter faces wear the cutter's material; said only when that added a slot to the target
+		...(r.addedSlots ? { note: `cut faces wear the cutter's material: ${r.addedSlots} material slot${r.addedSlots === 1 ? '' : 's'} added (${r.slots} in all)` } : {}),
+		// fw-mesh-kernel K14: what the input guards did (inside out, mirrored, overlapping pieces), the toast's words
+		...(r.warnings?.length ? { warnings: r.warnings } : {})
 	};
 }
 

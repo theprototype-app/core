@@ -13,7 +13,7 @@
 // Pure (no three.js, no stores): node tests, a Worker and the page run the same code.
 
 import { NONE } from '../meshKernel/kernel.js';
-import { fromArrays, toArrays } from '../meshKernel/arrays.js';
+import { fromArrays, toArrays, edgeChannelOf } from '../meshKernel/arrays.js';
 
 /** the editor's weld: faceEdit's keyOf (Math.round(x * 1e4) per axis), so an operator sees exactly the
  * vertices the soup operators treated as one */
@@ -76,9 +76,12 @@ export function buildView(mesh) {
  * An op mesh from plain arrays (a geometry's, or a triangle soup's).
  * @param {{
  *   positions: ArrayLike<number>, index?: ArrayLike<number> | null, uv?: ArrayLike<number> | null,
+ *   corner?: Record<string, { array: ArrayLike<number>, itemSize: number }> | null,
  *   groups?: { start: number, count: number, materialIndex?: number }[] | null,
- *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null } | null
- * }} src `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
+ *   partition?: number[][] | null, ids?: { cornerVertex?: ArrayLike<number> | null, triFace?: ArrayLike<number> | null, cornerLocal?: ArrayLike<number> | null } | null,
+ *   edges?: any
+ * }} src `corner` = more per-vertex attributes to carry as corner attributes (colour, uv1...: DESIGN K-attr,
+ *   their kind comes from the name); `partition` = the editor's faces over the source triangles; `ids` = the vertex (and face)
  *   IDs to keep — a history state's channels, or the session kernel's vertex map (skips the weld)
  * @returns {OpMesh}
  */
@@ -86,6 +89,8 @@ export function opMeshFromArrays(src) {
 	/** @type {Record<string, { array: ArrayLike<number>, itemSize: number }>} */
 	const attributes = {};
 	if (src.uv) attributes.uv = { array: src.uv, itemSize: 2 };
+	for (const [name, attr] of Object.entries(src.corner ?? {}))
+		if (name !== 'position' && name !== 'uv' && attr?.array && attr.itemSize > 0) attributes[name] = attr;
 	const arrays = {
 		positions: src.positions,
 		index: src.index ?? null,
@@ -93,14 +98,16 @@ export function opMeshFromArrays(src) {
 		groups: src.groups?.length ? src.groups : null,
 		faces: src.partition ?? null,
 		cornerVertex: src.ids?.cornerVertex ?? null,
-		triFace: src.ids?.triFace ?? null
+		triFace: src.ids?.triFace ?? null,
+		cornerLocal: src.ids?.cornerLocal ?? null, // K2: the exact corner order of a pinched / degenerate face
+		edges: src.edges ?? null // K9 edge marks (`__edges`): the kernel maps each corner pair onto its edge
 	};
 	let { mesh } = fromArrays(arrays, { weld: OP_WELD });
 	let view = buildView(mesh);
 	let logical = logicalOf(mesh, view, src.partition ?? null);
 	if (!logical && arrays.triFace) {
 		// the supplied face IDs disagree with the partition (a stale channel): keep the vertex IDs only
-		({ mesh } = fromArrays({ ...arrays, triFace: null }, { weld: OP_WELD }));
+		({ mesh } = fromArrays({ ...arrays, triFace: null, cornerLocal: null }, { weld: OP_WELD }));
 		view = buildView(mesh);
 		logical = logicalOf(mesh, view, src.partition ?? null);
 	}
@@ -363,7 +370,11 @@ export function opPartition(om, order) {
  * The op mesh as the state commitMesh records: Float32 positions / uvs (null when untextured),
  * material groups (null when every slot is 0), the ID channels and the stored partition (partitionOf).
  * @param {OpMesh} om @param {{ order?: Order }} [options]
- * @returns {{ positions: Float32Array, uvs: Float32Array | null, groups: any[] | null, ids: IdChannels, faces: number[][] }}
+ * `corner` = every other corner attribute (DESIGN K-attr), `colors` / `colorSize` its `color` for the state's
+ * existing `colors` field (null when the mesh has none).
+ * @returns {{ positions: Float32Array, uvs: Float32Array | null, groups: any[] | null, ids: IdChannels, faces: number[][],
+ *   corner: Record<string, { array: Float32Array, itemSize: number }> | null, colors: Float32Array | null, colorSize: number,
+ *   edges: { at: Uint32Array, val: Uint16Array } | null }}
  */
 export function opOutput(om, options = {}) {
 	const out = toArrays(om.mesh);
@@ -372,9 +383,21 @@ export function opOutput(om, options = {}) {
 		positions: out.positions,
 		uvs: out.attributes.uv?.array ?? null,
 		groups,
+		corner: extraCornerAttributes(out.attributes),
+		colors: out.attributes.color?.array ?? null,
+		colorSize: out.attributes.color?.itemSize ?? 3,
 		ids: { cornerVertex: out.cornerVertex, triFace: out.triFace },
-		faces: partitionOf(om, out.triFace, options.order)
+		faces: partitionOf(om, out.triFace, options.order),
+		edges: out.edges // K9: the marks the op kept, by output corner (null = none)
 	};
+}
+
+/** the output's corner attributes other than uv (null when none) @param {Record<string, { array: Float32Array, itemSize: number }>} attributes */
+function extraCornerAttributes(attributes) {
+	/** @type {Record<string, { array: Float32Array, itemSize: number }> | null} */
+	let out = null;
+	for (const [name, attr] of Object.entries(attributes)) if (name !== 'uv') (out ??= {})[name] = attr;
+	return out;
 }
 
 /**
@@ -410,7 +433,8 @@ export { NONE };
 /**
  * The op mesh as per-corner arrays in output order, positions at full (Float64) precision — what a
  * triangle-soup caller rebuilds its triangles from. @param {OpMesh} om
- * @returns {{ positions: Float64Array, uv: Float32Array | null, material: Int32Array, count: number }}
+ * @returns {{ positions: Float64Array, uv: Float32Array | null, material: Int32Array, count: number,
+ *   edges: { at: Uint32Array, val: Uint16Array } | null }}
  */
 export function opTriangles(om) {
 	const { mesh, view } = om;
@@ -419,6 +443,8 @@ export function opTriangles(om) {
 	const uvAttr = mesh.attrs.uv;
 	const uv = uvAttr ? new Float32Array(n * 6) : null;
 	const material = new Int32Array(n);
+	const marked = mesh.hasEdgeData();
+	const cornerVertex = marked ? new Int32Array(n * 3) : null;
 	for (let t = 0; t < n; t++) {
 		const f = view.tFace[t];
 		material[t] = mesh.fMat[f];
@@ -426,6 +452,7 @@ export function opTriangles(om) {
 		for (let k = 0; k < 3; k++) {
 			const c = first + view.tLoc[t * 3 + k];
 			const v = mesh.cVert[c];
+			if (cornerVertex) cornerVertex[t * 3 + k] = v;
 			positions[t * 9 + k * 3] = mesh.vPos[v * 3];
 			positions[t * 9 + k * 3 + 1] = mesh.vPos[v * 3 + 1];
 			positions[t * 9 + k * 3 + 2] = mesh.vPos[v * 3 + 2];
@@ -435,7 +462,9 @@ export function opTriangles(om) {
 			}
 		}
 	}
-	return { positions, uv, material, count: n };
+	// K9: the marks keyed by THESE corners (an adjust's state commits them; null = none)
+	const edges = cornerVertex ? edgeChannelOf(mesh, cornerVertex, n) : null;
+	return { positions, uv, material, count: n, edges };
 }
 
 /** start an operator: what it creates from here on is AUTHORED (opOutput lists it first) @param {OpMesh} om */

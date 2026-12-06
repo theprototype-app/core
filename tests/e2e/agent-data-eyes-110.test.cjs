@@ -54,7 +54,7 @@ const onHost = (page, uuid) =>
 				}
 			}
 		});
-		return { name: o.name, position: o.position.toArray().map(r), min: min.map(r), max: max.map(r), triangles, measure: o.userData?.measure?.points ?? null };
+		return { name: o.name, position: o.position.toArray().map(r), min: min.map(r), max: max.map(r), triangles, measure: o.userData?.measure?.points ?? null, slots: Array.isArray(o.material) ? o.material.length : 1 };
 	}, uuid);
 
 async function startBridge(args, onChanged) {
@@ -208,6 +208,9 @@ h.run(async () => {
 		const cut = json(await call(B.client, 'boolean_objects', { object: slabId, cutter: cutterId, op: 'subtract' }));
 		const slab = cut.changed?.objects?.find((/** @type {any} */ o) => o.uuid === slabId);
 		h.check(!!slab && slab.what.includes('reshaped') && slab.counts?.after?.triangles !== slab.counts?.before?.triangles && same(slab.bounds?.after, slab.bounds?.before), '6. boolean_objects answers changed: the slab reshaped, counts before and after, same box: ' + short(cut.changed?.say).slice(0, 160));
+		// Q9: the cut faces wear the cutter's material (two default boxes differ in colour, so the slab gains a slot)
+		h.check(/^cut faces wear the cutter's material: 1 material slot added \(2 in all\)$/.test(cut.note ?? ''), '6. … and says the cut faces wear the cutter\'s material: ' + short(cut.note));
+		await h.eventually(() => onHost(A.page, slabId), (o) => o?.slots === 2, '6. … the host has the slab with 2 material slots', 20000);
 
 		console.log('\n=== 7. picture fallbacks ===');
 		const shotCall = await call(B.client, 'screenshot', { view: 'focus', uuid: boxId, shading: 'wireframe', projection: 'ortho', dims: true, only: true, selection: true, size: 480 });

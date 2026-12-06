@@ -134,7 +134,8 @@ export function bisect(mesh, plane, options = {}) {
 		for (let i = 0; i + 1 < cross.length; i += 2) {
 			const va = cross[i];
 			const vb = cross[i + 1];
-			if (mesh.findEdge(va, vb) !== NONE) continue;
+			// no findEdge skip: an edge va-vb that is not a side of this face (the front of a double-sided sheet,
+			// already split) does not cut THIS face; a side of the face is caught by the neighbour test below
 			for (const g of parts) {
 				const gv = mesh.faceVertices(g);
 				const ia = gv.indexOf(va);

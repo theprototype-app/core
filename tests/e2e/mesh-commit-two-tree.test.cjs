@@ -23,6 +23,8 @@
 //   5f7a-5f9b. (99 K5/K6, lane 99-live) the branch flips a face on the triangle frame and the old peer flips it back;
 //      the branch grabs the +X face (written in place, touched normals only), the old peer's normals match its own
 //      full recompute, the branch undoes it, the old peer grabs (soup); the branch sculpts (spatial hash) and undoes
+//   5z1-5z3. (fw-mesh-kernel K9) the branch marks two edges and extrudes (meshgeo carries `edges`): the old peer
+//      ignores the field (same bytes, no channel) and still insets; its edit comes back without marks (known loss)
 //   6. the old peer (the joiner) reloads and rejoins: its mesh comes back equal (two-peer + reload)
 // Run: OLD_APP_URL=https://theprototype.app:<old port>/ APP_URL=https://theprototype.app:<branch port>/ npm run -s e2e mesh-commit-two-tree
 const path = require('path');
@@ -703,6 +705,82 @@ h.run(async () => {
 	await undo(L);
 	const s5f9b = await agree('5f9b. branch undo (sculpt stroke) -> both peers agree');
 	h.check(s5f9b.facts.positions === s5f8c.facts.positions, '5f9b. ...and hold EXACTLY the bytes before the stroke');
+
+	// 5z1-5z3. (fw-mesh-kernel K9) the branch marks two edges and extrudes: its meshgeo carries the optional
+	// `edges` field; the release peer ignores it (same bytes, no channel) and still edits; its edit comes back
+	// without marks, so the branch drops them (the known old-peer loss, written in the changelog)
+	const edgeInfo = (peer) =>
+		peer.page.evaluate(async (uuid) => {
+			const s = window.__tp.test.v1;
+			const mt = typeof s.meshTopology?.then === 'function' ? await s.meshTopology : s.meshTopology;
+			let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			const geometry = g.getObjectByProperty('uuid', uuid)?.geometry;
+			const stored = geometry?.userData?.__edges;
+			const read = typeof mt?.readStoredEdges === 'function' ? mt.readStoredEdges(geometry) : undefined;
+			return { raw: stored === undefined ? 'absent' : 'present', count: read ? read.at.length : 0 };
+		}, uuid);
+	const edgeOp = async (peer, label, op) => {
+		for (const axis of ['+y', '-y', '+z', '-z']) {
+			const r = await faceOp(peer, uuid, axis, op);
+			if (r.ok) return true;
+		}
+		h.check(false, `${label}: ${op} found a face (premise)`);
+		return false;
+	};
+	await release(O, uuid);
+	await unlocked(L, uuid);
+	const marked = await L.page.evaluate(async (uuid) => {
+		const s = window.__tp.test.v1;
+		const mt = typeof s.meshTopology?.then === 'function' ? await s.meshTopology : s.meshTopology;
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const geometry = g.getObjectByProperty('uuid', uuid).geometry;
+		// two sides that are real edges: a side two triangles of the SAME stored face share is that n-gon's diagonal,
+		// not an edge, and the kernel rightly drops a mark on it (run 2 marked corners 0 + 3 and kept 1)
+		const P = geometry.attributes.position.array;
+		const key = (c) => [0, 1, 2].map((x) => Math.round(P[c * 3 + x] * 1e4)).join(',');
+		const faces = mt.readStoredFaces(geometry) ?? [];
+		const faceOf = new Map();
+		faces.forEach((f, i) => f.forEach((t) => faceOf.set(t, i)));
+		const sideOf = (c) => [key(c), key(c - (c % 3) + (((c % 3) + 1) % 3))].sort().join('|');
+		const inner = new Set();
+		for (const f of faces) {
+			const seen = new Set();
+			for (const t of f)
+				for (let k = 0; k < 3; k++) {
+					const sd = sideOf(t * 3 + k);
+					if (seen.has(sd)) inner.add(sd);
+					seen.add(sd);
+				}
+		}
+		const at = [];
+		for (let c = 0; c < P.length / 3 && at.length < 2; c++) if (!inner.has(sideOf(c))) at.push(c);
+		// the first real side sharp (bit 9), the second a seam (bit 8)
+		mt.storeEdges(geometry, { at, val: [0x200, 0x100] });
+		return mt.readStoredEdges(geometry)?.at.length ?? 0;
+	}, uuid);
+	h.check(marked === 2, `5z0. the branch stored two edge marks (premise, ${marked})`);
+	const z1pre = await facts(L, uuid);
+	await edgeOp(L, '5z1', 'extrude');
+	const z1 = await agree('5z1. branch extrude of a marked mesh (meshgeo + edges) -> the release peer holds the same bytes + partition');
+	h.check(z1.facts.tris > z1pre.tris, `5z1. ...and the extrude grew the mesh (${z1pre.tris} -> ${z1.facts.tris} tris)`);
+	const z1L = await edgeInfo(L);
+	h.check(z1L.count === 2, `5z1. ...the branch kept its marks through the kernel op (${z1L.count})`);
+	const z1O = await edgeInfo(O);
+	h.check(z1O.raw === 'absent', `5z1. ...the release peer ignored the edges field (no channel: ${z1O.raw})`);
+	await release(L, uuid);
+	await unlocked(O, uuid);
+	await edgeOp(O, '5z2', 'inset');
+	const z2 = await agree('5z2. release inset of that mesh -> the branch holds the same bytes + partition');
+	h.check(z2.facts.positions !== z1.facts.positions, '5z2. ...and the release inset changed the mesh');
+	const z2L = await edgeInfo(L);
+	h.check(z2L.raw === 'absent' && z2L.count === 0, `5z2. ...the release edit came back without marks: the branch dropped them (${z2L.raw}, ${z2L.count})`);
+	await release(O, uuid);
+	await unlocked(L, uuid);
+	await edgeOp(L, '5z3', 'extrude');
+	const z3 = await agree('5z3. branch extrude after the loss -> both peers agree');
+	h.check(z3.facts.positions !== z2.facts.positions, '5z3. ...and the branch extrude changed the mesh');
 
 	// 6. two-peer + reload: the joiner reloads and rejoins
 	const beforeReload = await facts(L, uuid);

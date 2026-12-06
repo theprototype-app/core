@@ -108,6 +108,21 @@ describe('107b S1 boolean_objects and convert_to_mesh', () => {
 		expect(live(wall.uuid).geometry.attributes.position.count).toBe(36);
 	});
 
+	it('fw-mesh-kernel K14: an inside-out cutter is turned right way out and the agent is TOLD (warnings)', async () => {
+		const wall = box('Wall', [0, 1, 0], [4, 2, 0.2]);
+		const hole = box('Hole', [0, 1, 0], [1, 1, 1]);
+		const index = hole.geometry.index;
+		for (let i = 0; i < index.count; i += 3) {
+			const b = index.getX(i + 1);
+			index.setX(i + 1, index.getX(i + 2));
+			index.setX(i + 2, b);
+		}
+		const r = await call('boolean_objects', { object: wall.uuid, cutter: hole.uuid, op: 'subtract' });
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].openEdges ?? 0).toBe(0);
+		expect(r.warnings?.join(' ')).toMatch(/inside out/);
+	});
+
 	it('boolean refusals say why: no overlap, a missing cutter, a bad op', async () => {
 		const a = box('A', [0, 0, 0]);
 		const b = box('B', [10, 0, 0]);

@@ -93,7 +93,38 @@ export function both5(geometry, op, arg, opts = {}) {
 	if (r.error) return { error: r.error, kernelError: k?.error ?? null };
 	const neu = ops.opOutput(om, { order: order === 'singletons' ? 'appearance' : order });
 	if (order === 'singletons') neu.faces = Array.from({ length: neu.positions.length / 9 }, (_, t) => [t]);
-	return { old: stateOf(r.tris, r.faces), neu, r, k, snapped: snappedCorners(tris) };
+	return { old: stateOf(r.tris, r.faces), neu, r, k, snapped: snappedCorners(tris), om };
+}
+
+// K13 (fw-mesh-kernel stage 4): the soup stores a flipped triangle on this non-star union; the kernel clips the ring
+// instead, an intended divergence. These rows assert the kernel's own result rather than the soup's bytes.
+const CLIPPED = new Set(['grid 3x3 / dissolveVertices #2', 'skinned box / dissolveVertices #2', 'L hole / dissolveVertices #2']);
+
+/** stored faces (output order) with a triangle facing against the face's own area vector (the sum of its
+ * triangles' cross products, = its outline's Newell normal) @param {{ positions: ArrayLike<number>, faces: number[][] }} out */
+function flippedFaces(out) {
+	const P = out.positions;
+	const crossOf = (t) => {
+		const o = t * 9;
+		const u = [P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2]];
+		const v = [P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2]];
+		return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+	};
+	const bad = [];
+	out.faces.forEach((face, f) => {
+		const cs = face.map(crossOf);
+		const n = cs.reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]);
+		const len = Math.hypot(n[0], n[1], n[2]);
+		if (cs.some((c) => (c[0] * n[0] + c[1] * n[1] + c[2] * n[2]) / (len || 1) < -1e-9)) bad.push(f);
+	});
+	return bad;
+}
+
+/** distinct corner positions (1e-4 keys) of an output @param {ArrayLike<number>} positions */
+function vertexCount(positions) {
+	const keys = new Set();
+	for (let i = 0; i < positions.length; i += 3) keys.add(`${Math.round(positions[i] * 1e4)},${Math.round(positions[i + 1] * 1e4)},${Math.round(positions[i + 2] * 1e4)}`);
+	return keys.size;
 }
 
 function cases() {
@@ -200,6 +231,14 @@ describe('99 K4 family 5: merge / dissolve / delete on the kernel = the soup ope
 					return;
 				}
 				expect(run.k.error).toBeUndefined();
+				if (CLIPPED.has(`${name} / ${c.op} #${i}`)) {
+					expect(flippedFaces(run.old).length).toBeGreaterThan(0); // the soup's bug this row used to pin
+					expect(flippedFaces(run.neu)).toEqual([]);
+					expect(run.om.mesh.validate()).toEqual([]);
+					expect(vertexCount(run.neu.positions)).toBe(vertexCount(run.old.positions));
+					expect(run.neu.positions.length).toBe(run.old.positions.length);
+					return;
+				}
 				expectSame(run);
 			}, 120000);
 		});

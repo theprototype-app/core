@@ -320,3 +320,181 @@ export function remapFaces(oldFaces, origin) {
 	});
 	return [...grouped.values(), ...fresh];
 }
+
+// ---- K9 edge marks: the `__edges` channel (fw-mesh-kernel stage 1c, DESIGN K9 + K-S) -------------------
+//
+// One entry per MARKED edge, keyed by an output corner: `at[i]` = corner c, meaning "the triangle side from
+// corner c to the next corner of its triangle"; `val[i]` = crease (low 8 bits) | seam (bit 8) | sharp (bit 9).
+// Stored as plain arrays (they ride toJSON / GLTF extras like `__topo`) with a K-S stamp: the triangle count
+// and a 32-bit hash of the position bytes when it was written.
+// - A COMMIT that knows its output (an operator, an undo side, a peer's `edges` field) stores what it says.
+// - A CARRY across a positions-only swap (a drag, a sculpt pass, a live preview: same triangles, moved corners)
+//   keeps the marks when the triangle count is unchanged, and restamps.
+// - A path that REPLACES the geometry from outside (a load or a pasted / joined object's JSON: sceneSchema)
+//   keeps the channel only when the full stamp matches; booleans drop it outright. Never re-fitted by count there.
+
+const EDGES_KEY = '__edges';
+const EDGE_BITS = 0x3ff;
+
+/** FNV-1a over the position floats' bytes, word-wise (K-S). Same value for a Float32Array and for the plain
+ * numbers toJSON wrote from it. @param {ArrayLike<number>} positions @returns {number} */
+export function positionsHash(positions) {
+	const floats = positions instanceof Float32Array ? positions : Float32Array.from(/** @type {any} */ (positions));
+	const words = new Uint32Array(floats.buffer, floats.byteOffset, floats.length);
+	let h = 0x811c9dc5;
+	for (let i = 0; i < words.length; i++) {
+		h = Math.imul(h ^ (words[i] & 0xffff), 0x01000193);
+		h = Math.imul(h ^ (words[i] >>> 16), 0x01000193);
+	}
+	return h >>> 0;
+}
+
+/** the K-S stamp of a live geometry @param {any} geometry @returns {{ n: number, h: number }} */
+export function edgesStamp(geometry) {
+	const position = geometry?.attributes?.position;
+	return { n: triangleCountOf(geometry), h: position ? positionsHash(position.array) : 0 };
+}
+
+/**
+ * A channel as typed arrays or plain lists, from the store (`{at, val}`), history or the wire (ArrayBuffers or
+ * views). null when malformed or over the corner budget. @param {any} edges
+ * @returns {{ at: number[], val: number[] } | null}
+ */
+function edgeLists(edges) {
+	if (!edges || typeof edges !== 'object') return null;
+	const at = listOf(edges.at, Uint32Array);
+	const val = listOf(edges.val, Uint16Array);
+	if (!at || !val || at.length !== val.length || at.length > MAX_FACE_TRIS) return null;
+	return { at, val };
+}
+
+/** @param {any} data @param {Uint32ArrayConstructor | Uint16ArrayConstructor} Kind @returns {number[] | null} */
+function listOf(data, Kind) {
+	if (Array.isArray(data)) return data.length > MAX_FACE_TRIS ? null : data;
+	if (data instanceof ArrayBuffer) return data.byteLength % Kind.BYTES_PER_ELEMENT ? null : Array.from(new Kind(data));
+	if (ArrayBuffer.isView(data) && !(data instanceof DataView)) {
+		const view = /** @type {any} */ (data);
+		if (view instanceof Kind) return Array.from(view);
+		if (view.byteLength % Kind.BYTES_PER_ELEMENT) return null;
+		return Array.from(new Kind(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength)));
+	}
+	return null;
+}
+
+/** does the channel fit a mesh of `triCount` triangles: corners in range, integer, one entry per corner, a mark in
+ * each value @param {{ at: number[], val: number[] }} edges @param {number} triCount */
+function edgesValidFor(edges, triCount) {
+	const corners = triCount * 3;
+	const seen = new Set();
+	for (let i = 0; i < edges.at.length; i++) {
+		const c = edges.at[i];
+		const v = edges.val[i];
+		if (!Number.isInteger(c) || c < 0 || c >= corners || seen.has(c)) return false;
+		if (!Number.isInteger(v) || v <= 0 || v > EDGE_BITS) return false;
+		seen.add(c);
+	}
+	return true;
+}
+
+/**
+ * Write a channel onto a geometry, stamped with its CURRENT positions. An empty, malformed or ill-fitting channel
+ * clears instead (absent = nothing marked). @param {any} geometry @param {any} edges @returns {boolean} stored
+ */
+export function storeEdges(geometry, edges) {
+	if (!geometry) return false;
+	const lists = edgeLists(edges);
+	if (!lists || !lists.at.length || !edgesValidFor(lists, triangleCountOf(geometry))) {
+		clearStoredEdges(geometry);
+		return false;
+	}
+	geometry.userData = geometry.userData ?? {};
+	// the stamp is read when the channel is SAVED (toJSON, GLTF extras, structured clone), so it always says the
+	// positions it is saved with: in-place writers (a sculpt pass, a live drag) need not restamp
+	const channel = { at: lists.at.slice(), val: lists.val.slice() };
+	Object.defineProperty(channel, 'stamp', { enumerable: true, get: () => edgesStamp(geometry) });
+	geometry.userData[EDGES_KEY] = channel;
+	return true;
+}
+
+/** @param {any} geometry */
+export function clearStoredEdges(geometry) {
+	if (geometry?.userData) delete geometry.userData[EDGES_KEY];
+}
+
+/**
+ * The stored marks, or null when none or they no longer fit the triangle count (a positions-only commit may have
+ * changed it under them). Positions are not re-hashed here: a move keeps its marks.
+ * @param {any} geometry @returns {{ at: number[], val: number[] } | null}
+ */
+export function readStoredEdges(geometry) {
+	const stored = geometry?.userData?.[EDGES_KEY];
+	const lists = edgeLists(stored);
+	if (!lists?.at.length) return null;
+	const triCount = triangleCountOf(geometry);
+	if (!edgesValidFor(lists, triCount)) return null;
+	return lists;
+}
+
+/** Carry marks across a positions-only swap: kept (and restamped) when the triangle count is unchanged, else
+ * dropped. @param {any} geometry the fresh geometry @param {any} previous @returns {boolean} carried */
+export function carryEdges(geometry, previous) {
+	const edges = readStoredEdges(previous);
+	if (edges && triangleCountOf(geometry) === triangleCountOf(previous)) return storeEdges(geometry, edges);
+	clearStoredEdges(geometry);
+	return false;
+}
+
+/**
+ * Apply an incoming channel: `undefined` = the sender said nothing (an older peer, a positions-only sender, a bare
+ * history side): carry by count; anything else (`null`, `{at, val}` lists or the wire's ArrayBuffers, empty = no
+ * marks) is the truth. @param {any} geometry @param {any} previous @param {any} edges @returns {boolean} present
+ */
+export function applyEdges(geometry, previous, edges) {
+	if (edges === undefined) return carryEdges(geometry, previous);
+	if (edges === null) {
+		clearStoredEdges(geometry);
+		return false;
+	}
+	return storeEdges(geometry, edges);
+}
+
+/**
+ * The optional meshgeo field (DESIGN K9): `edges: {at, val}` as raw Uint32 / Uint16 bytes when the geometry has
+ * marks; EMPTY buffers when `cleared` (the commit took the last marks away, so peers drop theirs); else nothing
+ * (absent = the peer carries by count: `__edges` stays out of object JSON to peers, like `__parts`, so a peer that
+ * joined later has none and must not wipe everyone's). An older peer ignores the field.
+ * @param {any} geometry @param {boolean} [cleared] @returns {{ edges?: { at: ArrayBuffer, val: ArrayBuffer } }}
+ */
+export function edgesWireFields(geometry, cleared = false) {
+	const edges = readStoredEdges(geometry);
+	if (!edges && !cleared) return {};
+	return {
+		edges: {
+			at: Uint32Array.from(edges?.at ?? []).buffer,
+			val: Uint16Array.from(edges?.val ?? []).buffer
+		}
+	};
+}
+
+/**
+ * K-S for a geometry's JSON (a load, a paste, a joined object): drop a `__edges` whose stamp does not match the
+ * positions it arrives with: never re-fitted. Mutates `json`. @param {any} json a BufferGeometry toJSON
+ * @returns {boolean} whether a channel was dropped
+ */
+export function dropStaleEdgesJson(json) {
+	const stored = json?.userData?.[EDGES_KEY];
+	if (stored === undefined) return false;
+	const position = json?.data?.attributes?.position;
+	const array = position?.array;
+	const index = json?.data?.index?.array;
+	const ok =
+		Array.isArray(array) &&
+		position.itemSize === 3 &&
+		!index &&
+		stored?.stamp?.n === array.length / 9 &&
+		stored.stamp.h === positionsHash(array) &&
+		!!edgeLists(stored) &&
+		edgesValidFor(/** @type {any} */ (edgeLists(stored)), array.length / 9);
+	if (!ok) delete json.userData[EDGES_KEY];
+	return !ok;
+}

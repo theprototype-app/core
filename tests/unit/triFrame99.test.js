@@ -10,7 +10,9 @@ import {
 	frameOfGeometry,
 	frameOfTris,
 	weld,
-	shellsOf,
+	shellsOf
+} from '$lib/triFrame.js';
+import {
 	componentsOf,
 	groupFacesOf,
 	pairQuadsOf,
@@ -22,7 +24,7 @@ import {
 	stateOf,
 	keyAt,
 	normalOf
-} from '$lib/triFrame.js';
+} from '$lib/triFrameEdit.js';
 
 const BIG = process.env.MESHOPS_BIG === '1';
 

@@ -294,9 +294,10 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 
 	/**
 	 * The plan of one chain vertex.
-	 * @typedef {{ replace: Map<number, Corner[]>, side: Map<string, Vec>, patch: Corner[] | null, sections: Map<string, Vec[]> }} Plan
+	 * @typedef {{ replace: Map<number, Corner[]>, side: Map<string, Vec>, sideUv: Map<string, number[]>, patch: Corner[] | null, sections: Map<string, Vec[]> }} Plan
 	 *   replace = face index -> what its corner becomes (ring order); side = `${far}>${face}` -> the strip's end point
-	 *   on that face's side; patch = the corner polygon, wound outward
+	 *   on that face's side; sideUv = the same key -> the uv that face gives the point (K13: the strip's corner uv);
+	 *   patch = the corner polygon, wound outward
 	 */
 	/** @type {Map<string, Plan>} */
 	const plans = new Map();
@@ -326,7 +327,7 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 		const around = /** @type {NonNullable<ReturnType<typeof fanOf>>} */ (fan(vk));
 		const v = /** @type {Vec} */ (posOf.get(vk));
 		/** @type {Plan} */
-		const plan = { replace: new Map(), side: new Map(), patch: null, sections: new Map() };
+		const plan = { replace: new Map(), side: new Map(), sideUv: new Map(), patch: null, sections: new Map() };
 		plans.set(vk, plan);
 		// turn the fan so it starts just after the first picked edge
 		const first = around.findIndex((r) => r.prev === far[0]);
@@ -347,6 +348,8 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 			for (const arc of arcs) {
 				/** @type {Corner[]} */
 				const mine = [];
+				/** @type {Corner | null} the side's last point as a corner of its LAST face (the one on arc.to's edge) */
+				let tail = null;
 				if (arc.rows.length === 1) {
 					// one face on this side: the mitered corner inside it (both offset lines at `width`)
 					const r = arc.rows[0];
@@ -386,11 +389,14 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 						mine.push(a);
 						plan.replace.set(arc.rows[k].f, [...(plan.replace.get(arc.rows[k].f) ?? []), a]);
 						plan.replace.set(arc.rows[k + 1].f, [b]);
+						tail = b;
 					}
 				}
 				points.push(mine);
 				plan.side.set(arc.from + '>' + arc.rows[0].f, mine[0].p);
 				plan.side.set(arc.to + '>' + arc.rows[arc.rows.length - 1].f, mine[mine.length - 1].p);
+				plan.sideUv.set(arc.from + '>' + arc.rows[0].f, mine[0].uv);
+				plan.sideUv.set(arc.to + '>' + arc.rows[arc.rows.length - 1].f, (tail ?? mine[mine.length - 1]).uv);
 			}
 			const [A, B] = points;
 			// the two picked edges' cross-sections here: far[0] runs B's last -> A's first, far[1] runs A's last -> B's first
@@ -399,9 +405,12 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 			plan.sections.set(far[0], secA);
 			plan.sections.set(far[1], secB);
 			if (A.length + B.length > 2) {
-				const uv = uvIn(turned[0].f, turned[0].i);
+				// K13 (BUG-A14): a section's inner points take the uv between its two ends' (it used to be the vertex's own
+				// uv at every one of them: a zero-area uv run, seams around the patch)
+				const inner = (/** @type {Vec[]} */ sec, /** @type {Corner} */ from, /** @type {Corner} */ to) =>
+					sec.slice(1, -1).map((p, k) => ({ p, uv: uvLerp(from.uv, to.uv, (k + 1) / segments) }));
 				/** @type {Corner[]} clockwise seen from outside (the fan's order), so reversed below */
-				const loop = [...secA.slice(1, -1).map((p) => ({ p, uv })), ...A, ...secB.slice(1, -1).map((p) => ({ p, uv })), ...B];
+				const loop = [...inner(secA, B[B.length - 1], A[0]), ...A, ...inner(secB, A[A.length - 1], B[0]), ...B];
 				plan.patch = loop.reverse();
 			}
 		} else {
@@ -411,6 +420,8 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 				// two faces only: the edge runs on into them, the strip tapers to the vertex
 				plan.side.set(far[0] + '>' + turned[0].f, v);
 				plan.side.set(far[0] + '>' + turned[1].f, v);
+				plan.sideUv.set(far[0] + '>' + turned[0].f, uvIn(turned[0].f, turned[0].i));
+				plan.sideUv.set(far[0] + '>' + turned[1].f, uvIn(turned[1].f, turned[1].i));
 				plan.sections.set(far[0], Array.from({ length: segments + 1 }, () => v));
 				continue;
 			}
@@ -420,6 +431,8 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 			plan.replace.set(turned[last].f, [s2]);
 			plan.side.set(far[0] + '>' + turned[0].f, s1.p);
 			plan.side.set(far[0] + '>' + turned[last].f, s2.p);
+			plan.sideUv.set(far[0] + '>' + turned[0].f, s1.uv);
+			plan.sideUv.set(far[0] + '>' + turned[last].f, s2.uv);
 			// the strip's end runs from the last face's side to the first face's (the order of the edge's two sides)
 			const sec = section(v, s2.p, s1.p);
 			plan.sections.set(far[0], sec);
@@ -440,7 +453,8 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 				plan.replace.set(turned[1].f, [slid(turned[1], turned[0].next, [far[0]]), keep(turned[1])]);
 				plan.replace.set(turned[last - 1].f, [keep(turned[last - 1]), slid(turned[last - 1], turned[last].prev, [far[0]])]);
 				const uv = uvIn(turned[1].f, turned[1].i);
-				plan.patch = [{ p: v, uv }, ...sec.slice().reverse().map((p) => ({ p, uv }))];
+				// K13 (BUG-A14): the section's points take the uv between its ends' (s2 -> s1), not the vertex's
+				plan.patch = [{ p: v, uv }, ...sec.map((p, k) => ({ p, uv: uvLerp(s2.uv, s1.uv, k / segments) })).reverse()];
 			}
 		}
 	}
@@ -525,10 +539,12 @@ export function bevelEdgeChains(tris, faces, edgeKeys, options = {}) {
 		const Y = ordered(py, x);
 		const face = /** @type {Face} */ (F[fx.f]);
 		const other = /** @type {Face} */ (F[fy.f]);
-		const uvX0 = uvIn(fx.f, fx.i);
-		const uvY0 = cornerUvOf(fx.f, y);
-		const uvXn = cornerUvOf(fy.f, x);
-		const uvYn = cornerUvOf(fy.f, y);
+		// K13 (BUG-A14): each strip corner takes the uv its side face gives the point it sits on (the slid / mitered
+		// point), not the uv of the original corner it moved away from (a new seam at every slid point)
+		const uvX0 = px.sideUv.get(y + '>' + fx.f) ?? uvIn(fx.f, fx.i);
+		const uvY0 = py.sideUv.get(x + '>' + fx.f) ?? cornerUvOf(fx.f, y);
+		const uvXn = px.sideUv.get(y + '>' + fy.f) ?? cornerUvOf(fy.f, x);
+		const uvYn = py.sideUv.get(x + '>' + fy.f) ?? cornerUvOf(fy.f, y);
 		for (let k = 0; k < segments; k++) {
 			const t0 = k / segments;
 			const t1 = (k + 1) / segments;

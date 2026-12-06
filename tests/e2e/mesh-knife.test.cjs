@@ -443,6 +443,56 @@ h.run(async () => {
 	h.check(textured.has && textured.covers, 'the cut kept a COMPLETE uv attribute');
 	h.check(textured.nonZero > 0, '...with real coordinates (the cut points are interpolated barycentrically)');
 
+	// --- fw-mesh-kernel B6: a cut ALONG a quad's hidden diagonal splits it ---
+	// The top face's two triangles share a triangulation diagonal the editor hides. A knife drawn exactly along it
+	// crosses no edge; it must still split the quad in two, and the split must survive the commit (stored faces,
+	// ids.triFace) — checked by leaving the edit session and entering it again, which re-reads the stored faces.
+	await editBox(A.page);
+	const diagonal = await A.page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		const fe = s.faceEdit;
+		let camera;
+		s.globalCamera.subscribe((c) => (camera = c))();
+		// the knife projects against the CANVAS rect; corners must land on the vertices to its 0.05 px tolerance
+		const r = document.querySelector('canvas[data-engine]').getBoundingClientRect();
+		const project = (v) => {
+			const p = v.clone().project(camera);
+			return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+		};
+		const key = (v) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e4)).join(',');
+		const top = fe.readTriangles(window.__box.geometry).filter((t) => t.every((v) => v.y > 0.999));
+		const [k0, k1] = [top[0].map(key), top[1].map(key)];
+		const shared = top[0].filter((v, i) => k1.includes(k0[i]));
+		// the STORED partition (faceCount() is the coplanar Face grouping, which never splits a flat top); the knife cuts
+		// through everything under the line (hidden back faces too), so count the TOP faces only
+		const topFaces = () => {
+			const tris = fe.readTriangles(window.__box.geometry);
+			// a mesh nobody has edited stores nothing: then the derived quads are its faces
+			const stored = s.meshTopology.readStoredFaces(window.__box.geometry) ??
+				[...new Set(tris.map((_, t) => fe.quadOfTriangle(t).sort((x, y) => x - y).join(',')))].map((k) => k.split(',').map(Number));
+			return stored.filter((f) => f.every((t) => tris[t].every((v) => v.y > 0.999))).length;
+		};
+		const faces0 = topFaces();
+		const ok = shared.length === 2 && fe.knifeCut(project(shared[0]), project(shared[1]));
+		const faces1 = topFaces();
+		fe.exitFaceEdit();
+		fe.enterFaceEdit(window.__box.uuid);
+		const faces2 = topFaces();
+		const tris = fe.readTriangles(window.__box.geometry).filter((t) => t.every((v) => v.y > 0.999)).length;
+		s.history.undo();
+		const facesUndone = topFaces();
+		const allUndone = fe.readTriangles(window.__box.geometry).length;
+		return { top: top.length, shared: shared.length, faces0, ok, faces1, faces2, tris, facesUndone, allUndone };
+	});
+	h.check(diagonal.top === 2 && diagonal.shared === 2, `the top quad is two triangles on one diagonal (premise, ${diagonal.top} / ${diagonal.shared})`);
+	h.check(diagonal.faces0 === 1, `the top is ONE face (premise, ${diagonal.faces0})`);
+	h.check(diagonal.ok, 'a knife along the hidden diagonal COMMITS (it used to say the line crossed nothing)');
+	h.check(diagonal.faces1 === 2, `...and splits the top quad in two (${diagonal.faces0} -> ${diagonal.faces1} top faces)`);
+	h.check(diagonal.faces2 === 2 && diagonal.tris === 2, `the split SURVIVES leaving and re-entering edit (${diagonal.faces2} top faces, ${diagonal.tris} top triangles: nothing new on the top)`);
+	h.check(diagonal.facesUndone === 1 && diagonal.allUndone === 12, `ONE undo joins it back (${diagonal.facesUndone} top face, ${diagonal.allUndone} triangles)`);
+	const diagonalOdd = await oddEdges(A.page);
+	h.check(diagonalOdd === 0, `watertight after the diagonal cut and undo (${diagonalOdd} odd edges)`);
+
 	// --- and a peer gets it -------------------------------------------------
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);

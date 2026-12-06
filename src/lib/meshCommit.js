@@ -37,6 +37,22 @@ import { packFaces } from './meshTopology.js';
  */
 
 /**
+ * DESIGN K-attr: the wire's `colors` is 3 per vertex; a 4-component (alpha) colour sends its RGB, so the peer gets
+ * the colour and keeps its own alpha rule. @param {ArrayLike<number>} colors @param {number} count vertices
+ * @returns {Float32Array}
+ */
+function wireColors(colors, count) {
+	if (colors.length !== count * 4) return new Float32Array(/** @type {any} */ (colors));
+	const out = new Float32Array(count * 3);
+	for (let i = 0; i < count; i++) {
+		out[i * 3] = colors[i * 4];
+		out[i * 3 + 1] = colors[i * 4 + 1];
+		out[i * 3 + 2] = colors[i * 4 + 2];
+	}
+	return out;
+}
+
+/**
  * The `meshgeo` wire message.
  * @param {string} uuid
  * @param {ArrayLike<number>} positions
@@ -53,7 +69,7 @@ export function meshGeoMessage(uuid, positions, fields = {}) {
 		// for the single-material case (an older peer simply ignores it)
 		...(groups?.length ? { groups } : {}),
 		...(uvs?.length ? { uvs: new Float32Array(/** @type {any} */ (uvs)).buffer } : {}),
-		...(colors?.length ? { colors: new Float32Array(/** @type {any} */ (colors)).buffer } : {}),
+		...(colors?.length ? { colors: wireColors(colors, positions.length / 3).buffer } : {}),
 		...(faceFields ?? {})
 	};
 }

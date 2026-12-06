@@ -7,7 +7,7 @@ import * as T from 'three/tsl';
 import { getTextureIndex } from 'three/src/nodes/core/MRTNode.js';
 import { bakedMrt } from '../../src/lib/cinematic/pipeline.js';
 
-/** @param {string[]} names */
+/** @param {string[]} names @returns {any} stand-ins for render-target textures (only .name is read) */
 const target = (names) => names.map((name) => ({ name }));
 /** the member names three keeps for this target @param {any} node @param {string[]} names */
 const kept = (node, names) => Object.keys(node.outputNodes).filter((k) => getTextureIndex(target(names), k) !== -1);

@@ -11,6 +11,8 @@
 //   5. Settings ▸ Privacy lists "Claude: preferences and screen without asking" with Revoke; Revoke makes the next change ask
 //   6. another app: ChatGPT is asked for itself (Always offered: a named app); No holds, it is not asked again
 //   7. This session ends when the connector disconnects: switched off and on, the next change asks again
+//   8. review fixes: the answer is listed from the press; a covered Settings switch reads On while it is held and
+//      switching it off ends it (6 also: while one app's card is up, another app's question waits)
 // Run: APP_URL='https://theprototype.app:7262/' node tests/e2e/connector-allow-all-114.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -154,6 +156,10 @@ h.run(async () => {
 	const other = await call('show', pref('all'), 'g_2');
 	h.check(res(other).needsConfirm === true && res(other).choices.includes('Always'), `ChatGPT is asked (${short(other)})`);
 	h.check(/^Let ChatGPT /.test((await card())?.text ?? ''), 'the card names ChatGPT');
+	// one card at a time: while it is up, another app's question waits and the card stays as it is
+	const waits = await call('show', pref('all'));
+	h.check(/another question open/.test(err(waits)) && res(waits).needsConfirm === undefined, `Claude's question waits while ChatGPT's card is up (${short(waits)})`);
+	h.check(/^Let ChatGPT /.test((await card())?.text ?? ''), 'the card still names ChatGPT');
 	await press('No');
 	const no = await call('show', pref(undefined, undefined, { confirmId: res(other).confirmId, wait: 10 }), 'g_2');
 	h.check(res(no).cancelled === true, `No (${short(no)})`);
@@ -172,6 +178,33 @@ h.run(async () => {
 	await h.eventually(() => connectorPhase(A), (ph) => ph === 'connected', 'connected again', 15000);
 	const ask8 = await call('show', pref('gizmo_style', 'box'));
 	h.check(res(ask8).needsConfirm === true, `after the disconnect the next change asks (${short(ask8)})`);
+
+	console.log('\n=== 8. the answer is written at the press; a covered Settings switch ends it ===');
+	const ask9 = await call('show', pref('all'));
+	h.check(res(ask9).needsConfirm === true, `Claude asks again (${short(ask9)})`);
+	await press('Always');
+	const listed = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().some((g) => g.kind === 'all' && g.app === 'Claude' && g.answer === 'always'));
+	h.check(listed, 'Always is listed from the press, before the app reads the answer');
+	const ok9 = await call('show', pref(undefined, undefined, { confirmId: res(ask9).confirmId, wait: 10 }));
+	h.check(res(ok9).allowed === true && res(ok9).for === 'this app on this device', `the app reads Always (${short(ok9)})`);
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
+	await page.locator('#settings-search').waitFor({ state: 'visible', timeout: 15000 });
+	await page.fill('#settings-search', 'move my view');
+	await page.locator('#show-allow-camera').waitFor({ state: 'attached', timeout: 10000 });
+	const pressed = () => page.evaluate(() => document.getElementById('show-allow-camera')?.getAttribute('aria-pressed'));
+	h.check((await pressed()) === 'true', `"Move my view" reads On while everything is allowed (${await pressed()})`);
+	await page.locator('#show-allow-camera').dispatchEvent('click');
+	await h.eventually(pressed, (v) => v === 'false', 'the switch reads Off', 10000);
+	const held = await page.evaluate(() => {
+		const g = window.__tp.test.v1.showGrants;
+		return { all: g.alwaysAllowed('all', 'Claude'), panel: g.heldByAll('panel', 'Claude'), prefs: g.heldByAll('prefs', 'Claude') };
+	});
+	h.check(held.all === false && held.panel === false && held.prefs === false, `switching it off ends "allow everything" for Claude (${JSON.stringify(held)})`);
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
+	await page.waitForTimeout(400);
+	const ask10 = await call('show', pref('two_finger_pan', true));
+	h.check(res(ask10).needsConfirm === true && (await stored()).pan === false, `the next change asks again (${short(ask10)})`);
+	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeAllGrants());
 
 	await page.evaluate(() => localStorage.removeItem('flag:ai-allow-all'));
 	// h.finish: a FAIL line makes the exit code non-zero

@@ -9,7 +9,7 @@
 //      budget: a dropped step is really let go (the agent log's lines do not keep it)
 //   3  undo_last still answers right: Claude Code takes back its own step; Claude takes back its newest; asked for
 //      more than it has left, it says how many could be undone; the person's Ctrl+Z still reaches their steps
-//   4  the count: 60 cheap steps from one app leave the person's steps on the stack
+//   4  the count: 60 cheap steps from one app leave the person's steps and the other app's on the stack
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/connector-mesh-undo-budget.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -46,6 +46,9 @@ h.run(async () => {
 	let seq = 0;
 	const CLAUDE = 'g_1';
 	const CODE = 'g_2';
+	/** the steps' `by`: the app's name as the tab labels a connector call */
+	const CLAUDE_BY = 'Claude (connector)';
+	const CODE_BY = 'Claude Code (connector)';
 	/** a call as the agent package's connector listing names it */
 	const call = async (name, args = {}, grant = CLAUDE, timeout = 120000) => {
 		const r = resolveFamilyCall(catalog.connector.families, name, args);
@@ -55,8 +58,10 @@ h.run(async () => {
 		relay.call(id, r ? r.tool : name, r ? r.args : args, 'edit', grant);
 		return relay.answer(id, timeout);
 	};
+	/** edit_mesh as the connector lists it: edit_shape {action: "mesh"} */
+	const mesh = (args, grant = CLAUDE, timeout = 240000) => call('edit_shape', { action: 'mesh', ...args }, grant, timeout);
 	const short = (x) => String(JSON.stringify(x)).slice(0, 300);
-	const err = (r) => String(r?.error?.message ?? r?.result?.error ?? '');
+	const err = (r) => String(r?.error?.message ?? r?.result?.error ?? r?.result?.updated?.find?.((u) => u.ok === false)?.errors?.[0] ?? (r ? '' : 'no answer'));
 	const res = (r) => r?.result ?? {};
 	/** the tab's undo stack as facts */
 	const stack = () =>
@@ -116,17 +121,18 @@ h.run(async () => {
 	console.log('\n=== 1. premise: the heavy mesh ===');
 	const heavy = await make('Heavy', 0, CLAUDE);
 	h.check(typeof heavy === 'string', 'premise: Claude makes the box Heavy');
-	// 6 quads x 4 x 4 (subdivide twice) x 5 x 5 x 5 x 5 (inset four times) = 60,000 quads = 120,000 triangles
+	// 6 quads + 4 + 4 (the top extruded twice) = 14 quads, each into four six times = 57,344 quads = 114,688 triangles
 	const all = { mode: 'faces', all: true };
-	let built = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'subdivide' }, { op: 'subdivide' }] });
-	for (let i = 0; i < 4 && !err(built); i++) built = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'inset', amount: 0.2 }] }, CLAUDE, 240000);
+	let built = await mesh({ object: heavy, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] });
+	if (!err(built)) built = await mesh({ object: heavy, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] });
+	for (let i = 0; i < 6 && !err(built); i++) built = await mesh({ object: heavy, select: all, ops: [{ op: 'subdivide' }] });
 	const heavyTris = await tris(heavy);
 	h.check(!err(built) && heavyTris >= 100000, `premise: Heavy has at least 100,000 triangles (${heavyTris}; ${err(built)})`);
 	// a clean start: the build's own steps are not the subject
 	await page.evaluate(() => window.__tp.test.v1.history.undoStack.set([]));
 	const mine2 = await make('Lamp', 4, CODE);
-	const e1 = await call('edit_mesh', { object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] }, CODE);
-	const e2 = await call('edit_mesh', { object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] }, CODE);
+	const e1 = await mesh({ object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] }, CODE);
+	const e2 = await mesh({ object: mine2, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] }, CODE);
 	h.check(!err(e1) && !err(e2) && (await tris(mine2)) > 12, `premise: Claude Code makes Lamp and extrudes its top twice (${await tris(mine2)} triangles)`);
 	const chair = await make('Chair', -4, CLAUDE);
 	await page.evaluate(() => window.__tp.test.v1.history.undoStack.update((s) => s.slice(0, -1))); // the Chair's create is not a subject either
@@ -136,11 +142,12 @@ h.run(async () => {
 	const s0 = await stack();
 	const c0 = byCount(s0);
 	console.log('    before the flood: ' + short({ n: s0.n, by: c0, MiB: +(s0.bytes / MIB).toFixed(1) }));
-	h.check(c0.you === 3 && c0['Claude Code'] === 3, `premise: 3 steps by the person, 3 by Claude Code (${short(c0)})`);
+	h.check(c0.you === 3 && c0[CODE_BY] === 3, `premise: 3 steps by the person, 3 by Claude Code (${short(c0)})`);
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. the flood ===');
 	const arrays0 = await arrays();
+	const stray0 = await strays();
 	let peakBytes = s0.bytes;
 	let peakHeap = s0.heap;
 	let stepBytes = 0;
@@ -149,7 +156,7 @@ h.run(async () => {
 	let floodErrors = 0;
 	const t0 = Date.now();
 	for (let i = 0; i < FLOOD; i++) {
-		const r = await call('edit_mesh', { object: heavy, select: all, ops: [{ op: 'move', distance: i % 2 ? -0.002 : 0.002 }] }, CLAUDE, 240000);
+		const r = await mesh({ object: heavy, select: all, ops: [{ op: 'move', distance: i % 2 ? -0.002 : 0.002 }] }, CLAUDE, 240000);
 		if (err(r)) floodErrors++;
 		if (saidLeft === null && res(r).undo) saidLeft = { at: i + 1, undo: res(r).undo };
 		const s = await stack();
@@ -157,7 +164,7 @@ h.run(async () => {
 		peakHeap = Math.max(peakHeap, s.heap);
 		stepBytes = Math.max(stepBytes, s.rows[s.rows.length - 1]?.bytes ?? 0);
 		const c = byCount(s);
-		if (!firstLoss && ((c.you ?? 0) < 3 || (c['Claude Code'] ?? 0) < 3)) firstLoss = { at: i + 1, by: c };
+		if (!firstLoss && ((c.you ?? 0) < 3 || (c[CODE_BY] ?? 0) < 3)) firstLoss = { at: i + 1, by: c };
 	}
 	const ms = Date.now() - t0;
 	const s1 = await stack();
@@ -170,12 +177,12 @@ h.run(async () => {
 	console.log(`    array memory: ${(arrays0 / MIB).toFixed(0)} MiB before the flood, ${(arrays1 / MIB).toFixed(0)} MiB after (+${(grew / MIB).toFixed(0)} MiB; the stack holds ${((s1.bytes - s0.bytes) / MIB).toFixed(0)} MiB more); steps the log's lines hold off the stack: ${short(stray)}`);
 	h.check(floodErrors === 0, `2. every flood edit ran (${floodErrors} errors)`);
 	h.check(grew <= s1.budget + 48 * MIB, `2. the tab's array memory grew by no more than the budget (+${(grew / MIB).toFixed(0)} MiB for a flood of ${((stepBytes * FLOOD) / MIB).toFixed(0)} MiB): a dropped step is let go`);
-	h.check(stray !== null && stray.n === 0, `2. the agent log's lines hold no step that left the stack (${short(stray)})`);
+	h.check(stray !== null && stray.bytes <= (stray0?.bytes ?? 0), `2. the agent log's lines hold none of the steps the flood pushed off the stack (${short(stray0)} before, ${short(stray)} after)`);
 	h.check(stepBytes * FLOOD > s1.budget, `2. premise: the flood is bigger than the budget (${FLOOD} x ${(stepBytes / MIB).toFixed(1)} MiB)`);
 	h.check(peakBytes <= s1.budget, `2. the stack never held more than the budget (peak ${(peakBytes / MIB).toFixed(1)} MiB)`);
 	h.check(c1.you === 3, `2. the person's 3 steps are still on the stack (${c1.you ?? 0}; first loss ${short(firstLoss)})`);
-	h.check(c1['Claude Code'] === 3, `2. Claude Code's 3 steps are still on the stack (${c1['Claude Code'] ?? 0})`);
-	h.check((c1.Claude ?? 0) >= 2 && (c1.Claude ?? 0) < FLOOD, `2. Claude keeps its newest steps, its oldest were dropped (${c1.Claude ?? 0} of ${FLOOD})`);
+	h.check(c1[CODE_BY] === 3, `2. Claude Code's 3 steps are still on the stack (${c1[CODE_BY] ?? 0})`);
+	h.check((c1[CLAUDE_BY] ?? 0) >= 2 && (c1[CLAUDE_BY] ?? 0) < FLOOD, `2. Claude keeps its newest steps, its oldest were dropped (${c1[CLAUDE_BY] ?? 0} of ${FLOOD})`);
 	h.check(saidLeft !== null && saidLeft.undo?.left >= 1 && saidLeft.undo?.dropped >= 1, `2. the answer says it once a step was dropped: how many of its steps are left (${short(saidLeft)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
@@ -185,26 +192,27 @@ h.run(async () => {
 	h.check(!err(u2) && res(u2).undone?.length === 1 && (await tris(mine2)) < lampBefore, `3. Claude Code takes back its own newest step, the Lamp's second extrude (${short(res(u2)).slice(0, 160)}; ${err(u2)})`);
 	const u1 = await call('undo_last', {}, CLAUDE, 240000);
 	h.check(!err(u1) && res(u1).undone?.length === 1, `3. Claude takes back its newest edit of Heavy (${short(res(u1)).slice(0, 160)}; ${err(u1)})`);
-	const left = byCount(await stack()).Claude ?? 0;
-	const uMany = await call('undo_last', { count: FLOOD }, CLAUDE, 240000);
+	const left = byCount(await stack())[CLAUDE_BY] ?? 0;
+	const uMany = await call('undo_last', { count: 20 }, CLAUDE, 240000);
 	const took = res(uMany).undone?.length ?? 0;
-	h.check(!err(uMany) && took === left && /Only \d+ of yours/.test(String(res(uMany).note ?? '')), `3. asked for ${FLOOD}, Claude takes back the ${left} it has left and says so (${took}; ${short(res(uMany).note ?? err(uMany))})`);
+	h.check(!err(uMany) && left < 20 && took === left && /Only \d+ of yours/.test(String(res(uMany).note ?? '')), `3. asked for 20, Claude takes back the ${left} it has left and says so (${took}; ${short(res(uMany).note ?? err(uMany))})`);
 	const uNone = await call('undo_last', {}, CLAUDE);
 	h.check(/nothing of yours left/i.test(String(res(uNone).note ?? '')) && !(res(uNone).undone?.length > 0), `3. then there is nothing of Claude's left to undo, said in words (${short(res(uNone))})`);
 	const sAfter = byCount(await stack());
-	h.check(sAfter.you === 3 && sAfter['Claude Code'] === 2, `3. none of that touched the person's steps or Claude Code's other steps (${short(sAfter)})`);
+	h.check(sAfter.you === 3 && sAfter[CODE_BY] === 2, `3. none of that touched the person's steps or Claude Code's other steps (${short(sAfter)})`);
 	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => nameOf(chair), (n) => n === 'Bench', "3. the person's Undo still takes back their own rename (Sofa -> Bench)", 8000);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. the count: 60 cheap steps from one app ===');
-	const cube = await make('Cube', 8, CLAUDE);
-	for (let i = 0; i < 60; i++) await call('update_objects', { objects: [{ uuid: cube, position: [8, 0.5, i * 0.01] }] }, CLAUDE);
+	let made = 0;
+	for (let i = 0; i < 60; i++) if (await make('Peg ' + i, 8 + (i % 10), CLAUDE)) made++;
+	h.check(made === 60, `4. premise: Claude makes 60 pegs, one call each (${made})`);
 	const s4 = await stack();
 	const c4 = byCount(s4);
-	console.log('    after 60 moves: ' + short({ n: s4.n, by: c4 }));
+	console.log('    after 60 calls: ' + short({ n: s4.n, by: c4 }));
 	h.check(s4.n <= 50, `4. the stack holds at most 50 steps (${s4.n})`);
-	h.check(c4.you === 2 && c4['Claude Code'] === 2, `4. the person's 2 steps and Claude Code's 2 are still there (${short(c4)})`);
+	h.check(c4.you === 2 && c4[CODE_BY] === 2, `4. the person's 2 steps and Claude Code's 2 are still there (${short(c4)})`);
 
 	await h.finish(browser);
 });

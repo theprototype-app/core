@@ -109,9 +109,12 @@ h.run(async () => {
 		// ---- 1 ------------------------------------------------------------------------------------------------
 		console.log('\n=== 1. premise ===');
 		const heavy = idOf(json(await call(B1, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Heavy', position: [0, 0.5, 0] }] })));
-		// 6 quads x 4 x 4 (subdivide twice) x 5 x 5 x 5 x 5 (inset four times) = 60,000 quads = 120,000 triangles
-		let built = json(await call(B1, 'edit_mesh', { object: heavy, select: all, ops: [{ op: 'subdivide' }, { op: 'subdivide' }] }));
-		for (let i = 0; i < 4 && !built.error; i++) built = json(await call(B1, 'edit_mesh', { object: heavy, select: all, ops: [{ op: 'inset', amount: 0.2 }] }));
+		// 6 quads + 4 + 4 (the top extruded twice) = 14 quads, each into four six times = 57,344 quads = 114,688 triangles
+		const bad = (r) => r.error ?? r.updated?.find?.((u) => u.ok === false)?.errors?.[0] ?? null;
+		let built = json(await call(B1, 'edit_mesh', { object: heavy, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] }));
+		if (!bad(built)) built = json(await call(B1, 'edit_mesh', { object: heavy, select: { mode: 'faces', normal: 'top' }, ops: [{ op: 'extrude', distance: 0.3 }] }));
+		for (let i = 0; i < 6 && !bad(built); i++) built = json(await call(B1, 'edit_mesh', { object: heavy, select: all, ops: [{ op: 'subdivide' }] }));
+		built = { error: bad(built) };
 		h.check(!built.error, 'premise: agent 1 builds the heavy mesh (' + short(built.error ?? 'ok') + ')');
 		await h.eventually(() => onHost(heavy), (x) => x?.tris >= 100000, 'premise: the host holds Heavy with at least 100,000 triangles', 120000);
 		const heavyTris = (await onHost(heavy))?.tris;

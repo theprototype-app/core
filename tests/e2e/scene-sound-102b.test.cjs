@@ -229,7 +229,7 @@ h.run(async () => {
 
 	// ---------- 1. zero change: a scene that never made a sound ----------
 	{
-		const A = await h.setupPage(browser, 'A', { audio: true, context: { viewport: { width: 1280, height: 800 } } });
+		const A = await h.setupPage(browser, 'A', { audio: true, storage: { 'moment:lastSeconds': '1' }, context: { viewport: { width: 1280, height: 800 } } });
 		const { page } = A;
 		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 		await setPlaying(page, true);
@@ -249,7 +249,7 @@ h.run(async () => {
 
 	// ---------- 2. the scene's sound in a moment, a voice not ----------
 	{
-		const A = await h.setupPage(browser, 'B', { audio: true, context: { viewport: { width: 1280, height: 800 } } });
+		const A = await h.setupPage(browser, 'B', { audio: true, storage: { 'moment:lastSeconds': '1' }, context: { viewport: { width: 1280, height: 800 } } });
 		const { page } = A;
 		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
 		const state = await startTones(page);
@@ -355,7 +355,7 @@ h.run(async () => {
 
 	// ---------- 5. the frame-exact export (row 2): the timeline's sound on the file's clock ----------
 	{
-		const A = await h.setupPage(browser, 'D', { audio: true, context: { viewport: { width: 1280, height: 800 } } });
+		const A = await h.setupPage(browser, 'D', { audio: true, storage: { 'moment:lastSeconds': '1' }, context: { viewport: { width: 1280, height: 800 } } });
 		const { page } = A;
 		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 		await page.waitForTimeout(800);

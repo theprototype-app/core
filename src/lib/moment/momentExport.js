@@ -27,7 +27,8 @@ export function momentFormatBlocker(format, size) {
 
 /** @param {string} format @param {number} seconds @param {{w: number, h: number}} size @param {number} [fps] @param {string} [quality] */
 function planFor(format, seconds, size, fps = 15, quality = 'medium') {
-	const prefs = coerceRecordingPrefs({ format, fps, duration: Math.max(1, seconds), resolution: 'viewport', quality });
+	// the moment's own rates (10, 15, 20, 30) are not all export choices: coerce the rest, keep the rate
+	const prefs = { ...coerceRecordingPrefs({ format, duration: Math.max(1, seconds), resolution: 'viewport', quality }), fps };
 	return exportPlan(prefs, exportCaps(), size);
 }
 
@@ -41,7 +42,7 @@ function planFor(format, seconds, size, fps = 15, quality = 'medium') {
  *   (small | standard | high) picks the file's size, rate and bitrate, never above the capture; `logo` (small | big |
  *   off) is drawn bottom-right into every frame (momentLogo.js, loaded only when there is one to draw)
  * @returns {Promise<{blob: Blob, name: string, mime: string, ext: string, frames: number, fps: number, durationMs: number,
- *   width: number, height: number, encoder: string, sound: string | null, soundNote: string, quality: string, logo: string}>}
+ *   width: number, height: number, encoder: string, sound: string | null, soundNote: string, quality: string, logo: string, bitrate: number}>}
  */
 export async function encodeMoment(o) {
 	const first = o.frames[0]?.t ?? 0;
@@ -63,7 +64,7 @@ export async function encodeMoment(o) {
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false, willReadFrequently: plan.path === 'gif' }));
 	const name = momentFileName(new Date(), plan.ext);
 	const audio = plan.path === 'webcodecs' ? momentAudioSlice(o.audio, o.start, order.length / fps) : null;
-	const sink = await createSink(plan.path, canvas, { format: plan.format, size: plan.size, fps, frames: order.length, quality: want.quality, alpha: false, name, audio });
+	const sink = await createSink(plan.path, canvas, { format: plan.format, size: plan.size, fps, frames: order.length, quality: want.quality, alpha: false, name, audio, bitrate: want.bitrate || undefined });
 	const stamp = logo === 'off' ? null : (await import('./momentLogo.js')).momentLogoStamp(w, h, logo);
 	let drawn = -1;
 	try {
@@ -102,7 +103,8 @@ export async function encodeMoment(o) {
 			sound: out.extra?.sound ?? null,
 			soundNote: out.extra?.soundNote ?? '',
 			quality,
-			logo
+			logo,
+			bitrate: plan.path === 'webcodecs' ? want.bitrate : 0
 		};
 	} catch (e) {
 		sink.cancel();

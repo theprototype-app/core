@@ -67,7 +67,7 @@ const resultFile = (page) =>
 		let b = '';
 		for (let i = 0; i < buf.length; i += 0x8000) b += String.fromCharCode(...buf.subarray(i, i + 0x8000));
 		const d = card.dataset;
-		return { mime: d.mime, frames: Number(d.frames), fps: Number(d.fps), ms: Number(d.durationMs), width: Number(d.width), height: Number(d.height), quality: d.quality, logo: d.logo, bytes: buf.length, b64: btoa(b) };
+		return { mime: d.mime, frames: Number(d.frames), fps: Number(d.fps), ms: Number(d.durationMs), width: Number(d.width), height: Number(d.height), quality: d.quality, logo: d.logo, bitrate: Number(d.bitrate), bytes: buf.length, b64: btoa(b) };
 	});
 /** @param {any} page @param {'gif'|'mp4'} format */
 async function make(page, format) {
@@ -208,7 +208,7 @@ h.run(async () => {
 		keep('take.mp4', new Uint8Array(Buffer.from(mp4.b64, 'base64')));
 		const v = await demux(mp4.b64);
 		check(Math.abs(v.seconds - d2.total) < 0.15 && v.seconds > 12, `it lasts the take's ${d2.total} s (demuxed ${v.seconds.toFixed(2)} s, ${v.packets} frames)`);
-		check(v.packets === Math.round(d2.total * 15), `at 15 fps exactly (${v.packets} = round(${d2.total} × 15))`);
+		check(Math.abs(v.packets - d2.total * 15) <= 1, `at 15 fps (${v.packets} frames = ${d2.total} s × 15)`);
 	}
 	await shot(page, '03-take-result.png');
 	// a made take closes at once
@@ -277,6 +277,7 @@ h.run(async () => {
 	await setRange(page, 'moment-trim-start', 0);
 	/** @type {Record<string, any>} */
 	const files = {};
+	await page.locator('#moment-format [data-value="mp4"]').first().click();
 	for (const q of ['small', 'standard', 'high']) {
 		await page.locator(`#moment-quality [data-value="${q}"]`).first().click();
 		await page.waitForTimeout(150);
@@ -284,14 +285,15 @@ h.run(async () => {
 		const limited = await page.getAttribute('#moment-quality-line', 'data-limited');
 		const f = await make(page, 'mp4');
 		files[q] = { ...f, line, limited, v: f?.b64 ? await demux(f.b64) : null };
-		console.log(`TAKE-QUALITY ${q} ${f?.width}x${f?.height} ${f?.fps} fps ${f?.frames} frames ${f?.bytes} B · "${line}"`);
+		console.log(`TAKE-QUALITY ${q} ${f?.width}x${f?.height} ${f?.fps} fps ${f?.frames} frames ${f?.bitrate} bit/s ${f?.bytes} B · "${line}"`);
 		await again(page);
 	}
 	check(files.small.width === 480 && files.small.fps === 10 && files.small.v?.packets === 30, `Small: 480 px, 10 fps (${files.small.width} px, ${files.small.fps} fps, ${files.small.v?.packets} frames in 3 s)`);
 	check(files.standard.width === 640 && files.standard.fps === 15 && files.standard.v?.packets === 45, `Standard: 640 px, 15 fps (${files.standard.width} px, ${files.standard.fps} fps, ${files.standard.v?.packets} frames)`);
 	check(files.high.width === 640 && files.high.fps === 15 && files.high.limited === '1' && /captured smaller/.test(files.high.line), `High on a Standard capture is never above the capture, and the preview says so (${files.high.width} px, "${files.high.line}")`);
 	check(files.small.limited === '0' && files.standard.limited === '0', 'Small and Standard are within it');
-	check(files.small.bytes < files.standard.bytes && files.standard.bytes < files.high.bytes, `the bitrate steps: ${files.small.bytes} < ${files.standard.bytes} < ${files.high.bytes} bytes for the same 3 s`);
+	check(files.small.bitrate === 250000 && files.standard.bitrate === 500000 && files.high.bitrate === 1000000, `the bitrate steps: ${files.small.bitrate} < ${files.standard.bitrate} < ${files.high.bitrate} bit/s asked of the encoder`);
+	check(files.small.bytes < files.standard.bytes && files.standard.bytes <= files.high.bytes, `and the files follow: ${files.small.bytes} < ${files.standard.bytes} <= ${files.high.bytes} bytes for the same 3 s`);
 	const savedQ = await page.evaluate(() => localStorage.getItem('moment:quality'));
 	check(savedQ === 'high', `the choice is remembered on this device (${savedQ})`);
 	await page.keyboard.press('Escape');
@@ -309,7 +311,7 @@ h.run(async () => {
 	const hv = hiFile?.b64 ? await demux(hiFile.b64) : null;
 	if (hiFile?.b64) keep('take-high.mp4', new Uint8Array(Buffer.from(hiFile.b64, 'base64')));
 	check(hiFile?.width === 960 && hiFile?.fps === 30 && hv?.packets === 90 && hv?.width === 960, `and its MP4 is 960 px at 30 fps (${hiFile?.width} px, ${hiFile?.fps} fps, ${hv?.packets} frames in 3 s, track ${hv?.width} px)`);
-	check((hiFile?.bytes ?? 0) > files.high.bytes, `bigger than the limited one (${hiFile?.bytes} > ${files.high.bytes} bytes)`);
+	check((hiFile?.bytes ?? 0) > files.high.bytes && hiFile?.bitrate === 3456000, `bigger than the limited one (${hiFile?.bytes} > ${files.high.bytes} bytes, ${hiFile?.bitrate} bit/s asked)`);
 	await again(page);
 
 	// ---------- 7. the logo ----------

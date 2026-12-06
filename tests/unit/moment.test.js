@@ -16,6 +16,7 @@ import {
 	MOMENT_MAX_TRIM,
 	MOMENT_MIN_TRIM
 } from '../../src/lib/moment/momentCore.js';
+import { bitrateFor } from '../../src/lib/recording/recordingCore.js';
 
 // 95 SM1-SM3: the moment buffer's pure half — the rolling window on a FAKE clock, the eviction,
 // the rate cap, when the buffer may run at all, the trim and the resample to the file's length.
@@ -230,8 +231,10 @@ describe('quality presets (moment-capture-controls)', async () => {
 	it('Small / Standard / High, Standard being what 1.93 captured and wrote', () => {
 		expect(core.MOMENT_QUALITIES).toEqual(['small', 'standard', 'high']);
 		expect(core.momentCapturePlan('standard')).toEqual({ side: 640, fps: 15, jpeg: 0.82, rollBytes: 24 * 1024 * 1024 });
-		expect(core.momentOutputPlan('standard', 'gif', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false });
-		expect(core.momentOutputPlan('standard', 'mp4', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false });
+		expect(core.momentOutputPlan('standard', 'gif', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false, bitrate: 0 });
+		expect(core.momentOutputPlan('standard', 'mp4', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false, bitrate: 500_000 });
+		// Standard's bitrate IS the export's medium step (what 1.93 asked the encoder for)
+		for (const sz of [{ w: 640, h: 400 }, { w: 640, h: 640 }, { w: 480, h: 270 }]) expect(core.momentVideoBitrate(sz, 15, 'standard')).toBe(bitrateFor(sz, 15, 'medium'));
 		expect(core.coerceMomentQuality('ultra')).toBe('standard');
 		expect(core.momentCapturePlan(undefined).side).toBe(640);
 	});
@@ -240,14 +243,14 @@ describe('quality presets (moment-capture-controls)', async () => {
 		const h = core.momentCapturePlan('high');
 		expect([s.side, s.fps]).toEqual([480, 10]);
 		expect([h.side, h.fps]).toEqual([960, 30]);
-		expect(core.momentOutputPlan('small', 'mp4', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 480, h: 300 }, fps: 10, quality: 'low', limited: false });
-		expect(core.momentOutputPlan('small', 'gif', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 360, h: 226 }, fps: 10, quality: 'low', limited: false });
-		expect(core.momentOutputPlan('high', 'mp4', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 960, h: 600 }, fps: 30, quality: 'high', limited: false });
-		expect(core.momentOutputPlan('high', 'gif', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 720, h: 450 }, fps: 20, quality: 'high', limited: false });
+		expect(core.momentOutputPlan('small', 'mp4', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 480, h: 300 }, fps: 10, quality: 'low', limited: false, bitrate: 250_000 });
+		expect(core.momentOutputPlan('small', 'gif', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 360, h: 226 }, fps: 10, quality: 'low', limited: false, bitrate: 0 });
+		expect(core.momentOutputPlan('high', 'mp4', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 960, h: 600 }, fps: 30, quality: 'high', limited: false, bitrate: 3_456_000 });
+		expect(core.momentOutputPlan('high', 'gif', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 720, h: 450 }, fps: 20, quality: 'high', limited: false, bitrate: 0 });
 	});
 	it('a file is never bigger or faster than its capture, and says so', () => {
 		const p = core.momentOutputPlan('high', 'mp4', { w: 640, h: 400, fps: 15 });
-		expect(p).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'high', limited: true });
+		expect(p).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'high', limited: true, bitrate: 1_000_000 });
 		// Small from a Standard capture: scaled down, every dimension even
 		const d = core.momentOutputPlan('small', 'mp4', { w: 640, h: 362, fps: 15 });
 		expect(d.size.w % 2 + d.size.h % 2).toBe(0);

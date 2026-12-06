@@ -1,11 +1,11 @@
 <script module>
 	/** 95 SM3: what the settings search matches beyond the row names */
-	export const keywords = ['moment', 'share a moment', 'record', 'recording', 'last 10 seconds', 'clip', 'gif', 'mp4', 'capture', 'replay', 'privacy', 'start', 'stop'];
+	export const keywords = ['moment', 'share a moment', 'record', 'recording', 'last 10 seconds', 'clip', 'gif', 'mp4', 'capture', 'replay', 'privacy'];
 </script>
 
 <script>
 	// 95 SM3 — Settings ▸ Privacy ▸ Share a moment: "Recording the last 10 s", the visible switch for
-	// the moment buffer (default ON, LOCAL to this device). It records the game view only (never the
+	// the moment buffer (default OFF since moment-capture-controls: zero cost until Start; LOCAL to this device). It records the game view only (never the
 	// editor, chat, voice or microphone), only in Play, keeps it in this tab and sends nothing.
 	import Section from '../../ui/Section.svelte';
 	import SettingRow from '../../ui/SettingRow.svelte';

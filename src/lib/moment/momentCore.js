@@ -341,14 +341,15 @@ export function takeClock(seconds) {
 /**
  * QUALITY PRESETS (remembered per device: momentStores `momentQuality`). One row says what is CAPTURED
  * (long side, rate, JPEG quality, the last-seconds buffer's byte cap) and what each file is written at;
- * `video` names recordingCore's bitrate step (bits per pixel per frame: low 0.05, medium 0.1, high 0.2).
- * STANDARD IS WHAT 1.93 WROTE. A file is never bigger or faster than its capture (momentOutputPlan).
+ * `video.bpp` / `video.floor` are the MP4's bitrate: bits per pixel per frame, and the least it gets
+ * (momentVideoBitrate; `quality` is the matching recordingCore step for the still formats and estimates).
+ * STANDARD IS WHAT 1.93 WROTE (0.1 bpp, 500 kbit/s at least). A file is never bigger or faster than its capture (momentOutputPlan).
  */
 export const MOMENT_QUALITIES = Object.freeze(['small', 'standard', 'high']);
 export const MOMENT_QUALITY_PRESETS = Object.freeze({
-	small: Object.freeze({ label: 'Small', side: 480, fps: 10, jpeg: 0.72, rollBytes: 16 * 1024 * 1024, gif: Object.freeze({ side: 360, fps: 10 }), video: Object.freeze({ side: 480, fps: 10, quality: 'low' }) }),
-	standard: Object.freeze({ label: 'Standard', side: MOMENT_MAX_SIDE, fps: MOMENT_FPS, jpeg: MOMENT_JPEG_QUALITY, rollBytes: MOMENT_MAX_BYTES, gif: Object.freeze({ side: 640, fps: 15 }), video: Object.freeze({ side: 640, fps: 15, quality: 'medium' }) }),
-	high: Object.freeze({ label: 'High', side: 960, fps: 30, jpeg: 0.88, rollBytes: 64 * 1024 * 1024, gif: Object.freeze({ side: 720, fps: 20 }), video: Object.freeze({ side: 960, fps: 30, quality: 'high' }) })
+	small: Object.freeze({ label: 'Small', side: 480, fps: 10, jpeg: 0.72, rollBytes: 16 * 1024 * 1024, gif: Object.freeze({ side: 360, fps: 10 }), video: Object.freeze({ side: 480, fps: 10, quality: 'low', bpp: 0.07, floor: 250_000 }) }),
+	standard: Object.freeze({ label: 'Standard', side: MOMENT_MAX_SIDE, fps: MOMENT_FPS, jpeg: MOMENT_JPEG_QUALITY, rollBytes: MOMENT_MAX_BYTES, gif: Object.freeze({ side: 640, fps: 15 }), video: Object.freeze({ side: 640, fps: 15, quality: 'medium', bpp: 0.1, floor: 500_000 }) }),
+	high: Object.freeze({ label: 'High', side: 960, fps: 30, jpeg: 0.88, rollBytes: 64 * 1024 * 1024, gif: Object.freeze({ side: 720, fps: 20 }), video: Object.freeze({ side: 960, fps: 30, quality: 'high', bpp: 0.2, floor: 1_000_000 }) })
 });
 
 /** @param {unknown} v @returns {'small' | 'standard' | 'high'} */
@@ -370,11 +371,22 @@ export function momentCapturePlan(quality, phone = false) {
 }
 
 /**
+ * An MP4's target bitrate at a preset, bits/s: bits per pixel per frame, never under the preset's floor
+ * (a small quiet picture still gets enough to look right) nor over 25 Mbit/s.
+ * @param {{w: number, h: number}} size @param {number} fps @param {unknown} quality
+ */
+export function momentVideoBitrate(size, fps, quality) {
+	const v = MOMENT_QUALITY_PRESETS[coerceMomentQuality(quality)].video;
+	return Math.round(Math.min(25_000_000, Math.max(v.floor, size.w * size.h * fps * v.bpp)));
+}
+
+/**
  * What a file is written at: the preset's size and rate for the format, never above what was captured
  * (`limited` = the preset asks for more than this capture has: it applies from the next capture).
  * @param {unknown} quality @param {string} format 'gif' | 'mp4'
  * @param {{w: number, h: number, fps: number}} captured
- * @returns {{size: {w: number, h: number}, fps: number, quality: 'low' | 'medium' | 'high', limited: boolean}}
+ * @returns {{size: {w: number, h: number}, fps: number, quality: 'low' | 'medium' | 'high', limited: boolean, bitrate: number}}
+ *   `bitrate` = the MP4's target, bits/s (0 for a GIF)
  */
 export function momentOutputPlan(quality, format, captured) {
 	const q = coerceMomentQuality(quality);
@@ -383,7 +395,8 @@ export function momentOutputPlan(quality, format, captured) {
 	const long = Math.max(captured.w, captured.h);
 	const size = momentFrameSize(captured.w, captured.h, Math.min(want.side, long));
 	const fps = Math.min(want.fps, captured.fps > 0 ? captured.fps : want.fps);
-	return { size, fps, quality: /** @type {any} */ (p.video.quality), limited: want.side > long + 1 || want.fps > fps };
+	const bitrate = format === 'gif' ? 0 : momentVideoBitrate(size, fps, q);
+	return { size, fps, quality: /** @type {any} */ (p.video.quality), limited: want.side > long + 1 || want.fps > fps, bitrate };
 }
 
 /**

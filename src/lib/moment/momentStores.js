@@ -4,29 +4,45 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 
-const SETTING_KEY = 'moment:record';
+/**
+ * moment-capture-controls: the key of "Recording the last 10 s". A NEW key on purpose: 1.93 wrote
+ * 'moment:record' = '1' on every load (nobody chose it), so that key cannot say what a person wants.
+ */
+export const MOMENT_SETTING_KEY = 'moment:lastSeconds';
+const OLD_SETTING_KEY = 'moment:record';
 
 function readSetting() {
 	try {
-		return safeStorage.getItem(SETTING_KEY) !== '0';
+		safeStorage.removeItem(OLD_SETTING_KEY);
+		return safeStorage.getItem(MOMENT_SETTING_KEY) === '1';
 	} catch {
-		return true;
+		return false;
 	}
 }
 
 /**
  * SM3: "Recording the last 10 s" — this device keeps a rolling 10 s of the game view while you
- * play (default ON; LOCAL, never replicated). Off = nothing is captured at all.
+ * play (LOCAL, never replicated). Off = nothing is captured at all until the person starts a take.
+ * DEFAULT OFF since moment-capture-controls (owner, 6 Dec 2026: "it seems to drain resources"): measured
+ * on a 4090 slot the always-on buffer costs no frame rate at full speed, but at 6x CPU throttle (a slow
+ * laptop) it took 57.7 -> 55.8 fps and doubled the long frames, for a feature most Play sessions never
+ * use. Start / Stop needs no buffer, so the default is zero cost until Start; this switch turns the
+ * last seconds back on for whoever wants F8.
  * @type {import('svelte/store').Writable<boolean>}
  */
 export const momentRecording = writable(readSetting());
-momentRecording.subscribe((on) => {
-	try {
-		safeStorage.setItem(SETTING_KEY, on ? '1' : '0');
-	} catch {
-		/* the setting still works for this visit */
-	}
-});
+{
+	let seen = false;
+	momentRecording.subscribe((on) => {
+		// only a CHANGE is written: a device that never chose keeps following the default
+		if (!seen) return void (seen = true);
+		try {
+			safeStorage.setItem(MOMENT_SETTING_KEY, on ? '1' : '0');
+		} catch {
+			/* the setting still works for this visit */
+		}
+	});
+}
 
 /**
  * What the buffer is doing, published by momentBuffer.js (~2 Hz). `on` = the LAST-SECONDS buffer is

@@ -88,7 +88,7 @@
 	let note = $state('');
 	/** @type {AbortController | null} */
 	let abort = null;
-	/** @type {null | {blob: Blob, url: string, name: string, mime: string, frames: number, fps: number, durationMs: number, width: number, height: number, encoder: string, sound?: string | null, soundNote?: string}} */
+	/** @type {null | {blob: Blob, url: string, name: string, mime: string, frames: number, fps: number, durationMs: number, width: number, height: number, encoder: string, sound?: string | null, soundNote?: string, quality?: string, logo?: string, bitrate?: number}} */
 	let result = $state(null);
 	let canShare = $state(false);
 
@@ -279,7 +279,7 @@
 			<p id="moment-empty" class="mo-dim">Nothing recorded yet: play a few seconds, then try again.</p>
 			<div class="mo-actions"><UiButton id="moment-close" variant="secondary" onclick={close}>Close</UiButton></div>
 		{:else if phase === 'done' && result}
-			<div id="moment-result" class="mo-result" data-sound={result.sound ?? ''} data-width={result.width} data-height={result.height} data-quality={result.quality ?? ''} data-logo={result.logo ?? ''} data-mime={result.mime} data-bytes={result.blob.size} data-frames={result.frames} data-fps={result.fps} data-duration-ms={result.durationMs}>
+			<div id="moment-result" class="mo-result" data-sound={result.sound ?? ''} data-width={result.width} data-height={result.height} data-quality={result.quality ?? ''} data-logo={result.logo ?? ''} data-bitrate={result.bitrate ?? 0} data-mime={result.mime} data-bytes={result.blob.size} data-frames={result.frames} data-fps={result.fps} data-duration-ms={result.durationMs}>
 				{#if result.mime.startsWith('video/')}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video id="moment-video" class="mo-view" src={result.url} controls loop muted playsinline autoplay={playing}></video>

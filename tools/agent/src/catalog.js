@@ -8,7 +8,7 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, shareFields, slimSchema } from './listingDiet.js';
+import { DIET, askFirstSchema, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
@@ -535,7 +535,8 @@ export function connectorView(plain, excluded) {
 			);
 		}
 	}
-	const tools = withGuidance(list);
+	// listing-diet (1.95): a nested object's `properties` say it is one (impliedObjects); the root keeps its type
+	const tools = withGuidance(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) })));
 	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
 }
 

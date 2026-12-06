@@ -10322,7 +10322,6 @@
 							"description": "optional: only objects of this type — Mesh, Group, PointLight… or a primitive shape (Box…"
 						},
 						"near": {
-							"type": "object",
 							"description": "optional: only objects within radius of a WORLD position (by: origin = where the object is…",
 							"properties": {
 								"position": {
@@ -10341,7 +10340,6 @@
 							}
 						},
 						"bounds": {
-							"type": "object",
 							"description": "optional: only objects inside this WORLD box — by: origin = their position (the default)…",
 							"properties": {
 								"min": {
@@ -10429,7 +10427,6 @@
 						"objects": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"kind": {
 										"enum": [
@@ -10591,7 +10588,6 @@
 										"description": "turn it so its front (local +Z…"
 									},
 									"at": {
-										"type": "object",
 										"description": "build at a spot a person PINGED (Ctrl+Alt+click…",
 										"properties": {
 											"ping": {},
@@ -10672,7 +10668,6 @@
 						"updates": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"uuid": {},
 									"name": {},
@@ -10767,7 +10762,6 @@
 										"description": "turn it so its front (local +Z…"
 									},
 									"at": {
-										"type": "object",
 										"description": "build at a spot a person PINGED (Ctrl+Alt+click…",
 										"properties": {
 											"ping": {},
@@ -10956,7 +10950,6 @@
 						"tracks": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"part": {
 										"description": "the part (child node) name"
@@ -10964,7 +10957,6 @@
 									"keys": {
 										"type": "array",
 										"items": {
-											"type": "object",
 											"properties": {
 												"t": {
 													"description": "seconds"
@@ -11058,7 +11050,6 @@
 							]
 						},
 						"lathe": {
-							"type": "object",
 							"properties": {
 								"profile": {
 									"type": "array",
@@ -11107,7 +11098,6 @@
 							"description": "A lathed (turned) object — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height]…"
 						},
 						"tube": {
-							"type": "object",
 							"properties": {
 								"path": {
 									"type": "array",
@@ -11148,7 +11138,6 @@
 							"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space…"
 						},
 						"extrude": {
-							"type": "object",
 							"properties": {
 								"points": {
 									"type": "array",
@@ -11218,7 +11207,6 @@
 							"description": "A solid from a 2D outline — sign, letter, logo, floor plan, gear, cookie: points = [[x, y], …] (x right, y up)…"
 						},
 						"mesh": {
-							"type": "object",
 							"properties": {
 								"vertices": {
 									"type": "array",
@@ -11268,7 +11256,6 @@
 									"type": "array",
 									"description": "material slots faceMaterials points into",
 									"items": {
-										"type": "object",
 										"properties": {
 											"color": {
 												"description": "hex like \"#aa6633\""
@@ -11319,7 +11306,6 @@
 							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. materials + faceMaterials colour its parts."
 						},
 						"text": {
-							"type": "object",
 							"properties": {
 								"text": {
 									"description": "the words; \\n breaks a line"
@@ -11441,7 +11427,6 @@
 							"minItems": 1,
 							"maxItems": 50,
 							"items": {
-								"type": "object",
 								"properties": {
 									"action": {
 										"type": "string",
@@ -11509,12 +11494,10 @@
 							]
 						},
 						"params": {
-							"type": "object",
 							"properties": {
 								"updates": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"uuid": {},
 											"type": {
@@ -11583,14 +11566,12 @@
 							"description": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true."
 						},
 						"mesh": {
-							"type": "object",
 							"properties": {
 								"object": {
 									"description": "the mesh uuid"
 								},
 								"summary": {},
 								"select": {
-									"type": "object",
 									"description": "which part of the mesh, in its OWN (local) space…",
 									"properties": {
 										"mode": {
@@ -11610,7 +11591,6 @@
 											"description": "degrees, default 30"
 										},
 										"box": {
-											"type": "object",
 											"properties": {
 												"min": {
 													"type": "array"
@@ -11659,7 +11639,6 @@
 								"ops": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"op": {
 												"enum": [
@@ -11693,7 +11672,6 @@
 												]
 											},
 											"select": {
-												"type": "object",
 												"description": "which part of the mesh, in its OWN (local) space…",
 												"properties": {
 													"mode": {
@@ -11713,7 +11691,6 @@
 														"description": "degrees, default 30"
 													},
 													"box": {
-														"type": "object",
 														"properties": {
 															"min": {
 																"type": "array"
@@ -11836,7 +11813,6 @@
 							"description": "New data for a mesh create_shape {action: 'mesh'} made, by uuid, as ONE undo step: mode \"replace\" sends every vertex and face again…"
 						},
 						"duplicate": {
-							"type": "object",
 							"properties": {
 								"uuid": {
 									"description": "the object to copy"
@@ -11873,12 +11849,10 @@
 							"description": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image (a left arm → the right one)."
 						},
 						"pivot": {
-							"type": "object",
 							"properties": {
 								"updates": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"uuid": {},
 											"at": {
@@ -11910,7 +11884,6 @@
 							"description": "Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint…"
 						},
 						"pivot_group": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -11927,7 +11900,6 @@
 							"description": "Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder…"
 						},
 						"simplify": {
-							"type": "object",
 							"properties": {
 								"uuid": {},
 								"percent": {},
@@ -11947,7 +11919,6 @@
 							"description": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground."
 						},
 						"boolean": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"cutter": {},
@@ -11968,7 +11939,6 @@
 							"description": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes)."
 						},
 						"convert": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -11980,7 +11950,6 @@
 							"description": "Merge a group or several objects into ONE mesh."
 						},
 						"check": {
-							"type": "object",
 							"properties": {
 								"uuids": {
 									"type": "array"
@@ -12046,7 +12015,6 @@
 							]
 						},
 						"material": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12079,7 +12047,6 @@
 									"description": "with pattern or noise: how many times it repeats across each…"
 								},
 								"maps": {
-									"type": "object",
 									"description": "texture slots, each a library image hash, an https URL…",
 									"properties": {
 										"albedo": {
@@ -12157,7 +12124,6 @@
 									"description": "true: that slot draws the plain default material…"
 								},
 								"removeSlot": {
-									"type": "object",
 									"description": "remove that slot; its faces go to slot `to` (index…",
 									"properties": {
 										"to": {
@@ -12194,7 +12160,6 @@
 							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …; faces + slot = those faces onto a slot that exists."
 						},
 						"list_materials": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12206,7 +12171,6 @@
 							"description": "What objects wear: per object its material slots (type, colour, numbers, which maps…"
 						},
 						"get_material": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"positions": {}
@@ -12217,7 +12181,6 @@
 							"description": "One object's material in full: every slot (on a slot list with the face numbers it draws)…"
 						},
 						"shader": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12238,7 +12201,6 @@
 							"description": "Give objects a node shader, written as text like flow graphs: one line per node (id = type {param: value}), one per edge…"
 						},
 						"edit_shader": {
-							"type": "object",
 							"properties": {
 								"confirmId": {},
 								"wait": {}
@@ -12249,7 +12211,6 @@
 							"description": "Change a shader graph: params [{node, param, value}] for values (param \"label\" names the node for the person in the Shader Editor), add… Editing the scene default (\"scene\") or a post graph (\"post:…\") changes the whole scene's look: the host may be asked first (needsConfirm; repeat the call with confirmId)."
 						},
 						"assign_shader": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12274,7 +12235,6 @@
 							"description": "Copy an existing shader graph onto objects (each gets its own copy), or take a shader off with shader: null."
 						},
 						"shader_nodes": {
-							"type": "object",
 							"properties": {
 								"types": {
 									"type": "array"
@@ -12289,7 +12249,6 @@
 							"description": "The shader node catalog: each type with what it does, its params (which become uniforms), inputs and outputs. …"
 						},
 						"shader_preview": {
-							"type": "object",
 							"properties": {
 								"shader": {},
 								"object": {},
@@ -12299,7 +12258,6 @@
 							"description": "A picture of one shader on a sample sphere, nothing of the scene: shader = a key, object = what drives it, or text = a graph to try before set_look {action: 'shader'}. Changes nothing. At most 10 compiles a minute per app."
 						},
 						"shader_code": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12323,7 +12281,6 @@
 							"description": "Your own GLSL on objects (vertex + fragment, a three.js ShaderMaterial), compiled by the graphics driver before it is kept: no # lines, no precision line, 4000 characters a stage. use: false = back to the graph; scene: true asks the host."
 						},
 						"shader_glsl": {
-							"type": "object",
 							"properties": {
 								"shader": {},
 								"object": {},
@@ -12338,7 +12295,6 @@
 							"description": "Read the GLSL a shader compiles to, capped, as data."
 						},
 						"post": {
-							"type": "object",
 							"properties": {
 								"enabled": {
 									"description": "the whole stack on or off"
@@ -12346,7 +12302,6 @@
 								"effects": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"id": {},
 											"kind": {},
@@ -12378,14 +12333,12 @@
 							"description": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao … set_look {action: 'get_post'} lists every kind). effects are matched by id or kind, so repeating a call does not stack a second bloom. This changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
 						},
 						"get_post": {
-							"type": "object",
 							"properties": {
 								"camera": {}
 							},
 							"description": "The look stack as it is (effects with ids and params) and every effect kind with its params and ranges."
 						},
 						"post_graph": {
-							"type": "object",
 							"properties": {
 								"preset": {},
 								"text": {},
@@ -12397,7 +12350,6 @@
 							"description": "A custom post effect: a preset, or a shader graph as text ending at a \"postOutput\" node (set_look {action: 'shader_nodes'} domain post)…"
 						},
 						"unwrap": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12421,7 +12373,6 @@
 							"description": "New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical…"
 						},
 						"uv": {
-							"type": "object",
 							"properties": {
 								"objects": {
 									"type": "array"
@@ -12480,7 +12431,6 @@
 							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot's tiling and tileMetres."
 						},
 						"uv_islands": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"slot": {
@@ -12504,7 +12454,6 @@
 							"description": "Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers (the image on the faces goes the opposite way). One undo step; a mesh too large to sync is refused first."
 						},
 						"sky": {
-							"type": "object",
 							"properties": {
 								"preset": {
 									"description": "studio, daylight, sunset, night, classic, clearsky, meadow…"
@@ -12586,7 +12535,6 @@
 							"description": "The sky and the air: a look preset (daylight, sunset, night, clearsky, starlight …), a sky image by name or from the library (never a URL), background, fog and exposure. \"Make it night\": preset night. Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
 						},
 						"light": {
-							"type": "object",
 							"properties": {
 								"sun": {
 									"type": [
@@ -12615,7 +12563,6 @@
 								"add": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"kind": {
 												"enum": [
@@ -12636,7 +12583,6 @@
 								"update": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"id": {},
 											"groundColor": {},
@@ -12666,14 +12612,12 @@
 							"description": "The scene's own lighting: sun (or null for none), ambient, environment lights (add / update / remove, at most 8) and shadowQuality. Lamps and spots in the scene are objects: create_objects kind light. Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId)."
 						},
 						"environment": {
-							"type": "object",
 							"properties": {
 								"names": {}
 							},
 							"description": "Read the scene's sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient…"
 						},
 						"quality": {
-							"type": "object",
 							"properties": {
 								"level": {
 									"enum": [
@@ -12693,7 +12637,6 @@
 							"description": "Ask the person to change THIS device's quality (high, medium, low, auto; hold = keep this level; full = no automatic lowering), e.g. when post effects are not shown here for reason \"quality tier\". They are asked on their own screen, once per app; nothing changes until they allow, never on anyone else's device or in the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer."
 						},
 						"preset": {
-							"type": "object",
 							"properties": {
 								"preset": {
 									"enum": [
@@ -12711,7 +12654,6 @@
 							"description": "A pro look in one step: preset product, cinematic or stylised sets sky + light, exposure, tone mapping and the post effects together (ONE undo step). Replaces the scene's post effects. Changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
 						},
 						"bake": {
-							"type": "object",
 							"properties": {
 								"do": {
 									"enum": [
@@ -12777,7 +12719,6 @@
 							]
 						},
 						"inspect": {
-							"type": "object",
 							"properties": {
 								"node": {
 									"description": "a flow node id: explain this node"
@@ -12789,7 +12730,6 @@
 									"description": "overview: how many nodes (default 40)"
 								},
 								"motion": {
-									"type": "object",
 									"description": "how a rigged character moves…",
 									"properties": {
 										"object": {
@@ -12816,7 +12756,6 @@
 							"description": "Check the scene for what would not work when someone presses Play: actions nothing fires, effects that act on no object…"
 						},
 						"logs": {
-							"type": "object",
 							"properties": {
 								"since": {
 									"description": "only lines after this time (ms since 1970…"
@@ -12837,7 +12776,6 @@
 							"description": "The page's recent log: errors, warnings, console lines, Announce lines (scope announce: in Edit an Announce node draws no banner…"
 						},
 						"photo": {
-							"type": "object",
 							"properties": {
 								"samples": {},
 								"seconds": {},
@@ -12855,7 +12793,6 @@
 							"description": "What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels, their Edit Mesh pick and the permissions they granted you."
 						},
 						"stats": {
-							"type": "object",
 							"properties": {
 								"action": {
 									"enum": [
@@ -12893,7 +12830,6 @@
 							"description": "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch."
 						},
 						"play": {
-							"type": "object",
 							"properties": {
 								"do": {
 									"enum": [
@@ -12916,7 +12852,6 @@
 							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
 						},
 						"press": {
-							"type": "object",
 							"properties": {
 								"hud": {},
 								"value": {
@@ -12937,7 +12872,6 @@
 							"description": "Profiler recordings of the person's own device: start (wait; up to 30 s, 6 in 10 minutes, not in a hidden tab), stop, list, read in words, compare two, rename, keep as a Library file."
 						},
 						"tree": {
-							"type": "object",
 							"properties": {
 								"panel": {},
 								"since": {},
@@ -12947,7 +12881,6 @@
 							"description": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden). The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
 						},
 						"point": {
-							"type": "object",
 							"properties": {
 								"id": {}
 							},
@@ -12957,7 +12890,6 @@
 							"description": "A 2 s ring round one control on the person's screen (an id from tree); presses nothing."
 						},
 						"assistant": {
-							"type": "object",
 							"properties": {
 								"task": {},
 								"reply": {},
@@ -13001,7 +12933,6 @@
 							]
 						},
 						"search": {
-							"type": "object",
 							"properties": {
 								"query": {
 									"description": "words, e.g. \"pine tree\", \"wooden crate\", \"campfire crackle\"…"
@@ -13039,7 +12970,6 @@
 							"description": "Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. …"
 						},
 						"place": {
-							"type": "object",
 							"properties": {
 								"asset": {
 									"description": "an id from search_assets: lib:<hash>…"
@@ -13076,11 +13006,9 @@
 							"description": "Put an image into the shared library (Explorer) and get its hash, for texture slots (update_objects materialParams.map…"
 						},
 						"upload": {
-							"type": "object",
 							"properties": {
 								"data": {},
 								"chunk": {
-									"type": "object",
 									"properties": {
 										"id": {},
 										"index": {},
@@ -13146,7 +13074,6 @@
 							"description": "Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a assets {action: 'search'} model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object."
 						},
 						"water": {
-							"type": "object",
 							"properties": {
 								"uuid": {},
 								"kind": {
@@ -13182,7 +13109,6 @@
 							"description": "Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height)."
 						},
 						"particles": {
-							"type": "object",
 							"properties": {
 								"preset": {
 									"enum": [
@@ -13215,7 +13141,6 @@
 							"description": "Particles by preset name: sparkles, fire, smoke, dust, confetti, sparks, trail, wisps, fireflies, rain, snow. …"
 						},
 						"sound": {
-							"type": "object",
 							"properties": {
 								"asset": {
 									"description": "lib:<hash>, a library hash, pack:<name>/<file>, or https://…"
@@ -13293,12 +13218,10 @@
 							]
 						},
 						"create": {
-							"type": "object",
 							"properties": {
 								"screens": {
 									"type": "array",
 									"items": {
-										"type": "object",
 										"properties": {
 											"name": {},
 											"showWhile": {
@@ -13324,7 +13247,6 @@
 											"elements": {
 												"type": "array",
 												"items": {
-													"type": "object",
 													"description": "one HUD element: kind (text, bar, image, button, timer, list…",
 													"properties": {
 														"kind": {},
@@ -13365,7 +13287,6 @@
 							"description": "Give the game a HUD: screens of elements (timer, score text, bar, button, image). Returns every element id: bind live values with create_flow_nodes (hudtext / hudbar / hudtimer, data.element = the id). It draws in Play, not over the editor view."
 						},
 						"list": {
-							"type": "object",
 							"properties": {
 								"camera": {}
 							},
@@ -13383,7 +13304,6 @@
 							"description": "A panel on the HUD: a backdrop box with a title and rows laid out top-down inside it (a settings menu with sliders and toggles…"
 						},
 						"select": {
-							"type": "object",
 							"properties": {
 								"screen": {},
 								"elements": {
@@ -13438,7 +13358,6 @@
 							]
 						},
 						"spawn": {
-							"type": "object",
 							"properties": {
 								"position": {
 									"type": "array"
@@ -13456,7 +13375,6 @@
 							"description": "Where Play starts: position [x, y, z] of the player's feet (or object: a uuid to stand on top of), facing a point [x, y…"
 						},
 						"play_camera": {
-							"type": "object",
 							"properties": {
 								"mode": {
 									"enum": [
@@ -13509,7 +13427,6 @@
 							"description": "A Portal: a doorway that takes the player who walks through it somewhere else, ONE player at a time. …"
 						},
 						"checkpoint": {
-							"type": "object",
 							"properties": {
 								"position": {
 									"type": "array"
@@ -13538,7 +13455,6 @@
 							"description": "Make an object an ENEMY (an NPC) in ONE call: it walks the navmesh, patrols, sees the player in a cone (sight), hears (hearing), chases and attacks, then walks back. path = \"new\" makes its loop patrol path around it in this same call (no Path first), a Path object uuid follows that one, \"none\" guards the spot. remove: true makes it an ordinary object again."
 						},
 						"title": {
-							"type": "object",
 							"properties": {
 								"title": {},
 								"subtitle": {},
@@ -13557,7 +13473,6 @@
 							"description": "The game's title screen (a start screen with Continue / Play / Load game / Settings): title, subtitle, background scene | color | image…"
 						},
 						"pause": {
-							"type": "object",
 							"properties": {
 								"pauses": {},
 								"autoAdmit": {}
@@ -13565,7 +13480,6 @@
 							"description": "The pause menu every game has (Esc / Start / the Menu button): pauses = false keeps the game running while the menu is open…"
 						},
 						"saves": {
-							"type": "object",
 							"properties": {
 								"on": {}
 							},
@@ -13611,7 +13525,6 @@
 							]
 						},
 						"list": {
-							"type": "object",
 							"properties": {
 								"sequence": {}
 							},
@@ -13622,11 +13535,9 @@
 							"description": "A whole cutscene in one call; shots = a shot list it plays, style = a sheet."
 						},
 						"edit": {
-							"type": "object",
 							"properties": {
 								"sequence": {},
 								"set": {
-									"type": "object",
 									"properties": {
 										"name": {},
 										"duration": {},
@@ -13660,7 +13571,6 @@
 							"description": "Change or delete a sequence; shots and style apply again."
 						},
 						"keys": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"clip": {},
@@ -13683,7 +13593,6 @@
 							"description": "Keys with easing on a whole object; style = a sheet for how every move plays."
 						},
 						"clips": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"clip": {},
@@ -13694,7 +13603,6 @@
 							"description": "An object's clips, or a .tpanim's."
 						},
 						"play": {
-							"type": "object",
 							"properties": {
 								"object": {},
 								"clip": {},
@@ -13721,7 +13629,6 @@
 							"description": "Put on, trim, split, join, loop or re-key a .tpanim."
 						},
 						"open": {
-							"type": "object",
 							"properties": {
 								"sequence": {},
 								"object": {},
@@ -13814,7 +13721,6 @@
 							"type": "array",
 							"description": "in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click…",
 							"items": {
-								"type": "object",
 								"properties": {
 									"walk": {
 										"type": "array",
@@ -13885,7 +13791,6 @@
 							"description": "many [x, z] at once; the answer lists them in the same order"
 						},
 						"ray": {
-							"type": "object",
 							"description": "instead of at / points: the first surface along a ray, {uuid, name, surface, point, normal…",
 							"properties": {
 								"from": {
@@ -13951,7 +13856,6 @@
 						"constraints": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"object": {
 										"description": "what moves: uuid or exact name"
@@ -14111,7 +14015,6 @@
 						"nodes": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"ref": {
 										"description": "local key so edges in THIS call can reference the new node"
@@ -14133,7 +14036,6 @@
 							"type": "array",
 							"description": "optional wires between nodes (by ref or existing node id). …",
 							"items": {
-								"type": "object",
 								"properties": {
 									"from": {},
 									"to": {},
@@ -14171,7 +14073,6 @@
 						"updates": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"id": {},
 									"data": {
@@ -14193,7 +14094,6 @@
 							"type": "array",
 							"description": "turn pure value nodes (math, compare, gate, select, maprange, random…",
 							"items": {
-								"type": "object",
 								"properties": {
 									"id": {},
 									"to": {
@@ -14217,7 +14117,6 @@
 							"type": "array",
 							"description": "cards to move: {id, x, y} (canvas units), {id, dx, dy}, or {id, near: other id} (just right of it)",
 							"items": {
-								"type": "object",
 								"properties": {
 									"id": {},
 									"x": {},
@@ -14235,7 +14134,6 @@
 							"description": "true = lay the graph out in the order its wires flow, nothing overlapping (the editor's Tidy)"
 						},
 						"group": {
-							"type": "object",
 							"description": "group these nodes into one card: {ids, label}",
 							"properties": {
 								"ids": {
@@ -14351,7 +14249,6 @@
 						"updates": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"uuid": {},
 									"mode": {
@@ -14472,7 +14369,6 @@
 						"joints": {
 							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
 									"kind": {
 										"enum": [
@@ -14529,7 +14425,6 @@
 										"description": "rope only: maximum distance in metres (default…"
 									},
 									"motor": {
-										"type": "object",
 										"description": "revolute only: {vel: rad/s, maxForce}",
 										"properties": {
 											"vel": {},
@@ -14647,7 +14542,6 @@
 							"description": "the file as base64 (or this chunk's part of it)"
 						},
 						"chunk": {
-							"type": "object",
 							"description": "a chunked upload: every part has the same id; the import runs when the last part arrives",
 							"properties": {
 								"id": {},
@@ -14688,7 +14582,6 @@
 							"description": "card width in metres (instead of height)"
 						},
 						"frame": {
-							"type": "object",
 							"description": "show one frame of a sheet: w/h in pixels, col/row from 0 (row 0 = top)",
 							"properties": {
 								"w": {},
@@ -15131,7 +15024,6 @@
 							"type": "array",
 							"description": "guide_marks: what to draw, all at once",
 							"items": {
-								"type": "object",
 								"properties": {
 									"kind": {
 										"enum": [
@@ -15391,7 +15283,6 @@
 							]
 						},
 						"camera": {
-							"type": "object",
 							"description": "a free camera, instead of view and from",
 							"properties": {
 								"position": {
@@ -15443,7 +15334,6 @@
 							"description": "longest side in pixels"
 						},
 						"uv": {
-							"type": "object",
 							"description": "with view uv: slot (index, id or name; default 0) and show: texture (the slot's image…",
 							"properties": {
 								"slot": {

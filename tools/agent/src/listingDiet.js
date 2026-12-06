@@ -245,6 +245,30 @@ export function askFirstSchema(schema) {
 }
 
 /**
+ * listing-diet (1.95): a nested object that lists its `properties` drops `"type": "object"`: the properties say it (135
+ * times, ~2.1 KB of the connector listing). The root keeps its type (MCP wants an object there), and so does an
+ * alternative of an anyOf / oneOf (there the type tells the alternatives apart) and an object with no properties
+ * (`{"type": "object"}` is the only thing that says it). The tab checks every call against the full schema either way.
+ * @param {any} schema @param {boolean} [root] the root, or an anyOf / oneOf alternative: its type stays @returns {any}
+ */
+export function impliedObjects(schema, root = true) {
+	if (Array.isArray(schema)) return schema.map((s) => impliedObjects(s, false));
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	const implied = !root && schema.type === 'object' && schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length > 0;
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'type' && implied) continue;
+		if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, impliedObjects(s, false)]));
+		else if ((k === 'anyOf' || k === 'oneOf') && Array.isArray(v)) out[k] = v.map((s) => impliedObjects(s, true));
+		else if (k === 'items') out[k] = impliedObjects(v, false);
+		else if (k === 'enum' || k === 'required' || k === 'const' || k === 'default' || k === 'description' || k === 'examples') out[k] = v;
+		else out[k] = impliedObjects(v, false);
+	}
+	return out;
+}
+
+/**
  * Fields that mean the same in several actions of one family, written ONCE: a top-level field whose (shortened)
  * description is the same text in two or more actions. Returns the shared lines and the action schemas without them.
  * @param {[string, any][]} actions [action, its dieted object schema]

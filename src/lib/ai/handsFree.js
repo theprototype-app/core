@@ -8,6 +8,7 @@ import { sttConfig, sttReady, transcribe, describeSttError } from './stt.js';
 import { ttsConfig, ttsPresetFor, ttsReady } from './tts.js';
 import { dictation } from './sttCapture.js';
 import { setHandsFreeSpeech, stopSpeaking } from './ttsPlayback.js';
+import workletSource from './handsFree.worklet.js?raw';
 import { HF, createHandsFreeCore, rmsDbfs, Downsampler, pcmToWav } from './handsFreeCore.js';
 
 // Hands-free (lane voice-hf-core, Step 2 of spoken replies): talk to the assistant without pressing anything. This
@@ -157,7 +158,15 @@ export async function startHandsFree(opts) {
 		resumeAudio();
 		track = await openMic();
 		if (!workletReady.has(ctx)) {
-			await ctx.audioWorklet.addModule(new URL('./handsFree.worklet.js', import.meta.url).href);
+			// The worklet's SOURCE rides this chunk (?raw) and is loaded from a Blob URL. Not `new URL(..., import.meta.url)`:
+			// the build inlines a file this small as a data: URL, and the app's Content-Security-Policy allows blob: scripts
+			// but not data: ones (csp.config.js), so in a real build the module would be refused. Also +0 build files.
+			const url = URL.createObjectURL(new Blob([workletSource], { type: 'text/javascript' }));
+			try {
+				await ctx.audioWorklet.addModule(url);
+			} finally {
+				URL.revokeObjectURL(url);
+			}
 			workletReady.add(ctx);
 		}
 		if (mine !== session) throw new Error('cancelled');

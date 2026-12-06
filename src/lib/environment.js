@@ -553,13 +553,12 @@ export function applyEnvironment() {
 				cam.bottom = -r;
 				// the shadow camera sits AT the sun (a preset's 12-17 m out), so a near of 0.5 dropped every caster
 				// farther toward the sun than that from the map (a 20 m box cast half a shadow, shadow-levels-106 on a
-				// GPU). An orthographic near may be negative: start the depth window behind the fitted sphere. far stays
-				// 4r (shadow-identity-106 compares it); the bias, a share of the window, grows at most a quarter (2 cm on a
-				// 240 m map, 0.6 mm on a preset-sized one). Not under Far: a SunLightShadow reads its near as the
-				// cascades' margin over the casters
-				const d = sun.position.length();
-				cam.near = sun.shadow.isSunLightShadow ? 0.5 : Math.min(0.5, d - r);
-				cam.far = Math.max(r * 4, d + r);
+				// GPU). An orthographic near may be negative: start the depth window behind the fitted sphere and keep
+				// its LENGTH (4r - 0.5): the bias is a share of it, so a longer window moved every shadow edge (castle-
+				// courtyard 2.5 % of pixels); kept, only the casters that were missing change. Not under Far: a
+				// SunLightShadow reads its near as the cascades' margin over the casters
+				cam.near = sun.shadow.isSunLightShadow ? 0.5 : Math.min(0.5, sun.position.length() - r);
+				cam.far = cam.near + r * 4 - 0.5;
 				cam.updateProjectionMatrix();
 			}
 		} else sun.visible = false;

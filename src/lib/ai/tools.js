@@ -1471,6 +1471,12 @@ async function runBuildCall(args, opts) {
 				}
 			},
 			mark: historyMark,
+			// entries in the open batch (or on the stack): one that arrives while the build waits is the person's own edit
+			// or another call's, and a rollback never takes that back (buildCore: the build is kept and says so)
+			stamp: () => {
+				const m = historyMark();
+				return m.at + ':' + m.size;
+			},
 			rollback: rollbackTo
 		});
 	} finally {

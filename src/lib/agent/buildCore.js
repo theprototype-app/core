@@ -173,6 +173,7 @@ export function checkBuild(args, sceneRef) {
  * @typedef {{
  *   createObject: (spec: any) => any,
  *   pace?: (edits: number) => Promise<void> | void, // waits until about `edits` more replicated edits fit every receiver's rate limit
+ *   stamp?: () => unknown, // how many history entries there are now (an entry recorded while `pace` waits is not this call's)
  *   copies?: () => any,
  *   sceneRef: (ref: string) => string | null,
  *   locked: (uuid: string) => string | null,
@@ -212,6 +213,16 @@ export async function runBuild(plan, h) {
 	const warnings = [];
 	/** call names that did not come to be (skipped): whatever names them is left out too */
 	const dead = new Set();
+	/** an entry was recorded while the build WAITED (the person's own edit in the tab, another call): it is not this
+	 * call's, and taking everything back to the build's mark would take it back too, so the build is then kept */
+	let foreign = false;
+	/** @param {number} edits */
+	const pace = async (edits) => {
+		if (!h.pace) return;
+		const before = h.stamp?.();
+		await h.pace(edits);
+		if (h.stamp && h.stamp() !== before) foreign = true;
+	};
 	/** every step, in order, for `notRun` */
 	const steps = [...(plan.from ? ['from'] : []), ...plan.objects.map((_, i) => 'objects[' + i + ']'), ...plan.order.map((k) => 'groups[' + plan.groups[k].i + ']'), ...plan.rig.map((_, i) => 'rig[' + i + ']'), ...(plan.clip ? ['clip'] : [])];
 	/** a call name or a scene reference -> uuid (null = it was skipped) @param {string} ref */
@@ -232,7 +243,9 @@ export async function runBuild(plan, h) {
 	 */
 	const fail = (at, why, itemMark) => {
 		if (plan.onError === 'rollback') {
-			const rolledBack = h.rollback(mark);
+			// only what this call recorded is taken back: past somebody else's entry, the failed item alone
+			if (foreign && itemMark) h.rollback(itemMark);
+			const rolledBack = !foreign && h.rollback(mark);
 			return rolledBack
 				? { error: why, failedAt: at, rolledBack: true, note: 'Nothing of this build was kept: the scene is as it was before the call.' }
 				: { error: why, failedAt: at, rolledBack: false, kept: made(), warning: 'The history moved while the build ran, so it could not be taken back: what is listed under kept is in the scene.' };
@@ -257,7 +270,7 @@ export async function runBuild(plan, h) {
 	for (let i = 0; i < plan.objects.length; i++) {
 		const spec = plan.objects[i];
 		const key = objectKey(spec, i);
-		if (h.pace) await h.pace(4);
+		await pace(4);
 		const m = h.mark();
 		const r = h.createObject(isName(spec.name) ? { ...spec, name: spec.name.trim() } : spec);
 		if (r?.error || !r?.uuid) {
@@ -295,7 +308,7 @@ export async function runBuild(plan, h) {
 			if (end) return end;
 			continue;
 		}
-		if (h.pace) await h.pace(members.length + 4);
+		await pace(members.length + 4);
 		const m = h.mark();
 		const r = await h.makeGroup({ name: g.name, members, ...(g.pivot !== undefined ? { pivot: g.pivot } : {}) });
 		const uuid = r?.groupUuid ?? r?.uuid;
@@ -326,7 +339,7 @@ export async function runBuild(plan, h) {
 	const idsOf = (r) => (Array.isArray(r?.set) ? r.set.map((/** @type {any} */ s) => String(s.id)) : []);
 	for (let s = 0; s < live.length; s += 16) {
 		const chunk = live.slice(s, s + 16);
-		if (h.pace) await h.pace(chunk.length * 2 + 4);
+		await pace(chunk.length * 2 + 4);
 		const r = await h.setRig(chunk.map((x) => x.c));
 		if (r && !r.error) {
 			rigIds.push(...idsOf(r));

@@ -195,6 +195,29 @@ describe('build-one-call: the onError matrix (row 3)', () => {
 			if (step !== 'clip') expect(r.clip).toBeTruthy();
 		});
 	}
+	it('an entry recorded while the build waited is not of this call: the rollback keeps the build and takes back the failed item only', async () => {
+		const app = fakeApp({ fail: { group: 'lamp' } });
+		let waits = 0;
+		const h = {
+			...app.h,
+			stamp: () => app.history.length,
+			// the person makes a box of their own while the build waits before its second object
+			pace: async () => {
+				if (++waits === 2) app.history.push('person create p1');
+			}
+		};
+		const r = await runBuild(plan(LAMP(), app), h);
+		expect(r).toMatchObject({ rolledBack: false, failedAt: 'groups[1]', kept: { created: { base: expect.any(String), shade: expect.any(String) } } });
+		expect(r.warning).toMatch(/could not be taken back/);
+		expect(app.history).toContain('person create p1');
+		expect(app.history).not.toContain('half group');
+		expect(app.history.filter((e) => e.startsWith('create ')).length).toBe(3);
+		// nothing recorded in a wait: the same failure takes it all back, as before
+		const quiet = fakeApp({ fail: { group: 'lamp' } });
+		const q = await runBuild(plan(LAMP(), quiet), { ...quiet.h, stamp: () => quiet.history.length, pace: async () => {} });
+		expect(q).toMatchObject({ rolledBack: true, failedAt: 'groups[1]' });
+		expect(quiet.history).toEqual([]);
+	});
 	it('a rollback the history refused says so and lists what was kept', async () => {
 		const app = fakeApp({ fail: { clip: true }, historyMoved: true });
 		const r = await runBuild(plan(LAMP(), app), app.h);

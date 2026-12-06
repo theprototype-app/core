@@ -403,7 +403,9 @@ async function putText(item, old, next, by, verb) {
 	const at = item.id;
 	offerUndo({
 		id: 'files-write',
-		text: by + ' ' + verb + ' "' + item.name + '"',
+		// 1.93 B9 (owner): who edited, in one small line — not a card over the scene
+		text: by + ' ' + verb + ' ' + item.name,
+		compact: true,
 		undo: async () => {
 			const now = itemById(at);
 			if (!now) return false;

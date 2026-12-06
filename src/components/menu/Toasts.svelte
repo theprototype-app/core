@@ -685,7 +685,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 <!-- mac-play-notices-3: a toast from a module, the cloud plugin or a scene script (appStore apiToast) names its source
      above the words, wears the kind's icon, and draws every button it passed, plain -->
 {#snippet toastCard(toast: any)}
-<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
+<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--compact={!!toast?.compact} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
     {#if toast?.kind === 'undo'}
         <!-- 37 R25: how long the Undo stays on offer, draining (CSS only; the timer lives in undoToast.js) -->
         <span class="tp-toast-ttl" style:animation-duration={`${toast.ttl}ms`} aria-hidden="true"></span>
@@ -863,6 +863,11 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     /* 37 R25: an Undo offer drains a thin bar along the card's bottom edge for the time it
        stays on offer — the timer lives in undoToast.js, the bar is only the picture of it */
     .tp-toast--undo { overflow: hidden; }
+    /* 1.93 B9: an AI's edit (it names the editor) — one line, small, its Undo beside the words */
+    .tp-toast--compact { width: auto; max-width: min(360px, 94vw); padding: 4px 30px 4px 8px; }
+    .tp-toast--compact .tp-toast-body { align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tp-toast--compact .tp-toast-text { font-size: var(--fs-badge); line-height: 1.3; }
+    .tp-toast--compact :global(.tp-toast-icon) { display: none; }
     .tp-toast-ttl {
         position: absolute; left: 0; bottom: 0; height: 2px; width: 100%;
         background: var(--accent); transform-origin: left center;

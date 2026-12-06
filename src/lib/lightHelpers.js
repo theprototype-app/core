@@ -135,9 +135,22 @@ function sync() {
 export function updateLightHelpers() {
 	if (entries.size === 0) return;
 	const scene = get(globalScene);
+	const group = get(objectsGroup);
 	const length = get(lightHelperLength);
+	let stale = false;
 	entries.forEach((entry) => {
 		const light = entry.light;
+		// 1.93 B8 (owner: "light helper drawn on the floor under the table, far from its light; later at the
+		// lamp"): a helper follows the light OBJECT it was built for, and is rebuilt only by the debounced sweep
+		// after a scene poke. A light replaced or taken out of the scene in between (a re-sent lamp, a restore)
+		// leaves the helper drawing a detached object whose world matrix is stale, identity (the floor at the
+		// origin) when it never rendered. Such a helper hides at once and the sweep runs now.
+		if (group && !underGroup(light, group)) {
+			if (entry.helper) entry.helper.visible = false;
+			entry.proxy.visible = false;
+			stale = true;
+			return;
+		}
 		// 24-E1: DIRECTION FROM ROTATION. A directional/spot light shines from its
 		// position toward `light.target`, a detached Object3D nobody moved — every
 		// directional light pointed at the world origin and rotating it changed nothing
@@ -160,6 +173,27 @@ export function updateLightHelpers() {
 		entry.proxy.position.copy(tempVector);
 		entry.helper?.update?.();
 	});
+	if (stale && !resyncQueued) {
+		resyncQueued = true;
+		clearTimeout(syncTimer);
+		syncTimer = setTimeout(() => {
+			resyncQueued = false;
+			sync();
+		}, 0);
+	}
+}
+
+let resyncQueued = false;
+
+/** is `object` still inside `group` (1.93 B8) @param {any} object @param {any} group */
+function underGroup(object, group) {
+	for (let o = object?.parent, n = 0; o && n < 64; o = o.parent, n++) if (o === group) return true;
+	return false;
+}
+
+/** test seam (1.93 B8): the helper entry for a light uuid @param {string} uuid */
+export function lightHelperEntry(uuid) {
+	return entries.get(uuid) ?? null;
 }
 
 /** @type {any} */ let syncTimer = null;

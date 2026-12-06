@@ -199,6 +199,14 @@ export function stopAgent(agentId) {
 	return stopped;
 }
 
+/** 1.93 O2: the requests an agent is answering now (Stop has one to stop) @param {any} state @param {string} agentId */
+export function agentRunsOf(state, agentId) {
+	return Object.values(state.chats)
+		.filter((/** @type {any} */ c) => samePeer(c.agent, agentId))
+		.map((/** @type {any} */ c) => runningRequest(c))
+		.filter(Boolean);
+}
+
 /** mute / unmute an agent (C5; the agent page obeys the host or an admin) @param {string} agentId @param {boolean} mute */
 export function muteAgent(agentId, mute) {
 	const me = myPeerId();

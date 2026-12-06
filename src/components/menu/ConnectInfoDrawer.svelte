@@ -1,5 +1,6 @@
 <script>
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { sessionPeople } from '$lib/sessionPeople';
 	import Icon from '../ui/Icon.svelte';
 	// CN-2 (roadmap #14): the connection & server info drawer, anchored under the
 	// Connect pill ((i) button). NotificationCenter pattern: a fixed click-catcher
@@ -26,8 +27,7 @@
 	import { peerQuality, qColor, qGlyph } from '$lib/networkQuality';
 	import { peerServerStatus, peerServerPingUrl, peerServerPeersUrl } from '$lib/peerServer';
 	import { cancelOutboundRequest } from '$lib/peerApproval';
-	import { failedInviteJoins, kindOfRow } from '$lib/inviteStore'; // 71 AS4
-	import { connectorState } from '$lib/connector/connectorStore'; // 1.92.1 E: Claude through this tab counts as an agent
+	import { failedInviteJoins } from '$lib/inviteStore'; // 71 AS4
 	import { connectionStatus } from '$lib/connectionStatus';
 	import { apiSourceLine } from '$lib/play/playNotices.js'; // mac-play-notices-3
 	import { drawerSlot, rolesInfo } from '$lib/cloudHooks';
@@ -118,9 +118,9 @@
 	// 1.92.1 E (owner, 4 Dec): the header says the state in a word and the session in counts that never cut:
 	// "Hosting · 2 people 1 agent", "Joined · 3 people", "Not in a session". People = you + every person; agents =
 	// every agent peer + Claude through this tab.
-	const agentPeerCount = $derived(remoteOpen.filter((id) => kindOfRow($userdata.find((u) => u[0] === id)) === 'agent').length);
-	const people = $derived(remoteOpen.length - agentPeerCount + 1);
-	const agents = $derived(agentPeerCount + ($connectorState.phase === 'connected' ? 1 : 0));
+	// 1.93 B1: the counts come from sessionPeople, the same source as the bar's badge and the toolbar
+	const people = $derived($sessionPeople.peopleCount);
+	const agents = $derived($sessionPeople.agentCount);
 	const statusLabel = $derived(
 		connState === 'connected'
 			? ($sessionHost ? 'Joined' : 'Hosting')

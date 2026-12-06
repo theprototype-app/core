@@ -68,8 +68,8 @@ h.run(async () => {
 			const badge = page.locator('#connect-setting-badge');
 			const claude = page.locator('#connect-claude-chip');
 			const bw = (await badge.boundingBox())?.width ?? 999;
-			const cw = (await claude.boundingBox())?.width ?? 999;
-			h.check(bw <= 32 && cw <= 32, `${tag}: the badge and Claude are a dot and an icon (${Math.round(bw)} / ${Math.round(cw)} px)`);
+			const cw = (await page.locator('#connect-agents').boundingBox())?.width ?? 999;
+			h.check(bw <= 32 && cw <= 40, `${tag}: the badge and the AI icon are a dot and an icon (${Math.round(bw)} / ${Math.round(cw)} px)`);
 			h.check(((await badge.textContent()) || '').includes('Public · guests join'), `${tag}: the badge keeps its words`);
 			h.check((await badge.getAttribute('aria-label')) === 'Public · guests join', `${tag}: …as its accessible name`);
 			h.check(((await claude.textContent()) || '').includes('Claude connected · this tab'), `${tag}: Claude keeps its words`);
@@ -94,7 +94,7 @@ h.run(async () => {
 			await page.context().close();
 		}
 
-	console.log('\n=== 2. an agent on the bar: one icon, it opens the peer list, the bar stays ===');
+	console.log('\n=== 2. an agent on the bar: the one AI icon opens the list, a row opens the peer list, the bar stays ===');
 	const vp = { width: 690, height: 800 };
 	const A = await h.setupPage(browser, 'A', phone(vp));
 	await A.page.evaluate(() => localStorage.setItem('connect:pin:touch', 'pinned'));
@@ -121,9 +121,10 @@ h.run(async () => {
 		}, ids);
 	await markAgents([B.id]);
 	const bId = B.id;
-	const icon = A.page.locator(`.connect-pill .cx-agent[data-peer-id="${bId}"]`);
-	await h.eventually(() => icon.count(), (n) => n === 1, 'A’s bar shows ONE round icon for agent B');
-	h.check((await icon.getAttribute('aria-label')) === 'Agent 1 (AI agent)', 'the icon is named for the agent');
+	const icon = A.page.locator('.connect-pill #connect-agents');
+	await h.eventually(() => icon.getAttribute('data-count').catch(() => null), (n) => n === '1', 'A’s bar shows the one AI icon, counting agent B');
+	h.check((await A.page.locator('.connect-pill [data-peer-id]').count()) === 0, 'no per-agent icons on the bar');
+	h.check(((await icon.getAttribute('aria-label')) || '').startsWith('1 AI connected'), 'the icon says how many AI are here');
 	h.check((await A.page.locator('.connect-pill .cx-collapse, .connect-pill.compact').count()) === 0, 'no chip/full-bar switch on the connected bar');
 	const leave = await A.page.evaluate(() => {
 		const b = document.getElementById('disconnect-button');
@@ -140,36 +141,34 @@ h.run(async () => {
 		);
 	const before = await barRects();
 	await icon.click();
+	const lrow = A.page.locator(`#connect-agents-list .cal-row[data-peer-id="${bId}"]`);
+	await h.eventually(() => lrow.isVisible().catch(() => false), (v) => v, 'the icon opens the list with B in it');
+	h.check(((await lrow.textContent()) || '').includes('Agent 1'), 'B’s row names it');
+	const iconColor = await lrow.locator('.pav').first().evaluate((el) => getComputedStyle(el).getPropertyValue('--pav-color').trim()).catch(() => '');
+	await lrow.locator('.cal-who').click();
 	const row = A.page.locator(`#peers-popover .peers-row[data-peer-id="${bId}"]`);
 	await h.eventually(() => row.getAttribute('data-focus').catch(() => null), (v) => v === 'true', 'the press opens the peer list with B’s row picked out');
 	h.check((await barRects()) === before, 'and the bar did not move or change layout');
 	h.check(((await A.page.locator('#peers-agents').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').includes('Agents (1)'), 'the list groups agents under Agents (1)');
 	h.check((await A.page.locator('#peers-agents ~ .peers-row[data-peer-id="' + bId + '"]').count()) === 1, 'B sits in that section');
-	const iconColor = await icon.evaluate((el) => getComputedStyle(/** @type {HTMLElement} */ (el.querySelector('.pav'))).getPropertyValue('--pav-color').trim());
 	const rowColor = await A.page.locator(`#peers-popover .peers-row[data-peer-id="${bId}"] .pav`).first().evaluate((el) => getComputedStyle(el).getPropertyValue('--pav-color').trim()).catch(() => '');
-	h.check(!!iconColor && iconColor === rowColor, `the icon wears B’s own colour, the one its row wears (${iconColor})`);
+	h.check(!!iconColor && iconColor === rowColor, `B’s list row wears its own colour, the one its peer row wears (${iconColor})`);
 	await A.page.keyboard.press('Escape');
 	await A.page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
 	await A.page.waitForTimeout(300);
 
-	console.log('\n=== 3. five agents: 3 icons + "+2"; +N and the toolbar count open Agents (5) ===');
+	console.log('\n=== 3. five agents: still one icon, it counts 5, the list has 5 rows, no toolbar duplicate ===');
 	const fakes = ['f1a2b', 'f3c4d', 'f5e6f', 'f7a8b'];
 	await A.page.evaluate((ids) => window.__tp.test.v1.peers.update((p) => { ids.forEach((id) => p.openedPeers.add(id)); return p; }), fakes);
 	await markAgents([bId, ...fakes]);
-	const icons = A.page.locator('.connect-pill .cx-agent:not(.cx-agent-more)');
-	await h.eventually(() => icons.count(), (n) => n === 3, 'five agents: three icons');
-	h.check(((await A.page.locator('#connect-agents-more').textContent().catch(() => '')) || '').trim() === '+2', 'then +2');
-	const colors = await icons.evaluateAll((els) => els.map((el) => getComputedStyle(/** @type {HTMLElement} */ (el.querySelector('.pav'))).getPropertyValue('--pav-color').trim()));
-	h.check(new Set(colors).size === 3, `each icon its own colour (${colors.join(' ')})`);
-	await A.page.locator('#connect-agents-more').click();
-	await h.eventually(() => A.page.locator('#peers-agents').textContent().catch(() => ''), (t) => /Agents\s*\(5\)/.test(t || ''), '+N opens the peer list at Agents (5)');
-	await A.page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
+	await h.eventually(() => icon.getAttribute('data-count').catch(() => null), (n) => n === '5', 'five agents: the icon counts 5');
+	h.check((await A.page.locator('.connect-pill #connect-agents').count()) === 1, 'still ONE AI icon');
+	h.check(((await A.page.locator('#connect-agents .cx-agents-n').textContent().catch(() => '')) || '').trim() === '5', 'its badge says 5');
+	await icon.click();
+	await h.eventually(() => A.page.locator('#connect-agents-list .cal-row[data-peer-id]').count(), (n) => n === 5, 'the list has 5 agent rows');
+	await A.page.keyboard.press('Escape');
 	await A.page.waitForTimeout(300);
-	const tb = A.page.locator('#peers-agents-trigger');
-	h.check(((await tb.textContent().catch(() => '')) || '').includes('5'), 'the toolbar’s agents count says 5');
-	await tb.click();
-	await h.eventually(() => A.page.locator('#peers-agents').isVisible().catch(() => false), (v) => v, 'and lands on the Agents section');
-	await A.page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
+	h.check((await A.page.locator('#peers-agents-trigger').count()) === 0, 'no agents count on the toolbar while the Connect bar shows it');
 	await A.page.evaluate((ids) => window.__tp.test.v1.peers.update((p) => { ids.forEach((id) => p.openedPeers.delete(id)); return p; }), fakes);
 
 	console.log('\n=== 4. no Claude reconnect across layout changes ===');
@@ -202,9 +201,10 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await chipThere('drawer');
 	await A.page.locator('#connect-info-button').click().catch(() => {});
-	await A.page.locator(`.cx-agent[data-peer-id="${bId}"]`).click().catch(() => {});
+	await A.page.locator('#connect-agents').click().catch(() => {});
 	await A.page.waitForTimeout(500);
 	await chipThere('agent icon');
+	await A.page.keyboard.press('Escape');
 	const ph = await A.page.evaluate(() => ({ phases: window.__phases, conns: window.__conns }));
 	h.check(ph.phases.length > 0 && ph.phases.every((p) => p === 'connected'), `the connector never left 'connected' (${[...new Set(ph.phases)].join(',')})`);
 	h.check(new Set(ph.conns).size === 1, `its connections never changed (no reconnect: ${[...new Set(ph.conns)].join(' / ')})`);

@@ -42,11 +42,12 @@ function drop(entry) {
  * Offer an Undo. A second offer under the same `id` replaces the first (the newer action is
  * the one a person means to take back).
  * @param {{id: string, text: string, undo: () => any, ms?: number, done?: string,
- *   actions?: {label: string, action: () => void}[]}} opts
- *   `done` = the toast after a successful undo; `actions` = extra buttons AFTER Undo
+ *   actions?: {label: string, action: () => void}[], compact?: boolean}} opts
+ *   `done` = the toast after a successful undo; `actions` = extra buttons AFTER Undo; `compact` = a one-line card
+ *   (1.93 B9: an AI's edit says who did it, small — the full card is for what the person did)
  * @returns {{id: string, cancel: () => void}}
  */
-export function offerUndo({ id, text, undo, ms = undoTiming.ms, done = 'Undone', actions = [] }) {
+export function offerUndo({ id, text, undo, ms = undoTiming.ms, done = 'Undone', actions = [], compact = false }) {
 	withdrawUndo(id);
 	let used = false;
 	/** @type {any} */
@@ -55,6 +56,7 @@ export function offerUndo({ id, text, undo, ms = undoTiming.ms, done = 'Undone',
 		text,
 		kind: 'undo',
 		ttl: ms,
+		compact,
 		// the card's ✕ (Toasts.svelte calls onDismiss) ends the offer too
 		onDismiss: () => {
 			used = true;

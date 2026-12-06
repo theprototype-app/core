@@ -61,11 +61,14 @@ export function newlyLowered(prev, next) {
 
 /**
  * What to announce: `keys` minus everything announced before, in QUALITY_TOGGLES order.
- * @param {string[]} keys @param {Iterable<string>} announced @returns {string[]}
+ * 1.93 B6 (owner): a lowered toggle the scene does not use is not news — `present.particles === false` (no live
+ * emitter) drops "particles" ("Lowered particles…" on an empty scene).
+ * @param {string[]} keys @param {Iterable<string>} announced @param {{particles?: boolean}} [present] @returns {string[]}
  */
-export function toAnnounce(keys, announced) {
+export function toAnnounce(keys, announced, present = {}) {
 	const seen = new Set(announced);
 	const want = new Set(keys);
+	if (present.particles === false) want.delete('particles');
 	return QUALITY_TOGGLES.filter((t) => want.has(t.key) && !seen.has(t.key)).map((t) => t.key);
 }
 

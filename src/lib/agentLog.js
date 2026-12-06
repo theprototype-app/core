@@ -160,6 +160,13 @@ export function publishAgentUndone(entry) {
 export const showAgentMarkers = writable(safeStorage.getItem('agents:cameraMarker') !== 'false');
 showAgentMarkers.subscribe((v) => safeStorage.setItem('agents:cameraMarker', v ? 'true' : 'false'));
 
+/** 1.93 B7 (owner): is an agent's camera marker drawn here? Settings' switch on, and for a VIEWER only with the
+ *  helpers shown (Show helpers in Play) — the "AI" cones are an editor's helper, not part of the scene
+ *  @param {boolean} on @param {string|null|undefined} myRole @param {boolean} helpers */
+export function agentMarkerShown(on, myRole, helpers) {
+	return !!on && (myRole !== 'viewer' || !!helpers);
+}
+
 /** peerId -> {pos, quat, at} — where each agent's last screenshot looked @type {import('svelte/store').Writable<Record<string, {pos: number[], quat: number[], at: number}>>} */
 export const agentViews = writable({});
 

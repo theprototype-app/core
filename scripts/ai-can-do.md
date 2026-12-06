@@ -35,6 +35,7 @@ The first time an AI app wants to do one of these, the app asks you on screen: *
 - See the names and values of controls in your open panels.
 - Give tasks to your Assistant.
 - Change this device's preferences (quality, controls, gizmo and layout).
+- Change your preferences and screen without asking.
 
 **Always** is kept on this device for that app. An app that shows no name (only "an AI app") is never offered
 Always. **This time** and **No** last until the page reloads.

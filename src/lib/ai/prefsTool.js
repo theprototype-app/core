@@ -90,6 +90,8 @@ export async function preferenceAction(a, ctx) {
 	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once. A Settings page name (' + settingSections().join(', ') + ') lists its rows with their tier.' };
 	// 114: a Settings page lists every row on it with its tier (a read: no question)
 	const page = sectionRows(prefKey(asked));
+	// 193-int: a page name with a value changes nothing (fail closed; never a silent read in place of a write)
+	if (page.length && a.value !== undefined) return ctx.fail('"' + asked.slice(0, 60) + '" is a Settings page, not one row: nothing changed. Read it without a value for its rows and their tiers, then name one row.', { refused: true, page: true });
 	if (page.length) return { count: page.length, items: page.map((r) => ({ name: r.name, label: r.label, tier: r.tier })), more: 0 };
 	const row = findPref(asked);
 	if (!row) {

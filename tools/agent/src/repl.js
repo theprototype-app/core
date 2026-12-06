@@ -6,9 +6,14 @@
 // IN as a user turn — no terminal needed after launch. Terminal lines and app messages share ONE transcript,
 // run one at a time; the reply streams into the window (and the terminal), terminal turns show "via
 // terminal", and Stop in the window ends the turn (the page answers `cancelled` to the next tool call).
+//
+// agent-repl-eyes-steps: a model that takes images gets the SAME screenshot tool MCP mode lists, answered by the
+// same engine.screenshot path (one path to pixels: every gate and refusal the page has applies); one that does
+// not is told nothing and the terminal says why once. --max-steps (AGENT_MAX_STEPS) sets the model calls a turn
+// may make (default 12); at the cap the turn says so, and `continue` goes on.
 import readline from 'node:readline';
-import { runChat } from './llmClient.js';
-import { mapHostTools } from './mcpTools.js';
+import { runChat, modelTakesImages, TOOL_IMAGES } from './llmClient.js';
+import { mapHostTools, screenshotTool, screenshotRequest, screenshotContent } from './mcpTools.js';
 import { redactLink } from './link.js';
 import { execBridged } from './chat.js';
 
@@ -16,6 +21,37 @@ import { execBridged } from './chat.js';
 const FLUSH_MS = 250;
 /** how long one app wait lasts before it re-arms */
 const APP_WAIT_MS = 25000;
+/** model calls in one turn unless --max-steps / AGENT_MAX_STEPS says otherwise */
+export const DEFAULT_MAX_STEPS = 12;
+const MAX_STEPS_LIMIT = 1000;
+
+/**
+ * --max-steps / AGENT_MAX_STEPS → a whole number of model calls per turn (default 12).
+ * @param {any} v @returns {number}
+ */
+export function parseMaxSteps(v) {
+	if (v === undefined || v === null || v === '') return DEFAULT_MAX_STEPS;
+	const n = Number(v);
+	if (!Number.isInteger(n) || n < 1 || n > MAX_STEPS_LIMIT) throw new Error('--max-steps takes a whole number from 1 to ' + MAX_STEPS_LIMIT + ' (got ' + JSON.stringify(String(v)) + ')');
+	return n;
+}
+
+/**
+ * Whether to offer the model the screenshot tool: only on an engine with eyes, and only when the model takes
+ * images (--vision on|off overrides what the endpoint says; auto asks it).
+ * @param {any} engine @param {{apiUrl: string, apiKey: string, model: string}} cfg @param {any} [vision] 'on' | 'off' | 'auto'
+ * @param {{fetch?: typeof fetch}} [io]
+ * @returns {Promise<{on: boolean, why: string}>}
+ */
+export async function decideEyes(engine, cfg, vision, io) {
+	if (engine.kind !== 'browser' || typeof engine.screenshot !== 'function') return { on: false, why: 'the ' + engine.kind + ' engine has no eyes (use --engine browser)' };
+	const v = String(vision ?? 'auto').toLowerCase();
+	if (v === 'off' || v === 'no' || v === 'false') return { on: false, why: '--vision off' };
+	if (v === 'on' || v === 'yes' || v === 'true') return { on: true, why: '--vision on' };
+	const r = await modelTakesImages(cfg, io);
+	if (r.images === true) return { on: true, why: r.why };
+	return { on: false, why: r.images === false ? r.why : r.why + ' (pass --vision on if it does)' };
+}
 
 /**
  * One REPL conversation over an engine. Exported for the tests (a fake engine + a stub endpoint).
@@ -26,12 +62,17 @@ const APP_WAIT_MS = 25000;
  * @param {(s: string) => void} [o.log] stderr notes
  * @param {number} [o.flushMs]
  * @param {number} [o.appWaitMs]
+ * @param {number} [o.maxSteps] model calls per turn (default 12)
+ * @param {{on: boolean, why: string}} [o.eyes] offer the screenshot tool (decideEyes); said once in the log
  */
 export function createReplSession(o) {
 	const { engine, cfg } = o;
 	const out = o.out ?? ((s) => process.stdout.write(s));
 	const log = o.log ?? ((s) => console.error('[agent] ' + s));
 	const flushMs = o.flushMs ?? FLUSH_MS;
+	const maxSteps = o.maxSteps ?? DEFAULT_MAX_STEPS;
+	let eyes = !!o.eyes?.on;
+	if (o.eyes) log((eyes ? 'screenshot offered: ' : 'screenshot not offered: ') + o.eyes.why);
 	/** does this page take app messages? (browser engine on tpAgent 1.1.0) */
 	let chatOn = engine.kind === 'browser' && typeof engine.chat === 'function';
 	/** @type {any[]} */
@@ -43,7 +84,26 @@ export function createReplSession(o) {
 	/** @type {string | null} */
 	let waitToken = null;
 
-	const toolsFor = async () => mapHostTools(await engine.tools(), []).tools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
+	const toolsFor = async () => {
+		const host = mapHostTools(await engine.tools(), ['screenshot']).tools;
+		const shot = eyes ? screenshotTool() : null;
+		return [...host, ...(shot ? [shot] : [])].map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
+	};
+
+	/** The model's screenshot call: MCP mode's own request and answer; the picture rides beside the text. @param {any} a */
+	async function screenshot(a) {
+		const req = screenshotRequest(a);
+		const shot = await engine.screenshot(req);
+		if (!shot || 'error' in shot) return { error: shot?.error ?? 'no picture' };
+		// 110: a question pending, a suggestion, or the frame as words: no picture, the answer as it is
+		if ('answer' in shot) return shot.answer;
+		if ('suggest' in shot) return shot.suggest;
+		if (a?.words === true && shot.camera?.words) return { words: shot.camera.words, ...(shot.camera.frame ? { frame: shot.camera.frame } : {}) };
+		const content = screenshotContent(shot, req.postEffects === true);
+		const images = content.filter((c) => c.type === 'image').map((c) => ({ data: c.data, mimeType: c.mimeType }));
+		const text = content.filter((c) => c.type === 'text').map((c) => c.text);
+		return { [TOOL_IMAGES]: images, text: [...text, '(the picture follows as the next message)'].join('\n') };
+	}
 
 	/** @param {string} method @param {...any} args */
 	const chat = (method, ...args) => (chatOn ? engine.chat(method, ...args) : Promise.resolve(null));
@@ -108,12 +168,21 @@ export function createReplSession(o) {
 		history.push({ role: 'user', content: user });
 		const s = streamer(ids);
 		let stopped = false;
+		let capped = 0;
+		const tools = await toolsFor();
 		try {
 			await runChat({
 				cfg,
 				messages: history,
-				tools: await toolsFor(),
-				executeTool: (name, a) => execBridged(engine, name, a), // local `path`s for import_model / import_file
+				tools,
+				maxIterations: maxSteps,
+				onCap: (n) => (capped = n),
+				onImagesRefused: (msg) => {
+					eyes = false;
+					log('this model refused the screenshot picture (' + msg.slice(0, 80) + '); screenshot is no longer offered');
+					return tools.filter((t) => t.name !== 'screenshot');
+				},
+				executeTool: (name, a) => (name === 'screenshot' && eyes ? screenshot(a) : execBridged(engine, name, a)), // local `path`s for import_model / import_file
 				onTool: (name, a) => out('\n  · ' + name + ' ' + summarizeArgs(a) + '\n'),
 				onDelta: (t, round) => s.delta(t, round),
 				stopOn: (r) => {
@@ -133,7 +202,7 @@ export function createReplSession(o) {
 			await s.end('Error: ' + msg);
 			throw e;
 		}
-		await s.end(stopped ? '(stopped)' : undefined);
+		await s.end(stopped ? '(stopped)' : capped ? capLine(capped) : undefined);
 		if (stopped) history.push({ role: 'system', content: 'The person pressed Stop: that request was cancelled. Do not continue it.' });
 		return stopped ? 'stopped' : 'done';
 	}
@@ -212,6 +281,9 @@ export function createReplSession(o) {
 		get busy() {
 			return busy;
 		},
+		get eyes() {
+			return eyes;
+		},
 		get chatOn() {
 			return chatOn;
 		},
@@ -234,6 +306,7 @@ export async function runRepl(args, link, makeEngine) {
 		model: args.model || process.env.AGENT_MODEL
 	};
 	if (!cfg.apiUrl || !cfg.model) throw new Error('repl needs --api-url and --model (or env AGENT_API_URL / AGENT_MODEL)');
+	const maxSteps = parseMaxSteps(args['max-steps'] ?? process.env.AGENT_MAX_STEPS);
 
 	const engine = makeEngine(link);
 	/** @type {ReturnType<typeof createReplSession> | null} */
@@ -256,7 +329,7 @@ export async function runRepl(args, link, makeEngine) {
 		}
 		await new Promise((r) => setTimeout(r, 500));
 	}
-	session = createReplSession({ engine, cfg });
+	session = createReplSession({ engine, cfg, maxSteps, eyes: await decideEyes(engine, cfg, args.vision ?? process.env.AGENT_VISION) });
 	const s = session;
 	console.error(
 		'[agent] in the session. Type a request, or /help. Ctrl+C to quit.' +
@@ -286,6 +359,11 @@ export async function runRepl(args, link, makeEngine) {
 	rl.on('close', () => {
 		if (interactive || !s.chatOn) quit(0);
 	});
+}
+
+/** The plain line a turn ends with at the cap. @param {number} n */
+export function capLine(n) {
+	return '(Stopped at the step cap: ' + n + ' model calls this turn. Type continue to go on, or start the repl with --max-steps <n> for longer turns.)';
 }
 
 /** @param {any} a */

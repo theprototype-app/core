@@ -87,6 +87,16 @@ export async function chatOnce(cfg, messages, tools, onDelta) {
 	return { content, toolCalls: (msg && msg.tool_calls) || [] };
 }
 
+/** A tool result that carries pictures: `{ [TOOL_IMAGES]: [{data, mimeType}], text }` (the repl's screenshot). */
+export const TOOL_IMAGES = Symbol('toolImages');
+/** the text that heads the user message a tool's pictures ride in (chat tool messages carry text only) */
+export const SHOT_LEAD = '[screenshot] the picture your screenshot call returned';
+
+/** Does an endpoint error say the model refused image input? @param {string} msg */
+export function isImageRefusal(msg) {
+	return /image|vision|content/i.test(msg) && !/^API 401/.test(msg);
+}
+
 /**
  * Tool-call agent loop.
  * @param {Object} opts
@@ -97,20 +107,38 @@ export async function chatOnce(cfg, messages, tools, onDelta) {
  * @param {(name:string, args:any)=>void} [opts.onTool]
  * @param {(t: string, round: number) => void} [opts.onDelta] stream the reply (round = which model call)
  * @param {(result: any) => boolean} [opts.stopOn] a tool result that ends the turn (56 C6: Stop → cancelled)
- * @param {number} [opts.maxIterations]
+ * @param {number} [opts.maxIterations] model calls in this turn (default 12)
+ * @param {(n: number) => void} [opts.onCap] the turn ran out of model calls with the model still calling tools
+ * @param {(msg: string) => any[] | void} [opts.onImagesRefused] the endpoint refused the pictures tool results
+ *   carried: they are replaced by a line of text and the call is made again once; may answer the tools to use next
  * @returns {Promise<string>}
  */
-export async function runChat({ cfg, messages, tools, executeTool, onTool, onDelta, stopOn, maxIterations = 12 }) {
+export async function runChat({ cfg, messages, tools, executeTool, onTool, onDelta, stopOn, maxIterations = 12, onCap, onImagesRefused }) {
 	let final = '';
+	let capped = true;
+	let tried = false;
 	for (let i = 0; i < maxIterations; i++) {
-		const { content, toolCalls } = await chatOnce(cfg, messages, tools, onDelta ? (t) => onDelta(t, i) : undefined);
+		let reply;
+		try {
+			reply = await chatOnce(cfg, messages, tools, onDelta ? (t) => onDelta(t, i) : undefined);
+		} catch (e) {
+			const msg = String(/** @type {any} */ (e).message || e);
+			if (tried || !isImageRefusal(msg) || !dropToolImages(messages)) throw e;
+			tried = true;
+			tools = (onImagesRefused && onImagesRefused(msg)) || tools;
+			reply = await chatOnce(cfg, messages, tools, onDelta ? (t) => onDelta(t, i) : undefined);
+		}
+		const { content, toolCalls } = reply;
 		final = content;
 		if (!toolCalls.length) {
 			if (content) messages.push({ role: 'assistant', content });
+			capped = false;
 			break;
 		}
 		messages.push({ role: 'assistant', content: content || null, tool_calls: toolCalls });
 		let stopped = false;
+		/** @type {any[]} pictures from this round's tools: they follow the tool messages as one user message */
+		const pictures = [];
 		for (const call of toolCalls) {
 			if (stopped) {
 				messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'cancelled', cancelled: true }) });
@@ -130,13 +158,86 @@ export async function runChat({ cfg, messages, tools, executeTool, onTool, onDel
 			} catch (e) {
 				result = { error: /** @type {any} */ (e).message };
 			}
-			messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result ?? { ok: true }) });
+			if (result && Array.isArray(result[TOOL_IMAGES])) {
+				for (const im of result[TOOL_IMAGES]) pictures.push({ type: 'image_url', image_url: { url: 'data:' + (im.mimeType || 'image/png') + ';base64,' + im.data } });
+				messages.push({ role: 'tool', tool_call_id: call.id, content: String(result.text ?? '') });
+			} else messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result ?? { ok: true }) });
 			if (stopOn && stopOn(result)) stopped = true;
 		}
+		if (pictures.length) messages.push({ role: 'user', content: [{ type: 'text', text: SHOT_LEAD + (pictures.length > 1 ? 's (' + pictures.length + ')' : '') + '.' }, ...pictures] });
 		if (stopped) {
 			final = '';
+			capped = false;
 			break;
 		}
 	}
+	if (capped && onCap) onCap(maxIterations);
 	return final;
+}
+
+/**
+ * Replace the pictures tool results put into the transcript with a line of text (a model that cannot see).
+ * @param {any[]} messages @returns {boolean} whether there were any
+ */
+export function dropToolImages(messages) {
+	let any = false;
+	for (const m of messages) {
+		if (m.role !== 'user' || !Array.isArray(m.content) || m.content[0]?.text?.startsWith(SHOT_LEAD) !== true) continue;
+		m.content = '[screenshot] a picture was taken here, but this model cannot see images: use the camera and frame text of the screenshot answer, or list_scene';
+		any = true;
+	}
+	return any;
+}
+
+/**
+ * Does the endpoint's model take images? Asked once at repl start, from what the endpoint says about the model:
+ * OpenRouter-style `architecture.input_modalities` / `input_modalities` / `modalities` and `capabilities` on
+ * GET /models, LM Studio's `type: "vlm"` (GET /api/v0/models), Ollama's `capabilities` (POST /api/show) and
+ * llama.cpp's `modalities.vision` (GET /props). An endpoint that says nothing is `null`: unknown.
+ * @param {{apiUrl: string, apiKey?: string, model: string}} cfg
+ * @param {{fetch?: typeof fetch, timeoutMs?: number}} [io]
+ * @returns {Promise<{images: boolean | null, why: string}>}
+ */
+export async function modelTakesImages(cfg, io = {}) {
+	const f = io.fetch ?? fetch;
+	const ms = io.timeoutMs ?? 3000;
+	const base = cfg.apiUrl.replace(/\/+$/, '');
+	const root = base.replace(/\/v1$/, '');
+	const headers = { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {}) };
+	/** @param {string} url @param {any} [body] */
+	const get = async (url, body) => {
+		try {
+			const res = await f(url, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms) });
+			return res.ok ? await res.json() : null;
+		} catch {
+			return null;
+		}
+	};
+	/** @param {any} m @returns {boolean | null} */
+	const fromEntry = (m) => {
+		if (!m || typeof m !== 'object') return null;
+		const mods = m.architecture?.input_modalities ?? m.input_modalities ?? m.modalities?.input ?? m.modalities;
+		if (Array.isArray(mods)) return mods.some((x) => /image|vision/i.test(String(x)));
+		if (Array.isArray(m.capabilities)) return m.capabilities.some((x) => /vision|image/i.test(String(x)));
+		if (m.capabilities && typeof m.capabilities === 'object') {
+			const c = m.capabilities;
+			if (typeof c.vision === 'boolean') return c.vision;
+			if (typeof c.image_input === 'boolean') return c.image_input;
+		}
+		if (typeof m.type === 'string' && /^(vlm|llm)$/i.test(m.type)) return /^vlm$/i.test(m.type);
+		return null;
+	};
+	/** @param {any} list */
+	const find = (list) => (Array.isArray(list?.data) ? list.data : Array.isArray(list) ? list : []).find((/** @type {any} */ m) => m && (m.id === cfg.model || m.name === cfg.model || m.model === cfg.model));
+	const say = (/** @type {boolean} */ yes, /** @type {string} */ src) => ({ images: yes, why: cfg.model + (yes ? ' takes images' : ' does not take images') + ' (' + src + ')' });
+
+	let v = fromEntry(find(await get(base + '/models')));
+	if (v !== null) return say(v, 'the endpoint\'s model list');
+	v = fromEntry(find(await get(root + '/api/v0/models')));
+	if (v !== null) return say(v, 'LM Studio\'s model list');
+	const show = await get(root + '/api/show', { model: cfg.model });
+	if (show && Array.isArray(show.capabilities)) return say(show.capabilities.includes('vision'), 'Ollama\'s model card');
+	const props = await get(root + '/props');
+	if (props && props.modalities && typeof props.modalities.vision === 'boolean') return say(props.modalities.vision, 'llama.cpp\'s props');
+	return { images: null, why: 'the endpoint does not say whether ' + cfg.model + ' takes images' };
 }

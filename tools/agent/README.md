@@ -160,6 +160,14 @@ npx @theprototype/agent smoke <link>     # a scripted create / move / delete, no
 Slash commands: `/status`, `/tools`, `/raw <tool> <json>`, `/quit`. With stdin closed (a script,
 a service) it keeps answering the app until Ctrl+C / SIGTERM.
 
+A model that takes images gets the same `screenshot` tool MCP mode lists, answered the same way
+(the picture follows the tool's text as the next message); the repl asks the endpoint at start
+(OpenRouter-style model lists, LM Studio, Ollama, llama.cpp) and says once why it is not offered
+when the model does not take images or the endpoint does not say (`--vision on` / `off` decides it
+yourself; env `AGENT_VISION`). A turn makes at most 12 model calls; `--max-steps <n>` (env
+`AGENT_MAX_STEPS`) raises it for slow local models that need more steps. At the cap the reply ends
+with a line saying so, and typing `continue` goes on from there.
+
 ### The wire engine
 
 `--engine=wire` skips the browser: a light Node peer (`@roamhq/wrtc` + peerjs, an optional
@@ -182,6 +190,8 @@ signaling server and fetches TURN from the deployment's `/api/tp/turn` when it c
 | `--turn-url <url>` \| `--no-turn` | wire: TURN credential endpoint (default: from the link) |
 | `--id <id>` | wire: a stable peer id |
 | `--approval-timeout <s>` | repl / smoke: how long to wait to be let in (default 120) |
+| `--max-steps <n>` | repl: model calls per turn (default 12; env `AGENT_MAX_STEPS`); at the cap, type `continue` |
+| `--vision auto\|on\|off` | repl: offer the model the `screenshot` tool (auto, the default: when the endpoint says the model takes images; env `AGENT_VISION`) |
 | `--verbose` | log to stderr (stdout is the MCP channel) |
 
 The older `--mcp` / `--repl` / `--smoke --peer <id>` forms still work.

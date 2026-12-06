@@ -2,8 +2,12 @@
 // when asked. The script is driven by the last user message:
 //   "...trees..."   → a create_objects tool call (split over chunks), then "Planted three trees." in three chunks
 //   "...stop..."    → two create_objects calls (the test cancels between them)
+//   "...look..."    → a screenshot call, then "I see N image(s)." (N = image parts after the user's message)
+//   "...build N..." → create_objects calls until N tool rounds since that message, then "Built N."; a later
+//                     "continue" counts on from the last "build N" message
 //   anything else   → "You said: <text>"
 // `noVision: true` answers a request carrying image parts with 400, like a text-only model.
+// GET /v1/models lists eye-1 (takes images) and stub-1 (text only), OpenRouter-style; other models are unlisted.
 import http from 'node:http';
 
 /** @param {{noVision?: boolean, port?: number}} [opts] */
@@ -14,6 +18,14 @@ export function startStubLlm(opts = {}) {
 		let body = '';
 		req.on('data', (c) => (body += c));
 		req.on('end', () => {
+			if (req.method === 'GET' && req.url === '/v1/models') {
+				const data = [
+					{ id: 'eye-1', architecture: { input_modalities: ['text', 'image'] } },
+					{ id: 'stub-1', architecture: { input_modalities: ['text'] } }
+				];
+				res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data }));
+				return;
+			}
 			if (req.url !== '/v1/chat/completions' && req.url !== '/chat/completions') {
 				res.writeHead(404).end();
 				return;
@@ -21,9 +33,12 @@ export function startStubLlm(opts = {}) {
 			const j = JSON.parse(body || '{}');
 			requests.push(j);
 			const msgs = j.messages || [];
-			const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
+			const isShot = (/** @type {any} */ m) => /^\[screenshot\]/.test(Array.isArray(m.content) ? m.content[0]?.text || '' : String(m.content ?? ''));
+			const textOfMsg = (/** @type {any} */ m) => (Array.isArray(m?.content) ? m.content.filter((p) => p.type === 'text').map((p) => p.text).join(' ') : String(m?.content ?? ''));
+			let lastUser = [...msgs].reverse().find((m) => m.role === 'user' && !isShot(m));
+			if (/continue\s*$/i.test(textOfMsg(lastUser))) lastUser = [...msgs].reverse().find((m) => m.role === 'user' && /build \d+/i.test(textOfMsg(m))) ?? lastUser;
 			const parts = Array.isArray(lastUser?.content) ? lastUser.content : null;
-			if (opts.noVision && parts?.some((p) => p.type === 'image_url')) {
+			if (opts.noVision && msgs.some((m) => Array.isArray(m.content) && m.content.some((/** @type {any} */ p) => p.type === 'image_url'))) {
 				res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'image input is not supported by this model' } }));
 				return;
 			}
@@ -32,7 +47,14 @@ export function startStubLlm(opts = {}) {
 			const toolRounds = afterUser.filter((m) => m.role === 'tool').length;
 			/** @type {{content?: string[], calls?: any[]}} */
 			let plan;
-			if (/trees/i.test(text) && toolRounds === 0)
+			const build = /build (\d+)/i.exec(text);
+			if (/look/i.test(text) && toolRounds === 0) plan = { calls: [{ name: 'screenshot', args: JSON.stringify({ view: 'iso', size: 256 }) }] };
+			else if (/look/i.test(text)) {
+				const seen = afterUser.filter((m) => Array.isArray(m.content)).flatMap((m) => m.content).filter((p) => p.type === 'image_url').length;
+				plan = { content: ['I see ', seen + ' image' + (seen === 1 ? '' : 's') + '.'] };
+			} else if (build && toolRounds < Number(build[1])) plan = { calls: [{ name: 'create_objects', args: JSON.stringify({ objects: [{ kind: 'primitive', primitive: 'Box', name: 'Step ' + (toolRounds + 1) }] }) }] };
+			else if (build) plan = { content: ['Built ', build[1] + '.'] };
+			else if (/trees/i.test(text) && toolRounds === 0)
 				plan = {
 					calls: [
 						{

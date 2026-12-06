@@ -33,8 +33,10 @@
 		connectBarHeight,
 		peersPanelOpen,
 		peerListFocus,
-		showToast
+		showToast,
+		agentTools
 	} from '../../stores/appStore.js';
+	import { isViewer } from '$lib/objectPermissions';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	// 55 A4/A7: agent rows (robot + "AI") and the active invites with Revoke / Revoke all
 	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind } from '$lib/inviteStore';
@@ -380,6 +382,8 @@
 				agentBusy: agentRuns(id).length > 0,
 				agentMuted: !!agentStatusOf($agentChatState, id)?.muted,
 				connectorMuted: connectorMutedPeer(id, $mutedConnectors),
+				agentTools: $agentTools[id.toLowerCase()] ?? [], // 67 P6
+				viewerMe: isViewer(),
 				inviteId,
 				requestAsked: $sceneAccessAsked.includes(id),
 				canInvite: typeof $scenePresence?.invite === 'function',
@@ -402,6 +406,7 @@
 				agentMute: row?.[6]?.kind === 'agent' && canMuteAgents() ? () => muteAgent(id, !agentStatusOf($agentChatState, id)?.muted) : undefined,
 				// 113-final Q6b (flag ai-together-3): hide a person's connector lines in the Chat, for everyone
 				connectorMute: row?.[6]?.kind !== 'agent' && together3On() && canMuteConnectors() ? () => setConnectorMute(id, !connectorMutedPeer(id, $mutedConnectors)) : undefined,
+				openToolPanel: (toolId: string) => void import('$lib/agentPanels.js').then((m) => m.requestToolPanel(id, toolId)),
 				requestAccess: () => askForScene(id),
 				invite: () => $scenePresence?.invite?.(id),
 				toggleHide: () => setPeerHidden(id),

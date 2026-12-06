@@ -206,6 +206,8 @@ function usage() {
 			'  --no-watch              mcp / serve: do not serve theprototype-agent watch',
 			'  --max-steps <n>         repl: model calls per turn (default 12; env AGENT_MAX_STEPS); at the cap, type continue',
 			'  --vision auto|on|off    repl: offer the model the screenshot tool (auto: when the endpoint says it takes images)',
+			'  --machine <name>        the machine name on your panels ("Panel by Claude on <name>"; default: this host name, \'\' = none)',
+			'  --tools-dir <dir>       declared local tools: one JSON manifest per tool {id, name, panel?} (or TP_AGENT_TOOLS)',
 			'  --verbose               log to stderr'
 		].join('\n')
 	);

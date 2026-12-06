@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import * as csg from 'three-bvh-csg';
-import { booleanGeometry, openEdgeCount } from '$lib/meshBooleanCore.js';
+import { booleanGeometry, openEdgeCount, resultSlots, slotOrder, sameLook } from '$lib/meshBooleanCore.js';
 import { readTriangles } from '$lib/faceEdit.js';
 
 const volume = (tris) => {
@@ -85,5 +85,41 @@ describe('booleanGeometry', () => {
 	it('disjoint intersect is empty (the wrapper refuses it)', () => {
 		const tris = readTriangles(booleanGeometry(csg, box(), A, box(), at(5, 0, 0), 'intersect'));
 		expect(tris.length).toBe(0);
+	});
+});
+
+// wave decision Q9: boolean cut faces wear the cutter's material
+describe('Q9: result slots from sources', () => {
+	it('subtract: the cut wall comes from the cutter, every other face from the target', () => {
+		const g = booleanGeometry(csg, box(), at(0, 0, 0), box(), at(0.5, 0, 0), 'subtract');
+		const tris = readTriangles(g);
+		const source = g.userData.boolean.source;
+		expect(source.length).toBe(tris.length);
+		const mi = resultSlots(source, () => 0, () => 1);
+		let wall = 0;
+		tris.forEach((t, i) => {
+			const onWall = t.every((v) => Math.abs(v.x) < 1e-6); // the cutter's -x face at x = 0
+			if (onWall) wall++;
+			expect(mi[i]).toBe(onWall ? 1 : 0);
+		});
+		expect(wall).toBeGreaterThan(0);
+	});
+	it('target triangles keep their own slot; a cutter slot maps through', () => {
+		const mi = resultSlots(Int32Array.from([0, 1, -1, -2, 2]), (t) => [0, 2, 1][t], (t) => [3, 4][t]);
+		expect(Array.from(mi)).toEqual([0, 2, 3, 4, 1]);
+	});
+	it('slotOrder: stable, null when already in order', () => {
+		expect(slotOrder(Int32Array.from([0, 0, 1, 1, 2]))).toBe(null);
+		expect(slotOrder(Int32Array.from([1, 0, 1, 0, 2, 0]))).toEqual([1, 3, 5, 0, 2, 4]);
+	});
+	it('sameLook: same colour and numbers = one slot; another colour, type or map = a new one', () => {
+		const m = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, ...extra });
+		expect(sameLook(m(0xff0000), m(0xff0000))).toBe(true);
+		expect(sameLook(m(0xff0000), m(0x00ff00))).toBe(false);
+		expect(sameLook(m(0xff0000), m(0xff0000, { roughness: 0.2 }))).toBe(false);
+		expect(sameLook(m(0xff0000), new THREE.MeshBasicMaterial({ color: 0xff0000 }))).toBe(false);
+		const tex = new THREE.Texture();
+		expect(sameLook(m(0xffffff, { map: tex }), m(0xffffff))).toBe(false);
+		expect(sameLook(m(0xffffff, { map: tex }), m(0xffffff, { map: tex.clone() }))).toBe(true);
 	});
 });

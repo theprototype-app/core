@@ -194,6 +194,62 @@ h.run(async () => {
 	const back = await info(A.page, chain.target);
 	h.check(back.checksum === steps[steps.length - 2].checksum && back.open === 0, 'ONE undo steps back exactly one cut, still closed');
 
+	// ------------------------------------- CUTTER MATERIAL (wave decision Q9)
+	// the cut faces wear the cutter's material: a red cutter leaves a red wall on a grey box, as a second slot
+	const slots = (page, uuid) =>
+		page.evaluate((uuid) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+			const o = g.getObjectByProperty('uuid', uuid);
+			if (!o?.geometry) return null;
+			const list = Array.isArray(o.material) ? o.material : [o.material];
+			const pos = o.geometry.attributes.position;
+			const count = o.geometry.index ? o.geometry.index.count : pos.count;
+			// per slot: how many triangles, and do they ALL lie on the plane x = 0 (the cut wall)
+			const per = list.map(() => ({ tris: 0, onWall: true }));
+			let covered = 0;
+			const many = Array.isArray(o.material);
+			for (let gr of o.geometry.groups) {
+				// a one-material mesh draws everything with that material, whatever groups its primitive ships
+				if (!many) gr = { ...gr, materialIndex: 0 };
+				covered += gr.count;
+				for (let i = gr.start; i < gr.start + gr.count; i++) {
+					const j = o.geometry.index ? o.geometry.index.getX(i) : i;
+					if (Math.abs(pos.getX(j)) > 1e-6) per[gr.materialIndex].onWall = false;
+				}
+				per[gr.materialIndex].tris += gr.count / 3;
+			}
+			return { colors: list.map((m) => '#' + m.color.getHexString()), groups: o.geometry.groups.length, covered: covered === count, per };
+		}, uuid);
+	const paint = (page, uuid, hex) => page.evaluate(({ uuid, hex }) => window.__tp.test.v1.materialsHandler.setObjectColor(uuid, hex), { uuid, hex });
+	[a, b] = await twoBoxes(A.page, 0.5);
+	await paint(A.page, a, '#808080');
+	await paint(A.page, b, '#ff0000');
+	await h.eventually(() => slots(B.page, b), (v) => v?.colors[0] === '#ff0000', 'B sees the red cutter (premise)', 20000);
+	const cut = await runMenu(A.page, a, b, 'Subtract');
+	const worn = await slots(A.page, a);
+	h.check(cut.result === true && worn.colors.join(',') === '#808080,#ff0000', `Subtract with a red cutter: the box wears two slots (${worn.colors.join(', ')})`);
+	h.check(worn.groups === 2 && worn.covered, `one group per slot, every triangle in a group (${worn.groups} groups)`);
+	h.check(worn.per[1].tris > 0 && worn.per[1].onWall && !worn.per[0].onWall, `the red slot holds exactly the cut wall (${worn.per[1].tris} triangles at x = 0), the grey slot the rest`);
+	const wornInfo = await info(A.page, a);
+	h.check(wornInfo.open === 0 && Math.abs(wornInfo.volume - 0.5) < 1e-4, 'the two-slot result is the same closed cut');
+	await h.eventually(() => slots(B.page, a), (v) => JSON.stringify(v) === JSON.stringify(worn), "B's box wears the same slots, groups and wall", 20000);
+	await h.eventually(() => info(B.page, a), (v) => v && v.checksum === wornInfo.checksum, 'B holds the two-slot result byte for byte', 20000);
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	const unworn = await slots(A.page, a);
+	h.check(unworn.colors.join(',') === '#808080' && (await info(A.page, a)).tris === 12 && (await exists(A.page, b)), 'ONE undo: one grey material, the whole box and the cutter back');
+	await h.eventually(() => slots(B.page, a), (v) => v?.colors.join(',') === '#808080', "B's box is one grey material again", 20000);
+	await h.eventually(() => exists(B.page, b), (v) => v === true, 'B has the red cutter back', 20000);
+	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
+	const redone = await slots(A.page, a);
+	h.check(JSON.stringify(redone) === JSON.stringify(worn), 'redo gives the two-slot result again');
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	// the same look on both: no slot is added
+	await paint(A.page, b, '#808080');
+	const same = await runMenu(A.page, a, b, 'Subtract');
+	const plain = await slots(A.page, a);
+	h.check(same.result === true && plain.colors.join(',') === '#808080' && plain.groups === 0, 'a cutter with the same look adds no slot (one material, no groups)');
+
 	// --------------------------------------------------------------- REFUSALS
 	[a, b] = await twoBoxes(A.page, 5);
 	const pre = await info(A.page, a);

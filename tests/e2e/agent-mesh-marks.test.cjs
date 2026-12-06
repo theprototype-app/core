@@ -4,6 +4,9 @@
 //   1  edit_mesh edges op crease {amount}            2  edges op mark {sharp, seam} (and clearing; refusal words)
 //   3  whole op derive_marks {from: angle, angle}    4  whole op repair: "nothing to repair" on a clean box; on a
 //                                                       host-broken box it welds + flips and reports health clean
+//   5  mesh-ai-subdiv: whole op subdivision {levels, uv, apply} = the Inspector's Subdivision property and its Apply:
+//      the host (a peer of the agent) stores it; one call = one undo step (crease + subdivision go back together);
+//      a failed call takes the property back; apply makes the surface the mesh; refusals with words
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-mesh-marks.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -30,7 +33,7 @@ const onHost = (page, uuid) =>
 			if (v & 512) sharp++;
 			if (v & 256) seams++;
 		}
-		return { creased, sharp, seams, tris: o.geometry.attributes.position.count / 3 };
+		return { creased, sharp, seams, tris: (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, subdiv: o.userData.subdiv ?? null };
 	}, uuid);
 
 async function startBridge(args, onChanged) {
@@ -137,6 +140,47 @@ h.run(async () => {
 			const r = json(await call(B.client, 'edit_mesh', { object: crate, ops: [{ op: 'repair' }] }));
 			const rep = r.updated?.[0]?.ops?.[0]?.report;
 			h.check(!r.error && rep?.welded > 0 && rep.flipped > 0 && rep.health?.clean === true, '4. repair welds, flips and answers a clean health report: ' + short(rep ?? r));
+		});
+		await section('5. subdivision', async () => {
+			const soft = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Soft', position: [-3, 0.5, 0] }] })));
+			h.check(!!soft, '5. premise: a third box is made');
+			const r = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', levels: 2 }] }));
+			const o0 = r.updated?.[0]?.ops?.[0];
+			h.check(!r.error && o0?.op === 'subdivision' && o0.levels === 2 && o0.uv === 'linear' && r.updated[0].subdivision?.levels === 2, '5. op subdivision {levels: 2} answers the level it set: ' + short(r.updated?.[0] ?? r));
+			h.check(r.updated?.[0]?.triangles === 12, '5. the mesh stays the cage (12 triangles): ' + r.updated?.[0]?.triangles);
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 2 && x.subdiv.uv === 'linear' && x.tris === 12, '5. the host (a peer) stores subdiv {levels: 2, uv: linear} over a 12-triangle cage', 20000);
+			const sum = json(await call(B.client, 'edit_mesh', { object: soft, summary: true }));
+			h.check(sum.subdivision?.levels === 2, '5. the summary reads the subdivision back: ' + short(sum.subdivision ?? sum));
+			// one call, two changes: crease + level/uv; ONE undo takes both back
+			const two = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'crease', amount: 1, select: { mode: 'edges', normal: 'top' } }, { op: 'subdivision', levels: 3, uv: 'smooth' }] }));
+			h.check(!two.error && two.updated?.[0]?.subdivision?.levels === 3, '5. crease + subdivision {levels: 3, uv: smooth} in one call: ' + short(two.updated?.[0]?.ops ?? two));
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 3 && x.subdiv.uv === 'smooth' && x.creased === 4, '5. the host has level 3, smooth UVs and 4 creased edges', 20000);
+			const undone = json(await call(B.client, 'undo_last'));
+			h.check(!undone.error, '5. undo_last runs: ' + short(undone));
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 2 && x.subdiv.uv === 'linear' && x.creased === 0, '5. ONE undo takes the crease and the level back together (level 2, linear, 0 creased)', 20000);
+			// refusals: a bad level is refused before anything runs; a call that fails later takes the property back
+			const bad = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', levels: 4 }] }));
+			h.check(!!bad.error && /levels 0 \(off\) to 3/.test(bad.error), '5. levels 4 is refused with the words: ' + short(bad));
+			const none = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision' }] }));
+			h.check(!!none.error && /give levels/.test(none.error), '5. subdivision with nothing to set is refused with the words: ' + short(none));
+			const back = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', levels: 1 }, { op: 'repair' }] }));
+			h.check(!!back.error && /Nothing to repair/i.test(back.error), '5. premise: a call whose second op fails answers the error: ' + short(back));
+			await new Promise((r) => setTimeout(r, 1500));
+			const kept = await onHost(A.page, soft);
+			h.check(kept?.subdiv?.levels === 2, '5. the failed call took its level 1 back: the host still has level 2: ' + short(kept));
+			// apply: the surface becomes the mesh (6 quads x 4^2 = 96 quads = 192 triangles), the property goes off
+			const ap = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', apply: true }] }));
+			const a0 = ap.updated?.[0]?.ops?.[0];
+			h.check(!ap.error && a0?.applied === 2 && a0.levels === 0 && ap.updated[0].triangles === 192 && ap.updated[0].subdivision === undefined, '5. apply: true answers applied 2, 192 triangles, no subdivision left: ' + short(ap.updated?.[0] ?? ap));
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv === null && x.tris === 192, '5. the host has the applied mesh (192 triangles, property off)', 20000);
+			const again = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', apply: true }] }));
+			h.check(!!again.error && /nothing to apply/.test(again.error), '5. apply with no subdivision is refused with the words: ' + short(again));
+			const un2 = json(await call(B.client, 'undo_last'));
+			h.check(!un2.error, '5. undo_last after apply runs: ' + short(un2));
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 2 && x.tris === 12, '5. ONE undo takes the apply back (12-triangle cage, level 2)', 20000);
+			const off = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', levels: 0 }] }));
+			h.check(!off.error && off.updated?.[0]?.ops?.[0]?.levels === 0, '5. levels 0 turns it off: ' + short(off.updated?.[0]?.ops ?? off));
+			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv === null && x.tris === 12, '5. the host has no subdivision, the cage as it was', 20000);
 		});
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);

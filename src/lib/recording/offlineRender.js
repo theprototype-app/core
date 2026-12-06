@@ -43,7 +43,7 @@ import {
 	saveToExplorer
 } from './recorder.js';
 import { sequences } from '../sequences';
-import { findSequence } from '../sequenceCore';
+import { findSequence, hasCutContent } from '../sequenceCore';
 import { scrubSequence, releaseScrub, previewShots } from '../sequencePlayer';
 /** 77 C1: the caption painter for a timeline export, loaded by the first one that burns captions in @type {((ctx: CanvasRenderingContext2D, w: number, h: number, seq: any, t: number) => void) | null} */
 let burnCaptionsAt = null;
@@ -59,6 +59,7 @@ const PREP_FRAMES = 4;
  *   sink: import('./exportSinks.js').Sink, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D,
  *   seq: any, ranges?: number[][] | null, pose: ((t: number) => any) | null, loop: boolean, phase: 'preparing'|'rendering'|'finishing',
  *   prep: number, i: number, posed: number, settle: number, poseRender: number, thumbnail: string | null,
+ *   cut: any, held: number,
  *   restore: () => void, shotsWere: boolean, lastPublish: number, startedAt: number, soundNote: string
  * }}
  */
@@ -117,6 +118,8 @@ export async function startExport(override) {
 	}
 	// 77 C1: a timeline export burns the sequence's own caption cues AT each frame's time (lazy chunk)
 	if (prefs.captions && seq && !burnCaptionsAt) burnCaptionsAt = (await import('../captionBurn.js')).burnCaptionsAt;
+	// 77 K6: a cut (clips, titles, transitions) — frame i is held until every clip frame it shows has decoded
+	const cut = seq && hasCutContent(seq) ? await import('../cut/cutRuntime.js') : null;
 	const canvas = document.createElement('canvas');
 	canvas.width = plan.size.w;
 	canvas.height = plan.size.h;
@@ -183,6 +186,8 @@ export async function startExport(override) {
 		i: 0,
 		posed: -1,
 		settle: 0,
+		cut,
+		held: 0,
 		poseRender: -1,
 		thumbnail: null,
 		restore,
@@ -236,6 +241,12 @@ function after() {
 	}
 	// nothing was rendered since the pose (a paused or throttled frame): it is not frame i yet
 	if (rendererFrame() === s.poseRender) return;
+	// 77 K6: a clip frame still decoding: hold frame i, and once it lands give it one more render
+	if (s.cut && !s.cut.cutReady()) {
+		s.settle = Math.max(s.settle, SETTLE);
+		s.held++;
+		return;
+	}
 	if (s.settle > 0) {
 		s.settle--;
 		return;
@@ -286,6 +297,22 @@ function teardown() {
 	s.canvas.remove();
 }
 
+/**
+ * 77 K6: the sequence's captions as a .vtt on the FILE's clock (Film's chosen shots back to back, a loop
+ * repeated), named like the video; kept beside it in the Explorer. Null when the take has no cues.
+ * @param {NonNullable<typeof session>} s @param {string} videoName
+ */
+async function captionsFile(s, videoName) {
+	const [sf, mix, ac] = await Promise.all([import('../subtitleFormat.js'), import('../cut/mixCore.js'), import('./exportAudioCore.js')]);
+	const cues = mix.fileCues(sf.cuesOfSequence(s.seq), ac.timelineSegments(s.seq, s.plan.frames / s.plan.fps, s.ranges));
+	if (!cues.length) return null;
+	const text = sf.formatVtt(cues);
+	const name = videoName.replace(/\.[a-z0-9]+$/i, '') + '.vtt';
+	const blob = new Blob([text], { type: 'text/vtt' });
+	const saved = await saveToExplorer(new TextEncoder().encode(text), name, null, 'text/vtt', 'text');
+	return { name, url: URL.createObjectURL(blob), cues: cues.length, itemId: saved.itemId, text };
+}
+
 async function finish() {
 	const s = session;
 	if (!s || s.phase !== 'rendering') return;
@@ -300,6 +327,7 @@ async function finish() {
 		const saved = kind
 			? await saveToExplorer(out.bytes, name, s.thumbnail, out.mime, kind)
 			: { itemId: null, note: 'A .zip is not kept in the Explorer: download it.' };
+		const vtt = s.prefs.captionsFile && s.seq ? await captionsFile(s, name) : null;
 		recordingState.set({
 			...IDLE_RECORDING,
 			status: 'done',
@@ -323,7 +351,11 @@ async function finish() {
 				format: s.plan.format,
 				frames: s.plan.frames,
 				exact: true,
-				encoder: s.sink.label
+				encoder: s.sink.label,
+				// 77 K6: frames written (the frame-count check) and frames held for a clip / title still loading
+				written: s.i,
+				held: s.held,
+				vtt
 			}
 		});
 		nextInJob();

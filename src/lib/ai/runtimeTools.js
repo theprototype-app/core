@@ -508,7 +508,11 @@ async function takeVideoTool(args, opts) {
 		const resolution = v.resolution !== undefined ? v.resolution : opts?.person ? undefined : '480p';
 		// the film's length is the sequence's (the Recording dialog does the same when a sequence is picked)
 		const duration = Math.min(core.MAX_DURATION, Math.max(core.MIN_DURATION, Number(seq.duration) || core.MIN_DURATION));
-		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		// 77 K6: captions burned into the frames, as a .vtt file beside the video, both or none (default: the person's dialog choice)
+		const cap = v.captions === undefined ? null : String(v.captions).toLowerCase();
+		if (cap !== null && !['burn', 'file', 'both', 'none'].includes(cap)) return { error: 'video.captions: burn, file (a .vtt beside the video), both or none' };
+		const capPrefs = cap === null ? {} : { captions: cap === 'burn' || cap === 'both', captionsFile: cap === 'file' || cap === 'both' };
+		const override = { ...capPrefs, mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
 		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
 		if (!videoJob) {
 			const started = await rec.startExport(override);
@@ -570,7 +574,8 @@ async function takeVideoTool(args, opts) {
 		}
 		return {
 			say: 'Filmed "' + seq.name + '": ' + r.width + ' x ' + r.height + ', ' + Math.round(r.durationMs / 100) / 10 + ' s' + (library ? ', in the Library under Recordings.' : '.'),
-			video: { name: r.name, format: r.format, seconds: Math.round(r.durationMs / 100) / 10, width: r.width, height: r.height, fps: r.fps, frames: r.frames, bytes: r.bytes, exact: !!r.exact },
+			video: { name: r.name, format: r.format, seconds: Math.round(r.durationMs / 100) / 10, width: r.width, height: r.height, fps: r.fps, frames: r.frames, written: r.written ?? r.frames, bytes: r.bytes, exact: !!r.exact, ...(r.held ? { heldForClips: r.held } : {}) },
+			...(r.vtt ? { captionsFile: { name: r.vtt.name, cues: r.vtt.cues } } : {}),
 			...(library ? { library } : {}),
 			...(r.savedNote ? { note: r.savedNote } : {}),
 			download: 'the person downloads it from the Library (Recordings) or the Recording panel: the last press is theirs'
@@ -688,7 +693,7 @@ export const RUNTIME_AI_TOOLS = [
 					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'time limit in seconds (default 60)' },
 					denoise: { type: 'boolean', description: 'smooth the remaining noise (default true)' },
 					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' },
-					video: { type: 'object', description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library' }
+					video: { type: 'object', description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} into the Library (file = a .vtt beside it)' }
 				}
 			}
 		}

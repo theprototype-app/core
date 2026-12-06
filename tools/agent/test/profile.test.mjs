@@ -53,7 +53,8 @@ const c2 = coerceArgs({ points: ['[0,0,0]', [1, 0, 0]], at: { position: '[1,2,3]
 check('coerceArgs: inside a list and an object', c2.args.points[0][2] === 0 && c2.args.at.position[2] === 3);
 const same = { points: [[0, 0]], kinds: ['model'] };
 check('coerceArgs: nothing to read = the same object', coerceArgs(same, SCHEMA).args === same && coerceArgs(same, SCHEMA).fixed.length === 0);
-check('coerceArgs: bad JSON and the wrong kind stay as sent', coerceArgs({ points: '[0,0', at: '[1]', kinds: 'model' }, SCHEMA).fixed.length === 0);
+check('coerceArgs: bad JSON and the wrong kind stay as sent', coerceArgs({ points: '[0,0', at: '[1]' }, SCHEMA).fixed.length === 0);
+check('coerceArgs: one word for a list of words is a list of it; not for a list of lists', coerceArgs({ kinds: 'model' }, SCHEMA).args.kinds[0] === 'model' && coerceArgs({ points: 'abc' }, SCHEMA).args.points === 'abc');
 check('fieldsOf: names, lists, no scalar types', JSON.stringify(fieldsOf(SCHEMA)).includes('"points"') && !JSON.stringify(fieldsOf(SCHEMA)).includes('"integer"'));
 
 // --- over the server ---
@@ -129,6 +130,11 @@ const hidBad = await basic.call('create_lathe', {});
 check('basic: a hidden tool that fails answers with its fields', hidBad.isError === true && body(hidBad).fields?.properties?.profile !== undefined && /at least 2/.test(body(hidBad).error));
 const listedBad = await basic.call('create_objects', {});
 check('basic: a listed tool that fails has no fields added', !('fields' in body(listedBad)));
+const strArgs = await basic.call('create_lathe', { profile: '[[0,0],[1,1]]', segments: '24' });
+const sent = basic.made[0].calls.at(-1)[1];
+check('a list and a number sent as strings reach the tab as a list and a number', !strArgs.isError && Array.isArray(sent.profile) && sent.segments === 24);
+const strKinds = await basic.call('search_assets', { kinds: '["sound"]', query: '[not json' });
+check('search_assets kinds as a JSON string runs; a string field stays a string', !strKinds.isError && basic.made[0].calls.at(-1)[1].query === '[not json');
 const made = await basic.call('create_object', { objects: [] });
 check('a made-up name: one line with the real name', made.isError === true && body(made).error === 'unknown tool: create_object; use create_objects');
 const none = await basic.call('fly_to_moon', {});

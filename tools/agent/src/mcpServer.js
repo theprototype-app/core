@@ -18,7 +18,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { bridgeTools, connectorOnlyTools, mapHostTools, toolSignature, textResult, resultIsError } from './mcpTools.js';
 import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBridged, createPathPolicy } from './chat.js';
 import { parseLink, checkOrigin, redactText } from './link.js';
-import { parseProfile, listed, namesLine, nearestTool, fieldsOf } from './toolProfile.js';
+import { parseProfile, listed, namesLine, nearestTool, fieldsOf, coerceArgs } from './toolProfile.js';
 
 /** basic-profile-fix: what the local where_are_users answer is */
 export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
@@ -313,7 +313,10 @@ export function createBridgeServer(opts) {
 					true
 				);
 			}
-			const r = await execBridged(engine, name, a, pathPolicy);
+			// basic-profile-fix: a list / object / number / boolean sent as a string of exactly that is read as it (the
+			// turn-cap cause in the tool map: a model re-sent a hidden tool's lists as JSON strings until its turns ran out)
+			const schema = hostTools.find((t) => t.name === name)?.inputSchema;
+			const r = await execBridged(engine, name, coerceArgs(a, schema).args, pathPolicy);
 			refreshTools().catch(() => {});
 			if (r && r.__missing) return textResult({ error: 'this app build has no exec()' }, true);
 			// basic-profile-fix: a tool the list did not show ran anyway; when it fails, its fields come with the answer

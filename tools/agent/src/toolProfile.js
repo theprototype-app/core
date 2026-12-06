@@ -7,7 +7,8 @@
 //   - A hidden tool that fails answers with its fields, so the next try is informed without a help call.
 //   - A name the session does not have answers with the one real name to use, in one line.
 //   - Arguments a schema says are a list, an object, a number or a boolean, sent as a string of exactly that,
-//     are read as what they say ("[[0,0,0],[1,0,0]]" for a list). A string field is never touched.
+//     are read as what they say ("[[0,0,0],[1,0,0]]" for a list); one word where a list of words is wanted is
+//     a list of that word. A string field is never touched.
 import { leanSchema } from './listingDiet.js';
 
 /** the 16 tools of the basic profile (lane local-tool-profile, 1 Dec; the fw-mcp-local-map suite's BASIC) */
@@ -118,6 +119,8 @@ function fromString(v, schema) {
 		}
 		return v;
 	}
+	// one word where the schema wants a list of words ("model" for kinds: ["model"])
+	if (types.includes('array') && typesOf(schema.items).includes('string') && s && !s.startsWith('[')) return [v];
 	if ((types.includes('number') || types.includes('integer')) && /^-?\d+(\.\d+)?$/.test(s)) return Number(s);
 	if (types.includes('boolean') && (s === 'true' || s === 'false')) return s === 'true';
 	return v;

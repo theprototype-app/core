@@ -6516,7 +6516,7 @@
 		{
 			"name": "undo_last",
 			"title": "Undo your last change",
-			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
+			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. redo: true brings your last undone call back (count). history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6529,6 +6529,9 @@
 					"preview": {
 						"type": "boolean",
 						"description": "true = say what this undo would take back (or why it would refuse); nothing changes"
+					},
+					"redo": {
+						"type": "boolean"
 					},
 					"history": {
 						"type": "boolean",
@@ -11906,7 +11909,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading) need no select. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like, outer (not inside openings), largest, \"loop 2\" (summary names); a list = union. Edges: bevel, dissolve, slide, extrude, fill. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. No select = the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts (after any ops); onError: \"skip\" undoes only a failing op. session: open / keep / close = the person's own Edit Mesh (keepMode / view: their mode tab). play {seconds, speed, step} plays the ops in their view (pause / slower / step… steer it). Distances are metres."
+							"description": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (shear {axis, along, amount}); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading) need no select. select words: loop, ring, border (\"top\" = top faces' rim), grow, shrink, invert, linked, island, world {box}, like, outer (not inside openings), largest, \"loop 2\" (summary names); a list = union. Edges: bevel, dissolve, slide, extrude, fill. Faces: duplicate {offset | distance}, separate (a new object), knife {points, along | normal}. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. loop_cut {around: \"x\"} = loops around that axis. No select = the previous op's pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (20 rows; from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts (after any ops); onError: \"skip\" undoes only a failing op. session: open / keep / close = the person's own Edit Mesh (keepMode / view: their mode tab). play {seconds, speed, step} plays the ops in their view (pause / slower / step… steer it). Distances are metres."
 						},
 						"update": {
 							"type": "object",
@@ -13847,6 +13850,7 @@
 						"preview": {
 							"description": "true = say what this undo would take back (or why it would refuse); nothing changes"
 						},
+						"redo": {},
 						"history": {
 							"description": "true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back"
 						},

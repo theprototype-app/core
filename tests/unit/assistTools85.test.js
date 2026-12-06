@@ -654,3 +654,80 @@ describe('undoLastCore', () => {
 		expect(w).not.toMatch(/Nd/);
 	});
 });
+
+// mesh-tools-tail (6 Dec): undo_last {redo: true} = the agent's own undone call(s) again
+describe('undo_last {redo: true} (mesh-tools-tail)', () => {
+	beforeEach(() => {
+		recorder.stopAgentRecorder();
+		recorder.startAgentRecorder();
+	});
+
+	it('brings the last undone call back, as a new undoable line; undo takes it back again', async () => {
+		const a = box('A');
+		await moveCall(a, [1, 0, 0]);
+		await undoLast();
+		expect(a.position.x).toBe(0);
+		const r = await undoLast({ redo: true });
+		expect(r.redone).toHaveLength(1);
+		expect(a.position.x).toBe(1);
+		const line = get(agentLog).find((l) => /^redo: /.test(l.text));
+		expect(line).toMatchObject({ tool: 'update_objects', undoable: true, undone: false });
+		expect(sent.some((m) => m.type === 'agentlog' && m.entry.id === line.id)).toBe(true);
+		const again = await undoLast();
+		expect(again.undone).toHaveLength(1);
+		expect(a.position.x).toBe(0);
+	});
+
+	it('count: several, in the order Redo would take them; preview changes nothing', async () => {
+		const a = box('A');
+		for (const x of [1, 2, 3]) await moveCall(a, [x, 0, 0]);
+		await undoLast({ count: 2 });
+		expect(a.position.x).toBe(1);
+		const p = await undoLast({ redo: true, count: 2, preview: true });
+		expect(p).toMatchObject({ preview: true, count: 2 });
+		expect(a.position.x).toBe(1);
+		const r = await undoLast({ redo: true, count: 2 });
+		expect(r.count).toBe(2);
+		expect(a.position.x).toBe(3);
+	});
+
+	it('COUNTERFACTUAL: nothing undone = nothing to redo; a newer change at this tab ends it', async () => {
+		const a = box('A');
+		await moveCall(a, [1, 0, 0]);
+		const none = await undoLast({ redo: true });
+		expect(none.redone).toEqual([]);
+		expect(a.position.x).toBe(1);
+		await undoLast();
+		move(box('B'), [0, 0, 9]); // the person's own edit clears Redo
+		const r = await undoLast({ redo: true });
+		expect(r.redone).toEqual([]);
+		expect(a.position.x).toBe(0);
+	});
+
+	it('a peer who changed the object since the undo refuses it; nothing changes', async () => {
+		const a = box('Lamp');
+		await moveCall(a, [1, 0, 0]);
+		await undoLast();
+		await new Promise((r) => setTimeout(r, 5));
+		notePeerActivity('host', { type: 'color', uuid: a.uuid });
+		const r = await undoLast({ redo: true });
+		expect(r.refused).toBe(true);
+		expect(r.error).toMatch(/^not redone/);
+		expect(a.position.x).toBe(0);
+	});
+
+	it("never passes another caller's undone call, and never redoes the person's own undo", async () => {
+		const a = box('A');
+		await moveCall(a, [1, 0, 0]);
+		move(a, [2, 0, 0]);
+		history.undo(); // the person's Ctrl+Z: on the redo stack, not the agent's
+		const r = await undoLast({ redo: true });
+		expect(r.redone).toEqual([]);
+		expect(a.position.x).toBe(1);
+	});
+
+	it('the schema takes redo', () => {
+		const t = ASSIST_AI_TOOLS.find((x) => x.function.name === 'undo_last');
+		expect(t.function.parameters.properties.redo).toEqual({ type: 'boolean' });
+	});
+});

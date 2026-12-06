@@ -103,7 +103,9 @@ export function createSendPacer(now = Date.now) {
 		note(msg) {
 			if (!msg || msg.type === 'batch' || rateKind(msg.type, msg) !== 'edit') return;
 			refill();
-			tokens -= 1;
+			// never below empty: a receiver refuses past its limit WITHOUT spending, so its bucket is never in debt, and
+			// a copy that was would hold the next build for as long as the flood was large (one wait is at most burst / perSec)
+			tokens = Math.max(0, tokens - 1);
 		},
 		/** how long to wait before `edits` more fit (0 = now); asking for more than the burst waits for a full bucket
 		 * @param {number} edits @returns {number} ms */

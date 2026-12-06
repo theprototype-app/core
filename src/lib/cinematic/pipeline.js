@@ -41,7 +41,7 @@ export async function buildPipeline(o) {
 	const step = QUALITY[o.quality] ?? QUALITY.standard;
 	/** what draws: the plan's passes, else the step's (the pre-106 rule) */
 	const q = o.lighting ?? { gi: step.gi, ssr: step.ssr, scale: step.scale };
-	const { pass, mrt, output, normalView, velocity, diffuseColor, directionToColor, colorToDirection, sample, vec3, vec4, max, metalness, roughness, convertToTexture, uniform } = T;
+	const { pass, mrt, output, normalView, velocity, diffuseColor, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, max, metalness, roughness, convertToTexture, uniform } = T;
 	const [{ ao }, { traa }, { bloom }, { outline }] = await Promise.all([
 		import('three/examples/jsm/tsl/display/GTAONode.js'),
 		import('three/examples/jsm/tsl/display/TRAANode.js'),
@@ -52,7 +52,7 @@ export async function buildPipeline(o) {
 	const scenePass = pass(scene, camera);
 	const gi = q.gi || q.ssr;
 	/** @type {Record<string, any>} */
-	const outs = { output, normal: vec4(directionToColor(normalView), roughness), velocity };
+	const outs = { output, normal: vec4(packNormalToRGB(normalView), roughness), velocity };
 	if (gi) outs.diffuseColor = vec4(diffuseColor.rgb, metalness);
 	scenePass.setMRT(mrt(outs));
 	scenePass.getTexture('normal').type = W.UnsignedByteType;
@@ -69,7 +69,7 @@ export async function buildPipeline(o) {
 	const baked = o.baked ? T.step(0.5, vel.z) : null;
 	/** an AO factor that leaves baked pixels alone @param {any} a */
 	const aoOf = (a) => (baked ? T.mix(a, T.float(1), baked) : a);
-	const sceneNormal = sample((/** @type {any} */ uv) => colorToDirection(normalTex.sample(uv).rgb));
+	const sceneNormal = sample((/** @type {any} */ uv) => unpackRGBToNormal(normalTex.sample(uv).rgb));
 	/** @type {Record<string, any>} */
 	const nodes = { scenePass };
 	/** @type {any} */

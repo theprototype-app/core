@@ -153,8 +153,17 @@ h.run(async () => {
 		for (const p of [A, B]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 		await h.eventually(() => hud(eOther), (t) => /Start/.test(t), 'Escape: the non-authority sees the start menu', 10000);
 		await eOther.page.locator('#hud-layer button', { hasText: 'Start' }).first().click();
-		await h.eventually(() => flags(eAuth), (f) => f === 0, 'Escape: the round starts with every lock shut', 8000);
-		await eOther.page.waitForTimeout(800);
+		// the round is SET UP on both peers: the game is playing and the rules wrote this round's puzzle state.
+		// flags() reads 0 whenever the game is not running, so 'every lock shut' alone passed before the round
+		// began, and a use pressed then is dropped by act() (state !== 'playing'): the first use went unanswered.
+		const roundUp = (peer) => peer.page.evaluate(() => {
+			const gs = window.__tp.test.v1.gameState;
+			let g; gs.gameState.subscribe((x) => (g = x))();
+			return g?.state === 'playing' && gs.gameVar('esRound', -1) === g.round ? 'up' : String(g?.state) + '/' + gs.gameVar('esRound', -1) + '/' + g?.round;
+		});
+		await h.eventually(() => roundUp(eAuth), (v) => v === 'up', 'Escape: the round is set up on the authority', 8000);
+		await h.eventually(() => roundUp(eOther), (v) => v === 'up', 'Escape: the round is set up on the other player', 8000);
+		h.check((await flags(eAuth)) === 0, 'Escape: the round starts with every lock shut');
 		await use(eOther, 'Chest lid');
 		await h.eventually(() => banner(eOther), (t) => /locked/.test(t), 'Escape: a refusal from the rules reaches the player who tried the chest', 5000);
 		h.check(!/chest is locked/i.test(await banner(eAuth)), 'and only that player (the authority saw no refusal banner)');

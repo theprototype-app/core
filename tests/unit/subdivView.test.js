@@ -373,3 +373,77 @@ describe('heavy builds leave the page (Worker path)', async () => {
 		view.setWorkerThresholdForTest(null);
 	});
 });
+
+// lane mesh-followups: a sharp cage edge keeps a hard line on the subdivided surface
+describe('sharp edges split the surface normals', async () => {
+	const { storeEdges } = await import('$lib/meshTopology');
+	const { buildSurfaceArrays, packSurface, unpackSurface, writeCorners } = await import('$lib/meshKernel/subdivSurface.js');
+	const { surfaceInput } = await import('$lib/subdivView.js');
+	/** a 2 m box whose top loop (y = 1) is marked sharp (val 512), one `__edges` entry per edge */
+	function sharpTop() {
+		const g = stored(cube());
+		const p = g.attributes.position;
+		const ix = g.index;
+		const at = [];
+		const seen = new Set();
+		for (let c = 0; c < ix.count; c++) {
+			const t = Math.floor(c / 3);
+			const a = ix.getX(c);
+			const b = ix.getX(t * 3 + ((c - t * 3 + 1) % 3));
+			if (p.getY(a) !== 1 || p.getY(b) !== 1) continue;
+			if ((p.getX(a) !== p.getX(b)) === (p.getZ(a) !== p.getZ(b))) continue; // a diagonal
+			const key = [`${p.getX(a)},${p.getZ(a)}`, `${p.getX(b)},${p.getZ(b)}`].sort().join('|');
+			if (seen.has(key)) continue;
+			seen.add(key);
+			at.push(c);
+		}
+		expect(at.length).toBe(4);
+		expect(storeEdges(g, { at, val: at.map(() => 512) })).toBe(true);
+		return g;
+	}
+	/** surface points where the corners meeting there do not share one normal */
+	function splitPoints(geometry) {
+		const P = geometry.attributes.position.array;
+		const N = geometry.attributes.normal.array;
+		const at = new Map();
+		for (let i = 0; i < P.length; i += 3) {
+			const k = `${P[i].toFixed(5)},${P[i + 1].toFixed(5)},${P[i + 2].toFixed(5)}`;
+			const n = `${N[i].toFixed(4)},${N[i + 1].toFixed(4)},${N[i + 2].toFixed(4)}`;
+			if (!at.has(k)) at.set(k, new Set());
+			at.get(k).add(n);
+		}
+		return [...at.values()].filter((s) => s.size > 1).length;
+	}
+
+	it('counterfactual: an unmarked cube has one normal at every surface point', () => {
+		expect(splitPoints(buildSurfaceGeometry(stored(cube()), 2, 'linear', false).geometry)).toBe(0);
+	});
+
+	it('the marked loop is a line of split normals: 16 points at level 2, 8 at level 1', () => {
+		expect(splitPoints(buildSurfaceGeometry(sharpTop(), 2, 'linear', false).geometry)).toBe(16);
+		expect(splitPoints(buildSurfaceGeometry(sharpTop(), 1, 'linear', false).geometry)).toBe(8);
+	});
+
+	it('an in-place refresh keeps the split (equal to a fresh build of the moved cage)', () => {
+		const cage = sharpTop();
+		const { live } = liveOf(cage, 2);
+		moveWelded(cage, 0, [0.2, 0.3, 0.1]);
+		expect(refreshSurface(live, cage)).toBe(true);
+		expect(splitPoints(live.geometry)).toBe(16);
+		const fresh = buildSurfaceGeometry(cage, 2, 'linear', false).geometry;
+		expect(maxDiff(live.geometry.attributes.normal.array, fresh.attributes.normal.array)).toBeLessThan(1e-5);
+	});
+
+	it('a build that crossed the Worker boundary keeps the split, and refreshes with it', () => {
+		const cage = sharpTop();
+		const built = buildSurfaceArrays(surfaceInput(cage), 2, 'linear', false);
+		const wantN = Float32Array.from(built.N);
+		const { message, transfer } = packSurface(built);
+		const back = unpackSurface(structuredClone(message, { transfer }));
+		expect(Array.from(back.N)).toEqual(Array.from(wantN));
+		expect(back.refiner.split.fanCount).toBeGreaterThan(0);
+		const N = new Float32Array(back.N.length);
+		writeCorners(back.refiner, back.pos, back.nrm, new Float32Array(back.P.length), N);
+		expect(Array.from(N)).toEqual(Array.from(wantN));
+	});
+});

@@ -8,7 +8,7 @@
 // copied) and the one closure a refiner holds (`affectedRows`) is made again on the other side from its CSC tables.
 
 import { fromArrays } from './arrays.js';
-import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, affectedRowsOf } from './subdiv.js';
+import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, affectedRowsOf, applySplitNormals } from './subdiv.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -48,6 +48,7 @@ export function writeCorners(R, pos, nrm, P, N) {
 		N[o + 1] = nrm[r + 1];
 		N[o + 2] = nrm[r + 2];
 	}
+	applySplitNormals(R, pos, N); // corners on a sharp cage edge: one normal per fan, not per row
 }
 
 /**
@@ -126,7 +127,10 @@ export function packSurface(built) {
 			col: R.stencil.col,
 			weight: R.stencil.weight,
 			colStart: R.csc.colStart,
-			rowIdx: R.csc.rowIdx
+			rowIdx: R.csc.rowIdx,
+			splitCorner: R.split?.corner ?? null,
+			splitFan: R.split?.fan ?? null,
+			fanCount: R.split?.fanCount ?? 0
 		}
 	};
 	/** @type {Set<ArrayBufferLike>} */
@@ -150,6 +154,7 @@ export function unpackSurface(message) {
 		cage: r.cage,
 		stencil: { rowStart: r.rowStart, col: r.col, weight: r.weight },
 		csc: { colStart: r.colStart, rowIdx: r.rowIdx },
+		split: r.splitCorner ? { corner: r.splitCorner, fan: r.splitFan, fanCount: r.fanCount } : null,
 		affectedRows: affectedRowsOf(r.colStart, r.rowIdx, new Uint32Array(r.vertexCount))
 	};
 	return { ...message, refiner, mesh: null };

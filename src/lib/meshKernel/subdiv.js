@@ -17,6 +17,7 @@
 // Pure: typed arrays, no three.js, no stores (Worker-safe). Not in v1: limit positions / normals, vertex sharpness,
 // GPU evaluation.
 
+import { EDGE_SHARP } from './kernel.js';
 import { HARD_SHARPNESS, creaseToSharpness, childSharpness, edgeSmoothShare, vertexRule, RULE_CREASE, RULE_SMOOTH } from './catmullClark.js';
 
 /** @typedef {import('./kernel.js').MeshKernel} MeshKernel */
@@ -46,6 +47,7 @@ import { HARD_SHARPNESS, creaseToSharpness, childSharpness, edgeSmoothShare, ver
  *   cage: Float64Array,
  *   stats: { levels: object[], nnz: number, cornerNnz: number, bytes: number, quadBytes: number, ms: Record<string, number> },
  *   debug: { eSharp: Float64Array, eLabel: Int32Array, vLabel: Int32Array },
+ *   split?: { corner: Uint32Array, fan: Uint32Array, fanCount: number } | null,
  *   _vq?: { start: Uint32Array, list: Uint32Array, stamp: Uint32Array, epoch: number }
  * }} Refiner
  */
@@ -599,7 +601,104 @@ export function buildRefiner(mesh, options = {}) {
 		// test hooks: the final level's edge sharpness and cage-edge lineage, and each row's cage-edge lineage
 		debug: { eSharp: T.eSharp, eLabel: T.eLabel, vLabel: T.vLabel }
 	};
+	R.split = levels > 0 ? sharpSplit(T, mesh) : null;
 	return R;
+}
+
+/**
+ * Lane mesh-followups: where the surface's normals SPLIT. A cage edge marked sharp (`EDGE_SHARP`, the mark the
+ * cage's own shading splits on) keeps a hard line on the surface: its refined children are the final-level edges
+ * whose lineage (`eLabel`) is that cage edge. Around each row on such an edge the quad corners fall into FANS, a fan
+ * = corners joined across edges that are not hard (the cage's `fansOf` rule), and each fan gets one normal. Returned
+ * as tables over quad CORNERS (index into `quads`): `corner[i]` is in fan `fan[i]`. null when nothing is sharp.
+ * @param {{ nf: number, ne: number, fVert: Uint32Array, fEdge: Uint32Array, eV0: Uint32Array, eV1: Uint32Array, eLabel: Int32Array, nv: number }} T
+ * @param {any} mesh @returns {{ corner: Uint32Array, fan: Uint32Array, fanCount: number } | null}
+ */
+function sharpSplit(T, mesh) {
+	const { ne, fVert, fEdge, eV0, eV1, eLabel } = T;
+	const eMark = mesh.eMark;
+	if (!eMark) return null;
+	const hard = new Uint8Array(ne);
+	const onHard = new Uint8Array(T.nv);
+	let any = 0;
+	for (let e = 0; e < ne; e++) {
+		const l = eLabel[e];
+		if (l >= 0 && eMark[l] & EDGE_SHARP) {
+			hard[e] = 1;
+			onHard[eV0[e]] = onHard[eV1[e]] = 1;
+			any++;
+		}
+	}
+	if (!any) return null;
+	/** @type {number[]} */
+	const corners = [];
+	for (let c = 0; c < fVert.length; c++) if (onHard[fVert[c]]) corners.push(c);
+	// union-find over the listed corners; an edge end (edge, which end) is shared by the two corners either side of it
+	const slotOf = new Int32Array(fVert.length).fill(-1);
+	for (let i = 0; i < corners.length; i++) slotOf[corners[i]] = i;
+	const parent = new Int32Array(corners.length);
+	for (let i = 0; i < parent.length; i++) parent[i] = i;
+	const find = (/** @type {number} */ i) => {
+		while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+		return i;
+	};
+	const first = new Int32Array(ne * 2).fill(-1);
+	for (let i = 0; i < corners.length; i++) {
+		const c = corners[i];
+		const q = c & ~3;
+		const k = c & 3;
+		const v = fVert[c];
+		// edge k joins corner k and k + 1; the corner's other edge is the one before it
+		for (const e of [fEdge[c], fEdge[q + ((k + 3) & 3)]]) {
+			if (hard[e]) continue;
+			const end = e * 2 + (eV0[e] === v ? 0 : 1);
+			if (first[end] < 0) first[end] = i;
+			else parent[find(i)] = find(first[end]);
+		}
+	}
+	const fanOfRoot = new Int32Array(corners.length).fill(-1);
+	const fan = new Uint32Array(corners.length);
+	let fanCount = 0;
+	for (let i = 0; i < corners.length; i++) {
+		const r = find(i);
+		if (fanOfRoot[r] < 0) fanOfRoot[r] = fanCount++;
+		fan[i] = fanOfRoot[r];
+	}
+	return { corner: Uint32Array.from(corners), fan, fanCount };
+}
+
+/**
+ * Write the split normals over a corner-layout normal buffer (3 per quad corner, the surface's layout): every
+ * listed corner gets its fan's normal (the area-weighted sum of the fan's quads, as `computeNormals` weights).
+ * @param {{ quads: Uint32Array, split?: { corner: Uint32Array, fan: Uint32Array, fanCount: number } | null }} refiner
+ * @param {ArrayLike<number>} pos refined rows @param {Float32Array} N
+ */
+export function applySplitNormals(refiner, pos, N) {
+	const sp = refiner.split;
+	if (!sp) return;
+	const acc = new Float64Array(sp.fanCount * 3);
+	const s = [0, 0, 0];
+	for (let i = 0; i < sp.corner.length; i++) {
+		s[0] = s[1] = s[2] = 0;
+		addQuadNormal(refiner.quads, pos, sp.corner[i] & ~3, s);
+		const o = sp.fan[i] * 3;
+		acc[o] += s[0];
+		acc[o + 1] += s[1];
+		acc[o + 2] += s[2];
+	}
+	for (let o = 0; o < acc.length; o += 3) {
+		const l = Math.hypot(acc[o], acc[o + 1], acc[o + 2]) || 1;
+		acc[o] /= l;
+		acc[o + 1] /= l;
+		acc[o + 2] /= l;
+	}
+	for (let i = 0; i < sp.corner.length; i++) {
+		const o = sp.fan[i] * 3;
+		const at = sp.corner[i] * 3;
+		N[at] = acc[o];
+		N[at + 1] = acc[o + 1];
+		N[at + 2] = acc[o + 2];
+	}
 }
 
 /** cage positions by column, read from the kernel @param {{ cageVertexIds: Int32Array }} refiner @param {MeshKernel} mesh

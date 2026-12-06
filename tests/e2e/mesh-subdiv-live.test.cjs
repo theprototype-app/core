@@ -162,10 +162,13 @@ h.run(async () => {
 		requestAnimationFrame(tick);
 		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 		worst = 0;
+		// the default line is 100 ms predicted; a fast machine builds this cage in less, so the row forces the Worker
+		view.setWorkerThresholdForTest(0);
 		s.subdivProp.setSubdivision(o.uuid, { levels: 2 });
 		const until = performance.now() + 20000;
 		while (performance.now() < until && !(view.surfaceOf(o.uuid) && view.viewState().find((e) => e.uuid === o.uuid)?.quads === 86400)) await new Promise((r) => requestAnimationFrame(r));
 		on = false;
+		view.setWorkerThresholdForTest(null);
 		const after = view.viewCounts();
 		const got = view.surfaceOf(o.uuid);
 		const have = got ? Array.from(got.geometry.attributes.position.array.slice(0, 3000)) : [];

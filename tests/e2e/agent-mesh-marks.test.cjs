@@ -14,6 +14,23 @@ const agentDir = path.join(root, 'tools/agent');
 const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
 const BASE = h.URL.replace(/\/+$/, '');
 
+/** surface points of the object's drawn subdivision where the corners meeting there do not share one normal; -1 = no
+ * surface drawn @param {any} page @param {string} uuid */
+const splitPoints = (page, uuid) =>
+	page.evaluate((u) => {
+		const geo = window.__tp.test.v1.subdivProp.subdivViewNow()?.surfaceOf(u)?.geometry;
+		if (!geo) return -1;
+		const P = geo.attributes.position.array;
+		const N = geo.attributes.normal.array;
+		const at = new Map();
+		for (let i = 0; i < P.length; i += 3) {
+			const k = `${P[i].toFixed(5)},${P[i + 1].toFixed(5)},${P[i + 2].toFixed(5)}`;
+			if (!at.has(k)) at.set(k, new Set());
+			at.get(k).add(`${N[i].toFixed(4)},${N[i + 1].toFixed(4)},${N[i + 2].toFixed(4)}`);
+		}
+		return [...at.values()].filter((s) => s.size > 1).length;
+	}, uuid);
+
 /** the host's stored marks on one object + its health in a fresh read @param {any} page @param {string} uuid */
 const onHost = (page, uuid) =>
 	page.evaluate((u) => {
@@ -96,9 +113,18 @@ h.run(async () => {
 			await h.eventually(() => onHost(A.page, box), (x) => x?.creased === 4, '1. the host stores 4 creased edges', 20000);
 		});
 		await section('2. mark sharp + seam, then clear the seam', async () => {
+			// lane mesh-followups: with the live subdivision on, a sharp mark the AI sets is a line of split normals
+			await A.page.evaluate(async (u) => {
+				const sp = window.__tp.test.v1.subdivProp;
+				(await sp.loadSubdivView()).setPreviewDropForTest(0);
+				sp.setSubdivision(u, { levels: 2 });
+			}, box);
+			await h.eventually(() => splitPoints(A.page, box), (n) => n === 0, '2. premise: the creased, unmarked box draws a level-2 surface with no split normals (counterfactual)', 20000);
 			const r = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'mark', sharp: true, seam: true }] }));
 			h.check(!r.error, '2. op mark {sharp, seam} runs: ' + short(r));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.sharp === 4 && x.seams === 4 && x.creased === 4, '2. the host stores 4 sharp + 4 seams, the creases kept', 20000);
+			await h.eventually(() => splitPoints(A.page, box), (n) => n === 16, '2. the subdivided surface splits its normals along the 4 sharp edges (16 points at level 2)', 20000);
+			await A.page.evaluate((u) => window.__tp.test.v1.subdivProp.setSubdivision(u, null), box);
 			const c = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'mark', seam: false }] }));
 			h.check(!c.error, '2. op mark {seam: false} runs: ' + short(c));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.seams === 0 && x.sharp === 4, '2. the seams are cleared, sharp kept', 20000);

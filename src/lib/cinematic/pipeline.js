@@ -312,8 +312,14 @@ export async function buildPipeline(o) {
 /**
  * 106: the per-material MRT override that flags a baked object's pixels (velocity.z = 1; every other object
  * writes 0 there: three pads the vec2 velocity as (x, y, 0, 1)). One node, shared by every baked material.
+ * The colour rides along under `output` (a pass's own target) and '' (the renderer's unnamed frame-buffer
+ * target): three also builds this MRT ALONE into any target drawn or compiled without an MRT (the view's
+ * warm-up compileAsync, a layer pass), keeps only the members whose names match the target's textures, and
+ * r187 turns "none matched" into an empty WGSL output struct, which fails the module and drops the view.
+ * Merged into the scene pass's MRT the two colour keys change nothing ('output' is the same node, '' matches
+ * no named texture).
  * @param {any} T three/tsl
  */
 export function bakedMrt(T) {
-	return T.mrt({ velocity: T.vec4(T.velocity, T.float(1), T.float(1)) });
+	return T.mrt({ output: T.output, '': T.output, velocity: T.vec4(T.velocity, T.float(1), T.float(1)) });
 }

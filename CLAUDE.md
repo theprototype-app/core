@@ -4160,10 +4160,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the last-seconds frames at Start, is NOT given back on close (`returnMoment(frames, true)`; closing an unmade take
   asks once), and is stopped and KEPT when Play ends under it ('ended'). `momentStatus` carries `canTake`, `taking`,
   `takeSeconds`, `takeMax`; `momentStores.toggleMomentTake` is the one entry (the buffer registers the handler).
+  `MomentButton.svelte` is LAZY now (PlayBanner / EmbedChrome import it once `momentStatus.loaded`): with the record
+  button in the boot Play was 0.6 KB over its budget; lazy, boot is play -0.1 KB / editor +0.0 KB gz vs v1.93.0.
   (2) IDLE COST: "Recording the last 10 s" is DEFAULT OFF, under a NEW key `moment:lastSeconds` (1.93 wrote
   `moment:record` = '1' on every load, so the old key says nothing and is removed). Off = no tap, no worker, no frame
-  until Start. The numbers are in the store's comment (4090 slot: no fps cost at 1x; 6x throttle 57.7 -> 55.8 fps,
-  a busy scene at 4x 37 -> 32 fps). A suite about the last seconds seeds `'moment:lastSeconds': '1'`.
+  until Start. The numbers are in the store's comment (4090 slot: no fps cost at 1x; CPU-throttled 4-6x a small,
+  uneven cost: 0 to -4 fps between runs). A suite about the last seconds seeds `'moment:lastSeconds': '1'`.
   (3) QUALITY: `momentCore.MOMENT_QUALITY_PRESETS` Small / Standard / High = what is CAPTURED (480 px 10 fps /
   640 px 15 fps / 960 px 30 fps; a phone keeps its small frame) and what each file is written at (GIF 360/640/720 px
   at 10/15/20 fps; MP4 at the capture size, bitrate `momentVideoBitrate` = 0.07 / 0.1 / 0.2 bits per pixel per frame with a

@@ -23,11 +23,13 @@ function readSetting() {
 /**
  * SM3: "Recording the last 10 s" — this device keeps a rolling 10 s of the game view while you
  * play (LOCAL, never replicated). Off = nothing is captured at all until the person starts a take.
- * DEFAULT OFF since moment-capture-controls (owner, 6 Dec 2026: "it seems to drain resources"): measured
- * on a 4090 slot the always-on buffer costs no frame rate at full speed, but at 6x CPU throttle (a slow
- * laptop) it took 57.7 -> 55.8 fps and doubled the long frames, for a feature most Play sessions never
- * use. Start / Stop needs no buffer, so the default is zero cost until Start; this switch turns the
- * last seconds back on for whoever wants F8.
+ * DEFAULT OFF since moment-capture-controls (owner, 6 Dec 2026: "it seems to drain resources"). Measured
+ * on a 4090 slot (ABAB, 10 s windows): no frame-rate cost at full speed (60 -> 60 fps; 0.04 ms of main
+ * thread a frame, 15 view copies a second and their JPEG encodes on a worker, a few % of one core). With
+ * the CPU throttled 4-6x the cost is small and uneven: one run lost 2 fps of 58 and 4 of 37 with the
+ * buffer on, another was inside its own noise. Small, but paid by every Play session for something most
+ * never use, and Start / Stop needs no buffer: so the default is ZERO cost until Start, and this switch
+ * turns the last seconds back on for whoever wants F8.
  * @type {import('svelte/store').Writable<boolean>}
  */
 export const momentRecording = writable(readSetting());
@@ -53,7 +55,16 @@ export const momentRecording = writable(readSetting());
  *   takeSeconds?: number, takeMax?: number}} MomentStatus
  * @type {import('svelte/store').Writable<MomentStatus>}
  */
-export const momentStatus = writable({ on: false, reason: 'idle', seconds: 0, loaded: false, canTake: false, taking: false, takeSeconds: 0, takeMax: 0 });
+export const momentStatus = writable({
+	on: false,
+	reason: 'idle',
+	seconds: 0,
+	loaded: false,
+	canTake: false,
+	taking: false,
+	takeSeconds: 0,
+	takeMax: 0
+});
 
 /**
  * A LOCAL choice out of a short list, remembered on this device (never replicated, never in a file).
@@ -93,8 +104,16 @@ function localChoice(key, values, fallback) {
  */
 export const MOMENT_QUALITY_KEY = 'moment:quality';
 export const MOMENT_LOGO_KEY = 'moment:logo';
-export const momentQuality = localChoice(MOMENT_QUALITY_KEY, /** @type {const} */ (['small', 'standard', 'high']), 'standard');
-export const momentLogo = localChoice(MOMENT_LOGO_KEY, /** @type {const} */ (['small', 'big', 'off']), 'small');
+export const momentQuality = localChoice(
+	MOMENT_QUALITY_KEY,
+	/** @type {const} */ (['small', 'standard', 'high']),
+	'standard'
+);
+export const momentLogo = localChoice(
+	MOMENT_LOGO_KEY,
+	/** @type {const} */ (['small', 'big', 'off']),
+	'small'
+);
 
 /** the buffer's Start / Stop (momentBuffer.js sets it once it has loaded) @type {null | (() => boolean)} */
 let takeHandler = null;

@@ -3,10 +3,17 @@
 // 'small' = the mark in a round pill (the default), 'big' = the mark and the address people can type.
 // Where it goes is momentCore.momentLogoLayout (pure, unit-tested); this half only paints. Loaded LAZILY
 // by momentExport.js, and only when there is a logo to draw.
-import { BADGE_LOGO_BOX, BADGE_LOGO_ACCENT, BADGE_LOGO_BODY, BADGE_LOGO_LEG, BADGE_LOGO_TRIANGLE } from '../export/badgeLogo.js';
+import {
+	BADGE_LOGO_BOX,
+	BADGE_LOGO_ACCENT,
+	BADGE_LOGO_BODY,
+	BADGE_LOGO_LEG,
+	BADGE_LOGO_TRIANGLE
+} from '../export/badgeLogo.js';
 import { momentLogoLayout, MOMENT_LOGO_LABEL } from './momentCore.js';
 
-const FONT = (/** @type {number} */ px) => `600 ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+const FONT = (/** @type {number} */ px) =>
+	`600 ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
 
 /**
  * A painter for one output size: call it with the frame's 2D context after the frame is drawn.

@@ -294,9 +294,10 @@ export function momentAudioSlice(audio, start, seconds) {
 /**
  * A TAKE: the person presses Start, the view is recorded until Stop — or until one of these, whichever
  * comes first. 60 s because that is the longest clip the export dialog writes anywhere (recordingCore
- * MAX_DURATION) and what a chat or a social post takes; the byte cap is the MEMORY bound: the kept JPEGs
- * of 60 s measure about 30 MB at Standard and 110 MB at High on a desktop (4090 slot, 1280 x 800 view),
- * so 160 MB lets every preset reach 60 s there and stops a far busier picture before the tab is in danger.
+ * MAX_DURATION) and what a chat or a social post takes. The byte cap is the MEMORY bound, counted in kept
+ * JPEG bytes: a frame is 4 KB (a flat picture, measured: 3.3 MB for 60 s at Standard) to about 60 KB (a
+ * busy one) at Standard, so 60 s is at most ~55 MB there; High keeps 2.25x the pixels at twice the rate,
+ * up to ~240 MB for a busy minute — the 160 MB cap is what stops THAT take (at about 40 s) and nothing else.
  * A phone (or a device short of memory) gets 20 s — the phone export limit (videoExportCore
  * PHONE_MAX_SECONDS) — and 48 MB.
  */
@@ -309,7 +310,9 @@ export const MOMENT_GIF_MAX_SECONDS = 20;
 
 /** @param {boolean} [small] a phone, or a device short of memory @returns {{seconds: number, bytes: number}} */
 export function takeLimits(small = false) {
-	return small ? { seconds: TAKE_PHONE_MAX_SECONDS, bytes: TAKE_PHONE_MAX_BYTES } : { seconds: TAKE_MAX_SECONDS, bytes: TAKE_MAX_BYTES };
+	return small
+		? { seconds: TAKE_PHONE_MAX_SECONDS, bytes: TAKE_PHONE_MAX_BYTES }
+		: { seconds: TAKE_MAX_SECONDS, bytes: TAKE_MAX_BYTES };
 }
 
 /**
@@ -347,9 +350,33 @@ export function takeClock(seconds) {
  */
 export const MOMENT_QUALITIES = Object.freeze(['small', 'standard', 'high']);
 export const MOMENT_QUALITY_PRESETS = Object.freeze({
-	small: Object.freeze({ label: 'Small', side: 480, fps: 10, jpeg: 0.72, rollBytes: 16 * 1024 * 1024, gif: Object.freeze({ side: 360, fps: 10 }), video: Object.freeze({ side: 480, fps: 10, quality: 'low', bpp: 0.07, floor: 250_000 }) }),
-	standard: Object.freeze({ label: 'Standard', side: MOMENT_MAX_SIDE, fps: MOMENT_FPS, jpeg: MOMENT_JPEG_QUALITY, rollBytes: MOMENT_MAX_BYTES, gif: Object.freeze({ side: 640, fps: 15 }), video: Object.freeze({ side: 640, fps: 15, quality: 'medium', bpp: 0.1, floor: 500_000 }) }),
-	high: Object.freeze({ label: 'High', side: 960, fps: 30, jpeg: 0.88, rollBytes: 64 * 1024 * 1024, gif: Object.freeze({ side: 720, fps: 20 }), video: Object.freeze({ side: 960, fps: 30, quality: 'high', bpp: 0.2, floor: 1_000_000 }) })
+	small: Object.freeze({
+		label: 'Small',
+		side: 480,
+		fps: 10,
+		jpeg: 0.72,
+		rollBytes: 16 * 1024 * 1024,
+		gif: Object.freeze({ side: 360, fps: 10 }),
+		video: Object.freeze({ side: 480, fps: 10, quality: 'low', bpp: 0.07, floor: 250_000 })
+	}),
+	standard: Object.freeze({
+		label: 'Standard',
+		side: MOMENT_MAX_SIDE,
+		fps: MOMENT_FPS,
+		jpeg: MOMENT_JPEG_QUALITY,
+		rollBytes: MOMENT_MAX_BYTES,
+		gif: Object.freeze({ side: 640, fps: 15 }),
+		video: Object.freeze({ side: 640, fps: 15, quality: 'medium', bpp: 0.1, floor: 500_000 })
+	}),
+	high: Object.freeze({
+		label: 'High',
+		side: 960,
+		fps: 30,
+		jpeg: 0.88,
+		rollBytes: 64 * 1024 * 1024,
+		gif: Object.freeze({ side: 720, fps: 20 }),
+		video: Object.freeze({ side: 960, fps: 30, quality: 'high', bpp: 0.2, floor: 1_000_000 })
+	})
 });
 
 /** @param {unknown} v @returns {'small' | 'standard' | 'high'} */
@@ -367,7 +394,12 @@ export function momentCapturePlan(quality, phone = false) {
 	const q = coerceMomentQuality(quality);
 	const p = MOMENT_QUALITY_PRESETS[q];
 	if (!phone) return { side: p.side, fps: p.fps, jpeg: p.jpeg, rollBytes: p.rollBytes };
-	return { side: Math.min(p.side, q === 'high' ? 640 : MOMENT_PHONE_MAX_SIDE), fps: Math.min(p.fps, MOMENT_FPS), jpeg: p.jpeg, rollBytes: Math.min(p.rollBytes, MOMENT_MAX_BYTES) };
+	return {
+		side: Math.min(p.side, q === 'high' ? 640 : MOMENT_PHONE_MAX_SIDE),
+		fps: Math.min(p.fps, MOMENT_FPS),
+		jpeg: p.jpeg,
+		rollBytes: Math.min(p.rollBytes, MOMENT_MAX_BYTES)
+	};
 }
 
 /**
@@ -396,7 +428,13 @@ export function momentOutputPlan(quality, format, captured) {
 	const size = momentFrameSize(captured.w, captured.h, Math.min(want.side, long));
 	const fps = Math.min(want.fps, captured.fps > 0 ? captured.fps : want.fps);
 	const bitrate = format === 'gif' ? 0 : momentVideoBitrate(size, fps, q);
-	return { size, fps, quality: /** @type {any} */ (p.video.quality), limited: want.side > long + 1 || want.fps > fps, bitrate };
+	return {
+		size,
+		fps,
+		quality: /** @type {any} */ (p.video.quality),
+		limited: want.side > long + 1 || want.fps > fps,
+		bitrate
+	};
 }
 
 /**
@@ -431,8 +469,14 @@ export function momentLogoLayout(w, h, mode, textWidth) {
 	const size = ph - 2 * pad;
 	const font = Math.max(8, Math.round(ph * 0.46));
 	const gap = Math.round(ph * 0.2);
-	const tw = m === 'big' ? Math.ceil(textWidth ? textWidth(font) : font * 0.6 * MOMENT_LOGO_LABEL.length) : 0;
-	const pw = Math.min(w - 2 * margin, m === 'big' ? pad + size + gap + tw + Math.round(pad * 1.6) : ph);
+	const tw =
+		m === 'big'
+			? Math.ceil(textWidth ? textWidth(font) : font * 0.6 * MOMENT_LOGO_LABEL.length)
+			: 0;
+	const pw = Math.min(
+		w - 2 * margin,
+		m === 'big' ? pad + size + gap + tw + Math.round(pad * 1.6) : ph
+	);
 	const x = w - margin - pw;
 	const y = h - margin - ph;
 	const markX = m === 'big' ? x + pad : x + (pw - size) / 2;

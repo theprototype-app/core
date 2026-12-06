@@ -629,3 +629,60 @@ function splitTJunctions(tris, inv) {
 	}
 	return tris;
 }
+
+/**
+ * Q9 (cut faces wear the cutter's material): the material slot of every result triangle from its SOURCE.
+ * @param {Int32Array} source per result triangle: target triangle t -> t, cutter triangle t -> -(t + 1)
+ * @param {(t: number) => number} targetSlot the slot of target triangle t
+ * @param {(t: number) => number} cutterSlot the RESULT slot for cutter triangle t
+ * @returns {Int32Array}
+ */
+export function resultSlots(source, targetSlot, cutterSlot) {
+	const out = new Int32Array(source.length);
+	for (let i = 0; i < source.length; i++) {
+		const s = source[i];
+		out[i] = Math.max(0, (s >= 0 ? targetSlot(s) : cutterSlot(-s - 1)) | 0);
+	}
+	return out;
+}
+
+/**
+ * The stable order that puts triangles in slot order (`order[to] = from`), or null when they already are.
+ * Deterministic: equal slots keep their order, so two machines with the same result agree.
+ * @param {Int32Array} slots @returns {number[] | null}
+ */
+export function slotOrder(slots) {
+	let sorted = true;
+	for (let i = 1; i < slots.length && sorted; i++) if (slots[i] < slots[i - 1]) sorted = false;
+	if (sorted) return null;
+	return Array.from(slots, (_, i) => i).sort((a, b) => slots[a] - slots[b] || a - b);
+}
+
+/** the look fields two materials must share to be one slot after a boolean */
+const LOOK_NUMBERS = ['roughness', 'metalness', 'opacity', 'emissiveIntensity', 'side', 'alphaTest'];
+const LOOK_FLAGS = ['transparent', 'wireframe', 'flatShading', 'vertexColors'];
+const LOOK_MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
+
+/**
+ * Q9: do two materials LOOK the same (so a cutter that wears the target's look adds no slot)? Type, colours, the
+ * plain numbers and flags, and the same image per map (and its tiling). The same object is the same look.
+ * @param {any} a @param {any} b @returns {boolean}
+ */
+export function sameLook(a, b) {
+	if (a === b) return true;
+	if (!a || !b || a.type !== b.type) return false;
+	if (a.userData?.shaderGraph || b.userData?.shaderGraph) return false;
+	const hex = (/** @type {any} */ c) => (c?.isColor ? c.getHex() : null);
+	if (hex(a.color) !== hex(b.color) || hex(a.emissive) !== hex(b.emissive)) return false;
+	for (const k of LOOK_NUMBERS) if ((a[k] ?? null) !== (b[k] ?? null)) return false;
+	for (const k of LOOK_FLAGS) if (!!a[k] !== !!b[k]) return false;
+	for (const k of LOOK_MAPS) {
+		const x = a[k];
+		const y = b[k];
+		if (!x !== !y) return false;
+		if (!x) continue;
+		if ((x.source ?? x.image) !== (y.source ?? y.image)) return false;
+		if (x.repeat && y.repeat && (!x.repeat.equals(y.repeat) || !x.offset.equals(y.offset) || x.rotation !== y.rotation)) return false;
+	}
+	return true;
+}

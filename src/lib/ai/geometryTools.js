@@ -1973,10 +1973,11 @@ async function booleanObjectsTool(args) {
 	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
 	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
 	if (!r.ok) return { error: r.error, ...(done ? { note: done.note } : {}) };
-	const notes = [done?.note, r.oneSlot ? 'the result wears the first material slot only' : null, r.openEdges ? 'not closed: ' + r.openEdges + ' open edges (edit_mesh {summary: true} says where; merge then fill can close small gaps)' : null].filter(Boolean);
+	const notes = [done?.note, r.addedSlots ? `cut faces wear the cutter's material: ${r.addedSlots} material slot${r.addedSlots === 1 ? '' : 's'} added (${r.slots} in all)` : null, r.openEdges ? 'not closed: ' + r.openEdges + ' open edges (edit_mesh {summary: true} says where; merge then fill can close small gaps)' : null].filter(Boolean);
 	return {
 		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, closed: !r.openEdges, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
+		// Q9: cutter faces wear the cutter's material; said only when that added a slot to the target (one of the notes above)
 		...(notes.length ? { note: notes.join('; ') } : {}),
 		// fw-mesh-kernel K14: what the input guards did (inside out, mirrored, overlapping pieces), the toast's words
 		...(r.warnings?.length ? { warnings: r.warnings } : {})

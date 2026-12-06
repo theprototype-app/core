@@ -6,6 +6,69 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.93.0 — Agents together
+
+### Agents working side by side
+- Two AI agents in one session can talk to each other: reply / ask to an agent's id (or "agents" for all of them) reaches the other agent in about a second, with no shared file and no polling. A message to one agent goes to that agent only. <!-- #837 -->
+- `theprototype-agent watch inbox` and `watch file <Library path>` print one line per event, for Claude Code's Monitor. A line is only a notice; the message and the file text stay where they were. <!-- #837 -->
+- An agent can set its own label, task line and model name; the peer list shows every agent with them. <!-- #837 -->
+- No more lost text between agents that share a notes file: appending adds to the end in one step, a write made from an older read is refused with the current text instead of overwriting it, and an agent can wait for a file to change. <!-- #835 -->
+- Calls built by voice that send a number or a switch as text ("20", "true") just work. <!-- #835 -->
+- A second Connect from an agent that is already in the session keeps the session. <!-- #867 -->
+
+### Guided tours at your pace
+- AI apps get a short burst of screen actions, then a steady pace you choose in Settings > AI > Showing you things: Calm, Normal (default: one every 4 seconds) or Tour. Camera moves can be Slow, Normal or Instant. Closing, collapsing and Back are never counted; an AI can only slow itself down, only you raise the pace. <!-- #838 -->
+- Several steps go in one call with one Back. An AI can open a folder in your Explorer and pick a file there. On a phone an opened panel comes to the front. <!-- #838 -->
+- Back undoes only that app's own step, and the line names the app ("Claude Code opened Objects · Back"). <!-- #838 -->
+
+### AI together: questions on your screen
+- An AI can ask for Tour mode (10 minutes, no "always"); a chip shows the time left and Stop. <!-- #865 -->
+- An AI can answer a "Save changes?" question for you, close a code tab (never one with unsaved changes), post in the session Chat (marked as an AI; the person who invited an agent answers first) and lock what it works on. Each asks once per app; you can unlock anything, and the locks end when the agent leaves or goes idle. <!-- #865 -->
+- Undo one agent's steps at once from the AI window's Agent activity. Steps others made on top stay. <!-- #865 -->
+- The host or an admin can mute a person's AI lines in the Chat (Users > person > Moderation > Mute AI lines). This only hides them on screen; Unmute shows them again. <!-- #865 -->
+- The claude.ai connection caps screen actions at 120 a minute per connection. <!-- #865, cloud #588 -->
+- AI permission questions: review fixes. <!-- #857 -->
+
+### Settings and the AI
+- Every Settings row now has one AI tier: ask once, prepared for your press, never, or read only. A row an AI may not touch is refused by name with the reason; VR comfort rows, the pace and camera speed stay yours. Share materials, Peer hands and Include VR button are no longer refused by mistake, and an unknown name lists the five nearest rows. <!-- #855 -->
+- Spoken replies: the assistant reads its replies aloud. The speaker button in the AI window and the VR AI panel (and Settings > AI > Voice) switch it on. Choose the engine: browser voice (default), OpenAI, or your own OpenAI-style speech server; a voice per language (English, Russian). Esc, the mic, Stop or a new message cut it off at once. An AI app can switch "Speak replies" on or off for this device after the usual ask-once question. <!-- #852 -->
+- Docs: a new page, "What an AI can do in ThePrototype", generated from the app's own code. A test keeps it in step with every release. <!-- #854 -->
+
+### The AI's mesh and answer options
+- Edit answers are short by default (`verbose: true` brings back boxes, sizes and counts): about 58 % fewer tokens on a typical build. Status says whether the simulation runs and when each agent last called; a screenshot's camera is in millimetres; a tube ring comes from a few numbers. Tubes made by an AI now appear in the right place for everyone. <!-- #851 -->
+- edit_mesh can keep your Edit Mesh in the mode you chose and switch its tab, skip a failing step instead of undoing the whole call, pick the outer faces, the largest piece or a union of picks, and answer the mesh facts after an edit, naming flipped, zero-area and non-manifold faces by index. Smooth subdivide says how big the result will be before it runs; a boolean closes Edit Mesh first. <!-- #850 -->
+- The AI can bake what a Script node does to a rigged model's bones into a .tpanim clip. The clip plays without the script and can be trimmed, split, joined, downloaded and shared like any clip. Only the bones are recorded. <!-- #863 -->
+- Agent repl: a model that takes images gets the same screenshot tool as MCP mode, so a local model can check its work; `--max-steps <n>` (AGENT_MAX_STEPS) lets slow local models take longer turns (default 12); at the cap the repl says so and `continue` goes on. <!-- agent-repl-eyes-steps -->
+
+### Connect bar
+- One AI icon (with a count from two up) opens one list: Claude through the AI assistant window and each agent, with Stop / Mute; a row opens the people list at that agent. <!-- #858 -->
+- The bar, its drawer and the toolbar show the same counts, and the people icon stands by its number. A floating bar keeps floating when a sidebar opens (compact, or on its own line) and never runs off the screen; a pinned bar grows instead of covering the toolbar. <!-- #858 -->
+- Agent camera markers are hidden for viewers unless they turn helpers on; the particles notice shows only with particles; an AI's file edit is one short line naming the editor. A light helper whose light was replaced no longer draws at the floor. <!-- #858 -->
+
+### Music
+- Play the music devices from a MIDI keyboard: Music toolbox > MIDI input > Connect MIDI keyboard. Everyone hears it; the sustain pedal works. The browser asks only when you press Connect. <!-- #861 -->
+- A piano roll for every device that plays notes: a looping clip of 1 to 8 bars on the shared transport. <!-- #861 -->
+- Filter cutoffs in Music FX and Music Voice move evenly across low, middle and high. <!-- #861 -->
+
+### VR and phone AR
+- Phone AR (AR table, Join the room, Film's AR walk) no longer runs the headset walker: the phone's view stays on the room, and a phone joining a headset's room lines up at the floor (it read up to 1.6 m off before). <!-- #848 -->
+- Play here in a headset keeps you standing on the surface you picked. <!-- #849 -->
+- Picking from the headset's radial with the stick no longer teleports you when you let go: the teleport waits for the stick to come back to centre. <!-- #849 -->
+
+### Dependencies and build
+- SvelteKit 3.4.1, Vite 8.4.1, Tailwind CSS 4.3.5, threlte 8.7 / extras 9.23, three-vrm 3.6.1, postprocessing 6.39.6, mediabunny 1.66.5, Lucide 1.82, Playwright 1.65.2 and other tooling. The WebXR test emulator moves to 2.9.2. <!-- deps, #848 -->
+- Fewer, larger boot chunks: the export lists 26 fewer files; boot is 3.7 KB smaller on play and 16 KB on the editor (gzip). No behaviour change. <!-- #862 -->
+
+### For AI agents and developers
+- Connected apps: no new tool names; new actions and fields on existing tools. files: append, version, ifVersion; wait_for_edit: path; every tool answers `coerced` for numbers and switches read from text. show: steps, pace, remaining / retryAfterMs / pace on every answer, dialog, code state close_tab, preference by tier and "speak_replies". reveal: open, select. run: ui lists open dialogs, say to chat. update_objects: lock. reply / ask: to an agent id or "agents". status: name, task, model (agent package), agents. what_can_you_do: tool by name or family. edit_mesh: onError, summary, keepMode, view, select outer / largest / list. edit_clip: op bake. edit answers: verbose. create_shape tube: ring. <!-- #835, #837, #838, #850, #851, #852, #855, #863, #865 -->
+- Local agent (agent package): `watch inbox`, `watch file`, `--max-steps`, `--vision on` for models that do not say they take images, and a repl screenshot tool. <!-- #837, agent-repl-eyes-steps -->
+- The connector's tool listing stays under its 116,000-byte budget. <!-- #851 -->
+- Module SDK: `api.audio.onMidi` / `midi()`, `heldNotes`, `onTransport`, `importSample`, `scale: 'log'` on range params. <!-- #861 -->
+
+### Compatibility
+- **Scene files**: no format change. <!-- CHECK: integrator confirms with compat.sh -->
+- **Sessions**: a peer on 1.92.x still joins and works with 1.93; the new AI features need the peers' tabs on 1.93. <!-- CHECK: late-joiner-compat result -->
+
 ## 1.92.3 — Agent starts on a machine without Chromium
 
 - The agent package (@theprototype/agent) starts on a machine with no Chromium: it downloads Playwright's browser itself (the full Chromium when started with `--headed`), and its install hints name the exact playwright-core version it uses. Update it to 1.92.3 if the agent stopped at launch.

@@ -152,7 +152,7 @@ import {
 	meshHealthLine,
 	meshHealthFacts
 } from './faceEditState';
-import { applyMeshGeo, smoothWeldedNormals, meshNormals, smoothShaded, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
+import { applyMeshGeo, peerMeshEdits, staleMeshStepWords, smoothWeldedNormals, meshNormals, smoothShaded, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
 import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
@@ -6549,7 +6549,8 @@ function meshGeoEntry(uuid, before, after) {
 		shareIds(b, prev?.after, prev?.before);
 		shareIds(a, b, prev?.after);
 	}
-	return { kind: 'meshgeo', uuid, before: b, after: a };
+	// Q10: the step remembers how many peer edits this object had seen (its undo is refused when that moved)
+	return { kind: 'meshgeo', uuid, before: b, after: a, peerRev: peerMeshEdits(uuid) };
 }
 
 /**
@@ -8779,6 +8780,13 @@ export function cancelFaceAdjust() {
 
 // undo/redo replays meshgeo snapshots through the same apply + broadcast path
 registerHistoryKind('meshgeo', (entry, state) => {
+	// Q10: someone else changed this mesh after the step was made (or undone): replaying its snapshot would take
+	// their edit away without a word. Refuse with words; history drops the step (it does not block the stack).
+	if (entry.peerRev !== undefined && peerMeshEdits(entry.uuid) !== entry.peerRev) {
+		entry.refused = staleMeshStepWords(state === entry.before);
+		showToast(entry.refused);
+		return false;
+	}
 	// 15-G / M1: a topology op stores {positions, groups, uvs} so a multi-material
 	// TEXTURED mesh keeps its slots and mapping through undo/redo; every other
 	// producer (sculpt strokes, vertex drags, VR grabs) still stores a bare

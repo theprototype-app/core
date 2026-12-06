@@ -15,7 +15,7 @@ const { objectsGroup, globalScene, TControls } = await import('../../src/stores/
 const { peers } = await import('../../src/stores/appStore');
 const history = await import('../../src/lib/history.js');
 const fe = await import('../../src/lib/faceEdit.js');
-const { applyMeshGeo } = await import('../../src/lib/meshGeoApply.js');
+const { applyMeshGeo, applyPeerMeshGeo } = await import('../../src/lib/meshGeoApply.js');
 const { session } = await import('../../src/lib/editSessionState.js');
 const { sealEditHistorySession } = await import('../../src/lib/editSession.js');
 const ops = await import('../../src/lib/meshOps/index.js');
@@ -241,19 +241,62 @@ describe('bugs', () => {
 		expect(cap).toBe(6);
 	});
 
-	it.fails('BUG-S4: undo of my step silently reverts a LATER edit a peer made to the same object (no stamp, no rebase)', () => {
-		const m = texturedBox();
-		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
-		// a peer then shifts the whole mesh 1 m in x (positions-only meshgeo, e.g. a sculpt stroke / vertex drag)
-		const p = Float32Array.from(live(m.uuid).geometry.attributes.position.array);
+	// Q10: a peer's meshgeo comes in through applyPeerMeshGeo (peerHandler's receive), which counts it as someone else's edit
+	const peerShiftsX = (uuid) => {
+		const p = Float32Array.from(live(uuid).geometry.attributes.position.array);
 		for (let i = 0; i < p.length; i += 3) p[i] += 1;
-		applyMeshGeo(m.uuid, p.buffer);
-		history.undo();
-		const after = live(m.uuid).geometry.attributes.position.array;
+		applyPeerMeshGeo(uuid, p.buffer);
+	};
+	const minXOf = (uuid) => {
+		const after = live(uuid).geometry.attributes.position.array;
 		let minX = Infinity;
 		for (let i = 0; i < after.length; i += 3) minX = Math.min(minX, after[i]);
-		// correct: the peer's shift survives my undo (or the undo is refused); found: minX is back at -0.5
-		expect(minX, 'min x after my undo (peer shifted everything to >= 0.5)').toBeGreaterThan(0.4);
+		return minX;
+	};
+
+	it('S4 (Q10): undo of my step after a peer edited the same mesh is refused with words; the peer edit stays, the step leaves the stack', () => {
+		const m = texturedBox();
+		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
+		const mine = get(history.undoStack).at(-1);
+		expect(mine.peerRev, 'the step remembers the peer-edit count').toBe(0);
+		peerShiftsX(m.uuid);
+		const sentBefore = sent.length;
+		history.undo();
+		expect(minXOf(m.uuid), 'min x after my undo (peer shifted everything to >= 0.5)').toBeGreaterThan(0.4);
+		expect(mine.refused).toBe('Undo skipped: someone else changed this mesh after your step');
+		expect(get(history.undoStack).includes(mine), 'dropped, not left blocking the stack').toBe(false);
+		expect(history.redoSteps().includes(mine)).toBe(false);
+		expect(sent.length, 'a refused undo sends nothing').toBe(sentBefore);
+	});
+
+	it('S4 (Q10): a step made AFTER the peer edit still undoes (back to the peer state); with no peer edit undo and redo go as before', () => {
+		const m = texturedBox();
+		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
+		history.undo();
+		history.redo();
+		expect(get(history.undoStack).length).toBe(1);
+		peerShiftsX(m.uuid);
+		const peerState = Float32Array.from(live(m.uuid).geometry.attributes.position.array);
+		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(live(m.uuid).geometry), { amount: 0.3 }).ok).toBe(true);
+		expect(get(history.undoStack).at(-1).peerRev).toBe(1);
+		history.undo();
+		expect(Array.from(live(m.uuid).geometry.attributes.position.array)).toEqual(Array.from(peerState));
+		history.undo(); // the older step is stale now
+		expect(minXOf(m.uuid)).toBeGreaterThan(0.4);
+		expect(get(history.undoStack).length).toBe(0);
+	});
+
+	it('S4 (Q10): redo is refused the same way when the peer edit came after my undo', () => {
+		const m = texturedBox();
+		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
+		history.undo();
+		const step = history.redoSteps().at(-1);
+		peerShiftsX(m.uuid);
+		const held = Array.from(live(m.uuid).geometry.attributes.position.array);
+		history.redo();
+		expect(step.refused).toBe('Redo skipped: someone else changed this mesh after your step');
+		expect(Array.from(live(m.uuid).geometry.attributes.position.array)).toEqual(held);
+		expect(history.redoSteps().length).toBe(0);
 	});
 
 	it.fails('BUG-S5: two peers committing the same mesh concurrently end DIVERGED (meshgeo has no version/sequence stamp)', () => {

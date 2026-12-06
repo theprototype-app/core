@@ -246,13 +246,23 @@ export function rollbackTo(mark) {
  * order would be a lie. False when the entry is gone (already undone, or evicted).
  * @param {any} entry
  */
+/**
+ * Q10: the words a step (or a member of a composite step) was refused with, e.g. "Undo skipped: someone else
+ * changed this mesh after your step". Undefined when nothing in it was refused.
+ * @param {any} step @returns {string | undefined}
+ */
+export function refusalOf(step) {
+	return step?.refused ?? step?.entries?.map(refusalOf).find(Boolean);
+}
+
 export function undoEntry(entry) {
 	const stack = get(undoStack);
 	const at = stack.indexOf(entry);
 	if (at < 0) return false;
 	if (at === stack.length - 1) {
 		undo();
-		return !get(undoStack).includes(entry);
+		// went = it is on the redo stack now (Q10: a step refused with words leaves both stacks and did NOT go)
+		return get(redoStack).includes(entry);
 	}
 	undoStack.update((list) => list.filter((e) => e !== entry));
 	applying = true;
@@ -457,7 +467,7 @@ export function endHistorySession(mode = 'collapse', label = 'Mesh edit') {
 		// sessions take the composite path below, which replays each sub-entry
 		// through its own kind
 		if (!sameState(first.before, last.after))
-			recordEntry({ kind: 'meshgeo', uuid: first.uuid, before: first.before, after: last.after });
+			recordEntry({ kind: 'meshgeo', uuid: first.uuid, before: first.before, after: last.after, ...(first.peerRev !== undefined ? { peerRev: first.peerRev } : {}) }); // Q10: the session's FIRST count, so a peer edit inside it refuses the sealed step
 		return;
 	}
 	recordEntry({ kind: 'session', label, entries, before: 'before', after: 'after' });

@@ -191,6 +191,25 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		expect(r.redo).toEqual([]);
 	});
 
+	it('Q10: a step refused with words (a peer changed that mesh since) is not reported as undone: the error carries the words', async () => {
+		const words = 'Undo skipped: someone else changed this mesh after your step';
+		history.registerHistoryKind('q10stale', (entry) => {
+			entry.refused = words;
+			return false;
+		});
+		const a = box('Crate');
+		move(a, 1);
+		history.recordEntry({ kind: 'q10stale', uuid: a.uuid, before: 0, after: 1 });
+		const ask = await undoLast({ press: 'undo' });
+		expect(answerNewestAsk('This time')).toBe(true);
+		const r = await undoLast({ press: 'undo', confirmId: ask.confirmId });
+		expect(r.undone).toBeUndefined();
+		expect(r.error).toContain(words);
+		expect(r.stale).toBe(true);
+		expect(a.position.x).toBe(1); // the step under it was not touched
+		expect(get(history.undoStack).length).toBe(1);
+	});
+
 	it('press asks the person first; This time lets it run; the next press does not ask', async () => {
 		const a = box('Crate');
 		move(a, 1);

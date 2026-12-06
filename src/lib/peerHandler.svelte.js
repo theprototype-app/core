@@ -13,7 +13,7 @@ import { applyBurst } from '$lib/particleRuntime';
 import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs } from '$lib/customNodes';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
-import { applyMeshGeo } from '$lib/meshGeoApply';
+import { applyPeerMeshGeo } from '$lib/meshGeoApply';
 import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
@@ -2277,7 +2277,7 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges);
+						applyPeerMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges);
 					}
 				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
 					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint

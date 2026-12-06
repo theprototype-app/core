@@ -13,6 +13,7 @@
 	import { speakReplies, loadSpeech } from '$lib/ai/aiState.js'
 	import { hapticPulse } from '$lib/vr/haptics.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
+	import { LUCIDE_NODES } from '$lib/vr/iconData.js'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vrRadialMenu'
 
@@ -43,6 +44,10 @@
 	})
 
 	onMount(() => mountVRAiPanel())
+
+	// the Hands-free button's icon (lucide audio-lines, ISC). Added from this lazy chunk, not iconData.js: that file is on
+	// the play page's boot, which has no bytes to spare (voice-hf-vr-phones)
+	;(LUCIDE_NODES as any)['audio-lines'] ??= ['M2 10v3', 'M6 6v11', 'M10 3v18', 'M14 8v7', 'M18 5v13', 'M22 10v3'].map((d) => ['path', { d }])
 
 	// voice-hf-vr-phones: HANDS-FREE in the headset, the same mode as the AI window's button (ai/handsFree.js, loaded
 	// with the speech modules on the first press through loadSpeech(): nothing of it is on a boot). The panel is the

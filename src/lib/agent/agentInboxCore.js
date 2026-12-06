@@ -163,6 +163,9 @@ export function createInbox(deps) {
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
 	let muted = false;
+	/** team-demo-fixes: Stop / Stop all from the Activity tab — who pressed it; every edit is refused until the agent
+	 * picks up its next message (work started from team files has no request to cancel, so this is what stops it) */
+	let halted = /** @type {null | {by: string, at: number}} */ (null);
 	/** the bridge's explicit status (null = derived) */
 	let forced = /** @type {string|null} */ (null);
 	/** how the agent is driven, from the bridge: {mode: 'mcp'|'repl', model?} */
@@ -288,7 +291,8 @@ export function createInbox(deps) {
 		const switched = msg.chatId !== lastChat;
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
-		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false };
+		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}) };
+		halted = null;
 		lastActive = now();
 		if (switched) {
 			const all = await threadOf(msg.chatId);
@@ -333,6 +337,18 @@ export function createInbox(deps) {
 				if (muted) queue.length = 0;
 				publishStatus(true);
 			}
+			return;
+		}
+		if (data.halt !== undefined) {
+			// team-demo-fixes: Stop (to me) / Stop all ('agents'): whoever may Stop a request may stop the agent's work
+			if (!toMe || data.halt !== true || deps.roleOf(from) === 'viewer') return;
+			for (let i = queue.length - 1; i >= 0; i--) if (mayStop(from, queue[i].from)) queue.splice(i, 1);
+			if (current && !current.done) {
+				current.cancelled = true;
+				for (const [k, s] of streams) if (s.replyTo === current.id) streams.delete(k);
+			}
+			halted = { by: from, at: now() };
+			publishStatus(true);
 			return;
 		}
 		if (data.cancel !== undefined) {
@@ -477,6 +493,7 @@ export function createInbox(deps) {
 			deps.send(turn);
 			remember(chatId, logEntry({ ...turn, kind: 'terminal', at }));
 			current = { id, chatId, from: me, role: null, via: 'cli', cancelled: false, done: false };
+			halted = null; // the person at the agent's own terminal says go
 			lastChat = chatId;
 			via = 'cli';
 		}
@@ -649,6 +666,13 @@ export function createInbox(deps) {
 	 * @param {string} name @param {boolean} isEdit
 	 */
 	function gate(name, isEdit) {
+		if (halted && isEdit)
+			return {
+				error: 'stopped',
+				cancelled: true,
+				stopped: true,
+				note: (deps.nameOf?.(halted.by) || 'The person') + ' pressed Stop in the Activity tab. Stop what you are doing (team-file work too) and change nothing more; say so in one short line, then call wait_for_message for the next one.'
+			};
 		if (!current || current.done) return null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };
@@ -699,6 +723,7 @@ export function createInbox(deps) {
 		state: () => ({
 			status: status(),
 			muted,
+			stopped: halted ? { ...halted } : null,
 			queued: queue.length,
 			waiting: waiters.size,
 			current: current ? { ...current } : null,

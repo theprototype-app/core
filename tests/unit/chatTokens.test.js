@@ -60,3 +60,48 @@ describe('mergeChat', () => {
 		expect(mergeChat([], many, 4).map((m) => m.id)).toEqual(['m6', 'm7', 'm8', 'm9']);
 	});
 });
+
+// 113-consent (fable-read-193): the `agent` mark of a Chat line is free text from the sending peer
+import { cleanAgentMark, receivedChatAuthor, chatAuthorName, AGENT_MARK_MAX } from '../../src/lib/chatTokens.js';
+import { readFileSync } from 'node:fs';
+
+describe('a Chat line\'s agent mark (fable-read-193)', () => {
+	it('is one plain short line: control and direction characters out, empty = no mark', () => {
+		expect(cleanAgentMark('  Claude \n')).toBe('Claude');
+		expect(cleanAgentMark('Ana‮ (host)⁦​')).toBe('Ana (host)');
+		expect(cleanAgentMark('a\nb\tc')).toBe('a b c');
+		expect(cleanAgentMark('​‮ ')).toBeUndefined();
+		expect(cleanAgentMark('')).toBeUndefined();
+		expect(cleanAgentMark({ toString: () => 'x' })).toBeUndefined();
+		expect([...String(cleanAgentMark('x'.repeat(500)))].length).toBe(AGENT_MARK_MAX);
+	});
+	it('a marked line is from the peer whose connection carried it, whatever `sender` says', () => {
+		expect(receivedChatAuthor('mallory', { sender: 'ana1', agent: 'Claude' })).toEqual({ sender: 'mallory', agent: 'Claude' });
+		expect(receivedChatAuthor('ana1', { sender: 'ana1', agent: ' Claude‮ ' })).toEqual({ sender: 'ana1', agent: 'Claude' });
+	});
+	it('an unmarked line (or a mark that cleans to nothing) is read as before', () => {
+		expect(receivedChatAuthor('p1', { sender: 'p1' })).toEqual({ sender: 'p1' });
+		expect(receivedChatAuthor('p1', { sender: 'p1', agent: '​' })).toEqual({ sender: 'p1' });
+		expect(receivedChatAuthor('p1', { sender: 'p1', agent: 7 })).toEqual({ sender: 'p1' });
+	});
+	it('the name over a line says whose AI wrote when it came from another person\'s tab', () => {
+		expect(chatAuthorName({ agent: 'Claude', senderName: 'Ana' })).toBe('Claude (agent) · Ana');
+		expect(chatAuthorName({ agent: 'Ana', senderName: 'Mallory' })).toBe('Ana (agent) · Mallory');
+		// my own connector's line, an agent peer's own line, an agent of the same name: the approved words alone
+		expect(chatAuthorName({ agent: 'Claude', mine: true, own: 'Me' })).toBe('Claude (agent)');
+		expect(chatAuthorName({ agent: 'Builder', senderName: 'Builder', senderIsAgent: true })).toBe('Builder (agent)');
+		expect(chatAuthorName({ agent: 'Claude', senderName: 'claude' })).toBe('Claude (agent)');
+		expect(chatAuthorName({ agent: 'Claude', senderName: '' })).toBe('Claude (agent)');
+		// a person's line is unchanged
+		expect(chatAuthorName({ mine: true, own: 'Me' })).toBe('Me');
+		expect(chatAuthorName({ mine: true })).toBe('You');
+		expect(chatAuthorName({ senderName: 'Ana' })).toBe('Ana');
+	});
+	it('the receive path, the store and the Chat tab use them', () => {
+		const src = (/** @type {string} */ p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
+		expect(src('src/lib/peerHandler.svelte.js')).toMatch(/const \{ sender, agent \} = receivedChatAuthor\(conn\.peer, data\);/);
+		expect(src('src/lib/peerHandler.svelte.js')).not.toMatch(/type: 'received', sender: data\.sender/);
+		expect(src('src/stores/appStore.js').match(/cleanAgentMark\(/g)?.length).toBeGreaterThanOrEqual(3);
+		expect(src('src/components/menu/ChatSession.svelte')).toMatch(/chatAuthorName\(\{ agent: m\.agent/);
+	});
+});

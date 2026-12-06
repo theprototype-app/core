@@ -10,7 +10,8 @@
 	import Icon from '../ui/Icon.svelte';
 	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
 	import { peers, messages, username, userdata } from '../../stores/appStore';
-	import { expandShortcodes, tokenizeChat, shortcodeSuggestions, mentionSuggestions } from '$lib/chatTokens';
+	import { expandShortcodes, tokenizeChat, shortcodeSuggestions, mentionSuggestions, chatAuthorName } from '$lib/chatTokens';
+	import { isAgentPeer } from '$lib/inviteStore.js';
 	import { isLocked } from '../../stores/sceneStore';
 	import { nameOf, peerColor } from '$lib/lockControl';
 	import { archiveView, viewLog } from '$lib/chat/chatSaves.js';
@@ -124,7 +125,11 @@
 	const isNote = (m: any) => m.type === 'info' || m.type === 'system' || m.type === '';
 	// a saved line keeps the name its author had (they may have left, or come back under a new id)
 	// 113-consent row 5: a line an agent posted is marked as from the agent, also in the tab it was posted from
-	const authorName = (m: any) => (m.agent ? m.agent + ' (agent)' : m.sender === $peers?.peer?.id ? $username || 'You' : m.name || nameOf(m.sender));
+	// fable-read-193: a line from another person's connector says whose AI wrote ("Claude (agent) · Ana")
+	const authorName = (m: any) => {
+		const mine = m.sender === $peers?.peer?.id;
+		return chatAuthorName({ agent: m.agent, mine, own: $username, senderName: mine ? '' : m.name || nameOf(m.sender), senderIsAgent: !mine && isAgentPeer(m.sender) });
+	};
 	const stamp = (m: any) => {
 		const t = m.at ?? m.ts;
 		if (!t) return '';

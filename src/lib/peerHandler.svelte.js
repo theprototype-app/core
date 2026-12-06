@@ -38,6 +38,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
 import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
 import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
+import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
 import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
@@ -1629,9 +1630,10 @@ export class PeerConnection {
 					// 37 R15: `id` + `at` are additive (an older peer sends neither; addMessage mints)
 					// 113-consent row 5: `agent` marks a line an agent posted (it only LOWERS trust, so it is believed); a muted
 					// agent peer's line is not shown; an agent page hands lines that @mention it to its inbox (wait_for_message)
-					const agent = typeof data.agent === 'string' && data.agent ? data.agent.slice(0, 64) : undefined;
+					// fable-read-193: the mark is cleaned, and a marked line is from the peer whose connection carried it
+					const { sender, agent } = receivedChatAuthor(conn.peer, data);
 					if (!(agent && agentMutedPeer(conn.peer))) {
-						addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
+						addMessage({message: data.message, type: 'received', sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
 						if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveChatLine(conn.peer, data)).catch(() => {});
 					}
 				} else if(data.type == 'getchat') {

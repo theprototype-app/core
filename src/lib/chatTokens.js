@@ -185,3 +185,41 @@ export function mergeChat(mine, incoming, cap = 200) {
 	all.sort((a, b) => (a.at ?? a.ts ?? 0) - (b.at ?? b.ts ?? 0) || String(a.id ?? '').localeCompare(String(b.id ?? '')));
 	return all.slice(-cap);
 }
+
+// 113-consent (fable-read-193): the `agent` mark of a Chat line. The mark is free text from the sending peer, so a
+// receiver (1) cleans it to one short plain line, (2) ties a marked line to the connection it came over (the `sender`
+// field of a marked line is never believed: the host's "Mute AI lines" filters on it), and (3) shows whose AI wrote.
+export const AGENT_MARK_MAX = 64;
+
+/** the mark as one plain line (control and direction characters out), or undefined = no mark @param {unknown} v */
+export function cleanAgentMark(v) {
+	if (typeof v !== 'string') return undefined;
+	const s = v
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return [...s].slice(0, AGENT_MARK_MAX).join('').trim() || undefined;
+}
+
+/**
+ * A received 'sent' line: who it is from and its mark. A marked line is from the peer whose connection carried it.
+ * @param {string} from the connection's peer id @param {any} data @returns {{sender: any, agent?: string}}
+ */
+export function receivedChatAuthor(from, data) {
+	const agent = cleanAgentMark(data?.agent);
+	return agent ? { sender: from, agent } : { sender: data?.sender };
+}
+
+/**
+ * The name over a Chat line. An agent's line says "<agent> (agent)"; when it came from another PERSON's tab (their
+ * connector, not an agent peer of its own) their name follows, so everyone can tell whose AI wrote.
+ * @param {{agent?: string, mine?: boolean, senderName?: string, senderIsAgent?: boolean, own?: string}} f
+ */
+export function chatAuthorName({ agent, mine, senderName, senderIsAgent, own }) {
+	const mark = cleanAgentMark(agent);
+	if (!mark) return mine ? own || 'You' : senderName || '';
+	const who = cleanAgentMark(senderName);
+	const fold = (/** @type {string} */ x) => x.toLowerCase().replace(/\s+/g, '');
+	if (mine || senderIsAgent || !who || fold(who) === fold(mark)) return mark + ' (agent)';
+	return mark + ' (agent) · ' + who;
+}

@@ -37,7 +37,7 @@ const SITES = {
 	'src/components/film/FilmMode.svelte': { person: 2 },
 	'src/components/menu/Connect.svelte': { person: 1 },
 	'src/components/menu/Toasts.svelte': { person: 4 },
-	'src/lib/agent/confirmGate.js': { person: 1 },
+	'src/lib/agent/confirmGate.js': { person: 2 }, // +1 fable-read-193: the inviter's Chat card is a sticky ask (the person's, withdrawn on expiry)
 	'src/lib/agent/meshRelay.js': { person: 1 }, // 1.92.2: the host's Allow for a guest's first mesh request (an ask card)
 	'src/lib/agentChat.js': { person: 1 },
 	'src/lib/agentLog.js': { person: 1 },

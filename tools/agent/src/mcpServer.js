@@ -18,6 +18,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { bridgeTools, connectorOnlyTools, mapHostTools, toolSignature, textResult, resultIsError } from './mcpTools.js';
 import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBridged, createPathPolicy } from './chat.js';
 import { parseLink, checkOrigin, redactText } from './link.js';
+import { parseProfile, listed, namesLine, nearestTool, fieldsOf } from './toolProfile.js';
 
 export const PKG_VERSION = (() => {
 	try {
@@ -66,6 +67,7 @@ export function catalogHostTools() {
  * @param {number} [opts.connectWaitMs]
  * @param {ImageSpool | null} [opts.spool] where chat images are written (null = no temp files)
  * @param {string[]} [opts.allowOrigins] servers beyond theprototype.app and this machine `connect` may open
+ * @param {string} [opts.tools] basic-profile-fix: 'full' (default) or 'basic' (16 tools listed, every tool still runs)
  * @param {string[]} [opts.allowDirs] folders (beyond the working directory and the spool) local `path`s may be in
  * @param {(m: string) => void} [opts.log]
  */
@@ -75,6 +77,8 @@ export function createBridgeServer(opts) {
 	const spool = opts.spool === undefined ? new ImageSpool() : opts.spool;
 	const pathPolicy = createPathPolicy({ allowDirs: opts.allowDirs, spoolRoot: spool?.root ?? null });
 	const reserved = builtins.map((t) => t.name);
+	// basic-profile-fix: `--tools basic` shortens the LIST; every tool still runs (toolProfile.js)
+	const profile = parseProfile(opts.tools);
 	/** @type {any} */
 	let engine = null;
 	/** @type {Promise<any> | null} */
@@ -207,7 +211,19 @@ export function createBridgeServer(opts) {
 		return out;
 	}
 
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...builtins, ...hostTools] }));
+	/** the tools this profile lists; in basic, what_can_you_do carries the one line naming the rest */
+	function listing() {
+		const all = [...builtins, ...hostTools];
+		if (profile !== 'basic') return all;
+		const shown = listed(all, profile);
+		const names = new Set(shown.map((t) => t.name));
+		const line = namesLine(all.map((t) => t.name).filter((n) => !names.has(n)));
+		return shown.map((t) => (t.name === 'what_can_you_do' && line ? { ...t, description: (t.description || '') + ' ' + line } : t));
+	}
+	/** a listed tool? (basic: the profile's; full: all) @param {string} name */
+	const isListed = (name) => profile !== 'basic' || listing().some((t) => t.name === name);
+
+	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listing() }));
 
 	server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
 		const name = req.params.name;
@@ -273,6 +289,9 @@ export function createBridgeServer(opts) {
 				return await chatCall(name, a, extra?.signal);
 			}
 			if (!hostTools.some((t) => t.name === name)) {
+				// basic-profile-fix: a made-up name gets the one real name to use, in one line
+				const near = engineReady() ? nearestTool(name, [...reserved, ...hostTools.map((t) => t.name)]) : null;
+				if (near) return textResult({ error: 'unknown tool: ' + name + '; use ' + near }, true);
 				return textResult({ error: 'unknown tool: ' + name, note: engineReady() ? 'call status for the tools this session offers' : 'the scene tools appear once connected' }, true);
 			}
 			if (!engineReady() || !(await engine.joined())) {
@@ -288,6 +307,11 @@ export function createBridgeServer(opts) {
 			const r = await execBridged(engine, name, a, pathPolicy);
 			refreshTools().catch(() => {});
 			if (r && r.__missing) return textResult({ error: 'this app build has no exec()' }, true);
+			// basic-profile-fix: a tool the list did not show ran anyway; when it fails, its fields come with the answer
+			if (resultIsError(r) && !isListed(name) && r && typeof r === 'object' && !('fields' in r)) {
+				const t = hostTools.find((x) => x.name === name);
+				return textResult({ ...r, fields: fieldsOf(t?.inputSchema) }, true);
+			}
 			return textResult(r, resultIsError(r));
 		} catch (e) {
 			return textResult({ error: redactText(String(/** @type {any} */ (e).message || e).split('\n')[0]) }, true);
@@ -384,6 +408,7 @@ export async function runMcp(args, deps) {
 		staticTools: deps.staticTools,
 		allowDirs: listArg(args['allow-dir']),
 		allowOrigins: listArg(args['allow-origin']),
+		tools: args.tools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
 		log: args.verbose ? log : () => {}
 	});

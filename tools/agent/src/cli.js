@@ -187,6 +187,7 @@ function usage() {
 			'  --allow-dir <folder>    a folder (besides the working directory) import_file / import_model may read; repeatable',
 			'  --allow-origin <origin> open a session on a server other than theprototype.app or this machine; repeatable',
 			'  --share-imports         share the files the agent imports with the session (default: they stay on this device)',
+			'  --tools full|basic      MCP: basic lists 16 tools for a small local model (the rest stay callable; default full)',
 			'  --engine browser|wire   browser (default): the real app in headless Chromium — scene, flows, physics, mesh gen;',
 			'                          wire: a light Node peer, objects only (needs @roamhq/wrtc)',
 			'  --name <display>        your name in the session (MCP: taken from the client, e.g. "Claude")',
@@ -220,6 +221,7 @@ async function main() {
 	if (args.engine && !['browser', 'wire'].includes(args.engine)) throw new Error('--engine is browser or wire');
 
 	if (mode === 'mcp' || mode === 'serve') {
+		(await import('./toolProfile.js')).parseProfile(args.tools); // a bad --tools fails here, readably
 		const m = await import('./mcpServer.js');
 		const wantCatalog = mode === 'serve' ? !args['no-static-tools'] : !!args['static-tools'];
 		const staticTools = kind === 'wire' ? (await import('./tools.js')).TOOL_SCHEMAS : wantCatalog ? m.catalogHostTools() : undefined;

@@ -100,6 +100,7 @@ export async function runHttp(args, deps) {
 		staticTools: deps.staticTools,
 		allowDirs: listArg(args['allow-dir']),
 		allowOrigins: listArg(args['allow-origin']),
+		tools: args.tools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
 		log: args.verbose ? log : () => {}
 	});

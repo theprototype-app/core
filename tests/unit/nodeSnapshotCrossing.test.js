@@ -65,6 +65,40 @@ describe('a snapshot we asked for and a local write that crosses it', () => {
 		expect(dataOf('t4')).toMatchObject({ on: false, label: 'renamed' });
 	});
 
+	// ggp-authority (game-graphs-peers, the loader is the authority): the joiner asked at the join, turned a knob
+	// (wrote `code`), and then the other peer LOADED another scene whose rules node has the same id. That snapshot is
+	// not the reply to the join's ask. Counterfactual: without the delete in applyNodesSnapshot `code` stays 'golf'.
+	it('an ask is answered once: a later snapshot from that peer (a scene it loaded) brings every key', () => {
+		N.noteNodesAsked('peerI');
+		N.applyNodesSnapshot(undefined, undefined, reply({ on: true, code: 'golf' }), undefined, 'peerI'); // the reply
+		vi.setSystemTime(5_060_000);
+		N.setNodeData('t4', { code: 'golf, shot power 4.5' }, 'scene');
+		vi.setSystemTime(5_120_000);
+		N.applyNodesSnapshot(undefined, undefined, reply({ label: 'Escape rules', code: 'escape' }), undefined, 'peerI');
+		expect(dataOf('t4')).toMatchObject({ label: 'Escape rules', code: 'escape' });
+	});
+
+	it('a new ask after an answered one protects again (the next drift pull)', () => {
+		N.noteNodesAsked('peerJ');
+		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }), undefined, 'peerJ');
+		vi.setSystemTime(5_060_000);
+		N.noteNodesAsked('peerJ');
+		vi.setSystemTime(5_060_200);
+		N.setNodeData('t4', { on: false }, 'scene');
+		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }), undefined, 'peerJ');
+		expect(dataOf('t4').on).toBe(false);
+	});
+
+	it('a replaceGraphs chunk is not the reply: the ask stays open for it', () => {
+		N.noteNodesAsked('peerK');
+		vi.setSystemTime(5_000_200);
+		N.setNodeData('t4', { on: false }, 'scene');
+		N.applyNodesSnapshot([], [], { box: { nodes: [node('s', { label: 'Given' })], edges: [] } }, ['box'], 'peerK');
+		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }), undefined, 'peerK');
+		expect(dataOf('t4').on).toBe(false);
+		expect(boxLabel()).toBe('Given');
+	});
+
 	it('an unasked snapshot (no sender, or one we never asked) merges as before', () => {
 		N.setNodeData('t4', { on: false }, 'scene');
 		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }));

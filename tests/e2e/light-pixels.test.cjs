@@ -185,9 +185,11 @@ async function shot(page, name) {
 	await page.screenshot({ path: path.join(OUT, name + '.png') }).catch(() => {});
 }
 
-// BANDS (luma 0-255, a 9 x 9 patch). Calibrated on Mac Metal (M-series, ANGLE Metal + WebGPU Metal) and an RTX 4090
-// slot (d3d11); the measured values are in the lane's STATUS. LIT: the sun's share of a lit region; LEAK: the most
-// the sun may add to the sealed room's floor; DARKER: a shadow against the lit point beside it.
+// BANDS (luma 0-255, a 9 x 9 patch). LIT: the sun's share of a lit region; LEAK: the most the sun may add to the
+// sealed room's floor; DARKER: a shadow against the lit point beside it. Measured on Mac Metal (apple metal-3, 6 Dec):
+// the sun adds 49 to lit ground in every view, 0.0 to the room's floor, a shadow is 48 darker; caught: the r187 leak
+// added 49 to the room's floor, 1.92's Cinematic sun added 0.1 to open ground, the cut-off far caster 1. The bands
+// sit where cinematic-shadows measured an RTX 4090 (d3d11: a shadow 19 darker); this suite's 4090 run is owed.
 const LIT = 10;
 const LEAK = 3;
 const DARKER = 10;

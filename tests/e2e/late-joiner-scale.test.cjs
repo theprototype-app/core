@@ -25,8 +25,8 @@ const REPORT = process.env.REPORT === '1';
 // PROFILE=1: a CPU profile of B over the measured join, top self time by function
 const PROFILE = process.env.PROFILE === '1';
 
-/** the profile's top self-time functions @param {any} profile */
-function printProfile(profile) {
+/** the profile's top self-time functions @param {any} profile @param {number[][]} [longtaskAt] */
+function printProfile(profile, longtaskAt = []) {
 	const byId = new Map(profile.nodes.map((n) => [n.id, n]));
 	const self = new Map();
 	const dt = profile.timeDeltas;
@@ -85,6 +85,45 @@ function printProfile(profile) {
 		const busy = [...m.values()].reduce((a, b) => a + b, 0);
 		console.log(`PROFILE ${w}-${w + 2} s: busy ${Math.round(busy)} ms`);
 		for (const [k, ms] of [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) console.log(`    ${String(Math.round(ms)).padStart(5)} ms  ${k.slice(0, 260)}`);
+	}
+	// …and by LONG TASK: the page ran __ljMark0 (a named 3 ms spin) at t0, so its first sample puts the observer's
+	// long tasks (start:duration ms after t0) on the profile's clock; each task over LJ_ATTR_MS with what filled it
+	// ((program) = native work outside JS: GL calls, style/layout, message decode)
+	let t0 = -1;
+	let ts = 0;
+	const at = [];
+	for (let i = 0; i < profile.samples.length; i++) {
+		ts += (dt[i] ?? 0) / 1000;
+		at.push(ts);
+		if (t0 < 0 && byId.get(profile.samples[i]).callFrame.functionName === '__ljMark0') t0 = ts;
+	}
+	const attrMs = Number(process.env.LJ_ATTR_MS || 80);
+	if (t0 < 0) console.log('PROFILE task: no __ljMark0 sample, cannot align');
+	else for (const lt of longtaskAt.filter((x) => x[1] > attrMs)) {
+		const by = new Map();
+		const owners = new Map();
+		let busy = 0;
+		for (let i = 0; i < profile.samples.length; i++) {
+			const rel = at[i] - t0;
+			if (rel < lt[0] || rel > lt[0] + lt[1]) continue;
+			const n = byId.get(profile.samples[i]);
+			const name = n.callFrame.functionName || '(anon)';
+			if (name === '(idle)') continue;
+			const d = (dt[i] ?? 0) / 1000;
+			busy += d;
+			const key = name.startsWith('(') ? name : `${name} [${appCaller(n.id)}]`;
+			by.set(key, (by.get(key) ?? 0) + d);
+			// the first frame of the app's own code (outside peerjs, three and svelte's runtime): who asked for it
+			let owner = '(none)';
+			for (let c = n.id, k = 0; c !== undefined && k < 80; c = parent.get(c), k++) {
+				const f = byId.get(c).callFrame;
+				if (f.url && !/peerjs|three\.|runtime-|client-|dist-/.test(f.url)) { owner = `${f.functionName || '(anon)'}@${String(f.url).split('/').pop()}:${f.lineNumber + 1}`; break; }
+			}
+			owners.set(owner, (owners.get(owner) ?? 0) + d);
+		}
+		console.log(`PROFILE task at ${lt[0]} ms, ${lt[1]} ms long (${Math.round(busy)} ms sampled busy):`);
+		for (const [k, ms] of [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`    ${String(Math.round(ms)).padStart(5)} ms  ${k.slice(0, 260)}`);
+		console.log('  by app owner: ' + [...owners.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join(' | '));
 	}
 }
 
@@ -217,7 +256,7 @@ h.run(async () => {
 		await B.page.evaluate((want) => {
 			const w = /** @type {any} */ (window);
 			const wanted = new Set(want);
-			w.__lj = { on: false, t0: 0, conn: -1, first: -1, all: -1, longtasks: [], frames: 0, links: [] };
+			w.__lj = { on: false, t0: 0, conn: -1, first: -1, all: -1, longtasks: [], ltAt: [], frames: 0, links: [] };
 			// every shader program this page links while the scene lands (a compile is the costliest thing a join does)
 			for (const C of [w.WebGL2RenderingContext, w.WebGLRenderingContext]) {
 				if (!C || C.prototype.__ljWrapped) continue;
@@ -229,7 +268,7 @@ h.run(async () => {
 				C.prototype.__ljWrapped = true;
 			}
 			new PerformanceObserver((l) => {
-				if (w.__lj.on) for (const e of l.getEntries()) w.__lj.longtasks.push(Math.round(e.duration));
+				if (w.__lj.on) for (const e of l.getEntries()) { w.__lj.longtasks.push(Math.round(e.duration)); w.__lj.ltAt.push(Math.round(e.startTime - w.__lj.t0) + ":" + Math.round(e.duration)); }
 			}).observe({ type: 'longtask', buffered: false });
 			const tick = () => {
 				const r = w.__lj;
@@ -272,7 +311,7 @@ h.run(async () => {
 		await (await h.openDial(B.page)).fill(A.id);
 		await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		await h.approveButton(A.page).waitFor({ timeout: 30000 });
-		await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = true; w.__lj.t0 = performance.now(); });
+		await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = true; w.__lj.t0 = performance.now(); w.__lj.sent = 0; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljSend) continue; const send = proto.send; proto.__ljSend = true; proto.send = function (m, ...rest) { if (w.__lj.on && ['object', 'group', 'objectfile'].includes(m?.type)) w.__lj.sent++; return send.call(this, m, ...rest); }; } (function __ljMark0() { const e = performance.now() + 3; while (performance.now() < e); })(); });
 		await h.approveButton(A.page).click();
 		const done = await h.eventually(
 			() => B.page.evaluate(() => /** @type {any} */ (window).__lj),
@@ -280,7 +319,7 @@ h.run(async () => {
 			'B holds every host object',
 			90000
 		);
-		if (PROFILE) printProfile((await cdp.send('Profiler.stop')).profile);
+		if (PROFILE) printProfile((await cdp.send('Profiler.stop')).profile, (await B.page.evaluate(() => /** @type {any} */ (window).__lj.ltAt)).map((s) => s.split(":").map(Number)));
 		// the STEADY frame of the landed scene at the same throttle: the floor under any long-task gate (a join
 		// cannot draw a 500-object frame faster than the scene draws one)
 		const steady = await B.page.evaluate(async () => {
@@ -315,6 +354,8 @@ h.run(async () => {
 			longtasks: r.longtasks.length,
 			maxLongtaskMs: r.longtasks.length ? Math.max(...r.longtasks) : 0,
 			over200: r.longtasks.filter((d) => d > 200).length,
+			// each long task as start:duration ms after the approval (to match a PROFILE span)
+			longtaskAt: r.ltAt.join(" "),
 			frames: r.frames,
 			// programs linked during the join, and when (0.5 s buckets)
 			// objects held at each second after the approval (the arrival curve)
@@ -322,6 +363,8 @@ h.run(async () => {
 			steadyFrame: steady,
 			maxBacklog: r.maxBacklog ?? -1,
 			maxDrawGap: r.maxGap ?? -1,
+			// object / group / objectfile messages B sent while the host's scene landed (an empty joiner holds none)
+			sentObjects: r.sent ?? -1,
 			programs: r.links.length,
 			programBuckets: Object.entries(r.links.reduce((m, t) => ((m[Math.floor(t / 500) * 500] = (m[Math.floor(t / 500) * 500] ?? 0) + 1), m), {})).map(([k, v]) => k + ':' + v).join(' '),
 			url: h.URL
@@ -375,6 +418,10 @@ h.run(async () => {
 	if (want(1) || want(2)) {
 		B = await h.setupPageQuiet(browser, 'B', [A]);
 		const { metric } = await measuredJoin(B);
+		// late-joiner-longtask: B joined EMPTY, so its reply to the host's getobjects has nothing in it. It used to send
+		// the host's own objects back (the reply walked the scene after they had landed): ~480 messages, the long task.
+		// Counted on the connection CLASS: the reply leaves on the host's dial-back link, which does not exist at t0.
+		h.check(metric.sentObjects === 0, `row 1: B, joining empty, sends no objects back while the host's land (${metric.sentObjects} sent)`);
 		if (!REPORT) {
 			h.check(metric.applyMs >= 0 && metric.applyMs <= MAX_MS, `row 1: B holds all ${metric.objects} objects within ${MAX_MS} ms of its link opening, at CPU x${CPU} (${metric.applyMs} ms; link ${metric.connMs}, first ${metric.firstMs}, all ${metric.allMs} ms after the approval)`);
 			h.check(metric.maxLongtaskMs <= LONGTASK_MS, `row 1: no long task over ${LONGTASK_MS} ms while it lands (max ${metric.maxLongtaskMs} ms, ${metric.longtasks} long tasks)`);

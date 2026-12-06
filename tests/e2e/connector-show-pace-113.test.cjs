@@ -141,9 +141,13 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.showTool.showToolClockForTest(null));
 	h.check(!err(cc) && res(cc).pace === 'normal', `only Claude slowed down: Claude Code still runs at Normal (${short(cc)})`);
 	const up = await show({ action: 'pace', pace: 'tour' });
-	h.check(/only the person raises it \(Tour mode\)/.test(err(up)), `asking for Tour is refused: only the person raises it (${short(up)})`);
+	// ai-together-3 on by default (owner, 6 Dec): asking for Tour puts the question on the person's screen (10 minutes / No)
+	// and changes nothing by itself; with the flag off the ask is refused outright. Either way only the person raises it.
+	const upAsked = res(up).needsConfirm === true && res(up).status === 'pending';
+	h.check(upAsked || /only the person raises it \(Tour mode\)/.test(err(up)), `asking for Tour is not applied: only the person raises it (${short(up)})`);
 	const up2 = await show({ action: 'pace', pace: 'tour' }, CODE);
-	h.check(/only the person raises it/.test(err(up2)), `Claude Code cannot raise it either (${short(up2)})`);
+	h.check(/only the person raises it|asked for less than 10 minutes ago/.test(err(up2)), `Claude Code cannot raise it either (${short(up2)})`);
+	if (upAsked) await page.evaluate(() => window.__tp.test.v1.personAsk?.answerNewestAsk?.('No')).catch(() => null);
 	const pref = await show({ action: 'preference', name: 'pace', value: 'tour' });
 	h.check(!!err(pref) || res(pref).changed !== true, `the Pace row is not a preference an app can change (${short(pref)})`);
 	const stored = await page.evaluate(() => window.__tp.test.v1.safeStorage.getItem('tp:ai:show-pace'));

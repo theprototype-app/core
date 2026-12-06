@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 // @ts-ignore - opentype.js ships no types
 import opentype from 'opentype.js';
 import {
@@ -16,6 +17,7 @@ import {
 	embeddingForbidden,
 	fontLicence,
 	licenceLabel,
+	withoutColourTables,
 	cleanFamilyName,
 	googleCssUrl,
 	pickGoogleFontUrl
@@ -61,6 +63,23 @@ function syntheticFont(fsType) {
 	});
 	font.tables.os2 = { fsType };
 	return new Uint8Array(font.toArrayBuffer());
+}
+
+/** an sfnt with one more table appended @param {Uint8Array} sfnt @param {string} tag @param {number[]} data @returns {ArrayBuffer} */
+function withTable(sfnt, tag, data) {
+	const n = new DataView(sfnt.buffer).getUint16(4);
+	const head = 12 + n * 16;
+	const out = new Uint8Array(sfnt.length + 16 + data.length);
+	out.set(sfnt.subarray(0, head));
+	out.set(sfnt.subarray(head), head + 16);
+	out.set(data, sfnt.length + 16);
+	const v = new DataView(out.buffer);
+	v.setUint16(4, n + 1);
+	for (let i = 0; i < n; i++) v.setUint32(12 + i * 16 + 8, v.getUint32(12 + i * 16 + 8) + 16);
+	for (let i = 0; i < 4; i++) v.setUint8(head + i, tag.charCodeAt(i));
+	v.setUint32(head + 8, sfnt.length + 16);
+	v.setUint32(head + 12, data.length);
+	return out.buffer;
 }
 
 /** shapes of one character of a real font @param {any} font @param {string} ch */
@@ -245,6 +264,25 @@ describe('fonts the user adds', () => {
 		expect(fontLicence({ names: { licenseURL: { en: 'javascript:alert(1)' } } }).url).toBe('');
 		expect(fontLicence(opentype.parse(syntheticFont(0).buffer)).noEmbed).toBe(false);
 	});
+	it('merges the per-platform name records: Windows over Macintosh over Unicode, per language', () => {
+		const names = {
+			unicode: { fontFamily: { en: 'U' }, license: { en: 'unicode only' } },
+			macintosh: { fontFamily: { en: 'M' }, licenseURL: { en: 'https://mac.example' } },
+			windows: { fontFamily: { en: 'W' } }
+		};
+		expect(fontLicence({ names })).toMatchObject({ family: 'W', licence: 'unicode only', url: 'https://mac.example' });
+		expect(fontLicence({ names: { macintosh: { fontFamily: { en: 'M' } }, windows: { fontFamily: { de: 'W' } } } }).family).toBe('M');
+		expect(fontLicence({ names: { windows: { fontFamily: { en: 'W' }, preferredFamily: { en: 'Pref' } } } }).family).toBe('Pref');
+	});
+	it('reads a font whose colour palette the parser chokes on, by hiding the colour tables', () => {
+		const font = withTable(syntheticFont(0), 'CPAL', [0, 0, 0xff, 0x95, 0, 1, 0xff, 0x95, 0, 0, 0, 14, 0, 0]);
+		const plain = /** @type {ArrayBuffer} */ (withoutColourTables(font));
+		expect(plain).not.toBe(null);
+		expect(opentype.parse(plain).charToGlyph('O').advanceWidth).toBe(650);
+		expect(new Uint8Array(font)).not.toEqual(new Uint8Array(plain)); // a copy: the bytes the Library keeps are untouched
+		expect(withoutColourTables(/** @type {ArrayBuffer} */ (syntheticFont(0).buffer))).toBe(null);
+		expect(withoutColourTables(new ArrayBuffer(3))).toBe(null);
+	});
 	it('WOFF2 decodes to sfnt bytes the font reader takes', async () => {
 		// @ts-ignore - CJS, no types
 		const { default: compress } = await import('wawoff2/compress.js');
@@ -291,5 +329,30 @@ describe('TX4 old and newer records', () => {
 		// a huge or junk newer payload is dropped, not copied
 		expect('blob' in normalizeTextPath({ v: 99, blob: 'x'.repeat(5000) })).toBe(false);
 		expect(isNewerTextRecord({ v: 1e9 })).toBe(false);
+	});
+});
+
+// What the bundled solid fonts give the letter builder: every character of Latin + Latin Extended
+// (index, advance, outline commands), kerning over the usual pairs, and the metrics. The hashes were
+// taken with opentype.js 1.3.4; a reader bump that moves one has changed saved scenes' letters.
+describe('the bundled fonts read the same glyphs, advances and kerning', () => {
+	const chars = [...Array.from({ length: 0x250 - 0x20 }, (_, i) => String.fromCodePoint(0x20 + i)), ...'‘’“”–—…•€™'];
+	const kern = [...'ATVWYLPFTaeoryv.,AVTo'];
+	it.each([
+		['ibm-plex-mono-latin-500-normal.woff', '41cb621381cca4a0'],
+		['ibm-plex-sans-latin-400-normal.woff', '6b1f3358112333dc'],
+		['noto-serif-latin-400-normal.woff', '0730908bb480fb1a'],
+		['nunito-latin-400-normal.woff', '0e3f05fbe8bcf433'],
+		['press-start-2p-latin-400-normal.woff', '9d4d7a78f1430404']
+	])('%s', (file, golden) => {
+		const font = loadFont(SOLID_FONTS_PATH + '/text/' + file);
+		const h = createHash('sha256');
+		h.update(JSON.stringify([font.unitsPerEm, font.ascender, font.descender]));
+		for (const c of chars) {
+			const g = font.charToGlyph(c);
+			h.update(JSON.stringify([g.index, g.advanceWidth, g.path.commands]));
+		}
+		for (const a of kern) for (const b of kern) h.update(String(font.getKerningValue(font.charToGlyph(a), font.charToGlyph(b))));
+		expect(h.digest('hex').slice(0, 16)).toBe(golden);
 	});
 });

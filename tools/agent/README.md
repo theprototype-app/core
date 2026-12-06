@@ -141,6 +141,10 @@ delete objects, but it cannot read the full scene, build behaviours or physics, 
 screenshots, and its catalogs are fixed to this package's version. It also takes the link's
 signaling server and fetches TURN from the deployment's `/api/tp/turn` when it can.
 
+It has no page, so it cannot ask the person: once it has removed 10 objects on one connection
+(deleted, hidden, scaled to nothing or moved far away; what is inside a group counts) the next
+removal is refused whole, and so is clearing the scene. Use the browser engine for those.
+
 ## Flags
 
 | flag | meaning |

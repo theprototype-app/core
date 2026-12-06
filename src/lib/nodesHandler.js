@@ -134,7 +134,10 @@ export function dropPeerCursor(peerId) {
 // A snapshot we ASKED for is the peer's graph as of our getnodes: on an ordered link it cannot hold a data write we
 // made after asking, so those keys keep our value. The merge used to put the old value back, and the next resync is
 // 30 s gated (variadic-nodes 4: a nodesync pull crossing setNodeData). Local writes only, nothing on the wire.
-/** @type {Map<string, number>} peerId -> when we last sent it getnodes */
+// ggp-authority: an ask is answered ONCE. It used to stay for the life of the link, so every later snapshot from that
+// peer was read as the reply to the join's getnodes: a scene that peer LOADED (same node id, new code) lost each key
+// we had ever written since joining, and this peer went on running the old scene's rules under the new name.
+/** @type {Map<string, number>} peerId -> when we sent it the getnodes it has not answered yet */
 const nodesAskedAt = new Map();
 /** @type {Map<string, number>} graphId \n nodeId \n key -> when we last wrote it here */
 const localDataAt = new Map();
@@ -203,6 +206,8 @@ function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 /** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender */
 export function applyNodesSnapshot(nodes, edges, graphs, replace, from) {
 	const askedAt = from ? nodesAskedAt.get(from) : undefined;
+	// the reply is a plain snapshot: a `replaceGraphs` chunk (a flow given, never asked for) leaves the ask open
+	if (from && replace === undefined) nodesAskedAt.delete(from);
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
 		for (const [graphId, graph] of Object.entries(graphs)) {

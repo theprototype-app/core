@@ -14,7 +14,7 @@ import { serializeGraphs, copyGraphFrom } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { flowViewsSnapshot } from './flowView';
-import { serializeNode, serializeEdge, sendNodes } from './nodesHandler';
+import { serializeNode, serializeEdge, replyNodes } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { stripEditOverlays } from './editOverlays';
 import { adoptLoadedDrafts, clearInboundDraftFlags } from './objectPermissions'; // 80a migration
@@ -1782,7 +1782,8 @@ async function applySessionNow(payload, opts, job) {
 				type: 'nodes',
 				graphs: sent,
 				nodes: sent[SCENE_GRAPH]?.nodes ?? [],
-				edges: sent[SCENE_GRAPH]?.edges ?? []
+				edges: sent[SCENE_GRAPH]?.edges ?? [],
+				re: 0 // ggp-reply-mark: a scene load is nobody's reply
 			});
 		}
 	}
@@ -2163,7 +2164,7 @@ function replyTo(kind, sender, opts = {}) {
 			/* a look that failed to send must never cost the objects */
 		}
 		sendObjectsTo(sender, undefined, opts);
-	} else sendNodes(sender);
+	} else replyNodes(sender);
 }
 
 /** How many objects we own — rides on the handshake getobjects request so the
@@ -2251,7 +2252,7 @@ function resolveGate(opts = {}) {
 	const pending = gate;
 	gate = null;
 	for (const sender of pending.senders.objects) replyTo('objects', sender);
-	for (const sender of pending.senders.nodes) sendNodes(sender);
+	for (const sender of pending.senders.nodes) replyNodes(sender);
 	const every = new Set([...pending.senders.objects, ...pending.senders.nodes]);
 	if (opts.refetch === false) {
 		// still owed the withheld `getnodedefs` — the arrival re-sync covers everything

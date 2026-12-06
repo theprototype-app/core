@@ -5560,6 +5560,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 - **A `getnodes` reply never reverts a data key written after the ask** (mac-product-leads 6): the reply is the peer's graph as of our ask, so it cannot hold a
   write we made later. `nodesHandler` remembers when it last sent each peer `getnodes` (`noteNodesAsked`) and, per graph/node/key, when `setNodeData`
   last wrote it; `mergeGraphSnapshot` drops those keys from an ASKED snapshot (unasked ones and earlier writes merge as before). Local only. Vitest `nodeSnapshotCrossing`.
+  **The reply is marked on the wire** (ggp-reply-mark, after #896): `getnodes` carries `ask` (an id from `noteNodesAsked`), the snapshot that answers it echoes
+  `re: <id>` (`replyNodes`, the two reply sites in `sessions.js`), and every other `nodes` sender says `re: 0` (scene load, flow copy / undo, `flowGive`, the
+  `sendNodes` heal). `takeAsk` matches a marked snapshot to its own ask (however late: a share question can wait minutes) and never takes a `re: 0` for a reply.
+  A peer older than this sends no `re`: the next plain snapshot is its reply, but only `NODES_ASK_MS` (30 s) after the ask. A new `nodes` sender MUST say
+  `re: 0`, or new peers read it as an old peer's reply. Vitest `nodeSnapshotReplyMark`; e2e `nodes-reply-mark-compat` (a v1.93.0 peer).
 - **`setNodeData` is not throttled, but its write chain is heavy enough to look like it
   is**: mirror -> flowGraphs -> autosave markDirty -> serializeGraphs on every call, so
   only ~5 of 50 calls at 40ms intervals landed in 2s. Never use it to drive anything

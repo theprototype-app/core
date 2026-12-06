@@ -6,6 +6,8 @@
 // on r186 the sun's map was never drawn (every receiver in shadow, the sun lit nothing), on r187 it was drawn once
 // when the node was set up (a room built afterwards let the sun in: "light inside a sealed room", r187-shadow-ab).
 // The view now holds the wrapper while it is live (shadowUpdates.holdShadowUpdates).
+// shadow-needsupdate: and it drives the same redraw-on-change for its own renderer (renderHeldShadows): a map is
+// drawn when a caster or its light changed, not every frame (section 3d-3f count the draws).
 //
 //   1. premise: the view is on, the wrapper is held, the sun's shadow is on three's every-frame redraw
 //   2. a sealed room BUILT WHILE THE VIEW IS ON gets nothing from a low sun (sun on = sun off on its floor),
@@ -169,7 +171,7 @@ h.run(async () => {
 	console.log(`INFO three r${three}`);
 	h.check((await held(page)) === true, '1a the shadow-update wrapper is held while the view is on');
 	const f0 = await sunFlags(page);
-	h.check(f0.length >= 1 && f0.every((f) => f.auto === true), `1b the sun's shadow is on three's every-frame redraw (${JSON.stringify(f0)})`);
+	h.check(f0.length >= 1 && f0.every((f) => f.auto === false), `1b the sun's shadow redraws on a change, not every frame (${JSON.stringify(f0)})`);
 	const sunI = f0[0]?.intensity ?? 1;
 
 	// ---- 2. a sealed room built while the view is on ----
@@ -208,6 +210,31 @@ h.run(async () => {
 	const home = await settle(page, OUTSIDE, (s) => s.L - s.S >= DARKER);
 	h.check(home.L - home.S >= DARKER, `3c the post moved back: its shadow is back (${home.S} vs ${home.L})`);
 
+	// shadow-needsupdate: the draws are counted. Nothing moves: no map is drawn; one move: a draw, then none again
+	const counted = async (/** @type {number} */ ms, /** @type {(() => Promise<any>) | null} */ act = null) => {
+		await page.evaluate(() => (window.__tp.test.v1.shadowUpdates.shadowUpdateWhy(true), window.__tp.test.v1.shadowUpdates.resetShadowUpdateStats()));
+		if (act) await act();
+		await sleep(ms);
+		return page.evaluate(() => ({ ...window.__tp.test.v1.shadowUpdates.shadowUpdateStats(), why: window.__tp.test.v1.shadowUpdates.shadowUpdateWhy(false) }));
+	};
+	await sleep(1500);
+	const still = await counted(3000);
+	console.log(`MEASURE static 3 s: frames ${still.frames} maps drawn ${still.drawn} skipped ${still.skipped} check ${(still.checkMs / Math.max(1, still.checks)).toFixed(3)} ms ${JSON.stringify(still.why)}`);
+	h.check(still.frames >= 30, `3d the view ran its shadow check every frame (${still.frames} frames in 3 s)`);
+	h.check(still.drawn === 0, `3e nothing moved: no shadow map was drawn (${still.drawn} in ${still.frames} frames)`);
+	const moved = await counted(3000, () => move(page, post, [POST_HOME[0] + 0.5, POST_HOME[1], POST_HOME[2]]));
+	console.log(`MEASURE one move, 3 s: frames ${moved.frames} maps drawn ${moved.drawn} ${JSON.stringify(moved.why)}`);
+	h.check(moved.drawn >= 1 && moved.drawn <= 12, `3f one move: the sun's map was redrawn for it and then left alone (${moved.drawn} draws in ${moved.frames} frames)`);
+	// the A/B switch: three's every-frame redraw, what the view did before
+	await page.evaluate(() => window.__tp.test.v1.shadowUpdates.setShadowUpdatesEnabled(false));
+	await sleep(500);
+	const offFlags = await sunFlags(page);
+	h.check(offFlags.every((f) => f.auto === true), `3g switched off (the A/B): the sun is back on three's every-frame redraw (${JSON.stringify(offFlags)})`);
+	await page.evaluate(() => window.__tp.test.v1.shadowUpdates.setShadowUpdatesEnabled(true));
+	await move(page, post, POST_HOME);
+	const home2 = await settle(page, OUTSIDE, (s) => s.L - s.S >= DARKER);
+	h.check(home2.L - home2.S >= DARKER, `3h switched on again: the shadow follows the post (${home2.S} vs ${home2.L})`);
+
 	// ---- 4. counterfactual ----
 	console.log('--- 4. counterfactual: the lights as the standard view left them ---');
 	await move(page, post, POST_AWAY);
@@ -218,9 +245,8 @@ h.run(async () => {
 	await sleep(3000);
 	const stale = await sample(page, OUTSIDE);
 	h.check(!!stale && Math.abs(stale.L - stale.S) <= SAME, `4a not held: the shadow does not follow the post (${stale?.S} vs ${stale?.L}: a stale map)`);
+	// taking the hold redraws every map once
 	await page.evaluate(() => window.__tp.test.v1.shadowUpdates.holdShadowUpdates(true));
-	// the hold hands back only lights the wrapper holds: this one was switched by hand above
-	await sunFlags(page, { auto: true });
 	const again = await settle(page, OUTSIDE, (s) => s.L - s.S >= DARKER);
 	h.check(again.L - again.S >= DARKER, `4b held again: the shadow is where the post is (${again.S} vs ${again.L})`);
 

@@ -10,11 +10,13 @@ import {
 	clearStoredEdges,
 	carryEdges,
 	applyEdges,
-	edgesWireFields,
 	dropStaleEdgesJson,
 	positionsHash,
 	edgesStamp
 } from '$lib/meshTopology.js';
+import {
+	edgesWireFields
+} from '$lib/meshTopologyEdit.js';
 import { validateObjectJson } from '$lib/sceneSchema.js';
 import { meshNormals, smoothWeldedNormals } from '$lib/meshGeoApply.js';
 import { scrubUserData } from '$lib/userDataKeys.js';

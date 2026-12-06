@@ -53,17 +53,19 @@ import {
 import {
 	readStoredFaces,
 	storeFaces,
-	facesWireFields,
 	carryFaces,
 	packFaces,
+	applyEdges,
+	carryEdges,
+	readStoredEdges
+} from './meshTopology';
+import {
+	facesWireFields,
 	composeFaces,
 	appendOrigin,
 	appendedQuads,
-	applyEdges,
-	carryEdges,
-	readStoredEdges,
 	edgesWireFields
-} from './meshTopology';
+} from './meshTopologyEdit';
 // 18-A: LOCAL viewport line colours (store-only module, imports nothing — no cycle)
 import { viewPrefs, editWireOverride } from './viewPrefs';
 // W9: where the viewport is. A leaf (svelte/store + sceneStore), so it adds no edge

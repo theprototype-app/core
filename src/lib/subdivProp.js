@@ -14,7 +14,7 @@
 import { get, writable } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind, recordEntry } from './history';
 import { safeStorage } from './safeStorage';
 
 export const SUBDIV_MAX_LEVELS = 3;
@@ -73,7 +73,7 @@ export function loadSubdivView() {
 	viewLoad ??= import('./meshOps/index.js').then(
 		(m) => {
 			view = m.subdivView;
-			view.start({ objectsGroup, subdivOf, isSubdivisible, subdivDisplay, subdivLowered, subdivCageOnly });
+			view.start({ objectsGroup, subdivOf, isSubdivisible, subdivDisplay, subdivLowered, subdivCageOnly, setSubdivision, loadFaceEdit: () => import('./faceEdit') });
 			return view;
 		},
 		(err) => {
@@ -122,69 +122,22 @@ export function setSubdivision(uuid, value, opts = {}) {
 	return true;
 }
 
-/**
- * Apply: today's destructive Catmull-Clark (subdivide_smooth, the kernel's one implementation) at the stored level,
- * then the property off: ONE undo step (a batch unless the caller already holds one).
- * @param {string} uuid
- * @returns {Promise<{ ok: true, triangles: number } | { ok: false, error: string }>}
- */
+/** Apply (subdivView.applySubdivision: the body rides the lazy view chunk) @param {string} uuid
+ * @returns {Promise<{ ok: true, triangles: number } | { ok: false, error: string }>} */
 export async function applySubdivision(uuid) {
-	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
-	const sd = subdivOf(object);
-	if (!object || !sd) return { ok: false, error: 'this object has no subdivision to apply' };
-	const fe = await import('./faceEdit');
-	const geo = object.geometry;
-	const triCount = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
-	const all = Array.from({ length: triCount }, (_, i) => i);
-	const own = !historyBatchOpen();
-	if (own) beginHistoryBatch();
-	try {
-		const r = fe.faceOpOnObject(uuid, 'subdivide_smooth', all, { levels: sd.levels });
-		if (!r.ok) return r;
-		setSubdivision(uuid, null);
-		return { ok: true, triangles: r.triangles };
-	} finally {
-		if (own) endHistoryBatch('Apply subdivision');
-	}
+	return (await loadSubdivView()).applySubdivision(uuid);
 }
 
-/**
- * The geometry a FILE EXPORT (GLTF, STL, OBJ, 3MF, USDZ) writes for `object`: the subdivided surface at the STORED
- * level (never this device's clamp), or null for "write the object as it is". A scene SAVE (.tp / .tpscene) keeps the
- * cage + property instead: only exports for other tools bake. Null when the view is not loaded (nothing subdivided
- * has been seen) or the build fails (the cage is written, as it is drawn).
- * @param {any} object @returns {any}
- */
+/** the geometry a FILE EXPORT writes for `object` (subdivView.subdivExportGeometry), or null for "as it is"; null when
+ * the view is not loaded (nothing subdivided has been seen) @param {any} object @returns {any} */
 export function subdivExportGeometry(object) {
-	const sd = subdivOf(object);
-	if (!sd || !view || !isSubdivisible(object)) return null;
-	const shown = get(subdivDisplay)[object.uuid]?.shown;
-	if (shown === sd.levels) {
-		const g = view.surfaceGeometry(object);
-		if (g) return g;
-	}
-	try {
-		return view.buildSurfaceGeometry(object.geometry, sd.levels, sd.uv, Array.isArray(object.material)).geometry;
-	} catch (err) {
-		console.warn('[subdiv] export: the surface could not be built; the cage is written', err);
-		return null;
-	}
+	return view ? view.subdivExportGeometry(object) : null;
 }
 
-/** the export view patches (exportView.js) for every subdivided mesh under `roots`: the surface, userData without
- * `subdiv` (a file read back is a plain mesh) @param {any[]} roots @returns {Map<any, { geometry: any, userData: any }>} */
+/** the export view patches for every subdivided mesh under `roots` (subdivView.subdivExportPatches)
+ * @param {any[]} roots @returns {Map<any, { geometry: any, userData: any }>} */
 export function subdivExportPatches(roots) {
-	/** @type {Map<any, { geometry: any, userData: any }>} */
-	const patch = new Map();
-	if (!view) return patch;
-	for (const root of roots)
-		root?.traverse?.((/** @type {any} */ n) => {
-			const g = subdivExportGeometry(n);
-			if (!g) return;
-			const { subdiv: _drop, ...userData } = n.userData;
-			patch.set(n, { geometry: g, userData });
-		});
-	return patch;
+	return view ? view.subdivExportPatches(roots) : new Map();
 }
 
 /** the words for an operator that works on the cage only (boolean, simplify) @param {any} object @returns {string | null} */

@@ -4,7 +4,7 @@
 // face partition (and the same stored order), same uvs and material groups, the same refusals.
 import { describe, it, expect } from 'vitest';
 import { readTriangles, componentsOfTris } from '$lib/faceEdit.js';
-import { composeFaces, appendOrigin } from '$lib/meshTopology.js';
+import { composeFaces, appendOrigin } from '$lib/meshTopologyEdit.js';
 import * as ops from '$lib/meshOps/index.js';
 import * as soup from './fixtures/soupOps99b.js';
 import * as fx from './fixtures/meshOps99bFixtures.js';

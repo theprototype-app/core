@@ -120,41 +120,39 @@ export function poseOf(live) {
 	return { pos: pos.toArray(), quat: quat.toArray(), fov: live.isPerspectiveCamera ? live.fov : 50, near: live.near, far: live.far };
 }
 
-/** a PMREM (CubeUV atlas) texture — what three's PMREMGenerator makes, never a readable image @param {any} t */
-function isCubeUv(t) {
-	return !!t && !t.isCubeTexture && t.mapping === THREE.CubeUVReflectionMapping;
+/** a PMREM — what three's PMREMGenerator makes (a GPU-only cube), never a readable image @param {any} t */
+function isPmrem(t) {
+	return !!t?.isPMREMTexture;
 }
 
 /**
- * Unroll a PMREM atlas (mip 0) into a float equirect DataTexture the tracer can read and importance-sample:
- * one full-screen pass through three's own `textureCubeUV`, then a read-back. Same direction convention as
- * three's `equirectUv` and the tracer's `equirectDirectionToUv`, so `environmentRotation` still applies.
- * @param {any} renderer @param {any} pmrem @returns {any} a THREE.DataTexture the caller disposes, or null
+ * Unroll a cube texture — a PMREM (mip 0) or a sky cube into a float equirect DataTexture the tracer can read and importance-sample:
+ * one full-screen pass, then a read-back. Same direction convention as three's `equirectUv` and the
+ * tracer's `equirectDirectionToUv`, so `environmentRotation` still applies.
+ * EVERY cube goes through here since r187: the tracer's own cube conversion (0.0.28) includes the
+ * `cube_uv_reflection_fragment` chunk three removed, so a cube handed to it fails to compile.
+ * @param {any} renderer @param {any} cube @returns {any} a THREE.DataTexture the caller disposes, or null
  */
-export function cubeUvToEquirect(renderer, pmrem) {
-	const imageHeight = pmrem?.image?.height;
-	if (!imageHeight) return null;
-	// three's WebGLPrograms generateCubeUVSize, verbatim
-	const maxMip = Math.log2(imageHeight) - 2;
-	const texelHeight = 1.0 / imageHeight;
-	const texelWidth = 1.0 / (3 * Math.max(Math.pow(2, maxMip), 7 * 16));
-	const width = Math.min(2048, Math.max(256, imageHeight));
+export function cubeToEquirect(renderer, cube) {
+	const face = cube?.image?.[0]?.height ?? cube?.image?.height;
+	if (!face) return null;
+	const width = Math.min(2048, Math.max(256, face * 4));
 	const height = width / 2;
 	const target = createRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false });
 	const material = new THREE.ShaderMaterial({
-		defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: texelWidth.toFixed(10), CUBEUV_TEXEL_HEIGHT: texelHeight.toFixed(10), CUBEUV_MAX_MIP: maxMip.toFixed(1) },
-		uniforms: { envMap: { value: pmrem } },
+		// three samples a cube RENDER TARGET unflipped and a loaded CubeTexture with x flipped
+		uniforms: { envMap: { value: cube }, flip: { value: cube.isRenderTargetTexture ? 1 : -1 } },
 		vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
 		fragmentShader: `
-			uniform sampler2D envMap;
+			uniform samplerCube envMap;
+			uniform float flip;
 			varying vec2 vUv;
 			#include <common>
-			#include <cube_uv_reflection_fragment>
 			void main() {
 				float phi = (vUv.x - 0.5) * 2.0 * PI;
 				float theta = (vUv.y - 0.5) * PI;
 				vec3 dir = vec3(cos(theta) * cos(phi), sin(theta), cos(theta) * sin(phi));
-				gl_FragColor = vec4(textureCubeUV(envMap, dir, 0.0).rgb, 1.0);
+				gl_FragColor = vec4(textureLod(envMap, vec3(flip * dir.x, dir.yz), 0.0).rgb, 1.0);
 			}`,
 		depthTest: false,
 		depthWrite: false,
@@ -260,22 +258,28 @@ function prepareScene(scene, renderer, pkg) {
 	let gradient = null;
 	/** @type {any} */
 	let readable = null;
-	/** what the tracer was handed for light: none | hemi | cube | equirect | cubeuv (the 98-int HDRI fix) */
+	/** a sky cube on the background that is not the environment @type {any} */
+	let readableSky = null;
+	/** what the tracer was handed for light: none | hemi | cube | equirect | pmrem (the 98-int HDRI fix) */
 	let env = scene.environment ? (scene.environment.isCubeTexture ? 'cube' : 'equirect') : 'none';
-	// 98-int: a pro look's HDRI (and any PMREM environment) is a CubeUV ATLAS that lives on the GPU only — the
+	// 98-int: a pro look's HDRI (and any PMREM environment) lives on the GPU only — the
 	// tracer reads image.data to importance-sample an EQUIRECT, and its clone of the texture threw on the old
-	// circular userData. Hand it a readable equirect unrolled from the atlas; one it cannot read falls to the hemi.
-	if (isCubeUv(scene.environment)) {
-		const pmrem = scene.environment;
-		readable = cubeUvToEquirect(renderer, pmrem);
+	// circular userData. Hand it a readable equirect unrolled from the PMREM; one it cannot read falls to the hemi.
+	if (scene.environment?.isCubeTexture) {
+		const cube = scene.environment;
+		const kind = isPmrem(cube) ? 'pmrem' : 'cube';
+		readable = cubeToEquirect(renderer, cube);
 		scene.environment = readable;
-		if (scene.background === pmrem) scene.background = readable;
-		env = readable ? 'cubeuv' : 'none';
-	} else if (scene.environment && !scene.environment.isCubeTexture && !scene.environment.image?.data) {
+		if (scene.background === cube) scene.background = readable;
+		env = readable ? kind : 'none';
+	} else if (scene.environment && !scene.environment.image?.data) {
 		scene.environment = null;
 		env = 'none';
 	}
-	if (isCubeUv(scene.background)) scene.background = null;
+	if (scene.background?.isCubeTexture) {
+		readableSky = cubeToEquirect(renderer, scene.background);
+		scene.background = readableSky;
+	}
 	if (!scene.environment) {
 		/** @type {any} */
 		let hemi = null;
@@ -310,6 +314,7 @@ function prepareScene(scene, renderer, pkg) {
 		dispose() {
 			gradient?.dispose?.();
 			readable?.dispose?.();
+			readableSky?.dispose?.();
 		}
 	};
 }

@@ -12,7 +12,6 @@
 //     radius, the screen draws the level's.
 // Going back to Basic restores every original, so Basic after Soft / Far is today's Basic again.
 import * as THREE from 'three';
-// @ts-expect-error — @types/three has no declaration for the r186 SunLightShadow addon yet
 import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer } from '../../stores/sceneStore';

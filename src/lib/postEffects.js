@@ -36,6 +36,7 @@ import { cameraPreview } from './cameraPreview';
 import { objectsGroup, isLocked } from '../stores/sceneStore';
 import { TRAAPass } from './post/traaPass.js';
 import { traaActive } from './post/traaCore.js';
+import { fixHalfResTargets } from './n8aoHalfRes.js';
 
 // 102-boot-diet-2 (Row 2): N8AO (~75 KB gz, most of it an inlined noise texture) loads ON DEMAND -- it was on
 // the boot of both pages, and a phone (shaded by default), a player with AO off and every page before its post
@@ -44,6 +45,7 @@ import { traaActive } from './post/traaCore.js';
 // (the warm-up already keeps the first 10 frames without post), and the AO entry's `make` calls it too.
 /** @type {any} */
 let N8AOPostPass = null;
+
 /** @type {Promise<any> | null} */
 let n8aoLoading = null;
 /** true once the N8AO pass class is loaded */
@@ -223,7 +225,7 @@ registerPostEffect('ao', {
 			void loadN8ao().catch(() => {});
 			return null;
 		}
-		const pass = new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height);
+		const pass = fixHalfResTargets(new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height));
 		pass.configuration.aoRadius = num(params.aoRadius, 1.5);
 		pass.configuration.intensity = num(params.intensity, 2.5);
 		pass.configuration.distanceFalloff = num(params.distanceFalloff, 1.0);

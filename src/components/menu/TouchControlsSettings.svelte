@@ -247,7 +247,7 @@
 				<SettingRow id="row-touch-exit" label="Show the exit button" description="The X that ends Play on a touch screen. Esc or Back also ends Play." keywords="close quit leave stop x">
 					<Toggle id="touch-show-exit" label="Show the exit button" checked={$touchPrefs.showExit} onchange={(on) => setTouchPrefs({ showExit: on })} />
 				</SettingRow>
-				<SettingRow id="row-play-dot" label="Show the centre dot" description="The dot in the middle of the view in Play, on every device." keywords="crosshair reticle center aim">
+				<SettingRow id="row-play-dot" label="Show the centre dot" description="The dot in the middle of the view in Play, on every device." keywords="crosshair reticle center">
 					<Toggle id="touch-show-dot" label="Show the centre dot" checked={$touchPrefs.showDot} onchange={(on) => setTouchPrefs({ showDot: on })} />
 				</SettingRow>
 				<SettingRow id="row-touch-in-edit" label="Show in edit" description="Also draw the action buttons while editing.">

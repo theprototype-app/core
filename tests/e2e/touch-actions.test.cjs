@@ -320,7 +320,10 @@ h.run(async () => {
 	await page.locator('#ps-play:visible, #play-button:visible').first().click(); // 38 R9: the phone shell's Play below 640px
 	await h.eventually(() => locked(page), (v) => v === true, 'play with Never');
 	await page.waitForTimeout(400);
-	h.check(!(await rectOf(page, '#touch-actions')) && !(await rectOf(page, '#play-exit')), 'Never hides the buttons and the overlay, even on a phone');
+	// play-hud-options (owner, 6 Dec): Never (now "Hidden") hides the buttons and the overlay; the X is its own row and
+	// stays, or a phone in Play has no on-screen way out (this check used to assert the X went too, which was the bug)
+	h.check(!(await rectOf(page, '#touch-actions')) && !(await rectOf(page, '#touch-play')), 'Hidden hides the buttons and the overlay, even on a phone');
+	h.check(!!(await rectOf(page, '#play-exit')), 'and the X stays (its own setting)');
 	await page.evaluate(() => window.__tp.test.v1.touchActions.setTouchPrefs({ visibility: 'auto' }));
 	await h.eventually(() => rectOf(page, '#touch-actions'), (r) => !!r, 'Auto brings them back', 3000);
 	await h.leavePlay(A);

@@ -307,8 +307,10 @@ Chrome only (sidebar, accordion wrapper). No setting rows. Persistence: `setting
 
 | Row label | store | storage key | default | scope | defined at | encoding / notes |
 |---|---|---|---|---|---|---|
-| Show touch controls (`#touch-visibility-auto/always/never`) | `touchPrefs.visibility` via `setTouchPrefs` | `touchControlsPrefs` | `'auto'` | DEVICE | lib/touchActions.js:251 (key :217, defaults :219) | JSON `{visibility, showInEdit, haptics, scope}`; setter-only. `scope` (`'game'`) has no row here |
+| Show touch controls (`#touch-visibility-auto/autohide/never`: Shown / Auto-hide / Hidden; a stored `always` still reads, shown as Shown) | `touchPrefs.visibility` via `setTouchPrefs` | `touchControlsPrefs` | `'auto'` | DEVICE | lib/touchActions.js:251 (key :217, defaults :219) | JSON `{visibility, showInEdit, haptics, scope}`; setter-only. `scope` (`'game'`) has no row here |
 | Show in edit (`#touch-show-in-edit`) | `touchPrefs.showInEdit` | `touchControlsPrefs` | `false` | DEVICE | lib/touchActions.js:251 | |
+| Show the exit button (`#touch-show-exit`) | `touchPrefs.showExit` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | play-hud-options: the X in Play on a touch screen, no longer hidden with the controls |
+| Show the centre dot (`#touch-show-dot`) | `touchPrefs.showDot` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | play-hud-options: PlayReticle's dot and ring, every device |
 | ~~Haptic tick (`#touch-haptics`)~~ (103: replaced by Touch feedback) | `touchPrefs.haptics` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | READ ONLY by the Touch feedback migration (on -> Light, off -> Off); no row writes it any more |
 | Touch feedback (`#touch-feedback-level-off/light/medium/strong`) | `uiHapticPrefs.level` via `setUiHapticPrefs` | `ui:touchFeedback` | `'light'` (`'off'` under reduced motion) | DEVICE | lib/uiHaptics.js | JSON `{level, buttons, values, snap, gestures}`; absent = migrate the old switch; the category reset writes `{}` |
 | Buttons and switches / Sliders and values / Snapping / Gestures (`#touch-feedback-buttons/values/snap/gestures`) | `uiHapticPrefs.<kind>` | `ui:touchFeedback` | `true` | DEVICE | lib/uiHaptics.js | hidden with a reason where the device cannot vibrate (iPhone, no touch screen) |

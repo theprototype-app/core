@@ -342,8 +342,9 @@ describe('BUGS: Catmull-Clark', () => {
 		expect(Math.hypot(p[0], p[1])).toBeLessThan(1e-9);
 	});
 
-	it.fails('BUG-B3: the agent cap estimate (worldToolsCore.subdivisionSize, "an upper bound either way") undercounts an open mesh', () => {
-		// a single quad: corners 4, real edges 4; the estimate takes corners / 2 = 2 edges
+	// green since 1.93 (fw-mesh-tools phase 4, #871): subdivisionSize counts the edges from the faces, so an open mesh is exact
+	it('BUG-B3 (fixed in 1.93): the agent cap estimate (worldToolsCore.subdivisionSize) no longer undercounts an open mesh', () => {
+		// a single quad: corners 4, real edges 4; the old estimate took corners / 2 = 2 edges
 		for (const [name, poly] of [['single quad', gridPoly(1)], ['open 10x10 grid', gridPoly(10)], ['open cylinder', openCylinderPoly(16)]]) {
 			for (const levels of [1, 2]) {
 				const real = catmullClarkArrays(poly, levels, MeshKernel);

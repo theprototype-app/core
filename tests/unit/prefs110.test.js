@@ -36,17 +36,18 @@ beforeEach(() => {
 	panEnabled.set(true);
 });
 
-// P1 (claude:9 ruling, 2 Dec 2026): the 20 rows written out by hand. A row added to PREFS + PREF_BINDINGS together
+// P1 (claude:9 ruling, 2 Dec 2026): the rows written out by hand (20, then speak_replies: owner decision 5 Dec 2026,
+// lane fw-voice-replies). A row added to PREFS + PREF_BINDINGS together
 // (which the test below allows) goes red here until claude:9 has read the move to a freer tier.
 const FROZEN_PREFS = Object.freeze([
 	'quality', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
-	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse',
+	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse', 'speak_replies',
 	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button'
 ]);
 
 describe('110: the allow-list', () => {
-	it('the rows are exactly the 20 frozen names (a new row needs claude:9\'s read)', () => {
-		expect(FROZEN_PREFS).toHaveLength(20);
+	it('the rows are exactly the 21 frozen names (a new row needs claude:9\'s read)', () => {
+		expect(FROZEN_PREFS).toHaveLength(21);
 		expect(PREFS.map((p) => p.name).sort()).toEqual([...FROZEN_PREFS].sort());
 	});
 	it('every row has its own binding and nothing else is bound', () => {
@@ -92,7 +93,7 @@ describe('110: the allow-list', () => {
 	it('the list is a narrow answer and hides values until the person has allowed changes', () => {
 		const hidden = prefsList('');
 		expect(hidden).toMatchObject({ count: PREFS.length, more: 0 });
-		expect(hidden.count).toBeLessThanOrEqual(20);
+		expect(hidden.count).toBeLessThanOrEqual(21);
 		expect(hidden.items.every((i) => !('value' in i))).toBe(true);
 		expect(hidden.summary.never).toMatch(/privacy, safety/);
 		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : 'M'));

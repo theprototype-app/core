@@ -364,6 +364,12 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | — Model (`#ai-stt-model`) | `sttConfig.model` | `aiStt` | `'whisper-1'` | DEVICE | lib/ai/stt.js:64 | empty ⇒ preset default |
 | — Language hint (`#ai-stt-language`) | `sttConfig.language` | `aiStt` | `''` | DEVICE | lib/ai/stt.js:64 | |
 | — Test connection (`#ai-stt-test`) | *action* `transcribe(silentWav())` | none | — | — | lib/ai/stt.js:102 | |
+| Speak replies (`#ai-tts-speak`; the speaker button in the AI window and the VR AI panel) | `speakReplies` (custom store: `set(bool)`) | `aiSpeak` | off (absent) | DEVICE | lib/ai/aiState.js | `'1'` / `'0'`; AI-reachable as the `speak_replies` preference row |
+| Voice engine (`#ai-tts-preset`) | `ttsConfig.preset` via `applyTtsPreset(preset)` | `aiTts` | `'browser'` | DEVICE | lib/ai/tts.js | JSON `{preset, baseUrl, apiKey, format, speed, length, voices: {en: {model, voice}, ru: {model, voice}}}` (normalized); setter-only; loads with the assistant (`aiState.loadSpeech()`), never on boot |
+| — Base URL (`#ai-tts-base`) | `ttsConfig.baseUrl` via `setTtsConfig` | `aiTts` | `''` (OpenAI preset: `'https://api.openai.com/v1'`) | DEVICE | lib/ai/tts.js | trailing `/` and a pasted `/audio/speech` tail stripped |
+| — API key (`#ai-tts-key`) | `ttsConfig.apiKey` | `aiTts` | `''` | DEVICE | lib/ai/tts.js | plaintext; registered as a secret source for diagnostics; kept by the AI category reset |
+| — Models and voices, per language | `ttsConfig.voices.<lang>` via `setTtsVoice(lang, {model, voice})` | `aiTts` | preset defaults | DEVICE | lib/ai/tts.js | browser engine: `voice` = a system voice name, `''` = best match for the language |
+| — Speed (`#ai-tts-speed`) / How much to say (`#ai-tts-length`) / Audio format (`#ai-tts-format`) | `ttsConfig.speed` / `.length` / `.format` | `aiTts` | `1` / `'short'` / `'mp3'` | DEVICE | lib/ai/tts.js | length `'short'` \| `'full'`; format one of mp3, wav, opus, flac, aac |
 
 ## ExportSettingsSection.svelte (Export)
 

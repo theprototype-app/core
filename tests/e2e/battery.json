@@ -491,6 +491,7 @@
 		"agent-trace-110": "agent",
 		"agent-world": "agent",
 		"agents-inbox-113": "agent",
+		"ai-speak": "agent",
 		"import-file": "agent"
 	},
 	"suites": {
@@ -549,6 +550,7 @@
 		"ai-chat-focus": 65,
 		"ai-connection": 90,
 		"ai-flow-physics": 21,
+		"ai-speak": 150,
 		"ai-vision": 420,
 		"align-arrange": 62,
 		"animated-models": 92,

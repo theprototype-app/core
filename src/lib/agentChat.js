@@ -11,6 +11,7 @@
 //   FILES  one writer per session saves each chat through the store (`saveChat`, debounced).
 import { writable, derived, get } from 'svelte/store';
 import { notifyOn } from './notifyPrefs';
+import { replySpeech } from './ai/aiState.js'; // fw-voice-replies: a leaf; the speech code itself loads with the AI window
 import { peers, userdata, username, showToast, aiAssistantHidden } from '../stores/appStore';
 import { rolesInfo } from './cloudHooks';
 import { sessionHost } from './connectionState';
@@ -172,6 +173,7 @@ export function sendToAgent(text, opts = {}) {
 	if (opts.aiName) msg.via = 'ai';
 	if (opts.images?.length) msg.images = opts.images.slice(0, 4);
 	if (opts.answers) msg.answers = opts.answers;
+	replySpeech.stop(); // a new message from the person ends the voice of the last answer
 	applyOwn(msg);
 	return broadcast(msg);
 }
@@ -183,6 +185,7 @@ export function stopAgentRequest(chatId = get(activeChatId) ?? '') {
 	const running = runningRequest(chat);
 	const me = myPeerId();
 	if (!running || !me || !canStop(running)) return false;
+	replySpeech.stop();
 	const msg = { cancel: running.id, chatId, from: me, to: chat.agent };
 	applyOwn(msg);
 	return broadcast(msg);
@@ -216,8 +219,13 @@ export function applyAgentChatMessage(fromPeer, data) {
 	if (next === before) return;
 	agentChatState.set(next);
 	const k = kindOf(data);
-	if ((k === 'reply' || k === 'ask') && !data.partial && samePeer(data.to, myPeerId()) && get(aiAssistantHidden) !== '' && notifyOn('agent')) {
-		showToast(peerLabel(fromPeer) + ' answered you in the AI assistant.', [{ label: 'Show', action: () => openChatInAssistant(data.chatId) }]);
+	// fw-voice-replies: an agent's answer TO ME is spoken as it streams (its `ask` question too, never the option buttons)
+	// (the feed takes the raw fields: ttsPlayback.feedReply makes them strings, off the boot)
+	if ((k === 'reply' || k === 'ask') && samePeer(data.to, myPeerId())) {
+		replySpeech.feed('agent:' + data.id, data.ask?.question ?? data.text, !data.partial);
+		if (!data.partial && get(aiAssistantHidden) !== '' && notifyOn('agent')) {
+			showToast(peerLabel(fromPeer) + ' answered you in the AI assistant.', [{ label: 'Show', action: () => openChatInAssistant(data.chatId) }]);
+		}
 	}
 }
 

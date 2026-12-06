@@ -35,7 +35,7 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi } from '$lib/ai/aiState.js';
+	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech } from '$lib/ai/aiState.js'; // + fw-voice-replies
 	import { sttConfig, sttReady } from '$lib/ai/stt';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
@@ -172,6 +172,21 @@
 		const ok = await startDictation('desktop');
 		if (!ok && $dictation.error) showToast('Voice typing: ' + $dictation.error);
 	}
+
+	// fw-voice-replies: "Speak replies", this device's switch. On = each reply is read out sentence by sentence as it
+	// arrives; the mic, Esc, a new message and Stop cut it. The engine and the voices are in Settings > AI > Voice.
+	async function toggleSpeak() {
+		const on = !$speakReplies;
+		speakReplies.set(on); // on also fetches the speech code (it is not on the boot path)
+		if (!on) return;
+		const missing = await loadSpeech().then((s) => s.tts.ttsMissing()).catch(() => '');
+		if (missing) showToast('Spoken replies: ' + missing + '. Set it up in Settings > AI > Voice.');
+	}
+	const speakTitle = $derived(
+		!$speakReplies
+			? 'Speak replies (off)'
+			: $ttsHint || 'Speak replies (on). Esc or the mic stops the voice. Some browser voices send the text to a cloud service; choose the voice in Settings > AI > Voice.'
+	);
 
 	// autoscroll the transcript on new content
 	let lastLen = 0;
@@ -342,6 +357,19 @@
 			<!-- 56 C8: pictures for the next message (+ menu, paste, drop, Explorer drag) -->
 			<ChatAttach bind:pending disabled={inputDisabled} {vision} />
 			<button
+				id="ai-speak"
+				class="ai-mic shrink-0"
+				class:ai-speak-on={$speakReplies}
+				class:ai-speak-now={$speaking}
+				aria-label="Speak replies"
+				aria-pressed={$speakReplies}
+				title={speakTitle}
+				data-hint={$ttsHint}
+				onclick={toggleSpeak}
+			>
+				<Icon name={$speakReplies ? 'volume-2' : 'volume-x'} size={16} />
+			</button>
+			<button
 				id="ai-mic"
 				class="ai-mic shrink-0"
 				class:ai-mic-on={$dictation.state === 'recording'}
@@ -462,6 +490,13 @@
 	.ai-mic-on {
 		color: var(--ink-bad);
 		animation: ai-blink 1.2s step-end infinite;
+	}
+	/* fw-voice-replies: the switch is on (accent), and a reply is being spoken right now (a soft ring) */
+	.ai-speak-on {
+		color: var(--accent-text);
+	}
+	.ai-speak-now {
+		box-shadow: inset 0 0 0 1.5px var(--accent-text);
 	}
 	/* the streaming caret: a thin bar, not a glyph */
 	.ai-caret {

@@ -113,6 +113,7 @@ import { colocatedGhostHands } from '../colocationPresence';
 import { setAiEnabled } from '../ai/providers';
 import { setMeshGenEnabled } from '../ai/meshProviders';
 import { setSttConfig, sttPresetFor } from '../ai/stt.js';
+import { speakReplies, loadSpeech } from '../ai/aiState.js';
 import { peerServerConfig } from '../peerServer';
 import { peerRateLimits } from '../peerRateGate';
 import { DEFAULT_RATE_PRESET } from '../peerRateLimit';
@@ -290,6 +291,11 @@ const RESETS = {
 		setMeshGenEnabled(false);
 		const p = sttPresetFor('openai');
 		setSttConfig({ preset: p.preset, baseUrl: p.baseUrl, model: p.defaultModel, language: '', enabled: true });
+		// fw-voice-replies: spoken replies go back to off on the browser's own voice (the API key stays, like every key here)
+		// (the stored engine goes, the loaded one is reset if the speech code is in this tab)
+		speakReplies.set(false);
+		const ttsKey = safeStorage.getItem('aiTts');
+		if (ttsKey) void loadSpeech().then((s) => s.tts.resetTts()).catch(() => {});
 		safeStorage.removeItem('tools:blender');
 		void import('../tools/builtinTools.js').then((m) => m.setBlenderEnabled(true)).catch(() => {});
 	},
@@ -340,7 +346,7 @@ export async function askResetCategory(key, label) {
 		title: `Reset ${label} to defaults?`,
 		message:
 			key === 'ai'
-				? 'Every tool here is switched back to its default on this device: the assistant and mesh generation off, voice typing on OpenAI, desktop tools on. Your saved providers and API keys stay.'
+				? 'Every tool here is switched back to its default on this device: the assistant and mesh generation off, voice typing on OpenAI, spoken replies off, desktop tools on. Your saved providers and API keys stay.'
 				: `Every setting on the ${label} page goes back to its default, on this device only. Nothing else changes.`,
 		confirmLabel: 'Reset',
 		cancelLabel: 'Cancel'

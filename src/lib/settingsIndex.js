@@ -179,6 +179,8 @@ export const SETTINGS_ROWS = [
 	["AI", "Chat providers", "The models behind the AI assistant, the quick prompt bar and voice typing — your key for Grok, Gemini or another provider."],
 	["AI", "Add chat provider", "Grok, Gemini or any OpenAI-compatible server, with your API key."],
 	["AI", "Voice typing", "Speech to text for the assistant's mic — in the AI window and in VR."],
+	["AI", "Speak replies", "The assistant reads its replies aloud, in the AI window and in VR."],
+	["AI", "Voice engine", "What speaks the replies: the browser's voice, OpenAI or your own speech server, with a voice per language."],
 	["AI", "Mesh providers", "Text → 3D models from the Add menu or the assistant (ComfyUI or Meshy), with your key."],
 	["AI", "Add mesh provider", "A self-hosted ComfyUI with TRELLIS, or Meshy."],
 	["AI", "AI apps that work in your scene", "Claude, ChatGPT and other AI apps build in this tab through the connector — no key; connected apps and revoke.", "ai-card-in-scene"],

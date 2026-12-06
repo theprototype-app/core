@@ -3851,6 +3851,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   summaries grep `fail~[1-9]` as well as `rc`. (7) THE EVAL MOCK has ONE `case` per tool: two lanes each adding
   `case 'list_hud'` let the first shadow the second (every play row saw a scene with no HUD). Agent contract 1.17.0;
   listing 37 tools 122,156 B / 49,533 tok; eval 94/98 (v1.87.0 81/98).
+- **fw-voice-replies (1.93.0) — SPOKEN REPLIES.** The AI window's and the VR AI panel's speaker button and
+  Settings ▸ AI ▸ Voice (`AiSttSettings.svelte`: ONE page, voice typing + spoken replies) read replies aloud. Files:
+  `ai/speakableCore.js` (pure: speakable filter (no code, links, uuids, long numbers), `createReplyCutter` (a streamed
+  text → its complete sentences, each once; `SPEAK_LIMITS` short = 2 sentences, full = 40), `detectLang`, `pickVoice`),
+  `ai/tts.js` (engines + config, key `aiTts`: Browser voice (default) / OpenAI / Custom / Mac-PC lab, the last two
+  with NO address baked in; `/audio/speech`, lists from `/v1/models` + `/v1/audio/voices` when the server has them;
+  a model + voice PER LANGUAGE, en and ru), `ai/ttsPlayback.js` (the queue: one sentence per request, the next one
+  prefetched, `stopSpeaking()` on Esc / mic / new message / Stop / switch off / hidden tab; no voice for a language =
+  silent + `ttsHint`, never the wrong voice). NO in-browser voice model (owner, 5 Dec 2026). THE LAZY RULE: the
+  boot holds only the seam in `ai/aiState.js` (`speakReplies` = key `aiSpeak`, `speaking`, `ttsHint`,
+  `replySpeech.feed/stop`, `loadSpeech()`); tts.js + ttsPlayback.js ride the assistant's lazy chunk and
+  `loadSpeech()` is the ONE way to them: a static import elsewhere puts them on a boot, a dynamic `import()` of
+  either makes a build file (+1, measured; the ceiling is 900). KEEP THE SEAM SMALL: it costs the play boot +0.7 KB of its last 1.0;
+  do not add a debugHooks `import('./ai/aiState.js')` row (a namespace object on the boot): tests reach the stores at
+  `aiAssistant.speech.state.*`, the modules at `aiAssistant.speech.tts` / `.ttsPlayback`. Feeds: `assistant.js` (own
+  streamed bubble) and `agentChat.applyAgentChatMessage` (an agent's reply or `ask` question TO ME). TRAPS: an
+  agent's second `reply({text})` ADDS A PARAGRAPH to the same streamed reply (agentInboxCore), it does not replace
+  it; `replySpeech.stop()` bumps a counter so text fed before a stop is never spoken after it. AI: `show
+  {action:"preference", name:"speak_replies"}` (the switch only, ask-once tier); engine, address, key and the mic
+  are never AI-reachable. Suites: vitest `speakable`, `tts`; e2e `ai-speak` (mock `/audio/speech`, fake
+  `speechSynthesis`, the agent package's streamed reply).
 - **110-int (1.92.0) — THE WAVE'S TEST RULES.** (1) New suites in `tests/e2e/battery.json`: agent-mesh-words-110,
   agent-named-parts-110, agent-mesh-session-110, mesh-kernel-fixes-110, agent-scene-check-110, agent-data-eyes-110,
   agent-data-eyes-2-110, agent-reference-110(b), connector-reference-110(b), connector-reference-peer-110,

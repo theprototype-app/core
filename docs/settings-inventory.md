@@ -309,6 +309,8 @@ also sits here. Writes `vrBindings` (unchanged).
 | 3 | Assistant | New / Edit provider (inline form) | form | D | writes `aiProviders` | — | the provider sub-page | |
 | 4 | **Voice typing** | Voice typing provider | native select OpenAI/Groq/Self-hosted + status | D | `sttConfig.preset` → `aiStt` (json) | | **seg** OpenAI · Groq · Self-hosted, status badge *Ready* / *Needs a key* | |
 | 5 | Voice typing | Voice typing server (Base URL, API key, Model, Language, Test connection) | form | D | `sttConfig.*` (json) | | **nav "Server"** (value = host) | **SUBMENU** below |
+| 5a | **Spoken replies** (1.93.0) | Speak replies | — (new) | D | `speakReplies` → `aiSpeak` | | toggle (`#ai-tts-speak`), on the **Voice** sub-page; the same switch is the speaker button in the AI window and in the VR AI panel | AI-reachable: `show {action:"preference", name:"speak_replies"}` |
+| 5b | Spoken replies | Voice engine (Browser voice · OpenAI · Custom · Mac/PC lab), server (Base URL, API key), Models and voices (one model + voice per language: English, Russian; lists fetched from the server when it has them), Speed, How much to say, Audio format, Test | — (new) | D | `ttsConfig.*` → `aiTts` (json) | | on the **Voice** sub-page | never AI-reachable (engine, address, key) |
 | 6 | **Mesh generation** | Mesh generation | toggle | D | `meshGenEnabled` → `meshGenEnabled` | | toggle | |
 | 7 | Mesh generation | Mesh providers (list + "+ Add mesh provider") | list | D | `meshProviders` → `meshProviders` (json), `meshActiveProvider` → `meshActiveProvider` | — | **nav** per provider + **nav "Add mesh provider"** | **SUBMENU** below |
 | 8 | Mesh generation | New / Edit mesh provider (inline form) | form | D | writes `meshProviders` | — | the mesh provider sub-page | |
@@ -320,8 +322,14 @@ link), Temperature (text). The actions row has Save (primary), Test connection, 
 the old radio) and **Remove** (= the old ✕) on an existing one. The test result line goes under the actions. Writes
 `addAiProvider` / `updateAiProvider` / `removeAiProvider` / `setAiActiveProvider` (unchanged).
 
-**Submenu — AI › Voice typing server**: Base URL, API key, Model, Language hint (text rows) + Test connection. Writes
-`setSttConfig` (unchanged).
+**Submenu — AI › Voice** (was "Voice typing server" before 1.93.0; opened by `#tool-chat-voice-configure`): ONE page
+for both directions. *Voice typing*: Base URL, API key, Model, Language hint (text rows) + Test connection; writes
+`setSttConfig` (unchanged). *Spoken replies*: Speak replies (toggle), Voice engine (seg: Browser voice · OpenAI ·
+Custom · Mac/PC lab) with the line that a browser voice may send the text to a cloud service, then for a server
+engine Base URL + API key, and for every engine a row per language (English, Russian) with model and voice (a fetched
+list when the server answers `/v1/models` or `/v1/audio/voices`, free text otherwise) and a Test button per language;
+Speed, How much to say (Short / Full), Audio format (server engines). Writes `speakReplies.set`, `applyTtsPreset`,
+`setTtsConfig`, `setTtsVoice` (lib/ai/aiState.js, lib/ai/tts.js).
 
 **Submenu — AI › ‹Mesh provider›**: Kind (select ComfyUI/Meshy), Label, URL, Key/token. For ComfyUI: Workflow JSON
 (textarea) and Output node. Otherwise: Mode (seg Preview · Refine) and Asset proxy. Then Save / Cancel, plus Use this
@@ -364,7 +372,7 @@ About has no "Reset … to defaults" footer link (it holds no settings).
 | VR › Remap buttons | nav in VR › Controls | the remap table as rows |
 | VR › Fine-tune | nav in VR › Colocation (while colocated) | X / Y / Z / Yaw + Reset |
 | AI › ‹Provider› / Add provider | nav per provider | the provider form |
-| AI › Voice typing server | nav in Voice typing | the STT server form |
+| AI › Voice | nav in Voice typing | the STT server form + Spoken replies (1.93.0) |
 | AI › ‹Mesh provider› / Add mesh provider | nav per mesh provider | the mesh provider form |
 | Connection › Custom server | nav, when the mode is Custom | host, port, path, wss, TURN, STUN |
 | About › What's new | nav | the changelog |

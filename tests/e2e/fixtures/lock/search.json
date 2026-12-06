@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-03T22:25:59.907Z",
+	"recordedAt": "2026-12-06T00:13:52.061Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -3264,11 +3264,13 @@
 		"nat": {
 			"rows": [
 				"Redo (alternative)",
-				"Reverse trackpad pan"
+				"Reverse trackpad pan",
+				"Unwrap new meshes"
 			],
 			"sections": [
 				"Controls",
-				"Shortcuts"
+				"Shortcuts",
+				"AI"
 			]
 		},
 		"release": {
@@ -3326,6 +3328,7 @@
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
 				"Rigging and animation services",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -3387,6 +3390,7 @@
 				"Rigging and animation services",
 				"Simplify distant models",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -4012,6 +4016,7 @@
 				"Rigging and animation services",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -5188,6 +5193,7 @@
 				"Texture threshold",
 				"Toggle AI prompt bar",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"When several libraries are open",
 				"Your own GPU box"
@@ -5229,6 +5235,7 @@
 				"Physics",
 				"Scatter",
 				"Shadow",
+				"Subdivision",
 				"Tags",
 				"Texture",
 				"Tidy",
@@ -5278,6 +5285,9 @@
 			],
 			"geometry": [
 				"Geometry"
+			],
+			"subdivision": [
+				"Subdivision"
 			],
 			"tags": [
 				"Tags"

@@ -8782,11 +8782,25 @@ export function cancelFaceAdjust() {
 	cancelOpAdjust();
 }
 
+/**
+ * Q10: is the live mesh at exactly this history state (same corner count, the same Float32 positions)?
+ * @param {string} uuid @param {any} state one side of a `meshgeo` entry
+ */
+function meshIsAt(uuid, state) {
+	const held = state?.positions ?? state;
+	const live = lookupEditable(uuid)?.geometry?.attributes?.position?.array;
+	if (!live || !held || live.length !== held.length) return false;
+	for (let i = 0; i < live.length; i++) if (live[i] !== Math.fround(held[i])) return false;
+	return true;
+}
+
 // undo/redo replays meshgeo snapshots through the same apply + broadcast path
 registerHistoryKind('meshgeo', (entry, state) => {
 	// Q10: someone else changed this mesh after the step was made (or undone): replaying its snapshot would take
 	// their edit away without a word. Refuse with words; history drops the step (it does not block the stack).
-	if (entry.peerRev !== undefined && peerMeshEdits(entry.uuid) !== entry.peerRev) {
+	// The count only says a peer edit ARRIVED; when the mesh is back at exactly the state this replay would
+	// replace (the peer undid its own edit), nothing of theirs is lost and the step goes as before.
+	if (entry.peerRev !== undefined && peerMeshEdits(entry.uuid) !== entry.peerRev && !meshIsAt(entry.uuid, state === entry.before ? entry.after : entry.before)) {
 		entry.refused = staleMeshStepWords(state === entry.before);
 		showToast(entry.refused);
 		return false;

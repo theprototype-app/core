@@ -286,6 +286,23 @@ describe('bugs', () => {
 		expect(get(history.undoStack).length).toBe(0);
 	});
 
+	it('S4 (Q10): a peer that edited AND took its own edit back leaves my step undoable (nothing of theirs is lost)', () => {
+		const m = texturedBox();
+		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);
+		const mine = get(history.undoStack).at(-1);
+		const held = Float32Array.from(live(m.uuid).geometry.attributes.position.array);
+		peerShiftsX(m.uuid);
+		applyPeerMeshGeo(m.uuid, held.buffer); // the peer's own undo: the mesh is back where my step left it
+		history.undo();
+		expect(mine.refused).toBeUndefined();
+		const now = live(m.uuid).geometry.attributes.position.array;
+		let maxY = -Infinity;
+		for (let i = 1; i < now.length; i += 3) maxY = Math.max(maxY, now[i]);
+		expect(maxY, 'my move is undone').toBeCloseTo(0.5, 6);
+		expect(minXOf(m.uuid), 'and the peer shift is not there either').toBeCloseTo(-0.5, 6);
+		expect(history.redoSteps().includes(mine)).toBe(true);
+	});
+
 	it('S4 (Q10): redo is refused the same way when the peer edit came after my undo', () => {
 		const m = texturedBox();
 		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);

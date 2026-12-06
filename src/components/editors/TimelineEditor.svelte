@@ -1313,10 +1313,12 @@
 		{#if !list.length}
 			<p class="tl-hint tl-pad">None yet. A sequence is one cutscene.</p>
 		{/if}
-		<div class="tl-seq-list" role="listbox" aria-label="Sequences">
+		<!-- 77-video-diet: a LIST of rows, not a listbox -- each row holds the pick button AND its ⋯ menu button, and a
+		     listbox may own options only (axe aria-required-children, critical); the picked one is aria-current -->
+		<div class="tl-seq-list" role="list" aria-label="Sequences">
 			{#each list as s (s.id)}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="tl-seq-row" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} use:ownMenu={(e) => seqMenu(e, s.id)}>
+				<div class="tl-seq-row" role="listitem" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} use:ownMenu={(e) => seqMenu(e, s.id)}>
 					{#if renamingSeq === s.id}
 						<!-- svelte-ignore a11y_autofocus -->
 						<input
@@ -1335,8 +1337,7 @@
 					{:else}
 						<button
 							class="tl-seq-pick-btn"
-							role="option"
-							aria-selected={s.id === seqId}
+							aria-current={s.id === seqId ? 'true' : 'false'}
 							data-seq-id={s.id}
 							title="{s.name} — double-click to rename"
 							onclick={() => pickSequence(s.id)}

@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-03T22:25:59.907Z",
+	"recordedAt": "2026-12-06T22:30:03.760Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -406,6 +406,7 @@
 				"Show captions",
 				"Show everything",
 				"Show in edit",
+				"Show triangulation",
 				"Start and stop Play for me",
 				"Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)",
 				"UV editor: show / bring to front / hide"
@@ -415,6 +416,7 @@
 				"Accessibility",
 				"Touch controls",
 				"Shortcuts",
+				"Scene",
 				"Privacy"
 			]
 		},
@@ -1474,7 +1476,8 @@
 				"Placement preview",
 				"Show dimensions",
 				"Show grid",
-				"Show the simulation controls"
+				"Show the simulation controls",
+				"Show triangulation"
 			],
 			"sections": [
 				"Scene"
@@ -1675,6 +1678,7 @@
 				"Placement preview",
 				"Preview triangle budget",
 				"Show dimensions",
+				"Show triangulation",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Snap angle",
 				"Texture threshold",
@@ -1777,6 +1781,7 @@
 				"Preview triangle budget",
 				"Shadow quality",
 				"Show dimensions",
+				"Vertex dot size",
 				"Water quality"
 			],
 			"sections": [
@@ -1790,6 +1795,8 @@
 				"Ping colour",
 				"Reset line colours",
 				"Selection outline colour",
+				"Show triangulation",
+				"Vertex dot size",
 				"Wireframe colour"
 			],
 			"sections": [
@@ -2098,6 +2105,7 @@
 				"Show grid",
 				"Show the Made with ThePrototype badge",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
@@ -2105,6 +2113,7 @@
 				"Stuck after",
 				"Sync animations",
 				"Use CDN for packs",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -2641,8 +2650,10 @@
 				"Reset line colours",
 				"Selection outline colour",
 				"Show captions",
+				"Show triangulation",
 				"Theme",
 				"UI scale",
+				"Vertex dot size",
 				"Wireframe colour",
 				"Your character"
 			],
@@ -2824,6 +2835,7 @@
 				"Show dimensions",
 				"Show grid",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
@@ -2831,6 +2843,7 @@
 				"Sync animations",
 				"Texture threshold",
 				"Triangle threshold",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -3490,6 +3503,7 @@
 				"UI scale",
 				"Undock button",
 				"VR welcome tour",
+				"Vertex dot size",
 				"Welcome card on start",
 				"Window positions",
 				"Workspace layouts",
@@ -3499,7 +3513,8 @@
 				"Interface",
 				"Accessibility",
 				"Controls",
-				"Shortcuts"
+				"Shortcuts",
+				"Scene"
 			]
 		},
 		"menu": {
@@ -3842,11 +3857,13 @@
 				"Show dimensions",
 				"Show grid",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
 				"Stuck after",
 				"Sync animations",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -5041,12 +5058,14 @@
 				"Show axis and orientation chips (Separate tools)",
 				"Show viewport sidebar handles",
 				"Statistics card",
-				"Theme"
+				"Theme",
+				"Vertex dot size"
 			],
 			"sections": [
 				"Interface",
 				"Accessibility",
 				"Controls",
+				"Scene",
 				"VR"
 			]
 		},

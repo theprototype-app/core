@@ -68,6 +68,11 @@ export async function renderExportAudio(o) {
 		src.buffer = buffer;
 		const g = ctx.createGain();
 		g.gain.value = p.gain;
+		// 77 K4: fades, the volume curve and ducking, as the live player automates them
+		if (p.env?.length) {
+			g.gain.setValueAtTime(p.env[0][1], p.env[0][0]);
+			for (let n = 1; n < p.env.length; n++) g.gain.linearRampToValueAtTime(p.env[n][1], p.env[n][0]);
+		}
 		src.connect(g).connect(sfx);
 		src.start(p.at, p.offset, Math.min(p.dur, buffer.duration - p.offset));
 		sounds++;

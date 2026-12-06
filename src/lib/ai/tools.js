@@ -2028,8 +2028,8 @@ export const AI_TOOLS = [
 									description:
 										'102b: repeat this object as a live ARRAY (drawn copies that follow every change to it; one undo, one message): {mode: line|grid|circle|path, count (2-500, the object included), step [x,y,z] (line), grid [nx,ny,nz] + gridStep [x,y,z] (grid), radius + arc degrees + faceOut (circle, centre radius m on -X), path (a Path uuid) + spacing (0 = even) + follow (path), rotStep [x,y,z] degrees per copy, scaleStep per copy}. Fields merge over the current array. null removes it. Copies have no physics or logic until makeReal'
 								},
-								layer: { type: ['string', 'null'], description: '102b: put it on the layer with this NAME (made when new; Configure Scene > Layers hides and locks layers), or null for no layer' },
-								makeReal: { type: 'boolean', description: '102b: true = turn the object\'s array copies into ordinary objects (one undo); the result lists their uuids' },
+								layer: { type: ['string', 'null'], description: 'put it on the layer with this NAME (made when new; Configure Scene > Layers hides and locks layers), or null for no layer' },
+								makeReal: { type: 'boolean', description: 'true = turn the object\'s array copies into ordinary objects (one undo); the result lists their uuids' },
 								tags: {
 									type: 'array',
 									items: { type: 'string' },

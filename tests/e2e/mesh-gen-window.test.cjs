@@ -47,7 +47,12 @@ async function openWindow(page) {
 }
 
 async function reload(peer) {
-	await h.freshReload(peer);
+	// a dev-server reload through a remote slot takes 22-59 s here, job or no job, on 1.92.1 and 1.92.2 alike
+	// (measured 6 Dec): past freshReload's 30 s keep waiting for the SAME page — a second reload would be a second boot
+	await h.freshReload(peer).catch(async (e) => {
+		if (!/Timeout/.test(String(e?.message ?? e))) throw e;
+		await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 });
+	});
 	await h.answerRestore(peer).catch(() => {});
 }
 

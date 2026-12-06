@@ -1,6 +1,7 @@
 // Session links → page URL / signaling / TURN (roadmap 55 A3, test flight 2 T3/T4).
 // Pure: no network. Run: node test/link.test.mjs
-import { parseLink, pageUrl, redactLink, endpointsFor, isLocalOrigin, PRODUCTION } from '../src/link.js';
+import { parseLink, pageUrl, redactLink, endpointsFor, isLocalOrigin, PRODUCTION, checkOrigin, redactText, readLinkFile } from '../src/link.js';
+import { localServer, sandboxRefused } from '../src/browserEngine.js';
 
 let pass = 0;
 let fail = 0;
@@ -102,9 +103,40 @@ check('--no-turn', endpointsFor(full, { turnUrl: false }).turnApi === null);
 check('--turn-url', endpointsFor(full, { turnUrl: 'https://t.example/turn' }).turnApi === 'https://t.example/turn');
 
 // --- local dev cert detection ---
-check('dev server with a port is local', isLocalOrigin('https://theprototype.app:5456'));
+// A5: a port alone no longer makes a server "local" (the certificate check stays on)
+check('A5 a name with a port is not local by itself', !isLocalOrigin('https://theprototype.app:5456') && !isLocalOrigin('https://example.org:8443'));
+check('127.0.0.1 / [::1] are local', isLocalOrigin('https://127.0.0.1:5173') && isLocalOrigin('https://[::1]:5173'));
+const to = (/** @type {string} */ ip) => async () => [{ address: ip }];
+check('A5 the e2e dev server (theprototype.app:<port> → 127.0.0.1 in /etc/hosts) is local', await localServer('https://theprototype.app:5456', to('127.0.0.1')));
+check('A5 theprototype.app:<port> on a real address keeps the certificate check', !(await localServer('https://theprototype.app:5456', to('203.0.113.7'))));
+check('A5 another name that resolves to 127.0.0.1 keeps the check', !(await localServer('https://example.org:8443', to('127.0.0.1'))));
+check('A5 production (no port) keeps the check, without a lookup', !(await localServer('https://theprototype.app', async () => { throw new Error('looked up'); })));
+check('A5 a failed lookup keeps the check', !(await localServer('https://theprototype.app:5456', async () => { throw new Error('ENOTFOUND'); })));
 check('localhost is local', isLocalOrigin('https://localhost'));
 check('production is not local', !isLocalOrigin('https://theprototype.app'));
+
+// --- A2: which servers the bridge opens ---
+const okOrigin = (/** @type {string} */ l, /** @type {string[]} */ allow = []) => !throws(() => checkOrigin(parseLink(l), allow));
+check('A2 production, previews and this machine open', okOrigin('https://theprototype.app/#a1') && okOrigin('https://x1.theprototype.pages.dev/#a1') && okOrigin('https://theprototype.app:5456/#a1') && okOrigin('http://localhost:5173/#a1') && okOrigin('http://127.0.0.1:8080/#a1'));
+check('A2 any other https origin is refused (it opened before)', !okOrigin('https://example.org/#a1') && !okOrigin('https://theprototype.app.example.org/#a1'));
+check('A2 --allow-origin lets that one origin in, no other', okOrigin('https://example.org/#a1', ['https://example.org']) && !okOrigin('https://example.net/#a1', ['https://example.org']));
+check('A2 http off this machine is refused, even allowed or production', !okOrigin('http://example.org/#a1', ['http://example.org']) && !okOrigin('http://theprototype.app/#a1'));
+let originErr = '';
+try {
+	checkOrigin(parseLink('https://example.org/#a1&invite=SECRET'));
+} catch (e) {
+	originErr = String(/** @type {any} */ (e).message);
+}
+check('A2 the refusal names --allow-origin and never the token', /--allow-origin https:\/\/example\.org/.test(originErr) && !originErr.includes('SECRET'));
+
+// --- A3: the token never in error text; the link from a file only its owner reads ---
+check('A3 redactText hides every token in free text', redactText('page.goto: net::ERR_X at https://theprototype.app/#a1&agent&invite=SECRET1 and #b2&invite=SECRET2~srv=x').match(/SECRET/g) === null);
+check('A3 redactText hides an encoded token', !redactText('url=https%3A%2F%2Fx%23a1%26invite%3DSECRET').includes('SECRET'));
+const file = (/** @type {number} */ mode, /** @type {string} */ text) => ({ mode: () => mode, readFile: () => text, platform: 'linux' });
+check('A3 --link-file 0600 → its first line', readLinkFile('/l', file(0o100600, '\n  https://theprototype.app/#a1&invite=T  \n')) === 'https://theprototype.app/#a1&invite=T');
+check('A3 --link-file readable by others → refused with the chmod', throws(() => readLinkFile('/l', file(0o100644, 'x'))) && /chmod 600/.test((() => { try { readLinkFile('/l', file(0o100640, 'x')); } catch (e) { return String(/** @type {any} */ (e).message); } return ''; })()));
+check('A3 --link-file empty → refused', throws(() => readLinkFile('/l', file(0o100600, '\n\n'))));
+check('A2 sandbox refusals are recognised, other launch errors are not', sandboxRefused(new Error('No usable sandbox! Update your kernel')) && !sandboxRefused(new Error('Executable doesn\'t exist')));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

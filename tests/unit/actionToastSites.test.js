@@ -38,6 +38,7 @@ const SITES = {
 	'src/components/menu/Connect.svelte': { person: 1 },
 	'src/components/menu/Toasts.svelte': { person: 4 },
 	'src/lib/agent/confirmGate.js': { person: 1 },
+	'src/lib/agent/meshRelay.js': { person: 1 }, // 1.92.2: the host's Allow for a guest's first mesh request (an ask card)
 	'src/lib/agentChat.js': { person: 1 },
 	'src/lib/agentLog.js': { person: 1 },
 	'src/lib/ai/lookTools.js': { person: 2 },

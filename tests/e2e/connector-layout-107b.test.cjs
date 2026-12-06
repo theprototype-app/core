@@ -71,7 +71,14 @@ h.run(async () => {
 		]
 	});
 	h.check(arr?.result?.arranged?.length === 5, `arrange: five moves in one call (${short(arr)})`);
-	h.check((await where('explorer')) === 'left' && (await where('flow')) === 'dock' && (await where('code')) === 'dock', 'Explorer left, Flow and Code in the dock');
+	// the lazy Code window lands in the dock a moment after the answer (measured 0.1-0.9 s on 1.92.1 and 1.92.2 alike):
+	// wait for the same three places instead of reading them at once
+	await h.eventually(
+		async () => [await where('explorer'), await where('flow'), await where('code')].join(' '),
+		(w) => w === 'left dock dock',
+		'Explorer left, Flow and Code in the dock',
+		10000
+	);
 	const split = await read(() => { let s; window.__tp.test.v1.bottomDock.dockSplits.subscribe((v) => (s = v))(); return s; });
 	h.check(split.some((p) => p.a === 'flow' && p.b === 'code' && Math.abs(p.r - 0.6) < 0.01), `the dock splits Flow | Code at 0.6 (${short(split)})`);
 	const sizes = await read(() => { const v = window.__tp.test.v1; let d, w; v.bottomDock.dockHeight.subscribe((x) => (d = x))(); v.sidebars.sidebarWidth.subscribe((x) => (w = x))(); return { d, left: w.left, want: v.bottomDock.clampDockHeight(380), wantL: v.sidebars.clampWidth(320) }; });

@@ -48,8 +48,9 @@ class MockPeer extends EventEmitter {
 		this.outConns = [];
 		setTimeout(() => this.emit('open', id), 1); // async open like real peerjs
 	}
-	connect(peerId) {
+	connect(peerId, opts) {
 		const c = new MockConn(peerId);
+		c.dialOpts = opts;
 		this.outConns.push(c);
 		return c;
 	}
@@ -77,6 +78,7 @@ const run = async () => {
 	await tick();
 	const firstConn = bridge.peer.outConns[0];
 	check('opened an outgoing conn to the host', firstConn && firstConn.peer === 'host1');
+	check('the wire dial says it is an agent (metadata kind, as the app\'s own agent pages)', firstConn?.dialOpts?.metadata?.kind === 'agent');
 
 	// host rejects the unknown peer: close without opening
 	firstConn.close();

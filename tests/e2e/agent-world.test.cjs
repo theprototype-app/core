@@ -112,7 +112,9 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	let changed = 0;
-	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
+	// 1.92.2: what an agent imports waits for the person by default (agent-diorama2 section 6 asserts that);
+	// this suite reads the files on the host, so the person running the bridge opts in to sharing them
+	const B = await startBridge([BASE + '/#' + A.id, '--share-imports'], () => changed++);
 	const ids = {};
 	try {
 		await h.approveButton(A.page).click({ timeout: 120000 });

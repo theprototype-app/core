@@ -100,7 +100,10 @@
 		updateMeshProvider,
 		removeMeshProvider,
 		MESH_PRESETS,
-		meshPresetFor
+		meshPresetFor,
+		peerMeshLimit,
+		clampPeerMeshLimit,
+		PEER_MESH_LIMIT_MAX
 	} from '$lib/ai/meshProviders';
 
 	const nav = /** @type {any} */ (getContext(NAV_CONTEXT));
@@ -549,6 +552,30 @@
 				</SettingRow>
 			</Section>
 			<ConnectedAppsSettings />
+			<!-- 1.92.2: guests' use of this device's mesh provider (the host Allows each guest once per session) -->
+			<Section variant="card" label="Guests and your mesh provider" badge="This device">
+				<SettingRow
+					id="row-peer-mesh-limit"
+					label="Meshes guests may generate, per session"
+					description="People and agents in your session ask first, and you Allow each of them once. 0 = never."
+				>
+					<input
+						id="peer-mesh-limit"
+						aria-label="Meshes guests may generate, per session"
+						class="settings-num"
+						type="number"
+						min="0"
+						max={PEER_MESH_LIMIT_MAX}
+						step="1"
+						value={$peerMeshLimit}
+						onchange={(e) => {
+							const v = clampPeerMeshLimit(e.currentTarget.value);
+							peerMeshLimit.set(v);
+							e.currentTarget.value = String(v);
+						}}
+					/>
+				</SettingRow>
+			</Section>
 		</div>
 		<div class="ai-card" id="ai-card-other" data-ai-card="other" data-settings-group role="group" aria-labelledby="ai-card-other-title">
 			<div class="ai-card-head">

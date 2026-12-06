@@ -6,6 +6,24 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.92.3 — Agent starts on a machine without Chromium
+
+- The agent package (@theprototype/agent) starts on a machine with no Chromium: it downloads Playwright's browser itself (the full Chromium when started with `--headed`), and its install hints name the exact playwright-core version it uses. Update it to 1.92.3 if the agent stopped at launch.
+
+### Compatibility
+- **Sessions**: no change; agents on 1.92.2 and 1.92.3 join the same sessions. **Scene files**: no format change.
+
+## 1.92.2 — Security: agents and invites
+
+- Security: the agent package (@theprototype/agent) is stricter about the files, sites and links it uses. If you use it, update it to 1.92.2. Files an agent imports stay on its own device unless the person running it starts it with `--share-imports`.
+- Security: joining by invite link is checked more strictly, and someone who joins by an agent invite is always treated as an agent.
+- Security: a guest's first request to generate a mesh with the host's provider asks the host first (Allow for this session); Settings > AI sets how many a guest may ask for per session (default 5).
+- Security: mesh edits that arrive from peers are checked before they are applied.
+- Decision cards show the asker's name, with their peer code on a second line.
+
+### Compatibility
+- **Sessions**: a peer on 1.92.1 still joins and works with 1.92.2; a guest on 1.92.1 that asks a 1.92.2 host for a mesh hears "waiting for the host to allow mesh generation" and asks again once the host has allowed it. **Scene files**: no format change.
+
 ## 1.92.1 — Agent fixes and the Connect row
 
 - The refresh rate reads the same everywhere: status, ui state, the quality budget and the Profiler. <!-- #834 -->

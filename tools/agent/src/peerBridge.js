@@ -253,7 +253,8 @@ export class PeerBridge extends EventEmitter {
 		this.log('opening outgoing conn to ' + peerId);
 		let conn;
 		try {
-			conn = this.peer.connect(peerId, { reliable: true });
+			// the dial says what it is, as the app's own agent pages do: the host shows it as an agent
+			conn = this.peer.connect(peerId, { reliable: true, metadata: { kind: 'agent' } });
 		} catch (e) {
 			this.log('connect threw: ' + e.message);
 			return;

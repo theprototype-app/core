@@ -89,7 +89,7 @@ h.run(async () => {
 	const tok = tokenOfLink(agent.link);
 	h.check(core.isToken(tok) && agent.record.role === 'edit' && agent.record.maxUses === 1, `an agent invite: Edit, single use (${agent.record.role}, ${agent.record.maxUses})`);
 	h.check(new URL(agent.link).hash === '#' + H.id.toUpperCase() + '&agent&invite=' + tok, `the link is #<HOST>&agent&invite=<token> (${new URL(agent.link).hash.replace(tok, '…')})`);
-	h.check(agent.mcp.startsWith("claude mcp add theprototype -- npx -y @theprototype/agent mcp '") && agent.sentence.includes(agent.link), 'the MCP command and the chat sentence carry the link');
+	h.check(agent.mcp.startsWith("claude mcp add theprototype -e TP_AGENT_LINK='") && agent.mcp.endsWith("' -- npx -y @theprototype/agent mcp") && agent.sentence.includes(agent.link), 'the MCP command and the chat sentence carry the link');
 	const stored = await inPage(H, "return localStorage.getItem('tp:invites')");
 	h.check(stored.includes(agent.id) && !stored.includes(tok), 'the host stores the key, never the token');
 

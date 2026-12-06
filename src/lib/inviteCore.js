@@ -292,8 +292,9 @@ export function playInviteLink(playBase, hostId, token, srvTail = '') {
 	return inviteLink(playBase, hostId, token, 'person', srvTail);
 }
 
-/** the ready MCP command for an agent link (55 F1: `@theprototype/agent`) @param {string} link */
-export const mcpCommand = (link) => "claude mcp add theprototype -- npx -y @theprototype/agent mcp '" + link + "'";
+/** the ready MCP command for an agent link (55 F1: `@theprototype/agent`). The link rides in the environment
+ * (TP_AGENT_LINK), never as an argument: an argument sits in every process list on the machine. @param {string} link */
+export const mcpCommand = (link) => "claude mcp add theprototype -e TP_AGENT_LINK='" + link + "' -- npx -y @theprototype/agent mcp";
 
 /** one sentence for any chat @param {string} link @param {'person'|'agent'} kind */
 export const chatSentence = (link, kind) =>

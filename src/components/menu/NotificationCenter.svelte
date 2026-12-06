@@ -34,14 +34,14 @@
 	// eleven times) is ONE entry — ×N and its latest time — expandable to each time. A view
 	// over the same history: the store, the badge and Clear all are untouched. Newest first.
 	const groups = $derived.by(() => {
-		/** @type {Map<string, {key: string, text: string, source?: string, items: any[]}>} */
+		/** @type {Map<string, {key: string, text: string, source?: string, sub?: string, items: any[]}>} */
 		const byText = new Map();
 		for (const n of $notifications) {
 			// mac-play-notices-3: a module's / plugin's / scene script's line groups under its source, never with the app's
-			const k = n.source ? n.source + '\n' + n.text : n.text;
+			const k = (n.source ? n.source + '\n' + n.text : n.text) + (n.sub ? '\n' + n.sub : '');
 			const g = byText.get(k);
 			if (g) g.items.push(n);
-			else byText.set(k, { key: k, text: n.text, source: n.source, items: [n] });
+			else byText.set(k, { key: k, text: n.text, source: n.source, sub: n.sub, items: [n] });
 		}
 		return [...byText.values()]
 			.map((g) => ({ ...g, latest: g.items[g.items.length - 1] }))
@@ -107,6 +107,7 @@
 								<span class="min-w-0">
 									{#if g.source}<span class="notif-src">{g.source}</span>{/if}
 									<span class="notif-text">{g.text}</span>
+									{#if g.sub}<span class="notif-sub">{g.sub}</span>{/if}
 									<span class="notif-time">{ago(g.latest.ts)}</span>
 									{#if liveActionsOf(g.items)}
 										<span class="notif-actions">
@@ -169,6 +170,12 @@
 	}
 	.notif-act--plain {
 		color: var(--text-2);
+	}
+	.notif-sub {
+		display: block;
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
+		font-family: var(--font-ui-mono);
 	}
 	.notif-src {
 		display: block;

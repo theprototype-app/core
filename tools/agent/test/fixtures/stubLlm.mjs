@@ -64,6 +64,9 @@ export function startStubLlm(opts = {}) {
 					]
 				};
 			else if (/trees/i.test(text)) plan = { content: ['Planted ', 'three trees ', 'around the fire.'] };
+			else if (/\bimport-file (\S+)/.test(text) && toolRounds === 0)
+				plan = { calls: [{ name: 'import_file', args: JSON.stringify({ path: /\bimport-file (\S+)/.exec(text)?.[1] }) }] };
+			else if (/\bimport-file /.test(text)) plan = { content: ['Import done.'] };
 			else if (/stop/i.test(text) && toolRounds === 0)
 				plan = { calls: [1, 2].map((i) => ({ name: 'create_objects', args: JSON.stringify({ objects: [{ kind: 'primitive', primitive: 'Box', name: 'Slow ' + i }] }) })) };
 			else plan = { content: ['You said: ', text.replace(/^\[[^\]]*\]: /, '').slice(0, 200)] };

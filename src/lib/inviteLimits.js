@@ -107,16 +107,18 @@ export function createJoinGate() {
 
 		/**
 		 * One invite dial that did not check out. `justPaused` is true exactly once per pause:
-		 * the dial that tipped it (the host's one toast).
-		 * @param {string} peerId @param {string} reason @param {{ kind?: string, link?: FailedLink }} [who] @param {number} [now]
+		 * the dial that tipped it (the host's one toast). `counted: false` (a dial naming no invite this
+		 * host holds: anyone can send one) shows in the row but never counts toward a pause.
+		 * @param {string} peerId @param {string} reason @param {{ kind?: string, link?: FailedLink, counted?: boolean }} [who] @param {number} [now]
 		 * @returns {{ justPaused: boolean, paused: boolean, inWindow: number }}
 		 */
 		fail(peerId, reason, who = {}, now = Date.now()) {
 			const wasPaused = paused(now);
+			const counts = who.counted !== false;
 			// a dial during a pause was already answered by the pause: it shows in the row but does not count
 			// toward the NEXT window (measured: counting it re-armed the pause the moment it ended, on the first
 			// two ordinary failures after it)
-			if (!wasPaused) {
+			if (!wasPaused && counts) {
 				fails = fails.filter((t) => now - t < L.failWindowMs);
 				fails.push(now);
 			}
@@ -126,7 +128,7 @@ export function createJoinGate() {
 			const link = who.link && typeof who.link.id === 'string' ? { id: who.link.id, kind: who.link.kind === 'agent' ? 'agent' : 'person', uses: Number(who.link.uses) || 0, max: Number(who.link.max) || 0 } : null;
 			rows.push({ peerId: id, reason: String(reason || 'unknown'), at: now, ...(who.kind === 'agent' ? { kind: 'agent' } : {}), ...(link ? { link } : {}) });
 			while (rows.length > L.failedKeep) rows.shift();
-			const tip = !wasPaused && fails.length > L.failMax;
+			const tip = !wasPaused && counts && fails.length > L.failMax;
 			const inWindow = fails.length;
 			if (tip) fails = []; // a pause starts a fresh window
 			summary = {

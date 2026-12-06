@@ -9,12 +9,14 @@
 // --engine=browser (default) drives the real app in headless Chromium; --engine=wire is the
 // light Node peer (objects only). The older --mcp/--repl/--smoke --peer <id> forms still work.
 import { readFileSync } from 'node:fs';
-import { parseLink, redactLink } from './link.js';
+import { parseLink, redactLink, redactText, checkOrigin, readLinkFile } from './link.js';
 import { BrowserEngine } from './browserEngine.js';
 import { WireEngine } from './wireEngine.js';
 
-const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'compat', 'headed', 'insecure', 'no-turn', 'no-install', 'help', 'version']);
+const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'compat', 'headed', 'insecure', 'no-turn', 'no-install', 'help', 'version', 'share-imports']);
 const MODES = ['mcp', 'serve', 'repl', 'smoke'];
+/** flags that may be given more than once (their value is then an array) */
+const REPEATABLE = new Set(['allow-dir', 'allow-origin']);
 
 /** argv → flags: --flag value | --flag=value | --bool; a known boolean never eats the next word. */
 export function parseArgs(/** @type {string[]} */ argv) {
@@ -25,28 +27,41 @@ export function parseArgs(/** @type {string[]} */ argv) {
 		if (a === '-h') out.help = true;
 		else if (a.startsWith('--')) {
 			const eq = a.indexOf('=');
-			if (eq >= 0) out[a.slice(2, eq)] = a.slice(eq + 1);
+			/** @param {string} key @param {any} v */
+			const set = (key, v) => {
+				if (REPEATABLE.has(key) && v !== true) out[key] = [...(Array.isArray(out[key]) ? out[key] : []), v];
+				else out[key] = v;
+			};
+			if (eq >= 0) set(a.slice(2, eq), a.slice(eq + 1));
 			else {
 				const key = a.slice(2);
 				const next = argv[i + 1];
 				if (!BOOLEAN.has(key) && next !== undefined && !next.startsWith('--')) {
-					out[key] = next;
+					set(key, next);
 					i++;
-				} else out[key] = true;
+				} else set(key, true);
 			}
 		} else out._.push(a);
 	}
 	return out;
 }
 
-/** Which mode, and the link it was given (positional, --link, or the old --peer). */
-export function modeAndLink(/** @type {Record<string, any>} */ args) {
+/**
+ * Which mode, and the link it was given: positional, --link, the old --peer, then (kept out of the process
+ * list and the MCP client's config) the TP_AGENT_LINK variable or a --link-file only its owner can read.
+ * @param {Record<string, any>} args @param {{env?: Record<string, string | undefined>, readFile?: (p: string) => string, mode?: (p: string) => number}} [io]
+ */
+export function modeAndLink(args, io = {}) {
 	let mode = MODES.find((m) => args[m] === true) || null;
 	const pos = [...args._];
 	if (!mode && MODES.includes(pos[0])) mode = pos.shift();
-	const link = pos[0] || args.link || args.peer || null;
+	const env = io.env ?? process.env;
+	let link = pos[0] || args.link || args.peer || null;
+	if (!link && typeof args['link-file'] === 'string') link = readLinkFile(args['link-file'], io);
+	if (!link && env.TP_AGENT_LINK) link = String(env.TP_AGENT_LINK).trim() || null;
 	return { mode, link: link ? String(link) : null };
 }
+
 
 /** --peer-server host[:port[:insecure]] | public → an override for endpointsFor (undefined = from the link). */
 export function parseServer(/** @type {Record<string, any>} */ args) {
@@ -111,6 +126,8 @@ function makeEngine(args, link, name) {
 	return new BrowserEngine({
 		link,
 		name,
+		allowOrigins: listOf(args['allow-origin']),
+		shareImports: !!args['share-imports'],
 		compat: !!args.compat,
 		headless: !args.headed,
 		insecure: args.insecure ? true : undefined,
@@ -120,6 +137,9 @@ function makeEngine(args, link, name) {
 }
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+/** a repeatable flag → its values @param {any} v @returns {string[]} */
+const listOf = (v) => (Array.isArray(v) ? v : v == null || v === true ? [] : [v]).map(String).filter(Boolean);
 
 async function runSmoke(/** @type {Record<string, any>} */ args, /** @type {string} */ link) {
 	const engine = await makeEngine(args, link, args.name || 'agent');
@@ -165,8 +185,12 @@ function usage() {
 			'  theprototype-agent watch file <Library path>   one JSON line each time that file changes (files read has the text)',
 			'                                  for Claude Code\'s Monitor; --bridge <pid> when more than one bridge runs',
 			'',
-			'  <link>  https://theprototype.app/#F0FD3 (an &invite=… link joins without an Approve) or the bare id',
+			'  <link>  https://theprototype.app/#F0FD3 (an &invite=… link joins without an Approve) or the bare id.',
+			'          Keep an invite link off the command line: TP_AGENT_LINK=<link>, or --link-file <file> (chmod 600)',
 			'',
+			'  --allow-dir <folder>    a folder (besides the working directory) import_file / import_model may read; repeatable',
+			'  --allow-origin <origin> open a session on a server other than theprototype.app or this machine; repeatable',
+			'  --share-imports         share the files the agent imports with the session (default: they stay on this device)',
 			'  --engine browser|wire   browser (default): the real app in headless Chromium — scene, flows, physics, mesh gen;',
 			'                          wire: a light Node peer, objects only (needs @roamhq/wrtc)',
 			'  --name <display>        your name in the session (MCP: taken from the client, e.g. "Claude")',
@@ -203,6 +227,7 @@ async function main() {
 	}
 	if (link) parseLink(link); // a bad link fails here, readably, before anything launches
 	const kind = (args.engine || 'browser') === 'wire' ? 'wire' : 'browser';
+	if (link && kind === 'browser') checkOrigin(parseLink(link), listOf(args['allow-origin']));
 	if (args.engine && !['browser', 'wire'].includes(args.engine)) throw new Error('--engine is browser or wire');
 
 	if (mode === 'mcp' || mode === 'serve') {
@@ -225,6 +250,6 @@ async function main() {
 }
 
 main().catch((e) => {
-	console.error('[agent] ' + String((e && e.message) || e).split('\n')[0]);
+	console.error('[agent] ' + redactText(String((e && e.message) || e).split('\n')[0]));
 	process.exit(1);
 });

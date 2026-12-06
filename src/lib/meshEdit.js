@@ -1949,7 +1949,7 @@ export function onProxyDragChanged(dragging) {
 export function applyVerts(uuid, indices, positionArray) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	const position = object?.geometry?.attributes?.position;
-	if (!position) return;
+	if (!position || !Array.isArray(indices) || ![0, 1, 2].every((k) => Number.isFinite(positionArray?.[k]))) return;
 	indices.forEach((i) => position.setXYZ(i, positionArray[0], positionArray[1], positionArray[2]));
 	position.needsUpdate = true;
 	object.userData.vertexEdited = true; // geometry-param rebuilds warn first (78)

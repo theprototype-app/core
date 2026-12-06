@@ -99,11 +99,11 @@ const CUBE = {
 };
 const EAR = { vertices: [[0.2, 0, 0], [0.6, 0, 0], [0.3, 0.5, 0.2]], faces: [[0, 1, 2]] };
 
-/** join a bridge to `page`'s session and wait until it is in @param {any} A */
-async function joinBridge(A) {
+/** join a bridge to `page`'s session and wait until it is in @param {any} A @param {string[]} [extra] more bridge flags */
+async function joinBridge(A, extra = []) {
 	let changed = 0;
 	const id = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(p?.peer?.id))()));
-	const B = await startBridge([BASE + '/#' + id], () => changed++);
+	const B = await startBridge([BASE + '/#' + id, ...extra], () => changed++);
 	await h.approveButton(A.page).click({ timeout: 120000 });
 	await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived (tools/list_changed)', 60000);
 	let st = null;
@@ -169,6 +169,14 @@ h.run(async () => {
 		const body = json(await call(B.client, 'create_mesh', { ...CUBE, name: 'Body', parentUuid: foxId }));
 		const bodyId = body.created?.[0]?.uuid;
 		await h.eventually(() => onHost(A.page, bodyId), (o) => o?.parent === foxId, '1. premise: the host has Body inside Fox', 20000);
+		// 1.92.2: a bridge started WITHOUT --share-imports keeps what the agent imports on its own device until the person
+		// answers in that tab (a headless page: nobody does), so the host's library never gets the file
+		const probe = json(await call(B.client, 'import_shape', { data: b64('o AskProbe\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'), name: 'AskProbe', position: [-30, 0, -30] }));
+		h.check(!!probe.uuid && /^Waiting for the person/.test(String(probe.file?.sharing)), '1b. default bridge: an imported file waits for the person: ' + short(probe.file));
+		await h.eventually(() => onHost(A.page, probe.uuid), (o) => !!o, '1b. premise: the imported object itself reached the host', 20000);
+		await A.page.waitForTimeout(3000);
+		const probeLib = await A.page.evaluate((hash) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === hash)))()), probe.file?.hash);
+		h.check(!!probe.file?.hash && probeLib === false, '1b. ...and its file is NOT in the host\'s library without the person\'s answer');
 		await closeBridge(B);
 		await A.page.waitForTimeout(3000);
 		await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
@@ -177,7 +185,8 @@ h.run(async () => {
 		h.check(await h.answerRestore(A, 'restore', 60000), '1. the host was offered its session back and restored it');
 		await h.eventually(() => onHost(A.page, foxId), (o) => o?.isGroup === true && o.type === 'Group', '1. after the restore Fox is a Group again (was a plain Object3D)', 30000);
 		await h.eventually(() => onHost(A.page, bodyId), (o) => o?.parent === foxId, '1. Body is still inside Fox', 10000);
-		B = await joinBridge(A);
+		// the person running the bridge opts in: from here on what the agent imports is shared with the session
+		B = await joinBridge(A, ['--share-imports']);
 		const scene = json(await call(B.client, 'list_scene', {}));
 		const foxRow = scene.objects?.find((o) => o.uuid === foxId);
 		const bodyRow = scene.objects?.find((o) => o.uuid === bodyId);
@@ -241,8 +250,9 @@ h.run(async () => {
 			json(await call(B.client, 'update_objects', { updates: [{ uuid: lidPart.uuid, position: [0, 0.3, 0] }] }));
 			await h.eventually(() => onHost(A.page, lidPart.uuid), (o) => o && near(o.pos, [0, 0.3, 0]), '6. the Lid part is addressable (moved by its uuid)', 20000);
 		}
-		const lib = await A.page.evaluate((hash) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === hash)))()), chest.file?.hash);
-		h.check(lib === true, '6. the file was copied into the library first: ' + short(chest.file));
+		h.check(/^Shared with the session/.test(String(chest.file?.sharing)), '6. with --share-imports the answer says the file is shared: ' + short(chest.file?.sharing));
+		const libHas = (hash) => A.page.evaluate((x) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === x)))()), hash);
+		await h.eventually(() => libHas(chest.file?.hash), (x) => x === true, '6. the file was copied into the library first, and reached the host (--share-imports): ' + short(chest.file), 20000);
 		const pos = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64');
 		const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'Wing', mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: 'data:application/octet-stream;base64,' + pos }] };
 		const wing = json(await call(B.client, 'import_shape', { data: b64(JSON.stringify(gltf)), name: 'Glider', position: [2, 0, -4] }));

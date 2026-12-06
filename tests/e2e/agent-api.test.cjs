@@ -285,9 +285,29 @@ h.run(async () => {
 	const offered = await poll(() => B.page.evaluate(() => window.tpAgent.tools().some((t) => t.function?.name === 'generate_mesh')), (x) => x, 'host provider seen', 25000);
 	h.check(offered === true, 'once the HOST has a provider, the agent is offered generate_mesh');
 	h.check(!(await B.page.evaluate(() => window.tpAgent.status())).missingTools.some((g) => g.name === 'generate_mesh'), 'and it leaves missingTools');
-	const gen = await B.page.evaluate(() => window.tpAgent.exec('generate_mesh', { prompt: 'an e2e test rock' }));
-	h.check(gen.started === true && gen.onHost === true, `the call is relayed to the host (${JSON.stringify(gen).slice(0, 120)})`);
-	const job = await poll(() => A.page.evaluate(() => { let l; window.__tp.test.v1.meshJobs.meshJobs.subscribe((v) => (l = v))(); return l.map((j) => j.prompt); }), (l) => l.includes('an e2e test rock'), 'host job', 10000);
+	// 1.92.2: a guest's first mesh request each session waits for the host's Allow card; nothing runs before it
+	const hostJobs = () => A.page.evaluate(() => { let l; window.__tp.test.v1.meshJobs.meshJobs.subscribe((v) => (l = v))(); return l.map((j) => j.prompt); });
+	/** the host's Allow / Deny card for a guest's mesh request, a real click @param {'Allow'|'Deny'} word */
+	const answerMeshAsk = async (word) => {
+		const card = A.page.locator('.tp-toast').filter({ hasText: /wants to generate a mesh/ }).last();
+		await card.waitFor({ timeout: 30000 });
+		await card.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	};
+	let denySettled = false;
+	const denyP = B.page.evaluate(() => window.tpAgent.exec('generate_mesh', { prompt: 'a denied e2e rock' })).finally(() => (denySettled = true));
+	const card1 = await poll(() => A.page.locator('.tp-toast').filter({ hasText: /wants to generate a mesh/ }).count(), (n) => n > 0, 'host ask card', 20000);
+	h.check(card1 > 0, `the host is asked first: an Allow / Deny card for the guest's mesh request (${card1})`);
+	h.check(denySettled === false, 'the asking guest waits while the card is up');
+	h.check(!(await hostJobs()).includes('a denied e2e rock'), 'nothing runs on the host provider before an answer');
+	await answerMeshAsk('Deny');
+	const denied = await denyP;
+	h.check(/did not allow mesh generation/.test(denied?.error ?? '') && !denied?.started, `Deny refuses it, in words (${JSON.stringify(denied).slice(0, 120)})`);
+	h.check(!(await hostJobs()).includes('a denied e2e rock'), 'and the denied request never ran on the host');
+	const genP = B.page.evaluate(() => window.tpAgent.exec('generate_mesh', { prompt: 'an e2e test rock' }));
+	await answerMeshAsk('Allow');
+	const gen = await genP;
+	h.check(gen.started === true && gen.onHost === true, `after the host presses Allow, the call is relayed to the host (${JSON.stringify(gen).slice(0, 120)})`);
+	const job = await poll(hostJobs, (l) => l.includes('an e2e test rock'), 'host job', 10000);
 	h.check(job?.includes('an e2e test rock'), `the HOST runs the job on its own provider (${JSON.stringify(job)})`);
 	const told = await A.page.evaluate(() => { let l; window.__tp.test.v1.notifications.subscribe((v) => (l = v))(); return l.some((n) => /asked for a mesh/.test(n.text)); });
 	h.check(told, 'and the host is told who asked');

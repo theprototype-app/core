@@ -7,7 +7,8 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { createBridgeServer, nameFromClient } from './mcpServer.js';
+import { createBridgeServer, nameFromClient, listArg } from './mcpServer.js';
+import { redactText } from './link.js';
 
 /** import_model / import_file carry a 25 MB file as base64 */
 const MAX_BODY = 40 * 1024 * 1024;
@@ -92,11 +93,13 @@ export function listenHttp(bridge, port) {
 export async function runHttp(args, deps) {
 	const port = Number(args.port);
 	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('serve needs --port <1-65535>');
-	const log = (/** @type {string} */ m) => console.error('[agent] ' + m);
+	const log = (/** @type {string} */ m) => console.error('[agent] ' + redactText(m));
 	let name = args.name || null;
 	const bridge = createBridgeServer({
 		kind: deps.kind,
 		staticTools: deps.staticTools,
+		allowDirs: listArg(args['allow-dir']),
+		allowOrigins: listArg(args['allow-origin']),
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
 		log: args.verbose ? log : () => {},
 		watch: args['no-watch'] ? false : 'serve :' + port

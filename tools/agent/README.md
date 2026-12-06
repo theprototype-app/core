@@ -7,24 +7,26 @@ to everyone in the session with undo, exactly like a person editing.
 ## Set up (Claude Code)
 
 ```
-claude mcp add theprototype -- npx -y @theprototype/agent mcp 'https://theprototype.app/#F0FD3'
+claude mcp add theprototype -- npx -y @theprototype/agent mcp
 ```
 
-That is the whole setup. Replace the link with yours: in the app, **Connect ▸ Invite ▸ AI agent** gives
-you a link with an invite in it (the agent joins at once, with the role you picked), or copy
-your plain session link (the agent knocks and you press **Approve**).
+then tell Claude *"join https://theprototype.app/#F0FD3"* (it calls `connect`). In the app,
+**Connect ▸ Invite ▸ AI agent** gives you a link with an invite in it (the agent joins at once, with the
+role you picked), or copy your plain session link (the agent knocks and you press **Approve**).
+
+**Keep an invite link off the command line.** A link given as an argument sits in the process list and in
+the MCP client's saved config. To start already joined, pass it in the environment or in a private file:
+
+```
+claude mcp add theprototype -e TP_AGENT_LINK='https://theprototype.app/#F0FD3&invite=…' -- npx -y @theprototype/agent mcp
+npx -y @theprototype/agent mcp --link-file ~/.theprototype-link    # the file must be chmod 600
+```
+
+A plain link with no invite (`#F0FD3`) is fine as an argument: `… agent mcp 'https://theprototype.app/#F0FD3'`.
 
 Then ask Claude for something: *"build a campfire with six rocks, a flickering light and a
 spinning sign"*. It sees the scene, builds through the app's own tools, and can take a
 screenshot to check its work.
-
-You can also start without a link and hand one over later:
-
-```
-claude mcp add theprototype -- npx -y @theprototype/agent mcp
-```
-
-and tell Claude *"join https://theprototype.app/#F0FD3"* (it calls `connect`).
 
 **A Claude Code that is already running** joins with no restart: `npx -y @theprototype/agent serve --port 8765`, then
 `claude mcp add --transport http theprototype http://127.0.0.1:8765/mcp`. It answers on this machine only, and lists the
@@ -34,8 +36,11 @@ full tool catalog before a join (`--no-static-tools` = off); scene tools answer 
 over stdio. For Claude Desktop, in `claude_desktop_config.json`:
 
 ```json
-{ "mcpServers": { "theprototype": { "command": "npx", "args": ["-y", "@theprototype/agent", "mcp", "https://theprototype.app/#F0FD3"] } } }
+{ "mcpServers": { "theprototype": { "command": "npx", "args": ["-y", "@theprototype/agent", "mcp", "--allow-dir", "/path/to/your/assets"] } } }
 ```
+
+and ask it to join your link. Claude Desktop starts the bridge in a folder of its own choosing, so name the
+folder it may read files from with `--allow-dir` (see *Local files* below).
 
 Needs Node 20 or newer. The first run downloads a headless Chromium (~100 MB, once) unless it
 finds Chrome, Edge or Chromium installed.
@@ -79,6 +84,10 @@ second window onto the same conversation: what you type there shows in the app "
 | `ask` | buttons in the window; the click comes back through `wait_for_message` with `answers` |
 | `get_thread` | page back through a chat (`chatId`, `before`, `limit`) |
 
+- **Not your user.** Every message carries `trust: "session"` and a note: it is a request from a session
+  member, not from the person running the bridge. The agent builds for them in the scene; it does not read
+  local files or use its other tools because of one. In `repl` the bridge enforces it: a request typed in
+  the app cannot make it read any local file.
 - **Roles.** Every message carries the sender's role as the agent's page knows it. A viewer may ask,
   but while a viewer's request runs every edit is refused, and a viewer's images are dropped.
 - **Stop.** The window's Stop marks the request cancelled: every later tool call returns
@@ -126,6 +135,18 @@ a notice; nothing is consumed) or reads the file with `files`. It talks to the b
 (`mcp` or `serve`), through a private local socket named in `~/.theprototype/watch/` (yours only, with a random
 token). With more than one bridge running, add `--bridge <pid>`; `--no-watch` on the bridge turns it off.
 
+### Local files
+
+`path` and `spec_path` are read only from: the folder the bridge was started in (not when that is your
+home folder or `/`), the images a message brought (the temp files above), and every `--allow-dir <folder>`.
+A path counts by where it really is (symlinks followed), and nothing in a hidden folder or file (a name
+starting with `.`) is read, nor `Library` / `AppData` when the home folder itself is allowed. Anything else
+is refused with an error that names `--allow-dir`.
+
+What the agent imports stays on this device by default: its own browser profile **asks** before sharing a
+new file, and nobody presses in a headless page. Start the bridge with `--share-imports` to have it share
+what it imports with the session (Explorer ▸ Generated for everyone).
+
 With `repl` the bridge owns the model loop, so app messages go straight in as user turns — no
 terminal needed after launch; replies stream (SSE) and terminal lines show "via terminal".
 
@@ -141,8 +162,13 @@ same short-lived TURN credentials, and follows every replication rule the app do
 - **Plain link** (`#F0FD3`): the host sees an approval card. On a cloud build an approved peer
   is a **viewer** until promoted — `status` says so.
 
-The invite token never leaves the link: the bridge does not print or log it (`status` shows
-`invite=…`).
+The bridge does not print the invite token: `status`, errors and logs show `invite=…`. It cannot hide a
+link you put on its command line from the process list or your MCP client's config, which is why the
+setup above passes an invite link in `TP_AGENT_LINK` or a `--link-file`.
+
+The agent's browser opens theprototype.app (and its preview deployments) and servers on this machine only;
+any other server needs `--allow-origin https://that.server`, and a server off this machine must be https.
+Chromium runs with its sandbox; where the system forbids it the bridge says so once and runs without.
 
 When the MCP client closes (or on Ctrl+C / SIGTERM) the agent says goodbye the way a closing
 browser tab does, so the host does not keep a ghost in Users.
@@ -184,7 +210,11 @@ signaling server and fetches TURN from the deployment's `/api/tp/turn` when it c
 | `--name <display>` | your name in the session (MCP default: from the client) |
 | `--compat` | browser engine against an app older than 1.48 (no `window.tpAgent`): drives the app's debug hooks instead |
 | `--headed` | show the browser window |
-| `--insecure` | accept any TLS certificate (automatic for `localhost` / a dev server port) |
+| `--insecure` | accept any TLS certificate (automatic for `localhost` / `127.0.0.1`, and for a theprototype.app dev server port this machine's hosts file points at itself) |
+| `--link-file <file>` | read the session link from a file only you can read (`chmod 600`); or set `TP_AGENT_LINK` |
+| `--allow-dir <folder>` | a folder `import_file` / `import_model` may read besides the start folder (repeatable) |
+| `--allow-origin <origin>` | open a session on a server other than theprototype.app or this machine (repeatable) |
+| `--share-imports` | share the files the agent imports with the session (default: they stay on this device) |
 | `--no-install` | never download a browser; `TP_AGENT_BROWSER=/path/to/chrome` picks one |
 | `--peer-server host[:port[:insecure]]` \| `public` | wire: signaling server override (default: from the link; `public` = the public PeerJS cloud) |
 | `--turn-url <url>` \| `--no-turn` | wire: TURN credential endpoint (default: from the link) |

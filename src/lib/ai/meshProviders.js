@@ -104,6 +104,36 @@ export const meshGenEnabled = writable(
 	})()
 );
 
+/** 1.92.2: how many meshes guests (people and agents in the session) may generate with this device's
+ * provider in one session, after the host's Allow for each of them. Settings ▸ AI; this device only. */
+export const PEER_MESH_LIMIT_KEY = 'ai:peerMeshLimit';
+export const PEER_MESH_LIMIT_DEFAULT = 5;
+export const PEER_MESH_LIMIT_MAX = 50;
+/** @param {any} v @returns {number} 0..PEER_MESH_LIMIT_MAX, the default for anything unreadable */
+export function clampPeerMeshLimit(v) {
+	const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+	return Number.isFinite(n) ? Math.max(0, Math.min(PEER_MESH_LIMIT_MAX, Math.round(n))) : PEER_MESH_LIMIT_DEFAULT;
+}
+export const peerMeshLimit = writable(
+	(() => {
+		try {
+			return clampPeerMeshLimit(safeStorage.getItem(PEER_MESH_LIMIT_KEY));
+		} catch {
+			return PEER_MESH_LIMIT_DEFAULT;
+		}
+	})()
+);
+let peerMeshLimitRead = false;
+peerMeshLimit.subscribe((v) => {
+	// the first call is the value just read: nothing to write
+	if (!peerMeshLimitRead) return void (peerMeshLimitRead = true);
+	try {
+		safeStorage.setItem(PEER_MESH_LIMIT_KEY, String(clampPeerMeshLimit(v)));
+	} catch {
+		/* safeStorage degrades per key */
+	}
+});
+
 let idCounter = 0;
 /** @returns {string} */
 function newId() {

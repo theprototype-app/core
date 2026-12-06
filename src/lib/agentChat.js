@@ -210,6 +210,27 @@ export function agentRunsOf(state, agentId) {
 		.filter(Boolean);
 }
 
+/** team-demo-fixes: may I press Stop in the Activity tab? anyone who is not a viewer (the agent page checks again) */
+export function canHaltAgents() {
+	return !!myPeerId() && (get(sessionHost) === null || !iAmViewer());
+}
+
+/**
+ * team-demo-fixes: Stop one agent's work, whatever started it (a request, team files, its own plan) — `{halt}` to
+ * the agent; `'agents'` = Stop all. The agent page refuses its edits until it picks up its next message.
+ * @param {string} agentId an agent's peer id, or 'agents'
+ */
+export function haltAgent(agentId) {
+	const me = myPeerId();
+	if (!me || !agentId || !canHaltAgents()) return false;
+	const msg = { halt: true, from: me, to: agentId };
+	applyOwn(msg);
+	return broadcast(msg);
+}
+
+/** Stop all: every agent in this session @returns {boolean} */
+export const haltAllAgents = () => haltAgent('agents');
+
 /** mute / unmute an agent (C5; the agent page obeys the host or an admin) @param {string} agentId @param {boolean} mute */
 export function muteAgent(agentId, mute) {
 	const me = myPeerId();

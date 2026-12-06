@@ -34,7 +34,8 @@
 		"check:tokens": "node scripts/check-tokens.cjs",
 		"check:render-seam": "node scripts/check-render-seam.cjs",
 		"check:zindex": "node scripts/check-zindex.cjs",
-		"check:e2e-exit": "node scripts/check-e2e-exit.cjs"
+		"check:e2e-exit": "node scripts/check-e2e-exit.cjs",
+		"docs:ai": "node scripts/ai-can-do.mjs"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",

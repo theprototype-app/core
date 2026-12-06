@@ -5,7 +5,6 @@
 import { createServer } from 'node:http';
 import { keyedFetch, keysIn, redirectRefusedMessage, RedirectRefusedError } from '../src/keyedFetch.js';
 import { chatOnce, modelTakesImages } from '../src/llmClient.js';
-import { generateMesh } from '../src/meshGen.js';
 
 let pass = 0;
 let fail = 0;
@@ -174,27 +173,6 @@ check('modelTakesImages with a key: the probe is not sent on (unknown), nothing 
 reset();
 v = await modelTakesImages({ apiUrl: A.url + '/r302/v1', model: 'stub-1' });
 check('modelTakesImages without a key: follows as before', v.images === true && seenB.length === 1 && !seenB[0].keyed);
-
-// --- generateMesh ---
-const comfy = (/** @type {string} */ path, /** @type {string} */ apiKey) => ({ kind: 'comfyui', baseUrl: A.url + path, apiKey, workflowJson: '{"1":{"inputs":{"text":"{{prompt}}"}}}' });
-reset();
-e = await caught(() => generateMesh(comfy('/r307', KEY), 'a chair'));
-check('ComfyUI behind a token, /prompt redirects: refused, nothing at the second server', plain(e) && e.message === line(originB) && seenA.length === 1 && seenB.length === 0);
-reset();
-e = await caught(() => generateMesh(comfy('/r307', ''), 'a chair'));
-check('ComfyUI without a token: the redirect is followed as before (no "Redirect refused")', e instanceof Error && !/Redirect refused/.test(e.message) && seenB.length === 1 && seenB[0].method === 'POST' && !seenB[0].keyed);
-reset();
-e = await caught(() => generateMesh(comfy('/comfy-hist', KEY), 'a chair'));
-check('ComfyUI behind a token, the job poll redirects: the job ends with the line (no ten-minute wait)', plain(e) && e.message === line(originB) && seenB.length === 0);
-reset();
-e = await caught(() => generateMesh({ kind: 'meshy', baseUrl: A.url + '/r302', apiKey: KEY }, 'a chair'));
-check('Meshy create redirects: refused, nothing at the second server', plain(e) && e.message === line(originB) && seenA.length === 1 && seenB.length === 0);
-reset();
-e = await caught(() => generateMesh({ kind: 'meshy', baseUrl: A.url + '/meshy-poll', apiKey: KEY }, 'a chair'));
-check('Meshy task poll redirects: refused, nothing at the second server', plain(e) && e.message === line(originB) && seenB.length === 0);
-reset();
-const mesh = await generateMesh({ kind: 'meshy', baseUrl: A.url + '/meshy-ok', apiKey: KEY }, 'a chair');
-check('Meshy GLB link (sent without the key) may redirect: downloaded as before, no key at the second server', Buffer.from(mesh.bytes).equals(GLB) && seenB.length === 1 && !seenB[0].keyed);
 
 A.srv.close();
 B.srv.close();

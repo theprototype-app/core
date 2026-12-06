@@ -188,7 +188,9 @@ h.run(async () => {
 		console.log('     lamp answer (' + (Date.now() - t6) + ' ms, ' + JSON.stringify(lamp).length + ' B): ' + short(lamp));
 		h.check(!lamp.error && Object.keys(lamp.created ?? {}).join() === 'base,arm,shade' && Object.keys(lamp.groups ?? {}).join() === 'head,lamp' && lamp.rig?.length === 1 && lamp.clip?.clip === 'Nod' && lamp.clip?.parts?.includes('head'), '6. one call answers created {base, arm, shade}, groups {head, lamp}, rig [1 id], clip Nod on head');
 		await bothHave(LAMP_ROWS, '6. host and peer hold the same tree: 3 objects, 2 groups, 1 constraint on head');
-		console.log('     wire in at the peer, lamp build: ' + JSON.stringify(await wireIn(C.page)));
+		// wire-info-batch: the build's 'created' chat notes no longer flush the envelope per object (base: 3 envelopes + 3 notes)
+		const w6 = await wireIn(C.page);
+		h.check((w6.batch ?? 0) + (w6.create ?? 0) <= 2 && (w6.info ?? 0) === 1, '6. the lamp reaches the peer as ONE envelope and ONE note: ' + JSON.stringify(w6));
 		const sw = await swing(C.page, 'head', 2500);
 		h.check(sw.n >= 5 && sw.max > 10, '6. the clip plays on the PEER: the head turns ' + sw.max + ' degrees over ' + sw.n + ' drawn frames');
 
@@ -298,7 +300,9 @@ h.run(async () => {
 		const rateRefused = (page) => page.evaluate(() => window.__stores?.peerRateGate?.rateGateStats?.()?.refused ?? -1);
 		const [rA, rC] = [await rateRefused(A.page), await rateRefused(C.page)];
 		h.check(rA === 0 && rC === 0, '13. no receiver refused an edit of the build (rate gate): host ' + rA + ', peer ' + rC);
-		console.log('     wire in at the peer, 200-object build: ' + JSON.stringify(await wireIn(C.page)));
+		// wire-info-batch: base sent 222 envelopes + 200 notes; now the envelopes are only the paced chunks, and ONE note
+		const w13 = await wireIn(C.page);
+		h.check((w13.batch ?? 0) <= 40 && (w13.info ?? 0) === 1, '13. the 200-object build reaches the peer as at most 40 envelopes and ONE note: ' + JSON.stringify(w13));
 		const over = await ask('create_objects', { objects: [...objects, { kind: 'primitive', primitive: 'Box', name: 'b200' }], groups: [{ name: 'x', members: ['b0'] }] });
 		h.check(/at most 200 objects/.test(String(over.error)) && /"objects"|at.{0,4}objects/.test(JSON.stringify(over)), '13. 201 objects are refused by the check: ' + short(over));
 	} finally {

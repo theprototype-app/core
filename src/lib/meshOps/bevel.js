@@ -226,7 +226,8 @@ function storedFacesAround(om, step, v) {
  * an edge share the point), each region is re-fanned from its new boundary, and the hole is capped (flat,
  * domed/dished by `profile`, or `segments` concentric rings). Null = left alone (an open corner, a region
  * with a hole). @param {OpMesh} om @param {number} v @param {number} width @param {number} profile
- * @param {number} segments @returns {number[] | null} the cap's vertices (its authoring set)
+ * @param {number} segments @returns {{ cap: number[], ngons: number[] } | null} the cap's vertices (its authoring
+ * set) and the rebuild items committed as whole n-gons
  */
 function bevelVertexK(om, v, width, profile, segments) {
 	const step = readStep(om);

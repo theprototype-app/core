@@ -80,7 +80,7 @@ const VIEWER = 'You can look but not edit here (a viewer)';
  * same checks, the same commit, the same ONE undo step; inside a batch that is already open (an agent call) it adds
  * to that batch instead of flushing it.
  * @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} [options]
- * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number} | {ok: false, error: string}>}
+ * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, slots: number, addedSlots: number, warnings?: string[]} | {ok: false, error: string}>}
  */
 export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
 	const group = get(objectsGroup);

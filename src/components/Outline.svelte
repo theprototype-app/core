@@ -27,7 +27,7 @@
 	} from '$lib/scenePost';
 	// side-effecting import: registers the built-in effect kinds. It also owns the
 	// postprocessing/n8ao imports, which is what keeps scenePost.js a pure leaf.
-	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao, applyLiveLook, filmLookDebug } from '$lib/postEffects';
+	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao, applyLiveLook, filmLookDebug, filmLookState, loadFilmLook, needsFilmLook } from '$lib/postEffects';
 	import { setLookCamera, setRenderCamera } from '$lib/filmLook';
 	// P4: side-effecting too — registers the `graph` kind, so a post-domain shader graph
 	// is just another entry in the stack above. This component owns the one thing that
@@ -407,7 +407,16 @@
 		const withContact = contact ? [CONTACT_ENTRY, ...entries] : entries;
 		// 98-int: the governor's "Scene look lighter" step keeps the grade and drops the heavy passes
 		const shown = reduced.lookLite ? liteLook(withContact) : withContact;
-		const signature = postStackSignature(shown) + (aoReady ? '' : '|ao-loading');
+		// boot-diet-195: the film look's per-frame code is a lazy module. Fetch it as soon as ANY look document holds a
+		// dof or letterbox entry (a cut to another camera then finds it here), and while a stack that would show it
+		// waits for it, keep the chain as it is: one load's wait, never a frame with the look half-built
+		const filmState = $filmLookState;
+		if (filmState === 0) {
+			const docs = Object.values($postStacks ?? {});
+			if (needsFilmLook(shown) || docs.some((doc) => needsFilmLook(/** @type {any} */ (doc)?.effects))) void loadFilmLook().catch(() => {});
+			if (needsFilmLook(shown)) return;
+		}
+		const signature = postStackSignature(shown) + (aoReady ? '' : '|ao-loading') + (filmState < 0 ? '|film-failed' : '');
 		if (signature === stackSignature) return;
 		stackSignature = signature;
 		untrack(() => rebuildStack(shown));

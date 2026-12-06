@@ -60,9 +60,11 @@ export function postState() {
  * @returns {Promise<{pixels: Float32Array | Uint8Array, float: boolean} | {error: string}>}
  */
 export async function renderWithPost(renderer, scene, camera, w, h, entries, hide) {
-	const [{ EffectComposer, RenderPass, CopyPass }, { compilePostStack, disposePostStack, loadN8ao }] = await Promise.all([import('postprocessing'), import('$lib/postEffects')]);
+	const [{ EffectComposer, RenderPass, CopyPass }, { compilePostStack, disposePostStack, loadN8ao, loadFilmLook, needsFilmLook }] = await Promise.all([import('postprocessing'), import('$lib/postEffects')]);
 	// 102-boot-diet-2: N8AO is a lazy chunk; the compile is synchronous, so an AO entry needs it loaded first
 	if (entries.some((/** @type {any} */ e) => e?.kind === 'ao')) await loadN8ao().catch(() => {});
+	// boot-diet-195: so is the film look's (dof, letterbox)
+	if (needsFilmLook(entries)) await loadFilmLook().catch(() => {});
 	const float = !!renderer.extensions?.has?.('EXT_color_buffer_float');
 	const target = createRenderTarget(w, h, { type: float ? THREE.FloatType : THREE.UnsignedByteType, depthBuffer: false });
 	// no renderer at construction: setRenderer would resize the canvas to its own size and switch autoClear off

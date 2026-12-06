@@ -1,3 +1,4 @@
+// @ts-nocheck — fixtures are loose by design (the suite pins numbers, not types)
 // 77 K4 + K6 — the cut's audio mix (fades, volume curves, ducking) and the export's file checks.
 import { describe, it, expect } from 'vitest';
 import {

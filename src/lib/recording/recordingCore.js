@@ -29,7 +29,7 @@ const MAX_BITRATE = 25_000_000;
 
 /** @typedef {{mode: 'turntable'|'flythrough'|'timeline', target: 'selection'|'scene', resolution: string, fps: number,
  *   duration: number, quality: 'low'|'medium'|'high', revolutions: number, direction: 'cw'|'ccw',
- *   frame: boolean, hideHelpers: boolean, format: string, sequence: string, transparent: boolean, sound: boolean, captions: boolean}} RecordingPrefs
+ *   frame: boolean, hideHelpers: boolean, format: string, sequence: string, transparent: boolean, sound: boolean, captions: boolean, captionsFile: boolean}} RecordingPrefs
  * (102b-sound: `sound` = put the scene's own sound in an MP4 / WebM — music and sound effects, never voices or a mic;
  *  77 C1: `captions` = burn the on-screen captions and the sequence's subtitles into the frames) */
 
@@ -52,7 +52,9 @@ export const DEFAULT_RECORDING_PREFS = Object.freeze({
 	// 102b-sound
 	sound: true,
 	// 77 C1
-	captions: true
+	captions: true,
+	// 77 K6: a .vtt of the sequence's captions beside a timeline export, on the file's clock
+	captionsFile: false
 });
 
 /** Typed, clamped prefs from whatever was stored (unknown keys dropped). @param {any} raw @returns {RecordingPrefs} */
@@ -79,7 +81,8 @@ export function coerceRecordingPrefs(raw) {
 		transparent: bool(r.transparent, d.transparent),
 		sound: bool(r.sound, d.sound),
 		// 77 C1: burn the on-screen captions (subtitles + the caption bus) into the frames
-		captions: bool(r.captions, d.captions)
+		captions: bool(r.captions, d.captions),
+		captionsFile: bool(r.captionsFile, d.captionsFile)
 	};
 }
 

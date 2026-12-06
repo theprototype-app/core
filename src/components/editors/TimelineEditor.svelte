@@ -1165,11 +1165,36 @@
 					action: () => moveTrack(id, track.id, 1)
 				},
 				...(track.kind === 'caption' ? [{ label: 'Captions', icon: 'captions', children: captionMenuItems(id, track.id) }] : []),
+				// 77 K4: dialogue tracks, and the tracks (music) that duck under them
+				...(track.kind === 'audio' || track.kind === 'video'
+					? [
+							{
+								label: track.voice ? 'Dialogue ✓ (others duck under it)' : 'Mark as dialogue',
+								action: () => updateTrack(id, track.id, { voice: !track.voice })
+							},
+							{
+								label: 'Duck under dialogue',
+								disabled: !!track.voice,
+								children: DUCK_LEVELS.map(([name, v]) => ({
+									label: (duckOf(track) === v ? '✓ ' : '') + name,
+									action: () => updateTrack(id, track.id, { duck: v })
+								}))
+							}
+						]
+					: []),
 				{ section: ' ' },
 				{ label: 'Delete track', danger: true, action: () => removeTrack(id, track.id) }
 			]
 		};
 	}
+	// 77 K4: how far a ducked track drops while dialogue plays (false = it does not duck)
+	const DUCK_LEVELS: [string, number | false][] = [
+		['Off', false],
+		['Light (50%)', 0.5],
+		['Medium (30%)', 0.3],
+		['Deep (10%)', 0.1]
+	];
+	const duckOf = (track: any) => (track.duck === true ? 0.3 : typeof track.duck === 'number' ? track.duck : false);
 	// 77 C1: the caption actions (captionJobs.js is LAZY — loaded on the first press)
 	const captionJobs = () => import('$lib/captionJobs');
 	function captionMenuItems(id: string, trackId: string | null) {
@@ -1919,9 +1944,9 @@
 							onchange={(e) => patchItem({ speaker: e.currentTarget.value.trim() })}
 						/>
 					{/if}
-					{#if kind === 'camera' || kind === 'video' || kind === 'title'}
+					{#if kind === 'camera' || kind === 'video' || kind === 'title' || kind === 'audio'}
 						{#await import('./CutInspector.svelte') then m}
-							<m.default {kind} item={it} patch={patchItem} {scrubStart} {scrubEnd} />
+							<m.default {kind} item={it} patch={patchItem} {scrubStart} {scrubEnd} {playhead} />
 						{/await}
 					{:else if kind === 'event'}
 						<input

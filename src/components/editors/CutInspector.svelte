@@ -12,20 +12,33 @@
 	import { TRANSITIONS, WIPE_DIRS, MIN_ITEM } from '$lib/sequenceCore';
 	import { maxDur } from '$lib/cutCore';
 	import { TITLE_PRESETS } from '$lib/cut/titlePresets.js';
+	import { volGain, VOL_MAX } from '$lib/cut/mixCore.js';
+	import { insertKey } from '$lib/curveCore';
 
 	let {
 		kind,
 		item,
 		patch,
 		scrubStart,
-		scrubEnd
+		scrubEnd,
+		playhead = 0
 	}: {
 		kind: string;
 		item: any;
 		patch: (p: any) => void;
 		scrubStart: () => void;
 		scrubEnd: () => void;
+		playhead?: number;
 	} = $props();
+
+	// 77 K4: the sound's volume curve, keyed at the playhead (item seconds, inside the item)
+	const hasSound = $derived(kind === 'audio' || (kind === 'video' && item.media !== 'image'));
+	const volAt = $derived(Math.min(item.dur, Math.max(0, playhead - item.t)));
+	const volKeys = $derived(Array.isArray(item.vol) ? item.vol.length : 0);
+	function keyVolume(v: number) {
+		const keys = (Array.isArray(item.vol) ? item.vol : []).filter((k: any) => Math.abs(k.t - volAt) > 1e-3);
+		patch({ vol: insertKey('number', keys, volAt, Math.min(VOL_MAX, Math.max(0, v)), { i: 'linear' }) });
+	}
 
 	const TRANS_NAMES: Record<string, string> = {
 		crossfade: 'Crossfade',
@@ -246,6 +259,46 @@
 	</label>
 {/if}
 
+{#if hasSound}
+	<!-- 77 K4: the sound's level over time: a key at the playhead (inside the item), linear between keys -->
+	<div class="ci-field" title="The sound's level at the playhead (times its gain); sets a volume key there">
+		<DragRow
+			id="timeline-item-vol"
+			label="Volume here"
+			value={volGain(item, volAt)}
+			step={0.01}
+			decimals={2}
+			min={0}
+			max={VOL_MAX}
+			disabled={playhead < item.t || playhead > item.t + item.dur}
+			onscrubstart={scrubStart}
+			onscrubend={scrubEnd}
+			onchange={(v: number) => keyVolume(v)}
+		/>
+	</div>
+	{#if volKeys}
+		<span class="ci-hint" id="timeline-item-vol-keys">{volKeys} volume key{volKeys === 1 ? '' : 's'}</span>
+		<Button id="timeline-item-vol-clear" size="sm" variant="ghost" onclick={() => patch({ vol: [] })}>Clear volume</Button>
+	{/if}
+{/if}
+
+{#if kind === 'audio'}
+	<!-- a sound comes in with a fade (its `trans`), any other kind of transition means nothing to the ear -->
+	<div class="ci-field" title="Seconds the sound fades in over">
+		<DragRow
+			id="timeline-item-fadein"
+			label="Fade in"
+			value={trans?.dur ?? 0}
+			step={0.02}
+			decimals={2}
+			min={0}
+			max={item.dur}
+			onscrubstart={scrubStart}
+			onscrubend={scrubEnd}
+			onchange={(v: number) => patch({ trans: v > 0 ? { kind: 'fade', dur: v } : null })}
+		/>
+	</div>
+{:else}
 <!-- the transition INTO this item (a cut when none) and its fade out -->
 <div class="ci-pick" title="How this item comes in">
 	<ThemedSelect
@@ -295,6 +348,7 @@
 			/>
 		</div>
 	{/if}
+{/if}
 {/if}
 {#if kind !== 'camera'}
 	<div class="ci-field" title="Seconds of fade at the end">

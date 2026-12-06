@@ -408,7 +408,7 @@ function startAudio(run, seq, item, quiet = false, track) {
 				const mix = await import('./cut/mixCore.js');
 				const base = ae.audioTimeFor(sessionNow() + (moment - now) * 1000) - item.t;
 				const env = mix.gainEnvelope(seq, track, item, item.t + late, item.t + item.dur);
-				const g = voice.output.gain;
+				const g = /** @type {GainNode} */ (voice.output).gain;
 				if (env.length) g.setValueAtTime(env[0][1], Math.max(0, base + env[0][0]));
 				for (let n = 1; n < env.length; n++) g.linearRampToValueAtTime(env[n][1], base + env[n][0]);
 			}

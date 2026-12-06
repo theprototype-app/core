@@ -227,7 +227,7 @@ export const GUIDANCE = [
 	// 110 (listing-diet): data first. The line "Take a screenshot after each change to check your work." sat on EVERY edit
 	// tool (102 of 129 descriptions, 36 of the connector's) and taught a picture per edit; the scout's probes took 23 shots
 	// in 133 calls and a data answer covered 19 of them. It is said ONCE now, on the tool it is about.
-	{ line: 'Check an edit by its answer\'s `changed` (the numbers): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
+	{ line: 'Check an edit by its answer\'s `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 
@@ -677,7 +677,8 @@ function familyTool(family, f, actions, batch = null) {
  */
 export function withAnswerFields(inner, args) {
 	const out = { ...inner };
-	for (const k of ['confirmId', 'wait']) if (args?.[k] !== undefined && out[k] === undefined) out[k] = args[k];
+	// fw-mcp-enhance M1: `verbose` (the full changed block) is written beside the action too
+	for (const k of ['confirmId', 'wait', 'verbose']) if (args?.[k] !== undefined && out[k] === undefined) out[k] = args[k];
 	return out;
 }
 
@@ -692,7 +693,7 @@ export function resolveFamilyCall(families, name, args) {
 	if (!actions) return null;
 	// mcp-shapes: a batch is called with its list and no action (create_shape {shapes: [...]})
 	const batchKey = typeof args?.action !== 'string' ? Object.keys(actions).find((k) => Array.isArray(args?.[k])) : undefined;
-	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey] } };
+	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey], ...(args.verbose === true ? { verbose: true } : {}) } };
 	const action = typeof args?.action === 'string' ? args.action : '';
 	const tool = actions[action];
 	// 107-int-2 (claude:9 Q5): the refusal names the help call; the Worker's resolveCall says the same, word for word

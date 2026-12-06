@@ -122,3 +122,25 @@ describe('toolHelp (107 T0)', () => {
 		expect(refusalFor('simplify_mesh', schema, { percent: 'a third' })).toBe('Invalid arguments for simplify_mesh — nothing ran. ' + (check.ok ? '' : check.problems.join('; ')) + helpHint('simplify_mesh', false));
 	});
 });
+
+describe('fw-mcp-enhance M2: the tool a help call names, however it is written', () => {
+	it('reads tool, name, tool_name and family', async () => {
+		const { helpArgs } = await import('../../src/lib/agent/toolHelp.js');
+		expect(helpArgs({ tool: ' rig ' })).toEqual({ tool: 'rig', action: '' });
+		expect(helpArgs({ name: 'rig' })).toEqual({ tool: 'rig', action: '' });
+		expect(helpArgs({ tool_name: 'create_shape', action: 'tube' })).toEqual({ tool: 'create_shape', action: 'tube' });
+		expect(helpArgs({ family: 'set_look' })).toEqual({ tool: 'set_look', action: '' });
+	});
+	it('splits "family.action" and keeps an action given on its own', async () => {
+		const { helpArgs } = await import('../../src/lib/agent/toolHelp.js');
+		expect(helpArgs({ tool: 'create_shape.tube' })).toEqual({ tool: 'create_shape', action: 'tube' });
+		expect(helpArgs({ tool: 'create_shape tube' })).toEqual({ tool: 'create_shape', action: 'tube' });
+		expect(helpArgs({ tool: 'create_shape.tube', action: 'lathe' })).toEqual({ tool: 'create_shape.tube', action: 'lathe' });
+	});
+	it('no tool = the summary', async () => {
+		const { helpArgs } = await import('../../src/lib/agent/toolHelp.js');
+		expect(helpArgs({})).toBeNull();
+		expect(helpArgs({ tool: '  ' })).toBeNull();
+		expect(helpArgs(undefined)).toBeNull();
+	});
+});

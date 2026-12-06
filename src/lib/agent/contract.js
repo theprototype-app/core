@@ -141,6 +141,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {{name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the latest errors thrown by
  *   the scene's code behaviours (on whichever peer runs them); absent when none — fix with edit_behaviour
  * @property {{tier: string, profile: 'desktop'|'vr'|'phone', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, fps?: number, memory?: {jsHeapMB?: number, geometries?: number}, stalls?: {slowFrames?: number, of?: number, overMs?: number, longTasksPerMin?: number, longestTaskMs?: number}, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
+ * @property {boolean} [simulating] (fw-mcp-enhance M6) the physics simulation is running, here or on the peer that runs it
+ * @property {{kind: string, calls: number, lastCallAgo: number}[]} [agents] (M6) who called tools on this page (connector, assistant, agent) and how many seconds ago: an old last call = a stalled agent
  *   1.6.0 (mcp-shapes): how heavy the scene is — the Statistics overlay's numbers, the worst tier (green | amber | red |
  *   unknown) on the profile it is judged by, and `over` = each budget past green; a frame time ON the display refresh
  *   (vsync.onVsync) is never judged (mcp-diorama2 27), and `callsBySource` splits the draw calls by where they come from

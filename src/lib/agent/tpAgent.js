@@ -20,7 +20,7 @@ import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
-import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
+import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
@@ -38,6 +38,8 @@ import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
 import { agentBudgetReport } from '$lib/sceneBudget';
 import { recentLogs } from '$lib/ai/runtimeTools.js'; // 85b R3
+import { simulating, remoteSimulating } from '$lib/physics.js'; // fw-mcp-enhance M6 (in this graph through tools.js)
+import { callerAges } from '$lib/ai/sceneSince.js';
 import { scriptErrors } from '../../stores/flowStore';
 import { sessionHost, snapshotPending, peerJoinedAt } from '$lib/connectionState';
 import { firstArrived } from '$lib/rosterTrust'; // 80a R3
@@ -562,6 +564,8 @@ export function createTpAgent(extra = {}) {
 		behaviourErrors: () => /** @type {any} */ (behaviourHost())?.errors?.() ?? [],
 		sceneBudget: () => agentBudgetReport(), // mcp-shapes
 		recentLogs: () => recentLogs(), // 85b R3
+		simulating: () => !!get(simulating) || !!get(remoteSimulating), // fw-mcp-enhance M6
+		agents: () => callerAges(),
 		scriptErrors: () => Object.entries(/** @type {Record<string, string>} */ (get(scriptErrors))).slice(0, 20).map(([node, message]) => ({ node: node.slice(0, 64), message: String(message).slice(0, 200) })),
 		hostAway: () => hostAwayState(),
 		// 1.2: a scene still arriving — the join snapshot (the uuids the sender announced and we lack) or a
@@ -676,8 +680,8 @@ export function createTpAgent(extra = {}) {
 				schema: WHAT_CAN_YOU_DO_SCHEMA,
 				run: (args) =>
 					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
-					typeof args?.tool === 'string' && args.tool.trim()
-						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
+					helpArgs(args)
+						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), helpArgs(args) ?? args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
 						: whatCanYouDo({
 						status: core.agent.status(),
 						// 108 A1: the dispatcher's own hand-over, so the answer says when to hand over and when to act directly

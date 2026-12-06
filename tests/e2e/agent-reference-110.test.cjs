@@ -124,7 +124,7 @@ h.run(async () => {
 		const side = facts.on?.size ?? 1024;
 
 		console.log('\n=== 4. the trace, in picture pixels ===');
-		const made = json(await req('create_vector', { kind: 'path', name: 'Arrow trace', on: facts.on, vertices: R.outline(side), holes: [R.holeRing(side)] }));
+		const made = json(await req('create_vector', { verbose: true, kind: 'path', name: 'Arrow trace', on: facts.on, vertices: R.outline(side), holes: [R.holeRing(side)] }));
 		h.check(made.ok === true && typeof made.uuid === 'string' && made.on?.reference === ref.id, '4. create_vector {on, vertices, holes}: made in one call (' + short({ ok: made.ok, on: made.on, error: made.error }) + ')');
 		h.check(made.changed?.objects?.[0]?.uuid === made.uuid && made.changed.counts?.created === 1 && made.changed.counts?.holes === 1 && made.changed.bounds?.before === null && !!made.changed.bounds?.after, '4. the answer carries `changed` (' + short(made.changed) + ')');
 		h.check(/screenshot \{reference: \{id: "/.test(String(made.check)) && String(made.check).includes(String(made.uuid)), '4. ... and the call that checks it');

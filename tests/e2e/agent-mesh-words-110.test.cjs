@@ -123,7 +123,7 @@ h.run(async () => {
 		await h.eventually(() => onHost(A.page, cylId), (o) => o?.triangles === 64 && o.open === 0, 'premise: the host has the cylinder, 64 triangles, closed', 20000);
 
 		console.log('\n=== 2. request 1: "bevel the top edges of this box" ===');
-		const r1 = json(await call(B.client, 'edit_mesh', { object: boxId, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'bevel', width: 0.1, segments: 2 }] }));
+		const r1 = json(await call(B.client, 'edit_mesh', { object: boxId, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'bevel', width: 0.1, segments: 2 }], verbose: true }));
 		const op1 = r1.updated?.[0]?.ops?.[0];
 		h.check(op1?.op === 'bevel' && op1.edges === 4 && op1.note === 'bevelled 4 edges in 2 segments', '2. one call, in one try: 4 EDGES bevelled in 2 segments (it used to answer "faces": 1): ' + short(r1.error ?? op1));
 		h.check(same(r1.changed?.counts, { before: { faces: 6, vertices: 8, triangles: 12 }, after: { faces: 14, vertices: 16, triangles: 28 } }), '2. changed.counts: 6 faces / 8 vertices / 12 triangles before, 14 / 16 / 28 after: ' + short(r1.changed?.counts));
@@ -140,7 +140,7 @@ h.run(async () => {
 		h.check(pick.picked?.mode === 'edges' && pick.picked.count === 16 && pick.picked.items?.length === 16 && pick.picked.more === 0, '3. the pick as data: 16 edges, listed (it used to be refused: "give indices, normal, box, slot or all"): ' + short(pick.error ?? pick.picked?.summary));
 		h.check(pick.picked?.loops?.length === 1 && pick.picked.loops[0].closed === true && pick.picked.loops[0].edges === 16 && same(pick.picked.loops[0].center, [0, 0.5, 0]), '3. the pick holds ONE closed loop of 16 edges, centred on the top: ' + short(pick.picked?.loops));
 		h.check(same(pick.picked?.worldBounds, { min: [2.5, 1, -0.5], max: [3.5, 1, 0.5] }), '3. its world bounds: the rim at 1 m, around x = 3: ' + short(pick.picked?.worldBounds));
-		const r6 = json(await call(B.client, 'edit_mesh', { object: cylId, select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] }));
+		const r6 = json(await call(B.client, 'edit_mesh', { verbose: true, object: cylId, select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] }));
 		const op6 = r6.updated?.[0]?.ops?.[0];
 		h.check(op6?.op === 'bevel' && op6.edges === 16 && op6.note === 'bevelled 16 edges in 1 segment', '3. one call, in one try: the 16 rim edges bevelled: ' + short(r6.error ?? op6));
 		h.check(same(r6.changed?.bounds?.before, r6.changed?.bounds?.after), '3. changed.bounds: the cylinder kept its size');
@@ -151,7 +151,7 @@ h.run(async () => {
 		h.check(cyl && cyl.open === 0 && wall === 0.48 && cap > 0.47 && cap < 0.485, '3. on the host: closed, the wall\'s top 2 cm lower (' + wall + '), the cap\'s rim about 2 cm in (' + Math.round(cap * 1000) / 1000 + ')');
 
 		console.log('\n=== 4. request 7: "add three loop cuts around the arm and pull the middle one out" ===');
-		const r7 = json(await call(B.client, 'edit_mesh', { object: armId, ops: [{ op: 'loop_cut', around: 'x', cuts: 3 }, { op: 'transform', select: { mode: 'edges', newLoop: 1 }, scale: [1, 1.5, 1.5] }] }));
+		const r7 = json(await call(B.client, 'edit_mesh', { verbose: true, object: armId, ops: [{ op: 'loop_cut', around: 'x', cuts: 3 }, { op: 'transform', select: { mode: 'edges', newLoop: 1 }, scale: [1, 1.5, 1.5] }] }));
 		const ops7 = r7.updated?.[0]?.ops ?? [];
 		h.check(ops7[0]?.op === 'loop_cut' && ops7[0].newLoops === 3 && ops7[0].note === '3 loops around x through 4 quads', '4. one call, in one try: 3 loops around x through the four long faces: ' + short(r7.error ?? ops7[0]));
 		h.check(ops7[1]?.op === 'transform' && ops7[1].edges === 4 && same(ops7[1].pivot, [0, 0, 0]), '4. the middle loop (4 edges) scaled about its own centre: ' + short(ops7[1]));

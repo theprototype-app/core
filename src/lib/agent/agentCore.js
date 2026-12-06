@@ -117,6 +117,8 @@ export function toolName(tool) {
  * @property {() => {name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the scene's failing behaviours
  * @property {() => any} [sceneBudget] 1.6.0 (mcp-shapes): the compact scene budget status carries
  * @property {() => any[]} [recentLogs] (roadmap 85, R3) the newest errors / warnings / toasts status carries as `logs`
+ * @property {() => boolean} [simulating] (fw-mcp-enhance M6) the physics simulation is running, here or on the peer that runs it
+ * @property {() => {kind: string, calls: number, lastCallAgo: number}[]} [agents] (M6) who called tools on this page, how long ago (seconds)
  * @property {() => {arrived: number, total: number} | null} [loading] 1.2: a scene still arriving (null = none)
  * @property {() => {host: string, since: number, until: number, expired: boolean} | null} [hostAway] 1.2: the host left
  *   and no person is here: paused (null = a host is here)
@@ -382,6 +384,16 @@ export function createAgentCore(deps) {
 		}
 	}
 
+	/** M6: one optional status fact from the page, left out when the page has none or it is empty @param {'simulating' | 'agents'} key */
+	function extraFact(key) {
+		try {
+			const v = deps[key]?.();
+			return v === undefined || v === null || (Array.isArray(v) && !v.length) ? {} : { [key]: v };
+		} catch {
+			return {};
+		}
+	}
+
 	/** mcp-shapes: `{sceneBudget}` — how heavy the scene is (the Statistics overlay's numbers), else nothing */
 	function sceneBudget() {
 		try {
@@ -429,6 +441,10 @@ export function createAgentCore(deps) {
 			...scriptErrors(),
 			...sceneBudget(),
 			...recentLogs(),
+			// fw-mcp-enhance M6: is the physics simulation running (here or on the peer that runs it), and who called
+			// tools on this page how long ago (a stalled agent = an old last call)
+			...extraFact('simulating'),
+			...extraFact('agents'),
 			notices: notices.slice()
 		};
 	}

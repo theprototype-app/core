@@ -21,7 +21,7 @@ import { get } from 'svelte/store';
 import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { peers, userdata } from '../../stores/appStore';
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
-import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel, wordsRows } from './screenshotCore.js';
+import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel, wordsRows, mm } from './screenshotCore.js';
 import { postState, renderWithPost } from './postShot.js';
 import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clippedRect, SUGGEST_GRID, SUGGEST_GRID_SMALL } from './viewpointCore.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
@@ -863,11 +863,12 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			words = { rows: [] };
 		}
 	}
+	// fw-mcp-enhance B: the answer's camera in millimetres (15 digits a number cost ~60 tokens a shot and say nothing more)
 	lastShot = {
-		position: camera.position.toArray(),
-		target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
-		fov,
-		zoom: camera.zoom,
+		position: mm(camera.position.toArray()),
+		target: mm(aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray()),
+		fov: mm([fov])[0],
+		zoom: mm([camera.zoom])[0],
 		width: w,
 		height: h,
 		view,

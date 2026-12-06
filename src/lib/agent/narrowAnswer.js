@@ -31,7 +31,7 @@ export const NARROW_ITEMS_MAX = 100;
 export const CHANGED_OBJECTS_MAX = 10;
 
 /** the words of `changed.objects[].what` */
-export const CHANGED_WHAT = /** @type {const} */ (['added', 'removed', 'moved', 'turned', 'resized', 'reshaped', 'recoloured', 'renamed', 'reparented', 'shown', 'hidden', 'keyed', 'wired', 'edited']);
+export const CHANGED_WHAT = /** @type {const} */ (['added', 'removed', 'moved', 'turned', 'resized', 'reshaped', 'recoloured', 'renamed', 'reparented', 'shown', 'hidden', 'keyed', 'wired', 'rigged', 'edited']);
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000 || 0;
@@ -292,8 +292,16 @@ export function changedFrom(before, after, options = {}) {
 	}
 	const added = entries.filter((e) => e.what.includes('added')).length;
 	const removed = entries.filter((e) => e.what.includes('removed')).length;
-	const cb = sumCounts(pairs.map((p) => p.b?.counts ?? {}));
-	const ca = sumCounts(pairs.map((p) => p.a?.counts ?? {}));
+	// a group's counts already hold its children's: a child whose ancestor is in the sum too is not counted twice
+	/** @param {ObjectSnap | undefined} s @param {Map<string, ObjectSnap>} side @param {Set<string>} inSum */
+	const nested = (s, side, inSum) => {
+		for (let p = s?.parent, n = 0; p && n < 64; p = side.get(p)?.parent, n++) if (inSum.has(p)) return true;
+		return false;
+	};
+	const inB = new Set(pairs.filter((p) => p.b?.counts).map((p) => /** @type {ObjectSnap} */ (p.b).uuid));
+	const inA = new Set(pairs.filter((p) => p.a?.counts).map((p) => /** @type {ObjectSnap} */ (p.a).uuid));
+	const cb = sumCounts(pairs.map((p) => (nested(p.b, was, inB) ? {} : (p.b?.counts ?? {}))));
+	const ca = sumCounts(pairs.map((p) => (nested(p.a, now, inA) ? {} : (p.a?.counts ?? {}))));
 	const bb = unionBounds(pairs.map((p) => p.b?.bounds));
 	const ba = unionBounds(pairs.map((p) => p.a?.bounds));
 	return {
@@ -373,4 +381,52 @@ export function mergeChanged(own, measured) {
 	const out = { ...measured, objects, ...(own.counts ? { counts: own.counts } : {}), ...(own.bounds ? { bounds: own.bounds } : {}) };
 	out.say = sayAll(objects, measured.added ?? 0, measured.removed ?? 0);
 	return out;
+}
+
+/**
+ * fw-mcp-enhance M1 (owner 5 Dec: a small build cost 100-150k tokens, much of it the same facts twice): the SHORT
+ * `changed` block, the default on every editing tool's answer. It keeps the sentence (`say`), the objects the tool's
+ * own answer does not name (a side effect is news: {uuid, name, what}), and `added` / `removed` / `more` when they
+ * are not zero. Bounds, sizes and counts before and after are left out: the sentence says what moved, and
+ * `verbose: true` on the same call (or list_scene) gives the numbers. Pure.
+ * @param {any} block the full block (mergeChanged's) @param {Set<string> | string[]} [named] uuids the tool's own answer names
+ */
+export function terseChanged(block, named = []) {
+	if (!block || typeof block !== 'object' || block.preview === true) return block;
+	const own = named instanceof Set ? named : new Set(named);
+	const { objects, counts, bounds: _b, size: _s, added, removed, more, ...rest } = block;
+	/** @type {any} */
+	const out = { ...rest };
+	// a tool's own flat record ({created: 1, holes: 1}) is its answer and stays; measured before / after sums go
+	if (counts && typeof counts === 'object' && !('before' in counts) && !('after' in counts)) out.counts = counts;
+	if (Array.isArray(objects)) {
+		const rows = objects.filter((/** @type {any} */ o) => o && !own.has(o.uuid)).map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, what: o.what }));
+		if (rows.length) out.objects = rows;
+	} else if (objects !== undefined) out.objects = objects; // a tool's own record (duplicate {array}: objects: 1)
+	if (added) out.added = added;
+	if (removed) out.removed = removed;
+	if (more) out.more = more;
+	return out;
+}
+
+/**
+ * fw-mcp-enhance C: N rows that failed for the SAME reason say it once. The first row keeps the text, each later
+ * one answers "same as item <i>" at its own place (rows stay in the order asked, and still count as failed).
+ * A short text is left alone: the pointer would be no shorter.
+ * @template {any[]} T @param {T} rows @returns {T}
+ */
+export function foldSameErrors(rows) {
+	if (!Array.isArray(rows) || rows.length < 2) return rows;
+	/** @type {Map<string, number>} */
+	const first = new Map();
+	let folded = false;
+	const out = rows.map((row, i) => {
+		const text = row && typeof row === 'object' ? row.error : null;
+		if (typeof text !== 'string' || text.length < 24) return row;
+		const at = first.get(text);
+		if (at === undefined) return (first.set(text, i), row);
+		folded = true;
+		return { ...row, error: 'same as item ' + at };
+	});
+	return /** @type {T} */ (folded ? out : rows);
 }

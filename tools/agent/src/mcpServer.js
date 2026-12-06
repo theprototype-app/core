@@ -196,7 +196,8 @@ export function createBridgeServer(opts) {
 			}
 		}
 		out.joined = joined;
-		out.tools = hostTools.map((t) => t.name);
+		// fw-mcp-enhance E: the names are the tool list the client already holds (1.6 KB in every status); the count says they are there
+		out.toolCount = hostTools.length;
 		if (dropped.length) out.toolsNotOffered = dropped;
 		const role = out.session && out.session.role;
 		if (out.state === 'failed') out.note = 'the agent could not start: ' + (out.error || 'unknown error');

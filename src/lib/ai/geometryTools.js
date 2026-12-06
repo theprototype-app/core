@@ -289,8 +289,15 @@ async function setGeometryTool(args) {
  * @param {any} args @returns {{record: any, center: number[]} | {error: string}}
  */
 export function tubeRecordOf(args) {
-	const path = args?.path;
-	if (!Array.isArray(path) || path.length < 2) return { error: 'path: at least 2 points [x, y, z]' };
+	// fw-mcp-enhance M5: a ring from a few numbers instead of a point list
+	let ring = null;
+	if (args?.ring !== undefined) {
+		if (args.path !== undefined) return { error: 'ring: not with path (a ring makes its own closed path)' };
+		ring = ringPathOf(args.ring);
+		if ('error' in ring) return { error: ring.error };
+	}
+	const path = ring ? ring.path : args?.path;
+	if (!Array.isArray(path) || path.length < 2) return { error: 'path: at least 2 points [x, y, z] (or ring: {shape, size, at} for a closed ring)' };
 	if (path.length > TUBE_MAX_POINTS) return { error: 'path: at most ' + TUBE_MAX_POINTS + ' points (the curve is smooth between them)' };
 	for (let i = 0; i < path.length; i++) {
 		const p = path[i];
@@ -306,18 +313,81 @@ export function tubeRecordOf(args) {
 			return { error: 'radii: one positive radius per path point (' + path.length + ')' };
 		radii = args.radii;
 	}
-	const center = [0, 1, 2].map((k) => path.reduce((s, p) => s + p[k], 0) / path.length);
+	const center = ring ? ring.center : [0, 1, 2].map((k) => path.reduce((s, p) => s + p[k], 0) / path.length);
 	const radial = args.radialSegments === undefined ? 8 : Math.round(Number(args.radialSegments));
+	const closed = ring ? true : args.closed === true;
+	// M5: samples from the path's LENGTH, not 12 a span whatever its size (a 24-point ring made ~9k triangles): one
+	// sample about every 1.5 radii, never finer than 1/96 of the path; tubularSegments = the whole path's count
+	const spans = closed ? path.length : path.length - 1;
+	let length = 0;
+	for (let i = 0; i < spans; i++) length += Math.hypot(...[0, 1, 2].map((k) => path[(i + 1) % path.length][k] - path[i][k]));
+	let per = 12;
+	if (args.tubularSegments !== undefined) {
+		const total = Number(args.tubularSegments);
+		if (!Number.isFinite(total) || total < 3 || total > 900) return { error: 'tubularSegments: 3 to 900 samples along the whole path' };
+		per = Math.min(Math.max(Math.ceil(total / spans), 2), 64);
+	} else if (length > 0) per = Math.min(Math.max(Math.round(length / spans / Math.max(Math.min(...radii) * 1.5, length / 96)), 2), 12);
 	return {
 		center,
 		record: {
 			points: path.map((p, i) => ({ pos: [p[0] - center[0], p[1] - center[1], p[2] - center[2]], radius: Math.min(Math.max(radii[i], 0.002), TUBE_MAX_RADIUS) })),
 			color: colorOf(args.color) ?? '#b0b4ba',
-			closed: args.closed === true,
+			closed,
 			radialSegments: Number.isFinite(radial) ? radial : 8,
-			segmentsPerSpan: 12
+			segmentsPerSpan: per
 		}
 	};
+}
+
+/**
+ * M5: a closed ring path from {shape, size, at, axis, flatten, corner, power}. size = [width, height] across the
+ * ring's centre line; axis = the ring's normal (z: on a wall facing front; y: flat on the ground; x: on a side wall);
+ * flatten 0..0.9 cuts that share off the top as a flat chord. The tube keeps its thickness all the way round.
+ * @param {any} r @returns {{path: number[][], center: number[]} | {error: string}}
+ */
+export function ringPathOf(r) {
+	if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: 'ring: {shape: "ellipse" | "superellipse" | "roundedRect", size: [width, height], at: [x, y, z], axis: "x" | "y" | "z", flatten: 0-0.9}' };
+	const shape = r.shape ?? 'ellipse';
+	if (!['ellipse', 'superellipse', 'roundedRect'].includes(shape)) return { error: 'ring.shape: ellipse, superellipse or roundedRect' };
+	const size = typeof r.size === 'number' ? [r.size, r.size] : r.size;
+	if (!Array.isArray(size) || size.length !== 2 || !size.every((n) => typeof n === 'number' && n > 0 && n <= 1000)) return { error: 'ring.size: [width, height] in metres (or one number for both)' };
+	const at = r.at ?? [0, 0, 0];
+	if (!Array.isArray(at) || at.length !== 3 || !at.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000)) return { error: 'ring.at: the centre [x, y, z]' };
+	const axis = r.axis ?? 'z';
+	if (!['x', 'y', 'z'].includes(axis)) return { error: 'ring.axis: x, y or z (the ring\'s normal; z = on a wall facing the front, y = flat on the ground)' };
+	const flatten = r.flatten === undefined ? 0 : Number(r.flatten);
+	if (!Number.isFinite(flatten) || flatten < 0 || flatten > 0.9) return { error: 'ring.flatten: 0 to 0.9 (the share of the height cut off the top as a flat edge)' };
+	const [a, b] = [size[0] / 2, size[1] / 2];
+	/** @type {number[][]} */
+	let uv = [];
+	if (shape === 'roundedRect') {
+		const c = Math.min(r.corner === undefined ? Math.min(a, b) / 2 : Number(r.corner), a, b);
+		if (!Number.isFinite(c) || c < 0) return { error: 'ring.corner: the corner radius in metres' };
+		// each corner as three points on its arc, the straight sides between them
+		for (const [sx, sy, from] of [[1, 1, 0], [-1, 1, 90], [-1, -1, 180], [1, -1, 270]])
+			for (const d of [0, 45, 90]) {
+				const t = ((from + d) * Math.PI) / 180;
+				uv.push([sx * (a - c) + c * Math.cos(t), sy * (b - c) + c * Math.sin(t)]);
+			}
+	} else {
+		const n = shape === 'ellipse' ? 12 : 16;
+		const power = shape === 'superellipse' ? Number(r.power ?? 4) : 2;
+		if (!Number.isFinite(power) || power < 0.5 || power > 20) return { error: 'ring.power: 0.5 to 20 (2 = an ellipse, 4 = a squircle)' };
+		for (let i = 0; i < n; i++) {
+			const t = (i / n) * Math.PI * 2;
+			const [c, s2] = [Math.cos(t), Math.sin(t)];
+			uv.push([a * Math.sign(c) * Math.abs(c) ** (2 / power), b * Math.sign(s2) * Math.abs(s2) ** (2 / power)]);
+		}
+	}
+	if (flatten > 0) {
+		const top = b - flatten * 2 * b;
+		uv = uv.map(([u, v]) => [u, Math.min(v, top)]);
+		// points pressed onto the flat edge that share a place are one point
+		uv = uv.filter((p, i) => i === 0 || Math.hypot(p[0] - uv[i - 1][0], p[1] - uv[i - 1][1]) > 1e-6);
+	}
+	const r6 = (/** @type {number} */ n) => Math.round(n * 1e6) / 1e6;
+	const path = uv.map(([u, v]) => (axis === 'z' ? [at[0] + u, at[1] + v, at[2]] : axis === 'y' ? [at[0] + u, at[1], at[2] - v] : [at[0], at[1] + v, at[2] - u]).map(r6));
+	return { path, center: [...at] };
 }
 
 /** set_geometry on a spline tube @param {string} uuid @param {any} object @param {any} u */
@@ -369,6 +439,9 @@ async function createTubeTool(args) {
 	if (!mesh) return { error: 'the tube could not be built' };
 	mesh.name = String(args.name || 'Tube').slice(0, 120);
 	group.add(mesh);
+	// fw-mcp-enhance: toJSON sends the MATRIX, and no frame has drawn yet: without this a peer got the tube at the
+	// origin (e2e agent-mcp-enhance 6 measured [0, 0, 0] on the host for a ring made at [0, 1.6, 3])
+	mesh.updateMatrix();
 	pokeScene();
 	recordObjectPresence('create', mesh);
 	broadcast({ type: 'object', element: mesh.toJSON() });
@@ -1854,13 +1927,25 @@ async function alignObjectsTool(args) {
 	const moved = distribute
 		? al.distributeSelection(/** @type {any} */ (axis), distribute, { uuids, drop })
 		: al.alignSelection(/** @type {any} */ (axis), edge, { uuids, drop, ...(to ? { to: 'active' } : {}) });
+	// fw-mcp-enhance M4: "axis x" read as "a row along x" by an agent; the answer says which it did, and names a
+	// field it did not know instead of dropping it in silence
+	const unknown = Object.keys(args).filter((k) => !ALIGN_FIELDS.includes(k));
 	return {
 		moved,
+		say: distribute
+			? 'spread along ' + axis + ' (even ' + distribute + '); the two outermost stayed'
+			: 'all given the same ' + axis + ' (their ' + edge + '): they now share one ' + axis + ' value, they are NOT spread out along ' + axis + ' (that is distribute, or along)',
+		...(unknown.length ? { ignored: unknown, ignoredNote: 'not fields of align: ' + unknown.map((k) => k + (ALIGN_HINTS[k] ? ' (' + ALIGN_HINTS[k] + ')' : '')).join(', ') } : {}),
 		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
 		changed: { objects: moved, bounds: { before, after: boundsOf(uuids) } },
 		...(skipped.length ? { skipped } : {})
 	};
 }
+
+/** M4: every field align_objects reads (and the three any edit takes) */
+const ALIGN_FIELDS = ['objects', 'axis', 'edge', 'to', 'distribute', 'drop', 'along', 'side', 'gap', 'spread', 'verbose', 'confirmId', 'wait'];
+/** @type {Record<string, string>} */
+const ALIGN_HINTS = { ground: 'drop: true rests each on what is below it', space: 'distribute: "centers" or "gaps" spreads three or more', spacing: 'distribute: "centers" or "gaps"', match: 'to: the uuid to line up with' };
 
 /** where an object stands now (rounded) @param {string} uuid */
 function where(uuid) {
@@ -1941,7 +2026,10 @@ async function convertToMeshTool(args) {
 	let refused = null;
 	/** @type {any} */
 	let made = null;
-	const uuid = await convertToMesh(ok, { select: false, refuse: (why) => (refused = why), report: (r) => (made = r) });
+	// fw-mcp-enhance M4: the result is named (name), else it keeps the first object's name, never "Merged mesh"
+	const first = objectOf(ok[0]);
+	const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim().slice(0, 80) : ok.length > 1 && first?.name ? String(first.name) : undefined;
+	const uuid = await convertToMesh(ok, { select: false, ...(name ? { name } : {}), refuse: (why) => (refused = why), report: (r) => (made = r) });
 	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
 	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
 }
@@ -2438,11 +2526,13 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'create_tube',
 			description:
-				'A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). Editable with set_geometry (path, radii, closed). Returns the uuid.',
+				'A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.',
 			parameters: {
 				type: 'object',
 				properties: {
 					path: { type: 'array', items: V3, minItems: 2, maxItems: TUBE_MAX_POINTS },
+					ring: { type: 'object', description: 'no path: shape, size, at, axis, flatten. shape = ellipse | superellipse | roundedRect; size [w, h]; at = centre [x, y, z]; axis = its normal x | y | z (default z); flatten 0-0.9 = flat top; corner (roundedRect), power (superellipse)' },
+					tubularSegments: { type: 'integer', description: 'samples along the path' },
 					radius: { type: 'number', description: 'metres, default 0.05' },
 					radii: { type: 'array', items: { type: 'number' }, description: 'one radius per path point' },
 					closed: { type: 'boolean', description: 'a loop (3+ points)' },
@@ -2453,8 +2543,7 @@ export const GEOMETRY_AI_TOOLS = [
 					physics: { type: 'string', enum: ['static', 'dynamic'] },
 					castShadow: PLACE.castShadow,
 					receiveShadow: PLACE.receiveShadow
-				},
-				required: ['path']
+				}
 			}
 		}
 	},
@@ -2609,7 +2698,7 @@ export const GEOMETRY_AI_TOOLS = [
 				'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
 			parameters: {
 				type: 'object',
-				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' } },
+				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' }, name: { type: 'string', description: 'the new mesh\'s name (default: the first object\'s name)' } },
 				required: ['objects']
 			}
 		}

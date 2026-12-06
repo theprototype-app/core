@@ -300,7 +300,15 @@ export function recentLogs(count = 5) {
 	try {
 		const all = logsTool({ level: 'warn', limit: count }).lines;
 		const toasts = logsTool({ limit: 50 }).lines.filter((l) => l.level === 'toast').slice(-count);
-		return [...all, ...toasts].sort((a, b) => a.at - b.at).slice(-count);
+		// fw-mcp-enhance M6: a toast is in both reads; each line once
+		const seen = new Set();
+		return [...all, ...toasts]
+			.filter((l) => {
+				const k = l.at + '|' + l.level + '|' + l.text;
+				return seen.has(k) ? false : (seen.add(k), true);
+			})
+			.sort((a, b) => a.at - b.at)
+			.slice(-count);
 	} catch {
 		return [];
 	}

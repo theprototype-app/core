@@ -24,8 +24,12 @@ function call(name, args, edit, result, opts) {
 	const probe = beginChanged(name, args, opts, noBase);
 	const made = edit?.();
 	const answer = typeof result === 'function' ? result(made) : result;
-	return probe ? endChanged(probe, args, answer, noBase) : answer;
+	// these rows pin the FULL block: `verbose: true` asks for it (the short default has its own rows at the end)
+	const full = short ? args : { ...args, verbose: true };
+	return probe ? endChanged(probe, full, answer, noBase) : answer;
 }
+/** set by the short-default rows only */
+let short = false;
 
 beforeEach(() => {
 	group = new THREE.Group();
@@ -242,7 +246,7 @@ describe('an animated object is read at its authored pose', () => {
 		a.position.set(0.7, 0.5, 0); // the flow moved it on between the two reads
 		a.rotation.y = 1;
 		a.material.color.set('#00ff00');
-		const r = endChanged(probe, {}, { updated: [{ uuid: a.uuid, ok: true }] }, () => base);
+		const r = endChanged(probe, { verbose: true }, { updated: [{ uuid: a.uuid, ok: true }] }, () => base);
 		expect(r.changed.objects[0].what).toEqual(['recoloured']);
 		expect(r.changed.bounds.after).toEqual({ min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] });
 	});
@@ -299,5 +303,70 @@ describe('snapObject', () => {
 		group.add(light);
 		const s = snapObject(light, { root: group });
 		expect([s.color, s.bounds, 'counts' in s]).toEqual(['#ff8800', null, false]);
+	});
+});
+
+describe('fw-mcp-enhance M1: the short block by default', () => {
+	const shortCall = (/** @type {any[]} */ ...a) => {
+		short = true;
+		try {
+			return /** @type {any} */ (call)(...a);
+		} finally {
+			short = false;
+		}
+	};
+	it('a move answers the sentence and no boxes, sizes or counts', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(typeof r.changed.say).toBe('string');
+		expect(r.changed.say).toContain('Crate');
+		expect(r.changed.bounds).toBeUndefined();
+		expect(r.changed.counts).toBeUndefined();
+		expect(r.changed.objects).toBeUndefined(); // the tool's own row names it already
+	});
+	it('verbose: true brings the full block back', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { verbose: true, updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(r.changed.bounds.after).toBeTruthy();
+		expect(r.changed.objects[0].uuid).toBe(a.uuid);
+	});
+	it('an object the answer does not name keeps a short row', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { ok: true });
+		expect(r.changed.objects).toEqual([{ uuid: a.uuid, name: 'Crate', what: r.changed.objects[0].what }]);
+	});
+	it('a group and its child in one call are counted once', () => {
+		const a = box('Leaf');
+		const g = new THREE.Group();
+		g.name = 'Pivot';
+		const r = call(
+			'update_objects',
+			{ updates: [{ uuid: a.uuid, color: '#ff0000' }] },
+			() => {
+				group.add(g);
+				g.add(a);
+				a.material.color.set('#ff0000');
+				return g;
+			},
+			(made) => ({ updated: [{ uuid: a.uuid, ok: true }], group: made.uuid })
+		);
+		expect(r.changed.counts.after.triangles).toBe(12);
+	});
+	it('M4: create_bones says the object was rigged, not that a second one was added', () => {
+		const a = box('BoneArm');
+		const r = call(
+			'create_bones',
+			{ object: a.uuid, chains: [] },
+			() => {
+				const skin = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+				skin.name = 'BoneArm';
+				a.add(skin);
+			},
+			{ ok: true, uuid: a.uuid, bones: ['arm1'] }
+		);
+		expect(r.changed.added).toBe(0);
+		expect(r.changed.objects.map((o) => o.uuid)).toEqual([a.uuid]);
+		expect(r.changed.objects[0].what).toContain('rigged');
+		expect(r.changed.say).toMatch(/rigged/);
 	});
 });

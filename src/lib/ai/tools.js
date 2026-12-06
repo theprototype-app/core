@@ -90,6 +90,7 @@ import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools
 import { resolveThing } from './relateCore.js'; // 110: named points for a measurement
 import { beginChanged, endChanged } from './changedProbe.js'; // 110: the `changed` block on every editing tool's answer
 import { keepRead, sinceAnswer, countCall, noteRepeat } from './sceneSince.js'; // list-scene-repeat: since + repeat
+import { foldSameErrors } from '../agent/narrowAnswer.js'; // fw-mcp-enhance C: one error text for N rows that failed the same way
 
 // AI tool layer (roadmap #10, A4). Maps OpenAI-style function calls onto the
 // existing REPLICATED mutation surface — every tool applies locally AND broadcasts
@@ -1476,12 +1477,12 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 				// 110: Measure's kept item, the same lazy way
 				if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
 				const results = specs.map((/** @type {any} */ s) => createOne(s));
-				if (copies) return { created: results, copies };
+				if (copies) return { created: foldSameErrors(results), copies };
 				// surface a total failure at the TOP level so the caller (and the undo
 				// summary) doesn't count a no-op as an applied action
 				if (results.every((/** @type {any} */ r) => r.error))
-					return { error: 'nothing was created: ' + results[0].error, created: results };
-				return { created: results };
+					return { error: 'nothing was created: ' + results[0].error, created: foldSameErrors(results) };
+				return { created: foldSameErrors(results) };
 			}
 
 			case 'update_objects': {
@@ -1500,7 +1501,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 								: await updateOne(u)
 					);
 				const failed = results.filter((r) => r.errors || r.error).length;
-				return failed ? { updated: results, warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
+				return failed ? { updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
 			}
 
 			case 'delete_objects': {

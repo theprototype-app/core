@@ -123,7 +123,7 @@ h.run(async () => {
 
 		console.log('\n=== 3. screenshot {compare: "undo"} ===');
 		const before = await onHost(A.page, chairId);
-		const moved = await ask('update_objects', { updates: [{ uuid: chairId, position: [3, 0.5, 1] }] });
+		const moved = await ask('update_objects', { verbose: true, updates: [{ uuid: chairId, position: [3, 0.5, 1] }] });
 		h.check(moved.changed?.objects?.some((/** @type {any} */ o) => o.uuid === chairId), 'premise: the move answered changed');
 		await h.eventually(() => onHost(A.page, chairId), (o) => near(o?.position?.[0], 3), 'premise: the host has the chair at x 3', 20000);
 		const after = await onHost(A.page, chairId);

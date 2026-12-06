@@ -1467,7 +1467,7 @@ function mergePieces(mesh) {
  * so undo/redo and the live convert stay byte-identical for peers.
  *
  * @param {string[]=} uuids - defaults to the current selection
- * @param {{select?: boolean, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
+ * @param {{select?: boolean, name?: string, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
  *   107b-small: select false = leave the selection alone; report / refuse = the answer in words instead of a toast
  * @returns {Promise<string|null>} the merged mesh's uuid, or null when refused
  */
@@ -1576,7 +1576,7 @@ export async function convertToMesh(uuids, options = {}) {
 
 	const mesh = new THREE.Mesh(merged, materials.length === 1 ? materials[0] : materials);
 	mesh.name =
-		targets.length === 1 && targets[0].name ? targets[0].name + ' (mesh)' : 'Merged mesh';
+		options.name || (targets.length === 1 && targets[0].name ? targets[0].name + ' (mesh)' : 'Merged mesh');
 	mesh.castShadow = sources[0].mesh.castShadow;
 	mesh.receiveShadow = sources[0].mesh.receiveShadow;
 

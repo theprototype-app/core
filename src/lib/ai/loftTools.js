@@ -313,6 +313,12 @@ function rankTool(args, group) {
 function checkBuildTool(args) {
 	const group = /** @type {any} */ (get(objectsGroup));
 	if (!group) return { error: 'the scene is not ready' };
+	// fw-mcp-enhance M4: one uuid, or the list under another name (uuid, object, objects), is the list: it used to be
+	// dropped and the WHOLE scene was checked
+	if (args && !Array.isArray(args.uuids)) {
+		const given = [args.uuids, args.uuid, args.object, args.objects].find((v) => typeof v === 'string' || Array.isArray(v));
+		if (given !== undefined) args = { ...args, uuids: Array.isArray(given) ? given : [given] };
+	}
 	if (args?.rank === true) return rankTool(args, group);
 	/** @type {string[]} */
 	let uuids = Array.isArray(args?.uuids) ? args.uuids.filter((/** @type {any} */ u) => typeof u === 'string').slice(0, 50) : [];
@@ -320,6 +326,7 @@ function checkBuildTool(args) {
 	let scope = 'given';
 	/** @type {any[]} */
 	let parts = uuids.map((u) => group.getObjectByProperty('uuid', u)).filter(Boolean);
+	if (uuids.length && !parts.length) return { error: 'uuids: no object with uuid ' + uuids.slice(0, 3).join(', ') + ' (leave uuids out for the whole scene)' };
 	if (!parts.length) {
 		parts = group.children.slice(0, 50);
 		scope = 'scene';

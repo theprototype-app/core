@@ -421,3 +421,6 @@ export function dimLabel(metres) {
 	if (m >= 0.01) return Math.round(m * 1000) / 10 + ' cm';
 	return Math.round(m * 10000) / 10 + ' mm';
 }
+
+/** fw-mcp-enhance B: an answer's numbers to 3 decimals (never -0, never 1.49e-8) @param {number[]} p */
+export const mm = (p) => p.map((x) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 1000) / 1000 || 0 : x));

@@ -123,7 +123,7 @@ h.run(async () => {
 	h.check(can0?.triangles === 64 && can0.max[1] === 0.5, 'premise: the cylinder has 64 triangles, top at 0.5 (' + short(can0) + ')');
 
 	console.log('\n=== 1. the scout\'s call, row 8: "edit the top ring of this cylinder in my Edit Mesh while I watch" ===');
-	const id1 = send('edit_mesh', { object: canId, session: 'keep', select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] });
+	const id1 = send('edit_mesh', { verbose: true, object: canId, session: 'keep', select: { mode: 'edges', ring: 'top' }, ops: [{ op: 'bevel', width: 0.02 }] });
 	// mid-call: the person's tab, before the bevel lands
 	let seen = null;
 	for (let i = 0; i < 60 && !seen; i++) {

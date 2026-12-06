@@ -25,13 +25,14 @@
 - An AI can ask for Tour mode (10 minutes, no "always"); a chip shows the time left and Stop. <!-- #865 -->
 - An AI can answer a "Save changes?" question for you, close a code tab (never one with unsaved changes), post in the session Chat (marked as an AI; the person who invited an agent answers first) and lock what it works on. Each asks once per app; you can unlock anything, and the locks end when the agent leaves or goes idle. <!-- #865 -->
 - Undo one agent's steps at once from the AI window's Agent activity. Steps others made on top stay. <!-- #865 -->
+- An AI's Chat line carries its app's mark only from that app's own connection, and the bubble says whose AI wrote it. A No on the inviter's card is kept by the host for the session (a reload does not ask again), and the card goes away when its 10 minutes end. An AI app sees only the title of another open dialog, except the app's own Save changes question. <!-- #865, fable-read-193 -->
 - The host or an admin can mute a person's AI lines in the Chat (Users > person > Moderation > Mute AI lines). This only hides them on screen; Unmute shows them again. <!-- #865 -->
 - The claude.ai connection caps screen actions at 120 a minute per connection. <!-- #865, cloud #588 -->
 - AI permission questions: review fixes. <!-- #857 -->
 
 ### Settings and the AI
 - Every Settings row now has one AI tier: ask once, prepared for your press, never, or read only. A row an AI may not touch is refused by name with the reason; VR comfort rows, the pace and camera speed stay yours. Share materials, Peer hands and Include VR button are no longer refused by mistake, and an unknown name lists the five nearest rows. <!-- #855 -->
-- Spoken replies: the assistant reads its replies aloud. The speaker button in the AI window and the VR AI panel (and Settings > AI > Voice) switch it on. Choose the engine: browser voice (default), OpenAI, or your own OpenAI-style speech server; a voice per language (English, Russian). Esc, the mic, Stop or a new message cut it off at once. An AI app can switch "Speak replies" on or off for this device after the usual ask-once question. <!-- #852 -->
+- Spoken replies: the assistant reads its replies aloud. The speaker button in the AI window and the VR AI panel (and Settings > AI > Voice) switch it on. Choose the engine: browser voice (default), OpenAI, or your own OpenAI-style speech server; a voice per language (English, Russian). Esc, the mic, Stop or a new message cut it off at once. An AI app can switch "Speak replies" on or off for this device after the usual ask-once question, and is told (and tells you) that replies are read aloud by your chosen voice engine. <!-- #852 -->
 - Docs: a new page, "What an AI can do in ThePrototype", generated from the app's own code. A test keeps it in step with every release. <!-- #854 -->
 
 ### The AI's mesh and answer options

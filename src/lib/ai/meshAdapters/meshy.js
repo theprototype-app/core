@@ -13,6 +13,8 @@
 // error in fetchResult; documented in docs/ai/generation.md.
 // API docs: https://docs.meshy.ai — last checked 2026-07-19.
 
+import { AiRedirectError, fetchKeyed } from '../aiErrors.js'; // a leaf: a keyed request stops at a redirect
+
 const TEXT_TO_3D = '/openapi/v2/text-to-3d';
 const IMAGE_TO_3D = '/openapi/v1/image-to-3d';
 /** Meshy refuses a longer texture_prompt with a 400 */
@@ -28,7 +30,7 @@ function authHeaders(config, json) {
 
 /** @param {any} config @param {any} body @param {string} [path] */
 async function createTask(config, body, path = TEXT_TO_3D) {
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + path, {
+	const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + path, {
 		method: 'POST',
 		headers: authHeaders(config, true),
 		body: JSON.stringify(body)
@@ -81,9 +83,17 @@ export async function submit(config, params) {
  * @returns {Promise<{status: string, progress?: number, error?: string, ref?: any, resultRef?: any}>}
  */
 export async function poll(config, ref) {
-	const res = await fetch(config.baseUrl.replace(/\/+$/, '') + (ref.path || TEXT_TO_3D) + '/' + encodeURIComponent(ref.taskId), {
-		headers: authHeaders(config, false)
-	});
+	/** @type {Response} */
+	let res;
+	try {
+		res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + (ref.path || TEXT_TO_3D) + '/' + encodeURIComponent(ref.taskId), {
+			headers: authHeaders(config, false)
+		});
+	} catch (e) {
+		// a redirect will not go away: an error, not a blip the job keeps polling through
+		if (e instanceof AiRedirectError) return { status: 'error', error: e.message };
+		throw e;
+	}
 	if (!res.ok) {
 		if (res.status === 404) return { status: 'running' }; // task not visible yet
 		const text = await res.text().catch(() => '');

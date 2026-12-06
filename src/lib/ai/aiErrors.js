@@ -18,12 +18,13 @@ export class AiHttpError extends Error {
 
 /**
  * provider-redirect: a request that carries the API key met a redirect and was not sent on (the key
- * must not travel to an address the person did not type). Raised by ai/client.js `keyedFetch`.
+ * must not travel to an address the person did not type). Raised by `fetchKeyed` below. Its message
+ * is the plain sentence, so a caller that shows `error.message` (the mesh jobs) says it too.
  */
 export class AiRedirectError extends Error {
 	/** @param {string} host the host that answered with the redirect */
 	constructor(host) {
-		super('AI request refused a redirect');
+		super(redirectRefusedMessage(host));
 		this.name = 'AiRedirectError';
 		this.host = host;
 	}
@@ -37,6 +38,51 @@ export function redirectRefusedMessage(host) {
 		' answered with a redirect to another address, and a request that carries your API key is not sent on.' +
 		' Set the base URL to the address it redirects to (check http or https, and the path).'
 	);
+}
+
+/** header names that carry a key or token */
+const KEY_HEADER = /^(authorization|proxy-authorization|x-api-key|xi-api-key|api-key)$/i;
+
+/**
+ * keyed-fetch-redirects: does this request carry a key? Read from the headers themselves, so no
+ * caller can forget to say so. @param {RequestInit} [init] @returns {boolean}
+ */
+export function carriesKey(init) {
+	const h = init?.headers;
+	if (!h) return false;
+	const entries = typeof Headers !== 'undefined' && h instanceof Headers ? [...h.entries()] : Array.isArray(h) ? h : Object.entries(h);
+	return entries.some(([name, value]) => KEY_HEADER.test(name) && !!value);
+}
+
+/**
+ * The init of a request to a server the person set up. One that carries a key never follows a
+ * redirect: `redirect: 'manual'` stops there (the browser sends nothing on) and hands back an
+ * opaque-redirect answer. `manual` and not `error`: `error` rejects with the same TypeError as CORS
+ * or a closed port, and the message could not say a redirect was refused. A request without a key is
+ * returned as it came (it follows, as before).
+ * @param {RequestInit} [init] @param {boolean} [keyed] @returns {RequestInit}
+ */
+export function keyedInit(init = {}, keyed = carriesKey(init)) {
+	return keyed ? { ...init, redirect: 'manual' } : init;
+}
+
+/**
+ * fetch for every request that may carry a key (chat, speech, transcription, mesh providers): a keyed
+ * one that meets a redirect throws AiRedirectError and nothing is sent on.
+ * @param {string} url @param {RequestInit} [init] @returns {Promise<Response>}
+ */
+export async function fetchKeyed(url, init = {}) {
+	const res = await fetch(url, keyedInit(init));
+	if (res.type === 'opaqueredirect') {
+		let host = '';
+		try {
+			host = new URL(url).host;
+		} catch {
+			/* the message names "the server" */
+		}
+		throw new AiRedirectError(host);
+	}
+	return res;
 }
 
 /** fix-batch-2 B3: every Test stage gives up after this long instead of "Testing…" forever */

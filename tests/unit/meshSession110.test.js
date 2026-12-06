@@ -72,8 +72,12 @@ describe('110 mesh-session: edit_mesh {session} in the person\'s Edit Mesh', () 
 		expect(get(fe.faceEditSubmode)).toBe('faces');
 		expect([...get(fe.faceEditSelectedTris)].sort()).toEqual([...topFace(b).tris].sort());
 		expect([r.session.open, r.session.object, r.session.mode, r.session.picked.count]).toEqual([true, b.uuid, 'faces', 1]);
-		// the edges mode is the toolbox's Edges tab: the same session, the submode switched
-		const e = await call(b, { session: 'open', select: { mode: 'edges', border: 'top' }, ops: [] });
+		// owner Q26 (6 Dec): keepMode is on by default, so an edges preview leaves their Faces tab as it is
+		const k = await call(b, { session: 'open', select: { mode: 'edges', border: 'top' }, ops: [] });
+		expect(get(fe.faceEditSubmode)).toBe('faces');
+		expect([k.session.mode, k.picked.count]).toEqual(['faces', 4]);
+		// keepMode: false = the edges mode is the toolbox's Edges tab: the same session, the submode switched
+		const e = await call(b, { session: 'open', keepMode: false, select: { mode: 'edges', border: 'top' }, ops: [] });
 		expect(get(fe.faceEditSubmode)).toBe('edges');
 		expect(get(fe.edgeEditSelected).length).toBe(4);
 		expect([e.session.mode, e.session.picked.count, e.picked.count]).toEqual(['edges', 4, 4]);

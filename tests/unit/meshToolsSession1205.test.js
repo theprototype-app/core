@@ -73,24 +73,24 @@ const topoOf = (o) => {
 const topFace = (o) => topoOf(o).faces.find((f) => f.normal[1] > 0.9);
 
 describe("fw-mesh-tools T1: keepMode and view in the person's Edit Mesh", () => {
-	it('without keepMode an edge op switches their tab to Edges (the behaviour the owner reported)', async () => {
+	it('keepMode: false = an edge op switches their tab to Edges (the behaviour the owner reported, now opt-in)', async () => {
 		const b = box();
 		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
 		expect(get(fe.faceEditSubmode)).toBe('faces');
 		await call(b, {
 			session: 'keep',
+			keepMode: false,
 			select: { mode: 'edges', border: 'top' },
 			ops: [{ op: 'bevel', width: 0.05 }]
 		});
 		expect(get(fe.faceEditSubmode)).toBe('edges');
 	});
 
-	it('keepMode: an edge op runs, their tab stays on Faces and no edge pick is lit there', async () => {
+	it('keepMode by default (owner Q26): an edge op runs, their tab stays on Faces and no edge pick is lit there', async () => {
 		const b = box();
 		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
 		const r = await call(b, {
 			session: 'keep',
-			keepMode: true,
 			select: { mode: 'edges', border: 'top' },
 			ops: [{ op: 'bevel', width: 0.05 }]
 		});

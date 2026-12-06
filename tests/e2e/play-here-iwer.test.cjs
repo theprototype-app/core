@@ -3,7 +3,7 @@
 // head, facing where the head looks — not on the scene's spawn — and Tools ▸ Back to edit (or the mode
 // button) puts the viewer, and any world grab they had, back exactly where they were.
 //
-// IWER's offset reference spaces never reach the XR camera it reports (vr-comfort-iwer's note), so
+// IWER 2.7's offset reference spaces never reached the XR camera it reported (2.9 honours them), so
 // the rows read WHAT THE APP APPLIED: every XRRigidTransform the rig moves by is recorded — the
 // horizontal move, the lift and the turn of a spawn — and the restore is read as the reference
 // space OBJECT itself (Back to edit hands back the very space Edit had).
@@ -48,6 +48,13 @@ const space = (page, name, op) =>
 		if (op === 'keep') return !!(window['__space_' + name] = now);
 		return now === window['__space_' + name];
 	}, { name, op });
+/** the Interact walker's state: {ground (feet y, content = world at 1:1), source} */
+const walker = (page) =>
+	page.evaluate(() => {
+		let st;
+		window.__tp.test.v1.charController.walkerState.subscribe((v) => (st = v))();
+		return { ground: +Number(st.ground).toFixed(3), source: st.source };
+	});
 const rigPose = (page) =>
 	page.evaluate(() => { let r; window.__tp.test.v1.worldRig.subscribe((x) => (r = x))(); return { p: r.position.toArray(), s: r.scale.x }; });
 
@@ -97,6 +104,24 @@ h.run(async () => {
 	h.check(near(a.lift, top, 0.05), `...the feet are lifted onto the box top (lift ${a.lift} m vs ${top.toFixed(2)})`);
 	h.check(a.turns.every((t) => Math.abs(t) < 0.02), `...and the view keeps its facing (turns ${JSON.stringify(a.turns)})`);
 	h.check(!(await space(P, 'edit', 'same')), 'Interact plays in a moved reference space');
+
+	// ---- 1b. play-here-vr-surface (owner ruling 5 Dec): no world runs, yet the picked surface is the ground -------
+	// iwer 2.9 honours offset spaces, so the walker's plane tier used to take the feet back down to y 0 in ~90 frames
+	await iwer.frames(P, 120);
+	let w = await walker(P);
+	h.check(near(w.ground, top) && w.source === 'plane', `...and 120 frames later the feet are STILL on the box top (walker ground ${w.ground}, source ${w.source})`);
+	a = await applied(P);
+	h.check(a.lift > -0.05, `...nothing lowered the view meanwhile (lift ${a.lift} m)`);
+	// walk off the box (it spans x 6..10, z −8..−4) with the move stick: the feet drop to the floor
+	await iwer.stick(P, 'left', 0, -1);
+	for (let i = 0; i < 40 && w.ground > 0.05; i++) {
+		await iwer.frames(P, 10);
+		w = await walker(P);
+	}
+	await iwer.stick(P, 'left', 0, 0);
+	await iwer.frames(P, 30);
+	w = await walker(P);
+	h.check(near(w.ground, 0), `walking off the box's edge with the stick drops the feet to the floor (walker ground ${w.ground})`);
 
 	// ---- 2. Back to edit: the very reference space Edit had --------------------------------------
 	h.check(!!(await P.evaluate(() => window.__tp.test.v1.vrRadialMenu.ringEntries('tools').find((e) => e.id === 'playhere'))), 'the entry stays while the round runs');

@@ -878,7 +878,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 // playHere hands in a probe (the top of the first mesh under a point); the pin stands the eye on it and the walker's
 // plane tier lands on it. A step up of at most FLOOR_STEP is climbed, anything higher is walked through as before. With
 // a world the world holds the player (the pin's sweep, the walker's capsule) and the probe is not read for the pin.
-// No probe (ordinary Play, VR, a fly scene) = every line below is inert.
+// A VR Play here round hands in its own probe (vr/modes.js payPendingPlayHere, play-here-vr-surface).
+// No probe (ordinary Play, ordinary VR Interact, a fly scene) = every line below is inert.
 /** @type {((x: number, z: number, fromY: number) => number | null) | null} */
 let playFloorProbe = null;
 const FLOOR_STEP = 0.4;

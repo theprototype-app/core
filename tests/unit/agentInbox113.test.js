@@ -8,6 +8,8 @@ import { checkAgentName, foldName, applyAgentChat, emptyState, RENAMES_MAX, TASK
 
 function fake(self = 'agent1', over = {}) {
 	/** @type {any[]} */ const sent = [];
+	/** @type {any[]} */ const broadcast = [];
+	/** @type {string[]} */ const direct = [];
 	let t = 1000;
 	const roster = [
 		{ id: 'host1', name: 'Alex', kind: 'person' },
@@ -24,13 +26,14 @@ function fake(self = 'agent1', over = {}) {
 		peerList: () => roster.filter((r) => r.id !== self),
 		checkName: checkAgentName,
 		toolNames: () => ['status', 'reply'],
-		send: (/** @type {any} */ m) => sent.push(m),
+		send: (/** @type {any} */ m) => (sent.push(m), broadcast.push(m)),
+		sendTo: (/** @type {string} */ id, /** @type {any} */ m) => (sent.push(m), direct.push(id), true),
 		now: () => t,
 		setTimer: () => 0,
 		clearTimer: () => {},
 		...over
 	};
-	return { inbox: createInbox(deps), sent, roster, tick: (/** @type {number} */ ms) => (t += ms) };
+	return { inbox: createInbox(deps), sent, broadcast, direct, roster, tick: (/** @type {number} */ ms) => (t += ms) };
 }
 
 /** what `a` sent, delivered to `b` over a's connection */
@@ -49,6 +52,29 @@ describe('113 row 1: an agent asks another agent', () => {
 		pass(a, b, 'agent1');
 		const got = await b.inbox.next(1000);
 		expect(got).toMatchObject({ from: 'agent1', fromKind: 'agent', name: 'Claude', text: 'can you paint the roof red?' });
+	});
+
+	it('a message to one agent goes to that agent only: its own connection, never the broadcast', () => {
+		const a = fake('agent1');
+		const r = a.inbox.reply({ to: 'agent2', text: 'a note for you' });
+		expect(r.ok).toBe(true);
+		expect(a.direct).toEqual(['agent2']);
+		expect(a.broadcast.filter((m) => m.text !== undefined)).toEqual([]);
+		// "agents" is for every agent: that one is broadcast
+		a.inbox.reply({ to: 'agents', text: 'a note for all agents' });
+		expect(a.broadcast.filter((m) => m.text === 'a note for all agents')).toHaveLength(1);
+		expect(a.direct).toEqual(['agent2']);
+	});
+
+	it('a message to one agent that is not connected here is not sent at all (never falls back to the broadcast)', () => {
+		const a = fake('agent1', { sendTo: () => false });
+		const r = a.inbox.reply({ to: 'agent2', text: 'a note for you' });
+		expect(r.ok).toBe(false);
+		expect(String(r.error)).toMatch(/not connected/);
+		expect(a.broadcast.filter((m) => m.text !== undefined)).toEqual([]);
+		const b = fake('agent1', { sendTo: undefined });
+		expect(b.inbox.reply({ to: 'agent3', text: 'x' }).ok).toBe(false);
+		expect(b.broadcast.filter((m) => m.text !== undefined)).toEqual([]);
 	});
 
 	it('a payload `from` naming someone else is never believed', async () => {

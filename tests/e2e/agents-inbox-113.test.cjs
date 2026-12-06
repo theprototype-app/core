@@ -6,7 +6,7 @@
 //   2. `theprototype-agent watch inbox --bridge <A2>` prints one JSON line per message for A2 (Monitor's feed)
 //   3. ten messages each way by peer id (reply {to: <id>}), each taken by the other side's wait_for_message: zero
 //      lost, in order, from {kind: agent, id, label}, the agent note; a name never routes
-//   4. the host's AI window holds them (shown to everyone); no Library file was written for any of it
+//   4. a message to one agent goes to that agent only: the host's page never receives it; no Library file was written
 //   5. owner Q6a: reply {to: "chat"} asks the person who invited the agent (pending, asked); the host's card, Allow, posted
 const path = require('path');
 const { spawn } = require('child_process');
@@ -148,12 +148,10 @@ h.run(async () => {
 		);
 
 		// ---- 4: shown in the host's AI window; no Library file
-		await h.eventually(
-			async () => Object.values((await read(A.page, 'agentChat.agentChatState'))?.chats ?? {}).flatMap((c) => (c.messages ?? []).map((m) => m.text)),
-			(t) => t.includes('ping ' + N) && t.includes('pong ' + N),
-			'the host\'s AI window holds the agents\' messages (shown to everyone)',
-			20000
-		);
+		// a message to one agent goes to that agent only (its own connection): the host's page never receives it
+		await A.page.waitForTimeout(1500);
+		const hostTexts = Object.values((await read(A.page, 'agentChat.agentChatState'))?.chats ?? {}).flatMap((c) => (c.messages ?? []).map((m) => m.text));
+		h.check(!hostTexts.some((t) => /^(ping|pong) \d+$/.test(String(t))), 'the host\'s page never received the agents\' direct messages (' + hostTexts.length + ' lines in its AI window)');
 		const filesAfter = (await read(A.page, 'explorer.explorerItems').catch(() => null))?.length ?? null;
 		h.check(filesBefore === filesAfter, 'no Library file was written for any of it (' + filesBefore + ' -> ' + filesAfter + ')');
 

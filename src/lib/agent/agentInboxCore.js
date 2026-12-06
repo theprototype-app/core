@@ -133,6 +133,8 @@ export function summarizeThread(earlier, selfId) {
  * @property {(peerId: string) => string} [nameOf]
  * @property {() => string} [myName] the agent's display name
  * @property {(msg: any) => void} send broadcast to every open peer
+ * @property {(peerId: string, msg: any) => boolean} [sendTo] 113: send to ONE open peer only (a direct message); false = not
+ *   connected. A message to one agent goes over that agent's connection only, never the broadcast filtered on receipt
  * @property {(chatId: string) => Promise<any>|any} [readChat] the `.tpchat` store (56-media): `{messages}` or null
  * @property {() => number} [now]
  * @property {(fn: () => void, ms: number) => any} [setTimer]
@@ -628,7 +630,10 @@ export function createInbox(deps) {
 		if (answering && live) msg.replyTo = live.id;
 		const name = myLabel();
 		if (name) msg.name = name;
-		deps.send(msg);
+		// "agents" is for every agent; a message to ONE agent goes to that agent only (its own connection), never to
+		// every peer: the other peers do not receive it at all
+		if (id === 'agents') deps.send(msg);
+		else if (!deps.sendTo?.(id, msg)) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
 		remember(chatId, logEntry({ ...msg, at }));
 		if (answering && live && o.final) {
 			live.done = true;

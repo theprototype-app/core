@@ -72,6 +72,20 @@ export function agentInbox() {
 		// own screen (the host's tab: invites are made and checked there); one answer for this page's session
 		chatAllowed: () => inviterChatState() === 'allowed',
 		chatAsk: (name) => inviterChatAnswer(name),
+		// 113: a direct message to one agent: that peer's connection only (ids compared without case)
+		sendTo: (id, msg) => {
+			/** @type {any} */
+			const conns = /** @type {any} */ (get(peers))?.connections ?? {};
+			const key = Object.keys(conns).find((k) => k.toLowerCase() === String(id).toLowerCase());
+			const conn = key ? conns[key] : null;
+			if (!conn || !conn.open) return false;
+			try {
+				conn.send(msg);
+				return true;
+			} catch {
+				return false;
+			}
+		},
 		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
 		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
 		peerList: () => {

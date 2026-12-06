@@ -175,3 +175,113 @@ describe('mesh-tools-tail: knife', () => {
 		expect(tris(b)).toBe(12);
 	});
 });
+
+// mesh-knife-picked (6 Dec, owed from #871): the knife limited to the picked faces
+describe('mesh-knife-picked: knife {only_selected}', () => {
+	const LINE = [[-0.2, 0.5, -0.8], [0.2, 0.5, 0.8]];
+	/** triangles lying flat at this y */
+	const flatAt = (object, y) => facePartitionOf(object.geometry).tris.filter((t) => t.every((c) => Math.abs(c.y - y) < 1e-6)).length;
+	/** every edge is shared by exactly two triangles (no crack, no T-junction) */
+	const closed = (object) => {
+		const key = (c) => [c.x, c.y, c.z].map((n) => Math.round(n * 1e5)).join(',');
+		const count = new Map();
+		for (const t of facePartitionOf(object.geometry).tris)
+			for (let e = 0; e < 3; e++) {
+				const k = [key(t[e]), key(t[(e + 1) % 3])].sort().join('|');
+				count.set(k, (count.get(k) ?? 0) + 1);
+			}
+		return [...count.values()].every((n) => n === 2);
+	};
+	it('the knife\'s own select: only those faces are cut, the far side stays whole, the mesh stays closed', async () => {
+		const b = box();
+		const r = await edit(b, { ops: [{ op: 'knife', select: { normal: 'top' }, points: LINE }] });
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].ops[0].note).toMatch(/picked faces only/);
+		expect(flatAt(b, 0.5)).toBeGreaterThan(2);
+		expect(flatAt(b, -0.5)).toBe(2);
+		expect(closed(b)).toBe(true);
+	});
+	it('counterfactual: the same select with only_selected: false cuts the far side too', async () => {
+		const b = box();
+		const r = await edit(b, { ops: [{ op: 'knife', select: { normal: 'top' }, only_selected: false, points: LINE }] });
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].ops[0].note).not.toMatch(/picked faces only/);
+		expect(flatAt(b, 0.5)).toBeGreaterThan(2);
+		expect(flatAt(b, -0.5)).toBeGreaterThan(2);
+		expect(closed(b)).toBe(true);
+	});
+	it('a top-level select does not narrow the cut on its own; only_selected: true does', async () => {
+		const all = box('All');
+		await edit(all, { select: { normal: 'top' }, ops: [{ op: 'knife', points: LINE }] });
+		expect(flatAt(all, -0.5)).toBeGreaterThan(2);
+		const top = box('Top');
+		const r = await edit(top, { select: { normal: 'top' }, ops: [{ op: 'knife', only_selected: true, points: LINE }] });
+		expect(r.error).toBeUndefined();
+		expect(flatAt(top, 0.5)).toBeGreaterThan(2);
+		expect(flatAt(top, -0.5)).toBe(2);
+	});
+	it('what an earlier op left selected: cut alone with only_selected: true, else all the line crosses', async () => {
+		const LINE2 = [[-0.2, 0.7, -0.8], [0.2, 0.7, 0.8]];
+		const cap = box('Cap');
+		const r = await edit(cap, { ops: [EXTRUDE_TOP, { op: 'knife', only_selected: true, points: LINE2 }] });
+		expect(r.error).toBeUndefined();
+		expect(flatAt(cap, 0.7)).toBeGreaterThan(2);
+		expect(flatAt(cap, -0.5)).toBe(2);
+		expect(closed(cap)).toBe(true);
+		const through = box('Through');
+		await edit(through, { ops: [EXTRUDE_TOP, { op: 'knife', points: LINE2 }] });
+		expect(flatAt(through, -0.5)).toBeGreaterThan(2);
+	});
+	it('the pick stays selected, pieces and all: a move after it lifts the whole cut top and nothing else', async () => {
+		const b = box();
+		const r = await edit(b, { ops: [{ op: 'knife', select: { normal: 'top' }, points: LINE }, { op: 'move', distance: 0.25 }] });
+		expect(r.error).toBeUndefined();
+		expect(flatAt(b, 0.5)).toBe(0);
+		expect(flatAt(b, 0.75)).toBeGreaterThan(2);
+		expect(flatAt(b, -0.5)).toBe(2);
+	});
+	it('a line that misses the picked faces is an error that says so; nothing changes', async () => {
+		const b = box();
+		// along x the line crosses the two x sides and the faces between, never the +z face... seen along y it lies off the top
+		const r = await edit(b, { ops: [{ op: 'knife', select: { normal: 'top' }, along: 'x', points: [[0.5, -0.2, -0.8], [0.5, -0.4, 0.8]] }] });
+		expect(r.error).toMatch(/does not cross the picked faces/);
+		expect(tris(b)).toBe(12);
+	});
+	it('only_selected that is not true / false: an error before anything runs', async () => {
+		const b = box();
+		const r = await edit(b, { ops: [EXTRUDE_TOP, { op: 'knife', only_selected: 'top', points: LINE }] });
+		expect(r.error).toMatch(/^ops\[1\] knife: only_selected is true/);
+		expect(faces(b)).toBe(6);
+	});
+	it('one undo step takes the limited cut back', async () => {
+		const b = box();
+		await edit(b, { ops: [{ op: 'knife', select: { normal: 'top' }, points: LINE }] });
+		expect(tris(b)).toBeGreaterThan(12);
+		history.undo();
+		expect(tris(b)).toBe(12);
+	});
+});
+
+describe('mesh-knife-picked: duplicate in place', () => {
+	const flat = (object, y) => facePartitionOf(object.geometry).tris.filter((t) => t.every((p) => Math.abs(p.y - y) < 1e-6)).length;
+	it('stays in place, and the note says how to get a moved copy (undo_last, then offset or distance)', async () => {
+		const b = box();
+		const r = await edit(b, { ops: [{ op: 'duplicate', select: { normal: 'top' } }] });
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].ops[0].note).toMatch(/exactly on its source.*undo_last.*offset: \[x, y, z\] or distance/);
+		expect(flat(b, 0.5)).toBe(4);
+		b.geometry.computeBoundingBox();
+		expect(b.geometry.boundingBox.max.y).toBeCloseTo(0.5, 5);
+	});
+	it('what the note says is so: a move after the in-place copy takes both, the advised call moves the copy alone', async () => {
+		const both = box('Both');
+		await edit(both, { ops: [{ op: 'duplicate', select: { normal: 'top' } }, { op: 'move', distance: 0.3 }] });
+		expect(flat(both, 0.5)).toBe(0);
+		expect(flat(both, 0.8)).toBe(4);
+		const alone = box('Alone');
+		const r = await edit(alone, { ops: [{ op: 'duplicate', select: { normal: 'top' }, distance: 0.3 }] });
+		expect(r.updated[0].ops[0].note).toBeUndefined();
+		expect(flat(alone, 0.5)).toBe(2);
+		expect(flat(alone, 0.8)).toBe(2);
+	});
+});

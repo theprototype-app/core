@@ -8,6 +8,8 @@
 //
 // The checks read B inside 4 s of the action, well before a nodesync pull (10 s period), and
 // count B's `invalid:nodes` wire errors, so a heal by the pull cannot pass them.
+// OLD_APP_URL (optional) serves B from an older build (e.g. v1.93.0, nested slots on the Mac): the fixed
+// sender's message must reach a receiver that predates the fix.
 const h = require('./helpers.cjs');
 
 const graphOn = (page, uuid) =>
@@ -21,7 +23,7 @@ const invalidNodes = (page) =>
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
-	const B = await h.setupPage(browser, 'B');
+	const B = await h.setupPage(browser, 'B', process.env.OLD_APP_URL ? { url: process.env.OLD_APP_URL } : undefined);
 	await h.connect(B, A);
 
 	// a box with a two-node flow and one edge, made on A

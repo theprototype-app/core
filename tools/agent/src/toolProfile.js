@@ -104,7 +104,7 @@ export function nearestTool(name, names) {
 const typesOf = (s) => (!s || typeof s !== 'object' ? [] : Array.isArray(s.type) ? s.type : typeof s.type === 'string' ? [s.type] : []);
 
 /**
- * A value sent as a string where the schema has no string: the list, object, number or boolean the string spells,
+ * A value sent as a string where the schema has no string: the list or object the string spells,
  * else the value as it was. @param {any} v @param {any} schema @returns {any}
  */
 function fromString(v, schema) {
@@ -122,8 +122,8 @@ function fromString(v, schema) {
 	}
 	// one word where the schema wants a list of words ("model" for kinds: ["model"])
 	if (types.includes('array') && typesOf(schema.items).includes('string') && s && !s.startsWith('[')) return [v];
-	if ((types.includes('number') || types.includes('integer')) && /^-?\d+(\.\d+)?$/.test(s)) return Number(s);
-	if (types.includes('boolean') && (s === 'true' || s === 'false')) return s === 'true';
+	// a number or a switch as text ("20", "true") is left to the app: it reads them in one place for every tool,
+	// names each reading in the answer's `coerced`, and refuses the ambiguous ones (" 20", "yes") with the accepted form (113)
 	return v;
 }
 

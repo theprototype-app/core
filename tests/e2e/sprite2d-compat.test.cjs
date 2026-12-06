@@ -72,7 +72,11 @@ const signature = async (page) => {
 	const canon = r.sig.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (u) => {
 		if (!ids.has(u)) ids.set(u, 'u' + ids.size);
 		return ids.get(u);
-	});
+	})
+		// three r187 (#864) writes MeshPhysicalMaterial's new diffuseRoughness into every material at its
+		// default 0 (= the r186 look); a release without it reads the same scene, so the default is not a difference
+		.replace(/"diffuseRoughness":0,/g, '')
+		.replace(/,"diffuseRoughness":0(?=[}\]])/g, '');
 	return { ...r, canon, hash: crypto.createHash('sha256').update(canon).digest('hex').slice(0, 16) };
 };
 

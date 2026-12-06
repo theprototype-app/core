@@ -62,8 +62,16 @@ h.run(async () => {
 	h.check(ones?.matched === 111, 'a glob is case-insensitive and anchored ("bulk 1*" = Bulk 1, 10-19, 100-199): ' + ones?.matched);
 	const nearby = await exec('list_scene', { brief: true, near: { position: [-12, 0.08, 6], radius: 0.2 } });
 	h.check(nearby?.matched === 1 && nearby.objects?.[0]?.name === 'Bulk 0', 'list_scene {near}: the one object within the radius: ' + short(nearby?.objects));
-	const del = await exec('delete_objects', { uuids: big.created.map((/** @type {any} */ c) => c.uuid) });
-	h.check(del?.deleted === 300, '300 deleted in one call');
+	const bulk = big.created.map((/** @type {any} */ c) => c.uuid);
+	// 102b (#866, roadmap 110 tier): an agent's delete of more than 10 waits for the person's press -- on an agent page the host's
+	let del = await exec('delete_objects', { uuids: bulk });
+	if (del?.needsConfirm) {
+		const toast = A.page.locator('.tp-toast').filter({ hasText: /delete 300 objects/ }).last();
+		await toast.waitFor({ timeout: 30000 });
+		await toast.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+		del = await exec('delete_objects', { uuids: bulk, confirmId: del.confirmId, wait: 20 });
+	}
+	h.check(del?.deleted === 300, '300 deleted in one call (the host pressed Allow): ' + short(del));
 
 	// ---- R6.4 materials: each applied key is TRUE on the host; a key that cannot apply is an error, never ok
 	const ball = (await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Mat test', position: [-6, 0.5, -6], color: '#ff4060', physics: 'static' }] }))?.created?.[0]?.uuid;

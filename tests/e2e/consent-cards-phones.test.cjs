@@ -63,8 +63,9 @@ const measure = (p, kind) =>
 		const r = card.getBoundingClientRect();
 		const cut = [...card.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible').length +
 			(card.scrollHeight > card.clientHeight + 1 && getComputedStyle(card).overflowY !== 'visible' ? 1 : 0);
-		const overflowX = card.scrollWidth > card.clientWidth + 1;
-		const wide = overflowX ? [...card.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.right + 1).map((e) => (e.className?.baseVal ?? e.className) + '|' + e.tagName + ':' + Math.round(e.getBoundingClientRect().right - r.right)).slice(0, 4) : [];
+		// by rect, not scrollWidth: scrollWidth rounds up by a sub-pixel on a fractional-width card and reads as overflow with nothing past the edge
+		const wide = [...card.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && (e.getBoundingClientRect().right > r.right + 1 || e.getBoundingClientRect().left < r.left - 1)).map((e) => (e.className?.baseVal ?? e.className) + '|' + e.tagName).slice(0, 4);
+		const overflowX = wide.length > 0;
 		const buttons = [...card.querySelectorAll('button')].filter((b) => !b.classList.contains('tp-toast-x') && b.offsetParent !== null).map((b) => {
 			const br = b.getBoundingClientRect();
 			const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);

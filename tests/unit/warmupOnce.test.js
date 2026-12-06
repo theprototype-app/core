@@ -3,7 +3,7 @@
 // instantiate the wasm twice, and a world built between them dies on the second. Measured on #719: a guest's Play asked
 // for rapier twice in one tick (sim-on-play and the walker's query world); "memory access out of bounds" from rapier's
 // finalizers, and the Tavern guest's walker fell to the plane. physics.warmup() runs through singleFlight.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { singleFlight } from '../../src/lib/sim/singleFlight.js';
 
 /** a rapier module nobody has initialised yet */
@@ -24,12 +24,18 @@ async function worldAcross(R, first, last) {
 
 describe('one rapier init at a time', () => {
 	beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => {}));
+	afterEach(() => vi.unstubAllGlobals());
 
 	it('why: two overlapping init() calls break a world built between them', async () => {
 		// 107b-int-3: the race does not reproduce on every try (measured on the Deck: 1 run in 4 resolved instead of
 		// rejecting, alone and in the full run), so the counterfactual takes up to 8 fresh modules and needs ONE break
 		// 1 Dec (claude:9, the Mac #775 run at load 30): 8 tries showed no break once, with no unhandled error, so the race
 		// is timing; the GATE is the singleFlight test below, and this one REPORTS when the race does not show
+		// FLAKE FIX (warmup-flake, 6 Dec): the doubly-initialised wasm is corrupt, and rapier's FinalizationRegistry finalizers
+		// later throw "unreachable" / "memory access out of bounds" OUTSIDE any test: vitest counts those as unhandled errors
+		// and the whole run exits 1 with every test green (full suite 1 run in 3). The modules built here never need their
+		// finalizers, so this test loads rapier with an inert registry.
+		vi.stubGlobal('FinalizationRegistry', class { register() {} unregister() {} });
 		let broke = 0;
 		let tries = 0;
 		for (; tries < 8 && !broke; tries++) {

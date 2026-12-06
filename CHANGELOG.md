@@ -56,6 +56,9 @@
 - Play here in a headset keeps you standing on the surface you picked. <!-- #849 -->
 - Picking from the headset's radial with the stick no longer teleports you when you let go: the teleport waits for the stick to come back to centre. <!-- #849 -->
 
+### Cinematic view
+- Cinematic view: shadows follow the scene again; objects built or moved while the view is on cast and lose their shadows at once. <!-- #864 (3d-three-187 dbcea2180 454ec9272) -->
+
 ### Dependencies and build
 - SvelteKit 3.4.1, Vite 8.4.1, Tailwind CSS 4.3.5, threlte 8.7 / extras 9.23, three-vrm 3.6.1, postprocessing 6.39.6, mediabunny 1.66.5, Lucide 1.82, Playwright 1.65.2 and other tooling. The WebXR test emulator moves to 2.9.2. <!-- deps, #848 -->
 - Fewer, larger boot chunks: the export lists 26 fewer files; boot is 3.7 KB smaller on play and 16 KB on the editor (gzip). No behaviour change. <!-- #862 -->

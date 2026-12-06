@@ -6,6 +6,8 @@ paths:
   - "src/lib/ai/handsFree*.js"
   - "src/lib/ai/aiState.js"
   - "src/components/menu/settings/AiSttSettings.svelte"
+  - "src/components/play/VRAiPanel.svelte"
+  - "src/lib/vr/aiPanel.js"
 ---
 # AI voice: rules
 
@@ -31,6 +33,13 @@ Spoken replies (text to speech) and the hands-free mode of the AI window.
 - **End the mode and stop the track in the same tick.** On the button, the window or tab out of sight, the track ending, the idle and dropped-turn limits, an engine switched to Browser, a voice typing error.
 - **End on `aiAssistantHidden`, not on unmount.** Closing the AI window does not unmount `ChatAssistant`.
 - **A spoken turn reaches an agent as an ordinary message with no mark.**
+
+## VR panel and phones
+- **One session, two windows.** The `handsFree` store carries `owner` ('window' | 'vr' | ''), set by `startHandsFree({owner})`. Each window's out-of-sight, busy and unmount rules end only its own session; closing the VR panel (or leaving VR) ends the panel's.
+- **The talk binding never switches the mode.** While hands-free speaks, a press cuts the voice and listens; its release is swallowed too (`aiTalkHold` returns true on both edges). Otherwise it is hold-to-talk; hands-free waits while `dictation` is not idle.
+- **Keep `vr/aiPanel.js` thin.** It is on the play boot: only `vrHf = {toggle, talk}`, two action names and a flag. The logic is in the lazy `VRAiPanel.svelte` via `loadSpeech()`; its icon is added to `LUCIDE_NODES` from the panel chunk, not written into `iconData.js`.
+- **First start in VR: a second press of the button agrees** (the first shows the first-start text over the thread).
+- **iPhone and iPad are refused.** `appleTouchDevice()` (deviceClass.js) hides `#ai-handsfree`, shows `#ai-hf-ios` in Settings and makes `handsFreeMissing()` refuse; flip it only when the room test hears the reply on an iPhone. (e2e `vr-handsfree`, vitest `handsFreeDevices`)
 
 ## Core and microphone traps
 - **Count time in 20 ms worklet frames, never the wall clock.** The core stays pure and testable. (`handsFreeCore.js`: `createHandsFreeCore`; vitest `handsFreeCore`)

@@ -460,5 +460,58 @@ const sec_be = new BrowserEngine({ link: 'https://theprototype.app/#a1&invite=SE
 const sec_beErr = await sec_be.start().then(() => '', (e) => String(e.message));
 check('A3 BrowserEngine: a failed start keeps the token out of the error and status', !sec_beErr.includes('SECRETTOKEN') && !JSON.stringify(sec_be.describe()).includes('SECRETTOKEN') && /invite=…/.test(sec_beErr));
 
+// --- local-tool-compact (Q22): --tools compact lists the connector's family list; a family call runs the fine tool ---
+{
+	const { catalogHostTools } = await import('../src/mcpServer.js');
+	const { CONNECTOR_FAMILIES } = await import('../src/catalog.js');
+	const fine = catalogHostTools();
+	const listing = async (tools) => {
+		/** @type {FakeEngine[]} */
+		const es = [];
+		const b = createBridgeServer({ kind: 'browser', staticTools: fine, tools, createEngine: (link) => { const e = new FakeEngine(link); e.toolList = fine; es.push(e); return e; }, pollMs: 30, spool: null });
+		const [cc, ss] = InMemoryTransport.createLinkedPair();
+		const c = new Client({ name: 't', version: '1' });
+		await b.server.connect(ss);
+		await c.connect(cc);
+		const list = (await c.listTools()).tools;
+		const bytes = list.reduce((n, t) => n + Buffer.byteLength(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
+		return { b, c, es, list, bytes, names: list.map((t) => t.name) };
+	};
+	const full = await listing(undefined);
+	const cpt = await listing('compact');
+	const [family, f] = Object.entries(CONNECTOR_FAMILIES).find(([, x]) => x.batch);
+	const [action, member] = Object.entries(f.actions)[0];
+	check('compact: the families are listed (' + family + ', set_look)', cpt.names.includes(family) && cpt.names.includes('set_look'));
+	check('compact: a family member is not listed on its own (' + member + ')', !cpt.names.includes(member));
+	check('full (default): the fine member is listed and the family is not (counterfactual)', full.names.includes(member) && !full.names.includes(family));
+	check('compact: the bridge tools stay whole and first', cpt.names.slice(0, 4).join() === 'connect,status,screenshot,wait_for_edit' && cpt.list[1].description === full.list[1].description);
+	check('compact: a tool the connector leaves out stays listed (import_model)', cpt.names.includes('import_model') === full.names.includes('import_model'));
+	check('compact: no name listed twice', new Set(cpt.names).size === cpt.names.length);
+	// the bridge listing-size row: compact is the connector's size (catalog.test's LISTING_BUDGET) plus the bridge's own tools
+	console.log('listing bytes: full ' + full.bytes + ' (' + full.names.length + ' tools), compact ' + cpt.bytes + ' (' + cpt.names.length + ' tools)');
+	check('compact listing <= 128,000 bytes (' + cpt.bytes + ')', cpt.bytes <= 128_000);
+	check('compact listing is under half of full (' + cpt.bytes + ' / ' + full.bytes + ')', cpt.bytes * 2 < full.bytes);
+	// calls: join first
+	await cpt.c.callTool({ name: 'connect', arguments: { link: 'https://theprototype.app/#F0FD3' } });
+	const e = cpt.es[0];
+	e.isJoined = true;
+	const st = JSON.parse((await cpt.c.callTool({ name: 'status', arguments: {} })).content[0].text);
+	check('compact: status.tools names the families', st.tools.includes(family) && !st.tools.includes(member));
+	const inner = { probe: 1 };
+	let r = await cpt.c.callTool({ name: family, arguments: { action, [action]: inner } });
+	let last = e.calls.at(-1);
+	check('compact: {action, <action>: {…}} runs the fine tool with the inner fields', !r.isError && last?.[0] === member && last?.[1]?.probe === 1);
+	r = await cpt.c.callTool({ name: family, arguments: { [f.batch.key]: [{ action, [action]: {} }] } });
+	last = e.calls.at(-1);
+	check('compact: a batch list runs the batch tool (' + f.batch.tool + ')', last?.[0] === f.batch.tool && Array.isArray(last?.[1]?.[f.batch.key]));
+	const before = e.calls.length;
+	r = await cpt.c.callTool({ name: family, arguments: { action: 'nope' } });
+	check('compact: an unknown action is refused with the help call, nothing runs', r.isError === true && /what_can_you_do/.test(r.content[0].text) && e.calls.length === before);
+	r = await cpt.c.callTool({ name: member, arguments: { probe: 2 } });
+	check('compact: the fine name still answers', !r.isError && e.calls.at(-1)?.[0] === member);
+	await full.b.shutdown();
+	await cpt.b.shutdown();
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

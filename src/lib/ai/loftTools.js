@@ -34,8 +34,8 @@ export const LOFT_AI_TOOLS = [
 					mode: { type: 'string', enum: ['sweep', 'loft'] },
 					profile: { ...OUTLINE, description: 'sweep: ' + OUTLINE.description + ' (default a circle of radius 0.05 m)' },
 					path: {
-						description: 'sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed, smooth}',
-						anyOf: [{ type: 'string' }, { type: 'object', properties: { points: P3, closed: { type: 'boolean' }, smooth: { type: 'boolean' } } }]
+						description: 'sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed}',
+						anyOf: [{ type: 'string' }, { type: 'object', properties: { points: P3, closed: { type: 'boolean' } } }]
 					},
 					sections: {
 						type: 'array',
@@ -159,6 +159,9 @@ async function createLoftTool(args) {
 	const actions = await import('../vector/vectorActions.js');
 	const extra = tuning(a);
 	const opts = { name: typeof a.name === 'string' ? a.name : undefined, color: typeof a.color === 'string' ? a.color : undefined };
+	// local-tool-compact (Q22): smooth has ONE place, the top level (both modes, and set_geometry params); path.smooth, the
+	// older second place, still works when the top level does not say it, and the answer says where it goes now
+	const oldSmooth = mode === 'sweep' && a.path && typeof a.path === 'object' && !Array.isArray(a.path) && typeof a.path.smooth === 'boolean';
 	/** @type {any} */
 	let made;
 	if (mode === 'sweep') {
@@ -228,7 +231,8 @@ async function createLoftTool(args) {
 		points: budget.points,
 		params: { twist: p.twist, scaleStart: p.scaleStart, scaleEnd: p.scaleEnd, segments: p.segments, samples: p.samples, smooth: p.smooth, caps: p.caps, closed: p.closed },
 		checks: checksFor(mesh),
-		hint: 'One undo step. Change it with set_geometry params (twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples); the shapes it was made from stay.'
+		hint: 'One undo step. Change it with set_geometry params (twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples); the shapes it was made from stay.',
+		...(oldSmooth ? { deprecated: 'path.smooth: write smooth at the top level ({"mode": "sweep", "path": {"points": […]}, "smooth": ' + a.path.smooth + '}); path.smooth works for now and will go' + (typeof a.smooth === 'boolean' && a.smooth !== a.path.smooth ? '; this call used the top level\'s ' + a.smooth : '') } : {})
 	};
 }
 

@@ -144,6 +144,10 @@ export const DESCRIBED_ACTIONS = Object.freeze(
 	])
 );
 
+/** local-tool-compact (Q22): tools whose listing carries no default values (no `default` key, no "(the default)" /
+ * "(default 0.5)" in a field's text): the tab applies them either way, and what_can_you_do {tool} says them */
+export const NO_DEFAULTS = Object.freeze(new Set(['list_scene']));
+
 /** field descriptions the listing keeps whole, by `tool.field` (the innermost name): the table a first call needs */
 export const WHOLE_FIELDS = Object.freeze(new Set(['create_objects.params']));
 

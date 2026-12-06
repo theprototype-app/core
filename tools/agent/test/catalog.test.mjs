@@ -485,5 +485,72 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat_say'].some((n) => n in tools));
 }
 
+// local-tool-compact (Q22): list_scene lists no default values; the fine text keeps them (what_can_you_do)
+{
+	const { withoutDefaults } = await import('../src/listingDiet.js');
+	const fineLs = committed.tools.find((t) => t.name === 'list_scene');
+	const listedLs = committed.connector.tools.find((t) => t.name === 'list_scene');
+	check('Q22: the fine list_scene says its defaults (counterfactual)', /default/i.test(JSON.stringify(fineLs.inputSchema)));
+	check('Q22: list_scene\'s listing has no default value', !!listedLs && !/default/i.test(JSON.stringify(listedLs.inputSchema)));
+	check('Q22: withoutDefaults drops the key and the clauses, nothing else', JSON.stringify(withoutDefaults({ type: 'object', properties: { r: { type: 'number', default: 0.5, description: 'radius (default 0.5); by: origin = where it is, the default; touches' }, b: { description: 'origin (the default), touches' } } })) === JSON.stringify({ type: 'object', properties: { r: { type: 'number', description: 'radius; by: origin = where it is; touches' }, b: { description: 'origin, touches' } } }));
+}
+
+// local-tool-compact (Q22): a field the same tool accepts at two nesting levels. Every name below sits at the top AND one
+// level in, and means a DIFFERENT thing there (so both stay); a new pair is either a second door into one field (pick one
+// place, keep the other working with a `deprecated` note in the ANSWER, never in the listing: create_loft path.smooth ->
+// smooth) or a new row here with its reason.
+{
+	const DIFFERENT = new Map([
+		['update_objects: confirmId in updates', 'top = the person\'s press for taking objects out of view (102b); in updates = the "scene" row\'s own question'],
+		['update_objects: wait in updates', 'with the top confirmId vs with a "scene" row\'s confirmId'],
+		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
+		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
+		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],
+		['create_mesh: name in materials', 'object name vs a material slot\'s'],
+		['create_loft: closed in path', 'top = loft ring back to the first section; in path = a closed sweep path'],
+		['set_material: roughness in maps', 'a value vs a texture map'],
+		['set_material: metalness in maps', 'a value vs a texture map'],
+		['set_material: emissive in maps', 'a colour vs a texture map'],
+		['set_material: slot in from', 'the target slot vs the source object\'s slot'],
+		['set_post: enabled in effects', 'the stack vs one effect'],
+		['edit_hud: remove in screens', 'remove elements vs remove a screen'],
+		['hud_panel: anchor in rows', 'the panel vs a row'],
+		['hud_panel: x in rows', 'the panel vs a row'],
+		['hud_panel: y in rows', 'the panel vs a row'],
+		['hud_panel: w in rows', 'the panel vs a row'],
+		['hud_panel: h in rows', 'the panel vs a row'],
+		['hud_panel: style in rows', 'the panel vs a row'],
+		['set_sky: background in hdri', 'a colour vs show the HDRI as the background'],
+		['add_image: height in canvas', 'metres of the card vs pixels of its canvas'],
+		['inspect_runtime: object in motion', 'whose nodes vs whose motion'],
+		['rig: object in constraints', 'list/remove target vs what a constraint moves'],
+		['rig: part in constraints', 'list/remove target vs a constraint\'s part'],
+		['show: to in select', 'panel place / code line vs a selection range'],
+		['show: object in marks', 'whose code or flow vs a mark\'s anchor']
+	]);
+	/** @type {string[]} */
+	const found = [];
+	for (const t of committed.tools) {
+		const top = t.inputSchema?.properties ?? {};
+		/** @param {any} sch @param {string} at @param {number} depth */
+		const walk = (sch, at, depth) => {
+			if (!sch || typeof sch !== 'object' || depth > 3) return;
+			const props = sch.properties || sch.items?.properties;
+			if (props)
+				for (const [k, v] of Object.entries(props)) {
+					if (depth > 0 && top[k]) found.push(t.name + ': ' + k + ' in ' + at);
+					walk(v, at + '.' + k, depth + 1);
+				}
+			for (const alt of [...(sch.anyOf ?? []), ...(sch.oneOf ?? [])]) walk(alt, at, depth);
+		};
+		for (const [k, v] of Object.entries(top)) walk(v, k, 1);
+	}
+	const fresh = found.filter((f) => !DIFFERENT.has(f));
+	check('Q22: no field is accepted at two nesting levels unless it means something different there' + (fresh.length ? ': ' + fresh.join('; ') : ''), fresh.length === 0);
+	check('Q22: create_loft lists smooth once, at the top (path.smooth is answered, not listed)', !found.includes('create_loft: smooth in path') && !!committed.tools.find((t) => t.name === 'create_loft')?.inputSchema?.properties?.smooth);
+	const stale = [...DIFFERENT.keys()].filter((k) => !found.includes(k));
+	check('Q22: every DIFFERENT row still exists (remove one that is gone)' + (stale.length ? ': ' + stale.join('; ') : ''), stale.length === 0);
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

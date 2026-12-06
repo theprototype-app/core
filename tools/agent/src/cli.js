@@ -200,6 +200,8 @@ function usage() {
 			'  --peer-server h:p[:insecure] | public   wire: signaling override (default: from the link)',
 			'  --turn-url <url> | --no-turn            wire: TURN credentials endpoint (default: from the link)',
 			'  --id <id>               wire: stable peer id   --approval-timeout <s>  (default 120)',
+			'  --tools full|compact    full (default): every host tool with its whole text; compact: the claude.ai connector\'s\n' +
+			'                          short family list ({action, <action>: {…}}), full text one what_can_you_do call away',
 			'  --static-tools          list the full tool catalog before a join (the default with serve; --no-static-tools = off)',
 			'  --no-watch              mcp / serve: do not serve theprototype-agent watch',
 			'  --max-steps <n>         repl: model calls per turn (default 12; env AGENT_MAX_STEPS); at the cap, type continue',
@@ -234,7 +236,8 @@ async function main() {
 		const m = await import('./mcpServer.js');
 		const wantCatalog = mode === 'serve' ? !args['no-static-tools'] : !!args['static-tools'];
 		const staticTools = kind === 'wire' ? (await import('./tools.js')).TOOL_SCHEMAS : wantCatalog ? m.catalogHostTools() : undefined;
-		const deps = { kind, link, staticTools, makeEngine: (/** @type {string} */ l, /** @type {any} */ name) => makeEngine(args, l, name) };
+		if (args.tools !== undefined && !['full', 'compact'].includes(args.tools)) throw new Error('--tools is full or compact');
+		const deps = { kind, link, staticTools, tools: args.tools === 'compact' ? 'compact' : 'full', makeEngine: (/** @type {string} */ l, /** @type {any} */ name) => makeEngine(args, l, name) };
 		if (mode === 'serve') {
 			const { runHttp } = await import('./httpServer.js');
 			await runHttp(args, deps);

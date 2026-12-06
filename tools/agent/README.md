@@ -32,6 +32,11 @@ screenshot to check its work.
 `claude mcp add --transport http theprototype http://127.0.0.1:8765/mcp`. It answers on this machine only, and lists the
 full tool catalog before a join (`--no-static-tools` = off); scene tools answer *not connected — join first* until `connect`.
 
+**A smaller tool list:** add `--tools compact` (`mcp` or `serve`) and the client gets the claude.ai connector's short
+list instead of every tool: related tools grouped as one tool with an `action` (`set_look {"action": "sky", "sky": {…}}`),
+short descriptions, and each tool's full text one `what_can_you_do {"tool": …, "action": …}` call away. About half the
+tokens at the start of every chat; every tool still works, by its family or by its own name.
+
 **Claude Desktop** and other MCP hosts: the server is `npx -y @theprototype/agent mcp <link>`
 over stdio. For Claude Desktop, in `claude_desktop_config.json`:
 

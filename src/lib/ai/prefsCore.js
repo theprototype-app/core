@@ -286,13 +286,14 @@ export function closestSettings(name) {
 // The surfaces no question can open, by the words a name would use. Read only AFTER the allow-list and the tier table
 // missed, and only to say WHY: a name that matches nothing here is refused just the same.
 const NEVER = /** @type {[RegExp, string][]} */ ([
-	[/privacy|telemetry|error_report|crash|analytics|diagnostic|tracking/, 'privacy'],
+	// moment-capture-controls: recording the game view (the last seconds, a Start / Stop take, its quality) is the person's
+	[/privacy|telemetry|error_report|crash|analytics|diagnostic|tracking|moment|record|capture/, 'privacy'],
 	[/consent|permission|grant|revoke|guide_marks|allowed_app/, 'consent and permission answers'],
 	[/safety|comfort|vr|headset|vignette|photosens|flash|seizure|block|mute|kick|role/, 'safety'],
 	[/sign_?in|log_?in|account|password|passkey|email|profile/, 'sign-in and account'],
 	[/api_key|key|token|provider|assistant|voice|speech|generation|\bai\b|^ai_|_ai$/, 'AI keys and providers'],
 	[/connected_app|connector|connection|(^|_)connect(_|$)|relay|server|signal|stun|turn_server|peer|invite|join/, 'connection and connected apps'],
-	[/shar(e|ing)|publish|gallery|export/, 'sharing and publishing'],
+	[/shar(e|ing)|publish|gallery|export|logo|watermark/, 'sharing and publishing'],
 	[/pay|billing|subscription|credit|purchase/, 'payment']
 ]);
 

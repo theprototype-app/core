@@ -26,16 +26,18 @@ import { isPhoneDevice } from '../qualityGovernor';
 import { onInput } from '../inputRuntime';
 import { setMomentTap } from '../recording/recordingStores.js'; // boot-diet-191: the leaf, not the recorder
 import { registerDebugHook } from '../debugHookRegistry.js';
-import { momentRecording, momentStatus, momentOpen, openMoment, MOMENT_KEY, MOMENT_PAD_BUTTON } from './momentStores.js';
+import { momentRecording, momentStatus, momentOpen, openMoment, momentQuality, setMomentTakeHandler, MOMENT_KEY, MOMENT_PAD_BUTTON } from './momentStores.js';
 import {
 	createMomentRing,
 	createCostMeter,
 	momentBlocker,
 	momentFrameSize,
 	isLowMemory,
-	MOMENT_FPS,
+	canTakeMoment,
+	momentCapturePlan,
+	takeLimits,
+	takeFull,
 	MOMENT_SECONDS,
-	MOMENT_JPEG_QUALITY,
 	MOMENT_PHONE_GUARD_MS,
 	MOMENT_DESKTOP_GUARD_MS,
 	FRAME_COST_WINDOW
@@ -48,9 +50,18 @@ const MAX_IN_FLIGHT = 4;
 let audioRing = null;
 let audioLoading = false;
 
+/** how many seconds the sound ring was made for (a take's is its limit, the last-seconds buffer's 10 s) */
+let audioSeconds = 0;
+
 /** keep the sound ring in step with the frame ring: listening while armed, kept while frozen */
 function syncAudio() {
 	if (armed) {
+		const want = taking ? limits.seconds + 1 : MOMENT_SECONDS;
+		if (audioRing && audioSeconds !== want) {
+			// the other kind of capture began (its frames started from nothing too): a ring of the right length
+			audioRing.stop();
+			audioRing = null;
+		}
 		if (audioRing) {
 			if (!audioRing.listening()) void audioRing.start();
 		} else if (!audioLoading) {
@@ -59,7 +70,8 @@ function syncAudio() {
 				.then((m) => {
 					// nothing to tap until the scene has made a sound: try again on the next tick
 					if (!m.sceneAudioContext()) return;
-					audioRing = m.createSceneAudioRing({ seconds: MOMENT_SECONDS });
+					audioSeconds = taking ? limits.seconds + 1 : MOMENT_SECONDS;
+					audioRing = m.createSceneAudioRing({ seconds: audioSeconds });
 					if (armed) void audioRing.start();
 				})
 				.catch(() => {})
@@ -68,13 +80,31 @@ function syncAudio() {
 	} else audioRing?.stop();
 }
 
-/** @type {ReturnType<typeof createMomentRing<Blob>>} */
-const ring = createMomentRing();
+const phone = isPhoneDevice();
+/** what is captured: the quality preset's side, rate and JPEG quality (read when a capture begins) */
+let plan = momentCapturePlan(get(momentQuality), phone);
+/** the preset changed while frames of the old one were out with the preview: they are not put back */
+let planStale = false;
+/** the LAST-SECONDS ring of the current plan */
+const rollRing = () => /** @type {ReturnType<typeof createMomentRing<Blob>>} */ (createMomentRing({ seconds: MOMENT_SECONDS, fps: plan.fps, maxBytes: plan.rollBytes }));
+let ring = rollRing();
+
+// ---- moment-capture-controls: a TAKE (Start ... Stop) ---------------------------------------------
+/** a take runs: the ring keeps EVERYTHING since Start (takeFull stops it, nothing is evicted) */
+let taking = false;
+/** when Start was pressed, seconds on the tap's clock */
+let takeStart = 0;
+/** a phone or a device short of memory gets the short limits */
+let limits = takeLimits(phone || (typeof navigator !== 'undefined' && isLowMemory(navigator)));
+/** the frames in the ring are a finished take waiting for the preview */
+let heldTake = false;
+/** why the last take ended ('' = the person pressed Stop) and how long it ran */
+let takeEnd = { why: '', seconds: 0 };
+let stopping = false;
 /** every rendered frame's main-thread cost (0-ish on frames that capture nothing) */
 const meter = createCostMeter(FRAME_COST_WINDOW);
 /** the cost of the frames that DID capture */
 const captureMeter = createCostMeter(FRAME_COST_WINDOW);
-const phone = isPhoneDevice();
 
 let started = false;
 /** the tap is armed (eligible and not frozen) */
@@ -106,9 +136,9 @@ function capturePath() {
 	return 'none';
 }
 
-/** why the buffer may not run now ('' = it may) */
-function blocker() {
-	return momentBlocker({
+/** the facts momentBlocker reads */
+function facts() {
+	return {
 		playing: get(isLocked) === true,
 		vr: !!get(isVRMode),
 		player: !!get(embedMode),
@@ -116,9 +146,13 @@ function blocker() {
 		setting: !!get(momentRecording),
 		lowMemory: typeof navigator !== 'undefined' && isLowMemory(navigator),
 		slow,
-		capture: path !== 'none'
-	});
+		capture: path !== 'none',
+		taking
+	};
 }
+
+/** why the buffer may not run now ('' = it may) */
+const blocker = () => momentBlocker(facts());
 
 function ensureWorker() {
 	if (worker || path !== 'worker') return;
@@ -172,12 +206,15 @@ function tap() {
 	const cost = performance.now() - t0;
 	meter.add(cost);
 	if (captured) captureMeter.add(cost);
-	guard();
+	if (taking) {
+		const full = takeFull(t - takeStart, ring.bytes(), limits);
+		if (full) stopTake(full);
+	} else guard(); // the person asked for a take: the idle-cost guard is about the always-on buffer
 }
 
 /** @param {HTMLCanvasElement} dom @param {number} t */
 function capture(dom, t) {
-	const want = momentFrameSize(dom.width, dom.height, phone);
+	const want = momentFrameSize(dom.width, dom.height, plan.side);
 	if (want.w !== size.w || want.h !== size.h) {
 		size = want;
 		ring.clear(); // a resize mid-take: frames of two sizes cannot share one file
@@ -199,7 +236,7 @@ function capture(dom, t) {
 							pendingTimes.delete(id);
 							return;
 						}
-						w.postMessage({ id, bitmap, w: sw, h: sh, quality: MOMENT_JPEG_QUALITY }, [bitmap]);
+						w.postMessage({ id, bitmap, w: sw, h: sh, quality: plan.jpeg }, [bitmap]);
 					},
 					(e) => {
 						inFlight = Math.max(0, inFlight - 1);
@@ -231,7 +268,7 @@ function capture(dom, t) {
 				if (armed) ring.push({ t, bytes: blob.size, data: blob });
 			},
 			'image/jpeg',
-			MOMENT_JPEG_QUALITY
+			plan.jpeg
 		);
 	} catch (e) {
 		failures++;
@@ -250,9 +287,62 @@ function guard() {
 	}
 }
 
+/** a ring for what begins now: the current preset's plan */
+function resetRing() {
+	ring.clear();
+	plan = momentCapturePlan(get(momentQuality), phone);
+	planStale = false;
+	ring = rollRing();
+}
+
+/**
+ * START a take: from now until Stop (or a limit) every captured frame is kept. The last-seconds frames
+ * are dropped first — a take is what happens after the press. False when it may not start.
+ */
+function startTake() {
+	if (taking || heldTake || get(momentOpen) || !canTakeMoment(facts())) return false;
+	ring.clear();
+	audioRing?.clear();
+	plan = momentCapturePlan(get(momentQuality), phone);
+	planStale = false;
+	// the ring's own window and byte cap never bite: takeFull stops the take at its limits instead
+	ring = createMomentRing({ seconds: limits.seconds + 5, fps: plan.fps, maxBytes: Infinity });
+	taking = true;
+	takeStart = performance.now() / 1000;
+	takeEnd = { why: '', seconds: 0 };
+	update();
+	return true;
+}
+
+/**
+ * STOP the take and open its preview ('' = the person's Stop, 'time' | 'size' = a limit, 'ended' = Play
+ * ended or the view went to a headset). A take with no frame in it just ends.
+ * @param {string} [why]
+ */
+function stopTake(why = '') {
+	if (!taking || stopping) return false;
+	stopping = true;
+	takeEnd = { why, seconds: Math.max(0, performance.now() / 1000 - takeStart) };
+	if (ring.count() > 0) {
+		heldTake = true;
+		momentOpen.set(true); // freezes the buffer: the frames wait for the preview
+	}
+	taking = false;
+	stopping = false;
+	if (!heldTake) resetRing();
+	update();
+	return true;
+}
+
+/** Start when idle, Stop when a take runs (the Play bar's button, Shift+F8) */
+const toggleTake = () => (taking ? stopTake('') : startTake());
+
 /** arm or disarm the tap from the current facts */
 function update() {
+	if (stopping) return;
 	const reason = blocker();
+	// Play ended (or the headset took the view) under a running take: it stops and is kept for the preview
+	if (taking && reason !== '') return void stopTake('ended');
 	const frozen = get(momentOpen);
 	const want = reason === '' && !frozen;
 	if (want && !armed) {
@@ -286,17 +376,21 @@ function update() {
 
 /** @param {string} [reason] */
 function publish(reason = blocker()) {
-	const on = armed;
-	const seconds = Math.round(Math.min(MOMENT_SECONDS, ring.span() + (ring.count() ? 1 / MOMENT_FPS : 0)) * 10) / 10;
+	const on = armed && !taking;
+	const seconds = taking ? 0 : Math.round(Math.min(MOMENT_SECONDS, ring.span() + (ring.count() ? 1 / plan.fps : 0)) * 10) / 10;
+	const canTake = !heldTake && !get(momentOpen) && canTakeMoment(facts());
+	const takeSeconds = taking ? Math.floor(performance.now() / 1000 - takeStart) : 0;
 	const now = get(momentStatus);
-	if (now.on !== on || now.reason !== reason || now.seconds !== seconds || !now.loaded) momentStatus.set({ on, reason, seconds, loaded: true });
+	if (now.on !== on || now.reason !== reason || now.seconds !== seconds || !now.loaded || now.canTake !== canTake || now.taking !== taking || now.takeSeconds !== takeSeconds || now.takeMax !== limits.seconds)
+		momentStatus.set({ on, reason, seconds, loaded: true, canTake, taking, takeSeconds, takeMax: limits.seconds });
 }
 
 /** F8 in Play (the editor's shortcut table stands down in Play, so the key is heard here) */
 function onKey(/** @type {KeyboardEvent} */ e) {
 	if (e.code !== MOMENT_KEY || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
 	if (get(isLocked) !== true || get(momentOpen)) return;
-	if (openMoment()) {
+	// Shift+F8 = Start / Stop a take; F8 = the last seconds
+	if (e.shiftKey ? toggleTake() : openMoment()) {
 		e.preventDefault();
 		e.stopPropagation();
 	}
@@ -308,13 +402,27 @@ export function startMomentBuffer() {
 	started = true;
 	path = capturePath();
 	for (const s of [isLocked, isVRMode, embedMode, scenePlay, momentRecording, momentOpen]) s.subscribe(() => update());
+	let firstQuality = true;
+	momentQuality.subscribe(() => {
+		if (firstQuality) return void (firstQuality = false);
+		// a new preset: what is kept was captured at the old one. A running take keeps its own; frames out
+		// with the preview are not put back (returnMoment)
+		if (taking || heldTake) return;
+		if (get(momentOpen)) planStale = true;
+		else resetRing();
+	});
+	setMomentTakeHandler(toggleTake);
 	window.addEventListener('keydown', onKey, true);
 	onInput((kind, code) => {
 		if (kind === 'down' && code === MOMENT_PAD_BUTTON && get(isLocked) === true && !get(momentOpen)) openMoment();
 	});
 	// age the window in a quiet stretch and keep the status line current
 	setInterval(() => {
-		if (armed) ring.age(performance.now() / 1000);
+		if (taking) {
+			// a view that stopped drawing still reaches the time limit
+			const full = takeFull(performance.now() / 1000 - takeStart, ring.bytes(), limits);
+			if (full) stopTake(full);
+		} else if (armed) ring.age(performance.now() / 1000);
 		syncAudio();
 		publish();
 	}, 500);
@@ -326,19 +434,27 @@ export function startMomentBuffer() {
  * does not roll away under the trim). Oldest first; `t` in seconds. 102b-sound: `audio` = the scene's
  * sound from the first frame to just past the last (planar PCM, t = 0 at `frames[0].t`), null when the
  * scene made no sound in that span.
+ * moment-capture-controls: `take` = these are a Start / Stop take (not the last seconds): `why` it ended,
+ * `maxSeconds` its limit; a take is NOT given back on close (returnMoment drops it).
  * @returns {{frames: {t: number, bytes: number, data: Blob}[], size: {w: number, h: number}, fps: number,
- *   audio: {sampleRate: number, channels: Float32Array[]} | null}}
+ *   audio: {sampleRate: number, channels: Float32Array[]} | null, take: boolean, why: string, seconds: number, maxSeconds: number}}
  */
 export function takeMoment() {
 	const frames = ring.take();
-	return { frames, size: { ...size }, fps: MOMENT_FPS, audio: momentAudio(frames) };
+	const fps = plan.fps;
+	const out = { frames, size: { ...size }, fps, audio: momentAudio(frames, fps), take: heldTake, why: heldTake ? takeEnd.why : '', seconds: heldTake ? takeEnd.seconds : 0, maxSeconds: heldTake ? limits.seconds : MOMENT_SECONDS };
+	if (heldTake) {
+		heldTake = false;
+		resetRing(); // the last-seconds buffer starts again when the preview closes
+	}
+	return out;
 }
 
-/** the sound under a run of frames, or null @param {{t: number}[]} frames */
-function momentAudio(frames) {
+/** the sound under a run of frames, or null @param {{t: number}[]} frames @param {number} fps */
+function momentAudio(frames, fps) {
 	if (!audioRing || !frames.length) return null;
 	const t0 = frames[0].t;
-	const t1 = frames[frames.length - 1].t + 1 / MOMENT_FPS;
+	const t1 = frames[frames.length - 1].t + 1 / fps;
 	if (!audioRing.covers(t0, t1)) return null;
 	const s = audioRing.slice(t0, t1);
 	// Play makes the audio context even in a scene that plays nothing: a moment of silence gets no track,
@@ -355,9 +471,13 @@ function audibleSound(channels) {
 /**
  * The preview closed without using up the moment: give the frames back, so pressing again a moment
  * later still reaches back 10 s. Only while the buffer is still allowed to hold them.
- * @param {{t: number, bytes: number, data: Blob}[]} frames
+ * @param {{t: number, bytes: number, data: Blob}[]} frames @param {boolean} [take] a Start / Stop take: never put back
  */
-export function returnMoment(frames) {
+export function returnMoment(frames, take = false) {
+	if (take || planStale) {
+		if (planStale) resetRing();
+		return publish();
+	}
 	if (blocker() !== '' || !frames?.length) return;
 	const kept = ring.take();
 	for (const f of frames) ring.push(f);
@@ -371,6 +491,15 @@ export const momentDebugApi = {
 	state: () => ({
 		armed,
 		reason: blocker(),
+		taking,
+		heldTake,
+		canTake: canTakeMoment(facts()),
+		takeSeconds: taking ? performance.now() / 1000 - takeStart : takeEnd.seconds,
+		takeEnd: { ...takeEnd },
+		limits: { ...limits },
+		plan: { ...plan },
+		tap: armed,
+		worker: !!worker,
 		path,
 		slow,
 		phone,
@@ -399,6 +528,19 @@ export const momentDebugApi = {
 		meter.reset();
 		captureMeter.reset();
 		update();
+	},
+	startTake,
+	stopTake,
+	/** drop a running take without a preview (a measurement run) */
+	cancelTake() {
+		if (!taking) return;
+		taking = false;
+		resetRing();
+		update();
+	},
+	/** shorter limits for a test @param {{seconds?: number, bytes?: number}} l */
+	setTakeLimits(l) {
+		limits = { ...limits, ...l };
 	},
 	takeMoment,
 	returnMoment

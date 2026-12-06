@@ -125,21 +125,29 @@ export function createMomentRing(o = {}) {
  * Why the buffer may not run right now, or '' when it may. The ORDER is the answer a person
  * sees first, so the most permanent reason leads.
  * @param {{playing: boolean, vr: boolean, player: boolean, sceneAllows: boolean, setting: boolean,
- *   lowMemory: boolean, slow?: boolean, capture?: boolean}} s
+ *   lowMemory: boolean, slow?: boolean, capture?: boolean, taking?: boolean}} s
  *   `player` = a published game's player (an embed, an export, the /play page); `capture` = the
- *   browser can copy the canvas at all; `slow` = the frame-cost guard tripped on this device
+ *   browser can copy the canvas at all; `slow` = the frame-cost guard tripped on this device; `taking` = a
+ *   take the person started with Start is running (or is being asked for)
  * @returns {string}
  */
 export function momentBlocker(s) {
 	if (s.player && !s.sceneAllows) return 'player';
-	if (!s.setting) return 'setting';
+	// moment-capture-controls: a take the person STARTED needs no always-on buffer, and is theirs to run on a
+	// slow or small device (it gets the short limits instead: takeLimits)
+	if (!s.setting && !s.taking) return 'setting';
 	if (s.capture === false) return 'browser';
-	if (s.lowMemory) return 'memory';
-	if (s.slow) return 'slow';
+	if (!s.taking) {
+		if (s.lowMemory) return 'memory';
+		if (s.slow) return 'slow';
+	}
 	if (s.vr) return 'vr';
 	if (!s.playing) return 'idle';
 	return '';
 }
+
+/** may this person start a take right now? (the same facts, the always-on setting aside) @param {Parameters<typeof momentBlocker>[0]} s */
+export const canTakeMoment = (s) => momentBlocker({ ...s, setting: true, taking: true }) === '';
 
 /** the sentence for a blocker: momentText.js (a leaf, so the settings row does not pull this module into the boot) */
 export { momentBlockerText } from './momentText.js';
@@ -153,13 +161,16 @@ export function isLowMemory(nav) {
 /**
  * The size a kept frame is drawn at: the drawing buffer's aspect, the long side capped, even
  * dimensions (the video encoders want them).
- * @param {number} w @param {number} h @param {boolean} [phone]
+ * @param {number} w @param {number} h @param {boolean | number} [phone] a phone (its 480 px), or the long side itself
  * @returns {{w: number, h: number}}
  */
 export function momentFrameSize(w, h, phone = false) {
 	const even = (/** @type {number} */ n) => Math.max(2, Math.round(n / 2) * 2);
 	const size = { w: even(w > 0 ? w : 1280), h: even(h > 0 ? h : 720) };
-	return capSize(size, phone ? MOMENT_PHONE_MAX_SIDE : MOMENT_MAX_SIDE);
+	const side = typeof phone === 'number' ? phone : phone ? MOMENT_PHONE_MAX_SIDE : MOMENT_MAX_SIDE;
+	const c = capSize(size, side);
+	// capSize rounds each side on its own: keep both even (the video encoders want them)
+	return { w: even(c.w), h: even(c.h) };
 }
 
 /**
@@ -168,12 +179,13 @@ export function momentFrameSize(w, h, phone = false) {
  * pushes the start along, dragging the start pushes the end.
  * @param {number} total seconds recorded @param {number} start @param {number} end
  * @param {'start'|'end'} [moved] which handle moved (the other one gives way)
+ * @param {number} [maxLen] the longest trim (a take's is its own limit; the last-seconds moment's 10 s)
  * @returns {{start: number, end: number}}
  */
-export function clampTrim(total, start, end, moved = 'end') {
+export function clampTrim(total, start, end, moved = 'end', maxLen = MOMENT_MAX_TRIM) {
 	const T = Math.max(0, Number(total) || 0);
 	const min = Math.min(MOMENT_MIN_TRIM, T);
-	const max = Math.min(MOMENT_MAX_TRIM, T);
+	const max = Math.min(maxLen > 0 ? maxLen : MOMENT_MAX_TRIM, T);
 	let s = Math.min(T, Math.max(0, Number(start) || 0));
 	let e = Math.min(T, Math.max(0, Number.isFinite(Number(end)) ? Number(end) : T));
 	if (moved === 'start') {
@@ -189,9 +201,9 @@ export function clampTrim(total, start, end, moved = 'end') {
 	return { start: r(Math.max(0, s)), end: r(Math.min(T, e)) };
 }
 
-/** the default trim: the LAST `MOMENT_MAX_TRIM` seconds (the moment just happened) @param {number} total */
-export function defaultTrim(total) {
-	return clampTrim(total, total - MOMENT_MAX_TRIM, total, 'end');
+/** the default trim: the LAST `maxLen` seconds (the moment just happened; a take = all of it) @param {number} total @param {number} [maxLen] */
+export function defaultTrim(total, maxLen = MOMENT_MAX_TRIM) {
+	return clampTrim(total, total - maxLen, total, 'end', maxLen);
 }
 
 /**
@@ -274,4 +286,146 @@ export function momentAudioSlice(audio, start, seconds) {
 		return out;
 	});
 	return { sampleRate: rate, channels };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// moment-capture-controls (owner, 6 Dec 2026): START / STOP takes, quality presets, the logo.
+
+/**
+ * A TAKE: the person presses Start, the view is recorded until Stop — or until one of these, whichever
+ * comes first. 60 s because that is the longest clip the export dialog writes anywhere (recordingCore
+ * MAX_DURATION) and what a chat or a social post takes; the byte cap is the MEMORY bound: the kept JPEGs
+ * of 60 s measure about 30 MB at Standard and 110 MB at High on a desktop (4090 slot, 1280 x 800 view),
+ * so 160 MB lets every preset reach 60 s there and stops a far busier picture before the tab is in danger.
+ * A phone (or a device short of memory) gets 20 s — the phone export limit (videoExportCore
+ * PHONE_MAX_SECONDS) — and 48 MB.
+ */
+export const TAKE_MAX_SECONDS = 60;
+export const TAKE_MAX_BYTES = 160 * 1024 * 1024;
+export const TAKE_PHONE_MAX_SECONDS = 20;
+export const TAKE_PHONE_MAX_BYTES = 48 * 1024 * 1024;
+/** a GIF longer than this is refused (it is hundreds of MB to write and nobody's chat plays it): MP4 instead */
+export const MOMENT_GIF_MAX_SECONDS = 20;
+
+/** @param {boolean} [small] a phone, or a device short of memory @returns {{seconds: number, bytes: number}} */
+export function takeLimits(small = false) {
+	return small ? { seconds: TAKE_PHONE_MAX_SECONDS, bytes: TAKE_PHONE_MAX_BYTES } : { seconds: TAKE_MAX_SECONDS, bytes: TAKE_MAX_BYTES };
+}
+
+/**
+ * Has a running take reached a limit? '' = no, 'time' | 'size' = it stops now.
+ * @param {number} seconds since Start @param {number} bytes kept @param {{seconds: number, bytes: number}} limits
+ * @returns {'' | 'time' | 'size'}
+ */
+export function takeFull(seconds, bytes, limits) {
+	if (seconds >= limits.seconds - 1e-6) return 'time';
+	if (bytes >= limits.bytes) return 'size';
+	return '';
+}
+
+/** why a take ended, in words ('' for the person's own Stop) @param {string} why @param {number} seconds */
+export function takeEndText(why, seconds) {
+	const s = Math.round(seconds);
+	if (why === 'time') return `Stopped at ${s} s: the longest clip.`;
+	if (why === 'size') return `Stopped after ${s} s: the clip reached the memory limit.`;
+	if (why === 'ended') return 'Play ended, so the recording stopped.';
+	return '';
+}
+
+/** `0:07` @param {number} seconds */
+export function takeClock(seconds) {
+	const s = Math.max(0, Math.floor(seconds));
+	return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+/**
+ * QUALITY PRESETS (remembered per device: momentStores `momentQuality`). One row says what is CAPTURED
+ * (long side, rate, JPEG quality, the last-seconds buffer's byte cap) and what each file is written at;
+ * `video` names recordingCore's bitrate step (bits per pixel per frame: low 0.05, medium 0.1, high 0.2).
+ * STANDARD IS WHAT 1.93 WROTE. A file is never bigger or faster than its capture (momentOutputPlan).
+ */
+export const MOMENT_QUALITIES = Object.freeze(['small', 'standard', 'high']);
+export const MOMENT_QUALITY_PRESETS = Object.freeze({
+	small: Object.freeze({ label: 'Small', side: 480, fps: 10, jpeg: 0.72, rollBytes: 16 * 1024 * 1024, gif: Object.freeze({ side: 360, fps: 10 }), video: Object.freeze({ side: 480, fps: 10, quality: 'low' }) }),
+	standard: Object.freeze({ label: 'Standard', side: MOMENT_MAX_SIDE, fps: MOMENT_FPS, jpeg: MOMENT_JPEG_QUALITY, rollBytes: MOMENT_MAX_BYTES, gif: Object.freeze({ side: 640, fps: 15 }), video: Object.freeze({ side: 640, fps: 15, quality: 'medium' }) }),
+	high: Object.freeze({ label: 'High', side: 960, fps: 30, jpeg: 0.88, rollBytes: 64 * 1024 * 1024, gif: Object.freeze({ side: 720, fps: 20 }), video: Object.freeze({ side: 960, fps: 30, quality: 'high' }) })
+});
+
+/** @param {unknown} v @returns {'small' | 'standard' | 'high'} */
+export function coerceMomentQuality(v) {
+	return /** @type {any} */ (MOMENT_QUALITIES.includes(/** @type {any} */ (v)) ? v : 'standard');
+}
+
+/**
+ * What the buffer captures at a preset. A phone keeps its small frame and its rate whatever the preset
+ * says (480 px, 640 at High; at most 15 fps): the preset then only picks the file.
+ * @param {unknown} quality @param {boolean} [phone]
+ * @returns {{side: number, fps: number, jpeg: number, rollBytes: number}}
+ */
+export function momentCapturePlan(quality, phone = false) {
+	const q = coerceMomentQuality(quality);
+	const p = MOMENT_QUALITY_PRESETS[q];
+	if (!phone) return { side: p.side, fps: p.fps, jpeg: p.jpeg, rollBytes: p.rollBytes };
+	return { side: Math.min(p.side, q === 'high' ? 640 : MOMENT_PHONE_MAX_SIDE), fps: Math.min(p.fps, MOMENT_FPS), jpeg: p.jpeg, rollBytes: Math.min(p.rollBytes, MOMENT_MAX_BYTES) };
+}
+
+/**
+ * What a file is written at: the preset's size and rate for the format, never above what was captured
+ * (`limited` = the preset asks for more than this capture has: it applies from the next capture).
+ * @param {unknown} quality @param {string} format 'gif' | 'mp4'
+ * @param {{w: number, h: number, fps: number}} captured
+ * @returns {{size: {w: number, h: number}, fps: number, quality: 'low' | 'medium' | 'high', limited: boolean}}
+ */
+export function momentOutputPlan(quality, format, captured) {
+	const q = coerceMomentQuality(quality);
+	const p = MOMENT_QUALITY_PRESETS[q];
+	const want = format === 'gif' ? p.gif : p.video;
+	const long = Math.max(captured.w, captured.h);
+	const size = momentFrameSize(captured.w, captured.h, Math.min(want.side, long));
+	const fps = Math.min(want.fps, captured.fps > 0 ? captured.fps : want.fps);
+	return { size, fps, quality: /** @type {any} */ (p.video.quality), limited: want.side > long + 1 || want.fps > fps };
+}
+
+/**
+ * THE LOGO in a moment's file, bottom-right like a game export's badge: 'small' = the mark alone (the
+ * default), 'big' = the mark and the address people can type, 'off' = none (the person's own choice).
+ */
+export const MOMENT_LOGOS = Object.freeze(['small', 'big', 'off']);
+/** the words of the Big label: where the clip was made (the share link's name) */
+export const MOMENT_LOGO_LABEL = 'theprototype.app';
+/** the one advice line beside Remove logo */
+export const MOMENT_LOGO_ADVICE = 'The logo shows people who see your clip where it was made.';
+
+/** @param {unknown} v @returns {'small' | 'big' | 'off'} */
+export function coerceMomentLogo(v) {
+	return /** @type {any} */ (MOMENT_LOGOS.includes(/** @type {any} */ (v)) ? v : 'small');
+}
+
+/**
+ * Where the logo goes in a w x h frame: a pill at the bottom-right, its height 9 % of the short side
+ * (14 px at least, so the mark reads in a 360 px GIF), the mark inside it, the label after the mark.
+ * Pure: `textWidth(fontPx)` measures the label. null = no logo.
+ * @param {number} w @param {number} h @param {unknown} mode @param {(fontPx: number) => number} [textWidth]
+ * @returns {null | {pill: {x: number, y: number, w: number, h: number, r: number}, mark: {x: number, y: number, size: number},
+ *   text: null | {x: number, y: number, font: number}}}
+ */
+export function momentLogoLayout(w, h, mode, textWidth) {
+	const m = coerceMomentLogo(mode);
+	if (m === 'off' || !(w > 0 && h > 0)) return null;
+	const ph = Math.max(14, Math.round(Math.min(w, h) * 0.09));
+	const margin = Math.max(4, Math.round(ph * 0.4));
+	const pad = Math.round(ph * 0.22);
+	const size = ph - 2 * pad;
+	const font = Math.max(8, Math.round(ph * 0.46));
+	const gap = Math.round(ph * 0.2);
+	const tw = m === 'big' ? Math.ceil(textWidth ? textWidth(font) : font * 0.6 * MOMENT_LOGO_LABEL.length) : 0;
+	const pw = Math.min(w - 2 * margin, m === 'big' ? pad + size + gap + tw + Math.round(pad * 1.6) : ph);
+	const x = w - margin - pw;
+	const y = h - margin - ph;
+	const markX = m === 'big' ? x + pad : x + (pw - size) / 2;
+	return {
+		pill: { x, y, w: pw, h: ph, r: ph / 2 },
+		mark: { x: markX, y: y + pad, size },
+		text: m === 'big' ? { x: x + pad + size + gap, y: y + ph / 2, font } : null
+	};
 }

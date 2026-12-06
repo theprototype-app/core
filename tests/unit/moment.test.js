@@ -174,3 +174,182 @@ describe('the scene setting (SM3)', async () => {
 		expect(normalizeScenePhysics({ play: { moments: true } }).play.moments).toBe(true);
 	});
 });
+
+// ---------------------------------------------------------------------------------------------------
+// moment-capture-controls (owner, 6 Dec 2026): Start / Stop takes, the idle cost, quality presets, the logo.
+describe('a take: Start ... Stop (moment-capture-controls)', async () => {
+	const core = await import('../../src/lib/moment/momentCore.js');
+	const facts = { playing: true, vr: false, player: false, sceneAllows: false, setting: false, lowMemory: false, slow: false };
+
+	it('with the always-on buffer OFF nothing may capture, until the person starts a take', () => {
+		expect(core.momentBlocker(facts)).toBe('setting');
+		expect(core.momentBlocker({ ...facts, taking: true })).toBe('');
+		expect(core.canTakeMoment(facts)).toBe(true);
+	});
+	it('a take is the person\'s own: a slow or small device may still run one, the last-seconds buffer may not', () => {
+		const small = { ...facts, setting: true, lowMemory: true, slow: true };
+		expect(core.momentBlocker(small)).toBe('memory');
+		expect(core.canTakeMoment(small)).toBe(true);
+	});
+	it('but never outside Play, in VR, without a way to copy the view, or in a game whose author did not allow it', () => {
+		expect(core.canTakeMoment({ ...facts, playing: false })).toBe(false);
+		expect(core.canTakeMoment({ ...facts, vr: true })).toBe(false);
+		expect(core.canTakeMoment({ ...facts, capture: false })).toBe(false);
+		expect(core.canTakeMoment({ ...facts, player: true, sceneAllows: false })).toBe(false);
+		expect(core.canTakeMoment({ ...facts, player: true, sceneAllows: true })).toBe(true);
+	});
+	it('the limits: 60 s or 160 MB on a computer, 20 s or 48 MB on a phone, whichever comes first', () => {
+		expect(core.takeLimits()).toEqual({ seconds: 60, bytes: 160 * 1024 * 1024 });
+		expect(core.takeLimits(true)).toEqual({ seconds: 20, bytes: 48 * 1024 * 1024 });
+		const l = core.takeLimits();
+		expect(core.takeFull(59.9, 1e6, l)).toBe('');
+		expect(core.takeFull(60, 1e6, l)).toBe('time');
+		expect(core.takeFull(12, l.bytes, l)).toBe('size');
+		expect(core.takeEndText('time', 60)).toMatch(/60 s/);
+		expect(core.takeEndText('size', 41.6)).toMatch(/42 s.*memory/);
+		expect(core.takeEndText('', 5)).toBe('');
+		expect(core.takeClock(67.9)).toBe('1:07');
+	});
+	it('a take ring keeps every frame since Start (nothing rolls away before the limit)', () => {
+		const ring = createMomentRing({ seconds: 65, fps: 15, maxBytes: Infinity });
+		play(ring, 42, 60);
+		expect(ring.span()).toBeGreaterThan(41.5);
+		expect(ring.count()).toBeGreaterThan(41 * 14);
+	});
+	it('a take trims up to all of it; the last-seconds moment still 3 to 10 s', () => {
+		expect(core.defaultTrim(42, 60)).toEqual({ start: 0, end: 42 });
+		expect(core.clampTrim(42, 0, 42, 'end', 60)).toEqual({ start: 0, end: 42 });
+		expect(core.clampTrim(42, 40, 41, 'end', 60)).toEqual({ start: 38, end: 41 });
+		expect(defaultTrim(42)).toEqual({ start: 32, end: 42 });
+		expect(clampTrim(42, 0, 42)).toEqual({ start: 32, end: 42 });
+	});
+});
+
+describe('quality presets (moment-capture-controls)', async () => {
+	const core = await import('../../src/lib/moment/momentCore.js');
+	it('Small / Standard / High, Standard being what 1.93 captured and wrote', () => {
+		expect(core.MOMENT_QUALITIES).toEqual(['small', 'standard', 'high']);
+		expect(core.momentCapturePlan('standard')).toEqual({ side: 640, fps: 15, jpeg: 0.82, rollBytes: 24 * 1024 * 1024 });
+		expect(core.momentOutputPlan('standard', 'gif', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false });
+		expect(core.momentOutputPlan('standard', 'mp4', { w: 640, h: 400, fps: 15 })).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'medium', limited: false });
+		expect(core.coerceMomentQuality('ultra')).toBe('standard');
+		expect(core.momentCapturePlan(undefined).side).toBe(640);
+	});
+	it('each step is smaller / bigger in size, rate and bitrate', () => {
+		const s = core.momentCapturePlan('small');
+		const h = core.momentCapturePlan('high');
+		expect([s.side, s.fps]).toEqual([480, 10]);
+		expect([h.side, h.fps]).toEqual([960, 30]);
+		expect(core.momentOutputPlan('small', 'mp4', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 480, h: 300 }, fps: 10, quality: 'low', limited: false });
+		expect(core.momentOutputPlan('small', 'gif', { w: 480, h: 300, fps: 10 })).toEqual({ size: { w: 360, h: 226 }, fps: 10, quality: 'low', limited: false });
+		expect(core.momentOutputPlan('high', 'mp4', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 960, h: 600 }, fps: 30, quality: 'high', limited: false });
+		expect(core.momentOutputPlan('high', 'gif', { w: 960, h: 600, fps: 30 })).toEqual({ size: { w: 720, h: 450 }, fps: 20, quality: 'high', limited: false });
+	});
+	it('a file is never bigger or faster than its capture, and says so', () => {
+		const p = core.momentOutputPlan('high', 'mp4', { w: 640, h: 400, fps: 15 });
+		expect(p).toEqual({ size: { w: 640, h: 400 }, fps: 15, quality: 'high', limited: true });
+		// Small from a Standard capture: scaled down, every dimension even
+		const d = core.momentOutputPlan('small', 'mp4', { w: 640, h: 362, fps: 15 });
+		expect(d.size.w % 2 + d.size.h % 2).toBe(0);
+		expect([d.size.w, d.fps, d.limited]).toEqual([480, 10, false]);
+	});
+	it('a phone keeps its small frame and rate whatever the preset', () => {
+		expect(core.momentCapturePlan('standard', true).side).toBe(480);
+		expect(core.momentCapturePlan('high', true)).toMatchObject({ side: 640, fps: 15 });
+		expect(core.momentCapturePlan('small', true)).toMatchObject({ side: 480, fps: 10 });
+	});
+	it('the kept frame of a preset: its long side, both sides even', () => {
+		expect(momentFrameSize(1280, 800, 960)).toEqual({ w: 960, h: 600 });
+		expect(momentFrameSize(1283, 801, 480)).toEqual({ w: 480, h: 300 });
+		expect(momentFrameSize(1280, 800)).toEqual({ w: 640, h: 400 });
+		expect(momentFrameSize(1280, 800, true)).toEqual({ w: 480, h: 300 });
+	});
+});
+
+describe('the logo in the file (moment-capture-controls)', async () => {
+	const core = await import('../../src/lib/moment/momentCore.js');
+	it('Small logo is the default; the order is small, big, off', () => {
+		expect(core.MOMENT_LOGOS).toEqual(['small', 'big', 'off']);
+		expect(core.coerceMomentLogo(undefined)).toBe('small');
+		expect(core.coerceMomentLogo('none')).toBe('small');
+		expect(core.coerceMomentLogo('off')).toBe('off');
+	});
+	it('small: a round pill in the bottom-right corner, inside the frame', () => {
+		const l = core.momentLogoLayout(640, 400, 'small');
+		expect(l.text).toBeNull();
+		expect(l.pill.w).toBe(l.pill.h);
+		expect(l.pill.x + l.pill.w).toBeLessThan(640);
+		expect(l.pill.y + l.pill.h).toBeLessThan(400);
+		expect(l.pill.x).toBeGreaterThan(640 * 0.85);
+		expect(l.pill.y).toBeGreaterThan(400 * 0.8);
+		expect(l.mark.x).toBeGreaterThan(l.pill.x);
+		expect(l.mark.x + l.mark.size).toBeLessThan(l.pill.x + l.pill.w);
+	});
+	it('big: the mark and the label after it, wider, still inside the frame; off: nothing', () => {
+		const small = core.momentLogoLayout(640, 400, 'small');
+		const big = core.momentLogoLayout(640, 400, 'big', (px) => px * 9);
+		expect(big.pill.w).toBeGreaterThan(small.pill.w * 3);
+		expect(big.text.x).toBeGreaterThan(big.mark.x + big.mark.size);
+		expect(big.pill.x).toBeGreaterThan(0);
+		expect(big.pill.x + big.pill.w).toBe(small.pill.x + small.pill.w);
+		expect(core.momentLogoLayout(640, 400, 'off')).toBeNull();
+		// a label wider than a tiny frame is held inside it
+		const tiny = core.momentLogoLayout(120, 90, 'big', () => 400);
+		expect(tiny.pill.x).toBeGreaterThanOrEqual(0);
+		expect(tiny.pill.x + tiny.pill.w).toBeLessThanOrEqual(120);
+	});
+	it('one short advice line, no guilt', () => {
+		expect(core.MOMENT_LOGO_ADVICE.length).toBeLessThan(70);
+		expect(core.MOMENT_LOGO_ADVICE).not.toMatch(/please|support|sorry|!/i);
+		expect(core.MOMENT_LOGO_LABEL).toBe('theprototype.app');
+	});
+});
+
+describe('this device\'s choices (moment-capture-controls)', async () => {
+	const { safeStorage } = await import('../../src/lib/safeStorage.js');
+	const core = await import('../../src/lib/moment/momentCore.js');
+	const { get } = await import('svelte/store');
+	it('quality and logo are remembered per device, and only once chosen', async () => {
+		const stores = await import('../../src/lib/moment/momentStores.js');
+		expect(get(stores.momentQuality)).toBe('standard');
+		expect(get(stores.momentLogo)).toBe('small');
+		expect(safeStorage.getItem(stores.MOMENT_QUALITY_KEY)).toBeNull();
+		stores.momentQuality.set('high');
+		stores.momentLogo.set('off');
+		expect(safeStorage.getItem(stores.MOMENT_QUALITY_KEY)).toBe('high');
+		expect(safeStorage.getItem(stores.MOMENT_LOGO_KEY)).toBe('off');
+		// a value that is not a choice never sticks
+		stores.momentQuality.set(/** @type {any} */ ('ultra'));
+		expect(get(stores.momentQuality)).toBe('standard');
+		// the leaf spells the lists itself (it imports nothing): they are the core's
+		for (const q of core.MOMENT_QUALITIES) {
+			stores.momentQuality.set(q);
+			expect(get(stores.momentQuality)).toBe(q);
+		}
+		for (const l of core.MOMENT_LOGOS) {
+			stores.momentLogo.set(l);
+			expect(get(stores.momentLogo)).toBe(l);
+		}
+	});
+	it('Start / Stop is a person\'s press: with no buffer loaded it does nothing, then it calls the buffer', async () => {
+		const stores = await import('../../src/lib/moment/momentStores.js');
+		expect(stores.toggleMomentTake()).toBe(false);
+		let n = 0;
+		stores.setMomentTakeHandler(() => !!++n);
+		expect(stores.toggleMomentTake()).toBe(true);
+		expect(n).toBe(1);
+		stores.setMomentTakeHandler(null);
+	});
+	it('F8 does not open the last seconds while a take runs', async () => {
+		const stores = await import('../../src/lib/moment/momentStores.js');
+		stores.momentStatus.set({ on: false, reason: '', seconds: 0, loaded: true, canTake: false, taking: true, takeSeconds: 3, takeMax: 60 });
+		expect(stores.openMoment()).toBe(false);
+		expect(get(stores.momentOpen)).toBe(false);
+	});
+	it('AI: no — a capture, its quality and its logo are not preferences an AI may read or change', async () => {
+		const prefs = await import('../../src/lib/ai/prefsCore.js');
+		for (const name of ['moment recording', 'record a clip', 'start recording', 'moment quality', 'moment logo', 'remove logo', 'recording the last 10 s'])
+			expect(prefs.neverSurface(name), name).not.toBe('');
+		expect(prefs.PREFS.some((r) => /moment|logo|record/.test(r.name))).toBe(false);
+	});
+});

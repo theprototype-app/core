@@ -1,6 +1,6 @@
 <script module>
 	/** 95 SM3: what the settings search matches beyond the row names */
-	export const keywords = ['moment', 'share a moment', 'record', 'recording', 'last 10 seconds', 'clip', 'gif', 'mp4', 'capture', 'replay', 'privacy'];
+	export const keywords = ['moment', 'share a moment', 'record', 'recording', 'last 10 seconds', 'clip', 'gif', 'mp4', 'capture', 'replay', 'privacy', 'start', 'stop'];
 </script>
 
 <script>
@@ -22,7 +22,8 @@
 		<SettingRow id="row-moment-recording" label="Recording the last 10 s" keywords="moment record replay clip">
 			{#snippet desc()}
 				While you play, keeps the last 10 seconds of the game view (not the editor, chat, voice or microphone) so
-				{MOMENT_KEY} or the Play bar button can make a GIF or MP4 of it. It stays in this tab and is forgotten when Play ends.{#if why}
+				{MOMENT_KEY} or the Play bar button can make a GIF or MP4 of it. It stays in this tab and is forgotten when Play ends.
+				Off = nothing is captured until you press the Play bar's record button (Shift+{MOMENT_KEY}) to start and stop a clip yourself.{#if why}
 					<span id="moment-setting-why"> {why}</span>{/if}
 			{/snippet}
 			<Toggle id="moment-recording" label="Recording the last 10 s" bind:checked={$momentRecording} />

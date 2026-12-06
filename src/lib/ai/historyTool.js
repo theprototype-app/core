@@ -19,6 +19,7 @@ import { peerEditLog } from '../peerFacts.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
 import { askPerson } from './personAsk.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 
 /** the first-use kind */
@@ -73,7 +74,9 @@ export async function historyList(args) {
 
 /** a trusted app name (the Worker could not name it = no Always) @param {string} by */
 const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
-const answerKey = (/** @type {string} */ by) => UNDO_KIND + '\n' + by;
+/** this page's answer, per app; an app with no name of its own shows the same name as every other such app, so its
+ * answer is also keyed by its own connection (as show's answers are) @param {string} by @param {string} [owner] */
+const answerKey = (by, owner) => UNDO_KIND + '\n' + by + (trustedApp(by) ? '' : '\n' + ownerOf(owner));
 
 /**
  * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
@@ -83,13 +86,13 @@ export async function pressTool(args, ctx = {}) {
 	const which = args?.press;
 	if (which !== 'undo' && which !== 'redo') return { error: 'press: "undo" or "redo"' };
 	if (args.count !== undefined && args.to !== undefined) return { error: 'give count or to, not both' };
-	if (sessionAnswers.get(answerKey(by)) === 'no')
+	if (sessionAnswers.get(answerKey(by, ctx.owner)) === 'no')
 		return { error: 'the person said no to letting you press their Undo and Redo in this session: ask them to press it (Ctrl+Z / Ctrl+Y)', refused: true, denied: true };
 	// check first (nothing changes), so a refusal never becomes a question on the person's screen
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
 	const run = () => doPress(which, args);
-	if (sessionAnswers.get(answerKey(by)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
+	if (sessionAnswers.get(answerKey(by, ctx.owner)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
 	return askPerson('undo_last', args, {
 		owner: ctx.owner,
 		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
@@ -101,11 +104,11 @@ export async function pressTool(args, ctx = {}) {
 		],
 		apply: async (value) => {
 			if (value === 'always') setAlways(UNDO_KIND, true, by);
-			else sessionAnswers.set(answerKey(by), 'session');
+			else sessionAnswers.set(answerKey(by, ctx.owner), 'session');
 			return run();
 		}
 	}).then((r) => {
-		if (r?.cancelled) sessionAnswers.set(answerKey(by), 'no');
+		if (r?.cancelled) sessionAnswers.set(answerKey(by, ctx.owner), 'no');
 		return r;
 	});
 }

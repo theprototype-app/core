@@ -30,6 +30,10 @@ if (!proto[KEY]) {
 	proto.toJSON = function (meta) {
 		const data = toJSON.call(this, meta);
 		if (data && 'attenuationDistance' in data && !Number.isFinite(data.attenuationDistance)) delete data.attenuationDistance;
+		// r187 renamed the film thickness pair to ...Minimum / ...Maximum. Builds and peers on r186
+		// read only the old array, so keep writing it beside the new keys (r187 reads either).
+		if (data && data.iridescenceThicknessMinimum !== undefined && data.iridescenceThicknessMaximum !== undefined)
+			data.iridescenceThicknessRange = [data.iridescenceThicknessMinimum, data.iridescenceThicknessMaximum];
 		return data;
 	};
 }

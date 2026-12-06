@@ -371,6 +371,50 @@ await settle.shutdown();
 	await twice.shutdown();
 }
 
+// --- agent-connect-midtask: a model that calls connect mid-task to the session it is in ---
+{
+	/** @type {FakeEngine[]} */
+	const es = [];
+	let starts = 0;
+	const mid = createBridgeServer({
+		kind: 'browser',
+		createEngine: (link) => {
+			const e = new FakeEngine(link);
+			const start = e.start.bind(e);
+			e.start = () => (starts++, start());
+			es.push(e);
+			return e;
+		},
+		pollMs: 30
+	});
+	const [ctM, stM] = InMemoryTransport.createLinkedPair();
+	const cM = new Client({ name: 'qwen', version: '1' });
+	await mid.server.connect(stM);
+	await cM.connect(ctM);
+	const jM = (/** @type {any} */ r) => JSON.parse(r.content[0].text);
+	const first = jM(await cM.callTool({ name: 'connect', arguments: { link: 'https://localhost:5173/#F0FD3' } }));
+	check('midtask: the first connect carries the guide and no `already`', typeof first.guide === 'string' && first.guide.length > 0 && first.already === undefined);
+	// not let in yet: a second connect sends no second join request and says to wait
+	const waiting = jM(await cM.callTool({ name: 'connect', arguments: { link: 'https://localhost:5173/#F0FD3' } }));
+	check('midtask, before approval: same engine, started once, says already + wait for the host', es.length === 1 && starts === 1 && waiting.already === true && waiting.joined === false && /^already connected to this session/.test(waiting.note) && /status/.test(waiting.note) && /Approve/.test(waiting.note));
+	es[0].isJoined = true;
+	await tick(40);
+	await cM.callTool({ name: 'create_objects', arguments: { objects: [{ type: 'box' }] } });
+	const before = es[0].calls.length;
+	const r = await cM.callTool({ name: 'connect', arguments: { link: 'F0FD3' } });
+	const again = jM(r);
+	check('midtask, in the session: not an error, joined, role kept', !r.isError && again.joined === true && again.session?.role === 'editor');
+	check('midtask, in the session: the note says already connected and what to call instead', /^already connected to this session: nothing changed/.test(again.note) && /Do not call connect again/.test(again.note) && /list_scene/.test(again.note) && /status/.test(again.note));
+	check('midtask: the guide is not sent again (the client holds it)', again.guide === undefined && waiting.guide === undefined);
+	check('midtask: same engine, one start, nothing closed, no scene call made by connect', es.length === 1 && starts === 1 && !es[0].closed && es[0].calls.length === before);
+	const next = await cM.callTool({ name: 'create_objects', arguments: { objects: [{ type: 'sphere' }] } });
+	check('midtask: the next scene call still runs', !next.isError && es[0].calls.filter((c) => c[0] === 'create_objects').length === 2);
+	// a different link keeps today's behaviour, and the new session's first answer carries its guide again
+	const other = jM(await cM.callTool({ name: 'connect', arguments: { link: 'https://localhost:5173/#AB12C' } }));
+	check('midtask: a different link replaces the engine and sends the guide for the new session', es.length === 2 && es[0].closed && starts === 2 && other.already === undefined && typeof other.guide === 'string' && !/^already/.test(other.note || ''));
+	await mid.shutdown();
+}
+
 // --- the wire kind lists its catalog before connecting ---
 const wire = createBridgeServer({ kind: 'wire', staticTools: [{ name: 'list_scene', parameters: { type: 'object', properties: {} } }, { name: 'get_status' }], createEngine: () => new FakeEngine('x1') });
 const [ct2, st2] = InMemoryTransport.createLinkedPair();

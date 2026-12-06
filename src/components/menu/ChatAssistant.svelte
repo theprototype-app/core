@@ -7,7 +7,7 @@
 	// provider is kept on this device ($lib/chat/chatSaves) and comes back after a reload.
 	// The element keeps the id `ai-assistant-window`: it is what every caller and suite addresses.
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { showToast } from '../../stores/appStore';
+	import { showToast, aiAssistantHidden } from '../../stores/appStore';
 	import Icon from '../ui/Icon.svelte';
 	import Button from '../ui/Button.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
@@ -232,7 +232,8 @@
 	});
 	// out of sight = off: the microphone is never open behind a hidden tab of this window
 	$effect(() => {
-		if (!visible && (hfOn || hfView.ask)) hf?.stopHandsFree();
+		// (the AI window closing hides it without unmounting this tab: aiAssistantHidden says so)
+		if ((!visible || $aiAssistantHidden !== '') && (hfOn || hfView.ask)) hf?.stopHandsFree();
 	});
 	onDestroy(() => {
 		hf?.stopHandsFree();

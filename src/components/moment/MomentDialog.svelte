@@ -104,7 +104,7 @@
 	let note = $state('');
 	/** @type {AbortController | null} */
 	let abort = null;
-	/** @type {null | {blob: Blob, url: string, name: string, mime: string, frames: number, fps: number, durationMs: number, width: number, height: number, encoder: string, sound?: string | null, soundNote?: string, quality?: string, logo?: string, bitrate?: number}} */
+	/** @type {null | {blob: Blob, url: string, name: string, mime: string, frames: number, fps: number, durationMs: number, width: number, height: number, encoder: string, sound?: string | null, soundNote?: string, quality?: string, logo?: string, logoLabel?: string, bitrate?: number}} */
 	let result = $state(null);
 	let canShare = $state(false);
 

@@ -590,7 +590,11 @@ h.run(async () => {
 			logos.small?.logoLabel === '',
 		`a scene with no share link: Big label writes theprototype.app (button ${await page.getAttribute('#moment-logo-big', 'data-label')} · file ${logos.big?.logoLabel})`
 	);
-	const fetchesBefore = await page.evaluate(() => performance.getEntriesByType('resource').length);
+	// every request the page makes from here to the made file (the dev resource-timing buffer is full, so listen)
+	/** @type {string[]} */
+	const requested = [];
+	const onRequest = (/** @type {any} */ r) => requested.push(r.url());
+	page.on('request', onRequest);
 	await page.evaluate(() =>
 		/** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.set({
 			id: 'e2e',
@@ -611,16 +615,16 @@ h.run(async () => {
 		await gifFrame(page, named.b64, 'named');
 	}
 	await shot(page, '07-logo-big-named.png');
-	const fetchesAfter = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name));
-	// 'Kart Cup' is half as long as theprototype.app: the left half of the old label's place is bare again
-	const oldLeft = [0.72, 0.86, 0.82, 0.975];
+	page.off('request', onRequest);
+	// 'Kart Cup' is half as long as theprototype.app: where the longer pill began (its mark and first letters) is bare again
+	const oldLeft = [0.7, 0.86, 0.76, 0.975];
 	const nameBox = [0.84, 0.86, 0.91, 0.975];
 	const dNamedLeft = await diffIn(page, 'named', 'small', oldLeft);
 	const dOldLeft = await diffIn(page, 'big', 'small', oldLeft);
 	const dNamedName = await diffIn(page, 'named', 'small', nameBox);
 	const dNamedRest = await diffIn(page, 'named', 'off', rest);
 	console.log(
-		`TAKE-LOGO-NAME left named-vs-small ${dNamedLeft.toFixed(2)} · left big-vs-small ${dOldLeft.toFixed(1)} · name named-vs-small ${dNamedName.toFixed(1)} · rest ${dNamedRest.toFixed(2)} · resources ${fetchesBefore} -> ${fetchesAfter.length}`
+		`TAKE-LOGO-NAME left named-vs-small ${dNamedLeft.toFixed(2)} · left big-vs-small ${dOldLeft.toFixed(1)} · name named-vs-small ${dNamedName.toFixed(1)} · rest ${dNamedRest.toFixed(2)} · requests ${requested.length}`
 	);
 	check(
 		named?.logo === 'big' && named?.logoLabel === 'Kart Cup',
@@ -630,8 +634,9 @@ h.run(async () => {
 		dNamedName > 10 && dNamedLeft < 4 && dOldLeft > 10 && dNamedRest < 4,
 		`the name is IN the file beside the mark, and the pill is only as wide as the name (${dNamedName.toFixed(1)} beside the mark; ${dNamedLeft.toFixed(2)} where theprototype.app began, ${dOldLeft.toFixed(1)} there before)`
 	);
-	const asked = fetchesAfter.filter((n) => !/^(blob|data):/.test(n) && /kart|e2e|play=1|[?&]s=/i.test(n));
-	check(asked.length === 0, `making the file asked no server for the name (${asked.length} requests: ${asked.slice(0, 3).join(' ')})`);
+	// allowed: the made file's own blob (the test reads it back) and lazy chunks of this app; nothing else, nothing about the link
+	const asked = requested.filter((n) => !/^(blob|data):/.test(n) && (new URL(n).origin !== new URL(page.url()).origin || /kart|play=1|[?&]s=/i.test(n)));
+	check(asked.length === 0, `making the file asked no server for the name (${requested.length} requests, ${asked.length} off this app or about the link: ${asked.slice(0, 3).join(' ')})`);
 	await again(page);
 	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.set(null));
 	await page.waitForFunction(

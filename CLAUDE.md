@@ -4176,10 +4176,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   that order, Remove the danger button, one advice line (`MOMENT_LOGO_ADVICE`). Drawn into each frame before
   encoding by `moment/momentLogo.js` (lazy, loaded only when there is one to draw) from `export/badgeLogo.js` — the
   game export badge's artwork as DATA, which `MadeWithBadge.svelte` now reads too; where it goes is
-  `momentCore.momentLogoLayout` (pure). Big label = the mark + `theprototype.app`.
+  `momentCore.momentLogoLayout` (pure). Big label = the mark + `momentLogoLabel(known)`: the scene's share link name (`publishedLink.title` with a link, else `exportConfig.title`, else a community game opened from its share page while `gameIdentity.pendingFork`), `theprototype.app` when there is none; one clean line, 32 code points; resolved in MomentDialog from stores, no request.
   AI: NO for all four (never tier): starting or stopping a capture of the person's screen, the always-on switch, the
-  quality and the logo are the person's; `prefsCore.NEVER` refuses the words (moment | record | capture -> privacy,
-  logo | watermark -> sharing and publishing) and no PREFS row exists (unit row). Suites: unit `moment` (+ rows for
+  quality and the logo are the person's; `prefsCore.NEVER` refuses the words in two LAST rows, so an older row's reason wins (logo as a whole word | watermark -> sharing and
+  publishing, moment | record | capture -> privacy) and no PREFS row exists (unit row). Suites: unit `moment` (+ rows for
   takes, presets, logo layout, the stores); e2e `moment-capture-controls` (new), `moment-share`, `scene-sound-102b`.
 - **102b-SOUND — SOUND IN VIDEOS AND MOMENTS; TRIM AND FADE A SOUND.** WHAT IS RECORDED is the engine's non-voice
   buses (music, sfx, instruments), tapped after each bus level by the LAZY `recording/sceneAudio.js` (`tapSceneMix` sums

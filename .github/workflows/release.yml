@@ -45,7 +45,7 @@ jobs:
       # tag cannot ship a known critical/high vulnerability: the same grype gate ci.yml's
       # supply-chain job runs on every PR, with the same .grype.yaml ignore list.
       - name: SBOM (syft, SPDX JSON)
-        uses: anchore/sbom-action@v0.24.3
+        uses: anchore/sbom-action@v0.24.4
         with:
           path: .
           config: .syft.yaml
@@ -54,7 +54,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: vulnerability gate (grype, fails on critical/high)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         with:
           sbom: theprototype-${{ github.ref_name }}.spdx.json
           config: .grype.yaml

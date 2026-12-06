@@ -29,12 +29,14 @@
 	const may = $derived(rows.length > 0 && canHaltAgents());
 </script>
 
-<div id="chat-activity" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2" role="tabpanel" aria-labelledby="chat-tab-activity" hidden={!visible} use:minimalScroll>
-	<div class="flex items-center gap-2">
+<!-- activity-phone-stop: only the agent list scrolls, so Stop all stays in reach above it however far the list is
+     scrolled (a phone shows this tab in a half-height sheet: with 5+ agents the old single scroller carried Stop all away) -->
+<div id="chat-activity" class="flex min-h-0 flex-1 flex-col gap-2 p-2" role="tabpanel" aria-labelledby="chat-tab-activity" hidden={!visible}>
+	<div class="flex shrink-0 items-center gap-2">
 		<p class="flex-1 text-sm text-muted-foreground">{rows.length ? 'What each agent is doing' : 'No agents in this session.'}</p>
 		<Button id="activity-stop-all" variant={anyBusy ? 'danger' : 'outline'} size="sm" icon="square" disabled={!may} onclick={() => haltAllAgents()}>Stop all</Button>
 	</div>
-	<ul class="flex flex-col gap-1" aria-label="Agents">
+	<ul class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Agents" use:minimalScroll>
 		{#each rows as r (r.id)}
 			<li class="activity-row flex items-center gap-2 rounded-md border border-border px-2 py-1.5" data-agent={r.id} data-state={r.state}>
 				<Icon name="activity" size={16} aria-hidden="true" />

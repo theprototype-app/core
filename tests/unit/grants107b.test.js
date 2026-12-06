@@ -157,6 +157,30 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		expect(asked.needsConfirm).toBe(true);
 		expect(cards.length).toBe(3);
 	});
+	it('857 follow-up: an app with no name of its own holds This session per connection; the list shows the name once', async () => {
+		let owner = 'connector:g_a';
+		setConnectorCallProbe(() => ({ who: 'An AI app', owner }));
+		const a = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());
+		expect(cards[0].actions.map((x) => x.label)).toEqual(['Allow', 'This session', 'Deny']);
+		press('This session');
+		expect((await gateScenewide('set_sky', { confirmId: a.confirmId }, change())).ok).toBe(true);
+		expect((await gateScenewide('set_sky', A({ preset: 'noon' }), change())).allowedFor).toBe('this session');
+		expect(cards.length).toBe(1);
+		// another connection under the same shown name is asked for itself, and nothing is applied for it
+		owner = 'connector:g_b';
+		const other = await gateScenewide('set_sky', A({ preset: 'dusk' }), change());
+		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
+		expect(cards.length).toBe(2);
+		expect(applied).toBe(2);
+		press('This session');
+		await gateScenewide('set_sky', { confirmId: other.confirmId }, change());
+		expect(grants.showGrants().filter((g) => g.kind === 'sky' && g.app === 'An AI app')).toHaveLength(1);
+		// Revoke takes both back
+		grants.revokeGrant('sky', 'An AI app');
+		expect((await gateScenewide('set_sky', A({ preset: 'night' }), change())).needsConfirm).toBe(true);
+		owner = 'connector:g_a';
+		expect((await gateScenewide('set_sky', A({ preset: 'night' }), change())).needsConfirm).toBe(true);
+	});
 	it('Always is stored on this device for this app; another app is asked', async () => {
 		const a = await gateScenewide('bake_light', A({ do: 'bake' }), change());
 		press('Always');

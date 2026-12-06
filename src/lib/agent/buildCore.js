@@ -380,7 +380,9 @@ export function fitAnswer(a) {
 	return { ...a, note: 'The answer was cut to about ' + BUILD_LIMITS.answer + ' bytes: list_scene {name} reads the rest.' };
 }
 
-/** the person's one undo step: "AI: build lamp" (first group's name, else "N objects") @param {BuildPlan} plan */
+/** the person's one undo step: "AI: build lamp" (the first group no other group of the call holds, else "N objects") @param {BuildPlan} plan */
 export function buildLabel(plan) {
-	return 'AI: build ' + (plan.groups.length ? plan.groups[0].name : plan.objects.length + ' object' + (plan.objects.length === 1 ? '' : 's'));
+	const inner = new Set(plan.groups.flatMap((g) => g.members));
+	const top = plan.groups.find((g) => !inner.has(g.name));
+	return 'AI: build ' + (top ? top.name : plan.objects.length + ' object' + (plan.objects.length === 1 ? '' : 's'));
 }

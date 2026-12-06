@@ -150,9 +150,9 @@ describe('build-one-call: order (row 2)', () => {
 		expect(r.rig).toHaveLength(1);
 		expect(JSON.stringify(r).length).toBeLessThan(BUILD_LIMITS.answer);
 	});
-	it('the undo label names the first group, else the count', () => {
+	it('the undo label names the first group no other group holds, else the count', () => {
 		const app = fakeApp();
-		expect(buildLabel(plan(LAMP(), app))).toBe('AI: build head');
+		expect(buildLabel(plan(LAMP(), app))).toBe('AI: build lamp');
 		expect(buildLabel(plan({ objects: [{ kind: 'light' }, { kind: 'light' }], onError: 'stop' }, app))).toBe('AI: build 2 objects');
 	});
 });

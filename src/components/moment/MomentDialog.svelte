@@ -15,6 +15,7 @@
 		clampTrim,
 		defaultTrim,
 		momentOutputPlan,
+		coerceMomentQuality,
 		takeEndText,
 		MOMENT_SECONDS,
 		MOMENT_MAX_TRIM,
@@ -332,7 +333,7 @@
 			</div>
 			<div class="mo-row">
 				<span>Quality</span>
-				<Segmented id="moment-quality" label="Quality" options={qualities} value={$momentQuality} disabled={phase === 'encoding'} onchange={(v) => momentQuality.set(v)} />
+				<Segmented id="moment-quality" label="Quality" options={qualities} value={$momentQuality} disabled={phase === 'encoding'} onchange={(v) => momentQuality.set(coerceMomentQuality(v))} />
 			</div>
 			<div id="moment-quality-line" class="mo-dim" data-limited={outPlan.limited ? '1' : '0'}>
 				{outPlan.size.w} × {outPlan.size.h} · {outPlan.fps} fps{#if outPlan.limited}. This one was captured smaller: {MOMENT_QUALITY_PRESETS[$momentQuality].label} applies in full from the next capture.{/if}

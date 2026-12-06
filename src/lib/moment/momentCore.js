@@ -348,7 +348,9 @@ export function takeClock(seconds) {
  * (momentVideoBitrate; `quality` is the matching recordingCore step for the still formats and estimates).
  * STANDARD IS WHAT 1.93 WROTE (0.1 bpp, 500 kbit/s at least). A file is never bigger or faster than its capture (momentOutputPlan).
  */
-export const MOMENT_QUALITIES = Object.freeze(['small', 'standard', 'high']);
+export const MOMENT_QUALITIES = /** @type {readonly ('small' | 'standard' | 'high')[]} */ (
+	Object.freeze(['small', 'standard', 'high'])
+);
 export const MOMENT_QUALITY_PRESETS = Object.freeze({
 	small: Object.freeze({
 		label: 'Small',

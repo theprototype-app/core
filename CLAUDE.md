@@ -3884,7 +3884,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   state machine off/listening/hearing/sending/thinking/speaking; every timer counts 20 ms worklet FRAMES, no wall
   clock), `ai/handsFree.js` (the microphone clone, the worklet, wiring to `transcribe()`, `ttsPlayback` and the AI
   window's send; store `handsFree` `{state, ask, notice, headphones}`), `ai/handsFree.worklet.js` (posts raw 20 ms
-  frames, writes no output; the ONE build file this adds). THRESHOLDS ARE FROM RECORDINGS (12 dB / 100 / 320 / 700 /
+  frames, writes no output). +0 BUILD FILES: the worklet's source is a `?raw` import loaded from a Blob URL. NOT
+  `new URL('./x.worklet.js', import.meta.url)`: the build inlines a file that small as a `data:` URL and the CSP
+  (`csp.config.js` script-src: self, wasm, `blob:`) refuses `data:` scripts, so it works on dev and fails in a build. THRESHOLDS ARE FROM RECORDINGS (12 dB / 100 / 320 / 700 /
   1200 ms, tail guard 350 ms): retune with the room test, `tools/voice-room` (a stand-alone page, not in the build).
   TRAPS: digital-silence frames (<= -110 dBFS: a track's first frames, a disabled clone) must never reach the noise
   floor, and nothing is voice until the floor has its 3 s window of REAL frames after the microphone opens;

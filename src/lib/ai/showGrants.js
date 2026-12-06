@@ -31,6 +31,12 @@ const OLD_KINDS = ['panel', 'camera', 'code'];
 export const ALL_GRANT_KINDS = /** @type {readonly string[]} */ ([...GRANT_KINDS, ...LOOK_GRANT_KINDS]);
 const isKind = (/** @type {unknown} */ k) => typeof k === 'string' && ALL_GRANT_KINDS.includes(k);
 
+/** 114: the flag's storage key ('on' = on; allowAll.js reads and writes it) */
+export const ALLOW_ALL_FLAG_KEY = 'flag:ai-allow-all';
+/** 114: the kinds "allow everything" stands in for (show's panel / camera / code and the preference rows): taking one of
+ * them back takes "allow everything" back too, and its Settings switch reads On while it is held */
+export const ALL_COVERED_KINDS = /** @type {readonly string[]} */ (['panel', 'camera', 'code', 'prefs']);
+
 /** the device's Always grants: {app: kind[]} */
 export const GRANTS_KEY = 'show:grants';
 /** the per-kind keys older builds wrote (`show:allow:<kind>`), read once into GRANTS_KEY as Claude's */
@@ -194,10 +200,33 @@ export function showGrants() {
 }
 
 /**
+ * 114: is this kind allowed for this app through "allow everything" (Always or This session; only with the flag on)?
+ * The Settings switch of a covered kind reads On then, so switching it off is what ends it. @param {string} kind @param {string} app
+ */
+export function heldByAll(kind, app) {
+	const k = appKey(app);
+	if (!k || !ALL_COVERED_KINDS.includes(kind)) return false;
+	try {
+		if (safeStorage.getItem(ALLOW_ALL_FLAG_KEY) !== 'on') return false;
+	} catch {
+		return false;
+	}
+	if (alwaysAllowed('all', k)) return true;
+	for (const [key, value] of sessionAnswers) {
+		const [kind2, a] = key.split('\n');
+		if (kind2 === 'all' && a === k && value === 'session') return true;
+	}
+	return false;
+}
+
+/**
  * Take a grant back: this app's Always and This time for the kind (every app's when `app` is left out). A No stays a No.
+ * 114: taking back a kind "allow everything" covers takes "allow everything" back as well (the person switched that
+ * kind off: nothing may go on doing it without asking); the other kinds it covered ask again.
  * @param {string} kind @param {string} [app]
  */
 export function revokeGrant(kind, app) {
+	if (ALL_COVERED_KINDS.includes(kind)) revokeGrant('all', app);
 	const store = readStore();
 	for (const a of Object.keys(store)) if (!app || a === appKey(app)) setAlways(kind, false, a);
 	for (const [key, value] of [...sessionAnswers]) {

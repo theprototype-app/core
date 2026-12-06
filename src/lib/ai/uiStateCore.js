@@ -208,6 +208,9 @@ export function grantsList(kinds, always, session) {
 		const [kind, app = ''] = String(key).split('\n');
 		if (!kinds.includes(kind)) continue;
 		if (value === 'session' && (always?.[app] ?? []).includes(kind)) continue; // Always already covers it
+		// two connections of one shown name (apps with no name of their own) are one row: Revoke takes both back
+		const answer = value === 'no' ? 'no' : 'this time';
+		if (out.some((g) => g.kind === kind && g.app === app && g.answer === answer)) continue;
 		out.push({
 			kind,
 			what: GRANT_WORDS[kind] ?? kind,

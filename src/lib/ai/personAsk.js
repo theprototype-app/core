@@ -62,7 +62,8 @@ const debug = { asked: 0, answered: 0, applied: 0, last: /** @type {null | {tool
 
 /** @param {Ask} ask @param {string} value */
 function answer(ask, value) {
-	if (ask.status !== 'pending') return;
+	// a press counts only while the question is open (past its life it is no answer, whatever a late timer has done)
+	if (statusOf(ask) !== 'pending') return;
 	ask.status = 'answered';
 	ask.value = value;
 	// 114: a question on a card of its own takes its card down at the press
@@ -84,6 +85,17 @@ function statusOf(ask) {
 		else withdrawAskToast(ask.toastId);
 	}
 	return ask.status;
+}
+
+/** take an open question down unanswered (its asker can no longer read an answer): it reads as expired @param {unknown} id */
+export function withdrawPersonQuestion(id) {
+	const ask = asks.get(String(id));
+	if (!ask || ask.status !== 'pending') return false;
+	ask.status = 'expired';
+	if (ask.drop) ask.drop();
+	else withdrawAskToast(ask.toastId);
+	for (const wake of ask.waiters.splice(0)) wake();
+	return true;
 }
 
 /** @param {Ask} ask @param {number} seconds */
@@ -202,7 +214,7 @@ export function answerNewestAsk(label) {
 	const c = ask.choices.find((x) => x.label === label || x.value === label);
 	if (!c) return false;
 	answer(ask, c.value);
-	return true;
+	return ask.status === 'answered';
 }
 
 /** 107b G1: the questions open on this screen that the caller asked (status lists them with confirmGate's): another

@@ -83,7 +83,7 @@
 		void version;
 		const g = G;
 		if (!g) return { claude: /** @type {Record<string, boolean>} */ ({}), list: /** @type {any[]} */ ([]) };
-		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
+		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP) || g.heldByAll(r.kind, APP)])), list: g.showGrants() };
 	});
 	const allow = $derived(grants.claude);
 	/** 108: the Guide marks switches, one per app (on by default; not a grant, so Revoke all leaves them) */

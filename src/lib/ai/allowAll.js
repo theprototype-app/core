@@ -4,15 +4,16 @@
 //
 // Behind the flag `ai-allow-all` (off by default): off = "all" is no preference and nothing here is asked or read.
 // The grant is the `all` kind of showGrants (This session = this page's answers; Always = this app on this device).
-// Only the person's press on the card writes it; no tool argument can.
+// Only the person's press on the card writes it, at the press (Settings lists it from then on); no tool argument can.
+// One card at a time: while one is up, another app's question waits. Switching a covered kind off in Settings ends it.
 //
 // It covers: the ask-once rows of prefsCore.PREFS (`askOnceRows`) and show's panel / camera / code kinds. It never
 // covers: prepare rows (Apply stays the person's), never rows, the pace preset and camera speed (never rows), the
 // questions of their own (undo, play, press, read, assistant, and 113's dialog, chat and lock questions), and an agent's
 // own rows (its display name, raising its pace: each asks on its own). Every change still leaves its line with Back.
 //
-// THE WORDS ARE MASTER Q1, VERBATIM (roadmap 114, QUESTIONS for the owner): one table, ALLOW_ALL_WORDS. Nothing merges
-// before claude:2 relays the owner's OK on these words and his answers to Q1's two open points (ALLOW_ALL_OPEN).
+// THE WORDS ARE MASTER Q1, VERBATIM (roadmap 114, QUESTIONS for the owner): one table, ALLOW_ALL_WORDS; the owner's
+// answers to Q1's two open points are ALLOW_ALL_OPEN (5 Dec).
 
 import { safeStorage } from '../safeStorage';
 import { allowAllCard } from '../../stores/appStore.js';
@@ -25,8 +26,9 @@ export const ALL_SHOW_KINDS = /** @type {const} */ (['panel', 'camera', 'code'])
 
 // ---------------------------------------------------------------- the flag
 
-/** the flag's storage key: 'on' turns it on (dev, tests); absent = off */
-export const ALLOW_ALL_FLAG_KEY = 'flag:ai-allow-all';
+/** the flag's storage key: 'on' turns it on (dev, tests); absent = off (showGrants holds it: Settings reads it there) */
+import { ALLOW_ALL_FLAG_KEY } from './showGrants.js';
+export { ALLOW_ALL_FLAG_KEY };
 /** is the flag on on this device */
 export function allowAllOn() {
 	try {

@@ -15,7 +15,6 @@ import {
 	savedLayoutFor,
 	touchLayouts,
 	touchWanted,
-	touchVisibilityChoice,
 	exitButtonWanted,
 	TOUCH_AUTOHIDE_MS,
 	DEFAULT_TOUCH_PREFS,
@@ -220,13 +219,9 @@ describe('prefs and visibility', () => {
 		expect(TOUCH_AUTOHIDE_MS).toBe(4000);
 	});
 	it('the old on/off reads as Shown / Hidden, and nothing stored is rewritten', () => {
-		// the old values, as they sit in touchControlsPrefs on a device today
-		for (const [old, choice] of [['auto', 'auto'], ['always', 'auto'], ['never', 'never'], [undefined, 'auto'], ['autohide', 'autohide']]) {
-			const prefs = coerceTouchPrefs(old === undefined ? {} : { visibility: old, showInEdit: true });
-			expect(touchVisibilityChoice(prefs.visibility), String(old)).toBe(choice);
-			// the stored value survives the read unchanged (Always keeps showing on a mouse device)
-			if (old) expect(prefs.visibility).toBe(old);
-		}
+		// the old values, as they sit in touchControlsPrefs on a device today (the row shows 'always' as Shown: e2e play-hud-options)
+		for (const old of ['auto', 'always', 'never', 'autohide']) expect(coerceTouchPrefs({ visibility: old, showInEdit: true }).visibility, old).toBe(old);
+		expect(coerceTouchPrefs({}).visibility).toBe('auto');
 		expect(touchWanted(coerceTouchPrefs({ visibility: 'always' }).visibility, false, false)).toBe(true);
 	});
 	it('an old saved prefs object gains the exit button and the centre dot, both shown', () => {

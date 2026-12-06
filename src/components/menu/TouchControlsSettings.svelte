@@ -33,7 +33,6 @@
 		TEXTURE_SCALE_RANGE,
 		touchPrefs,
 		setTouchPrefs,
-		touchVisibilityChoice,
 		TOUCH_AUTOHIDE_MS,
 		touchTextures,
 		setTouchTexture,
@@ -242,7 +241,7 @@
 		{:else}
 			<Section variant="card" label="On-screen controls" badge="This device">
 				<SettingRow id="row-touch-visibility" label="Show touch controls" description={`In Play on a touch screen. Auto-hide fades them out ${AUTOHIDE_S} s after your last touch; touch anywhere to bring them back.`}>
-					<Segmented id="touch-visibility" label="Show touch controls" options={VISIBILITY} value={touchVisibilityChoice($touchPrefs.visibility)} onchange={(v) => setTouchPrefs({ visibility: /** @type {any} */ (v) })} />
+					<Segmented id="touch-visibility" label="Show touch controls" options={VISIBILITY} value={$touchPrefs.visibility === 'always' ? 'auto' : $touchPrefs.visibility} onchange={(v) => setTouchPrefs({ visibility: /** @type {any} */ (v) })} />
 				</SettingRow>
 				<SettingRow id="row-touch-exit" label="Show the exit button" description="The X that ends Play on a touch screen. Esc or Back also ends Play." keywords="close quit leave stop x">
 					<Toggle id="touch-show-exit" label="Show the exit button" checked={$touchPrefs.showExit} onchange={(on) => setTouchPrefs({ showExit: on })} />

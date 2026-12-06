@@ -228,7 +228,7 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
  *   play-hud-options: the row offers THREE choices: Shown ('auto'), Auto-hide ('autohide': shown where 'auto' shows
  *   them, faded out after TOUCH_AUTOHIDE_MS without a touch), Hidden ('never'). 'always' (the old third choice) is still
  *   read and still means what it did; the row shows it as Shown. Nothing is rewritten: the old on (auto / always) IS
- *   Shown and the old off (never) IS Hidden (touchVisibilityChoice).
+ *   Shown and the old off (never) IS Hidden (TouchControlsSettings shows 'always' as Shown).
  * @property {boolean} showInEdit  draw the buttons in Edit/Interact too (never the stick)
  * @property {boolean} showExit    play-hud-options: the X that ends Play on a touch screen (its own row; Esc / Back too)
  * @property {boolean} showDot     play-hud-options: the centre dot (PlayReticle) in Play, on every device
@@ -243,16 +243,6 @@ const VISIBILITIES = ['auto', 'always', 'autohide', 'never'];
 
 /** play-hud-options: Auto-hide fades the touch controls this long after the last finger lifts (said in the row) */
 export const TOUCH_AUTOHIDE_MS = 4000;
-
-/**
- * The row's choice for a stored visibility: the migration, as a read. The old on/off was Auto/Always vs Never; on (either)
- * is Shown, off is Hidden, so no stored value changes. PURE.
- * @param {unknown} visibility @returns {'auto' | 'autohide' | 'never'}
- */
-export function touchVisibilityChoice(visibility) {
-	if (visibility === 'never' || visibility === 'autohide') return visibility;
-	return 'auto';
-}
 
 /** @param {any} raw @returns {TouchPrefs} */
 export function coerceTouchPrefs(raw) {

@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
-import { AiHttpError, describeAiError } from './aiErrors.js';
+import { AiHttpError, describeAiError, fetchKeyed } from './aiErrors.js';
 import { normalizeEndpointUrl } from './url.js';
 
 // Text to speech (lane fw-voice-replies): SPOKEN REPLIES for the AI window and the VR AI panel: the engines and
@@ -190,6 +190,7 @@ const baseOf = (/** @type {TtsConfig} */ config) => config.baseUrl.replace(/\/+$
 /**
  * One sentence as audio. JSON `{model, voice, input, response_format}` (+ `speed` when it is not 1) to
  * {base}/audio/speech, bearer key when there is one. Non-OK -> AiHttpError (describeTtsError).
+ * With a key the request stops at a redirect (AiRedirectError, fetchKeyed).
  * @param {string} text @param {LangVoice} voice @param {{config?: TtsConfig, signal?: AbortSignal}=} opts
  * @returns {Promise<ArrayBuffer>}
  */
@@ -200,7 +201,7 @@ export async function fetchSpeech(text, voice, opts = {}) {
 	if (voice.model) body.model = voice.model;
 	if (voice.voice) body.voice = voice.voice;
 	if (config.speed !== 1) body.speed = config.speed;
-	const res = await fetch(baseOf(config) + '/audio/speech', {
+	const res = await fetchKeyed(baseOf(config) + '/audio/speech', {
 		method: 'POST',
 		headers: { ...headersOf(config), 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
@@ -224,7 +225,7 @@ export async function listTtsChoices(opts = {}) {
 	if (!p.server || !config.baseUrl) return { models: [], voices: [] };
 	const read = async (/** @type {string} */ path) => {
 		try {
-			const res = await fetch(baseOf(config) + path, { headers: headersOf(config), signal: opts.signal });
+			const res = await fetchKeyed(baseOf(config) + path, { headers: headersOf(config), signal: opts.signal });
 			if (!res.ok) return [];
 			return namesFromList(await res.json());
 		} catch {

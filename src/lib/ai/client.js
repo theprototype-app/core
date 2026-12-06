@@ -13,7 +13,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, serverKind, corsBlockedMessage, isPri
 import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
-import { AiHttpError, AiRedirectError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
+import { AiHttpError, AiRedirectError, TEST_TIMEOUT_MS, describeAiError, keyedInit, fetchKeyed } from './aiErrors.js';
 export { AiHttpError, AiRedirectError, TEST_TIMEOUT_MS, serverErrorHint, describeAiError } from './aiErrors.js';
 
 /**
@@ -58,33 +58,21 @@ function authHeaders(config) {
 
 /**
  * provider-redirect: the init of a provider request. One that carries the key never follows a
- * redirect: `redirect: 'manual'` stops at the redirect (the browser sends nothing on) and hands back
- * an opaque-redirect answer, which `keyedFetch` turns into AiRedirectError. `manual` and not `error`,
- * because `error` rejects with the same TypeError as CORS or a closed port and the message could not
- * say a redirect was refused. A request without a key is unchanged (it follows, as before).
+ * redirect (the rule and the reason for `manual` are at `keyedInit` in aiErrors.js, shared with the
+ * speech and mesh requests). A request without a key is unchanged (it follows, as before).
  * Exported for the unit rows.
  * @param {AiProviderConfig} config @param {RequestInit} [init] @returns {RequestInit}
  */
 export function providerInit(config, init = {}) {
-	return config.apiKey ? { ...init, redirect: 'manual' } : init;
+	return keyedInit(init, !!config.apiKey);
 }
 
 /**
  * fetch for every provider request of this client (the only caller of authHeaders).
  * @param {AiProviderConfig} config @param {string} url @param {RequestInit} [init]
  */
-async function keyedFetch(config, url, init = {}) {
-	const res = await fetch(url, providerInit(config, { ...init, headers: authHeaders(config) }));
-	if (res.type === 'opaqueredirect') {
-		let host = '';
-		try {
-			host = new URL(url).host;
-		} catch {
-			/* the message names "the server" */
-		}
-		throw new AiRedirectError(host);
-	}
-	return res;
+function keyedFetch(config, url, init = {}) {
+	return fetchKeyed(url, { ...init, headers: authHeaders(config) });
 }
 
 /**

@@ -110,14 +110,16 @@ async function regions(peer, parts) {
 	const view = peer.page.viewportSize();
 	const out = {};
 	for (const p of parts) {
-		const point = await h.projectPoint(peer.page, [BASE[0] + p.at[0], BASE[1] + p.at[1], BASE[2] + p.at[2]]);
+		const point = await h.projectPoint(peer.page, p.world ?? [BASE[0] + p.at[0], BASE[1] + p.at[1], BASE[2] + p.at[2]]);
 		const clip = {
 			x: Math.max(0, Math.min(view.width - 2 * HALF, Math.round(point.x - HALF))),
 			y: Math.max(0, Math.min(view.height - 2 * HALF, Math.round(point.y - HALF))),
 			width: 2 * HALF,
 			height: 2 * HALF
 		};
-		out[p.name] = { clip, frame: await peer.page.screenshot({ clip }) };
+		// `empty`: the same-size piece of screen 130 css px to one side, shot at the same moment (same sky row, no cat)
+		const side = clip.x > view.width / 2 ? -1 : 1;
+		out[p.name] = { clip, frame: await peer.page.screenshot({ clip }), empty: await peer.page.screenshot({ clip: { ...clip, x: clip.x + side * 130 } }) };
 	}
 	return out;
 }
@@ -140,14 +142,19 @@ h.run(async () => {
 		const ids = await build(P.page);
 		h.check(!ids.error && Object.keys(ids).length === PARTS.length, `${T}: a cat of ${PARTS.length} separate small objects (premise) ${ids.error ?? ''}`);
 
+		const evidence = async (tag) => {
+			if (!process.env.CAT_SHOT_DIR) return;
+			await P.page.screenshot({ path: `${process.env.CAT_SHOT_DIR}/cat-${tag}-${view.viewport.width}.png` });
+		};
 		// the head is 7 css px across: every small part is under the OLD 8 css px rule, and all are plainly on screen
 		const shot = await frameAt(P.page, 0.14, 7);
 		await P.page.waitForTimeout(900);
-		h.check(Math.abs(shot.ratio - DPR) < 0.05, `${T}: the renderer draws at the phone's pixel ratio (${shot.ratio})`);
+		// the mobile quality tier caps the drawing buffer below the screen's 2.6: the rule counts DRAWN pixels
+		h.check(shot.ratio > 1 && shot.ratio <= DPR + 0.01, `${T}: the renderer draws at a phone pixel ratio (${shot.ratio.toFixed(2)} of the screen's ${DPR})`);
 		const px = (size) => (size * shot.height) / (2 * Math.tan((shot.fov * Math.PI) / 360) * shot.distance);
 		h.check(
-			SMALL.every((p) => px(p.size) < 8 && px(p.size) * DPR > 2),
-			`${T}: every small part is under 8 css px and over 2 device px at ${shot.distance.toFixed(1)} m (${SMALL.map((p) => p.name + ' ' + px(p.size).toFixed(1)).join(', ')})`
+			SMALL.every((p) => px(p.size) < 8 && px(p.size) * shot.ratio > 2),
+			`${T}: every small part is under 8 css px and over 2 drawn px at ${shot.distance.toFixed(1)} m (${SMALL.map((p) => p.name + ' ' + px(p.size).toFixed(1)).join(', ')})`
 		);
 
 		// ---- 1. Edit: no dot, and each region shows its part ----------------------------------
@@ -155,7 +162,7 @@ h.run(async () => {
 		h.check(s.mode === 'edit' && s.locked !== true, `${T}: premise, the editor is in Edit`);
 		h.check(s.dots === 0, `${T} Edit: no tiny-object dot over a visible part (${s.dots} dots)`);
 		const edit = await regions(P, SMALL);
-		const editCamera = s.camera;
+		await evidence('edit');
 
 		// ---- 2. Interact (same camera, never drew the dot): the regions match Edit --------------
 		await P.page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
@@ -168,36 +175,96 @@ h.run(async () => {
 		await P.page.waitForTimeout(500);
 
 		// ---- 3. Play: the regions match Edit ---------------------------------------------------
+		// Play has its own camera (the player's eyes). Read where it stands, leave, put the cat in front of that
+		// spot (above the horizon: sky behind every part, no ground, no grid), give the editor camera the same pose
+		// and lens, shoot Edit, then enter Play and shoot the same regions.
+		const pose = () =>
+			P.page.evaluate(() => {
+				const s = window.__tp.test.v1;
+				let cam;
+				s.globalCamera.subscribe((v) => (cam = v))();
+				cam.updateMatrixWorld(true);
+				return { position: cam.getWorldPosition(new s.THREE.Vector3()).toArray(), quaternion: cam.getWorldQuaternion(new s.THREE.Quaternion()).toArray(), fov: cam.fov };
+			});
+		const samePose = (a, b) => a.position.every((n, i) => Math.abs(n - b.position[i]) < 1e-3) && a.quaternion.every((n, i) => Math.abs(n - b.quaternion[i]) < 1e-4) && Math.abs(a.fov - b.fov) < 1e-3;
 		await P.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+		await P.page.waitForTimeout(1500);
+		const eye = await pose();
+		await P.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
+		h.check(await h.leavePlay(P), `${T}: Play read for its camera, and left again`);
+		await P.page.waitForTimeout(500);
+		const placed = await P.page.evaluate(
+			([ids, parts, eye, headPx]) => {
+				const s = window.__tp.test.v1;
+				const get = (store) => { let v; store.subscribe((x) => (v = x))(); return v; };
+				const THREE = s.THREE;
+				const cam = get(s.editorCam) || get(s.globalCamera);
+				const orbit = get(s.orbitControls);
+				const position = new THREE.Vector3().fromArray(eye.position);
+				const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion().fromArray(eye.quaternion));
+				const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(eye.quaternion));
+				const right = new THREE.Vector3().crossVectors(forward, up).normalize();
+				const height = get(s.globalRenderer).domElement.clientHeight;
+				const distance = (0.14 * height) / (2 * Math.tan((eye.fov * Math.PI) / 360) * headPx);
+				// a tenth of the view height above the centre line of the player's view
+				const origin = position.clone().addScaledVector(forward, distance).addScaledVector(up, distance * Math.tan((eye.fov * Math.PI) / 360) * 0.2);
+				const group = get(s.objectsGroup);
+				const at = {};
+				for (const p of parts) {
+					const object = group.getObjectByProperty('uuid', ids[p.name]);
+					object.position.copy(origin).addScaledVector(right, p.at[0]).addScaledVector(up, p.at[1] - 0.35).addScaledVector(forward, -p.at[2]);
+					object.updateMatrixWorld(true);
+					at[p.name] = object.position.toArray();
+				}
+				s.objectsGroup.update((g) => g);
+				const target = position.clone().addScaledVector(forward, distance);
+				cam.position.copy(position);
+				cam.fov = eye.fov;
+				cam.updateProjectionMatrix();
+				if (orbit?.target) { orbit.target.copy(target); orbit.update?.(); }
+				cam.lookAt(target);
+				cam.updateMatrixWorld(true);
+				return { at, distance, aboveHorizon: origin.y - 0.5 > position.y };
+			},
+			[ids, PARTS, eye, 7]
+		);
 		await P.page.waitForTimeout(900);
+		const editPose = await pose();
+		h.check(samePose(editPose, eye), `${T}: the editor camera takes the player's exact view (${JSON.stringify(editPose.position.map((n) => +n.toFixed(3)))}, fov ${editPose.fov})`);
 		s = await state(P.page);
-		const sameView = s.camera.every((n, i) => Math.abs(n - editCamera[i]) < 0.01);
-		if (sameView) {
-			const play = await regions(P, SMALL);
-			rows = await compare(P, edit, play);
-			h.check(worst(rows) <= 40, `${T}: every named region is the same in Edit and Play (changed px ${JSON.stringify(rows)})`);
-		} else {
-			console.log(`note ${T}: Play moved the camera (${JSON.stringify(s.camera)} vs ${JSON.stringify(editCamera)}); the Interact rows carry the comparison`);
-		}
-		h.check(s.locked === true && s.dots === 0, `${T} Play: no dot either (${JSON.stringify({ locked: s.locked, dots: s.dots })})`);
+		h.check(s.mode === 'edit' && s.locked !== true && s.dots === 0, `${T} Edit from the player's view: no dot (${JSON.stringify({ mode: s.mode, dots: s.dots })})`);
+		const where = (list) => list.map((p) => ({ ...p, world: placed.at[p.name] }));
+		const editAgain = await regions(P, where(SMALL));
+		await evidence('edit-playview');
+
+		await P.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+		await P.page.waitForTimeout(1500);
+		s = await state(P.page);
+		h.check(s.locked === true && s.dots === 0, `${T} Play: no dot (${JSON.stringify({ locked: s.locked, dots: s.dots })})`);
+		h.check(samePose(await pose(), eye), `${T} Play: the player camera stands where it was read`);
+		const play = await regions(P, where(SMALL));
+		await evidence('play');
+		rows = await compare(P, editAgain, play);
+		h.check(worst(rows) <= 40, `${T}: every named region is the same in Edit and Play (changed px ${JSON.stringify(rows)})`);
 		await P.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 		h.check(await h.leavePlay(P), `${T}: back out of Play`);
 		await P.page.waitForTimeout(600);
 
-		// ---- 4. each region really shows its PART (its own colour, not one flat fill) -----------
-		// off-background pixels: more than a speck, far fewer than the old 36x36 device-px square
-		const back = await regions(P, SMALL);
-		const empty = await P.page.screenshot({ clip: { ...back.head.clip, y: Math.max(0, back.head.clip.y - 70) } });
-		const filled = {};
-		for (const p of SMALL) filled[p.name] = (await h.frameDelta(P.page, empty, back[p.name].frame, 30)).changed;
+		// ---- 4. each region really shows its PART, in Play and in Edit ---------------------------
+		// pixels that differ from an empty piece of sky on the same screen row (shot with the region): the part is there (a region also
+		// catches its neighbours: the head's holds the ears), and the region is not one filled block
 		const total = (2 * HALF * DPR) ** 2;
-		h.check(
-			SMALL.every((p) => filled[p.name] >= 4 && filled[p.name] < total * 0.6),
-			`${T}: every region holds a small shape on the background, never a filled block (off-background px of ~${Math.round(total)}: ${JSON.stringify(filled)})`
-		);
+		for (const [label, set] of [['Play', play], ['Edit', editAgain]]) {
+			const filled = {};
+			for (const p of SMALL) filled[p.name] = (await h.frameDelta(P.page, set[p.name].empty, set[p.name].frame, 30)).changed;
+			h.check(
+				SMALL.every((p) => filled[p.name] >= 6 && filled[p.name] < total * 0.5),
+				`${T} ${label}: every region holds its small part on the sky, never a filled block (px off the sky, of ${Math.round(total)}: ${JSON.stringify(filled)})`
+			);
+		}
 
 		// ---- 5. the dot still does its job: a part scaled to NOTHING gets one, and it is round ---
-		const before = await regions(P, [PARTS.find((p) => p.name === 'paw-right')]);
+		const before = await regions(P, where([PARTS.find((p) => p.name === 'paw-right')]));
 		await P.page.evaluate((uuid) => {
 			const s = window.__tp.test.v1;
 			let g;
@@ -208,7 +275,7 @@ h.run(async () => {
 		await P.page.waitForTimeout(700);
 		s = await state(P.page);
 		h.check(s.dots === 1, `${T}: a part scaled to nothing gets exactly one dot (${s.dots})`);
-		const after = await regions(P, [PARTS.find((p) => p.name === 'paw-right')]);
+		const after = await regions(P, where([PARTS.find((p) => p.name === 'paw-right')]));
 		const dot = await h.frameDelta(P.page, before['paw-right'].frame, after['paw-right'].frame, 24);
 		// a 14 css px disc is ~1040 device px at DPR 2.6; the square was ~1325
 		const disc = Math.PI * (7 * DPR) ** 2;

@@ -5627,6 +5627,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   unchanged: a user clicks where the shape USED to be, which at any real zoom is
   nowhere near. Draw the target (`tinyMarkers.js`, Blender's origin dot) so what
   you aim at and what you hit are the same point.
+- **"Too small to see" is not "under N css px".** That dot fired for every top-level
+  object under 8 css px; on a phone at DPR 2.6 that is a 21-device-px part in plain
+  view, and a cat built of small spheres had its head, ears, eyes and paws covered by
+  flat 14 px squares in Edit only (owner, 1.93.0). The dot is for an object with NO
+  SIZE LEFT: `wantsTinyDot` needs it under 2 DEVICE px and under 5 mm in the world
+  (collapsed, not far away). The pick proxy keeps its 8 css px rule. A stand-in drawn
+  over a scene object is measured in device pixels and tested on a phone viewport
+  (`edit-cat-squares` e2e compares named regions in Edit against Interact / Play).
 - **An overlay that coincides with the real thing is not an overlay.** Onion-skin
   ghosts of a clip that drives only LOOK channels sit EXACTLY on the object, and
   two of them at 28% read as one slightly odd solid object ("onion skin shows the

@@ -296,7 +296,7 @@ h.run(async () => {
 		const lineText = (await page.locator('#ai-handsfree-stop').innerText()).trim();
 		h.check(lineText === 'Speaking. Tap here to stop', name + ': the line reads "' + lineText + '"');
 		const lb = await page.locator('#ai-handsfree-stop').boundingBox();
-		h.check(!!lb && lb.y >= 0 && lb.y + lb.height <= viewport.height && lb.height >= 24, name + ': the Speaking line is on screen and big enough to tap ' + JSON.stringify(lb));
+		h.check(!!lb && lb.y >= 0 && lb.y + lb.height <= viewport.height && lb.height >= 44, name + ': the Speaking line is on screen and a 44 px touch target ' + JSON.stringify(lb));
 		await page.locator('#ai-handsfree-stop').tap();
 		await until(page, (s) => s.state === 'listening', name + ': a tap on the line cuts the voice: Listening', 1500);
 		await page.screenshot({ path: require('path').join(require('os').tmpdir(), `vr-handsfree-${name}.png`) }).catch(() => {});

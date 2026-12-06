@@ -296,6 +296,10 @@ const RESETS = {
 		speakReplies.set(false);
 		const ttsKey = safeStorage.getItem('aiTts');
 		if (ttsKey) void loadSpeech().then((s) => s.tts.resetTts()).catch(() => {});
+		// voice-hf-core: the headphones switch and the first-start answer go (hands-free itself is never stored)
+		const handsKey = safeStorage.getItem('aiHandsFree');
+		safeStorage.removeItem('aiHandsFree');
+		if (handsKey) void loadSpeech().then((s) => s.handsFree.resetHandsFree()).catch(() => {});
 		safeStorage.removeItem('tools:blender');
 		void import('../tools/builtinTools.js').then((m) => m.setBlenderEnabled(true)).catch(() => {});
 	},

@@ -7,7 +7,7 @@
 	// provider is kept on this device ($lib/chat/chatSaves) and comes back after a reload.
 	// The element keeps the id `ai-assistant-window`: it is what every caller and suite addresses.
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { showToast } from '../../stores/appStore';
+	import { showToast, aiAssistantHidden } from '../../stores/appStore';
 	import Icon from '../ui/Icon.svelte';
 	import Button from '../ui/Button.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
@@ -41,6 +41,7 @@
 	import { derived } from 'svelte/store';
 	import { dictation, startDictation, stopDictation } from '$lib/ai/sttCapture';
 	import { phoneFirstDetents } from '$lib/ui/phoneShell.js';
+	import { onDestroy } from 'svelte';
 
 	let { visible = true, historyOpen = false, welcome = $bindable(false) }: { visible?: boolean; historyOpen?: boolean; welcome?: boolean } = $props();
 
@@ -159,6 +160,8 @@
 	// 36-vr-ai (F2): voice typing — click to listen, click again to stop; the transcript lands in the input,
 	// EDITABLE (nothing is sent until you press Send). The VR panel's mic sends instead.
 	async function toggleMic() {
+		// hands-free holds the microphone: the mic button only cuts the voice (and listening goes on)
+		if (hfOn) return void hf?.stopPress();
 		if ($dictation.state === 'recording') {
 			const text = await stopDictation();
 			if (text) {
@@ -186,6 +189,68 @@
 		!$speakReplies
 			? 'Speak replies (off)'
 			: $ttsHint || 'Speak replies (on). Esc or the mic stops the voice. Some browser voices send the text to a cloud service; choose the voice in Settings > AI > Voice.'
+	);
+
+	// voice-hf-core: HANDS-FREE. The button starts it (after the first-start text, once per device): it listens, sends
+	// what was said as this window's own message, speaks the reply and listens again. While the assistant speaks the
+	// microphone is ignored (half-duplex); only with "I am wearing headphones" does talking interrupt it. The code
+	// (speech.handsFree) loads with the speech modules on the first press; nothing of it is on the boot. Never
+	// started by an app, never stored: it ends with this tab going out of sight, and a reload starts with it off.
+	let hf: any = $state.raw(null);
+	let hfView = $state.raw({ state: 'off', ask: false, notice: '', headphones: false });
+	let hfUnsub: (() => void) | null = null;
+	const hfOn = $derived(hfView.state !== 'off');
+	const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+	async function loadHandsFree() {
+		if (hf) return hf;
+		const m = (await loadSpeech()).handsFree;
+		hfUnsub ??= m.handsFree.subscribe((v: any) => (hfView = v));
+		return (hf = m);
+	}
+	/** a spoken turn goes out exactly as a typed one would (same target, same policy, same confirmations) */
+	function sendSpoken(text: string) {
+		if (agentId) return !!agentRow && !agentMuted && sendToAgent(text, { agentId, images: [] }) === true;
+		if (!aiReady() || $aiBusy) return false;
+		runPrompt(text, []);
+		return true;
+	}
+	const replyBusy = () => (agentId ? !!running : $aiBusy);
+	async function toggleHandsFree(agreed = false) {
+		let m: any;
+		try {
+			m = await loadHandsFree();
+		} catch {
+			return showToast('Hands-free could not load. Check the connection and try again.');
+		}
+		if (hfOn) return m.stopHandsFree();
+		if (!visible) return;
+		await m.startHandsFree({ send: sendSpoken, canSend: () => !!agentId || !$aiBusy, busy: replyBusy, agreed });
+	}
+	$effect(() => {
+		const busy = agentId ? !!running : $aiBusy;
+		if (hfOn) hf?.setBusy(busy);
+	});
+	// out of sight = off: the microphone is never open behind a hidden tab of this window
+	$effect(() => {
+		// (the AI window closing hides it without unmounting this tab: aiAssistantHidden says so)
+		if ((!visible || $aiAssistantHidden !== '') && (hfOn || hfView.ask)) hf?.stopHandsFree();
+	});
+	onDestroy(() => {
+		hf?.stopHandsFree();
+		hfUnsub?.();
+	});
+	const hfLine = $derived(
+		hfView.state === 'speaking'
+			? hfView.headphones
+				? 'Speaking. Talk to interrupt'
+				: coarse
+					? 'Speaking. Tap here to stop'
+					: 'Speaking. Press Esc or click here to stop'
+			: hfView.state === 'sending' || hfView.state === 'thinking'
+				? 'Thinking'
+				: hfOn
+					? 'Listening'
+					: ''
 	);
 
 	// autoscroll the transcript on new content
@@ -341,6 +406,33 @@
 				>
 			{/if}
 		</div>
+		{#if hfView.ask}
+			<!-- the first start on this device: what an open microphone means, before it opens -->
+			<div id="ai-handsfree-ask" class="ai-hf-ask" role="group" aria-label="Start hands-free">
+				<p>Hands-free keeps the microphone on. What it hears is sent to your voice typing service and then to the assistant as your message. People near you are heard too.</p>
+				<div class="flex gap-1.5">
+					<Button id="ai-handsfree-start" variant="primary" size="sm" onclick={() => toggleHandsFree(true)}>Start</Button>
+					<Button id="ai-handsfree-cancel" variant="outline" size="sm" onclick={() => hf?.stopHandsFree()}>Cancel</Button>
+				</div>
+			</div>
+		{/if}
+		{#if hfOn || hfView.notice}
+			<div class="ai-hf-row">
+				<div id="ai-handsfree-line" class="ai-hf-line" role="status" data-state={hfView.state}>
+					{#if hfView.state === 'speaking'}
+						<button type="button" id="ai-handsfree-stop" class="ai-hf-stop" onclick={() => hf?.stopPress()}>{hfLine}</button>
+					{:else if hfOn}
+						{hfLine}
+					{/if}
+					{#if hfView.notice}<span id="ai-handsfree-notice">{hfView.notice}</span>{/if}
+				</div>
+				{#if hfOn}
+					<label class="ai-hf-phones"
+						><input type="checkbox" id="ai-headphones" aria-label="I am wearing headphones" checked={hfView.headphones} onchange={(e) => hf?.setHeadphones(e.currentTarget.checked)} /> Headphones</label
+					>
+				{/if}
+			</div>
+		{/if}
 		<div class="flex items-center gap-1.5">
 			<input
 				bind:this={promptInput}
@@ -370,6 +462,18 @@
 				<Icon name={$speakReplies ? 'volume-2' : 'volume-x'} size={16} />
 			</button>
 			<button
+				id="ai-handsfree"
+				class="ai-mic shrink-0"
+				class:ai-speak-on={hfOn}
+				aria-label={hfOn ? 'Stop hands-free' : 'Hands-free'}
+				aria-pressed={hfOn}
+				title={hfOn ? 'Hands-free is on. Click to stop' : 'Hands-free: talk without pressing anything'}
+				disabled={agentId ? !agentRow || agentMuted : false}
+				onclick={() => toggleHandsFree()}
+			>
+				<Icon name="audio-lines" size={16} />
+			</button>
+			<button
 				id="ai-mic"
 				class="ai-mic shrink-0"
 				class:ai-mic-on={$dictation.state === 'recording'}
@@ -380,7 +484,7 @@
 					: $voiceReady
 						? 'Voice typing'
 						: 'Voice typing needs a voice typing server — set one up in Settings ▸ AI'}
-				disabled={inputDisabled || $dictation.state === 'transcribing'}
+				disabled={!hfOn && (inputDisabled || $dictation.state === 'transcribing')}
 				onclick={toggleMic}
 			>
 				<Icon name={$dictation.state === 'recording' ? 'square' : 'mic'} size={16} />
@@ -389,7 +493,14 @@
 				<!-- 56 C6: Stop the running request — `{cancel}` to the agent -->
 				<Button id="ai-agent-stop" variant="outline" size="sm" onclick={() => stopAgentRequest($activeChatId ?? '')}>Stop</Button>
 			{:else if !agentId && $aiBusy}
-				<Button variant="outline" size="sm" onclick={stopAi}>Stop</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					onclick={() => {
+						stopAi();
+						hf?.stopPress(); // hands-free: Stop cuts the voice and listening starts at once
+					}}>Stop</Button
+				>
 			{:else}
 				<Button id="ai-send" variant="primary" size="sm" disabled={agentId ? inputDisabled : false} onclick={submit}>Send</Button>
 			{/if}
@@ -497,6 +608,45 @@
 	}
 	.ai-speak-now {
 		box-shadow: inset 0 0 0 1.5px var(--accent-text);
+	}
+	/* voice-hf-core: the hands-free state line, its first-start text and the headphones switch */
+	.ai-hf-ask,
+	.ai-hf-row {
+		margin-bottom: 0.375rem;
+		font-size: var(--fs-section);
+		color: var(--text-muted);
+	}
+	.ai-hf-ask p {
+		margin: 0 0 0.375rem;
+	}
+	.ai-hf-row {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.ai-hf-line {
+		flex: 1;
+		min-width: 0;
+	}
+	.ai-hf-line[data-state='listening'],
+	.ai-hf-line[data-state='hearing'] {
+		color: var(--accent-text);
+	}
+	.ai-hf-stop {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--accent-text);
+		font: inherit;
+		text-align: left;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+	.ai-hf-phones {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		white-space: nowrap;
 	}
 	/* the streaming caret: a thin bar, not a glyph */
 	.ai-caret {

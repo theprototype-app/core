@@ -1,6 +1,6 @@
 <script module>
 	// what the I4 settings search matches this section by, beyond its row names
-	export const keywords = ['voice', 'voice typing', 'speech', 'speech to text', 'stt', 'whisper', 'dictation', 'dictate', 'microphone', 'mic', 'transcription', 'openai', 'groq', 'self-hosted', 'faster-whisper', 'vr', 'ai', 'speak replies', 'spoken replies', 'text to speech', 'tts', 'read aloud', 'speaker', 'kokoro', 'piper', 'russian voice'];
+	export const keywords = ['voice', 'voice typing', 'speech', 'speech to text', 'stt', 'whisper', 'dictation', 'dictate', 'microphone', 'mic', 'transcription', 'openai', 'groq', 'self-hosted', 'faster-whisper', 'vr', 'ai', 'speak replies', 'spoken replies', 'text to speech', 'tts', 'read aloud', 'speaker', 'kokoro', 'piper', 'russian voice', 'hands-free', 'handsfree', 'voice mode', 'conversation', 'headphones', 'interrupt'];
 </script>
 
 <script>
@@ -60,6 +60,8 @@
 	let S = $state(/** @type {Awaited<ReturnType<typeof loadSpeech>> | null} */ (null));
 	let tts = $state(/** @type {import('$lib/ai/tts.js').TtsConfig | null} */ (null));
 	let deviceList = $state(/** @type {SpeechSynthesisVoice[]} */ ([]));
+	// voice-hf-core: the hands-free store (the headphones switch and the guard's message), mirrored the same way
+	let hands = $state.raw(/** @type {{headphones: boolean, notice: string} | null} */ (null));
 	$effect(() => {
 		if (!subpage) return;
 		let alive = true;
@@ -68,7 +70,7 @@
 		void loadSpeech().then((m) => {
 			if (!alive) return;
 			S = m;
-			stops.push(m.tts.ttsConfig.subscribe((c) => (tts = c)), m.tts.browserVoiceList.subscribe((l) => (deviceList = l)));
+			stops.push(m.tts.ttsConfig.subscribe((c) => (tts = c)), m.tts.browserVoiceList.subscribe((l) => (deviceList = l)), m.handsFree.handsFree.subscribe((v) => (hands = v)));
 		});
 		return () => {
 			alive = false;
@@ -245,6 +247,26 @@
 					</SettingRow>
 				{/if}
 			{/if}
+		</Section>
+
+		<!-- voice-hf-core: HANDS-FREE. The mode itself has no setting (its button is in the AI window; it is never stored); the one switch here widens what the microphone does, so only the person sets it -->
+		<Section variant="card" label="Hands-free" badge="This device">
+			<p id="ai-hf-about" class="stt-note">
+				Start hands-free with its button in the AI window. While the assistant speaks, the microphone is ignored: press Esc, tap the Speaking line or press Stop to cut it.
+			</p>
+			<SettingRow
+				id="row-hf-headphones"
+				label="I am wearing headphones"
+				description="Lets you interrupt the assistant by talking. On speakers the assistant would hear its own voice and stop itself, so leave this off without headphones. A VR headset’s built-in speakers count as speakers."
+			>
+				<Toggle id="ai-hf-headphones" checked={hands?.headphones === true} label="I am wearing headphones" disabled={!S} onchange={() => S?.handsFree.setHeadphones(!hands?.headphones)} />
+				{#snippet extra()}
+					{#if hands?.notice && /^Voice interruption/.test(hands.notice)}<span id="ai-hf-guard" class="stt-bad">{hands.notice}</span>{/if}
+				{/snippet}
+			</SettingRow>
+			<p id="ai-hf-tuning" class="stt-note">
+				How fast it reacts (when a turn starts and ends, how much talking interrupts) was set from recordings and will be retuned with a real-room test.
+			</p>
 		</Section>
 	{/if}
 </div>

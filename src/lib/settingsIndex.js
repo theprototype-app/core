@@ -181,6 +181,8 @@ export const SETTINGS_ROWS = [
 	["AI", "Voice typing", "Speech to text for the assistant's mic — in the AI window and in VR."],
 	["AI", "Speak replies", "The assistant reads its replies aloud, in the AI window and in VR."],
 	["AI", "Voice engine", "What speaks the replies: the browser's voice, OpenAI or your own speech server, with a voice per language."],
+	["AI", "Hands-free", "Talk to the assistant without pressing anything: it listens, answers aloud and listens again. Its button is in the AI window."],
+	["AI", "I am wearing headphones", "Lets you interrupt the assistant by talking while it speaks. Leave it off on speakers."],
 	["AI", "Mesh providers", "Text → 3D models from the Add menu or the assistant (ComfyUI or Meshy), with your key."],
 	["AI", "Add mesh provider", "A self-hosted ComfyUI with TRELLIS, or Meshy."],
 	["AI", "AI apps that work in your scene", "Claude, ChatGPT and other AI apps build in this tab through the connector — no key; connected apps and revoke.", "ai-card-in-scene"],

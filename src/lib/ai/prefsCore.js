@@ -289,7 +289,8 @@ export function closestSettings(name) {
 // missed, and only to say WHY: a name that matches nothing here is refused just the same.
 const NEVER = /** @type {[RegExp, string][]} */ ([
 	[/privacy|telemetry|error_report|crash|analytics|diagnostic|tracking/, 'privacy'],
-	[/consent|permission|grant|revoke|guide_marks|allowed_app/, 'consent and permission answers'],
+	// voice-hf-core: hands-free and its headphones switch open or widen the microphone: a permission answer, never a row
+	[/consent|permission|grant|revoke|guide_marks|allowed_app|hands_?free|headphone|microphone|(^|_)mic(_|$)/, 'consent and permission answers'],
 	[/safety|comfort|vr|headset|vignette|photosens|flash|seizure|block|mute|kick|role/, 'safety'],
 	[/sign_?in|log_?in|account|password|passkey|email|profile/, 'sign-in and account'],
 	[/api_key|key|token|provider|assistant|voice|speech|generation|\bai\b|^ai_|_ai$/, 'AI keys and providers'],

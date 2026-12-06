@@ -196,7 +196,6 @@ h.run(async () => {
 
 	// ===================================================================== 6. a reload keeps both halves
 	await h.freshReload(A);
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await registerModules(page);
 	const after = await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;

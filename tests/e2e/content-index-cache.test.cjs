@@ -206,7 +206,7 @@ h.run(async () => {
 		version = 3;
 		const B = await A.ctx.newPage();
 		await B.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-		await B.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+		await h.waitForBoot(B, 'B (new tab)');
 		await B.waitForTimeout(1500);
 		await openGeneral(B);
 		await h.eventually(

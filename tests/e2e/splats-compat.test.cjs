@@ -95,7 +95,7 @@ const dropFile = (page, name, buffer) =>
 /** @param {any} peer @param {string} url */
 async function onServer(peer, url) {
 	await peer.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
-	await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 });
+	await h.waitForBoot(peer.page, url, { atLeast: 90000 });
 	await peer.page.waitForTimeout(1500);
 }
 

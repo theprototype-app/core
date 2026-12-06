@@ -707,8 +707,7 @@ h.run(async () => {
 	// 6. two-peer + reload: the joiner reloads and rejoins
 	const beforeReload = await facts(L, uuid);
 	// a plain reload with a long boot wait (a third boot in one browser takes 50-90 s headless)
-	await O.page.reload({ waitUntil: 'domcontentloaded' });
-	await O.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+	await h.freshReload(O, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(
 		() =>
 			O.page.evaluate(() => {

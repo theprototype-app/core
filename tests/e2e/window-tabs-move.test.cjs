@@ -13,8 +13,7 @@ h.run(async () => {
 	await A.page.evaluate(() => {
 		localStorage.setItem('timelineDocked', 'false');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.evaluate(() => {
 		window.__tp.test.v1.objectListClose.set(false);
 		window.__tp.test.v1.timelineClose.set(false);

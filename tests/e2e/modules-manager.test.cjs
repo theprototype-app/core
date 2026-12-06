@@ -83,9 +83,8 @@ h.run(async () => {
 	);
 	h.check(primitiveGone, 'its primitive is gone with it');
 
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload(A);
 	await A.page.waitForTimeout(4000);
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await h.answerRestore(A);
 	let ids = await loadedIds(A.page);
 	h.check(!ids.includes('button') && ids.includes('hello'), `button gone after reload (${ids.join(',')})`);

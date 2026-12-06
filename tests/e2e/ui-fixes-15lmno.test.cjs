@@ -389,8 +389,7 @@ h.run(async () => {
 	// GitHub unreachable AND no cache -> the link renders with NO count (never a 0)
 	await A.page.route('**/api.github.com/**', (route) => route.fulfill({ status: 403, body: '{}' }));
 	await A.page.evaluate(() => localStorage.removeItem('gh:stars:core'));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1?.whatsNew, { timeout: 20000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1?.whatsNew });
 	const noStars = await githubText();
 	h.check(/GitHub/.test(noStars) && !/★/.test(noStars), `rate-limited / offline hides the count ("${noStars}")`);
 
@@ -398,8 +397,7 @@ h.run(async () => {
 	await A.page.evaluate(() =>
 		localStorage.setItem('gh:stars:core', JSON.stringify({ n: 4321, ts: Date.now() }))
 	);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1?.whatsNew, { timeout: 20000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1?.whatsNew });
 	const withStars = await githubText();
 	h.check(/★ 4\.3k/.test(withStars), `the GitHub button shows the star count ("${withStars}")`);
 

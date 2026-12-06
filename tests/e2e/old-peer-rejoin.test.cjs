@@ -26,13 +26,11 @@ h.run(async () => {
 	await h.connect(O, H);
 	h.check((await linked(O.page)).length === 1, '1. the older peer joined the host');
 
-	await O.page.reload({ waitUntil: 'domcontentloaded' });
-	await O.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+	await h.freshReload(O, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(() => linked(O.page), (l) => l.length >= 1, '2. the older peer, reloaded, is linked to the host again', 90000);
 	await h.eventually(() => linked(H.page), (l) => l.length >= 1, '2. ...and the host holds the link', 30000);
 
-	await H.page.reload({ waitUntil: 'domcontentloaded' });
-	await H.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+	await h.freshReload(H, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(() => linked(O.page), (l) => l.length >= 1, '3. after the HOST reloads, the older peer is linked again', 90000);
 
 	console.log(`  page errors: H ${JSON.stringify(H.page.__errors ?? [])} O ${JSON.stringify(O.page.__errors ?? [])}`);

@@ -33,7 +33,7 @@ const onHost = (page, uuid) =>
 			if (v & 512) sharp++;
 			if (v & 256) seams++;
 		}
-		return { creased, sharp, seams, tris: o.geometry.attributes.position.count / 3, subdiv: o.userData.subdiv ?? null };
+		return { creased, sharp, seams, tris: (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, subdiv: o.userData.subdiv ?? null };
 	}, uuid);
 
 async function startBridge(args, onChanged) {

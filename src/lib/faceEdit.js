@@ -71,7 +71,7 @@ import { editOverlaysParked } from './editOverlays';
 // 19-A P3: the desktop pane's extrude/inset extras, read at BEGIN so a click-
 // extrude matches the toolbox's Apply. meshToolParams is a svelte/store-only
 // leaf, so this cannot close a cycle into history.
-import { extrudeIndividual, insetDepth, insetIndividual, liveSymmetry, symAxis, symKeep, meshPathTopological } from './meshToolParams';
+import { extrudeIndividual, insetDepth, insetIndividual, liveSymmetry, symAxis, symKeep, meshPathTopological, knifeOnlyPicked } from './meshToolParams';
 // 19-A P4: proportional editing shared with the vertex path. Both are LEAVES
 // (proportional = svelte/store only; proportionalRing = three + sceneStore +
 // proportional) — this module must NEVER import meshEdit (meshEdit imports us),
@@ -3181,15 +3181,16 @@ export function knifeKeyConsumed(event) {
  * where it was clicked instead of fanning to the far corner.
  * @param {any[]} tris @param {number[][]} points the polyline in pixels, at least two
  * @param {(local: any) => {px: number[], w: number}} project
- * @returns {{tris: any[], cut: number, corners: number}|null} null = it touched nothing
+ * @param {number[] | null} [only] mesh-knife-picked: the triangles the cut is limited to (null = all it crosses)
+ * @returns {{tris: any[], cut: number, corners: number, picked: number[] | null}|null} null = it touched nothing
  */
-export function knifeCutCore(tris, points, project) {
+export function knifeCutCore(tris, points, project, only) {
 	// 99 K4 family 3: the kernel knife (meshOps/knife.js) on an op mesh of these triangles
 	const ops = kernelOps();
 	const om = soupOpMesh(tris);
-	const r = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])));
+	const r = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])), only?.length ? only : null);
 	if (!r) return null;
-	return { tris: opMeshTris(om), cut: r.cut, corners: r.corners };
+	return { tris: opMeshTris(om), cut: r.cut, corners: r.corners, picked: r.picked };
 }
 
 /**
@@ -3255,6 +3256,9 @@ export function knifePolyline(points) {
 	}
 	const ops = editSession.ops;
 	const pick = captureSelection(FS.object.uuid);
+	// mesh-knife-picked: "only picked faces" (Knife options) limits the cut to the face pick; with no faces picked it
+	// cuts all the line crosses, as Bisect does
+	const only = get(knifeOnlyPicked) && get(faceEditSubmode) === 'faces' ? get(faceEditSelectedTris).filter((/** @type {number} */ t) => t >= 0 && t < tris.length) : [];
 	const before = {
 		positions: trisToPositions(tris),
 		groups: trisToGroups(tris),
@@ -3267,13 +3271,13 @@ export function knifePolyline(points) {
 	/** @type {any} */
 	let out = null;
 	try {
-		result = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])));
+		result = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])), only.length ? only : null);
 		if (result) out = ops.opOutput(om, { order: 'appearance' });
 	} finally {
 		editSession.opMesh = null; // edited in place; its faces are not the derived partition, so never re-kept
 	}
 	if (!result) {
-		showToast('Knife: that line did not cross the mesh');
+		showToast(only.length ? 'Knife: that line did not cross the picked faces' : 'Knife: that line did not cross the mesh');
 		return false;
 	}
 	const positions = out.positions;
@@ -3298,7 +3302,8 @@ export function knifePolyline(points) {
 		'Knife: cut ' +
 			result.cut +
 			(result.cut === 1 ? ' triangle' : ' triangles') +
-			(points.length > 2 ? ' along ' + (points.length - 1) + ' segments' : '')
+			(points.length > 2 ? ' along ' + (points.length - 1) + ' segments' : '') +
+			(only.length ? ' (picked faces only)' : '')
 	);
 	return true;
 }
@@ -8874,10 +8879,12 @@ export function knifeViewOf(tris, direction) {
 /**
  * The Knife on an object: cut along a polyline of object-local points, seen along `direction` (everything the line
  * crosses from that side is cut, the far side of a closed shape too, like the toolbox's Knife from that view).
+ * `only` (mesh-knife-picked) = the triangles the cut is limited to: nothing behind or beside them is cut.
  * @param {string} uuid @param {number[][]} points at least two [x, y, z] @param {number[]} direction
- * @returns {{ok: true, triangles: number, cut: number, corners: number} | {ok: false, error: string}}
+ * @param {number[] | null} [only]
+ * @returns {{ok: true, triangles: number, cut: number, corners: number, picked: number[] | null} | {ok: false, error: string}}
  */
-export function knifeOnObject(uuid, points, direction) {
+export function knifeOnObject(uuid, points, direction, only) {
 	interruptOpAdjust();
 	const object = lookupEditable(uuid);
 	if (!object?.geometry?.attributes?.position) return { ok: false, error: 'not a mesh' };
@@ -8890,13 +8897,13 @@ export function knifeOnObject(uuid, points, direction) {
 	let length = 0;
 	for (let i = 1; i < line.length; i++) length += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
 	if (length < 4) return { ok: false, error: 'knife: the line is too short seen along that direction (the points lie behind one another: give another along)' };
-	const r = knifeCutCore(tris, line, project);
-	if (!r) return { ok: false, error: 'knife: that line does not cross the mesh' };
+	const r = knifeCutCore(tris, line, project, only);
+	if (!r) return { ok: false, error: only?.length ? 'knife: that line does not cross the picked faces (only_selected: false cuts all it crosses)' : 'knife: that line does not cross the mesh' };
 	const before = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(object.geometry) };
 	const after = { positions: trisToPositions(r.tris), groups: trisToGroups(r.tris), uvs: trisToUVs(r.tris), faces: derivePartition(r.tris, pairQuads(r.tris)) };
 	if (after.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(after.positions.length, 'cut') };
 	if (!commitMeshGeoTriple(uuid, before, after, true)) return { ok: false, error: 'the edit could not be committed' };
-	return { ok: true, triangles: r.tris.length, cut: r.cut, corners: r.corners };
+	return { ok: true, triangles: r.tris.length, cut: r.cut, corners: r.corners, picked: r.picked };
 }
 
 /** the face ops whose picked triangles survive at the same indices (moved in place; new ones appended) */

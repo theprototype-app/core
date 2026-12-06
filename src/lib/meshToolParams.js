@@ -87,6 +87,8 @@ export const meshPathTopological = writable(false);
 export const bisectFill = writable(false);
 /** 99 K8: Bisect removes one side: 'none' | 'inner' (behind the plane) | 'outer' (the side its tick points at) */
 export const bisectClear = writable('none');
+/** mesh-knife-picked: the Knife cuts only the picked faces (off = all the line crosses, the far side too) */
+export const knifeOnlyPicked = writable(false);
 /** 19-A P5b: how far Edge extrude pulls the strip (world units, signed — negative
  * goes the other way along the chain's averaged normal). */
 export const edgeExtrudeDistance = writable(0.5);
@@ -199,6 +201,7 @@ export function resetToolParams() {
 	meshPathTopological.set(false);
 	bisectFill.set(false);
 	bisectClear.set('none');
+	knifeOnlyPicked.set(false);
 	edgeExtrudeDistance.set(0.5);
 	smoothFactor.set(0.5);
 	smoothIterations.set(1);
@@ -236,6 +239,7 @@ export function toolParams() {
 		meshPathTopological: get(meshPathTopological),
 		bisectFill: get(bisectFill),
 		bisectClear: get(bisectClear),
+		knifeOnlyPicked: get(knifeOnlyPicked),
 		edgeExtrudeDistance: get(edgeExtrudeDistance),
 		smoothFactor: get(smoothFactor),
 		smoothIterations: get(smoothIterations),

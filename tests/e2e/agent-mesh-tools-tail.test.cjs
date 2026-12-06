@@ -162,6 +162,7 @@ h.run(async () => {
 		const opProps = em?.inputSchema?.properties?.ops?.items?.properties;
 		h.check(!!opProps?.points && ['duplicate', 'separate', 'knife'].every((n) => (opProps?.op?.enum ?? []).includes(n)), 'B0. the agent package lists edit_mesh with duplicate / separate / knife and points (' + short(Object.keys(opProps ?? {})).slice(0, 80) + ')');
 		h.check(ul?.inputSchema?.properties?.redo?.type === 'boolean', 'B0. and undo_last with redo');
+		h.check(opProps?.only_selected?.type === 'boolean', 'B0. and the knife\'s only_selected (mesh-knife-picked)');
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await mcpCall(B.client, 'status'));
@@ -203,6 +204,19 @@ h.run(async () => {
 		const n3 = b3?.changed?.counts?.after?.triangles;
 		h.check(b3?.updated?.[0]?.ok === true && n3 > 12, 'B3. knife along a line on the top (no select, no along): ' + n3 + ' triangles (' + short(b3?.error ?? b3?.updated?.[0]?.ops?.[0]?.note) + ')');
 		await h.eventually(() => mesh(C.page, slab), (m) => m?.triangles === n3 && m.max[1] === 0.5 && m.min[1] === -0.5, 'B3. the host has the same ' + n3 + ' triangles, the same box', 20000);
+		// mesh-knife-picked: the same line on the same box, limited to the top: fewer triangles than B3's cut through
+		// (B3 = the counterfactual), and the answer says so
+		const mk4 = await ag('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'Lid', position: [5, 0.5, 0] }] });
+		const lid = mk4.created?.[0]?.uuid;
+		await h.eventually(() => mesh(C.page, lid), (m) => m?.triangles === 12, 'premise: the host has the lid', 20000);
+		const b4 = await ag('edit_mesh', { object: lid, ops: [{ op: 'knife', select: { normal: 'top' }, points: TOP_LINE }] });
+		const n4 = b4?.changed?.counts?.after?.triangles;
+		const note4 = b4?.updated?.[0]?.ops?.[0]?.note;
+		h.check(b4?.updated?.[0]?.ok === true && /picked faces only/.test(String(note4)) && n4 > 12 && n4 < n3, 'B4. knife with its own select cuts the top alone: ' + n4 + ' triangles, under the ' + n3 + ' of the cut through (' + short(b4?.error ?? note4) + ')');
+		await h.eventually(() => mesh(C.page, lid), (m) => m?.triangles === n4 && m.max[1] === 0.5 && m.min[1] === -0.5, 'B4. the host has the same ' + n4 + ' triangles, the same box', 20000);
+		const b5 = await ag('edit_mesh', { object: lid, ops: [{ op: 'knife', select: { normal: 'bottom' }, only_selected: false, points: [[-0.3, -0.5, -0.8], [0.3, -0.5, 0.8]] }] });
+		const n5 = b5?.changed?.counts?.after?.triangles;
+		h.check(b5?.updated?.[0]?.ok === true && !/picked faces only/.test(String(b5?.updated?.[0]?.ops?.[0]?.note)) && n5 > n4, 'B5. only_selected: false cuts all the line crosses, select or not: ' + n4 + ' -> ' + n5 + ' triangles (' + short(b5?.error ?? b5?.updated?.[0]?.ops?.[0]?.note) + ')');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

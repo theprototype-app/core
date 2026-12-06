@@ -86,6 +86,8 @@ export function createBridgeServer(opts) {
 	let dropped = [];
 	let signature = '';
 	let wasJoined = false;
+	/** agent-connect-midtask: the engine whose guide the client already holds (it is sent once per session) */
+	let guideFor = null;
 	/** @type {ReturnType<typeof setInterval> | null} */
 	let poll = null;
 	let closed = false;
@@ -153,6 +155,18 @@ export function createBridgeServer(opts) {
 		if (!engine || ['failed', 'closed'].includes(engine.state)) return false;
 		const here = parseLink(link, { defaultOrigin: engine.link.origin });
 		return engine.hostId === here.peerId && engine.link.origin === here.origin;
+	}
+
+	/**
+	 * The answer to connect for the session the agent is already in or joining: what changed (nothing) and what to call.
+	 * @param {any} st statusInfo()
+	 */
+	function alreadyNote(st) {
+		const head = 'already connected to this session: nothing changed, no new join request was sent. Do not call connect again; ';
+		if (st.state === 'failed') return st.note;
+		if (!engineReady()) return head + 'the agent is still starting: call status to see when it is up.';
+		if (!st.joined) return head + 'the host has not let you in yet: call status to see when you are in (ask them to Approve).';
+		return head + 'carry on with the scene tools (list_scene to see what is there); call status to see where you are.';
 	}
 
 	/** @param {string} link */
@@ -240,10 +254,19 @@ export function createBridgeServer(opts) {
 				const p = connect(String(link));
 				await Promise.race([p, sleep(opts.connectWaitMs ?? CONNECT_WAIT_MS)]);
 				const st = await statusInfo();
-				if (again) st.already = true;
-				if (engineReady()) {
+				if (again) {
+					// agent-connect-midtask: small models call connect mid-task. Nothing was touched (same engine, same
+					// peer id, no second join request); the answer says so and what to call instead, and leaves the guide
+					// out once the client holds it (it was several KB on every repeat)
+					st.already = true;
+					st.note = alreadyNote(st);
+				}
+				if (engineReady() && guideFor !== engine) {
 					const guide = await engine.systemPrompt().catch(() => '');
-					if (guide) st.guide = guide;
+					if (guide) {
+						st.guide = guide;
+						guideFor = engine;
+					}
 				}
 				return textResult(st, st.state === 'failed');
 			}

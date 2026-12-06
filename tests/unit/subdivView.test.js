@@ -1,4 +1,5 @@
 // fw-mesh-features stage 1: the derived surface (subdivView) and the property shape (subdivProp)
+// @ts-nocheck -- fixture geometry built ad hoc (the checkJs rule for test fixtures)
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { buildSurfaceGeometry, clampLevel, QUAD_BUDGET, refreshSurface, columnsOfSource, createPreviewGovernor } from '$lib/subdivView.js';

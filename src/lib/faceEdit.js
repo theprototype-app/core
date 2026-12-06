@@ -6535,7 +6535,7 @@ export function commitMesh(c) {
  * a state carries them) shared by reference with this object's previous step wherever the
  * topology did not change, so history holds them once (meshCommit `shareIds`).
  * @param {string} uuid @param {any} before @param {any} after
- * @returns {{ kind: 'meshgeo', uuid: string, before: any, after: any }}
+ * @returns {{ kind: 'meshgeo', uuid: string, before: any, after: any, peerRev?: number }}
  */
 function meshGeoEntry(uuid, before, after) {
 	const b = compactMeshState(before);

@@ -92,6 +92,7 @@
 	import PhoneDockHost from './phone/PhoneDockHost.svelte'
 	import FocusModeExit from './menu/FocusModeExit.svelte'
 	import ViewportPip from './menu/ViewportPip.svelte' // 43 K5
+	import PrepareCard from './menu/PrepareCard.svelte' // 114: an agent's prepared Settings change (flag ai-prepare-card)
 	import { phoneShell } from '$lib/ui/phoneShell.js'
 	import { panelAway } from '$lib/windows/panelPlaces.js'
 </script>
@@ -158,6 +159,8 @@
 <PhoneDockHost />
 <Toasts />
 <SessionPrompts />
+<!-- 114: "<agent> prepared a change", a card of its own (never hidden with the toasts); only the person presses Apply -->
+<PrepareCard />
 <!-- 16-P5: letterbox bars while previewing a camera at a fixed aspect -->
 <FramingGuide />
 <!-- 16-Q4: live preview window for the selected camera (chrome only — the image

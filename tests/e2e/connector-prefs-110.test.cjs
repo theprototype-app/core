@@ -99,7 +99,7 @@ h.run(async () => {
 	console.log('\n=== 1. the agent package lists it ===');
 	const listed = catalog.connector.tools.find((t) => t.name === SHOW);
 	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.value, 'the connector listing: show has the action preference and the field value');
-	h.check(/preference = this device's own preferences/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause');
+	h.check(/preference = a Settings row by name; name \+ value changes it if its tier allows/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause (114)');
 	h.check(resolveFamilyCall(catalog.connector.families, SHOW, pref('gizmo_style', 'box')) === null, 'show is a tool of its own: the call goes as it is');
 	h.check(JSON.stringify(resolveFamilyCall(catalog.connector.families, 'set_look', { action: 'quality', quality: { level: 'low' } })) === '{"tool":"set_quality","args":{"level":"low"}}', 'set_look {quality} resolves to set_quality');
 	h.check(tabTools().includes('show') && tabTools().includes('set_quality'), 'the connector tab answers show and set_quality');
@@ -167,16 +167,53 @@ h.run(async () => {
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. Never, and nothing by guess ===');
 	const n0 = (await toasts()).length;
-	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['comfort_vignette', 'safety'], ['sharing', 'sharing']]) {
+	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['vr_comfort', 'safety'], ['sharing', 'sharing']]) {
 		const r = await call(SHOW, pref(name, true));
 		h.check(new RegExp('belongs to ' + surface).test(err(r)) && /an app never changes it, not even with a question/.test(err(r)) && !res(r).needsConfirm, `"${name}" is refused by name (${short(err(r)).slice(0, 150)})`);
 	}
 	const theme = await call(SHOW, pref('theme', 'dark'));
-	h.check(/no preference "theme" that an app can change: nothing changed/.test(err(theme)) && /gizmo_style/.test(err(theme)), `a row outside the list is refused and the names are given (${short(err(theme)).slice(0, 130)})`);
+	// 114: every Settings row answers by its own tier (the owner's approved map)
+	h.check(/"Theme" is ask once, but an app cannot change it yet/.test(err(theme)) && /nothing changed/.test(err(theme)) && !res(theme).needsConfirm, `an ask-once row with no binding says so (${short(err(theme)).slice(0, 130)})`);
+	const turning = await call(SHOW, pref('Turning', 'smooth'));
+	h.check(/"Turning" is never changed by an app, not even with a question: motion comfort/.test(err(turning)) && !res(turning).needsConfirm, `a VR comfort row is an explicit never (${short(err(turning)).slice(0, 130)})`);
+	const autosave = await call(SHOW, pref('Autosave', false));
+	h.check(/prepare is not on yet: the person changes this in Settings/.test(err(autosave)) && !res(autosave).needsConfirm, `a prepare row waits for the person (${short(err(autosave)).slice(0, 130)})`);
+	const near = await call(SHOW, pref('shadowz', 'low'));
+	h.check(/no preference "shadowz": nothing changed\. Nearest: shadow_quality/.test(err(near)) && err(near).length < 700, `no such row names the 5 nearest (${short(err(near)).slice(0, 130)})`);
 	const wrong = await call(SHOW, pref('gizmo_style', 'banana'));
 	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'auto', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
 	h.check((await cards()).length === 0 && (await toasts()).filter((t) => t.id !== 'show-line').length <= n0, 'none of them put a question up');
 	h.check(!(await page.locator('#settings-main').first().isVisible().catch(() => false)) && !(await page.locator('#settings-search').first().isVisible().catch(() => false)), 'the Settings dialog never opened');
+
+	// ---- 6b (114 row 4) ------------------------------------------------------------------------------------------
+	console.log('\n=== 6b. Prepare: the agent fills it, the person presses Apply (flag ai-prepare-card) ===');
+	await page.evaluate(() => localStorage.setItem('flag:ai-prepare-card', 'on'));
+	const auto0 = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(typeof auto0 === 'boolean', `a prepare row reads its value (${auto0})`);
+	const onOff = (v) => (v ? 'on' : 'off');
+	const prep = await call(SHOW, pref('Autosave', !auto0));
+	h.check(res(prep).status === 'pending' && res(prep).waitingFor === 'the person' && /^waiting for the person/.test(res(prep).note ?? '') && !res(prep).needsConfirm, `the agent is told "waiting for the person" (${short(prep)})`);
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	const prepText = await page.evaluate(() => document.getElementById('prepare-card-text')?.textContent ?? '');
+	h.check(prepText === `Claude prepared a change: Autosave from ${onOff(auto0)} to ${onOff(!auto0)}. Apply it?`, `the card says master Q2 (${short(prepText)})`);
+	const skip = await page.evaluate(() => { const c = document.getElementById('prepare-card'); return !!c && c.hasAttribute('data-tree-skip') && c.getAttribute('role') === 'alertdialog'; });
+	h.check(skip, 'the card is skipped by the ui tree: no agent reads or presses it');
+	const autoMid = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(autoMid === auto0, `nothing changed before the press (${autoMid})`);
+	const reading = call(SHOW, pref('Autosave', undefined, { confirmId: res(prep).confirmId, wait: 20 }));
+	await page.locator('#prepare-card-apply').dispatchEvent('click'); // the person's press (dispatch: a headless tab's render-paused overlay covers the screen)
+	const applied = await reading;
+	h.check(res(applied).applied === true && res(applied).value === !auto0 && res(applied).answer === 'Apply', `the person's Apply wrote it; the agent reads applied (${short(applied)})`);
+	h.check((await page.locator('#prepare-card').count()) === 0, 'the card is gone after the press');
+	const bin0 = res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value;
+	const prep2 = await call(SHOW, pref('Keep a recycle bin', !bin0));
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	await page.locator('#prepare-card-not-now').dispatchEvent('click');
+	const notNow = await call(SHOW, pref('Keep a recycle bin', undefined, { confirmId: res(prep2).confirmId, wait: 5 }));
+	h.check(res(notNow).cancelled === true && res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value === bin0, `Not now: nothing changed (${short(notNow)})`);
+	const backPrep = await call(SHOW, { action: 'back' });
+	h.check(!err(backPrep) && res(await call(SHOW, pref('Autosave'))).preference?.value === auto0, `Back undoes the applied change (${short(backPrep)})`);
+	await page.evaluate(() => localStorage.removeItem('flag:ai-prepare-card'));
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. another app is asked for itself ===');

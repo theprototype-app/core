@@ -488,6 +488,32 @@ function composeCornerLevel(T, prev, ncols) {
 }
 
 /**
+ * The rows that read any of the given cage columns, ascending: a closure over the stencil's transpose (CSC). Its own
+ * function so a refiner that crossed a Worker boundary as plain arrays gets the same reader (subdivSurface.js).
+ * @param {Uint32Array} colStart @param {Uint32Array} rowIdx @param {Uint32Array} stamp one entry per row, zeroed
+ * @returns {(cols: Iterable<number>) => Uint32Array}
+ */
+export function affectedRowsOf(colStart, rowIdx, stamp) {
+	const ncols = colStart.length - 1;
+	let epoch = 0;
+	return (cols) => {
+		epoch++;
+		const out = new GrowU32(64);
+		for (const c of cols) {
+			if (!(c >= 0 && c < ncols)) continue;
+			for (let p = colStart[c]; p < colStart[c + 1]; p++) {
+				const r = rowIdx[p];
+				if (stamp[r] !== epoch) {
+					stamp[r] = epoch;
+					out.push(r);
+				}
+			}
+		}
+		return out.trim().sort();
+	};
+}
+
+/**
  * Build the refiner for `mesh` at `levels` (1..4). `corners: true` also builds the corner stencil (uv / colour).
  * `sharpness` overrides the stored crease per edge (exact semi-sharp values; catmullClarkStep takes the same map).
  * @param {MeshKernel} mesh
@@ -541,23 +567,7 @@ export function buildRefiner(mesh, options = {}) {
 		for (let p = stencil.rowStart[r]; p < stencil.rowStart[r + 1]; p++) rowIdx[fill[stencil.col[p]]++] = r;
 	const cscMs = now() - t1;
 	const stamp = new Uint32Array(nrows);
-	let epoch = 0;
-	/** @param {Iterable<number>} cols @returns {Uint32Array} the rows that read any of these cage columns, ascending */
-	const affectedRows = (cols) => {
-		epoch++;
-		const out = new GrowU32(64);
-		for (const c of cols) {
-			if (!(c >= 0 && c < ncols)) continue;
-			for (let p = colStart[c]; p < colStart[c + 1]; p++) {
-				const r = rowIdx[p];
-				if (stamp[r] !== epoch) {
-					stamp[r] = epoch;
-					out.push(r);
-				}
-			}
-		}
-		return out.trim().sort();
-	};
+	const affectedRows = affectedRowsOf(colStart, rowIdx, stamp);
 	/** @type {Stencil | null} */
 	const cornerStencil = prevCorner ? { rowStart: prevCorner.rowStart, col: prevCorner.col, weight: prevCorner.weight } : null;
 	const cornerBytes = cornerStencil ? cornerStencil.rowStart.byteLength + cornerStencil.col.byteLength + cornerStencil.weight.byteLength : 0;

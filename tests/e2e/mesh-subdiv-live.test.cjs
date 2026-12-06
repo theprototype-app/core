@@ -129,5 +129,65 @@ h.run(async () => {
 	const bl = await state(B.page, box);
 	h.check(bl.shown === 2, 'B was never lowered (each device judges its own frames)');
 
+	// ---- lane mesh-followups: a heavy cage builds in the Worker, a small one on the page ------------------------------
+	const small = (await state(A.page, box)).counts;
+	h.check(small.workerBuilds === 0 && small.builds > 0, `counterfactual: the 6-quad box never left the page (${small.builds} builds, ${small.workerBuilds} in the Worker)`);
+	const heavy = await A.page.evaluate(async () => {
+		const s = window.__tp?.test.v1;
+		const view = s.subdivProp.subdivViewNow();
+		view.setPreviewDropForTest(0);
+		s.commandsHandler.sceneCommand('/create Box 1 1 1');
+		await new Promise((r) => setTimeout(r, 300));
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.children[g.children.length - 1];
+		const THREE_Box = o.geometry.constructor;
+		o.geometry = new THREE_Box(1, 1, 1, 30, 30, 30); // 5400 quads: level 2 = 86400 quads
+		// the page cost, measured: the same build on the main thread
+		const t0 = performance.now();
+		const fresh = view.buildSurfaceGeometry(o.geometry, 2, 'linear', false);
+		const pageMs = performance.now() - t0;
+		const want = Array.from(fresh.geometry.attributes.position.array.slice(0, 3000));
+		const before = view.viewCounts();
+		// the longest stall between two frames while the Worker builds
+		let worst = 0;
+		let last = performance.now();
+		let on = true;
+		const tick = () => {
+			const n = performance.now();
+			worst = Math.max(worst, n - last);
+			last = n;
+			if (on) requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+		worst = 0;
+		s.subdivProp.setSubdivision(o.uuid, { levels: 2 });
+		const until = performance.now() + 20000;
+		while (performance.now() < until && !(view.surfaceOf(o.uuid) && view.viewState().find((e) => e.uuid === o.uuid)?.quads === 86400)) await new Promise((r) => requestAnimationFrame(r));
+		on = false;
+		const after = view.viewCounts();
+		const got = view.surfaceOf(o.uuid);
+		const have = got ? Array.from(got.geometry.attributes.position.array.slice(0, 3000)) : [];
+		return {
+			uuid: o.uuid,
+			pageMs,
+			worst,
+			workerMs: after.lastBuildMs,
+			pagePaid: after.lastPostMs + after.lastLandMs,
+			post: after.lastPostMs,
+			land: after.lastLandMs,
+			workerBuilds: after.workerBuilds - before.workerBuilds,
+			same: have.length === want.length && have.every((v, i) => v === want[i]),
+			count: got?.geometry.attributes.position.count ?? 0
+		};
+	});
+	console.log(`heavy cage (5400 quads, level 2 = 86400 quads): page build ${heavy.pageMs.toFixed(1)} ms; in the Worker ${heavy.workerMs.toFixed(1)} ms the page paid ${heavy.pagePaid.toFixed(1)} ms (hand over ${heavy.post.toFixed(1)} + take ${heavy.land.toFixed(1)}); longest frame gap ${heavy.worst.toFixed(1)} ms (includes drawing it)`);
+	h.check(heavy.workerBuilds === 1, `the heavy cage was built in the Worker (${heavy.workerBuilds} Worker builds)`);
+	h.check(heavy.same && heavy.count === 86400 * 4, `and draws the page build's surface (${heavy.count} vertices)`);
+	h.check(heavy.pagePaid < heavy.pageMs / 2, `the page paid under half of a page build (${heavy.pagePaid.toFixed(1)} ms < ${(heavy.pageMs / 2).toFixed(1)} ms)`);
+	const hs = await state(A.page, heavy.uuid);
+	h.check(hs.drawn && hs.shown === 2 && hs.quads === 86400, `the heavy surface is drawn at level 2 (${JSON.stringify({ drawn: hs.drawn, shown: hs.shown, quads: hs.quads })})`);
+
 	await h.finish(browser);
 });

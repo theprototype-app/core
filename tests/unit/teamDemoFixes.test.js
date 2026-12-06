@@ -39,7 +39,7 @@ describe('Activity Stop: halt stops the work whatever started it', () => {
 		inbox.receive('guest1', { halt: true, from: 'guest1', to: 'agent1' });
 		const held = inbox.gate('create_objects', true);
 		expect(held).toMatchObject({ error: 'stopped', stopped: true, cancelled: true });
-		expect(held.note).toMatch(/^Sam pressed Stop in the Activity tab/);
+		expect(held?.note).toMatch(/^Sam pressed Stop in the Activity tab/);
 		expect(inbox.gate('list_scene', false)).toBeNull();
 		expect(inbox.state().stopped).toMatchObject({ by: 'guest1' });
 		inbox.receive('host1', req('r1', 'go on'));
@@ -54,7 +54,7 @@ describe('Activity Stop: halt stops the work whatever started it', () => {
 		inbox.receive('host1', req('r2', 'then a tree'));
 		expect(inbox.state().queued).toBe(1);
 		inbox.receive('guest1', { halt: true, from: 'guest1', to: 'agents' });
-		expect(inbox.state().current.cancelled).toBe(true);
+		expect(inbox.state().current?.cancelled).toBe(true);
 		expect(inbox.state().queued).toBe(0);
 		expect(inbox.gate('create_objects', true)?.stopped).toBe(true);
 	});

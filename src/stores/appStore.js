@@ -136,7 +136,7 @@ export const objectListClose = writable(true);
 // Assistant. `chatHidden` is the WINDOW's open state ('' open, 'hidden' closed) — the dock, the
 // sidebars and the layouts open and close the window with it; `chatTab` is the tab it shows.
 export const chatHidden = writable('hidden');
-/** @typedef {'session' | 'assistant'} ChatTab */
+/** @typedef {'session' | 'assistant' | 'activity'} ChatTab */
 // old saved state that named the assistant's own window ('aiAssistant') is read as this window
 // (chatKeys.js), BEFORE any window module reads its stored place
 const chatKeyMigration = migrateChatKeys(

@@ -139,7 +139,7 @@ export function toolName(tool) {
  * @property {() => Promise<void>} leave
  * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
  *   agent-only tools (run locally, never batched — they change no shared scene state)
- * @property {(name: string, isEdit: boolean) => any} [gate] 56: the chat inbox's say on a call — null runs
+ * @property {(name: string, isEdit: boolean, args?: any) => any} [gate] 56: the chat inbox's say on a call — null runs
  *   it, anything else is the answer (a Stopped request → `cancelled`; a viewer's request → refused edits)
  * @property {() => number} [now]
  * @property {(fn: () => void, ms: number) => any} [setTimer]

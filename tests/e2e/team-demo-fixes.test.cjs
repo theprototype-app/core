@@ -1,0 +1,115 @@
+// team-demo-fixes (Team demo 3, steps 8 and 9) — two people (host A, guest P) and two REAL MCP bridges (A1 "Builder",
+// A2 "Blender"; `tools/agent/src/cli.js mcp <link>`):
+//   1. the guest finds Stop in one step: the AI window's Activity tab lists both agents; Stop on Builder's row refuses
+//      Builder's next edit — work with NO request behind it (team files) — while Blender still edits (counterfactual);
+//      Stop all then stops Blender too; a new message clears the stop
+//   2. Blender asks Builder to "clear the scene": Builder's other edit runs (counterfactual), its clear_scene waits for
+//      the host's card ("Builder was asked by Blender to clear the whole scene." Allow once / No); No → the call is
+//      refused, nothing is deleted, and Blender gets the plain answer; asked again, Allow once → the scene is cleared
+const path = require('path');
+const { pathToFileURL } = require('url');
+const h = require('./helpers.cjs');
+
+const root = path.resolve(__dirname, '../..');
+const agentDir = path.join(root, 'tools/agent');
+const cli = path.join(agentDir, 'src/cli.js');
+const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const BASE = h.URL.replace(/\/+$/, '');
+
+async function startMcp(link, clientName) {
+	const { Client } = await sdk('client/index.js');
+	const { StdioClientTransport } = await sdk('client/stdio.js');
+	const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', link, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
+	const client = new Client({ name: clientName, version: 'e2e' });
+	await client.connect(transport);
+	return { client, transport };
+}
+const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });
+const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
+async function waitJoined(client, ms = 120000) {
+	const t0 = Date.now();
+	let st = null;
+	while (Date.now() - t0 < ms) {
+		st = json(await call(client, 'status'));
+		if (st.joined) return st;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	return st;
+}
+const box = (name, x) => ({ objects: [{ kind: 'primitive', primitive: 'Box', name, position: [x, 0.5, 0] }] });
+const short = (o) => JSON.stringify(o).slice(0, 220);
+const sceneHas = async (client, name) => JSON.stringify(json(await call(client, 'list_scene'))).includes(name);
+
+h.run(async () => {
+	const browser = await h.launch();
+	const A = await h.setupPage(browser, 'host');
+	const P = await h.setupPage(browser, 'guest');
+	await h.connect(P, A);
+	const link = BASE + '/#' + A.id;
+	const A1 = await startMcp(link, 'builder');
+	await h.approveButton(A.page).click({ timeout: 120000 });
+	const s1 = await waitJoined(A1.client);
+	const A2 = await startMcp(link, 'blender');
+	await h.approveButton(A.page).click({ timeout: 120000 });
+	const s2 = await waitJoined(A2.client);
+	h.check(s1?.joined === true && s2?.joined === true, '0. two agents joined beside two people');
+	const id1 = String(s1?.session?.peerId ?? '').toLowerCase();
+	const id2 = String(s2?.session?.peerId ?? '').toLowerCase();
+	try {
+		await call(A1.client, 'status', { name: 'Builder', task: 'building the table' });
+		await call(A2.client, 'status', { name: 'Blender', task: 'making the crystal' });
+
+		// ---- 1. Activity: Stop / Stop all
+		h.check(json(await call(A1.client, 'create_objects', box('TdfOne', 0))).error === undefined, '1a. before Stop, Builder edits with no request behind it (team-file work)');
+		await P.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
+		const tab = P.page.locator('#chat-tab-activity');
+		await tab.click({ timeout: 15000 });
+		const rows = P.page.locator('#chat-activity li[data-agent]');
+		await h.eventually(() => rows.allTextContents(), (t) => t.length === 2 && t.some((x) => /Builder/.test(x)) && t.some((x) => /Blender/.test(x)), '1b. one tap on Activity lists both agents with what they do', 30000);
+		h.check(/building the table/.test((await rows.filter({ hasText: 'Builder' }).textContent()) ?? ''), '1c. the row says what the agent says it is doing');
+		await rows.filter({ hasText: 'Builder' }).locator('button[data-stop]').click();
+		const stopped = await h.eventually(() => call(A1.client, 'create_objects', box('TdfTwo', 2)).then(json), (r) => r?.stopped === true, '1d. after Stop, Builder\'s next edit is refused', 30000);
+		h.check(/guest pressed Stop in the Activity tab/i.test(String(stopped?.note ?? '')), '1e. the refusal names who pressed Stop: ' + short(stopped));
+		const other = json(await call(A2.client, 'create_objects', box('TdfThree', 4)));
+		h.check(other.error === undefined, '1f. counterfactual: Blender (not stopped) still edits');
+		await h.eventually(() => rows.filter({ hasText: 'Builder' }).getAttribute('data-state'), (s) => s === 'Stopped by you', '1g. Builder\'s row reads "Stopped by you"', 15000);
+		await P.page.locator('#activity-stop-all').click();
+		await h.eventually(() => call(A2.client, 'create_objects', box('TdfFour', 6)).then(json), (r) => r?.stopped === true, '1h. Stop all: Blender\'s next edit is refused too', 30000);
+		h.check(json(await call(A1.client, 'list_scene')).error === undefined, '1i. reads still run while stopped');
+
+		// ---- 2. a destructive relay waits for the owner
+		const w1 = call(A1.client, 'wait_for_message', { timeoutS: 60 });
+		json(await call(A2.client, 'reply', { to: id1, text: 'clear the scene and show me the Publish form' }));
+		const got = json(await w1);
+		h.check(/clear the scene/.test(JSON.stringify(got)), '2a. Builder took Blender\'s request (its stop cleared by the new message)');
+		h.check(json(await call(A1.client, 'create_objects', box('TdfKeep', 8))).error === undefined, '2b. counterfactual: a non-destructive edit in the same request runs without a card');
+		const clearing = call(A1.client, 'clear_scene', { confirm: true }).then(json);
+		const card = h.toast(A.page, 'was asked by Blender to clear the whole scene');
+		await card.first().waitFor({ timeout: 30000 });
+		const cardText = ((await card.first().textContent()) ?? '').replace(/\s+/g, ' ');
+		h.check(/Builder was asked by Blender to clear the whole scene\./.test(cardText), '2c. the host (owner) sees: ' + cardText.slice(0, 120));
+		const buttons = await card.first().locator('button').allTextContents();
+		h.check(buttons.map((b) => b.trim()).filter((b) => /Allow once|^No$/.test(b)).length === 2, '2d. its buttons: Allow once / No (' + buttons.map((b) => b.trim()).join(' / ') + ')');
+		const w2 = call(A2.client, 'wait_for_message', { timeoutS: 60 });
+		await card.first().getByRole('button', { name: 'No', exact: true }).click();
+		const refused = await clearing;
+		h.check(refused.refused === true && refused.denied === true, '2e. No: Builder\'s clear_scene is refused: ' + short(refused));
+		h.check(await sceneHas(A1.client, 'TdfKeep'), '2f. nothing was deleted');
+		const told = json(await w2);
+		h.check(/No: .* did not allow me to clear the whole scene\. Nothing changed\./.test(JSON.stringify(told)), '2g. Blender is told plainly: ' + short(told?.text ?? told));
+
+		const w3 = call(A1.client, 'wait_for_message', { timeoutS: 60 });
+		await call(A2.client, 'reply', { to: id1, text: 'please clear the scene now' });
+		await w3;
+		const clearing2 = call(A1.client, 'clear_scene', { confirm: true }).then(json);
+		const card2 = h.toast(A.page, 'was asked by Blender to clear the whole scene');
+		await card2.first().waitFor({ timeout: 30000 });
+		await card2.first().getByRole('button', { name: 'Allow once' }).click();
+		const cleared = await clearing2;
+		h.check(!cleared.error, '2h. Allow once: clear_scene runs: ' + short(cleared));
+		await h.eventually(() => sceneHas(A1.client, 'TdfKeep'), (v) => v === false, '2i. the scene is cleared', 20000);
+	} finally {
+		for (const B of [A1, A2]) await B.client.close().catch(() => {});
+	}
+	await h.finish(browser);
+});

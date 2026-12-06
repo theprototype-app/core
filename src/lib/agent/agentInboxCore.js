@@ -685,7 +685,7 @@ export function createInbox(deps) {
 	 * May a tool run now? null = yes, else the result to answer with. Edits are gated by the running
 	 * request: cancelled → `cancelled`; a viewer's → refused; a destructive call in an agent's request → `relayConfirm`
  * (the bridge asks the owner, then calls `relayAnswer`).
-	 * @param {string} name @param {boolean} isEdit
+	 * @param {string} name @param {boolean} isEdit @param {any} [args] the call's arguments (what a destructive call destroys)
 	 */
 	function gate(name, isEdit, args) {
 		if (halted && isEdit)

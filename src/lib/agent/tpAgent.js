@@ -532,7 +532,7 @@ export function createTpAgent(extra = {}) {
 	});
 	core = createAgentCore({
 		appVersion: APP_VERSION,
-		gate: async (name, isEdit, args) => {
+		gate: async (/** @type {string} */ name, /** @type {boolean} */ isEdit, /** @type {any} */ args) => {
 			const held = inbox.gate(name, isEdit, args);
 			if (!held?.relayConfirm) return held;
 			// team-demo-fixes (Team demo 3 step 9): another agent or an AI app asked for something destructive — the

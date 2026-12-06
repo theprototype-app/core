@@ -185,7 +185,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { startShaderSync } from '$lib/shaderSync'
   import { startHudSync } from '$lib/hudSync'
   import { startSequenceSync } from '$lib/sequenceSync' // 48 S2
-  import { startSequencePlayer } from '$lib/sequencePlayer'
+  import { startSequencePlayer } from '$lib/sequenceBoot' // boot-diet-195: the player loads with the first sequence
   import { startHudImages } from '$lib/hudImages'
   import { startGameSync } from '$lib/gameSync'
   import { startGamePresence } from '$lib/gamePresence'

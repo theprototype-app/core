@@ -6,7 +6,7 @@
 
 import { get } from 'svelte/store';
 import { sequences, activeSequence, setSequence, createSequence, sequenceOf } from '../sequences';
-import { seqTransport } from '../sequencePlayer';
+import { seqTransport } from '../sequenceBoot';
 import { normalizeTrack } from '../sequenceCore';
 
 /**

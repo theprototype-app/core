@@ -8,13 +8,15 @@ import * as THREE from 'three';
 import { editWireGeometry, pairQuads, readTriangles } from '$lib/faceEdit.js';
 import {
 	frameOfGeometry,
+	weld
+} from '$lib/triFrame.js';
+import {
 	keyAt,
 	edgeKey,
 	internalEdgeKeysOf,
 	internalEdgeIdsOf,
-	edgeIdOf,
-	weld
-} from '$lib/triFrame.js';
+	edgeIdOf
+} from '$lib/triFrameEdit.js';
 import { readStoredFaces, storeFaces } from '$lib/meshTopology.js';
 import { fixtureSet } from './fixtures/meshOps99Fixtures.js';
 

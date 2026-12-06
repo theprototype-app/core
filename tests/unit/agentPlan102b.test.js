@@ -327,9 +327,9 @@ describe('the press for what an agent removes (roadmap 110 tier)', () => {
 		expect(await turn.pressGate('clear_scene', {}, A, run)).toBeNull();
 	});
 	it('item 7: the tool words say who is asked on an agent page too, and promise no press "in the tab" there', () => {
-		expect(turn.PLAN_RULE_WORDS).toMatch(/counted over your calls/);
-		expect(turn.PLAN_RULE_WORDS).toMatch(/on an agent page the host's Allow \/ Deny/);
-		expect(turn.PRESS_WORDS).toMatch(/on an agent page the host's Allow \/ Deny/);
+		expect(turn.PLAN_RULE_WORDS).toMatch(/in all/);
+		expect(turn.PLAN_RULE_WORDS).toMatch(/on an agent page, the host/);
+		expect(turn.PRESS_WORDS).toMatch(/on an agent page, the host/);
 		expect(turn.PLAN_RULE_WORDS + turn.PRESS_WORDS).not.toMatch(/presses? (Delete|Clear) in the tab/);
 	});
 });

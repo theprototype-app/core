@@ -481,7 +481,7 @@
 		{
 			"name": "update_objects",
 			"title": "Change objects",
-			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over 100 m) counts as deleting them: past 10 in all, the person is asked first (on an agent page, the host) (the answer says how to read theirs).\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -724,6 +724,12 @@
 								"uuid"
 							]
 						}
+					},
+					"confirmId": {
+						"type": "string"
+					},
+					"wait": {
+						"type": "number"
 					}
 				},
 				"required": [
@@ -740,7 +746,7 @@
 		{
 			"name": "delete_objects",
 			"title": "Delete objects",
-			"description": "Delete objects by uuid. More than 10 objects: the person presses Delete in the tab (or OKs a plan listing them, see undo_last). A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint; \"note:<id>\" a note, \"layer:<name>\" a layer.",
+			"description": "Delete objects by uuid. Past 10 in all, counting what is inside each, the person is asked first (on an agent page, the host), or a plan lists them (see undo_last). A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint; \"note:<id>\" a note, \"layer:<name>\" a layer.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -800,7 +806,7 @@
 		{
 			"name": "clear_scene",
 			"title": "Clear the scene",
-			"description": "Delete ALL objects in the scene. Use only when the user clearly asks to start over. The person presses Clear in the tab (or OKs a plan with clear: true, see undo_last).",
+			"description": "Delete ALL objects in the scene. Use only when the user clearly asks to start over: the person is asked first (on an agent page, the host) (or OKs a plan with clear: true, see undo_last).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6481,7 +6487,7 @@
 		{
 			"name": "undo_last",
 			"title": "Undo your last change",
-			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. Before a change of more than 3 objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. clear_scene, and delete_objects of more than 10 objects, run only after the person's press in the tab (an OK'd plan that lists them counts). history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
+			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. Before a change of more than 3 objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. Removing more than 10 objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host), unless an OK'd plan lists them (plan.delete / plan.hide: uuids). history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6527,7 +6533,7 @@
 					},
 					"plan": {
 						"type": "object",
-						"description": "what this turn will do, in plain words; nothing changes until the person says OK",
+						"description": "what this turn will do; nothing changes until the person says OK. hide / delete: uuids",
 						"properties": {
 							"request": {
 								"type": "string",
@@ -6546,6 +6552,12 @@
 									"type": "string"
 								}
 							},
+							"hide": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
 							"delete": {
 								"type": "array",
 								"items": {
@@ -6553,13 +6565,12 @@
 								}
 							},
 							"clear": {
-								"type": "boolean",
-								"description": "true = clear the whole scene"
+								"type": "boolean"
 							},
 							"shots": {
 								"type": "integer",
 								"minimum": 0,
-								"description": "screenshots you mean to take"
+								"description": "screenshots"
 							}
 						},
 						"required": [
@@ -10715,7 +10726,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide, shadows, face something (lookAt), reparent; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10900,7 +10911,9 @@
 									"uuid"
 								]
 							}
-						}
+						},
+						"confirmId": {},
+						"wait": {}
 					},
 					"required": [
 						"updates"
@@ -10916,7 +10929,7 @@
 			{
 				"name": "delete_objects",
 				"title": "Delete objects",
-				"description": "Delete objects by uuid. More than 10 objects: the person presses Delete in the tab (or OKs a plan listing them, see undo_last). A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint; \"note:<id>\" a note, \"layer:<name>\" a layer. All of it: what_can_you_do {\"tool\": \"delete_objects\"}.",
+				"description": "Delete objects by uuid. Past 10 in all, counting what is inside each, the person is asked first (on an agent page, the host), or a plan lists them (see undo_last). A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint; \"note:<id>\" a note, \"layer:<name>\" a layer. All of it: what_can_you_do {\"tool\": \"delete_objects\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10964,7 +10977,7 @@
 			{
 				"name": "clear_scene",
 				"title": "Clear the scene",
-				"description": "Delete ALL objects in the scene. Use only when the user clearly asks to start over. The person presses Clear in the tab (or OKs a plan with clear: true, see undo_last). All of it: what_can_you_do {\"tool\": \"clear_scene\"}.",
+				"description": "Delete ALL objects in the scene. Use only when the user clearly asks to start over: the person is asked first (on an agent page, the host) (or OKs a plan with clear: true, see undo_last). All of it: what_can_you_do {\"tool\": \"clear_scene\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -13841,7 +13854,7 @@
 						},
 						"plan": {
 							"type": "object",
-							"description": "what this turn will do, in plain words; nothing changes until the person says OK",
+							"description": "what this turn will do; nothing changes until the person says OK. hide / delete: uuids",
 							"properties": {
 								"request": {
 									"description": "the person's request in a few words"
@@ -13853,14 +13866,15 @@
 								"change": {
 									"type": "array"
 								},
+								"hide": {
+									"type": "array"
+								},
 								"delete": {
 									"type": "array"
 								},
-								"clear": {
-									"description": "true = clear the whole scene"
-								},
+								"clear": {},
 								"shots": {
-									"description": "screenshots you mean to take"
+									"description": "screenshots"
 								}
 							},
 							"required": [

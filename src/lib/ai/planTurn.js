@@ -275,9 +275,9 @@ export async function pressGate(tool, args, opts, run) {
 
 /** the words the tool descriptions use */
 export const PLAN_RULE_WORDS =
-	'You may remove (delete, hide, shrink to nothing or move far away) ' + PLAN_DELETE_N + ' objects on your own, counted over your calls and with everything inside each; past that, and for clear_scene, the person is asked first (a card in their tab; on an agent page the host\'s Allow / Deny)';
-/** the same, for the tools that ask */
-export const PRESS_WORDS = 'the person is asked first (a card in their tab; on an agent page the host\'s Allow / Deny), then call again with confirmId';
+	'Removing more than ' + PLAN_DELETE_N + ' objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host)';
+/** the same, for the tools that ask (how to read the answer is in the needsConfirm answer itself, and in undo_last's text) */
+export const PRESS_WORDS = 'the person is asked first (on an agent page, the host)';
 
 /** unit / e2e */
 export function planTurnDebug() {

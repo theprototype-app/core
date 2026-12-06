@@ -2002,7 +2002,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: "align"}; note on an object leaves a scene note there; uuid "note:<id>" takes note (text), name (title), reply; uuid "layer:<name>" takes name, color, locked (made when new). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, a scale of 0, a move of more than ' + AWAY_M + ' m) counts as deleting them: past ' + PLAN_DELETE_N + ', ' + PRESS_WORDS + '.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: "align"}; note on an object leaves a scene note there; uuid "note:<id>" takes note (text), name (title), reply; uuid "layer:<name>" takes name, color, locked (made when new). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over ' + AWAY_M + ' m) counts as deleting them: past ' + PLAN_DELETE_N + ' in all, ' + PRESS_WORDS + ' (the answer says how to read theirs).',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -2084,8 +2084,8 @@ export const AI_TOOLS = [
 							required: ['uuid']
 						}
 					},
-					confirmId: { type: 'string', description: 'hiding many: the confirmId a needsConfirm answer gave' },
-					wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
+					confirmId: { type: 'string' },
+					wait: { type: 'number' }
 				},
 				required: ['updates']
 			}
@@ -2095,7 +2095,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'delete_objects',
-			description: 'Delete objects by uuid. More than ' + PLAN_DELETE_N + ' objects (counted over your calls, with everything inside each): ' + PRESS_WORDS + ', or list them in a plan first (see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
+			description: 'Delete objects by uuid. Past ' + PLAN_DELETE_N + ' in all, counting what is inside each, ' + PRESS_WORDS + ', or a plan lists them (see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
 			parameters: {
 				type: 'object',
 				properties: { uuids: { type: 'array', items: { type: 'string' } }, confirmId: { type: 'string' }, wait: { type: 'number' } },
@@ -2122,7 +2122,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'clear_scene',
-			description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over: ' + PRESS_WORDS + ' (or a plan with clear: true first, see undo_last).',
+			description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over: ' + PRESS_WORDS + ' (or OKs a plan with clear: true, see undo_last).',
 			parameters: {
 				type: 'object',
 				properties: { confirm: { type: 'boolean' }, confirmId: { type: 'string' }, wait: { type: 'number' } }

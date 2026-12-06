@@ -137,7 +137,11 @@ h.run(async () => {
 	for (const view of VIEWS) {
 		const T = view.tag;
 		const P = await h.setupPage(browser, 'phone-' + view.viewport.width, {
-			context: { viewport: view.viewport, deviceScaleFactor: DPR, hasTouch: true, isMobile: true, userAgent: h.N6_UA }
+			context: { viewport: view.viewport, deviceScaleFactor: DPR, hasTouch: true, isMobile: true, userAgent: h.N6_UA },
+			// the device Quality preset High PINS the governor's level: every comparison below is two frames of the SAME
+			// drawing buffer. Left on Auto, a slower engine (Playwright WebKit) stepped "Resolution 85%" between them
+			// (1.87 -> 1.59 between Edit and Interact), which changes every region's pixels with no dot anywhere
+			storage: { 'quality:preset': 'high' }
 		});
 		const ids = await build(P.page);
 		h.check(!ids.error && Object.keys(ids).length === PARTS.length, `${T}: a cat of ${PARTS.length} separate small objects (premise) ${ids.error ?? ''}`);
@@ -149,8 +153,11 @@ h.run(async () => {
 		// the head is 7 css px across: every small part is under the OLD 8 css px rule, and all are plainly on screen
 		const shot = await frameAt(P.page, 0.14, 7);
 		await P.page.waitForTimeout(900);
+		// the SCREEN's pixel ratio as this context really has it (2.6 here; 3 when a host runs the suite at an iPhone's)
+		const dpr = await P.page.evaluate(() => devicePixelRatio);
 		// the mobile quality tier caps the drawing buffer below the screen's 2.6: the rule counts DRAWN pixels
-		h.check(shot.ratio > 1 && shot.ratio <= DPR + 0.01, `${T}: the renderer draws at a phone pixel ratio (${shot.ratio.toFixed(2)} of the screen's ${DPR})`);
+		h.check(shot.ratio > 1 && shot.ratio <= dpr + 0.01, `${T}: the renderer draws at a phone pixel ratio (${shot.ratio.toFixed(2)} of the screen's ${dpr})`);
+		const ratioNow = () => P.page.evaluate(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))(); return r.getPixelRatio(); });
 		const px = (size) => (size * shot.height) / (2 * Math.tan((shot.fov * Math.PI) / 360) * shot.distance);
 		h.check(
 			SMALL.every((p) => px(p.size) < 8 && px(p.size) * shot.ratio > 2),
@@ -253,7 +260,7 @@ h.run(async () => {
 		// ---- 4. each region really shows its PART, in Play and in Edit ---------------------------
 		// pixels that differ from an empty piece of sky on the same screen row (shot with the region): the part is there (a region also
 		// catches its neighbours: the head's holds the ears), and the region is not one filled block
-		const total = (2 * HALF * DPR) ** 2;
+		const total = (2 * HALF * dpr) ** 2;
 		for (const [label, set] of [['Play', play], ['Edit', editAgain]]) {
 			const filled = {};
 			for (const p of SMALL) filled[p.name] = (await h.frameDelta(P.page, set[p.name].empty, set[p.name].frame, 30)).changed;
@@ -277,11 +284,13 @@ h.run(async () => {
 		h.check(s.dots === 1, `${T}: a part scaled to nothing gets exactly one dot (${s.dots})`);
 		const after = await regions(P, where([PARTS.find((p) => p.name === 'paw-right')]));
 		const dot = await h.frameDelta(P.page, before['paw-right'].frame, after['paw-right'].frame, 24);
-		// a 14 css px disc is ~1040 device px at DPR 2.6; the square was ~1325
-		const disc = Math.PI * (7 * DPR) ** 2;
-		const square = (14 * DPR) ** 2;
+		// a 14 css px disc is ~1040 device px at DPR 2.6 (~1385 at 3); the square was ~1325 (~1764)
+		const disc = Math.PI * (7 * dpr) ** 2;
+		const square = (14 * dpr) ** 2;
 		h.check(dot.changed > disc * 0.6 && dot.changed < (disc + square) / 2, `${T}: the dot is drawn, and it is a disc, not a square (${dot.changed} px; disc ~${Math.round(disc)}, square ~${Math.round(square)})`);
 
+		const ratioEnd = await ratioNow();
+		h.check(Math.abs(ratioEnd - shot.ratio) < 0.01, `${T}: the drawing buffer held its ratio through every comparison (${shot.ratio.toFixed(2)} -> ${ratioEnd.toFixed(2)})`);
 		h.check(h.pageErrors(P).length === 0, `${T}: no page errors (${JSON.stringify(h.pageErrors(P))})`);
 		await h.closePeer(P);
 	}

@@ -126,6 +126,16 @@ const swing = (page, name, ms) =>
 			}),
 		{ name, ms }
 	);
+/** wire-info-batch: messages that ARRIVED on a page since the last reset, per type (sceneBudget's wire counters;
+ * an envelope counts once) @param {any} page @param {boolean} [reset] */
+const wireIn = (page, reset) =>
+	page.evaluate((r) => {
+		const b = window.__tp.test.v1.sceneBudget;
+		if (r) { b.resetWireStats(); return null; }
+		/** @type {Record<string, number>} */ const by = {};
+		for (const row of b.wireStats().rows) if (row.in) by[row.type] = row.in;
+		return by;
+	}, !!reset);
 /** a uuid by exact name on a page @param {any} page @param {string} name */
 const uuidOn = (page, name) =>
 	page.evaluate((n) => {
@@ -172,11 +182,13 @@ h.run(async () => {
 		await ask('delete_objects', { uuids: [probe.created?.[0]?.uuid] });
 
 		console.log('\n=== 6. the lamp in ONE call ===');
+		await wireIn(C.page, true);
 		const t6 = Date.now();
 		const lamp = await ask('create_objects', LAMP());
 		console.log('     lamp answer (' + (Date.now() - t6) + ' ms, ' + JSON.stringify(lamp).length + ' B): ' + short(lamp));
 		h.check(!lamp.error && Object.keys(lamp.created ?? {}).join() === 'base,arm,shade' && Object.keys(lamp.groups ?? {}).join() === 'head,lamp' && lamp.rig?.length === 1 && lamp.clip?.clip === 'Nod' && lamp.clip?.parts?.includes('head'), '6. one call answers created {base, arm, shade}, groups {head, lamp}, rig [1 id], clip Nod on head');
 		await bothHave(LAMP_ROWS, '6. host and peer hold the same tree: 3 objects, 2 groups, 1 constraint on head');
+		console.log('     wire in at the peer, lamp build: ' + JSON.stringify(await wireIn(C.page)));
 		const sw = await swing(C.page, 'head', 2500);
 		h.check(sw.n >= 5 && sw.max > 10, '6. the clip plays on the PEER: the head turns ' + sw.max + ' degrees over ' + sw.n + ' drawn frames');
 
@@ -253,6 +265,7 @@ h.run(async () => {
 		const groups = Array.from({ length: 50 }, (_, k) => ({ name: 'g' + k, members: [0, 1, 2, 3].map((j) => 'b' + (k * 4 + j)) }));
 		const rig = Array.from({ length: 32 }, (_, k) => ({ object: 'b' + (k * 4), kind: 'limit', y: [-20, 20] }));
 		const clip = { object: 'g0', clip: 'Spin', tracks: [{ part: 'b1', keys: [{ t: 0, rot: [0, 0, 0] }, { t: 1, rot: [0, 90, 0] }] }] };
+		await wireIn(C.page, true);
 		const t13 = Date.now();
 		const big = await ask('create_objects', { objects, groups, rig, clip });
 		const ms13 = Date.now() - t13;
@@ -285,6 +298,7 @@ h.run(async () => {
 		const rateRefused = (page) => page.evaluate(() => window.__stores?.peerRateGate?.rateGateStats?.()?.refused ?? -1);
 		const [rA, rC] = [await rateRefused(A.page), await rateRefused(C.page)];
 		h.check(rA === 0 && rC === 0, '13. no receiver refused an edit of the build (rate gate): host ' + rA + ', peer ' + rC);
+		console.log('     wire in at the peer, 200-object build: ' + JSON.stringify(await wireIn(C.page)));
 		const over = await ask('create_objects', { objects: [...objects, { kind: 'primitive', primitive: 'Box', name: 'b200' }], groups: [{ name: 'x', members: ['b0'] }] });
 		h.check(/at most 200 objects/.test(String(over.error)) && /"objects"|at.{0,4}objects/.test(JSON.stringify(over)), '13. 201 objects are refused by the check: ' + short(over));
 	} finally {

@@ -2,7 +2,7 @@
 // framework) driving two/three real browser contexts through the public
 // PeerJS cloud — see README.md for the recipe and gotchas.
 
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const URL = process.env.APP_URL || 'https://theprototype.app:5173/';
 /** 49 J2: a cloud plugin URL loaded into every page (a dev server run as a cloud build) */
@@ -263,6 +263,9 @@ function launch(options = {}) {
 		'--disable-backgrounding-occluded-windows'
 	];
 	const { args = [], ...rest } = options;
+	// E2E_BROWSER=webkit (lane webkit-smoke): the same suite on Playwright's WebKit, the closest stand-in for iOS
+	// Safari. The Chromium switches mean nothing there and WebKit refuses unknown ones, so none are passed.
+	if (process.env.E2E_BROWSER === 'webkit') return webkit.launch({ headless: true, ...rest });
 	return chromium.launch({ headless: true, args: launchArgs([...noThrottle, ...args], process.env.E2E_CHROMIUM_EXTRA_ARGS), ...rest });
 }
 

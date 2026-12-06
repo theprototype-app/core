@@ -309,9 +309,11 @@ export const VALIDATORS = {
 	group: (d) => d.uuid !== undefined,
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
+	// ggp-reply-mark: `re` (optional) = the id of the getnodes this answers, 0 = nobody asked; absent from an older peer
 	nodes: (d) =>
 		isArray(d.nodes) &&
 		isArray(d.edges) &&
+		(d.re === undefined || (Number.isSafeInteger(d.re) && d.re >= 0)) &&
 		(d.replaceGraphs === undefined ||
 			(isArray(d.replaceGraphs) && d.replaceGraphs.length <= 64 && d.replaceGraphs.every((/** @type {any} */ g) => typeof g === 'string' && g.length <= 64))),
 	// 36-sim (found proving B2): graphHash() returns a NUMBER (djb2 >>> 0). Requiring a string

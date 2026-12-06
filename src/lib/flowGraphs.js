@@ -135,7 +135,8 @@ export function copyGraphFrom(doc, toUuid) {
 		peer.send({ type: 'graphcreate', uuid: toUuid });
 		peer.send({
 			type: 'nodes',
-			graphs: { [toUuid]: { nodes: nodes.map(serializeNode), edges: edges.map(serializeEdge) } }
+			graphs: { [toUuid]: { nodes: nodes.map(serializeNode), edges: edges.map(serializeEdge) } },
+			re: 0 // ggp-reply-mark: nobody asked for this
 		});
 	}
 	return true;
@@ -197,7 +198,8 @@ registerHistoryKind('flowgraph', (entry, state) => {
 			if (entry.graph.nodes.length || entry.graph.edges.length)
 				peer.send({
 					type: 'nodes',
-					graphs: { [entry.uuid]: { nodes: entry.graph.nodes.map(serializeNode), edges: entry.graph.edges.map(serializeEdge) } }
+					graphs: { [entry.uuid]: { nodes: entry.graph.nodes.map(serializeNode), edges: entry.graph.edges.map(serializeEdge) } },
+					re: 0
 				});
 		}
 	} else {

@@ -100,7 +100,7 @@ function flushReplaced(queue) {
 		const graphs = {};
 		for (const id of part) graphs[id] = queue.get(id);
 		// `nodes`/`edges` are the scene graph's slot in this message (the validator wants both arrays); empty = untouched
-		peer.send({ type: 'nodes', nodes: [], edges: [], graphs, replaceGraphs: part });
+		peer.send({ type: 'nodes', nodes: [], edges: [], graphs, replaceGraphs: part, re: 0 });
 	}
 }
 

@@ -5,7 +5,7 @@ import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healO
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
-import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
+import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
@@ -2088,6 +2088,7 @@ export class PeerConnection {
 					}
 				} else if(data.type == 'getnodes') {
 					if (privacySplit(conn.peer)) return; // R22 round 35, as `getobjects` above
+					noteNodesAskFrom(data.sender, data.ask); // ggp-reply-mark: the reply echoes the ask's id
 					deferUntilShareChoice('nodes', data.sender, {
 						// R22 round 36 (rooms): resolved rooms, as `getobjects` above
 						theirScene: roomLabelOf(conn.peer),
@@ -2100,7 +2101,7 @@ export class PeerConnection {
 					});
 				} else if(data.type == 'nodes') {
 					preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
-					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer);
+					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer, data.re);
 					noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
 				} else if(data.type == 'nodesync') {
 					applyNodeSync(data);
@@ -2481,8 +2482,8 @@ export class PeerConnection {
 		conn.send({type: 'getobjects', sender: this.peer.id, count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {})})
 		noteSnapshotAsked(conn.peer)
 		conn.send({type: 'gettriggers', sender: this.peer.id})
-		conn.send({type: 'getnodes', sender: this.peer.id})
-		noteNodesAsked(conn.peer) // a reply never reverts a data write we make after this ask
+		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
+		conn.send({type: 'getnodes', sender: this.peer.id, ask: noteNodesAsked(conn.peer)})
 		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
 		conn.send({type: 'getannotations', sender: this.peer.id})
 		conn.send({type: 'getjoints', sender: this.peer.id})

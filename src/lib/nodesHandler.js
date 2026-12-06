@@ -137,13 +137,63 @@ export function dropPeerCursor(peerId) {
 // ggp-authority: an ask is answered ONCE. It used to stay for the life of the link, so every later snapshot from that
 // peer was read as the reply to the join's getnodes: a scene that peer LOADED (same node id, new code) lost each key
 // we had ever written since joining, and this peer went on running the old scene's rules under the new name.
-/** @type {Map<string, number>} peerId -> when we sent it the getnodes it has not answered yet */
-const nodesAskedAt = new Map();
+// ggp-reply-mark: the reply is MARKED. Each getnodes carries an id (`ask`) and the snapshot that answers it echoes
+// the id (`re`); every other snapshot this build sends says `re: 0`. So a snapshot nobody asked for (a scene the peer
+// loaded, a flow it copied, a heal) that lands between an ask and its reply is no longer taken for the reply, and an
+// ask that is never answered (the peer's graphs were empty, it chose not to share) no longer waits for the next
+// unasked snapshot. A peer older than this sends no `re`: for it the rule above stays (the next plain snapshot is the
+// reply), but only for NODES_ASK_MS after the ask; later than that the snapshot is nobody's reply.
+/** an UNMARKED snapshot (an older peer) answers an ask only this long after it was sent */
+export const NODES_ASK_MS = 30000;
+const ASKS_KEPT = 8; // per peer; a marked reply finds its ask however late it comes (a share question can wait minutes)
+/** @type {Map<string, {id: number, at: number}[]>} peerId -> the getnodes we sent it that are not answered yet, oldest first */
+const nodesAsks = new Map();
+let nextAskId = 1 + Math.floor(Math.random() * 0x3fffffff); // not 1: a reloaded page must not match a reply to its old self
+/** @type {Map<string, number>} peerId -> the id of its latest getnodes we have not answered yet */
+const asksToAnswer = new Map();
+/** a wire value is an ask id: a positive safe integer @param {any} v @returns {v is number} */
+const isAskId = (v) => Number.isSafeInteger(v) && v > 0;
 /** @type {Map<string, number>} graphId \n nodeId \n key -> when we last wrote it here */
 const localDataAt = new Map();
-/** we just sent `peerId` a getnodes @param {string} peerId */
+/** we are sending `peerId` a getnodes: the id it must carry as `ask` @param {string} peerId @returns {number} */
 export function noteNodesAsked(peerId) {
-	if (peerId) nodesAskedAt.set(peerId, Date.now());
+	const id = nextAskId++;
+	if (!peerId) return id;
+	const asks = nodesAsks.get(peerId) ?? [];
+	asks.push({ id, at: Date.now() });
+	if (asks.length > ASKS_KEPT) asks.splice(0, asks.length - ASKS_KEPT);
+	nodesAsks.set(peerId, asks);
+	return id;
+}
+/** `peerId` sent us a getnodes with this `ask`: the reply echoes it (an older peer sends none) @param {string} peerId @param {any} ask */
+export function noteNodesAskFrom(peerId, ask) {
+	if (!peerId) return;
+	if (isAskId(ask)) asksToAnswer.set(peerId, ask);
+	else asksToAnswer.delete(peerId);
+}
+/**
+ * Which of our asks does this snapshot from `from` answer? Its time, or undefined for a snapshot nobody asked for.
+ * @param {string | undefined} from @param {any} re the snapshot's mark (undefined = an older peer) @param {boolean} plain no `replaceGraphs`
+ */
+function takeAsk(from, re, plain) {
+	const asks = from ? nodesAsks.get(from) : undefined;
+	if (!from || !asks?.length) return undefined;
+	if (re === undefined) {
+		// an older peer: the next plain snapshot is the reply (a `replaceGraphs` chunk, a flow given, leaves the ask open)
+		const last = asks[asks.length - 1];
+		if (plain) nodesAsks.delete(from);
+		return Date.now() - last.at <= NODES_ASK_MS ? last.at : undefined;
+	}
+	const i = isAskId(re) ? asks.findIndex((a) => a.id === re) : -1;
+	if (i < 0) return undefined; // `re: 0`, or an ask we no longer hold: not a reply, and the open asks stay open
+	const at = asks[i].at;
+	asks.splice(0, i + 1); // the link is ordered: the peer saw the older asks first, and this answers them too
+	if (!asks.length) nodesAsks.delete(from);
+	return at;
+}
+/** tests: the asks to `peerId` still open @param {string} peerId */
+export function nodesAsksOpen(peerId) {
+	return (nodesAsks.get(peerId) ?? []).map((a) => a.id);
 }
 /** @param {string} graphId @param {string} id @param {any} update @param {number | undefined} askedAt */
 function keepLocalWrites(graphId, id, update, askedAt) {
@@ -203,11 +253,9 @@ function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 // 102-int-3: `replace` lists OBJECT graph ids the sender replaced whole (giving a flow to the selection, updating
 // all copies, undoing either): those take the snapshot exactly — a merge would keep the old nodes running beside
 // the new copies. Never the scene graph.
-/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender */
-export function applyNodesSnapshot(nodes, edges, graphs, replace, from) {
-	const askedAt = from ? nodesAskedAt.get(from) : undefined;
-	// the reply is a plain snapshot: a `replaceGraphs` chunk (a flow given, never asked for) leaves the ask open
-	if (from && replace === undefined) nodesAskedAt.delete(from);
+/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender @param {any} [re] its reply mark (ggp-reply-mark; undefined from an older peer) */
+export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re) {
+	const askedAt = takeAsk(from, re, replace === undefined);
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
 		for (const [graphId, graph] of Object.entries(graphs)) {
@@ -314,8 +362,12 @@ export function forgetNodeSyncPeer(peerId) {
 	if (peerId === undefined) {
 		handshakeSyncs.clear();
 		snapshotFrom.clear();
+		nodesAsks.clear();
+		asksToAnswer.clear();
 		return;
 	}
+	nodesAsks.delete(peerId);
+	asksToAnswer.delete(peerId);
 	handshakeSyncs.delete(peerId);
 	snapshotFrom.delete(peerId);
 }
@@ -356,8 +408,7 @@ export function applyNodeSync(data) {
 	if (!conn?.open) return;
 	lastResyncRequest = now;
 	console.log('Node graph differs from ' + data.peerId + ' -- requesting a snapshot');
-	conn.send({ type: 'getnodes', sender: peer.peer.id });
-	noteNodesAsked(data.peerId);
+	conn.send({ type: 'getnodes', sender: peer.peer.id, ask: noteNodesAsked(data.peerId) });
 }
 
 /** @type {any} */
@@ -397,8 +448,10 @@ export function setNodeData(id, data, graphId) {
  * H1 {graphs} map. Waits for our outgoing connection to exist and open --
  * messages sent earlier are dropped by peerjs.
  * @param {string} peerId - The ID of the peer to send the nodes to.
+ * @param {number} [attempt]
+ * @param {number} [re] the ask this answers (replyNodes); 0 = nobody asked (a heal)
  */
-export function sendNodes(peerId, attempt = 0) {
+export function sendNodes(peerId, attempt = 0, re = 0) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
@@ -420,7 +473,7 @@ export function sendNodes(peerId, attempt = 0) {
 	// our connection back to this peer may still be getting (re)established -- retry until it is open
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendNodes(peerId, attempt + 1), 500);
+		if (attempt < 20) setTimeout(() => sendNodes(peerId, attempt + 1, re), 500);
 		return;
 	}
 	console.log('Sending ' + total + ' nodes+edges across ' + Object.keys(graphs).length + ' graphs to ' + peerId);
@@ -428,6 +481,14 @@ export function sendNodes(peerId, attempt = 0) {
 		type: 'nodes',
 		graphs,
 		nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
-		edges: graphs[SCENE_GRAPH]?.edges ?? []
+		edges: graphs[SCENE_GRAPH]?.edges ?? [],
+		re
 	});
+}
+
+/** Answer `peerId`'s getnodes: the snapshot, marked with the ask it answers. @param {string} peerId */
+export function replyNodes(peerId) {
+	const re = asksToAnswer.get(peerId) ?? 0;
+	asksToAnswer.delete(peerId);
+	sendNodes(peerId, 0, re);
 }

@@ -14,16 +14,42 @@ import { helpersHidden } from './helperLayer';
 //
 // So draw the target. Blender's answer to the same problem is the origin dot, which
 // is always there and always clickable; this is that, shown only when an object has
-// become too small to see. The dot is exactly what `sceneHits({tinyProxies:true})`
-// picks, so what you aim at and what you hit are the same point.
+// become too small to see. The dot sits exactly where `sceneHits({tinyProxies:true})`
+// puts its proxy hit, so what you aim at and what you hit are the same point.
+//
+// "Too small to see" means COLLAPSED, not far away (edit-cat-squares, 1.93 owner
+// report): the first rule was "under 8 css px", which on a phone (DPR 2.6) is a
+// 21-device-pixel object in plain view. A cat built from small spheres had its
+// head, ears, eyes and paws each covered by a 14 px flat square from a couple of
+// metres away, in Edit only. See `wantsTinyDot`.
 //
 // SCENE-ROOT and LOCAL: never a child of objectsGroup (golden rule 5 — it would
 // enter GLTF sync and duplicate on connect), never replicated, never saved. The
 // colliderHelpers / cameraHelpers pattern.
 
-/** projected DIAMETER (css px) below which an object gets a dot — the same
+/** projected DIAMETER (css px) below which an object is a CANDIDATE — the same
  * threshold scenePick uses to decide an object needs a proxy hit */
 const TINY_PX = 8;
+/** ...and it gets the dot only when it also draws under this many DEVICE pixels
+ * (nothing of it left on screen to be covered) */
+export const DOT_DEVICE_PX = 2;
+/** ...and is under this size in WORLD units: scaled or animated down to nothing.
+ * A normal small part seen from far away is not lost, it is far: zooming in is
+ * the answer there, and a dot on each part of a distant model buries the model. */
+export const DOT_WORLD_MAX = 0.005;
+
+/**
+ * Does this object get a dot? Only one that has no size left: nothing of it
+ * reaches the screen AND it is collapsed in the world, not merely distant.
+ * @param {number} worldSize largest world-space bounding-box side
+ * @param {number} projectedPx its projected diameter, css px
+ * @param {number} pixelRatio device pixels per css px
+ */
+export function wantsTinyDot(worldSize, projectedPx, pixelRatio) {
+	if (!(worldSize >= 0) || !(projectedPx >= 0)) return false;
+	const ratio = pixelRatio > 0 ? pixelRatio : 1;
+	return projectedPx <= TINY_PX && projectedPx * ratio < DOT_DEVICE_PX && worldSize < DOT_WORLD_MAX;
+}
 const GROUP_NAME = 'tiny-object-markers';
 
 /** @type {any} */
@@ -40,9 +66,7 @@ function ensurePoints(scene) {
 	if (points?.parent === scene) return points;
 	geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
-	points = new THREE.Points(
-		geometry,
-		new THREE.PointsMaterial({
+	const material = new THREE.PointsMaterial({
 			size: 14,
 			sizeAttenuation: false, // a screen-space dot: the object has no size left
 			vertexColors: true, // amber normally, white while selected (set per frame below)
@@ -52,8 +76,15 @@ function ensurePoints(scene) {
 			depthTest: false,
 			transparent: true,
 			opacity: 0.9
-		})
-	);
+	});
+	// a round dot: a bare gl point is a flat square, which reads as a rendering fault
+	material.onBeforeCompile = (/** @type {any} */ shader) => {
+		shader.fragmentShader = shader.fragmentShader.replace(
+			'#include <clipping_planes_fragment>',
+			'#include <clipping_planes_fragment>\n\tif ( length( gl_PointCoord - vec2( 0.5 ) ) > 0.5 ) discard;'
+		);
+	};
+	points = new THREE.Points(geometry, material);
 	points.name = GROUP_NAME;
 	points.renderOrder = 998;
 	points.frustumCulled = false;
@@ -75,6 +106,7 @@ export function updateTinyMarkers() {
 	const renderer = get(globalRenderer);
 	const height = renderer?.domElement?.clientHeight ?? 0;
 	if (!scene || !group || !camera?.isPerspectiveCamera || !height) return;
+	const pixelRatio = renderer.getPixelRatio?.() ?? 1;
 	// 30b P1: an aiming aid for the EDITOR — Interact and Play draw no scaffolding
 	if (helpersHidden()) {
 		if (points) points.visible = false;
@@ -99,7 +131,8 @@ export function updateTinyMarkers() {
 		const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * distance) / height;
 		if (!(perPixel > 0)) continue;
 		_box.getSize(_size);
-		if (Math.max(_size.x, _size.y, _size.z) / perPixel > TINY_PX) continue;
+		const worldSize = Math.max(_size.x, _size.y, _size.z);
+		if (!wantsTinyDot(worldSize, worldSize / perPixel, pixelRatio)) continue;
 		spots.push(_centre.x, _centre.y, _centre.z);
 		tints.push(child.uuid);
 	}

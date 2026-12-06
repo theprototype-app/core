@@ -194,6 +194,11 @@ yourself; env `AGENT_VISION`). A turn makes at most 12 model calls; `--max-steps
 `AGENT_MAX_STEPS`) raises it for slow local models that need more steps. At the cap the reply ends
 with a line saying so, and typing `continue` goes on from there.
 
+A request that carries a key (`--api-key`, `--mesh-key`) is never sent on through a redirect. The
+turn, or the mesh job, ends with one line: `Redirect refused: <server> answered with a redirect to
+<address>; set the base URL to the final address`. Set `--api-url` / `--mesh-url` to that address
+(check http or https, and the path). Endpoints used without a key follow redirects as before.
+
 ### The wire engine
 
 `--engine=wire` skips the browser: a light Node peer (`@roamhq/wrtc` + peerjs, an optional
@@ -247,7 +252,7 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 ## Tests
 
 ```
-npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the wire engine (no network)
+npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the wire engine, keyed requests vs a redirect (no network beyond loopback)
 ```
 
 End to end (in the app repo, against a dev server): `tests/e2e/agent-mcp.test.cjs` — a real MCP

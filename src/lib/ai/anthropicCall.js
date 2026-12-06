@@ -1,7 +1,7 @@
 // 197-anthropic-provider: one Messages API request, for the chat client (same contract as its OpenAI call:
 // phases, deltas, kept text, stats, AiHttpError with retryAfter). The shapes live in anthropicWire.js.
 
-import { AiHttpError } from './aiErrors.js';
+import { AiHttpError, AiRedirectError } from './aiErrors.js';
 import { addUsage, LARGE_REQUEST_TOKENS } from './chatWaitCore.js';
 import { redactRaw } from './errorMap.js';
 import { normalizeEndpointUrl, CHAT_TAILS } from './url.js';
@@ -17,6 +17,25 @@ import {
 	isThinkingReplayRefusal,
 	modelIds
 } from './anthropicWire.js';
+
+/**
+ * provider-redirect: a request that carries the key never follows a redirect (as client.js keyedFetch):
+ * `redirect: 'manual'` stops there and the opaque-redirect answer becomes AiRedirectError.
+ * @param {any} config @param {string} url @param {RequestInit} init @returns {Promise<Response>}
+ */
+async function keyedAnthropicFetch(config, url, init) {
+	const res = await fetch(url, config?.apiKey ? { ...init, redirect: 'manual' } : init);
+	if (res.type === 'opaqueredirect') {
+		let host = '';
+		try {
+			host = new URL(url).host;
+		} catch {
+			/* the message names "the server" */
+		}
+		throw new AiRedirectError(host);
+	}
+	return res;
+}
 
 /** the output cap a model answered with, for the session @type {Map<string, number>} */
 const maxTokensFor = new Map();
@@ -60,7 +79,7 @@ export async function anthropicCall(opts, signal, gotByte, retry = {}) {
 	const wire = JSON.stringify(body);
 	const tokens = Math.round(wire.length / 4);
 	if (onPhase) onPhase('sent', tokens >= LARGE_REQUEST_TOKENS ? { tokens } : undefined);
-	const res = await fetch(anthropicUrl(config, '/messages'), {
+	const res = await keyedAnthropicFetch(config, anthropicUrl(config, '/messages'), {
 		method: 'POST',
 		headers: anthropicHeaders(config),
 		body: wire,
@@ -188,7 +207,7 @@ export async function anthropicCall(opts, signal, gotByte, retry = {}) {
  * @returns {Promise<{models: string[]|null, error: any}>} */
 export async function anthropicModels(config, signal) {
 	try {
-		const res = await fetch(anthropicUrl(config, '/models?limit=1000'), {
+		const res = await keyedAnthropicFetch(config, anthropicUrl(config, '/models?limit=1000'), {
 			headers: anthropicHeaders(config),
 			signal
 		});
@@ -202,7 +221,7 @@ export async function anthropicModels(config, signal) {
 
 /** the smallest request the configured model answers @param {any} config @param {AbortSignal} [signal] @returns {Promise<Response>} */
 export function anthropicProbe(config, signal) {
-	return fetch(anthropicUrl(config, '/messages'), {
+	return keyedAnthropicFetch(config, anthropicUrl(config, '/messages'), {
 		method: 'POST',
 		headers: anthropicHeaders(config),
 		body: JSON.stringify({

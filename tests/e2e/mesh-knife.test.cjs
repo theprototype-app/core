@@ -475,6 +475,45 @@ h.run(async () => {
 		20000
 	);
 
+	// --- mesh-knife-picked: "only picked faces" (Knife options) --------------------
+	// The same pick (the top) and the same line on two boxes: with the option on only the top is cut (and its
+	// neighbours take the new vertices, so it stays watertight); with it off the line cuts all it crosses.
+	const pickedCut = async (/** @type {boolean} */ on) => {
+		await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit?.());
+		await editBox(A.page);
+		await A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const tris = s.faceEdit.readTriangles(window.__box.geometry);
+			const top = tris.map((t, i) => (t.every((c) => Math.abs(c.y - 1) < 1e-6) ? i : -1)).filter((i) => i >= 0);
+			s.faceEdit.faceEditSelectedTris.set(top);
+			s.faceEdit.setFaceOp('knife');
+			s.meshToolParams.focusTool('knife');
+		});
+		const box = A.page.locator('#knife-only-picked');
+		await box.waitFor({ state: 'visible', timeout: 10000 });
+		if ((await box.isChecked()) !== on) await box.click();
+		return A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const fe = s.faceEdit;
+			let camera;
+			s.globalCamera.subscribe((c) => (camera = c))();
+			const v = window.__box.localToWorld(new s.THREE.Vector3(0, 1, 0)).project(camera);
+			const mid = [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+			const ok = fe.knifeCut([mid[0] - 600, mid[1]], [mid[0] + 600, mid[1]]);
+			const tris = fe.readTriangles(window.__box.geometry);
+			const flat = (y) => tris.filter((t) => t.every((c) => Math.abs(c.y - y) < 1e-6)).length;
+			return { ok, total: tris.length, top: flat(1), bottom: flat(-1), option: s.meshToolParams.toolParams().knifeOnlyPicked };
+		});
+	};
+	const limited = await pickedCut(true);
+	const oddLimited = await oddEdges(A.page);
+	const through = await pickedCut(false);
+	h.check(limited.option === true && through.option === false, 'the Knife options checkbox "only picked faces" sets the option (on ' + limited.option + ', off ' + through.option + ')');
+	h.check(limited.ok && limited.top > 2, `only picked faces: the picked top is cut (${limited.top} triangles on it, ${limited.total} in all)`);
+	h.check(oddLimited === 0, `...and the mesh stays watertight (${oddLimited} odd edges): the neighbours take the new vertices`);
+	h.check(through.ok && through.total > limited.total, `counterfactual: with the option off the same line cuts more (${through.total} triangles against ${limited.total})`);
+	await A.page.evaluate(() => window.__tp.test.v1.meshToolParams.resetToolParams());
+
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit?.());
 	await h.finish(browser);
 });

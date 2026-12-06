@@ -380,7 +380,8 @@ export const DEBUG_HOOKS = [
 	['peerApproval', () => import('./peerApproval')],
 	['inviteStore', () => import('./inviteStore')],
 	['agentLog', () => import('./agentLog')],
-	['agentLogRecorder', () => import('./agentLogRecorder.js')], // mesh-undo-agents: heldSteps (what the log's lines keep)
+	// mesh-undo-agents: heldSteps (what the log's lines keep)
+	['agentLogRecorder', () => import('./agentLogRecorder.js')],
 	// 56 C1: the agent chat window; `tpchatStore` = the same module as `tpchats` below (56-chat's suites read it by this name)
 	['agentChat', () => import('./agentChat')],
 	['tpchatStore', () => import('./chat/tpchatStore.js')],

@@ -156,6 +156,9 @@ function withCutFields(r, base) {
 	if (trans) out.trans = trans;
 	const fade = clamp(num(r.fadeOut, 0), 0, base.dur);
 	if (fade > 0) out.fadeOut = fade;
+	// 77 K4: a sound's volume curve (curveCore keys in item seconds, 0..2); an empty one is no field
+	delete out.vol;
+	if (Array.isArray(r.vol) && r.vol.length) out.vol = normalizeCurve('number', r.vol).map((k) => ({ ...k, v: clamp(k.v, 0, 2) }));
 	return out;
 }
 

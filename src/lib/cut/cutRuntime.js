@@ -426,6 +426,18 @@ export function cutPending() {
 	return clipsPending();
 }
 
+/**
+ * 77 K6: may the export capture this frame? The runtime is installed (the player loads it on the first
+ * scrub), no clip frame is still decoding and no visible title is still laying out its glyphs (troika
+ * syncs off the main thread: a frame taken mid-sync would show the title a frame late).
+ */
+export function cutReady() {
+	if (!unhook || !state) return false;
+	if (clipsPending()) return false;
+	for (const t of state.texts.values()) if (t.main.visible && (/** @type {any} */ (t.main)._isSyncing || /** @type {any} */ (t.sub)._isSyncing)) return false;
+	return true;
+}
+
 /** test / debug view */
 export function cutDebug() {
 	return {

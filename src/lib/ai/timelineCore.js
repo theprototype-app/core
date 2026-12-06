@@ -64,6 +64,19 @@ function cutSpec(raw, where) {
 	}
 	if (raw.fadeOut !== undefined && raw.fadeOut !== null) out.fadeOut = num(raw.fadeOut, where + '.fadeOut');
 	if (raw.in !== undefined) out.in = num(raw.in, where + '.in');
+	// 77 K4: a sound's volume curve, [{t (item seconds), v (0..2 x gain)}], linear between keys; null / [] = none
+	if (Array.isArray(raw.vol) && raw.vol.length) {
+		if (raw.vol.length > MAX_KEYS) refuse(where + '.vol: at most ' + MAX_KEYS + ' keys');
+		out.vol = raw.vol.map((/** @type {any} */ k, /** @type {number} */ n) => ({ t: num(k?.t, where + '.vol[' + n + '].t'), v: num(k?.v, where + '.vol[' + n + '].v'), i: 'linear' }));
+	} else if (raw.vol !== undefined && raw.vol !== null && !Array.isArray(raw.vol)) refuse(where + '.vol: a list of {t, v} (seconds into the item, level 0..2)');
+	return out;
+}
+
+/** 77 K4: a track's mix role in the tool's words: voice (dialogue) and duck (0..1, true = 0.3, false = off) @param {any} raw @param {string} where */
+function mixSpec(raw, where) {
+	const out = /** @type {any} */ ({});
+	if (raw.voice !== undefined) out.voice = !!raw.voice;
+	if (raw.duck !== undefined && raw.duck !== null) out.duck = typeof raw.duck === 'boolean' ? raw.duck : Math.min(1, Math.max(0, num(raw.duck, where + '.duck')));
 	return out;
 }
 
@@ -218,7 +231,7 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		// 110: a caption with no sound is a subtitle (the player shows it, sequencePlayer startAudio)
 		const s = !raw.sound && caption ? { hash: '', name: '' } : ctx.sound(raw.sound);
 		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there; a caption alone needs no sound)');
-		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
+		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}), ...cutSpec(raw, where) });
 	}
 	// 77 C1: a subtitle cue
 	if (kind === 'caption') {
@@ -293,7 +306,7 @@ export function trackFromSpec(raw, ctx, where) {
 	}
 	const list = raw.items ?? raw.shots ?? raw.clips ?? raw.events ?? [];
 	if (!Array.isArray(list)) refuse(where + '.items: a list');
-	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')), ...(raw.story ? { story: true } : {}) });
+	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')), ...(raw.story ? { story: true } : {}), ...(kind === 'audio' || kind === 'video' ? mixSpec(raw, where) : {}) });
 }
 
 /** 110: a property track's keys as written (the tool's [{t, v, ease}]), kept so a style can be taken off @param {any[]} keys */
@@ -401,6 +414,11 @@ export function editSequenceDoc(seq, args, all, ctx) {
 		if (tr) {
 			if (c.name !== undefined) tr.name = String(c.name).slice(0, 80);
 			if (c.muted !== undefined) tr.muted = !!c.muted;
+			if (c.voice !== undefined || c.duck !== undefined) {
+				if (tr.kind !== 'audio' && tr.kind !== 'video') refuse(where + ': voice / duck go on an audio or video track');
+				Object.assign(tr, mixSpec(c, where));
+				if (c.duck === null) tr.duck = false;
+			}
 			if (c.keys !== undefined) {
 				if (tr.kind !== 'prop') refuse(where + ': keys go on a property track');
 				const p = toolPathForTrack(tr);
@@ -421,6 +439,7 @@ export function editSequenceDoc(seq, args, all, ctx) {
 			// 77: null takes a transition / fade off (a cut again)
 			if (c.trans === null) delete t.items[at].trans;
 			if (c.fadeOut === null || c.fadeOut === 0) delete t.items[at].fadeOut;
+			if (c.vol === null || (Array.isArray(c.vol) && !c.vol.length)) delete t.items[at].vol;
 			changed.push(key);
 			return;
 		}
@@ -471,7 +490,7 @@ function toolPathForTrack(tr) {
 
 /** 77: an item's transition / fade / source start, in the tool's words @param {any} it */
 function cutOf(it) {
-	return { ...(it.trans ? { trans: it.trans } : {}), ...(it.fadeOut ? { fadeOut: it.fadeOut } : {}), ...(it.in ? { in: it.in } : {}) };
+	return { ...(it.trans ? { trans: it.trans } : {}), ...(it.fadeOut ? { fadeOut: it.fadeOut } : {}), ...(it.in ? { in: it.in } : {}), ...(it.vol?.length ? { vol: it.vol.map((/** @type {any} */ k) => ({ t: r3(k.t), v: r3(k.v) })) } : {}) };
 }
 
 /** an item in the tool's words (the shape itemFromSpec reads back) @param {string} kind @param {any} it */
@@ -481,7 +500,7 @@ function publicItem(kind, it) {
 	if (kind === 'video') return { t: it.t, dur: it.dur, clip: it.src, fit: it.fit, opacity: it.opacity, gain: it.gain, ...cutOf(it) };
 	if (kind === 'camera') return { t: it.t, dur: it.dur, camera: it.camera, ...(it.to ? { to: it.to } : {}), ease: it.ease };
 	if (kind === 'anim') return { t: it.t, dur: it.dur, object: it.target, clip: it.clip, speed: it.speed };
-	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}), ...cutOf(it) };
 	return { t: it.t, name: it.name };
 }
 
@@ -506,7 +525,7 @@ export function describeSequence(seq, nameOf, opts = {}) {
 		return out;
 	}
 	out.tracks = s.tracks.map((/** @type {any} */ tr) => {
-		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}), ...(tr.story ? { story: true } : {}), ...(tr.style?.made ? { fromStyle: true } : tr.style?.plain ? { styled: tr.style.plain.length + ' keys as written' } : {}) };
+		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}), ...(tr.story ? { story: true } : {}), ...(tr.voice ? { voice: true } : {}), ...(tr.duck != null && tr.duck !== false ? { duck: tr.duck === true ? 0.3 : tr.duck } : {}), ...(tr.style?.made ? { fromStyle: true } : tr.style?.plain ? { styled: tr.style.plain.length + ' keys as written' } : {}) };
 		if (tr.kind === 'prop') {
 			const p = toolPathForTrack(tr);
 			return { ...head, object: tr.target, objectName: nameOf(tr.target) || '(gone)', path: tr.path === 'quaternion' ? 'rotation' : tr.path, keys: tr.keys.map((/** @type {any} */ k) => ({ t: r3(k.t), v: p.fromCurve(k.v) })) };
@@ -518,7 +537,7 @@ export function describeSequence(seq, nameOf, opts = {}) {
 				const base = { id: it.id, t: r3(it.t), ...(tr.kind === 'event' ? {} : { dur: r3(it.dur) }) };
 				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease, ...(it.beat ? { beat: it.beat, note: it.note ?? '' } : {}) };
 				if (tr.kind === 'anim') return { ...base, object: it.target, objectName: nameOf(it.target) || '(gone)', clip: it.clip || '(its default clip)', speed: it.speed };
-				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}), ...cutOf(it) };
 				// 77: the captions and the cut
 				if (tr.kind === 'caption') return { ...base, text: it.text, ...(it.speaker ? { speaker: it.speaker } : {}) };
 				if (tr.kind === 'title') return { ...base, text: it.text, ...(it.sub ? { sub: it.sub } : {}), preset: it.preset, ...cutOf(it) };

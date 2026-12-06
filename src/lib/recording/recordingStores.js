@@ -17,7 +17,8 @@ export const recordingOpen = writable(false);
  *   elapsed: number, duration: number, frames: number, error: string, result: RecordingResult | null}} RecordingState
  * @typedef {{name: string, url: string, blob: Blob, bytes: number, durationMs: number, width: number,
  *   height: number, fps: number, mime: string, itemId: string | null, savedNote: string,
- *   format?: string, frames?: number, exact?: boolean, encoder?: string, sound?: string | null}} RecordingResult
+ *   format?: string, frames?: number, exact?: boolean, encoder?: string, sound?: string | null,
+ *   written?: number, held?: number, vtt?: {name: string, url: string, cues: number, itemId: string | null, text: string} | null}} RecordingResult
  * (65 M4: `format` mp4|webm|gif|webp|png, `frames` written, `exact` = rendered frame by frame;
  * 102b-sound: `sound` = the audio codec when the file carries the scene's sound, null/absent = silent)
  */

@@ -504,3 +504,37 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 		expect(openPersonQuestions('connector:g_1').map((q) => q.confirmId)).not.toContain(ask.result.confirmId);
 	});
 });
+
+// Follow-up to the 114 review: apps with no name of their own all show one name, so the session's No is per connection
+describe('857 follow-up: a No given to one unnamed app is not another unnamed app\'s', () => {
+	it('the other connection is still asked; the one that was refused stays refused; a named app\'s No is by name', async () => {
+		const seen = [];
+		const x = tab({ runChat: model(['ok'], seen) });
+		const ask = await x.call('assistant_task', { task: 'one' }, 'edit', 'g_anon_a');
+		expect(ask.result.needsConfirm).toBe(true);
+		answerNewestAsk('No');
+		const again = await x.call('assistant_task', { task: 'two' }, 'edit', 'g_anon_a');
+		expect(again.error.code).toBe('refused');
+		expect(again.error.message).toMatch(/answered No to hand-overs from An AI app in this session/);
+		// another connection under the same shown name was never answered: it is asked for itself
+		const other = await x.call('assistant_task', { task: 'three' }, 'edit', 'g_anon_b');
+		expect(other.error, JSON.stringify(other)).toBeUndefined();
+		expect(other.result.needsConfirm).toBe(true);
+		answerNewestAsk('No');
+		// Settings lists the shown name once
+		expect(grants.showGrants().filter((g) => g.kind === 'assistant' && g.app === 'An AI app' && g.answer === 'no')).toHaveLength(1);
+		// a named app: the No holds on every connection of that name
+		await x.call('assistant_task', { task: 'four' }, 'edit', 'g_1');
+		answerNewestAsk('No');
+		expect((await x.call('assistant_task', { task: 'five' }, 'edit', 'g_2')).error.message).toMatch(/answered No to hand-overs from Claude/);
+		expect(seen).toEqual([]);
+	});
+	it('one hand-over card per shown name at a time, as before', async () => {
+		const x = tab({ runChat: model(['ok']) });
+		const ask = await x.call('assistant_task', { task: 'one' }, 'edit', 'g_anon_a');
+		expect(ask.result.needsConfirm).toBe(true);
+		const other = await x.call('assistant_task', { task: 'two' }, 'edit', 'g_anon_b');
+		expect(other.error.message).toMatch(/A hand-over question from An AI app is already on the person's screen/);
+		expect(other.error.message).not.toContain(ask.result.confirmId);
+	});
+});

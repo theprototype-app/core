@@ -3686,7 +3686,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   answers, 5 Dec): `laterRowsAskOnce` (an Always keeps the rows it covered, `show:all-rows`; a later row asks once) and
   `overridesEarlierNo` (`saidNo()`: the grant overturns an earlier No for what it covers). After a No the app is not
   asked again this page (`onAnswer` records it at the press); a confirm re-call without the name still reads its own
-  question (`allAskIds`). Listing: show's preference text names `name all` and got shorter (114,988 -> 114,965 bytes).
+  question (`allAskIds`). Listing: show's preference text got shorter (114,988 -> 114,965 bytes; see FOLLOW-UP below).
   Suites: vitest `allowAll114` (+ `uiState107` pins the new kind); e2e `connector-allow-all-114` (the owner's case through
   the agent package's listing on the fake relay, the card with toasts in the drawer, Settings Revoke, a second app's No,
   the disconnect); agent `catalog.test` 114 rows.
@@ -3701,6 +3701,16 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the read holds (the read then says `allowed: false, status: "ended"`), a disconnect takes an open card down
   (`personAsk.withdrawPersonQuestion`), and a press counts only inside the question's life (`answer()` checks it).
   Suite vitest `allowAll114Review`; e2e sections 6 and 8.
+  FOLLOW-UP (857-followup, 6 Dec): (a) THE OTHER PERSON-QUESTIONS ARE PER CONNECTION TOO for an app with no name of
+  its own: undo_last {press} (`historyTool.answerKey(by, owner)`), play_mode / press_game (`playTool.answerKey(kind,
+  by, owner)`), assistant_task's session No (`handover.js`: the key adds the asker; its one-card slot `openAsk` stays
+  per shown name) and the look kinds' This session (`showGrants.sessionAllowed / allowForSession(kind, app,
+  connection)`, `confirmGate` passes the call's owner). A named app is one app on every connection, as before; the
+  key's third part is the connection, which `grantsList` folds and `revokeGrant` takes back. A NEW per-app page
+  answer follows this shape. (b) THE LISTING DOES NOT NAME `name all` (the flag is off as shipped and is a device's
+  own): the preference LIST's note names it while the flag is on (`prefsTool` ctx `listMore`, showTool
+  `ALL_LIST_NOTE`); listing 114,965 -> 114,917 bytes. Suites: vitest `perConnection857`, rows in `play107b`,
+  `handover108`, `grants107b`, `allowAll114`; agent `catalog.test` 114 row; e2e section 1 and 3.
 - **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
   new tool name, message, history kind or build file; listing -2 B (it may add none).
   · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP

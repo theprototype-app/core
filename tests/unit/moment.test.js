@@ -355,4 +355,36 @@ describe('this device\'s choices (moment-capture-controls)', async () => {
 			expect(prefs.neverSurface(name), name).not.toBe('');
 		expect(prefs.PREFS.some((r) => /moment|logo|record/.test(r.name))).toBe(false);
 	});
+	it('the capture and logo words lock no existing row and change no existing reason', async () => {
+		const prefs = await import('../../src/lib/ai/prefsCore.js');
+		const words = /moment|record|capture|logo|watermark/;
+		// no PREFS row, Settings row, label or page name carries one of the words
+		const names = [
+			...prefs.PREFS.flatMap((r) => [r.name, prefs.prefKey(r.label)]),
+			...prefs.SETTINGS_MAP.flatMap((r) => [r.name, prefs.prefKey(r.label), prefs.prefKey(r.section)]),
+			...prefs.PREPARE_PREFS.map((r) => r.name)
+		];
+		expect(names.filter((n) => words.test(n))).toEqual([]);
+		for (const r of prefs.PREFS) expect(prefs.findPref(r.name), r.name).toBe(r);
+		// a name an older row already answered keeps that row's reason
+		const kept = {
+			'screen capture permission': 'consent and permission answers',
+			'record voice': 'AI keys and providers',
+			'capture export': 'sharing and publishing',
+			'share moment': 'sharing and publishing',
+			'payment record': 'payment',
+			'login record': 'sign-in and account'
+		};
+		for (const [name, surface] of Object.entries(kept)) expect(prefs.neverSurface(name), name).toBe(surface);
+		// the new words give an existing surface, and the list of surfaces did not grow
+		expect(prefs.neverSurface('moment quality')).toBe('privacy');
+		expect(prefs.neverSurface('start recording')).toBe('privacy');
+		expect(prefs.neverSurface('remove logo')).toBe('sharing and publishing');
+		expect(prefs.neverSurface('moment logo')).toBe('sharing and publishing');
+		expect(prefs.neverSurface('watermark')).toBe('sharing and publishing');
+		expect(prefs.NEVER_SURFACES).toHaveLength(8);
+		// `logo` is a whole word
+		expect(prefs.neverSurface('logout')).toBe('');
+		expect(prefs.neverSurface('catalog order')).toBe('');
+	});
 });

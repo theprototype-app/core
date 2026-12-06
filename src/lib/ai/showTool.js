@@ -38,6 +38,7 @@ import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
 import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN, LOCKS_PER_AGENT, LOCK_IDLE_MS } from './together3.js';
+import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
 import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
 import { isAgentSession } from '../inviteStore.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
@@ -1394,7 +1395,9 @@ export async function chatSayTool(args, ctx = {}) {
 		if (!chatSend(text, { agent: by.slice(0, 64) })) return fail('not in a session: there is no Chat to post in');
 		times.push(now);
 		chatTimes.set(by, times);
-		return { said: true, to: 'chat', as: by + ' (agent)', left: CHAT_PER_MIN - times.length };
+		// 113-final Q6b: the host's mute hides these lines from the others (display only); the AI is told, not stopped
+		const muted = connectorMutedPeer(/** @type {any} */ (get(peersStore))?.peer?.id);
+		return { said: true, to: 'chat', as: by + ' (agent)', left: CHAT_PER_MIN - times.length, ...(muted ? { mutedByHost: true, note: 'the host has muted your Chat lines: the others in the session do not see them' } : {}) };
 	};
 	return gateOwnKind('chat', 'chat_say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
 }

@@ -17,7 +17,7 @@
  *   muted: boolean, hidden: boolean, away: string, privateRow: boolean,
  *   hasAvatar: boolean, editingUuid: string, hasLook: boolean,
  *   isAgent: boolean, inviteId: string, requestAsked: boolean, canInvite: boolean,
- *   watching: boolean, agentBusy?: boolean, agentMuted?: boolean
+ *   watching: boolean, agentBusy?: boolean, agentMuted?: boolean, connectorMuted?: boolean
  * }} PeerMenuFacts
  * @typedef {Record<string, (() => void) | undefined>} PeerMenuActions
  */
@@ -81,6 +81,13 @@ export function buildPeerMenuItems(f, a) {
 		row('changes', 'Show their recent changes', 'history', a.recentChanges);
 		row('remove', 'Remove from session…', 'x', a.remove, { danger: true, tooltip: 'They can ask to join again' });
 		row('block', 'Remove and block…', 'lock', a.removeBlock, { danger: true, tooltip: 'Refused for the rest of this session — Allow back in this panel' });
+	}
+	// 113-final Q6b: a person's own connector (their AI in their tab) posts in the Chat; the host / an admin hides its lines
+	if (!f.isAgent && a.connectorMute) {
+		if (!f.canModerate) items.push({ section: 'Moderation' });
+		row('connector-mute', f.connectorMuted ? 'Unmute AI lines' : 'Mute AI lines', f.connectorMuted ? 'message-square' : 'eye-off', a.connectorMute, {
+			tooltip: f.connectorMuted ? 'Show the Chat lines their AI posts again' : 'Hide the Chat lines their AI posts, for everyone — their AI keeps working'
+		});
 	}
 
 	if (f.isAgent) {

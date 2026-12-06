@@ -14,6 +14,7 @@
 	import { isLocked } from '../../stores/sceneStore';
 	import { nameOf, peerColor } from '$lib/lockControl';
 	import { archiveView, viewLog } from '$lib/chat/chatSaves.js';
+	import { mutedConnectors, connectorMutedPeer } from '$lib/connectorMute.js'; // 113-final Q6b
 
 	/** @type {{visible?: boolean}} */
 	let { visible = true }: { visible?: boolean } = $props();
@@ -90,7 +91,12 @@
 	const lines = $derived.by(() => {
 		const list = archive ? archive.lines : $messages;
 		const seen = new Set();
+		const muted = $mutedConnectors;
+		const me = $peers?.peer?.id;
 		return list.filter((m: any) => {
+			// 113-final Q6b: a person's connector lines the host muted are hidden here (display only: kept, and back on Unmute);
+			// the person still sees their own
+			if (m?.agent && m.sender !== me && connectorMutedPeer(m.sender, muted)) return false;
 			if (m?.id == null) return true;
 			if (seen.has(m.id)) return false;
 			seen.add(m.id);

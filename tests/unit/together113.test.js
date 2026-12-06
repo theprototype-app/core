@@ -349,6 +349,21 @@ describe('113-consent row 5: run {action: "say", to: "chat"} (connector, the per
 		expect(r.needsConfirm).toBeUndefined();
 		expect(lines).toEqual([]);
 	});
+	it('113-final Q6b: muted by the host, the line is still sent (display-only mute) and the AI is told', async () => {
+		setTogether3ForTest(true);
+		const { setAlways: always } = await import('../../src/lib/ai/showGrants.js');
+		always('chat', true, 'Claude');
+		const mute = await import('../../src/lib/connectorMute.js');
+		peers.set(/** @type {any} */ ({ peer: { id: 'me1' } }));
+		mute.receiveConnectorMute('host1', { to: 'me1', mute: true }, { host: 'host1' });
+		const r = await say({ to: 'chat', text: 'still here' });
+		expect(r).toMatchObject({ said: true, mutedByHost: true });
+		expect(lines).toEqual([{ text: 'still here', agent: 'Claude' }]);
+		mute.resetConnectorMutes();
+		expect((await say({ to: 'chat', text: 'again' })).mutedByHost).toBeUndefined();
+		revokeGrant('chat', 'Claude');
+		peers.set(/** @type {any} */ (null));
+	});
 	it('asks the chat kind in Q6\'s words; then posts marked as from the agent', async () => {
 		setTogether3ForTest(true);
 		const r = await say({ to: 'chat', text: 'The bridge is done' });

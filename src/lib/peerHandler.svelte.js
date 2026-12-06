@@ -37,6 +37,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
 import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
+import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
 import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
@@ -2309,6 +2310,8 @@ export class PeerConnection {
 					applyAgentUndo(conn.peer, data); // 55 A8: an editor's per-line Undo, to the agent that holds it
 				} else if(data.type == 'agentview') {
 					applyAgentView(conn.peer, data); // 55 A7: where the agent's last screenshot looked
+				} else if(data.type == 'connectormute') {
+					receiveConnectorMute(conn.peer, data); // 113-final Q6b: only the host's / an admin's is believed
 				} else if(data.type == 'agentchat') {
 					// 56: ONE branch for both halves — the window's reducer (56-chat: a request / streamed reply / Stop /
 					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
@@ -2552,6 +2555,7 @@ export class PeerConnection {
 		// 55 A8: the newest agent log lines, so a late joiner's AI window shows what was built
 		sendAgentLogTo(conn);
 		sendAgentChatBacklogTo(conn); // 56 C1: the agent chats so far
+		sendConnectorMutesTo(conn); // 113-final Q6b: whose connector lines the host hid
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
 		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
 		// 55 A9: a moderator hands its block list on, so a blocked re-dial is refused by

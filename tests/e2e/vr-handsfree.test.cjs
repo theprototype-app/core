@@ -322,5 +322,5 @@ h.run(async () => {
 		h.check(r === false && s.state === 'off' && s.notice === IOS_TEXT && (await liveTrack(page)) === null, 'iPhone: startHandsFree refuses: "' + s.notice + '", nothing opened');
 		await page.close().catch(() => {});
 	}
-	await browser.close();
+	await h.finish(browser);
 });

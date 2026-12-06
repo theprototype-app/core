@@ -4,7 +4,7 @@
 // exactly this code. Family 4 = bridge / fill / solidify, family 5 = merge / dissolve / delete, family 6 =
 // subdivide (faces, levels, edges) / symmetrize (mirrorTrisCore).
 import * as THREE from 'three';
-import { appendedQuads, composeFaces } from '$lib/meshTopology.js';
+import { appendedQuads, composeFaces } from '$lib/meshTopologyEdit.js';
 
 /** rounded position key @param {number} x @param {number} y @param {number} z */
 function keyOf(x, y, z) {

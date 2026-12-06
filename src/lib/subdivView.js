@@ -18,6 +18,7 @@ import { storeFaces } from './meshTopology';
 import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
 
 // Stage 2 (DESIGN 4.2 Edit Mesh, 8.2 step 2): LIVE CAGE EDITING. A change of the cage's POSITIONS only (a grab, a
 // vertex drag, a scrub writing in place) re-reads the moved cage columns, evaluates only the rows that read them
@@ -591,4 +592,70 @@ export function viewCounts() {
 /** test seam */
 export function viewState() {
 	return [...entries.values()].map((e) => ({ uuid: e.object.uuid, shown: e.shown, quads: e.quads ?? 0, drawn: !!e.surface?.parent && e.surface.visible }));
+}
+
+// ---- Apply and file export: the editor-only half of subdivProp.js, kept off the boot path ---------------------------
+
+/**
+ * Apply: today's destructive Catmull-Clark (subdivide_smooth, the kernel's one implementation) at the stored level,
+ * then the property off: ONE undo step (a batch unless the caller already holds one).
+ * @param {string} uuid
+ * @returns {Promise<{ ok: true, triangles: number } | { ok: false, error: string }>}
+ */
+export async function applySubdivision(uuid) {
+	const object = get(deps.objectsGroup)?.getObjectByProperty('uuid', uuid);
+	const sd = object ? deps.subdivOf(object) : null;
+	if (!object || !sd) return { ok: false, error: 'this object has no subdivision to apply' };
+	const fe = await deps.loadFaceEdit();
+	const geo = object.geometry;
+	const triCount = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+	const all = Array.from({ length: triCount }, (_, i) => i);
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
+	try {
+		const r = fe.faceOpOnObject(uuid, 'subdivide_smooth', all, { levels: sd.levels });
+		if (!r.ok) return r;
+		deps.setSubdivision(uuid, null);
+		return { ok: true, triangles: r.triangles };
+	} finally {
+		if (own) endHistoryBatch('Apply subdivision');
+	}
+}
+
+/**
+ * The geometry a FILE EXPORT (GLTF, STL, OBJ, 3MF, USDZ) writes for `object`: the subdivided surface at the STORED
+ * level (never this device's clamp), or null for "write the object as it is". A scene SAVE (.tp / .tpscene) keeps the
+ * cage + property instead: only exports for other tools bake. Null when the view is not loaded (nothing subdivided
+ * has been seen) or the build fails (the cage is written, as it is drawn).
+ * @param {any} object @returns {any}
+ */
+export function subdivExportGeometry(object) {
+	const sd = deps?.subdivOf(object);
+	if (!sd || !deps.isSubdivisible(object)) return null;
+	const shown = get(deps.subdivDisplay)[object.uuid]?.shown;
+	if (shown === sd.levels) {
+		const g = surfaceGeometry(object);
+		if (g) return g;
+	}
+	try {
+		return buildSurfaceGeometry(object.geometry, sd.levels, sd.uv, Array.isArray(object.material)).geometry;
+	} catch (err) {
+		console.warn('[subdiv] export: the surface could not be built; the cage is written', err);
+		return null;
+	}
+}
+
+/** the export view patches (exportView.js) for every subdivided mesh under `roots`: the surface, userData without
+ * `subdiv` (a file read back is a plain mesh) @param {any[]} roots @returns {Map<any, { geometry: any, userData: any }>} */
+export function subdivExportPatches(roots) {
+	/** @type {Map<any, { geometry: any, userData: any }>} */
+	const patch = new Map();
+	for (const root of roots)
+		root?.traverse?.((/** @type {any} */ n) => {
+			const g = subdivExportGeometry(n);
+			if (!g) return;
+			const { subdiv: _drop, ...userData } = n.userData;
+			patch.set(n, { geometry: g, userData });
+		});
+	return patch;
 }

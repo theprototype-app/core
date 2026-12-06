@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readTriangles, trisToPositions, trisToGroups, trisToUVs } from '$lib/faceEdit.js';
-import { composeFaces, appendOrigin, appendedQuads } from '$lib/meshTopology.js';
+import { composeFaces, appendOrigin, appendedQuads } from '$lib/meshTopologyEdit.js';
 import * as ops from '$lib/meshOps/index.js';
 import * as soup from './fixtures/soupOps99.js';
 import { fixtureSet } from './fixtures/meshOps99Fixtures.js';

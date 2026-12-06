@@ -16,8 +16,9 @@
 // the cloud plugin records the id on the published scene and on signed-in exports. The OSS app
 // keeps the id in the file and in the badge only; nothing here talks to a server.
 //
-// A LEAF (svelte/store only): sessions, levels, the exporter, the badge and cloudPlugin read it.
+// A LEAF (svelte/store + exportStores, itself a leaf): sessions, levels, the exporter, the badge and cloudPlugin read it.
 import { writable, get } from 'svelte/store';
+import { publishedLink } from './export/exportStores.js';
 
 /** the counter's own id pattern — anything else is not an id we write or trust */
 export const GAME_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -84,6 +85,7 @@ function takeLoadOrigin(payloadId) {
  * @param {any} payload
  */
 export function noteLoadedGame(payload) {
+	noteSceneLeft();
 	const origin = takeLoadOrigin(payload?.id);
 	const gameId = idOr(payload?.gameId);
 	const parentGameId = idOr(payload?.parentGameId);
@@ -93,6 +95,18 @@ export function noteLoadedGame(payload) {
 		return;
 	}
 	gameIdentity.set({ gameId, parentGameId, template, pendingFork: !!origin?.remote && !origin?.keep && !!gameId });
+}
+
+/**
+ * published-link-scene: the scene on screen is no longer the one that was open. What the cloud
+ * plugin last published (exportStores `publishedLink`) belonged to that scene, so it goes: the
+ * Export tab's Embed preset and the clip's Big label would otherwise show the previous scene's
+ * link. Called for every load (`noteLoadedGame`) and by sessions when a joiner takes the host's
+ * scene. A save, an export or an edit never calls it. The plugin sets the link again when it
+ * knows this scene's own (its Publish tab, a publish).
+ */
+export function noteSceneLeft() {
+	if (get(publishedLink) !== null) publishedLink.set(null);
 }
 
 /**

@@ -107,7 +107,7 @@ import { prepareSceneSwitch, sceneArrived } from './sceneSwitch';
 import { APP_VERSION } from './version.js';
 import { oldRulesGame, RETIRED_GAME_NODES } from './oldGameScene.js';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
-import { gameFields, noteLoadedGame } from './gameIdentity.js';
+import { gameFields, noteLoadedGame, noteSceneLeft } from './gameIdentity.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
@@ -2294,6 +2294,8 @@ function resolveGate(opts = {}) {
  */
 function sweepGateWork() {
 	if (!gate) return;
+	// published-link-scene: our work leaves, the host's scene is the one on screen now
+	noteSceneLeft();
 	const group = get(objectsGroup);
 	/** @type {any} */
 	const controls = get(TControls);
@@ -2434,6 +2436,9 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		// unnamed room's private token would name this joiner's world after it, gate it
 		// away from the very host it just joined, and put the token on screen. Measured
 		// exactly that way before the split: the joiner took nothing.
+		// published-link-scene: an empty joiner takes the host's scene, so the link we last
+		// published (another scene's) is no longer this one's
+		if (fromHost) noteSceneLeft();
 		if (fromHost && theirName) {
 			// the hash goes along because the caller has it, and it is what the next
 			// phase's "same scene, same version?" question will be asked with. Adoption
@@ -2921,6 +2926,7 @@ async function joinRoom(room, hash, after) {
 		// publishes the row that says so. (Every caller passes a NAME or this.)
 		if (room) m.adoptSceneIdentity(room, hash);
 		else m.currentLevel.set(null);
+		noteSceneLeft(); // published-link-scene: we stand in the room's scene now
 	} catch {}
 	try {
 		after();

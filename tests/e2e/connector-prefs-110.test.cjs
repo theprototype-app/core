@@ -109,11 +109,11 @@ h.run(async () => {
 	const before = (await toasts()).length;
 	const list = await call(SHOW, pref());
 	const items = res(list).items ?? [];
-	h.check(res(list).count === 20 && items.length === 20 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 20 rows, more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
+	h.check(res(list).count === 21 && items.length === 21 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 21 rows (1.93: + speak_replies), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
 	h.check(items.every((i) => !('value' in i)) && /hidden/.test(String(res(list).summary?.values)), 'no value is shown before the person has answered');
 	h.check(/Never, not even with a question: privacy, safety/.test(String(res(list).summary?.never)), 'the list says what is never changed');
 	const controls = await call(SHOW, pref('controls'));
-	h.check(res(controls).count === 13 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
+	h.check(res(controls).count === 14 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
 	h.check((await toasts()).length === before && (await cards()).length === 0, 'reading the list asked nothing');
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------

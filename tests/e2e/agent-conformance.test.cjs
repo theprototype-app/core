@@ -90,8 +90,11 @@ h.run(async () => {
 	h.check(/no object/.test(badUuid?.updated?.[0]?.error ?? ''), 'an unknown uuid is an error on its row: ' + short(badUuid));
 	const banana = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Banana', name: 'x' }] });
 	h.check(typeof banana?.error === 'string', 'an unknown primitive: a top-level error (nothing was created): ' + short(banana));
-	const negative = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Neg box', params: [-1, 0, 'a'] }] });
+	const negative = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Neg box', params: [-1, 0, 1] }] });
 	h.check(/params\[0\]/.test(negative?.error ?? ''), 'a negative size is refused with the bad index: ' + short(negative));
+	// 1.93 (113 coercion, argsSchema.js): a string where a number goes is refused by the schema first, naming its own index
+	const wordSize = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Word box', params: [1, 1, 'a'] }] });
+	h.check(/params\[2\]/.test(wordSize?.error ?? '') && !wordSize?.created, 'a word for a size is refused with the bad index, nothing made: ' + short(wordSize));
 	const unknownTool = await exec('make_coffee', {});
 	h.check(typeof unknownTool?.error === 'string', 'an unknown tool is an error: ' + short(unknownTool));
 

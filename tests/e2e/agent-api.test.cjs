@@ -430,10 +430,12 @@ h.run(async () => {
 	const grouped = await B.page.evaluate((ids) => window.tpAgent.exec('group_objects', { name: 'G group', memberUuids: ids }), [lampId]);
 	const gName = await B.page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', id)?.name; }, grouped?.groupUuid ?? grouped?.uuid ?? '');
 	h.check(gName === 'G group', `group_objects keeps the given name (${gName}; ${JSON.stringify(grouped).slice(0, 120)})`);
-	const badBox = await B.page.evaluate(() => window.tpAgent.exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [-1, 0, 'a'] }] }));
+	const badBox = await B.page.evaluate(() => window.tpAgent.exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [-1, 0, 1] }] }));
+	const wordBox = await B.page.evaluate(() => window.tpAgent.exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [1, 1, 'a'] }] }));
 	const badHex = await B.page.evaluate(() => window.tpAgent.exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'HexBox', color: '#40ff4060' }] }));
 	h.check(/hex colour/.test(JSON.stringify(badHex?.created?.[0]?.warnings ?? '')), `an 8-digit hex colour is refused with a warning (${JSON.stringify(badHex).slice(0, 160)})`);
-	h.check(!!badBox?.error && /positive/.test(JSON.stringify(badBox)), `a Box of [-1, 0, 'a'] is refused (${JSON.stringify(badBox).slice(0, 160)})`);
+	h.check(!!badBox?.error && /positive/.test(JSON.stringify(badBox)), `a Box of [-1, 0, 1] is refused (${JSON.stringify(badBox).slice(0, 160)})`);
+	h.check(!!wordBox?.error && /params\[2\]/.test(JSON.stringify(wordBox)), `a Box of [1, 1, 'a'] is refused naming params[2] (${JSON.stringify(wordBox).slice(0, 160)})`);
 	// 41's voice-Claude finding: a wire to a socket the node does not have was accepted ("edges": N) and did nothing
 	const wired = await B.page.evaluate(() =>
 		window.tpAgent.exec('create_flow_nodes', {

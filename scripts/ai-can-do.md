@@ -67,6 +67,7 @@ opens the Settings window, and it changes at most 10 a minute.
 | Invert look Y | Controls | Settings ▸ Input | on, off |
 | Stick deadzone | Controls | Settings ▸ Input | 0.05 to 0.4 |
 | Look sensitivity | Controls | Settings ▸ Input | 0.5 to 3 |
+| Speak replies | Controls | Settings ▸ AI ▸ Voice | on, off |
 | Node editor mouse | Controls | Settings ▸ Input | classic, select |
 | Gizmo style | Gizmo | Settings ▸ Scene ▸ Gizmo | auto, separate, all in one, touch puck, box |
 | Handle size | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large |

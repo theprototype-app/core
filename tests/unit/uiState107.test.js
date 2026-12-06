@@ -149,7 +149,7 @@ describe('permissions: the grants list', () => {
 		expect(showGrants()).toEqual([
 			{ kind: 'camera', what: 'move your view', answer: 'always', app: 'Claude' },
 			{ kind: 'panel', what: 'open and close your panels and select things in them', answer: 'this time', app: 'Claude' },
-			{ kind: 'code', what: 'open code for you', answer: 'no', app: 'An AI app' }
+			{ kind: 'code', what: 'open and close code tabs for you', answer: 'no', app: 'An AI app' }
 		]);
 		revokeGrant('camera');
 		expect(alwaysAllowed('camera', 'Claude')).toBe(false);
@@ -207,7 +207,7 @@ describe('permissions: one first-use question for every kind', () => {
 		expect(combinedKinds('camera', 'Claude')).toEqual(['camera', 'panel', 'code']);
 		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
 		expect(ask.needsConfirm).toBe(true);
-		expect(ask.summary).toBe('open and close your panels and select things in them, move your view and open code for you');
+		expect(ask.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
 		expect(ask.choices).toEqual(['Always', 'This time', 'Only this', 'No']);
 		const open = personAskDebug().open.at(-1);
 		expect(open?.summary).toBe(ask.summary);
@@ -241,7 +241,7 @@ describe('permissions: one first-use question for every kind', () => {
 		expect(claude.needsConfirm).toBeUndefined();
 		const gpt = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'ChatGPT' });
 		expect(gpt.needsConfirm).toBe(true);
-		expect(gpt.summary).toBe('open and close your panels and select things in them, move your view and open code for you');
+		expect(gpt.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
 		const mine = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'The assistant' });
 		expect(mine.needsConfirm).toBe(true);
 	});
@@ -260,7 +260,7 @@ describe('permissions: one first-use question for every kind', () => {
 			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0] },
 			{ by: 'Claude' }
 		);
-		expect(cam.summary).toBe('move your view and open code for you');
+		expect(cam.summary).toBe('move your view and open and close code tabs for you');
 		answerNewestAsk('No');
 		const no = await showTool(
 			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0], confirmId: cam.confirmId },

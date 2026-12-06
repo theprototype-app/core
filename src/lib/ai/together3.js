@@ -3,8 +3,9 @@
 //
 // Every group-3 row (Tour prompt, the app's dialogs, close one code tab, session Chat say, per-agent locks, per-peer undo)
 // is built behind the flag and OFF by default: with it off, nothing new asks, nothing new is listed, and the old words
-// stay. The owner approved each item on 4 Dec; the exact WORDS below are the master's proposals (roadmap 113 Q2-Q8),
-// verbatim, and wait for his OK. When he edits words, change ONLY this table; then flip FLAG_DEFAULT.
+// stay. The owner approved each item on 4 Dec and the exact WORDS below (the master's roadmap 113 Q2-Q8, verbatim) on
+// 6 Dec, with Q2 (the on-screen card), Q6a (an invited agent asks its inviter), Q6b (a display-only "Mute AI lines") and
+// Q8 (Undo in Agent activity; k = 0 leaves the second sentence out) as built. Words change ONLY in this table.
 
 import { writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
@@ -12,8 +13,8 @@ import { safeStorage } from '../safeStorage';
 export const FLAG = 'ai-together-3';
 /** this device's switch (tests and the preview build turn it on): '1' = on, '0' = off, absent = FLAG_DEFAULT */
 export const FLAG_KEY = 'tp:flag:' + FLAG;
-/** off until claude:2 relays the owner's OK on the exact words */
-export const FLAG_DEFAULT = false;
+/** on since the owner's OK on the exact words (6 Dec); '0' on a device still turns it off */
+export const FLAG_DEFAULT = true;
 
 /** @type {boolean | null} a unit test's override */
 let forced = null;

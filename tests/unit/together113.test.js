@@ -15,10 +15,13 @@ const { showTool, showToolResetForTest, showToolClockForTest, gateOwnKind, paceN
 afterEach(() => setTogether3ForTest(null));
 
 describe('113-consent: the flag and the ONE words table (master Q2-Q8, verbatim)', () => {
-	it('is off by default', () => {
-		expect(FLAG_DEFAULT).toBe(false);
+	it('is on by default since the owner\'s OK (6 Dec); a device\'s "0" turns it off', () => {
+		expect(FLAG_DEFAULT).toBe(true);
 		setTogether3ForTest(null);
+		expect(together3On()).toBe(true);
+		SafeStore.safeStorage.setItem('tp:flag:ai-together-3', '0');
 		expect(together3On()).toBe(false);
+		SafeStore.safeStorage.removeItem('tp:flag:ai-together-3');
 	});
 	it('says the master\'s sentences word for word', () => {
 		expect(W.tourPrompt('Claude')).toBe('Let Claude show you things faster for 10 minutes? Tour mode: about one step a second. Stop any time.');

@@ -432,10 +432,7 @@ function inviterChatQuestion(from, id) {
 		showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 	}, CONFIRM_TTL_MS);
 	const name = nameOf(from);
-	showToast('Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), [
-		{ label: 'Allow', action: () => answer(true) },
-		{ label: 'No', action: () => answer(false) }
-	], { keep: true });
+	promptHere('Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), answer, 'No');
 }
 
 /**

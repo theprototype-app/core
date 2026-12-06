@@ -190,13 +190,15 @@ function quietFor(key, now = Date.now()) {
  * What only the peer layer can do (peerHandler registers them; absent = nothing is sent):
  * - `me()`: this peer's id; - `newer(to, uuid, rev)`: tell the author of a dropped commit what we hold;
  * - `heal(to, uuid)`: the object as it is here, to one peer; - `toOld(msg)`: down the links without the `mr` cap.
- * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, timer: (fn: () => void, ms: number) => any }}
+ * - `replaced(uuid, words, name)`: my commit of that mesh was replaced by `name`'s (the agent recorder's log line).
+ * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, timer: (fn: () => void, ms: number) => any }}
  */
 export const meshRevHooks = {
 	me: () => /** @type {any} */ (get(peers))?.peer?.id ?? '',
 	newer: null,
 	heal: null,
 	toOld: null,
+	replaced: null,
 	timer: (fn, ms) => setTimeout(fn, ms)
 };
 /** the words of a crossing @param {string} from */
@@ -228,6 +230,7 @@ export function stampMeshCommit(msg, me) {
 	msg.on = cur.by;
 	setMeshRev(msg.uuid, cur.n + 1, me);
 	lastCommit = { uuid: msg.uuid, msg };
+	if (lastReplaced?.uuid === msg.uuid) lastReplaced = null; // a new commit of mine: the note was about the one before
 }
 
 /**
@@ -276,6 +279,7 @@ export function receivePeerMeshGeo(from, stamp, ...args) {
 		const words = meshReplacedWords(from);
 		lastReplaced = { uuid, words, at: Date.now() };
 		showToast(words);
+		meshRevHooks.replaced?.(uuid, words, nameOf(from));
 	}
 	return true;
 }

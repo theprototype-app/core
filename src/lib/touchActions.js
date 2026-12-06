@@ -224,22 +224,44 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
 
 /**
  * @typedef {object} TouchPrefs
- * @property {'auto' | 'always' | 'never'} visibility  auto = `(pointer: coarse)` or a touch seen
+ * @property {'auto' | 'always' | 'autohide' | 'never'} visibility  auto = `(pointer: coarse)` or a touch seen
+ *   play-hud-options: the row offers THREE choices: Shown ('auto'), Auto-hide ('autohide': shown where 'auto' shows
+ *   them, faded out after TOUCH_AUTOHIDE_MS without a touch), Hidden ('never'). 'always' (the old third choice) is still
+ *   read and still means what it did; the row shows it as Shown. Nothing is rewritten: the old on (auto / always) IS
+ *   Shown and the old off (never) IS Hidden (touchVisibilityChoice).
  * @property {boolean} showInEdit  draw the buttons in Edit/Interact too (never the stick)
+ * @property {boolean} showExit    play-hud-options: the X that ends Play on a touch screen (its own row; Esc / Back too)
+ * @property {boolean} showDot     play-hud-options: the centre dot (PlayReticle) in Play, on every device
  * @property {boolean} haptics     103 (H13): READ ONLY by the migration to Settings ▸ Touch feedback (uiHaptics)
  * @property {'game' | 'global'} scope  where "Edit layout" saves: this game, or every game
  */
 
 const PREFS_KEY = 'touchControlsPrefs';
 /** @type {TouchPrefs} */
-export const DEFAULT_TOUCH_PREFS = { visibility: 'auto', showInEdit: false, haptics: true, scope: 'game' };
+export const DEFAULT_TOUCH_PREFS = { visibility: 'auto', showInEdit: false, showExit: true, showDot: true, haptics: true, scope: 'game' };
+const VISIBILITIES = ['auto', 'always', 'autohide', 'never'];
+
+/** play-hud-options: Auto-hide fades the touch controls this long after the last finger lifts (said in the row) */
+export const TOUCH_AUTOHIDE_MS = 4000;
+
+/**
+ * The row's choice for a stored visibility: the migration, as a read. The old on/off was Auto/Always vs Never; on (either)
+ * is Shown, off is Hidden, so no stored value changes. PURE.
+ * @param {unknown} visibility @returns {'auto' | 'autohide' | 'never'}
+ */
+export function touchVisibilityChoice(visibility) {
+	if (visibility === 'never' || visibility === 'autohide') return visibility;
+	return 'auto';
+}
 
 /** @param {any} raw @returns {TouchPrefs} */
 export function coerceTouchPrefs(raw) {
 	const r = raw && typeof raw === 'object' ? raw : {};
 	return {
-		visibility: ['auto', 'always', 'never'].includes(r.visibility) ? r.visibility : DEFAULT_TOUCH_PREFS.visibility,
+		visibility: VISIBILITIES.includes(r.visibility) ? r.visibility : DEFAULT_TOUCH_PREFS.visibility,
 		showInEdit: typeof r.showInEdit === 'boolean' ? r.showInEdit : DEFAULT_TOUCH_PREFS.showInEdit,
+		showExit: typeof r.showExit === 'boolean' ? r.showExit : DEFAULT_TOUCH_PREFS.showExit,
+		showDot: typeof r.showDot === 'boolean' ? r.showDot : DEFAULT_TOUCH_PREFS.showDot,
 		haptics: typeof r.haptics === 'boolean' ? r.haptics : DEFAULT_TOUCH_PREFS.haptics,
 		scope: r.scope === 'global' ? 'global' : 'game'
 	};
@@ -289,6 +311,17 @@ export function touchWanted(visibility, coarse, seen) {
 	if (visibility === 'never') return false;
 	if (visibility === 'always') return true;
 	return coarse || seen;
+}
+
+/**
+ * play-hud-options: does this device draw the X that ends Play? Its OWN choice, no longer the touch controls': Hidden
+ * touch controls used to take the only on-screen way out with them. Shown wherever the touch controls would be (a
+ * touch screen, a touch seen, or the old Always), whatever they are set to. PURE.
+ * @param {Pick<TouchPrefs, 'visibility' | 'showExit'>} prefs @param {boolean} coarse @param {boolean} seen
+ */
+export function exitButtonWanted(prefs, coarse, seen) {
+	if (!prefs.showExit) return false;
+	return prefs.visibility === 'always' || coarse || seen;
 }
 
 /* ------------------------------------------------------------------ layouts ---- */

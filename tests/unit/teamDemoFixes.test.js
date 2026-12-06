@@ -9,7 +9,7 @@ function fake(self = 'agent1', over = {}) {
 	/** @type {any[]} */ const sent = [];
 	let t = 1000;
 	const roster = [
-		{ id: 'host1', name: 'Alex', kind: 'person' },
+		{ id: 'host1', name: 'Ana', kind: 'person' },
 		{ id: 'guest1', name: 'Sam', kind: 'person' },
 		{ id: 'view1', name: 'Vi', kind: 'person' },
 		{ id: 'agent1', name: 'Blender', kind: 'agent' },
@@ -130,8 +130,8 @@ describe('destructive relay: the owner answers first', () => {
 		a.inbox.receive('agent2', req('r2', 'clear it', { from: 'agent2' }));
 		await a.inbox.next(10);
 		a.sent.length = 0;
-		const r = a.inbox.relayAnswer('r2', false, { owner: 'Alex', summary: 'clear the whole scene' });
-		expect(r.text).toBe('No: Alex did not allow me to clear the whole scene. Nothing changed.');
+		const r = a.inbox.relayAnswer('r2', false, { owner: 'Ana', summary: 'clear the whole scene' });
+		expect(r.text).toBe('No: Ana did not allow me to clear the whole scene. Nothing changed.');
 		const told = a.sent.find((m) => m.to === 'agent2' && m.text === r.text);
 		expect(told).toBeTruthy();
 		expect(a.inbox.gate('create_objects', true, {})?.cancelled).toBe(true);

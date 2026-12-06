@@ -3,6 +3,8 @@
 // return the GLB bytes. The agent then pushes them to the session via the
 // `objectfile` raw-bytes message (it can't run three.js). Node 18+ global fetch.
 
+import { keyedFetch } from './keyedFetch.js';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {any} node @param {string} prompt @param {number} seed @returns {any} */
@@ -57,7 +59,7 @@ export async function generateMesh(config, prompt, log = () => {}) {
 		graph = substitute(graph, prompt, seed);
 		const headers = { 'Content-Type': 'application/json' };
 		if (config.apiKey) headers['Authorization'] = 'Bearer ' + config.apiKey;
-		const res = await fetch(base + '/prompt', {
+		const res = await keyedFetch(base + '/prompt', {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ prompt: graph, client_id: 'agt-' + seed })
@@ -69,7 +71,7 @@ export async function generateMesh(config, prompt, log = () => {}) {
 		for (;;) {
 			if (Date.now() > deadline) throw new Error('generation timed out');
 			await sleep(3000);
-			const hres = await fetch(base + '/history/' + encodeURIComponent(j.prompt_id), { headers: authOnly(config) });
+			const hres = await keyedFetch(base + '/history/' + encodeURIComponent(j.prompt_id), { headers: authOnly(config) });
 			if (!hres.ok) continue;
 			const hist = await hres.json();
 			const entry = hist[j.prompt_id];
@@ -78,7 +80,7 @@ export async function generateMesh(config, prompt, log = () => {}) {
 			const ref = findGlb(entry.outputs, config.outputNodeId);
 			if (ref) {
 				const q = new URLSearchParams({ filename: ref.filename, subfolder: ref.subfolder, type: ref.type });
-				const fres = await fetch(base + '/view?' + q.toString(), { headers: authOnly(config) });
+				const fres = await keyedFetch(base + '/view?' + q.toString(), { headers: authOnly(config) });
 				if (!fres.ok) throw new Error('ComfyUI /view ' + fres.status);
 				return { bytes: new Uint8Array(await fres.arrayBuffer()) };
 			}
@@ -88,7 +90,7 @@ export async function generateMesh(config, prompt, log = () => {}) {
 	if (config.kind === 'meshy') {
 		const auth = { Authorization: 'Bearer ' + (config.apiKey || ''), 'Content-Type': 'application/json' };
 		const mk = async (body) => {
-			const r = await fetch(base + '/openapi/v2/text-to-3d', { method: 'POST', headers: auth, body: JSON.stringify(body) });
+			const r = await keyedFetch(base + '/openapi/v2/text-to-3d', { method: 'POST', headers: auth, body: JSON.stringify(body) });
 			if (!r.ok) throw new Error('Meshy create ' + r.status);
 			const jj = await r.json();
 			return jj.result || jj.id;
@@ -99,7 +101,7 @@ export async function generateMesh(config, prompt, log = () => {}) {
 		for (;;) {
 			if (Date.now() > deadline) throw new Error('generation timed out');
 			await sleep(3000);
-			const r = await fetch(base + '/openapi/v2/text-to-3d/' + encodeURIComponent(taskId), { headers: { Authorization: auth.Authorization } });
+			const r = await keyedFetch(base + '/openapi/v2/text-to-3d/' + encodeURIComponent(taskId), { headers: { Authorization: auth.Authorization } });
 			if (!r.ok) continue;
 			const task = await r.json();
 			const st = String(task.status || '').toUpperCase();

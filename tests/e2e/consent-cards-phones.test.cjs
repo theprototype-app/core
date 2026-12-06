@@ -64,13 +64,14 @@ const measure = (p, kind) =>
 		const cut = [...card.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible').length +
 			(card.scrollHeight > card.clientHeight + 1 && getComputedStyle(card).overflowY !== 'visible' ? 1 : 0);
 		const overflowX = card.scrollWidth > card.clientWidth + 1;
+		const wide = overflowX ? [...card.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.right + 1).map((e) => (e.className?.baseVal ?? e.className) + '|' + e.tagName + ':' + Math.round(e.getBoundingClientRect().right - r.right)).slice(0, 4) : [];
 		const buttons = [...card.querySelectorAll('button')].filter((b) => !b.classList.contains('tp-toast-x') && b.offsetParent !== null).map((b) => {
 			const br = b.getBoundingClientRect();
 			const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
 			return { label: (b.textContent || '').trim(), w: Math.round(br.width), h: Math.round(br.height), l: Math.round(br.left), t: Math.round(br.top), r: Math.round(br.right), b: Math.round(br.bottom), onTop: !!hit && (hit === b || b.contains(hit)) };
 		});
 		const vv = window.visualViewport;
-		return { rect: [r.left, r.top, r.right, r.bottom].map(Math.round), vw: innerWidth, vh: vv ? Math.round(vv.height) : innerHeight, cut, overflowX, buttons };
+		return { rect: [r.left, r.top, r.right, r.bottom].map(Math.round), vw: innerWidth, vh: vv ? Math.round(vv.height) : innerHeight, cut, overflowX, wide, buttons };
 	}, kind);
 
 h.run(async () => {
@@ -97,7 +98,7 @@ h.run(async () => {
 				h.check(m.buttons.every((x) => x.h >= 44 && x.w >= 44), `${where}: every button >= 44 px ${JSON.stringify(m.buttons.map((x) => `${x.label}:${x.w}x${x.h}`))}`);
 				h.check(m.buttons.every((x) => x.l >= 0 && x.t >= 0 && x.r <= m.vw + 0.5 && x.b <= m.vh + 0.5), `${where}: every button on screen`);
 				h.check(m.buttons.every((x) => x.onTop), `${where}: nothing over any button`);
-				h.check(m.cut === 0 && !m.overflowX, `${where}: no text cut (cut=${m.cut} overflowX=${m.overflowX})`);
+				h.check(m.cut === 0 && !m.overflowX, `${where}: no text cut (cut=${m.cut} overflowX=${m.overflowX} wide=${JSON.stringify(m.wide)} sw=${m.sw})`);
 			}
 			await P.page.context().close();
 		}

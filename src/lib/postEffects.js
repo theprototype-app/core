@@ -30,6 +30,7 @@ import { aoTierSettings } from './post/finishCore.js';
 // and the look params a sequencer property track may pose (lookProps). boot-diet-195: its per-frame
 // code is the lazy filmLookFrame module; only the camera the chain looks through stays here.
 import { lookCameraUuid } from './filmLook';
+import { LENS_DEFAULTS } from './filmLookCore';
 // L5: a LUT is an Explorer ASSET, so it must ride the content-hash push/pull or a
 // peer (and every late joiner) grades with a missing texture — golden rule 9.
 import { itemByHash, itemBlob, explorerItems } from './explorer';
@@ -531,8 +532,8 @@ registerPostEffect('dof', {
 				{ value: 'manual', label: 'These values' }
 			],
 			hint: 'A camera with a focus target, distance or aperture carries its own; otherwise the values below.' },
-		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: 10 },
-		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: 2.8,
+		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: LENS_DEFAULTS.focus },
+		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: LENS_DEFAULTS.aperture,
 			hint: 'Lower = more blur and a thinner sharp zone.' }
 	],
 	// boot-diet-195: the lens + focus pull run in the lazy film-look module (filmLookFrame); until it lands the

@@ -5,7 +5,8 @@
 // document holds one of these entries. Behaviour is the code postEffects carried before, unchanged.
 import { DepthOfFieldEffect, Effect } from 'postprocessing';
 import { Uniform } from 'three';
-import { dofFromLens, easeFocus, framingAspect, lensOf } from '../filmLookCore';
+import { lensOf } from '../filmLookCore';
+import { dofFromLens, easeFocus, framingAspect } from './filmLookMath';
 import { desiredFocus, lookCameraMarker, lookCameraUuid } from '../filmLook';
 import { LIVE_LOOK, liveLookActive, liveLookValue, setLookResolver } from '../lookProps';
 import { postEffectDef, postStackFor } from '../scenePost';
@@ -51,7 +52,7 @@ uniform float matte;
 uniform float framing;
 uniform float matteOpacity;
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-	// the picture = the camera's framing (centred in the canvas) cut to the matte (filmLookCore.matteBars)
+	// the picture = the camera's framing (centred in the canvas) cut to the matte (filmLookMath.matteBars)
 	float canvas = resolution.x / max(resolution.y, 1.0);
 	float f = framing > 0.0 ? framing : canvas;
 	vec2 frame = canvas > f ? vec2(f / canvas, 1.0) : vec2(1.0, canvas / f);

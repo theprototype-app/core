@@ -2,7 +2,8 @@
 // 77 L1: the film-look leaves — lens normalising, the focus pull, the letterbox matte, and the
 // look properties in 68's registry shape (camera lens fields + live look overrides).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { dofFromLens, lensOf, easeFocus, matteBars, framingAspect, LETTERBOX_PRESETS } from '../../src/lib/filmLookCore.js';
+import { lensOf, LETTERBOX_PRESETS } from '../../src/lib/filmLookCore.js';
+import { dofFromLens, easeFocus, matteBars, framingAspect } from '../../src/lib/post/filmLookMath.js';
 import {
 	LOOK_PROPS,
 	LIVE_LOOK,

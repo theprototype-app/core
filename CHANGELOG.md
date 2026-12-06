@@ -66,8 +66,8 @@
 - Module SDK: `api.audio.onMidi` / `midi()`, `heldNotes`, `onTransport`, `importSample`, `scale: 'log'` on range params. <!-- #861 -->
 
 ### Compatibility
-- **Scene files**: no format change. <!-- CHECK: integrator confirms with compat.sh -->
-- **Sessions**: a peer on 1.92.x still joins and works with 1.93; the new AI features need the peers' tabs on 1.93. <!-- CHECK: late-joiner-compat result -->
+- **Scene files**: no format change.
+- **Sessions**: a peer on 1.92.x still joins and works with 1.93; the new AI features need the peers' tabs on 1.93.
 
 ## 1.92.3 — Agent starts on a machine without Chromium
 

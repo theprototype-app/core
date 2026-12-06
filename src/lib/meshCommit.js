@@ -20,6 +20,9 @@
 import { get } from 'svelte/store';
 import { peers } from '../stores/appStore';
 import { packFaces } from './meshTopology.js';
+import { lookupEditable } from './faceEditState';
+import { isViewer, canEditObject } from './objectPermissions';
+import { stampMeshCommit } from './meshGeoApply';
 
 /**
  * @typedef {{ faceCounts: ArrayBuffer, faceTris: ArrayBuffer }} FaceFields
@@ -84,7 +87,12 @@ export function sendMeshGeo(uuid, positions, fields) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return false;
-	peer.send(meshGeoMessage(uuid, positions, fields));
+	const msg = meshGeoMessage(uuid, positions, fields);
+	// Q10 part 2: my commit is n + 1 over the state I hold. Never for an edit the peers drop anyway (a viewer's own
+	// copy, an object I may not edit): its stamp would tie with a real commit and keep my local mesh
+	const object = lookupEditable(uuid);
+	if (object && !isViewer() && canEditObject(object)) stampMeshCommit(msg, peer.peer?.id);
+	peer.send(msg);
 	return true;
 }
 

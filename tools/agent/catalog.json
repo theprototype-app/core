@@ -10342,7 +10342,7 @@
 						},
 						"bounds": {
 							"type": "object",
-							"description": "optional: only objects inside this WORLD box — by: origin = their position (the default)…",
+							"description": "optional: only objects inside this WORLD box — by: origin = their position…",
 							"properties": {
 								"min": {
 									"type": "array",

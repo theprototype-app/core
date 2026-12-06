@@ -428,5 +428,15 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('102b: the listing brief says it too', /Unpublish are the person/i.test(CONNECTOR_BRIEF.show ?? ''));
 }
 
+// local-tool-compact (Q22): list_scene lists no default values; the fine text keeps them (what_can_you_do)
+{
+	const { withoutDefaults } = await import('../src/listingDiet.js');
+	const fineLs = committed.tools.find((t) => t.name === 'list_scene');
+	const listedLs = committed.connector.tools.find((t) => t.name === 'list_scene');
+	check('Q22: the fine list_scene says its defaults (counterfactual)', /default/i.test(JSON.stringify(fineLs.inputSchema)));
+	check('Q22: list_scene\'s listing has no default value', !!listedLs && !/default/i.test(JSON.stringify(listedLs.inputSchema)));
+	check('Q22: withoutDefaults drops the key and the clauses, nothing else', JSON.stringify(withoutDefaults({ type: 'object', properties: { r: { type: 'number', default: 0.5, description: 'radius (default 0.5); by: origin = where it is, the default; touches' }, b: { description: 'origin (the default), touches' } } })) === JSON.stringify({ type: 'object', properties: { r: { type: 'number', description: 'radius; by: origin = where it is; touches' }, b: { description: 'origin, touches' } } }));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

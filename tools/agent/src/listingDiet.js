@@ -230,6 +230,25 @@ export function leanSchema(schema) {
 }
 
 /**
+ * local-tool-compact (Q22): a schema with its default values taken out — every `default` key, and the default clauses of
+ * its descriptions ("(the default)", "(default 0.5)", ", the default"). Nothing else changes.
+ * @param {any} schema @returns {any}
+ */
+export function withoutDefaults(schema) {
+	if (Array.isArray(schema)) return schema.map(withoutDefaults);
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'default') continue;
+		if (k === 'description' && typeof v === 'string') out[k] = v.replace(/\s*\((?:the )?default\b[^)]*\)/gi, '').replace(/,\s*the default(?=[;,)])/gi, '');
+		else if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, withoutDefaults(s)]));
+		else out[k] = withoutDefaults(v);
+	}
+	return out;
+}
+
+/**
  * 107b-tier3 — a THIRD-TIER action's schema as the listing carries it: no fields but the ones a consent text describes
  * (confirmId / wait, word for word) and the `required` names. The agent reads what_can_you_do {tool, action} first; the
  * tab checks the call against the full schema either way, and its refusal names that call.

@@ -24,7 +24,8 @@ vi.mock('../../src/lib/text3dBuild.js', () => ({
 		owned.add(g);
 		return { geometry: g, info: { triangles: 12 } };
 	},
-	extrudedMaterials: (rec, reuse) => reuse ?? [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()],
+	extrudedMaterials: (rec, reuse) =>
+		reuse ?? [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()],
 	releaseExtruded: () => {}
 }));
 vi.mock('troika-three-text', async () => {
@@ -49,7 +50,8 @@ vi.mock('$lib/objectActions', () => ({ moveObjectToGroup: () => {} }));
 vi.mock('$lib/physics', () => ({ setPhysicsFor: () => {}, physicsShapeChanged: () => {} }));
 
 const { objectsGroup } = await import('../../src/stores/sceneStore');
-const { stampTextPath, applyTextPathTo, bumpTextTurn } = await import('../../src/lib/textPathObject.js');
+const { stampTextPath, applyTextPathTo, bumpTextTurn } =
+	await import('../../src/lib/textPathObject.js');
 const { tickTextPaths } = await import('../../src/lib/textPathRuntime.js');
 const { bakeTextToMesh, applyRemoteBake } = await import('../../src/lib/textPathEdit.js');
 

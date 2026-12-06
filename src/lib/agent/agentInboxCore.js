@@ -151,9 +151,6 @@ export function summarizeThread(earlier, selfId) {
  */
 
 /**
- * @param {InboxDeps} deps
- */
-/**
  * team-demo-fixes (Team demo 3 step 9) — what a call DESTROYS, in a few plain words for the owner's card, or null.
  * Asked only while the running request came from another agent or an AI app (`fromKind: 'agent'`): delete objects,
  * clear the scene, take changes back, replace or delete a file, swap the scene for another.
@@ -175,6 +172,9 @@ export function destructiveCall(name, args) {
 	return null;
 }
 
+/**
+ * @param {InboxDeps} deps
+ */
 export function createInbox(deps) {
 	const now = deps.now ?? (() => Date.now());
 	const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));

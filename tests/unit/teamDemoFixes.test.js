@@ -146,7 +146,7 @@ describe('destructive relay: the owner answers first', () => {
 		await a.inbox.next(10);
 		const held = a.inbox.gate('delete_objects', true, { uuids: ['lamp'] });
 		expect(held?.relayConfirm).toBe(true); // counterfactual: before the answer it waits
-		expect(a.inbox.relayAnswer('r2', true, { call: held.call })).toMatchObject({ ok: true, allowed: true });
+		expect(a.inbox.relayAnswer('r2', true, { call: held?.call })).toMatchObject({ ok: true, allowed: true });
 		expect(a.inbox.gate('delete_objects', true, { uuids: ['lamp'] })).toBeNull(); // the allowed call runs
 		expect(a.inbox.gate('delete_objects', true, { uuids: ['door'] })?.relayConfirm).toBe(true); // another object: a new card
 		expect(a.inbox.gate('clear_scene', true, {})).toMatchObject({ relayConfirm: true, summary: 'clear the whole scene' }); // never rides on it
@@ -184,7 +184,7 @@ describe('destructive relay: the owner answers first', () => {
 		await a.inbox.next(10);
 		const r = a.inbox.gate('clear_scene', true, {});
 		expect(r).toMatchObject({ refused: true, role: 'viewer' });
-		expect(r.relayConfirm).toBeUndefined();
+		expect(r?.relayConfirm).toBeUndefined();
 		const e = fake(); // counterfactual: an editor agent's request gets the card
 		e.inbox.receive('agent2', req('r2', 'clear it', { from: 'agent2' }));
 		await e.inbox.next(10);

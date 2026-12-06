@@ -98,4 +98,5 @@ h.run(async () => {
 	});
 	h.check(prefs.captionsFile === true, `the Recording dialog's "Captions file (.vtt)" box keeps the choice (${prefs.captionsFile})`);
 	h.check(!h.pageErrors(A).length, `no page errors (${h.pageErrors(A).slice(0, 2).join(' | ') || 'none'})`);
+	await h.finish(browser);
 });

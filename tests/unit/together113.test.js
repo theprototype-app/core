@@ -199,7 +199,8 @@ describe('113-consent row 3: run {action: "ui"} lists open dialogs; a private qu
 	it('lists the app\'s own dialog with title, text and buttons; a sign-in / consent / password one without any text', () => {
 		const signIn = new El({ role: 'dialog', 'aria-label': 'Sign in' }, 'Sign in with your email', [new El({ type: 'password' }, '', [], 'input'), btn('Continue', '')]);
 		const consent = new El({ role: 'dialog', 'data-ai-dialog': 'private' }, 'Keep these rooms?', [btn('Yes', '')]);
-		const other = new El({ role: 'dialog', 'aria-label': 'Rename' }, 'New name', [btn('OK', '')]);
+		// fable-read-193: a dialog nobody marked and whose words miss the private list (a join approval) is named, never read
+		const other = new El({ role: 'dialog', 'aria-label': 'Join request' }, 'Sam Carter wants to join from 203.0.113.7', [btn('Approve', ''), btn('Deny', '')]);
 		const hiddenOne = new El({ role: 'dialog', 'aria-label': 'Old' }, 'gone');
 		hiddenOne.hidden = true;
 		const list = openDialogs(/** @type {any} */ (fakeDoc(unsaved('notes.md'), signIn, consent, other, hiddenOne)));
@@ -207,8 +208,9 @@ describe('113-consent row 3: run {action: "ui"} lists open dialogs; a private qu
 			{ kind: 'unsaved', title: 'Save changes?', file: 'notes.md', choices: ['save', 'cancel', 'discard'], text: 'Save changes to notes.md? Save Cancel Discard', buttons: ['Save', 'Cancel', 'Discard'] },
 			{ kind: 'private', title: W.dialogHidden },
 			{ kind: 'private', title: W.dialogHidden },
-			{ kind: 'other', title: 'Rename', text: 'New name OK', buttons: ['OK'] }
+			{ kind: 'other', title: 'Join request' }
 		]);
+		expect(JSON.stringify(list)).not.toMatch(/Sam Carter|203\.0\.113|Approve|Deny/);
 		expect(W.dialogHidden).toBe('a question only you can answer');
 		expect(JSON.stringify(list)).not.toMatch(/email|Keep these rooms/);
 	});

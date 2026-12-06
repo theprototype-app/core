@@ -60,6 +60,17 @@ export function touchedUuids(tool, args, result) {
 export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 	if (READ_ONLY.has(tool)) return null;
 	if (tool === 'import_file' && result?.partial) return null; // 66 S4b: a chunk of an upload is not an action
+	// 102b: the plan, the person's answer, and a whole turn taken back each get a line (plan, answer, result)
+	const planAnswer = result?.status === 'ok' || result?.status === 'change' || (result?.cancelled === true && result?.answer === 'No');
+	if (tool === 'undo_last' && (args?.plan !== undefined || planAnswer) && result && typeof result === 'object') {
+		const said = String(result.plan ?? result.summary ?? '').slice(0, 300);
+		if (result.needsConfirm && !result.reused) return said ? 'proposed a plan: ' + said : null;
+		if (result.ok === true) return 'the person said OK to the plan' + (result.turn ? ' (' + String(result.turn).slice(0, 40) + ')' : '');
+		if (result.change === true) return 'the person asked for a change to the plan';
+		if (result.cancelled === true) return 'the person said no to the plan';
+	}
+	if (tool === 'undo_last' && typeof result?.turn === 'string' && typeof result?.restored === 'string' && arr(result.undone).length)
+		return 'took back the whole turn “' + result.turn.slice(0, 40) + '” (' + count(arr(result.undone).length, 'call') + ')';
 	if (result?.needsConfirm || result?.alreadyApplied) return null; // 85: a question so far, or a repeat of an answered one — the call that applied it has the line
 	const failed = !result || typeof result !== 'object' || (result.error && !result.created && !result.updated);
 	if (failed) return 'tried ' + tool.replace(/_/g, ' ') + ' — ' + String(result?.error ?? 'it failed').slice(0, 80);

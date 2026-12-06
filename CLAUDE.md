@@ -3118,6 +3118,26 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   gates; other args are a new question (an old closure must never apply new args). status gains `access` (look-only |
   edit, from the call scope) and `openQuestions` (both gates' pending asks), so a lost confirmId is found, not re-asked.
   Suites: unit `grants107b`, e2e `connector-grants-107b`.
+- **102b — PLAN FIRST, A TURN IS ONE UNDO, MASS DELETE ON THE PERSON'S PRESS** (`agent/planCore.js` pure, `ai/planTurn.js`).
+  `undo_last {plan: {request, add, change, hide, delete, clear, shots}}` changes nothing: the person answers the plan, read as
+  ONE sentence (`say`), in THEIR tab (personAsk: OK / Change / No) or, on an agent page, on the HOST's relayed confirm-gate
+  card (Allow / Deny, no new wire; no host = refused; `gateScenewide(..., {hostOnly: true})` asks the host ALONE, never the
+  admins). `delete` / `hide` are UUIDS: the card shows the scene's own names and counts for them (never the agent's words),
+  what goes stands FIRST and the request last; the relayed summary (`planSummary`) leads with every count so the 160-char cut
+  cannot hide one. OK opens a TURN per caller owner = the recorder's checkpoint `Before: <request>`; plain `undo_last` (no
+  count) restores it through `checkpointTool` (so with other people here the host is asked, like any restore), all or
+  nothing, only that caller's lines; a turn ends at the next plan or after `TURN_TTL_MS`. TIER (roadmap 110): an agent removes
+  at most `PLAN_DELETE_N` (10) objects on its own word BETWEEN TWO PRESSES, counted per caller owner over its calls and by
+  EFFECT: `treeCount` = the object and everything inside it (group then delete counts the members), and `update_objects` rows
+  that take an object out of view (`outOfSight`: visible false, a scale under `SCALE_GONE`, a move over `AWAY_M`) count like a
+  delete. Past it, and for `clear_scene` with anything in the scene, `pressGate` asks on the call's own card (Delete / Hide /
+  Clear, "It has already removed N"); a press runs THAT call (the args the card was shown for) and starts the count again.
+  An OK'd plan covers only the uuids it lists, each once, clear once, for `PLAN_COVER_MS` (10 min). The count never refills by
+  time. The re-run after a press goes through a WeakSet of args objects only tools.js makes (never a flag an agent could
+  send); the gate reads a top-level confirmId only if it gave it (`pressAsks`: a "scene" row's question stays the tool's).
+  NOT counted (known): reparenting under a hidden object, opacity 0, `at` / `snap` moves, code run by `run` or a behaviour.
+  Tool texts never say needsConfirm / confirmId (consent fixture). AI: it is the AI path. Suites: vitest `agentPlan102b`; e2e
+  `agent-plan-102b` (agent package, host + agent page), `connector-plan-102b`.
 - **ROADMAP 85b (85-scene + 85-world + 85-runtime, 85b-int, 1.60) — AGENT TOOLS FOR THE GAME AROUND A SCENE.** Four tool
   modules in `lib/ai/`, each exporting `*_TOOL_NAMES` / `*_READ_TOOLS` / `*_AI_TOOLS` / `*_PROMPT` and one dispatcher that
   `tools.js` calls: `hudTools` (create_hud / edit_hud / list_hud / hud_panel; the first screen added to an EMPTY hud doc is

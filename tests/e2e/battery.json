@@ -452,6 +452,7 @@
 	"setup": {
 		"agent-assist": "agent",
 		"agent-plan-102b": "agent",
+		"agent-relay-refuse": "agent",
 		"agent-bridge": "agent",
 		"agent-chat": "agent",
 		"agent-data-eyes-110": "agent",
@@ -492,6 +493,7 @@
 		"agent-api": 48,
 		"agent-assist": 75,
 		"agent-plan-102b": 240,
+		"agent-relay-refuse": 240,
 		"agent-bones": 300,
 		"agent-bridge": 48,
 		"agent-chat": 89,
@@ -636,6 +638,7 @@
 		"connector-layout-107b": 150,
 		"connector-look-107": 200,
 		"connector-plan-102b": 120,
+		"connector-relay-refuse": 150,
 		"connector-nodes-107b": 90,
 		"connector-shaders-108": 270,
 		"connector-physics": 41,

@@ -43,6 +43,7 @@ import {
 	retractEntry,
 	recordObjectPresence,
 	beginHistoryBatch,
+	historyBatchOpen,
 	endHistoryBatch,
 	undoStack
 } from './history';
@@ -8601,7 +8602,7 @@ export function facePartitionOf(geometry) {
 }
 
 /** the face ops faceOpOnObject runs */
-export const OBJECT_FACE_OPS = /** @type {const} */ (['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip']);
+export const OBJECT_FACE_OPS = /** @type {const} */ (['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', 'duplicate']);
 
 /**
  * Run one face operator on an object's triangles `triIndices` (one region, like a multi-select).
@@ -8609,7 +8610,7 @@ export const OBJECT_FACE_OPS = /** @type {const} */ (['extrude', 'inset', 'move'
  * @param {string} op one of OBJECT_FACE_OPS
  * @param {number[]} triIndices
  * @param {{amount?: number, width?: number, segments?: number, profile?: number, direction?: 'out'|'in', levels?: number,
- *   point?: number[], normal?: number[], clear?: 'inner'|'outer'|null, fill?: boolean}} [options]
+ *   point?: number[], normal?: number[], clear?: 'inner'|'outer'|null, fill?: boolean, shift?: number[]}} [options]
  *   `levels` = subdivide_smooth's Catmull-Clark levels (1-3); `point` / `normal` / `clear` / `fill` = bisect's plane
  *   (object-local) and options
  * @returns {{ok: true, triangles: number, kept: number[] | null} | {ok: false, error: string}}
@@ -8677,12 +8678,26 @@ export function faceOpOnObject(uuid, op, triIndices, options = {}) {
 	} else if (op === 'flip') {
 		next = flipFaceNormals(tris, picked);
 		nextFaces = partition;
+	} else if (op === 'duplicate') {
+		// mesh-tools-tail: the toolbox's Duplicate faces (duplicateSelectedFaces) without a session: the copies are
+		// APPENDED exactly on their source, grouped like it, and are what stays selected (a transform moves them next)
+		// `shift` [x, y, z] (object-local) moves the copies off their source in the same step: a copy left exactly in
+		// place shares its corners' positions with the source, and the position-keyed ops then move both
+		const copyOf = new Map(picked.map((ti, i) => [ti, tris.length + i]));
+		const sh = Array.isArray(options.shift) && options.shift.length === 3 && options.shift.every((n) => Number.isFinite(n)) ? new THREE.Vector3(options.shift[0], options.shift[1], options.shift[2]) : null;
+		const copy = (/** @type {any} */ v) => (sh ? v.clone().add(sh) : v.clone());
+		next = [...tris, ...picked.map((ti) => withSlot([copy(tris[ti][0]), copy(tris[ti][1]), copy(tris[ti][2])], tris[ti].mi, tris[ti].uv))];
+		nextFaces = [...partition];
+		for (const f of partition) {
+			const members = f.filter((ti) => copyOf.has(ti)).map((ti) => /** @type {number} */ (copyOf.get(ti)));
+			if (members.length) nextFaces.push(members);
+		}
 	} else return { ok: false, error: 'unknown face op "' + op + '"' };
 	const before = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(object.geometry) };
 	const after = { positions: trisToPositions(next), groups: trisToGroups(next), uvs: trisToUVs(next), faces: nextFaces };
 	if (after.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(after.positions.length, 'edit') };
 	if (!commitMeshGeoTriple(uuid, before, after)) return { ok: false, error: 'the edit could not be committed' };
-	return { ok: true, triangles: next.length, kept: KEEPS_SELECTION.has(op) ? picked : null };
+	return { ok: true, triangles: next.length, kept: op === 'duplicate' ? picked.map((_, i) => tris.length + i) : KEEPS_SELECTION.has(op) ? picked : null };
 }
 
 /**
@@ -8763,6 +8778,125 @@ function objectKernelCommit(uuid, object, partition, tris, run, options = {}) {
 	if (!commitMeshGeoTriple(uuid, before, after, !!options.op, pick)) return { error: 'the edit could not be committed' };
 	if (faces === out.faces) keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	return result;
+}
+
+// ---- mesh-tools-tail: Separate and the Knife WITHOUT a session (the agent's edit_mesh) -----------------------------
+// The toolbox's own two operators (separateSelectedFaces, knifePolyline) read the live face session and the camera.
+// These read the object's geometry and commit through the same paths: the `object` message + a 'create' entry for the
+// piece, commitMeshGeoTriple for the mesh. No new message, no new history kind.
+
+/**
+ * Separate `triIndices` of a scene mesh into a NEW object (same parent and pose, material clones), and delete them
+ * from the source. The two entries share the caller's history batch (or one of their own): one undo step.
+ * @param {string} uuid @param {number[]} triIndices
+ * @returns {{ok: true, uuid: string, name: string, triangles: number, faces: number} | {ok: false, error: string}}
+ */
+export function separateOnObject(uuid, triIndices) {
+	interruptOpAdjust();
+	const group = get(objectsGroup);
+	const source = group?.getObjectByProperty('uuid', uuid);
+	if (!source?.geometry?.attributes?.position) return { ok: false, error: 'separate works on a mesh in the scene' };
+	const { tris, partition } = facePartitionOf(source.geometry);
+	const ordered = [...new Set(triIndices)].filter((ti) => Number.isInteger(ti) && tris[ti]).sort((x, y) => x - y);
+	if (!ordered.length) return { ok: false, error: 'no faces selected' };
+	if (ordered.length >= tris.length) return { ok: false, error: 'separate: that is the whole mesh; select part of it' };
+	const sub = ordered.map((ti) => tris[ti]);
+	const positions = trisToPositions(sub);
+	if (positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(positions.length, 'edit') };
+	const pieceIndex = new Map(ordered.map((ti, i) => [ti, i]));
+	/** @type {number[][]} */
+	const pieceFaces = [];
+	for (const f of partition) {
+		const members = f.filter((ti) => pieceIndex.has(ti)).map((ti) => /** @type {number} */ (pieceIndex.get(ti)));
+		if (members.length) pieceFaces.push(members);
+	}
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+	const pieceGroups = trisToGroups(sub);
+	for (const g of pieceGroups ?? []) geometry.addGroup(g.start, g.count, g.materialIndex);
+	const pieceUvs = trisToUVs(sub);
+	if (pieceUvs) geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pieceUvs), 2));
+	geometry.computeVertexNormals();
+	if (source.userData.shading === 'smooth') smoothWeldedNormals(geometry);
+	geometry.computeBoundingSphere();
+	storeFaces(geometry, pieceFaces);
+	const material = Array.isArray(source.material)
+		? pieceGroups
+			? source.material.map((/** @type {any} */ m) => m.clone())
+			: (source.material[sub[0].mi ?? 0]?.clone() ?? source.material[0].clone())
+		: source.material.clone();
+	const piece = new THREE.Mesh(geometry, material);
+	piece.name = (source.name || 'Mesh') + ' (part)';
+	piece.castShadow = source.castShadow;
+	piece.receiveShadow = source.receiveShadow;
+	if (source.userData.shading) piece.userData.shading = source.userData.shading;
+	piece.userData.faceEdited = true;
+	piece.position.copy(source.position);
+	piece.quaternion.copy(source.quaternion);
+	piece.scale.copy(source.scale);
+	const parent = source.parent ?? group;
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
+	try {
+		// the delete can refuse (too large, the kernel still loading): it goes first, so a refusal leaves nothing behind
+		const r = faceOpOnObject(uuid, 'delete', ordered);
+		if (!r.ok) return r;
+		parent.add(piece);
+		piece.updateMatrixWorld();
+		recordObjectPresence('create', piece);
+		/** @type {any} */
+		const peer = get(peers);
+		if (peer) peer.send({ type: 'object', element: piece.toJSON(), groupuuid: parent !== group ? parent.uuid : undefined });
+	} finally {
+		if (own) endHistoryBatch('Separate');
+	}
+	pokeScene();
+	return { ok: true, uuid: piece.uuid, name: piece.name, triangles: sub.length, faces: pieceFaces.length };
+}
+
+/** the knife's line, seen along `direction`, as the screen the kernel knife cuts in: 1000 px across the mesh's own
+ * size, so its pixel snaps (6 px to a corner, 3 px to an edge) are 0.6% / 0.3% of the mesh
+ * @param {any[]} tris @param {number[]} direction object-local, need not be unit
+ * @returns {((local: any) => {px: number[], w: number}) | null} null = no direction */
+export function knifeViewOf(tris, direction) {
+	const d = new THREE.Vector3(direction[0], direction[1], direction[2]);
+	if (!(d.lengthSq() > 1e-12)) return null;
+	d.normalize();
+	const up = Math.abs(d.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+	const u = new THREE.Vector3().crossVectors(up, d).normalize();
+	const v = new THREE.Vector3().crossVectors(d, u).normalize();
+	const box = new THREE.Box3();
+	for (const t of tris) for (const c of t) box.expandByPoint(c);
+	const scale = 1000 / Math.max(box.getSize(new THREE.Vector3()).length(), 1e-6);
+	return (local) => ({ px: [local.dot(u) * scale, local.dot(v) * scale], w: 1 });
+}
+
+/**
+ * The Knife on an object: cut along a polyline of object-local points, seen along `direction` (everything the line
+ * crosses from that side is cut, the far side of a closed shape too, like the toolbox's Knife from that view).
+ * @param {string} uuid @param {number[][]} points at least two [x, y, z] @param {number[]} direction
+ * @returns {{ok: true, triangles: number, cut: number, corners: number} | {ok: false, error: string}}
+ */
+export function knifeOnObject(uuid, points, direction) {
+	interruptOpAdjust();
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return { ok: false, error: 'not a mesh' };
+	if (!editSession.ops) return { ok: false, error: KERNEL_LOADING };
+	const tris = readTriangles(object.geometry);
+	if (!tris.length) return { ok: false, error: 'the mesh has no faces' };
+	const project = knifeViewOf(tris, direction);
+	if (!project) return { ok: false, error: 'knife: along is a direction (not [0, 0, 0])' };
+	const line = points.map((p) => project(new THREE.Vector3(p[0], p[1], p[2])).px);
+	let length = 0;
+	for (let i = 1; i < line.length; i++) length += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+	if (length < 4) return { ok: false, error: 'knife: the line is too short seen along that direction (the points lie behind one another: give another along)' };
+	const r = knifeCutCore(tris, line, project);
+	if (!r) return { ok: false, error: 'knife: that line does not cross the mesh' };
+	const before = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(object.geometry) };
+	const after = { positions: trisToPositions(r.tris), groups: trisToGroups(r.tris), uvs: trisToUVs(r.tris), faces: derivePartition(r.tris, pairQuads(r.tris)) };
+	if (after.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(after.positions.length, 'cut') };
+	if (!commitMeshGeoTriple(uuid, before, after, true)) return { ok: false, error: 'the edit could not be committed' };
+	return { ok: true, triangles: r.tris.length, cut: r.cut, corners: r.corners };
 }
 
 /** the face ops whose picked triangles survive at the same indices (moved in place; new ones appended) */

@@ -8,7 +8,7 @@
 // above that mark is this call's — kept by line id, so an editor's per-line Undo can come back
 // here, the only page that holds them.
 import { get } from 'svelte/store';
-import { undoStack, undoEntry, historyBatchOpen } from './history.js';
+import { undoStack, undoEntry, historyBatchOpen, redo, redoSteps } from './history.js';
 import { setAiToolObserver } from './ai/tools.js';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
@@ -34,6 +34,10 @@ const ownLines = (owner) => {
 };
 /** the undo steps of `owner`'s own calls @param {string} owner */
 const ownSteps = (owner) => new Set([...historyOf].filter(([id]) => lineOwner.get(id) === owner).flatMap(([, steps]) => steps));
+/** mesh-tools-tail: the calls undo_last took back that Redo can still bring back, oldest first: the line, its
+ * history entries (now on history's redo stack), whose call it was and when it was undone (local, never sent)
+ * @type {{line: any, steps: any[], owner: string, at: number}[]} */
+const undoneCalls = [];
 let seq = 0;
 let started = false;
 /** 86 B3's `accept`: whether a call is the recorded agent's, from the call's own owner @type {((by?: string, owner?: string) => boolean) | null} */
@@ -313,6 +317,10 @@ function undoLine(line) {
 	let any = false;
 	for (const step of [...steps].reverse()) if (undoEntry(step)) any = true;
 	if (!any) return false;
+	// redo can bring it back only when every step went to history's redo stack (each was on top when undone)
+	const onRedo = redoSteps();
+	const owner = lineOwner.get(line.id);
+	if (owner !== undefined && steps.every((s) => onRedo.includes(s))) undoneCalls.push({ line, steps, owner, at: Date.now() });
 	historyOf.delete(line.id);
 	lineOwner.delete(line.id);
 	publishAgentUndone(line);
@@ -320,10 +328,64 @@ function undoLine(line) {
 }
 
 /**
+ * mesh-tools-tail `undo_last {redo: true}`: bring back this agent's OWN last undone call(s), newest undone first.
+ * Only what history's Redo would do next: the call's steps must be the top of the redo stack (any newer change at
+ * this tab cleared them), and nobody else may have changed the same objects since the undo. All or nothing per call.
+ * @param {number} count @returns {Promise<any>}
+ */
+export async function redoLastCalls(count, opts = /** @type {{preview?: boolean, owner?: string}} */ ({})) {
+	const who = ownerOf(opts.owner);
+	await Promise.all([...settling]);
+	// steps that left the redo stack (a newer change, a scene switch) can never come back: forget them
+	for (let i = undoneCalls.length - 1; i >= 0; i--) if (!undoneCalls[i].steps.every((s) => redoSteps().includes(s))) undoneCalls.splice(i, 1);
+	/** @type {{tool: string, text: string}[]} */
+	const redone = [];
+	/** the redo stack as it would stand after the calls already taken @type {any[]} */
+	let stack = [...redoSteps()];
+	/** @type {typeof undoneCalls} */
+	const take = [];
+	for (let i = undoneCalls.length - 1; i >= 0 && take.length < count; i--) {
+		const call = undoneCalls[i];
+		if (call.owner !== who) break; // another caller's undone call is next in the redo order: not ours to pass
+		const top = stack.slice(-call.steps.length).reverse();
+		if (top.length !== call.steps.length || call.steps.some((s, k) => top[k] !== s)) break;
+		stack = stack.slice(0, -call.steps.length);
+		take.push(call);
+	}
+	if (!take.length) return { redone: [], note: 'There is nothing of yours to redo (only a call undo_last just took back, with no change since).' };
+	const conflicts = undoConflicts(
+		take.map((c) => ({ line: { ...c.line, at: c.at }, uuids: c.steps.reduce((set, s) => entryUuids(s, set), new Set(c.line.uuids ?? [])), local: [] })),
+		peerEditLog(),
+		{ ignoreMovesUntil: simSeenAt, nameOf, peerName: agentName }
+	);
+	if (opts.preview) return conflicts.length ? { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing') } : { preview: true, wouldRedo: take.map((c) => ({ tool: c.line.tool, text: c.line.text })), count: take.length };
+	if (conflicts.length) return { error: conflictWords(conflicts).replace(/^not undone/, 'not redone').replace('undoing', 'redoing'), refused: true, conflicts, redone: [] };
+	/** @type {any} */
+	const p = get(peers);
+	const me = String(p?.peer?.id || 'me').toLowerCase();
+	for (const call of take) {
+		for (let k = 0; k < call.steps.length; k++) redo();
+		const back = call.steps.filter((s) => get(undoStack).includes(s));
+		undoneCalls.splice(undoneCalls.indexOf(call), 1);
+		if (!back.length) break; // Redo was refused (an open Edit Mesh session protects it): the older ones stay
+		// a NEW line, like a call of its own: the undone line stays marked, and this one can be undone again
+		const id = entryId(me, ++seq);
+		historyOf.set(id, back);
+		lineOwner.set(id, who);
+		publishAgentEntry({ ...call.line, id, text: 'redo: ' + call.line.text, at: Date.now(), undone: false, undoable: true });
+		redone.push({ tool: call.line.tool, text: call.line.text });
+		if (back.length < call.steps.length) break;
+	}
+	if (!redone.length) return { error: 'that could not be redone right now (an Edit Mesh session is open?). Nothing was changed.' };
+	return { redone, count: redone.length, ...(redone.length < count ? { note: 'Only ' + redone.length + ' of yours could be redone.' } : {}) };
+}
+
+/**
  * 104 C3: the scene was replaced (the person's `scene` tool): every recorded step addresses objects that are
  * gone, so undo_last and checkpoints end here. The lines stay in the log as a record.
  */
 export function sceneSwitched() {
+	undoneCalls.length = 0;
 	historyOf.clear();
 	lineOwner.clear();
 	checkpoints.clear();
@@ -331,6 +393,7 @@ export function sceneSwitched() {
 
 /** test seam: forget the recorder's state */
 export function resetAgentRecorder() {
+	undoneCalls.length = 0;
 	historyOf.clear();
 	lineOwner.clear();
 	checkpoints.clear();

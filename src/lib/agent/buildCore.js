@@ -172,6 +172,7 @@ export function checkBuild(args, sceneRef) {
 /**
  * @typedef {{
  *   createObject: (spec: any) => any,
+ *   pace?: (edits: number) => Promise<void> | void, // waits until about `edits` more replicated edits fit every receiver's rate limit
  *   copies?: () => any,
  *   sceneRef: (ref: string) => string | null,
  *   locked: (uuid: string) => string | null,
@@ -256,6 +257,7 @@ export async function runBuild(plan, h) {
 	for (let i = 0; i < plan.objects.length; i++) {
 		const spec = plan.objects[i];
 		const key = objectKey(spec, i);
+		if (h.pace) await h.pace(4);
 		const m = h.mark();
 		const r = h.createObject(isName(spec.name) ? { ...spec, name: spec.name.trim() } : spec);
 		if (r?.error || !r?.uuid) {
@@ -293,6 +295,7 @@ export async function runBuild(plan, h) {
 			if (end) return end;
 			continue;
 		}
+		if (h.pace) await h.pace(members.length + 4);
 		const m = h.mark();
 		const r = await h.makeGroup({ name: g.name, members, ...(g.pivot !== undefined ? { pivot: g.pivot } : {}) });
 		const uuid = r?.groupUuid ?? r?.uuid;
@@ -323,6 +326,7 @@ export async function runBuild(plan, h) {
 	const idsOf = (r) => (Array.isArray(r?.set) ? r.set.map((/** @type {any} */ s) => String(s.id)) : []);
 	for (let s = 0; s < live.length; s += 16) {
 		const chunk = live.slice(s, s + 16);
+		if (h.pace) await h.pace(chunk.length * 2 + 4);
 		const r = await h.setRig(chunk.map((x) => x.c));
 		if (r && !r.error) {
 			rigIds.push(...idsOf(r));

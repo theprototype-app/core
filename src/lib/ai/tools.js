@@ -15,7 +15,8 @@ import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
 import { recordObjectPresence, recordTransform, historyMark, rollbackTo, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
-import { beginWireBatch, endWireBatch } from '$lib/wireBatch.js';
+import { beginWireBatch, endWireBatch, flushWireBatch } from '$lib/wireBatch.js';
+import { sendPacer } from '$lib/peerRateLimit';
 import { isBuildCall, checkBuild, runBuild, buildLabel } from '$lib/agent/buildCore.js'; // build-one-call
 import {
 	renameObject,
@@ -1401,16 +1402,19 @@ function sceneRefOf(ref) {
 }
 
 /** build-one-call: how long the last build held its batches open (e2e reads it: the open-batch window) */
-let lastBuildWindow = /** @type {{ownBatch: boolean, batchMs: number, wireMs: number, clipMs: number} | null} */ (null);
+let lastBuildWindow = /** @type {{ownBatch: boolean, batchMs: number, wireMs: number, clipMs: number, pacedMs: number} | null} */ (null);
 export function buildWindow() {
 	return lastBuildWindow;
 }
+
+/** edits kept in hand below every receiver's limit while a build paces (a late arrival, a person's own edit) */
+const PACE_MARGIN = 40;
 
 /**
  * build-one-call: create_objects {objects, groups, rig, clip, onError} -- the check, then objects, groups, rig, clip
  * through the SAME functions the tools call (createOne, group_objects / create_pivot, rig set, animateParts), as ONE
  * history step (folded into an open batch: an assistant prompt, a hand-over) and ONE wire envelope for objects +
- * groups + rig; the clip follows on its own replicated path. The lazy chunks load BEFORE anything opens, so the batch is
+ * groups + rig (split only where it paces under the receivers' rate limit); the clip follows on its own replicated path. The lazy chunks load BEFORE anything opens, so the batch is
  * open across the rig settle and the clip write only.
  * @param {any} args @param {ToolOpts | undefined} opts
  */
@@ -1429,6 +1433,7 @@ async function runBuildCall(args, opts) {
 	const t0 = performance.now();
 	let tWire = 0;
 	let clipMs = 0;
+	let pacedMs = 0;
 	const closeWire = () => {
 		if (!wireOpen) return;
 		wireOpen = false;
@@ -1440,6 +1445,15 @@ async function runBuildCall(args, opts) {
 			sceneRef: sceneRefOf,
 			locked: (u) => (lockedByPeer(u) ? String(lockSkip(u, objectOf(u)) ?? 'that object is being edited by another peer') : null),
 			createObject: (s) => createOne(s),
+			// every receiver drops a sender's edits past its rate limit (Normal: 600 at once, 120 a second), and a
+			// 200-object build sends ~700: send what is held and wait for the refill instead (peerRateLimit.sendPacer)
+			pace: async (edits) => {
+				const ms = sendPacer.waitMs(edits + PACE_MARGIN);
+				if (!ms) return;
+				flushWireBatch();
+				pacedMs += ms;
+				await new Promise((r) => setTimeout(r, ms));
+			},
 			copies: () => duplicateFrom(args),
 			makeGroup: (g) =>
 				g.pivot !== undefined
@@ -1462,7 +1476,7 @@ async function runBuildCall(args, opts) {
 	} finally {
 		closeWire();
 		if (ownBatch) endHistoryBatch(buildLabel(plan));
-		lastBuildWindow = { ownBatch, batchMs: Math.round(performance.now() - t0), wireMs: Math.round(tWire), clipMs: Math.round(clipMs) };
+		lastBuildWindow = { ownBatch, batchMs: Math.round(performance.now() - t0), wireMs: Math.round(tWire), clipMs: Math.round(clipMs), pacedMs };
 	}
 }
 

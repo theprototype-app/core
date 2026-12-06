@@ -280,42 +280,11 @@ h.run(async () => {
 			'13. the second peer holds the 50 groups of 4',
 			60000
 		);
-		// diagnostic (not a check): where the groups went on each page
-		const hist = (page) => page.evaluate(() => {
-			/** @type {any} */ let g;
-			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
-			/** @type {Record<string, number>} */ const by = {};
-			let boxes = 0;
-			g.traverse((/** @type {any} */ o) => { if (/^g\d+$/.test(o.name)) by[o.children.length] = (by[o.children.length] ?? 0) + 1; if (/^b\d+$/.test(o.name)) boxes++; });
-			const errs = (window.__tp.test.v1.wireErrors?.wireErrors?.() ?? []).map((e) => [e.peerId ?? e.peer, e.type, e.count, String(e.sample ?? e.error ?? '').slice(0, 120)]);
-			const ws = window.__tp.test.v1.sceneBudget?.wireStats?.()?.rows;
-			const wire = ws ? Object.fromEntries(ws.filter((r) => /^(object|group|name|batch|lock.*|claim.*|unlock.*)$/.test(r.type)).map((r) => [r.type, r.in + '/' + r.out])) : 'no sceneBudget';
-			/** @type {any} */ let locks = null;
-			window.__tp.test.v1.lockedObjects?.subscribe((x) => (locks = x))();
-			/** @type {any} */ let pc = null;
-			window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
-			const stale = pc?.staleFilter?.stats ? JSON.stringify(pc.staleFilter.stats) : 'n/a';
-			return { stale, groupsByChildren: by, boxes, errs, wire, locks: Array.isArray(locks) ? locks.length : typeof locks };
-		});
-		console.log('     [diag 13] host ' + JSON.stringify(await hist(A.page)) + ' peer ' + JSON.stringify(await hist(C.page)));
-		const where = (page) => page.evaluate((want) => {
-			/** @type {any} */ let g;
-			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
-			/** @type {any[]} */ const out = [];
-			for (const [name, uuid] of Object.entries(want.groups)) {
-				const o = g.getObjectByProperty('uuid', uuid);
-				const n = o ? o.children.length : -1;
-				if (n === 4 && o.name === name) continue;
-				const kids = want.members[name].map((m) => { const b = g.getObjectByProperty('uuid', want.created[m]); return m + '@' + (b ? (b.parent === g ? 'root' : b.parent?.name + '/' + String(b.parent?.uuid).slice(0, 4)) : 'none'); });
-				out.push([name, String(uuid).slice(0, 4), o ? o.name : 'MISSING', o ? o.type : '', n, kids.join(' ')]);
-			}
-			return out.slice(0, 12);
-		}, { groups: big.groups ?? {}, created: big.created ?? {}, members: Object.fromEntries(groups.map((x) => [x.name, x.members])) });
-		console.log('     [diag 13b] host ' + JSON.stringify(await where(A.page)) + '\n     [diag 13b] peer ' + JSON.stringify(await where(C.page)));
-		// diagnostic: a later small edit -- does the missing tail follow it (held in the sender) or stay lost?
-		await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'kick', params: [0.1, 0.1, 0.1], position: [9, 0.05, 9] }] });
-		await new Promise((r) => setTimeout(r, 15000));
-		console.log('     [diag 13c] after a later edit: host ' + JSON.stringify(await hist(A.page)).slice(0, 80) + ' peer ' + JSON.stringify(await hist(C.page)).slice(0, 80));
+		// the receivers' rate gate (peerRateGate: Normal, 600 at once, 120 a second) refused nothing: the build paced
+		// itself (peerRateLimit.sendPacer). Without the pacing a receiver silently dropped the tail of the 50 groups.
+		const rateRefused = (page) => page.evaluate(() => window.__stores?.peerRateGate?.rateGateStats?.()?.refused ?? -1);
+		const [rA, rC] = [await rateRefused(A.page), await rateRefused(C.page)];
+		h.check(rA === 0 && rC === 0, '13. no receiver refused an edit of the build (rate gate): host ' + rA + ', peer ' + rC);
 		const over = await ask('create_objects', { objects: [...objects, { kind: 'primitive', primitive: 'Box', name: 'b200' }], groups: [{ name: 'x', members: ['b0'] }] });
 		h.check(/at most 200 objects/.test(String(over.error)) && /"objects"|at.{0,4}objects/.test(JSON.stringify(over)), '13. 201 objects are refused by the check: ' + short(over));
 	} finally {

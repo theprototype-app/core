@@ -141,6 +141,14 @@ describe('build-one-call: the check (row 1)', () => {
 });
 
 describe('build-one-call: order (row 2)', () => {
+	it('paces before every object, group and rig chunk, asking for that step\'s edits (rate limit, row 13)', async () => {
+		const app = fakeApp();
+		/** @type {any[]} */ const paced = [];
+		await runBuild(plan(LAMP(), app), { ...app.h, pace: (/** @type {number} */ n) => { paced.push(n); app.calls.push('pace ' + n); } });
+		expect(paced).toEqual([4, 4, 4, 5, 7, 6]);
+		expect(app.calls.indexOf('pace 4')).toBe(0);
+		expect(app.calls.indexOf('pace 6')).toBe(app.calls.indexOf('rig 1') - 1);
+	});
 	it('groups written out of order are built children first; the clip is last, after the wire batch closes', async () => {
 		const app = fakeApp();
 		const a = LAMP();

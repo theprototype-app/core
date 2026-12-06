@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { attemptOk, normalise, fingerprints, classify, coverage, e2eFiles, half } = require('../../scripts/ci/battery-desk.cjs');
+const { attemptOk, normalise, fingerprints, classify, coverage, e2eFiles, half, makeQueue, noGpuOf, statusOf, workerHasGpu, noGpuLine } = require('../../scripts/ci/battery-desk.cjs');
 const { counts } = require('../../scripts/ci/battery.cjs');
 const battery = require('../../tests/e2e/battery.json');
 
@@ -113,5 +113,73 @@ describe('battery-desk: green means rc 0 AND no FAIL line (claude:9 test-trust r
 		expect(attemptOk({ rc: 0, ...counts('PASS a\nPASS b\n') })).toBe(true);
 		expect(attemptOk({ rc: 1, ...counts('PASS a\n') })).toBe(false);
 		expect(attemptOk({ rc: null, ...counts('PASS a\n') })).toBe(false);
+	});
+});
+
+describe('battery-desk: desk.gpu suites and a slot with no GPU (gpu-slot-routing, 1.93 tag battery)', () => {
+	const b = { desk: { gpu: ['cinematic-fx', 'cinematic-water'] } };
+	const noCheck = '1 FAILURES (the suite ran no check: nothing was proved)\n';
+	const att = (log, rc = 2) => ({ rc, secs: 1, last: '', fps: [], ...counts(log) });
+
+	it('a desk.gpu suite that ran no check is SKIPPED-no-gpu, not red; an untagged one stays red', () => {
+		const a = att(noCheck);
+		expect(noGpuOf(b, 'cinematic-fx', noCheck, a)).toBe(true);
+		expect(noGpuOf(b, 'node-ux-groups', noCheck, a)).toBe(false);
+		expect(statusOf({ ...a, noGpu: true })).toBe('skip-no-gpu');
+		expect(statusOf(a)).toBe('red');
+	});
+	it('a real red (a PASS or a FAIL row printed) or another rc is not read as no-gpu', () => {
+		expect(noGpuOf(b, 'cinematic-fx', 'PASS a\n' + noCheck, att('PASS a\n' + noCheck))).toBe(false);
+		expect(noGpuOf(b, 'cinematic-fx', 'FAIL b\n' + noCheck, att('FAIL b\n' + noCheck))).toBe(false);
+		expect(noGpuOf(b, 'cinematic-fx', noCheck, att(noCheck, 1))).toBe(false);
+	});
+	it('which slots report a GPU', () => {
+		expect(workerHasGpu('pc:8', false, {})).toBe(true);
+		expect(workerHasGpu('pc:8', false, { E2E_GPU_ALL: 'off' })).toBe(false);
+		expect(workerHasGpu('local', false, {})).toBe(false);
+		expect(workerHasGpu('local', false, { E2E_GPU: '1' })).toBe(true);
+		expect(workerHasGpu('local', true, {})).toBe(true);
+		expect(workerHasGpu('pc:8', false, { BATTERY_GPU: '0' })).toBe(false);
+		expect(workerHasGpu('local', false, { BATTERY_GPU: '1' })).toBe(true);
+	});
+	it('the queue gives a desk.gpu suite only to a worker with a GPU and holds it otherwise', () => {
+		const q = makeQueue(['cinematic-fx', 'node-ux-groups', 'cinematic-water'], new Map(), true, new Set(), new Set(['cinematic-fx', 'cinematic-water']));
+		expect(q.claim('soft', 0, false, false)).toEqual({ name: 'node-ux-groups', kind: 'first' });
+		q.report('soft', 'node-ux-groups', 'first', { rc: 0, secs: 1, pass: 1, fail: 0, last: '', fps: [] });
+		// nothing left a no-GPU worker may run: it is told it is done, the gpu suites stay in the list
+		expect(q.claim('soft', 1, false, false)).toEqual({ done: true });
+		expect(q.left()).toBe(2);
+		expect(q.claim('gpu', 2, false, true)).toEqual({ name: 'cinematic-fx', kind: 'first' });
+	});
+	it('with no GPU worker left the held suites settle as skip-no-gpu: the queue is finished, nothing is lost', () => {
+		const q = makeQueue(['cinematic-fx', 'node-ux-groups'], new Map(), true, new Set(), new Set(['cinematic-fx']));
+		q.claim('soft', 0, false, false);
+		q.report('soft', 'node-ux-groups', 'first', { rc: 0, secs: 1, pass: 1, fail: 0, last: '', fps: [] });
+		expect(q.finished()).toBe(false);
+		expect(q.starve()).toEqual(['cinematic-fx']);
+		expect(q.finished()).toBe(true);
+		expect(q.results.get('cinematic-fx').status).toBe('skip-no-gpu');
+	});
+	it('a ran-no-check first attempt is not retried; its status is skip-no-gpu', () => {
+		const q = makeQueue(['cinematic-fx'], new Map(), true, new Set(), new Set(['cinematic-fx']));
+		q.claim('w', 0, false, true);
+		const r = q.report('w', 'cinematic-fx', 'first', { ...att(noCheck), noGpu: true });
+		expect(r.status).toBe('skip-no-gpu');
+		expect(q.claim('w', 1, false, true)).toEqual({ done: true });
+	});
+	it('diff counts skipped-no-gpu on its own: not green, not NEW, not a plain skip', () => {
+		const run = { name: 'r', commit: 'c', slot: 's', started: 't', results: [res('a', 'pass'), { ...res('cinematic-fx', 'red'), status: 'skip-no-gpu' }] };
+		const c = classify({ tag: 't', commit: 'c', suites: {} }, [run]);
+		expect(c.noGpu).toEqual(['cinematic-fx']);
+		expect(c.skip).toEqual([]);
+		expect(c.fresh).toEqual([]);
+		expect(c.green).toEqual(['a']);
+		expect(noGpuLine([{ name: 'cinematic-fx' }])).toMatch(/^skipped-no-gpu: 1 desk\.gpu suites/);
+	});
+	it('a skip-no-gpu in one run is proved by a pass of the same suite in another run of the set', () => {
+		const mk = (n, r) => ({ name: n, commit: 'c', slot: 's', started: 't', sha: 'x', tree: 'y', desk: 'd', results: r });
+		const c = classify({ tag: 't', commit: 'c', suites: {} }, [mk('r1', [{ ...res('cinematic-fx', 'red'), status: 'skip-no-gpu' }]), mk('r2', [res('cinematic-fx', 'pass')])]);
+		expect(c.noGpu).toEqual([]);
+		expect(c.proved).toEqual(['cinematic-fx']);
 	});
 });

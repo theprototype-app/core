@@ -800,6 +800,64 @@ describe('Q10 part 2: mesh revision stamp', () => {
 	});
 
 	// ---- the residual of the design (section 5): ONE peer's stamp walked up by targeted sends -------------------------------
+	it('U16b: a stamp is kept only for an object that is here: ids a message names beyond the scene leave the table alone', () => {
+		const { a, uuid, editA } = crossing();
+		commit(a, editA);
+		const ghosts = Array.from({ length: 500 }, (_, i) => 'ghost-' + i);
+		/** @type {Record<string, [number, string]>} */
+		const revs = { [uuid]: [1, 'peerA'] };
+		for (const g of ghosts) revs[g] = [5, 'peerA'];
+		const joiner = replica('peerJ', uuid);
+		as(joiner, () => rv.adoptObjectRevs({ type: 'object', element: {}, uuids: [uuid, ...ghosts], revs }, false, a.id));
+		expect([...joiner.revs]).toEqual([[uuid, { n: 1, by: 'peerA' }]]);
+		// a heal names every id: with stamps, and without (an older build's, counted n + 1 by its sender)
+		as(joiner, () => rv.adoptObjectRevs({ type: 'object', element: {}, uuids: [uuid, ...ghosts], override: true, revs }, true, a.id));
+		as(joiner, () => rv.adoptObjectRevs({ type: 'object', element: {}, uuids: [uuid, ...ghosts], override: true }, true, 'old'));
+		as(joiner, () => rv.adoptObjectRevs({ type: 'object', element: { object: { uuid, children: ghosts.map((g) => ({ uuid: g })) } }, override: true }, true, 'old'));
+		expect([...joiner.revs]).toEqual([[uuid, { n: 3, by: 'old' }]]);
+	});
+
+	it('U16c: a handshake for a mesh held before it arrived leaves that mesh without the stamp (stamped or not), so the next commit still applies', () => {
+		const { a, uuid, editA, editB } = crossing();
+		const holder = replica('peerJ', uuid); // holds the mesh, never stamped
+		/** the receive path: what was here before the message, the apply (nothing: it is held), then the stamps */
+		const shakeIn = (msg, override = false) =>
+			as(holder, () => {
+				const had = rv.heldBeforeObject(msg, override);
+				rv.adoptObjectRevs(msg, override, 'peerM', had);
+				return had;
+			});
+		const had = shakeIn({ type: 'object', element: { object: { uuid } }, revs: { [uuid]: [2 ** 31, 'zzz'] } });
+		expect(had?.has(uuid)).toBe(true);
+		expect(holder.revs.has(uuid), 'no stamp without the geometry it describes').toBe(false);
+		expect(receive(holder, commit(a, editA), a.id), 'the next commit of that mesh applies').toBe(true);
+		expect(holder.revs.get(uuid)).toEqual({ n: 1, by: 'peerA' });
+		expect([holder.newer, holder.heals]).toEqual([[], []]);
+		// a mesh that was NOT here before the message takes the stamp it came with
+		const fresh = replica('peerK', uuid);
+		const gone = fresh.group.children[0];
+		fresh.group.remove(gone);
+		const msg = { type: 'object', element: { object: { uuid } }, revs: { [uuid]: [4, 'peerA'] } };
+		as(fresh, () => {
+			const before = rv.heldBeforeObject(msg, false);
+			fresh.group.add(gone); // the apply
+			rv.adoptObjectRevs(msg, false, a.id, before);
+		});
+		expect(fresh.revs.get(uuid)).toEqual({ n: 4, by: 'peerA' });
+		// a heal replaces the object, so it sets the stamp whatever was held (nothing to look up first)
+		expect(as(holder, () => rv.heldBeforeObject({ type: 'object', element: { object: { uuid } }, override: true, revs: { [uuid]: [7, 'peerB'] } }, true))).toBe(null);
+		shakeIn({ type: 'object', element: { object: { uuid } }, override: true, revs: { [uuid]: [7, 'peerB'] } }, true);
+		expect(holder.revs.get(uuid)).toEqual({ n: 7, by: 'peerB' });
+		void editB;
+	});
+
+	it('U16d: the wire check and the table agree on the ceiling', async () => {
+		const { MESH_REV_CEIL, isMeshRev, isMeshRevBy } = await import('../../src/lib/wireValidate.js');
+		expect(MESH_REV_CEIL).toBe(rv.REV_CEIL);
+		for (const n of [0, 1, 64, 2 ** 31, 2 ** 31 + 1, 1.5, '3', NaN, null]) expect(isMeshRev(n), String(n)).toBe(rv.validRev(n));
+		for (const by of ['', 'peerA', 'x'.repeat(64), 'x'.repeat(65), 7, null]) expect(isMeshRevBy(by), String(by)).toBe(rv.validRevBy(by));
+	});
+
 	it('U17: a replaced commit is told to the recorder hook once (mesh, words, name); my next commit of that mesh clears the note', () => {
 		/** @type {any[][]} */
 		const calls = [];

@@ -6,7 +6,7 @@
 // registered by faceEdit — an open face session implies the module is loaded.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { pokeScene } from '../stores/sceneStore';
+import { pokeScene, objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { nameOf, holderNow } from './lockHeld';
 import { session as editSession } from './editSessionState';
@@ -339,6 +339,24 @@ function objectMessageUuids(msg) {
 	walk(msg?.element?.object, 0);
 	return out;
 }
+/** which of `uuids` are objects of the scene right now: one walk of the scene, whatever the list's length @param {string[]} uuids @returns {Set<string>} */
+function presentOf(uuids) {
+	const want = new Set(uuids);
+	/** @type {Set<string>} */
+	const here = new Set();
+	if (want.size) /** @type {any} */ (get(objectsGroup))?.traverse?.((/** @type {any} */ o) => void (want.has(o.uuid) && here.add(o.uuid)));
+	return here;
+}
+/**
+ * Before a peer's `object` is applied: which of its meshes are here already. A handshake does not replace those, so
+ * `adoptObjectRevs` leaves them without its stamps. Null when there is nothing to look up (a heal replaces every one;
+ * a message without `revs` sets none).
+ * @param {any} msg @param {boolean} override @returns {Set<string> | null}
+ */
+export function heldBeforeObject(msg, override) {
+	if (override || !msg?.revs || typeof msg.revs !== 'object') return null;
+	return presentOf(objectMessageUuids(msg));
+}
 /**
  * `revs` for an outgoing `object`: the stamps of the meshes in it. A handshake names only n > 0 (none = no field, the
  * message is byte-identical to before); a heal (`override`) names every one, [0, ''] included, so the receiver's
@@ -365,11 +383,17 @@ export function withObjectRevs(msg) {
  * A heal sets them unconditionally (no stamp in it, an older build's: n + 1 by the sender); a handshake only where we
  * hold none (an object we already had was not replaced).
  * @param {any} msg @param {boolean} override @param {string} from
+ * @param {Set<string> | null} [had] `heldBeforeObject(msg, override)`, taken before the apply
  */
-export function adoptObjectRevs(msg, override, from) {
+export function adoptObjectRevs(msg, override, from, had = null) {
 	const given = msg?.revs && typeof msg.revs === 'object' && !Array.isArray(msg.revs) ? msg.revs : null;
 	if (!given && !override) return;
-	for (const uuid of objectMessageUuids(msg)) {
+	const uuids = objectMessageUuids(msg);
+	const here = presentOf(uuids);
+	for (const uuid of uuids) {
+		// a stamp is kept only for an object that is here (the table never outgrows the scene, whatever a message
+		// names), and a handshake leaves a mesh that was here before it alone: that mesh was not replaced
+		if (!here.has(uuid) || (!override && had?.has(uuid))) continue;
 		const entry = given && Object.prototype.hasOwnProperty.call(given, uuid) ? given[uuid] : null;
 		const ok = Array.isArray(entry) && validRevBy(entry[1]) && (validRev(entry[0]) || (entry[0] === 0 && entry[1] === ''));
 		if (override) {

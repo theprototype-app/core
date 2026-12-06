@@ -18,7 +18,7 @@ import { dropPeerClock } from '$lib/musicClock'
 import { applyRemoteDevice } from '$lib/audioDevices'
 import { sessionHost, dropPeerJoined, noteSnapshotAnswered } from '$lib/connectionState'
 import { acceptedLockRows, mergeLockRows, sortLockTable, stampRestoredRows } from '$lib/lockTrust'
-import { withObjectRevs, adoptObjectRevs, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
+import { withObjectRevs, adoptObjectRevs, heldBeforeObject, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
 import { lockMessage, myClaim, raceFloor } from '$lib/lockHeld'
 import { sessionNow } from '$lib/sessionClock'
 import { environment, editEnvSky } from '$lib/environment'
@@ -1123,9 +1123,12 @@ async function drainIngest() {
                 try {
                     lookAheadIngest();
                     const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
+                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
+                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
+                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
+                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
                     const made = await applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
-                    // Q10 part 2: the stamps of the geometry this message just put here (a peer's message only)
-                    if (typeof a7 === 'string' && a7 !== 'peer') adoptObjectRevs(a0, !!a2, a7);
+                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
                     job.resolve(made);
                     if (Number.isFinite(ingestCap)) ingestCap--;
                 } catch (error) {

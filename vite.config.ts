@@ -420,6 +420,10 @@ export default defineConfig({
 						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
 						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
 						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						// 77-video-diet (files: group, never add): the video desk's lazy plain-JS code -- the cut runtime and its clip
+						// media/import, caption jobs + subtitle formats + burn-in, the live-caption capture -- rides ONE lazy file, fetched
+						// the first time a cut plays, a caption job runs or a clip is imported (10 files -> 1). Plain JS only, as above.
+						{ name: 'video-desk', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](cut[\\/](cutRuntime|clipMedia|clipImport|mbDecode|testClips)|cutCore|captionJobs|subtitleFormat|captionBurn|liveCaptionCapture)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

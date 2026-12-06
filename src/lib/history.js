@@ -239,14 +239,6 @@ export function rollbackTo(mark) {
 }
 
 /**
- * 37 R25: undo ONE specific entry — the Undo button on a toast, which names the action it
- * offered rather than "whatever is on top now". On top of the stack it is an ordinary undo
- * (it moves to redo, so Ctrl+Y does the action again). Deeper down (something was done
- * since) it is applied out of order and dropped — no redo, because its place in the redo
- * order would be a lie. False when the entry is gone (already undone, or evicted).
- * @param {any} entry
- */
-/**
  * Q10: the words a step (or a member of a composite step) was refused with, e.g. "Undo skipped: someone else
  * changed this mesh after your step". Undefined when nothing in it was refused.
  * @param {any} step @returns {string | undefined}
@@ -255,6 +247,14 @@ export function refusalOf(step) {
 	return step?.refused ?? step?.entries?.map(refusalOf).find(Boolean);
 }
 
+/**
+ * 37 R25: undo ONE specific entry — the Undo button on a toast, which names the action it
+ * offered rather than "whatever is on top now". On top of the stack it is an ordinary undo
+ * (it moves to redo, so Ctrl+Y does the action again). Deeper down (something was done
+ * since) it is applied out of order and dropped — no redo, because its place in the redo
+ * order would be a lie. False when the entry is gone (already undone, or evicted).
+ * @param {any} entry
+ */
 export function undoEntry(entry) {
 	const stack = get(undoStack);
 	const at = stack.indexOf(entry);

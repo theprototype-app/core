@@ -483,7 +483,7 @@ export const NOTHING_TO_REMOVE = 'Nothing to remove: every triangle of this mesh
 /**
  * Why an object cannot be simplified, or '' when it can. PURE over plain facts, so the menu, the
  * agent tool and the suite agree. `parametric` = a primitive whose Geometry rows still drive it.
- * @param {{mesh?: boolean, instanced?: boolean, scatter?: boolean, parametric?: boolean, morph?: boolean, triangles?: number, vrm?: boolean, carrier?: string}} f
+ * @param {{mesh?: boolean, instanced?: boolean, scatter?: boolean, parametric?: boolean, morph?: boolean, triangles?: number, vrm?: boolean, carrier?: string, subdiv?: boolean}} f
  */
 export function simplifyRefusal(f) {
 	// 102-int-2: a decal / splat is rebuilt from its record (its mesh is a placeholder or a proxy box)

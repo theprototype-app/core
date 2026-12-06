@@ -130,25 +130,6 @@ function wholeFiniteTriangles(floats) {
 	return true;
 }
 
-/**
- * Swap an object's geometry to a positions snapshot (remote msg / undo replay).
- * @param {string} uuid @param {number[]} positions
- * @param {any[] | null} [groups] material groups for a multi-material mesh (15-G);
- *   omitted by the sculpt/vertex paths, which never change the vertex count
- * @param {any} [uvs] M1: texture coordinates, same three wire shapes as
- *   positions; omitted means "carry the previous attribute over"
- * @param {any} [faceCounts] P9 stored topology, CSR half one — one Int32 per face.
- *   Absent means "the sender did not author faces": the previous partition is CARRIED
- *   when it still fits the new mesh exactly and dropped otherwise (A7), which is what
- *   an older peer's positions-only message does too.
- * @param {any} [faceTris] P9 stored topology, CSR half two — the flat triangle run
- * @param {any} [colors] mcp-shapes: per-vertex colours (3 per vertex), same wire shapes as positions;
- *   omitted = carry the previous colours when the vertex count is unchanged (else white)
- * @param {any} [parts] 110-named-parts: `{names, bits}` (meshParts' state); omitted = carry when the triangle
- *   count is unchanged, else the parts are marked lost
- * @param {any} [edges] K9 edge marks (meshTopology `applyEdges`): undefined = carry when the triangle count is
- *   unchanged; null / an empty channel = none; `{at, val}` lists or the wire's buffers = these
- */
 // Q10 (fw-mesh): how many times SOMEONE ELSE has swapped each object's geometry in this session. A `meshgeo`
 // history step remembers the count it was made at; its undo / redo is refused with words when the count has moved,
 // because replaying the step's snapshot would silently take the other person's later edit away (BUG-S4).
@@ -172,6 +153,25 @@ export function applyPeerMeshGeo(...args) {
 /** the words of a refused step @param {boolean} undoing */
 export const staleMeshStepWords = (undoing) => (undoing ? 'Undo' : 'Redo') + ' skipped: someone else changed this mesh after your step';
 
+/**
+ * Swap an object's geometry to a positions snapshot (remote msg / undo replay).
+ * @param {string} uuid @param {number[]} positions
+ * @param {any[] | null} [groups] material groups for a multi-material mesh (15-G);
+ *   omitted by the sculpt/vertex paths, which never change the vertex count
+ * @param {any} [uvs] M1: texture coordinates, same three wire shapes as
+ *   positions; omitted means "carry the previous attribute over"
+ * @param {any} [faceCounts] P9 stored topology, CSR half one — one Int32 per face.
+ *   Absent means "the sender did not author faces": the previous partition is CARRIED
+ *   when it still fits the new mesh exactly and dropped otherwise (A7), which is what
+ *   an older peer's positions-only message does too.
+ * @param {any} [faceTris] P9 stored topology, CSR half two — the flat triangle run
+ * @param {any} [colors] mcp-shapes: per-vertex colours (3 per vertex), same wire shapes as positions;
+ *   omitted = carry the previous colours when the vertex count is unchanged (else white)
+ * @param {any} [parts] 110-named-parts: `{names, bits}` (meshParts' state); omitted = carry when the triangle
+ *   count is unchanged, else the parts are marked lost
+ * @param {any} [edges] K9 edge marks (meshTopology `applyEdges`): undefined = carry when the triangle count is
+ *   unchanged; null / an empty channel = none; `{at, val}` lists or the wire's buffers = these
+ */
 export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts, edges) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;

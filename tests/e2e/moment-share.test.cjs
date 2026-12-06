@@ -277,8 +277,10 @@ h.run(async () => {
 	])) {
 		const P = await h.setupPage(browser, 'N6-' + label, { storage: LAST_SECONDS_ON, context });
 		const pp = P.page;
-		const cdp = await pp.context().newCDPSession(pp);
-		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+		// the 4x CPU stand-in for a phone is Chromium's (CDP); Playwright WebKit (E2E_BROWSER=webkit, the iOS stand-in) runs
+		// these rows at its own speed, which is already slower than Chromium's here (moment-webkit, 7 Dec)
+		const cdp = process.env.E2E_BROWSER === 'webkit' ? null : await pp.context().newCDPSession(pp);
+		await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 		await pp.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
 		await setPlaying(pp, true);
 		await pp.waitForFunction(() => !!(/** @type {any} */ (window).__tp.test.v1.momentBuffer), null, { timeout: 60000 });
@@ -305,7 +307,7 @@ h.run(async () => {
 			await pp.locator('#moment-close').tap();
 			await pp.waitForFunction(() => !document.querySelector('#moment-dialog'), null, { timeout: 10000 });
 		}
-		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+		await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		await pp.context().close();
 	}
 

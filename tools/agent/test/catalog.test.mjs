@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
-import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
+import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
 
 let pass = 0;
@@ -82,7 +82,11 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: the action is required and an enum; each action carries its tool\'s own schema', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && 'x' in look.inputSchema.properties.material.properties && 'x' in look.inputSchema.properties.get_material.properties);
 	// 110 (listing-diet): the check above used to read material.properties.x.type === 'number' (the action's object was the
 	// fine schema with its scalar types); a listed action carries its field NAMES now, and the types are the help's
-	check('110: a described action lists its fields without scalar types', look.inputSchema.properties.material.properties.x.type === undefined && look.inputSchema.properties.material.type === 'object');
+	check('110: a described action lists its fields without scalar types', look.inputSchema.properties.material.properties.x.type === undefined && look.inputSchema.properties.material.properties !== undefined);
+	// listing-diet (1.95): the action's object read material.type === 'object' here; its `properties` say it now (impliedObjects)
+	check('listing-diet: a listed action object drops "type": "object" (its properties say it); the tool\'s root keeps it', look.inputSchema.properties.material.type === undefined && look.inputSchema.type === 'object');
+	const imp = impliedObjects({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'array', items: { type: 'object', properties: { c: {} } } } } }, bag: { type: 'object' }, list: { type: 'array' }, either: { anyOf: [{ type: 'object', properties: { d: {} } }, { type: 'string' }] } } });
+	check('listing-diet: impliedObjects drops a nested object / array type only where its properties / items say it; root, bare objects and arrays, and anyOf alternatives keep theirs', JSON.stringify(imp) === '{"type":"object","properties":{"a":{"properties":{"b":{"items":{"properties":{"c":{}}}}}},"bag":{"type":"object"},"list":{"type":"array"},"either":{"anyOf":[{"type":"object","properties":{"d":{}}},{"type":"string"}]}}}');
 	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(look.inputSchema.properties.get_material.description) && !/\bset_pivot\b/.test(look.inputSchema.properties.get_material.description));
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);

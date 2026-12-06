@@ -9,6 +9,7 @@ import { ttsConfig, ttsPresetFor, ttsReady } from './tts.js';
 import { dictation } from './sttCapture.js';
 import { setHandsFreeSpeech, stopSpeaking } from './ttsPlayback.js';
 import workletSource from './handsFree.worklet.js?raw';
+import { appleTouchDevice } from '../deviceClass.js';
 import { HF, createHandsFreeCore, rmsDbfs, Downsampler, pcmToWav } from './handsFreeCore.js';
 
 // Hands-free (lane voice-hf-core, Step 2 of spoken replies): talk to the assistant without pressing anything. This
@@ -55,6 +56,7 @@ export const HANDS_FREE_TEXT = {
 	needsStt: 'Hands-free needs voice typing. Set it up in Settings > AI > Voice.',
 	needsServer:
 		'Hands-free needs a speech server for the voice. Choose OpenAI or your own server in Settings > AI > Voice.',
+	ios: 'Hands-free is not available on iPhone and iPad yet.',
 	guard: 'Voice interruption turned off: the assistant was hearing itself. It needs headphones.',
 	ended: /** @type {Record<string, string>} */ ({
 		idle: 'Hands-free turned off: nothing was said for 5 minutes.',
@@ -66,16 +68,18 @@ export const HANDS_FREE_TEXT = {
 
 /**
  * What the buttons and the state line read. `state` is the core's; `ask` = the first-start text is showing;
- * `notice` = why it did not start or why the app turned it off (stays until the next action).
- * @type {import('svelte/store').Writable<{state: HandsFreeState, ask: boolean, notice: string, headphones: boolean}>}
+ * `notice` = why it did not start or why the app turned it off (stays until the next action); `owner` = which
+ * window started it and sends its turns: 'window' (the AI window) or 'vr' (the VR AI panel), '' while off.
+ * @type {import('svelte/store').Writable<{state: HandsFreeState, ask: boolean, notice: string, headphones: boolean, owner: string}>}
  */
 export const handsFree = writable({
 	state: 'off',
 	ask: false,
 	notice: '',
-	headphones: loadPrefs().headphones
+	headphones: loadPrefs().headphones,
+	owner: ''
 });
-/** @param {Partial<{state: HandsFreeState, ask: boolean, notice: string, headphones: boolean}>} patch */
+/** @param {Partial<{state: HandsFreeState, ask: boolean, notice: string, headphones: boolean, owner: string}>} patch */
 const patch = (patch) => handsFree.update((s) => ({ ...s, ...patch }));
 
 /** what the mode holds while it is on @type {{core: ReturnType<typeof createHandsFreeCore>, track: MediaStreamTrack, release: () => void} | null} */
@@ -104,6 +108,7 @@ function trace(what, detail) {
 
 /** why hands-free cannot start now ('' = it can) */
 export function handsFreeMissing() {
+	if (appleTouchDevice()) return HANDS_FREE_TEXT.ios; // voice-hf-vr-phones: not offered there until the room test hears the reply
 	if (!sttReady(get(sttConfig))) return HANDS_FREE_TEXT.needsStt;
 	const cfg = get(ttsConfig);
 	if (!ttsPresetFor(cfg.preset).server || !ttsReady(cfg)) return HANDS_FREE_TEXT.needsServer;
@@ -132,7 +137,9 @@ async function openMic() {
  * `host` is the AI window's own send path: a spoken turn is the same message typing would send.
  * Resolves true when it is listening; false with `notice` set when it could not start, or with `ask` set when
  * the first-start text must be agreed to first (call again with `agreed`).
- * @param {HandsFreeHost & {agreed?: boolean}} opts
+ * `owner`: 'window' (default) or 'vr' (the VR AI panel, lane voice-hf-vr-phones): the other window's
+ * out-of-sight rules leave a session it did not start alone.
+ * @param {HandsFreeHost & {agreed?: boolean, owner?: string}} opts
  */
 export async function startHandsFree(opts) {
 	if (live) return true;
@@ -142,11 +149,11 @@ export async function startHandsFree(opts) {
 		return false;
 	}
 	if (!loadPrefs().seen && opts.agreed !== true) {
-		patch({ ask: true, notice: '' });
+		patch({ ask: true, notice: '', owner: opts.owner ?? 'window' });
 		return false;
 	}
 	savePrefs({ seen: true });
-	patch({ ask: false, notice: '' });
+	patch({ ask: false, notice: '', owner: opts.owner ?? 'window' });
 	const mine = ++session;
 	/** @type {MediaStreamTrack | null} */
 	let track = null;
@@ -181,6 +188,7 @@ export async function startHandsFree(opts) {
 			error instanceof Error && /NotAllowed|Permission/i.test(error.name + error.message);
 		patch({
 			state: 'off',
+			owner: '',
 			notice:
 				'Hands-free: ' +
 				(denied
@@ -318,7 +326,7 @@ export function stopHandsFree(notice = '', toast = false) {
 		if (!get(speakReplies)) stopSpeaking(); // a reply spoken only because hands-free was on does not go on without it
 		trace('stop', notice);
 	}
-	patch({ state: 'off', ask: false, notice: was || notice ? notice : get(handsFree).notice });
+	patch({ state: 'off', ask: false, owner: '', notice: was || notice ? notice : get(handsFree).notice });
 	if (was && notice && toast) showToast(notice);
 }
 

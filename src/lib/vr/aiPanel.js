@@ -90,6 +90,10 @@ aiActiveProvider.subscribe(refreshReady);
 export const vrSttReady = writable(false);
 sttConfig.subscribe((config) => vrSttReady.set(sttReady(config)));
 
+/** voice-hf-vr-phones: hands-free's VR side lives in VRAiPanel (a lazy chunk; nothing of it on a boot), which sets
+ * these on mount: `toggle` = the header button, `talk` = a talk-binding press (true when it cut the voice) @type {{toggle?: () => void, talk?: () => boolean}} */
+export const vrHf = {};
+
 /** a one-line note the panel shows for a few seconds (a refused press, a failed transcription) */
 export const vrAiNotice = writable('');
 /** @type {any} */ let noticeTimer = null;
@@ -262,6 +266,8 @@ export function handleAiAction(action) {
 		notice(on ? 'Replies are spoken now (the voice is set in Settings ▸ AI ▸ Voice on desktop)' : 'Replies are text only now');
 		return;
 	}
+	if (action === 'handsfree') return void vrHf.toggle?.();
+	if (action === 'hfline') return void vrHf.talk?.(); // a press on the Speaking line cuts the voice
 	if (action === 'stop') {
 		replySpeech.stop();
 		if (agentMode) stopAgentRequest(get(activeChatId) ?? '');
@@ -317,6 +323,8 @@ export function talkBindingLabel() {
 
 /** set while the TALK binding (not the mic button) is dictating */
 let talkClaimed = false;
+/** set while the talk binding's press cut hands-free's voice: its release is ours too, and sends nothing */
+let hfTalk = false;
 /**
  * The talk binding's edge while the AI panel is up (frame.js asks before push-to-talk / jump): a press
  * starts dictating when voice typing can run, its release sends. Returns true when the edge was ours.
@@ -324,10 +332,13 @@ let talkClaimed = false;
  */
 export function aiTalkHold(pressed) {
 	if (pressed) {
+		// hands-free is speaking: the press cuts the voice and it listens at once (the binding never switches the mode)
+		if (get(vrAiPanelOpen) && vrHf.talk?.()) return (hfTalk = true);
 		if (!get(vrAiPanelOpen) || !get(vrSttReady) || !get(vrAiReady)) return false;
 		talkClaimed = beginVoice('vr-ptt');
 		return talkClaimed;
 	}
+	if (hfTalk) return !(hfTalk = false);
 	if (!talkClaimed) return false;
 	talkClaimed = false;
 	finishVoice();

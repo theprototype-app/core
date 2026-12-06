@@ -28,6 +28,8 @@
 	import Slider from '../ui/Slider.svelte';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
 	import { speakReplies, speaking, ttsHint, loadSpeech } from '$lib/ai/aiState.js';
+	import { appleTouchDevice } from '$lib/deviceClass.js';
+	const apple = appleTouchDevice(); // voice-hf-vr-phones: hands-free is not offered on iPhone / iPad
 	import { STT_PRESETS, sttConfig, setSttConfig, applySttPreset, sttReady, sttPresetFor, transcribe, describeSttError, silentWav } from '$lib/ai/stt.js';
 
 	/** @type {{subpage?: boolean}} */
@@ -252,8 +254,9 @@
 		<!-- voice-hf-core: HANDS-FREE. The mode itself has no setting (its button is in the AI window; it is never stored); the one switch here widens what the microphone does, so only the person sets it -->
 		<Section variant="card" label="Hands-free" badge="This device">
 			<p id="ai-hf-about" class="stt-note">
-				Start hands-free with its button in the AI window. While the assistant speaks, the microphone is ignored: press Esc, tap the Speaking line or press Stop to cut it.
+				Start hands-free with its button in the AI window or the VR AI panel. While the assistant speaks, the microphone is ignored: press Esc, tap the Speaking line or press Stop to cut it.
 			</p>
+			{#if apple}<p id="ai-hf-ios" class="stt-note">Hands-free is not available on iPhone and iPad yet.</p>{/if}
 			<SettingRow
 				id="row-hf-headphones"
 				label="I am wearing headphones"

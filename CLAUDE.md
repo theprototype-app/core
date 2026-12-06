@@ -3903,6 +3903,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   or preference row was added; a spoken turn reaches an agent as an ordinary message with no mark. Out: the VR
   panel and phones (Phase C), voice interruption on speakers, any in-browser voice model, wake words. Suites:
   vitest `handsFreeCore`; e2e `ai-handsfree` (fake microphone, mocked servers, the agent package).
+- **voice-hf-vr-phones (1.94.0) — HANDS-FREE IN THE VR AI PANEL, ON PHONES, NOT ON iOS (Phase C).** The VR panel's
+  header has a Hands-free button (`vrai-handsfree`, lucide `audio-lines`) beside the speaker, and a state line
+  (`vrai-hfline`: Listening / Thinking / "Speaking. Press {talk binding} to stop"; a press on it cuts the voice). The
+  first start on a device shows the first-start text over the thread; a SECOND press of the button agrees. ONE
+  SESSION, TWO WINDOWS: the `handsFree` store carries `owner` ('window' | 'vr' | '' while off), set by
+  `startHandsFree({owner})`; each window's out-of-sight, busy and onDestroy rules act only on its own session (the AI
+  window being closed must not end a session the headset started, and the other way round). The panel closing ends
+  the panel's session (leaving VR closes the panel). THE TALK BINDING NEVER SWITCHES THE MODE (a stray press must not
+  open a microphone): while hands-free speaks, its press cuts the voice and listens, records nothing, and its release
+  is swallowed too (`aiTalkHold` returns true both edges); otherwise it is hold-to-talk as before (hands-free waits
+  while `dictation` is not idle). BOOT: `vr/aiPanel.js` is on the play page's boot (vrControls chunk), so it holds
+  only `vrHf = {toggle, talk}`, two action names and one flag; the logic is in `VRAiPanel.svelte` (lazy, editor only)
+  and reaches the speech modules through `loadSpeech()`. The icon's elements are added to `LUCIDE_NODES` FROM the
+  panel chunk, not written into `iconData.js` (also on the play boot). iOS: `appleTouchDevice()` (deviceClass.js:
+  iPhone/iPod/iPad, and the iPad that says Macintosh with touch points) hides `#ai-handsfree`, shows `#ai-hf-ios` in
+  Settings and makes `handsFreeMissing()` refuse with "Hands-free is not available on iPhone and iPad yet." (brief
+  section 7: not measured audible; flip it when the room test hears the reply on an iPhone). AI: no (the mode opens the
+  microphone, as in voice-hf-core). Suites: e2e `vr-handsfree` (VR panel by its hooks, an IWER session, folded
+  390x896 + unfolded 770x850 touch phones, an iPhone UA), vitest `handsFreeDevices`.
 - **110-int (1.92.0) — THE WAVE'S TEST RULES.** (1) New suites in `tests/e2e/battery.json`: agent-mesh-words-110,
   agent-named-parts-110, agent-mesh-session-110, mesh-kernel-fixes-110, agent-scene-check-110, agent-data-eyes-110,
   agent-data-eyes-2-110, agent-reference-110(b), connector-reference-110(b), connector-reference-peer-110,

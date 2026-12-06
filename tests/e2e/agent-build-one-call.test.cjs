@@ -202,7 +202,7 @@ h.run(async () => {
 		h.check(stopped.stoppedAt === 'rig[0]' && JSON.stringify(stopped.notRun) === '["rig[0]","clip"]' && stopped.groups?.lamp, '9. stop keeps objects and groups, notRun = [rig[0], clip]: ' + short(stopped));
 		await bothHave(['arm<lamp c0', 'base<lamp c0', 'head<lamp c0', 'lamp<root c0', 'shade<head c0'], '9. both peers hold the objects and groups, no constraint');
 		const pv9 = await ask('undo_last', { preview: true });
-		h.check(pv9.count === 1 && /^built lamp \(3 objects, 2 groups, stopped at rig\[0\]\)$/.test(String(pv9.wouldUndo?.[0]?.text)), '9. what ran is ONE line for undo_last: ' + short(pv9));
+		h.check(pv9.count === 1 && /^built lamp \(3 objects, 2 groups\), stopped at rig\[0\]$/.test(String(pv9.wouldUndo?.[0]?.text)), '9. what ran is ONE line for undo_last: ' + short(pv9));
 		await ask('undo_last', {});
 		await bothHave([], '9. undo_last clears it');
 
@@ -276,6 +276,16 @@ h.run(async () => {
 			'13. the second peer holds the 50 groups of 4',
 			60000
 		);
+		// diagnostic (not a check): where the groups went on each page
+		const hist = (page) => page.evaluate(() => {
+			/** @type {any} */ let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			/** @type {Record<string, number>} */ const by = {};
+			let boxes = 0;
+			g.traverse((/** @type {any} */ o) => { if (/^g\d+$/.test(o.name)) by[o.children.length] = (by[o.children.length] ?? 0) + 1; if (/^b\d+$/.test(o.name)) boxes++; });
+			return { groupsByChildren: by, boxes };
+		});
+		console.log('     [diag 13] host ' + JSON.stringify(await hist(A.page)) + ' peer ' + JSON.stringify(await hist(C.page)));
 		const over = await ask('create_objects', { objects: [...objects, { kind: 'primitive', primitive: 'Box', name: 'b200' }], groups: [{ name: 'x', members: ['b0'] }] });
 		h.check(/at most 200 objects/.test(String(over.error)) && /"objects"|at.{0,4}objects/.test(JSON.stringify(over)), '13. 201 objects are refused by the check: ' + short(over));
 	} finally {

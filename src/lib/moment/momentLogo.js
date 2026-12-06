@@ -1,6 +1,7 @@
 // moment-capture-controls — THE LOGO IN A MOMENT'S FILE: the game export badge's mark (export/badgeLogo.js,
 // the same artwork MadeWithBadge draws), bottom-right, drawn into each frame before it is encoded.
-// 'small' = the mark in a round pill (the default), 'big' = the mark and the address people can type.
+// 'small' = the mark in a round pill (the default), 'big' = the mark and the scene's share link name
+// (momentCore.momentLogoLabel; the address people can type when the scene has none).
 // Where it goes is momentCore.momentLogoLayout (pure, unit-tested); this half only paints. Loaded LAZILY
 // by momentExport.js, and only when there is a logo to draw.
 import {
@@ -17,16 +18,22 @@ const FONT = (/** @type {number} */ px) =>
 
 /**
  * A painter for one output size: call it with the frame's 2D context after the frame is drawn.
- * @param {number} w @param {number} h @param {string} mode 'small' | 'big'
+ * @param {number} w @param {number} h @param {string} mode 'small' | 'big' @param {string} [label] the Big label's words
  * @returns {null | ((ctx: CanvasRenderingContext2D) => void)}
  */
-export function momentLogoStamp(w, h, mode) {
+export function momentLogoStamp(w, h, mode, label = MOMENT_LOGO_LABEL) {
 	const probe = document.createElement('canvas').getContext('2d');
-	const layout = momentLogoLayout(w, h, mode, (px) => {
-		if (!probe) return px * 0.6 * MOMENT_LOGO_LABEL.length;
-		probe.font = FONT(px);
-		return probe.measureText(MOMENT_LOGO_LABEL).width;
-	});
+	const layout = momentLogoLayout(
+		w,
+		h,
+		mode,
+		(px) => {
+			if (!probe) return px * 0.6 * [...label].length;
+			probe.font = FONT(px);
+			return probe.measureText(label).width;
+		},
+		label
+	);
 	if (!layout) return null;
 	const body = new Path2D(BADGE_LOGO_BODY);
 	const leg = new Path2D(BADGE_LOGO_LEG);
@@ -52,7 +59,7 @@ export function momentLogoStamp(w, h, mode) {
 			ctx.font = FONT(text.font);
 			ctx.textBaseline = 'middle';
 			ctx.fillStyle = '#ffffff';
-			ctx.fillText(MOMENT_LOGO_LABEL, text.x, text.y + 1);
+			ctx.fillText(label, text.x, text.y + 1, text.max);
 			ctx.restore();
 		}
 	};

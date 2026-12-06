@@ -89,6 +89,7 @@ const resultFile = (page) =>
 			height: Number(d.height),
 			quality: d.quality,
 			logo: d.logo,
+			logoLabel: d.logoLabel,
 			bitrate: Number(d.bitrate),
 			bytes: buf.length,
 			b64: btoa(b)
@@ -582,6 +583,63 @@ h.run(async () => {
 		(await page.evaluate(() => localStorage.getItem('moment:logo'))) === 'big',
 		'the logo choice is remembered on this device'
 	);
+	// Big label's words: the scene's own share link name when it has one, theprototype.app when it has none
+	check(
+		(await page.getAttribute('#moment-logo-big', 'data-label')) === 'theprototype.app' &&
+			logos.big?.logoLabel === 'theprototype.app' &&
+			logos.small?.logoLabel === '',
+		`a scene with no share link: Big label writes theprototype.app (button ${await page.getAttribute('#moment-logo-big', 'data-label')} · file ${logos.big?.logoLabel})`
+	);
+	const fetchesBefore = await page.evaluate(() => performance.getEntriesByType('resource').length);
+	await page.evaluate(() =>
+		/** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.set({
+			id: 'e2e',
+			title: 'Kart Cup',
+			playUrl: location.origin + '/?s=e2e&play=1',
+			pageUrl: ''
+		})
+	);
+	await page.waitForFunction(
+		() => document.querySelector('#moment-logo-big')?.getAttribute('data-label') === 'Kart Cup',
+		null,
+		{ timeout: 10000 }
+	);
+	await page.click('#moment-logo-big');
+	const named = await make(page, 'gif');
+	if (named?.b64) {
+		keep('logo-big-named.gif', new Uint8Array(Buffer.from(named.b64, 'base64')));
+		await gifFrame(page, named.b64, 'named');
+	}
+	await shot(page, '07-logo-big-named.png');
+	const fetchesAfter = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name));
+	// 'Kart Cup' is half as long as theprototype.app: the left half of the old label's place is bare again
+	const oldLeft = [0.72, 0.86, 0.82, 0.975];
+	const nameBox = [0.84, 0.86, 0.91, 0.975];
+	const dNamedLeft = await diffIn(page, 'named', 'small', oldLeft);
+	const dOldLeft = await diffIn(page, 'big', 'small', oldLeft);
+	const dNamedName = await diffIn(page, 'named', 'small', nameBox);
+	const dNamedRest = await diffIn(page, 'named', 'off', rest);
+	console.log(
+		`TAKE-LOGO-NAME left named-vs-small ${dNamedLeft.toFixed(2)} · left big-vs-small ${dOldLeft.toFixed(1)} · name named-vs-small ${dNamedName.toFixed(1)} · rest ${dNamedRest.toFixed(2)} · resources ${fetchesBefore} -> ${fetchesAfter.length}`
+	);
+	check(
+		named?.logo === 'big' && named?.logoLabel === 'Kart Cup',
+		`a scene with a share link: Big label writes its name (file says ${named?.logoLabel})`
+	);
+	check(
+		dNamedName > 10 && dNamedLeft < 4 && dOldLeft > 10 && dNamedRest < 4,
+		`the name is IN the file beside the mark, and the pill is only as wide as the name (${dNamedName.toFixed(1)} beside the mark; ${dNamedLeft.toFixed(2)} where theprototype.app began, ${dOldLeft.toFixed(1)} there before)`
+	);
+	const asked = fetchesAfter.filter((n) => !/^(blob|data):/.test(n) && /kart|e2e|play=1|[?&]s=/i.test(n));
+	check(asked.length === 0, `making the file asked no server for the name (${asked.length} requests: ${asked.slice(0, 3).join(' ')})`);
+	await again(page);
+	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.set(null));
+	await page.waitForFunction(
+		() => document.querySelector('#moment-logo-big')?.getAttribute('data-label') === 'theprototype.app',
+		null,
+		{ timeout: 10000 }
+	);
+	check(true, 'the link gone, Big label is theprototype.app again');
 	await page.click('#moment-logo-off');
 	check(
 		((await page.textContent('#moment-logo-off')) || '').trim() === 'Logo removed' &&

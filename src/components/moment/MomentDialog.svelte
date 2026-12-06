@@ -24,8 +24,12 @@
 		MOMENT_QUALITIES,
 		MOMENT_QUALITY_PRESETS,
 		MOMENT_LOGO_ADVICE,
-		MOMENT_LOGO_LABEL
+		momentLogoLabel
 	} from '$lib/moment/momentCore.js';
+	import { publishedLink } from '$lib/export/exportStores.js';
+	import { exportConfig } from '$lib/export/exportBoot.js';
+	import { templateLoaded } from '$lib/sceneTemplates';
+	import { gameIdentity } from '$lib/gameIdentity.js';
 	import { embedMode } from '$lib/playMode';
 	import { formatBytes } from '$lib/recording/videoExportCore.js';
 
@@ -63,6 +67,17 @@
 	/** what the file will be: the preset, never above what was captured */
 	const outPlan = $derived(momentOutputPlan($momentQuality, format, { w: size.w, h: size.h, fps }));
 	const gifTooLong = $derived(format === 'gif' && length > MOMENT_GIF_MAX_SECONDS + 1e-6);
+	/**
+	 * the Big label's words: this scene's share link name when it has one (what was published from it, an exported
+	 * game's title, or a game opened from its share page and still that game), else theprototype.app. Stores only.
+	 */
+	const logoLabel = $derived.by(() => {
+		const from = $templateLoaded;
+		const entry = from?.origin === 'community' && $gameIdentity?.pendingFork ? from.entry : null;
+		// a share page that named nothing loads as the stand-in "Scene": that is not a name
+		const opened = entry && !(entry.title === 'Scene' && entry.slug === 'scene') ? entry.title : '';
+		return momentLogoLabel({ published: $publishedLink, exported: exportConfig?.title, opened });
+	});
 	/** a take is not given back to the buffer: closing it unmade asks once more */
 	let discardAsked = $state(false);
 	const formats = $derived([
@@ -165,6 +180,7 @@
 				fps,
 				quality: $momentQuality,
 				logo: $momentLogo,
+				logoLabel,
 				audio: withSound ? audio : null,
 				signal: abort.signal,
 				onProgress: (done, totalFrames) => (progress = { done, total: totalFrames })
@@ -280,7 +296,7 @@
 			<p id="moment-empty" class="mo-dim">Nothing recorded yet: play a few seconds, then try again.</p>
 			<div class="mo-actions"><UiButton id="moment-close" variant="secondary" onclick={close}>Close</UiButton></div>
 		{:else if phase === 'done' && result}
-			<div id="moment-result" class="mo-result" data-sound={result.sound ?? ''} data-width={result.width} data-height={result.height} data-quality={result.quality ?? ''} data-logo={result.logo ?? ''} data-bitrate={result.bitrate ?? 0} data-mime={result.mime} data-bytes={result.blob.size} data-frames={result.frames} data-fps={result.fps} data-duration-ms={result.durationMs}>
+			<div id="moment-result" class="mo-result" data-sound={result.sound ?? ''} data-width={result.width} data-height={result.height} data-quality={result.quality ?? ''} data-logo={result.logo ?? ''} data-logo-label={result.logoLabel ?? ''} data-bitrate={result.bitrate ?? 0} data-mime={result.mime} data-bytes={result.blob.size} data-frames={result.frames} data-fps={result.fps} data-duration-ms={result.durationMs}>
 				{#if result.mime.startsWith('video/')}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video id="moment-video" class="mo-view" src={result.url} controls loop muted playsinline autoplay={playing}></video>
@@ -342,7 +358,7 @@
 				<span>Logo</span>
 				<span id="moment-logo" class="mo-logo-btns" data-value={$momentLogo}>
 					<UiButton id="moment-logo-small" size="sm" variant={$momentLogo === 'small' ? 'primary' : 'secondary'} pressed={$momentLogo === 'small'} disabled={phase === 'encoding'} title="The logo, small, in the bottom-right corner" onclick={() => momentLogo.set('small')}>Small logo</UiButton>
-					<UiButton id="moment-logo-big" size="sm" variant={$momentLogo === 'big' ? 'primary' : 'secondary'} pressed={$momentLogo === 'big'} disabled={phase === 'encoding'} title="The logo and {MOMENT_LOGO_LABEL}" onclick={() => momentLogo.set('big')}>Big label</UiButton>
+					<UiButton id="moment-logo-big" size="sm" variant={$momentLogo === 'big' ? 'primary' : 'secondary'} pressed={$momentLogo === 'big'} disabled={phase === 'encoding'} title="The logo and {logoLabel}" data-label={logoLabel} onclick={() => momentLogo.set('big')}>Big label</UiButton>
 					<UiButton id="moment-logo-off" size="sm" variant="danger" pressed={$momentLogo === 'off'} disabled={phase === 'encoding'} onclick={() => momentLogo.set('off')}>{$momentLogo === 'off' ? 'Logo removed' : 'Remove logo'}</UiButton>
 				</span>
 			</div>

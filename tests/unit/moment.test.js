@@ -301,6 +301,47 @@ describe('the logo in the file (moment-capture-controls)', async () => {
 		expect(tiny.pill.x).toBeGreaterThanOrEqual(0);
 		expect(tiny.pill.x + tiny.pill.w).toBeLessThanOrEqual(120);
 	});
+	it('Big label: the scene\'s own share link name when it has one', () => {
+		const label = core.momentLogoLabel;
+		// published from this scene: the link's name
+		expect(label({ published: { title: 'Marble Run', playUrl: 'https://play.example/?s=abc&play=1', pageUrl: '' } })).toBe('Marble Run');
+		expect(label({ published: { title: 'Marble Run', playUrl: '', pageUrl: 'https://example/s/marble-run' } })).toBe('Marble Run');
+		// an exported game's title, and a game opened from its share page
+		expect(label({ exported: 'Tower Jump' })).toBe('Tower Jump');
+		expect(label({ opened: 'Kart Cup' })).toBe('Kart Cup');
+		// the published link first, then the export, then the page it was opened from
+		expect(label({ published: { title: 'A', playUrl: 'https://x/' }, exported: 'B', opened: 'C' })).toBe('A');
+		expect(label({ published: null, exported: 'B', opened: 'C' })).toBe('B');
+		// one short clean line: no control or direction characters, 32 code points at most
+		expect(label({ opened: '  Kart\n\u202eCup\u200b  ' })).toBe('Kart Cup');
+		const long = label({ opened: 'x'.repeat(80) });
+		expect([...long]).toHaveLength(core.MOMENT_LOGO_LABEL_MAX);
+		expect(long.endsWith('\u2026')).toBe(true);
+		expect([...label({ opened: '\u{1F3AE}'.repeat(40) })]).toHaveLength(core.MOMENT_LOGO_LABEL_MAX);
+	});
+	it('Big label: theprototype.app only when the scene has no share link name', () => {
+		const label = core.momentLogoLabel;
+		expect(label()).toBe('theprototype.app');
+		expect(label(null)).toBe('theprototype.app');
+		expect(label({})).toBe('theprototype.app');
+		expect(label({ published: null, exported: '', opened: '' })).toBe('theprototype.app');
+		// a title with no link is not a share link name; an empty or unreadable name is none
+		expect(label({ published: { title: 'Draft', playUrl: '', pageUrl: '' } })).toBe('theprototype.app');
+		expect(label({ published: { title: '   ', playUrl: 'https://x/' } })).toBe('theprototype.app');
+		expect(label({ published: { title: 7, playUrl: 'https://x/' }, exported: {}, opened: '\u200b' })).toBe('theprototype.app');
+	});
+	it('Big label: the pill is as wide as its words need, and the words never leave it', () => {
+		const short = core.momentLogoLayout(720, 450, 'big', undefined, 'Kart Cup');
+		const long = core.momentLogoLayout(720, 450, 'big', undefined, 'theprototype.app');
+		expect(short.pill.w).toBeLessThan(long.pill.w);
+		expect(short.pill.x + short.pill.w).toBe(long.pill.x + long.pill.w);
+		expect(short.text.max).toBeGreaterThan(0);
+		// a very long line in a small frame: the pill stops at the frame, and the room for the words is inside it
+		const tight = core.momentLogoLayout(120, 90, 'big', () => 400, 'x'.repeat(32));
+		expect(tight.text.x + tight.text.max).toBeLessThanOrEqual(tight.pill.x + tight.pill.w);
+		expect(tight.text.max).toBeLessThan(400);
+		expect(core.momentLogoLayout(720, 450, 'small').text).toBe(null);
+	});
 	it('one short advice line, no guilt', () => {
 		expect(core.MOMENT_LOGO_ADVICE.length).toBeLessThan(70);
 		expect(core.MOMENT_LOGO_ADVICE).not.toMatch(/please|support|sorry|!/i);

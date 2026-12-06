@@ -444,8 +444,32 @@ export function momentOutputPlan(quality, format, captured) {
  * default), 'big' = the mark and the address people can type, 'off' = none (the person's own choice).
  */
 export const MOMENT_LOGOS = Object.freeze(['small', 'big', 'off']);
-/** the words of the Big label: where the clip was made (the share link's name) */
+/** the words of the Big label for a scene with no share link of its own: where the clip was made */
 export const MOMENT_LOGO_LABEL = 'theprototype.app';
+/** the longest name the Big label writes (code points; a longer one ends in an ellipsis) */
+export const MOMENT_LOGO_LABEL_MAX = 32;
+
+/** a name as one short line: no control, direction or zero-width characters @param {unknown} v @returns {string} */
+function labelText(v) {
+	if (typeof v !== 'string') return '';
+	const points = [...v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim()];
+	return points.length > MOMENT_LOGO_LABEL_MAX ? points.slice(0, MOMENT_LOGO_LABEL_MAX - 1).join('').trimEnd() + '\u2026' : points.join('');
+}
+
+/**
+ * THE WORDS OF THE BIG LABEL: the scene's own share link name when it has one, else MOMENT_LOGO_LABEL. Pure, and it
+ * asks nobody: `known` is what the app already holds when the file is made, in this order:
+ *   `published`  what was last published from this scene (exportStores.publishedLink): its title, counted only with a link
+ *   `exported`   an exported or embedded game's own title (exportBoot.exportConfig.title)
+ *   `opened`     a game opened from its share page and not yet saved as one's own: the name that page shows
+ * @param {{published?: {title?: unknown, playUrl?: unknown, pageUrl?: unknown} | null, exported?: unknown, opened?: unknown} | null} [known]
+ * @returns {string}
+ */
+export function momentLogoLabel(known) {
+	const p = known?.published;
+	const linked = !!p && [p.playUrl, p.pageUrl].some((u) => typeof u === 'string' && u.trim() !== '');
+	return (linked && labelText(p?.title)) || labelText(known?.exported) || labelText(known?.opened) || MOMENT_LOGO_LABEL;
+}
 /** the one advice line beside Remove logo */
 export const MOMENT_LOGO_ADVICE = 'The logo shows people who see your clip where it was made.';
 
@@ -457,12 +481,13 @@ export function coerceMomentLogo(v) {
 /**
  * Where the logo goes in a w x h frame: a pill at the bottom-right, its height 9 % of the short side
  * (14 px at least, so the mark reads in a 360 px GIF), the mark inside it, the label after the mark.
- * Pure: `textWidth(fontPx)` measures the label. null = no logo.
- * @param {number} w @param {number} h @param {unknown} mode @param {(fontPx: number) => number} [textWidth]
+ * Pure: `textWidth(fontPx)` measures the label (`label` = its words, for the estimate without one). `text.max` is
+ * the room the words have inside the pill: a painter squeezes a longer line into it. null = no logo.
+ * @param {number} w @param {number} h @param {unknown} mode @param {(fontPx: number) => number} [textWidth] @param {string} [label]
  * @returns {null | {pill: {x: number, y: number, w: number, h: number, r: number}, mark: {x: number, y: number, size: number},
- *   text: null | {x: number, y: number, font: number}}}
+ *   text: null | {x: number, y: number, font: number, max: number}}}
  */
-export function momentLogoLayout(w, h, mode, textWidth) {
+export function momentLogoLayout(w, h, mode, textWidth, label = MOMENT_LOGO_LABEL) {
 	const m = coerceMomentLogo(mode);
 	if (m === 'off' || !(w > 0 && h > 0)) return null;
 	const ph = Math.max(14, Math.round(Math.min(w, h) * 0.09));
@@ -473,7 +498,7 @@ export function momentLogoLayout(w, h, mode, textWidth) {
 	const gap = Math.round(ph * 0.2);
 	const tw =
 		m === 'big'
-			? Math.ceil(textWidth ? textWidth(font) : font * 0.6 * MOMENT_LOGO_LABEL.length)
+			? Math.ceil(textWidth ? textWidth(font) : font * 0.6 * [...label].length)
 			: 0;
 	const pw = Math.min(
 		w - 2 * margin,
@@ -485,6 +510,6 @@ export function momentLogoLayout(w, h, mode, textWidth) {
 	return {
 		pill: { x, y, w: pw, h: ph, r: ph / 2 },
 		mark: { x: markX, y: y + pad, size },
-		text: m === 'big' ? { x: x + pad + size + gap, y: y + ph / 2, font } : null
+		text: m === 'big' ? { x: x + pad + size + gap, y: y + ph / 2, font, max: Math.max(1, pw - (pad + size + gap) - Math.round(pad * 1.6)) } : null
 	};
 }

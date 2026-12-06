@@ -8,7 +8,7 @@
 // above that mark is this call's — kept by line id, so an editor's per-line Undo can come back
 // here, the only page that holds them.
 import { get } from 'svelte/store';
-import { undoStack, undoEntry, historyBatchOpen, refusalOf } from './history.js';
+import { undoStack, undoEntry, historyBatchOpen, refusalOf, onHistoryDrop, redoSteps } from './history.js';
 import { setAiToolObserver } from './ai/tools.js';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
@@ -26,6 +26,16 @@ import { meshRevHooks } from './meshGeoApply.js';
 
 /** line id -> the history entries the call recorded @type {Map<string, any[]>} */
 const historyOf = new Map();
+// mesh-undo-agents: a step the history limits pushed off the stack must not live on in this map (a 100,000-triangle
+// edit holds about 16 MB: with the lines keeping them, the 256 MiB budget freed nothing for an agent's steps). The
+// line keeps an empty list: its Undo press still marks it, undo_last no longer counts it.
+onHistoryDrop((dropped) => {
+	const gone = new Set(dropped);
+	const redo = new Set(redoSteps());
+	for (const [id, steps] of historyOf) if (steps.some((/** @type {any} */ s) => gone.has(s))) historyOf.set(id, steps.filter((/** @type {any} */ s) => !gone.has(s) || redo.has(s)));
+});
+/** mesh-undo-agents (tests): the undo steps the log's lines still hold @returns {any[]} */
+export const heldSteps = () => [...new Set([...historyOf.values()].flat())];
 /** line id -> whose call it was (the call's own owner, fixed when it started; local, never sent) @type {Map<string, string>} */
 const lineOwner = new Map();
 /** this tab's log lines that belong to `owner`'s own calls @param {string | undefined} owner */

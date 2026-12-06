@@ -264,3 +264,71 @@ function stateBytes(state, seen) {
 	if (state.ids) total += arrayBytes(state.ids.cornerVertex, seen) + arrayBytes(state.ids.triFace, seen);
 	return total;
 }
+
+// --- mesh-undo-agents: ONE STACK, SEVERAL ACTORS ---------------------------------------------------------------
+// A tab's undo stack is shared by the person at it and by every AI app connected to it (the connector runs in the
+// person's tab), and an agent edits faster than a person: twenty edits of a 100,000-triangle mesh are 300 MB of
+// steps in a minute. Dropping "the oldest step" then drops SOMEONE ELSE's: the person's own Ctrl+Z, or the other
+// app's undo_last, emptied by a flood they had no part in. So both limits (the step count and HISTORY_BYTES) are
+// shared fairly: when the stack is over, the step that goes is the oldest one of whoever holds the MOST. An actor
+// under an equal share is never touched by another's flood (the largest holder is always over the equal share when
+// the whole is over the limit), and a stack with one actor behaves as it always did: oldest first.
+
+/** who a step belongs to: `actor` (an agent call's own owner, e.g. "connector:g_1"), else `by` (107b H1), else the person
+ * @param {any} entry @returns {string} */
+export const stepActor = (entry) => String(entry?.actor ?? entry?.by ?? 'you');
+
+/**
+ * Fit an undo stack into its two limits. Never drops the newest step (an undo that cannot undo the thing just done
+ * would be worse than the memory). Count: a disposable 'selection' goes first (a click-heavy mesh session must not
+ * push a geometry step off), then the oldest step of the actor with the most steps. Bytes: the oldest step THAT HOLDS
+ * BYTES of the actor holding the most bytes (dropping a rename frees nothing).
+ * @param {any[]} stack oldest first; not changed
+ * @param {number} limit the most steps
+ * @param {number} [budget] the most bytes (historyBytes)
+ * @returns {{next: any[], dropped: any[]}} `next` is `stack` itself when nothing was dropped
+ */
+export function fitHistory(stack, limit, budget = HISTORY_BYTES) {
+	if (stack.length <= limit && (stack.length <= 1 || historyBytes(stack) <= budget)) return { next: stack, dropped: [] };
+	const next = [...stack];
+	/** @type {any[]} */
+	const dropped = [];
+	const newest = next[next.length - 1];
+	/** the actor with the most of `measure` among those with a step that may go; its oldest such step's index, or -1
+	 * @param {(entries: any[]) => number} measure @param {(entry: any) => boolean} mayGo */
+	const pick = (measure, mayGo) => {
+		/** @type {Map<string, any[]>} */
+		const groups = new Map();
+		for (const e of next) {
+			const key = stepActor(e);
+			const list = groups.get(key);
+			if (list) list.push(e);
+			else groups.set(key, [e]);
+		}
+		let best = -1;
+		let most = -1;
+		for (const list of groups.values()) {
+			const first = list.find((e) => e !== newest && mayGo(e));
+			if (!first) continue;
+			const size = measure(list);
+			// a tie goes to whoever's candidate is older (Map order = first appearance, so `>` keeps the earlier group)
+			if (size > most) {
+				most = size;
+				best = next.indexOf(first);
+			}
+		}
+		return best;
+	};
+	while (next.length > limit) {
+		let at = next.findIndex((e) => e.kind === 'selection' && e !== newest);
+		if (at < 0) at = pick((list) => list.length, () => true);
+		if (at < 0) break;
+		dropped.push(...next.splice(at, 1));
+	}
+	while (next.length > 1 && historyBytes(next) > budget) {
+		const at = pick(historyBytes, (e) => entryBytes(e) > 0);
+		if (at < 0) break;
+		dropped.push(...next.splice(at, 1));
+	}
+	return { next, dropped };
+}

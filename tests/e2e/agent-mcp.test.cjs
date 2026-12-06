@@ -151,6 +151,16 @@ h.run(async () => {
 			20000
 		);
 
+		// --- agent-connect-rejoin: connect twice keeps the session. The bridge runs on the dev origin, so a bare id
+		// (and `#id`) used to read as the PRODUCTION origin: a new engine, and "not in the session yet" ever after.
+		for (const again of [link, hostId.toUpperCase(), '#' + hostId]) {
+			const r2 = json(await call(B.client, 'connect', { link: again }));
+			h.check(r2.joined === true && r2.already === true && r2.session?.peerId === agentId && !!r2.session?.role, `connect twice keeps the session (${again === link ? 'same link' : again.startsWith('#') ? '#id' : 'bare id'}): joined, the same agent peer, role ${r2.session?.role}`);
+		}
+		const after2 = await call(B.client, 'list_scene');
+		h.check(!after2.isError && !/not in the session/.test(JSON.stringify(json(after2))), 'connect twice: a scene call after it still runs');
+		h.check((await read(A.page, 'userdata') || []).filter((u) => u[1] === 'Claude').length === 1, 'connect twice: still ONE agent in the host Users list');
+
 		// --- build through the host's own tools
 		const made = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'McpBox', position: [0, 0.5, 0], color: '#22aaff' }] }));
 		const uuid = made?.created?.[0]?.uuid;

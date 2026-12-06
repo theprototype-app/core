@@ -89,6 +89,11 @@ h.run(async () => {
 	await h.approveButton(A.page).click({ timeout: 30000 });
 	await h.eventually(() => sessionHostOf(B), (host) => String(host || '').toLowerCase() === aId.toLowerCase(), 'B joined A', 30000);
 	h.check(String((await sessionHostOf(B)) || '').toLowerCase() === aId.toLowerCase(), 'B is in A’s session after A approved');
+	// agent-connect-rejoin: join_session again for the session the tab is in → joined, no card, nothing changes
+	relay.call('j2', 'join_session', { link });
+	const j2 = await relay.answer('j2', 10000);
+	await B.page.waitForTimeout(500);
+	h.check(j2?.result?.joined === true && j2.result.already === true && (await B.page.locator(CARD).count()) === 0 && String((await sessionHostOf(B)) || '').toLowerCase() === aId.toLowerCase(), `join_session twice: joined, no card, still in A's session (${JSON.stringify(j2).slice(0, 160)})`);
 	relay.call('st', 'status', {}, 'read');
 	const st = (await relay.answer('st'))?.result;
 	h.check(!!st, `status answers after the join (${JSON.stringify(st ?? null).slice(0, 160)})`);

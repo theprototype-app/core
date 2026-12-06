@@ -267,9 +267,11 @@ export async function gateScenewide(tool, args, change, caller, only) {
 	if (route === 'apply') return change.apply();
 	const kind = lookKindOf(tool);
 	const who = whoAsks(me);
+	// apps with no name of their own all show one name: such an app's This session is its own connection's
+	const conn = namedApp(who) ? undefined : owner;
 	// 107b G1: a standing grant from the person at this screen (This session / Always) answers without a card
 	if (route === 'local' && kind) {
-		const grant = grants.sessionAllowed(kind, who) ? 'session' : namedApp(who) && grants.alwaysAllowed(kind, who) ? 'always' : '';
+		const grant = grants.sessionAllowed(kind, who, conn) ? 'session' : namedApp(who) && grants.alwaysAllowed(kind, who) ? 'always' : '';
 		if (grant) return withStatus(await change.apply(), grantNote(grant));
 	}
 	// 107b G1: the same call while its question is open gets that question back, not a second card
@@ -295,7 +297,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 		/** @type {{label: string, action: () => void}[]} */
 		const more = kind
 			? [
-					{ label: 'This session', action: () => { grants.allowForSession(kind, who); ask.grant = 'session'; settle(ask, 'allowed'); } },
+					{ label: 'This session', action: () => { grants.allowForSession(kind, who, conn); ask.grant = 'session'; settle(ask, 'allowed'); } },
 					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); } }] : [])
 				]
 			: [];

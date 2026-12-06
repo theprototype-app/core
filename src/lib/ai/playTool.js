@@ -19,6 +19,7 @@ import { get } from 'svelte/store';
 import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects } from '../../stores/sceneStore';
 import { showToastById } from '../../stores/appStore';
 import { askPerson } from './personAsk.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
@@ -41,8 +42,10 @@ const fail = (msg, extra) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** a trusted app name (the Worker could not name it = no Always) @param {string} by */
 const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
-/** @param {string} kind @param {string} by */
-const answerKey = (kind, by) => kind + '\n' + by;
+/** this page's answer for one kind, per app; an app with no name of its own shows the same name as every other such
+ * app, so its answer is also keyed by its own connection (as show's answers are)
+ * @param {string} kind @param {string} by @param {string} [owner] */
+const answerKey = (kind, by, owner) => kind + '\n' + by + (trustedApp(by) ? '' : '\n' + ownerOf(owner));
 const playing = () => get(isLocked) === true;
 
 /** in a headset: an immersive session, or a headset's browser (Play there is the headset's own) */
@@ -85,7 +88,7 @@ const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?
  * @param {() => Promise<any>} run
  */
 async function gated(kind, tool, args, by, q, run) {
-	const key = answerKey(kind, by);
+	const key = answerKey(kind, by, q.owner);
 	if (sessionAnswers.get(key) === 'session' || (trustedApp(by) && alwaysAllowed(kind, by))) return run();
 	return askPerson(tool, args, {
 		owner: q.owner,
@@ -138,7 +141,7 @@ export async function playModeTool(args = {}, ctx = {}) {
 	if (args.from !== undefined && !['start', 'here', 'look'].includes(args.from)) return fail('from: "start", "here" or "look"');
 	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
-	if (sessionAnswers.get(answerKey(PLAY_KIND, by)) === 'no')
+	if (sessionAnswers.get(answerKey(PLAY_KIND, by, ctx.owner)) === 'no')
 		return fail('the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)', { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: Play there is theirs to start and stop. Ask them.', { refused: true, vr: true });
 	const busy = busyReason() || (await busyCamera());
@@ -247,7 +250,7 @@ export async function pressGameTool(args = {}, ctx = {}) {
 	const target = pressTarget(args);
 	if ('error' in target) return fail(target.error);
 	if (!playing()) return fail('the person is not in Play: a player presses only in Play (in the editor the game\'s screens are inert). Start it with run {action: "play", do: "start"}, or ask them to press Play.', { refused: true, notPlaying: true });
-	if (sessionAnswers.get(answerKey(PRESS_KIND, by)) === 'no')
+	if (sessionAnswers.get(answerKey(PRESS_KIND, by, ctx.owner)) === 'no')
 		return fail('the person said no to letting you press game buttons in this session: ask them to press it', { refused: true, denied: true });
 	if (headset()) return fail('the person is in a VR headset: presses there are theirs', { refused: true, vr: true });
 	const busy = busyReason();

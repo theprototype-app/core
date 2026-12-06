@@ -202,6 +202,9 @@ function saidNo(kind, by, row, owner) {
 	return answers.get(answerKey(kind, by, owner)) === 'no' && !(ALLOW_ALL_OPEN.overridesEarlierNo && covers(kind, by, row, owner));
 }
 
+/** 114: what the preference list says of the one question while the flag is on */
+const ALL_LIST_NOTE = ' One question for the ask-once rows plus panels, the view and code: show {"action": "preference", "name": "all"}.';
+
 /** 114: this page's "allow everything" questions, confirmId -> who asked (a re-call without the name still reads its own)
  * @type {Map<string, {by: string, owner: string}>} */
 const allAskIds = new Map();
@@ -998,7 +1001,8 @@ async function showToolInner(a, ctx, by) {
 		// 114 (flag ai-allow-all): name "all" is the one question for every ask-once row and show's panel / camera / code
 		// (a confirm re-call reads its own question, with or without the name)
 		if (allowAllOn() && (String(a?.name ?? '').trim().toLowerCase() === ALL_KIND || allAskIds.has(String(a?.confirmId ?? '')))) return allowAllAction(a, by, ctx);
-		return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by, ctx.owner) || !!allHeld(by, ctx.owner), gate: gatePrefsKind });
+		// the one question is named HERE, in the list's reply, and only while the flag is on (the listing does not name it)
+		return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by, ctx.owner) || !!allHeld(by, ctx.owner), gate: gatePrefsKind, listMore: allowAllOn() ? ALL_LIST_NOTE : '' });
 	}
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
 	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, preference, guide_marks, clear_guide_marks, steps, pace or back');

@@ -1,7 +1,8 @@
 // 114 (lane 114-allow-all) — "ALLOW EVERYTHING", ONE QUESTION, through a real connector tab (the fake relay) with two apps
 // connected (Claude, ChatGPT), every call sent as the agent package's connector listing names it. One page; nothing here
 // asserts a frame, so the page stops drawing (the 206b94a5 pattern).
-//   1. the agent package lists it: show's preference text names `name all`; the call goes as it is
+//   1. the agent package: the listing does not name the flagged `all` (the preference list does while the flag is on);
+//      the call goes as it is
 //   2. flag off (the default): "all" is no preference, no card
 //   3. THE OWNER'S CASE (flag ai-allow-all on), "let Claude change my settings without asking each time, then the box
 //      gizmo, two-finger pan off, and open the Explorer": ONE question, on a card of its own that "Toasts in drawer only"
@@ -95,7 +96,10 @@ h.run(async () => {
 
 	console.log('\n=== 1. the agent package lists it ===');
 	const show = catalog.connector.tools.find((t) => t.name === 'show');
-	h.check(/name all asks once for all \+ panel\/camera\/code/.test(show?.description ?? ''), 'show\'s listing names `name all` under preference');
+	// 857 follow-up: the listing does not name it (the flag is off as shipped); the tab's preference list does, while it is on
+	h.check(/sets one \(asks once per app\); publish = /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''), 'show\'s listing does not name the flagged `all` under preference');
+	const listOff = (await call('show', { action: 'preference' })).result;
+	h.check(/^Change one: /.test(listOff?.note ?? '') && !/"all"/.test(JSON.stringify(listOff ?? {})), 'flag off: the preference list says no word of `all`: ' + String(listOff?.note).slice(0, 120));
 	h.check(!catalog.connector.tools.some((t) => /allow/i.test(t.name)), 'no new tool name');
 
 	console.log('\n=== 2. flag off (the default) ===');
@@ -108,6 +112,8 @@ h.run(async () => {
 	const hasDrawerOnly = await page.evaluate(() => !!window.__tp.test.v1.toastsInDrawerOnly);
 	if (hasDrawerOnly) await page.evaluate(() => window.__tp.test.v1.toastsInDrawerOnly.set(true));
 	h.check(hasDrawerOnly, '"Toasts in drawer only" is on for this section (the card must not depend on toasts)');
+	const listOn = (await call('show', { action: 'preference' })).result;
+	h.check(/"name": "all"/.test(listOn?.note ?? ''), 'flag on: the preference list names the one question: ' + String(listOn?.note).slice(-110));
 	const asked0 = await asked();
 	const before = await stored();
 	const ask = await call('show', pref('all'));

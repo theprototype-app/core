@@ -271,13 +271,16 @@ export function createHandOver(deps) {
 		};
 		const { sessionAnswers, alwaysAllowed, setAlways } = await import('../ai/showGrants.js');
 		// the Privacy list's key (showGrants appKey: the name trimmed, at most 40 characters)
-		const key = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
+		const nameKey = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
 		// Always only: "This time" is never kept (each hand-over may cost credits, so each one is asked)
 		if (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app)) return go();
 		const { askPerson, personQuestionOpen, personQuestionOwner } = await import('../ai/personAsk.js');
 		// the question belongs to this call's own connection (1.88.1's question owners): another connection's confirmId
 		// reads as an id that does not exist, so it can neither answer it nor run its task
 		const asker = deps.ownerOf ? deps.ownerOf(ctx.connection) : 'connector:' + ctx.connection;
+		// the session's No, per app; apps with no name of their own all show one name, so theirs is also keyed by the
+		// connection (as show's answers are). The one-card-at-a-time slot below stays per shown name.
+		const key = nameKey + (trusted(app) ? '' : '\n' + asker);
 		const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
 		if (!reading) {
 			// a No holds for the session: no card again
@@ -287,7 +290,7 @@ export function createHandOver(deps) {
 					{ denied: true }
 				);
 			// one open question per app: a new task does not put a second card up
-			const open = openAsk.get(key);
+			const open = openAsk.get(nameKey);
 			if (open && personQuestionOpen(open))
 				return personQuestionOwner(open) === asker
 					? refuse('Your hand-over question is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open })
@@ -307,7 +310,7 @@ export function createHandOver(deps) {
 				return go();
 			}
 		});
-		if (r?.needsConfirm && r.confirmId) openAsk.set(key, String(r.confirmId));
+		if (r?.needsConfirm && r.confirmId) openAsk.set(nameKey, String(r.confirmId));
 		if (r?.cancelled) sessionAnswers.set(key, 'no');
 		return r;
 	}

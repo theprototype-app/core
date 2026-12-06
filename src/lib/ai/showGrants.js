@@ -146,16 +146,19 @@ export function setAlways(kind, on, app) {
 	bump();
 }
 
-/** is this kind allowed for the rest of this page ("This session" / "This time") @param {string} kind @param {string} app */
-export function sessionAllowed(kind, app) {
-	return sessionAnswers.get(kind + '\n' + appKey(app)) === 'session';
+/** is this kind allowed for the rest of this page ("This session" / "This time"); `connection`: the asking call's own
+ * connection, given for an app with no name of its own (each such app has its own answer)
+ * @param {string} kind @param {string} app @param {string} [connection] */
+export function sessionAllowed(kind, app, connection) {
+	return sessionAnswers.get(kind + '\n' + appKey(app) + (connection ? '\n' + connection : '')) === 'session';
 }
 
-/** 107b G1: "This session" for a look kind (the person's own button only) @param {string} kind @param {string} app */
-export function allowForSession(kind, app) {
+/** 107b G1: "This session" for a look kind (the person's own button only); `connection` as in sessionAllowed
+ * @param {string} kind @param {string} app @param {string} [connection] */
+export function allowForSession(kind, app, connection) {
 	const k = appKey(app);
 	if (!k || !isKind(kind)) return;
-	sessionAnswers.set(kind + '\n' + k, 'session');
+	sessionAnswers.set(kind + '\n' + k + (connection ? '\n' + connection : ''), 'session');
 }
 
 // ---------------------------------------------------------------- 107b G1: what the HOST let a guest's assistant do

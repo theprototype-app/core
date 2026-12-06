@@ -54,6 +54,25 @@ describe('114: the flag', () => {
 		expect(personAskDebug().open.some((q) => q.summary === 'change your preferences and screen without asking')).toBe(false);
 		expect(get(allowAllCard)).toBe(null);
 	});
+	it('the one question is named by the preference list only while the flag is on (off: no word of it)', async () => {
+		setAllowAllFlag(false);
+		const off = await pref({});
+		expect(off.note).toMatch(/^Change one: /);
+		expect(JSON.stringify(off)).not.toMatch(/"all\\?"|name all|without asking/);
+		setAllowAllFlag(true);
+		const on = await pref({});
+		expect(on.note).toMatch(/^Change one: /);
+		expect(on.note).toMatch(/One question for the ask-once rows plus panels, the view and code: show \{"action": "preference", "name": "all"\}\.$/);
+		// a group list says it too; a refused name does not change
+		expect((await pref({ name: 'gizmo' })).note).toMatch(/"name": "all"/);
+	});
+	it('the connector listing does not name it (the flag is a device\'s own; the list above does, while it is on)', async () => {
+		const fs = await import('node:fs');
+		const cat = JSON.parse(fs.readFileSync(new URL('../../tools/agent/catalog.json', import.meta.url), 'utf8'));
+		const show = cat.connector.tools.find((t) => t.name === 'show');
+		expect(show.description).toMatch(/preference = a Settings row by name; name \+ value changes it if its tier allows; publish/);
+		expect(show.description).not.toMatch(/name all|"all"/);
+	});
 });
 
 describe('114: the words (master Q1, verbatim, one table)', () => {

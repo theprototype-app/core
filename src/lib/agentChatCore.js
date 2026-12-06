@@ -115,11 +115,14 @@ export function isAgentChatWire(d) {
 	if (!d || typeof d !== 'object') return false;
 	const k = kindOf(d);
 	if (!k) return false;
+	// fable-read-870: halt rides alone: the agent page reads `halt` first, so a message that is also a cancel / mute /
+	// status would stop every agent while the window showed something smaller
+	if (d.halt !== undefined && k !== 'halt') return false;
 	if (k === 'backlog') return d.backlog.length <= BACKLOG_CAP;
 	if (k === 'status') return STATUSES.includes(d.status) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'cancel') return isId(d.cancel) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'mute') return typeof d.mute === 'boolean' && isId(d.to);
-	if (k === 'halt') return d.halt === true && isId(d.to);
+	if (k === 'halt') return d.halt === true && isId(d.to) && d.mute === undefined && d.status === undefined && d.id === undefined;
 	return isId(d.id) && isId(d.chatId) && (d.text === undefined || typeof d.text === 'string');
 }
 

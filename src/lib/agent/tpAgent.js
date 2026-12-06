@@ -538,16 +538,16 @@ export function createTpAgent(extra = {}) {
 			// team-demo-fixes (Team demo 3 step 9): another agent or an AI app asked for something destructive — the
 			// owner answers on their screen (Allow once / No) before it runs; a No answers the asker plainly
 			const { askRelayOwner } = await import('./confirmGate.js');
-			const ans = await askRelayOwner({ tool: name, summary: held.summary, asker: held.asker, requestId: held.requestId });
-			if (ans.status === 'apply' || ans.status === 'allowed') {
-				inbox.relayAnswer(held.requestId, true);
+			const ans = await askRelayOwner({ tool: name, summary: held.summary, asker: held.asker, requestId: held.requestId, call: held.call });
+			if (ans.status === 'allowed') {
+				inbox.relayAnswer(held.requestId, true, { call: held.call });
 				return null;
 			}
 			if (ans.status === 'pending')
 				return { needsConfirm: true, pending: true, note: 'Waiting for ' + ans.ownerName + ' to answer on their screen (Allow once / No) before you ' + held.summary + '. Call the same tool again to keep waiting; do not do it another way.' };
 			const told = inbox.relayAnswer(held.requestId, false, { owner: ans.ownerName, summary: held.summary, unasked: ans.status !== 'denied' });
 			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : 'nobody answered in time';
-			return { error: 'refused: ' + why + ' — nothing changed. ' + held.asker + ' has been told: "' + (told.text ?? '') + '" Do not do it another way.', refused: true, denied: true };
+			return { error: 'refused: ' + why + ' — it was not done. ' + held.asker + ' has been told: "' + (told.text ?? '') + '" Do not do it another way.', refused: true, denied: true };
 		},
 		getTools: () => agentTools(toolOpts),
 		runTool: (name, args, call) => agentRun(name, args, optsFor(call)),

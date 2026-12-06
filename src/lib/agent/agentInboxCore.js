@@ -159,7 +159,8 @@ export function destructiveCall(name, args) {
 	if (name === 'undo_last') return 'take back earlier changes';
 	if (name === 'files') {
 		if (a.action === 'delete') return 'delete the file' + path;
-		if (a.action === 'write' || a.action === 'replace') return 'overwrite the file' + path;
+		if (a.action === 'write') return 'overwrite the file' + path;
+		if (a.action === 'replace') return 'replace the model of an object';
 	}
 	if (name === 'scene' && (a.action === 'new' || a.action === 'open' || a.action === 'restore')) return a.action === 'restore' ? 'go back to an older version of the scene' : 'replace this scene with another';
 	return null;
@@ -179,13 +180,14 @@ export function createInbox(deps) {
 	const queue = [];
 	/** armed waits: token -> resolver @type {Map<string, (m: any) => void>} */
 	const waiters = new Map();
-	/** the request the agent is working on @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: boolean}} */
+	/** the request the agent is working on @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>}} */
 	let current = null;
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
 	let muted = false;
 	/** team-demo-fixes: Stop / Stop all from the Activity tab — who pressed it; every edit is refused until the agent
-	 * picks up its next message (work started from team files has no request to cancel, so this is what stops it) */
+	 * picks up its next message FROM A PERSON (work started from team files has no request to cancel, so this is what
+	 * stops it; another agent's message does not lift it, or two stopped agents would start each other again) */
 	let halted = /** @type {null | {by: string, at: number}} */ (null);
 	/** the bridge's explicit status (null = derived) */
 	let forced = /** @type {string|null} */ (null);
@@ -313,7 +315,7 @@ export function createInbox(deps) {
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
 		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}) };
-		halted = null;
+		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
 		lastActive = now();
 		if (switched) {
 			const all = await threadOf(msg.chatId);
@@ -681,6 +683,24 @@ export function createInbox(deps) {
 		return { chatId, messages: all.slice(start, end), more: start > 0 };
 	}
 
+	/** fable-read-870: one call, for Allow once: the tool and its arguments @param {string} name @param {any} args */
+	const callKey = (name, args) => {
+		try {
+			return name + '\n' + JSON.stringify(args ?? {});
+		} catch {
+			return name + '\n?' + makeId(); // not serialisable: never equal to an allowed call
+		}
+	};
+	/** fable-read-870: who asked, for the owner's card, from the SESSION's list (the name inside a message is the
+	 * sender's own claim): an agent by its session name; a person's tab speaking for its AI app as "<person>'s AI app"
+	 * @param {{from: string, name?: string}} c */
+	const askerLabel = (c) => {
+		if (!deps.peerList) return c.name || deps.nameOf?.(c.from) || 'another agent';
+		const row = deps.peerList().find((p) => String(p.id).toLowerCase() === c.from);
+		if (row?.kind === 'agent') return String(row.name || '') || 'another agent';
+		return (String(row?.name || '') || deps.nameOf?.(c.from) || 'Someone') + "'s AI app";
+	};
+
 	/**
 	 * May a tool run now? null = yes, else the result to answer with. Edits are gated by the running
 	 * request: cancelled → `cancelled`; a viewer's → refused; a destructive call in an agent's request → `relayConfirm`
@@ -693,38 +713,44 @@ export function createInbox(deps) {
 				error: 'stopped',
 				cancelled: true,
 				stopped: true,
-				note: (deps.nameOf?.(halted.by) || 'The person') + ' pressed Stop in the Activity tab. Stop what you are doing (team-file work too) and change nothing more; say so in one short line, then call wait_for_message for the next one.'
+				note: (deps.nameOf?.(halted.by) || 'The person') + ' pressed Stop in the Activity tab. Stop what you are doing (team-file work too) and change nothing more until a person sends you a message; say so in one short line, then call wait_for_message.'
 			};
-		if (!current || current.done) return null;
+		if (!current) return null;
+		// fable-read-870: a request from another agent (or an AI app) keeps this rule after its final reply, until the
+		// next message: "say done first, then clear the scene" must not skip the owner's card
+		const what = current.fromKind === 'agent' ? destructiveCall(name, args) : null;
+		if (current.done && !what) return null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };
-		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first
-		const what = current.fromKind === 'agent' && !current.allowed ? destructiveCall(name, args) : null;
-		if (what) return { relayConfirm: true, requestId: current.id, summary: what, asker: current.name || deps.nameOf?.(current.from) || 'another agent' };
-		if (isEdit && current.role === 'viewer')
+		// a viewer's request changes nothing, and never reaches the owner's card (the card would let it through)
+		if ((isEdit || what) && current.role === 'viewer')
 			return {
 				error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply.',
 				refused: true,
 				role: 'viewer'
 			};
+		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first.
+		// Allow once is THIS call (tool + arguments), never the rest of the request
+		if (what && !current.allowed?.has(callKey(name, args))) return { relayConfirm: true, requestId: current.id, summary: what, asker: askerLabel(current), call: callKey(name, args) };
 		return null;
 	}
 
 	/**
 	 * team-demo-fixes: the owner's answer to a `relayConfirm`. Allow once = the rest of THIS request; No = the request
 	 * ends and the asker hears it plainly (an agent as a message, an AI app as the reply to its request).
-	 * @param {string} requestId @param {boolean} allow @param {{owner?: string, summary?: string, unasked?: boolean}} [o] `unasked`:
+	 * @param {string} requestId @param {boolean} allow @param {{owner?: string, summary?: string, unasked?: boolean, call?: string}} [o] `call`:
+	 *   the allowed call's key (the gate's `call`): Allow once covers that call alone · `unasked`:
  *   the owner never answered (not connected, or no answer in time)
 	 */
 	function relayAnswer(requestId, allow, o = {}) {
-		if (!current || current.id !== requestId || current.done || current.cancelled) return { ok: false };
+		if (!current || current.id !== requestId || current.cancelled) return { ok: false };
 		if (allow) {
-			current.allowed = true;
+			if (typeof o.call === 'string' && o.call) (current.allowed ??= new Set()).add(o.call);
 			return { ok: true, allowed: true };
 		}
 		const who = o.owner || 'the person';
 		const what = o.summary || 'do that';
-		const text = o.unasked ? 'No: I could not ask ' + who + ', so I did not ' + what + '. Nothing changed.' : 'No: ' + who + ' did not allow me to ' + what + '. Nothing changed.';
+		const text = o.unasked ? 'No: I could not ask ' + who + ', so I did not ' + what + '.' : 'No: ' + who + ' did not allow me to ' + what + '. I did not do it.';
 		const asker = current.from;
 		const r = isAgent(asker) ? reply({ to: asker, text }) : reply({ text, final: true });
 		current.cancelled = true;

@@ -158,7 +158,7 @@ export function askLine(tool, summary) {
 /** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."
  * @param {string} agent @param {string} asker @param {string} summary */
 export function relayLine(agent, asker, summary) {
-	return agent + ' was asked by ' + (asker || 'another agent') + ' to ' + summary + '.';
+	return agent + ' was asked by ' + (asker || 'another agent') + ' to ' + summary + '. If you say No, it is not done.';
 }
 
 /** an allowed call's own result, saying so (an error from the change itself stays an error) @param {any} result @param {any} [extra] */
@@ -380,15 +380,17 @@ export async function gateOwner(tool, args, change, caller, to) {
  * Allow once / No, before it runs. One question per request and call (a repeat call waits on the same one). The
  * relay is gateScenewide's (agentconfirmreq / agentconfirmans) with one additive field, `relay: {asker}`; a host
  * before this build reads "<agent> wants to change the whole scene: <summary>" with Allow / Deny, still a question.
- * @param {{tool: string, summary: string, asker: string, requestId: string, waitS?: number}} r
- * @returns {Promise<{status: string, ownerName?: string, confirmId?: string}>} 'apply' = nobody owns this agent page
- *   (no host: it is alone) · 'nobody' = the owner is not connected · else the question's status
+ * @param {{tool: string, summary: string, asker: string, requestId: string, call?: string, waitS?: number}} r `call`: the one call the
+ *   question is about (tool + arguments): another call in the same request is a new question
+ * @returns {Promise<{status: string, ownerName?: string, confirmId?: string}>} 'nobody' = the owner is not connected (or
+ *   this page hosts: there is nobody to ask) · else the question's status
  */
 export async function askRelayOwner(r) {
 	const host = get(sessionHost);
-	if (!host) return { status: 'apply' };
+	// fable-read-870: no host to ask (this agent page hosts the session): nobody can answer, so it is a No, never a silent yes
+	if (!host) return { status: 'nobody', ownerName: 'my owner' };
 	const ownerName = nameOf(host);
-	const key = 'relay\n' + r.requestId + '\n' + r.tool + '\n' + r.summary;
+	const key = 'relay\n' + r.requestId + '\n' + (r.call ?? r.tool + '\n' + r.summary);
 	let ask = [...asks.values()].find((a) => a.key === key);
 	if (!ask) {
 		/** @type {Ask} */

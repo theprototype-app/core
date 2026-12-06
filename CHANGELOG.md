@@ -6,6 +6,13 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.92.3 — Agent starts on a machine without Chromium
+
+- The agent package (@theprototype/agent) starts on a machine with no Chromium: it downloads Playwright's browser itself (the full Chromium when started with `--headed`), and its install hints name the exact playwright-core version it uses. Update it to 1.92.3 if the agent stopped at launch.
+
+### Compatibility
+- **Sessions**: no change; agents on 1.92.2 and 1.92.3 join the same sessions. **Scene files**: no format change.
+
 ## 1.92.2 — Security: agents and invites
 
 - Security: the agent package (@theprototype/agent) is stricter about the files, sites and links it uses. If you use it, update it to 1.92.2. Files an agent imports stay on its own device unless the person running it starts it with `--share-imports`.

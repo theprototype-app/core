@@ -81,8 +81,8 @@
 	/** a take is not given back to the buffer: closing it unmade asks once more */
 	let discardAsked = $state(false);
 	const formats = $derived([
-		{ value: 'gif', label: 'GIF', disabled: !!blockers.gif },
-		{ value: 'mp4', label: 'MP4', disabled: !!blockers.mp4 }
+		{ value: 'gif', label: 'GIF', disabled: !!blockers.gif, title: blockers.gif || undefined },
+		{ value: 'mp4', label: 'MP4', disabled: !!blockers.mp4, title: blockers.mp4 || undefined }
 	]);
 
 	// ---- the preview: loops the trim at the game's speed --------------------------------------
@@ -370,6 +370,8 @@
 				</label>
 			{/if}
 			{#if blockers[format]}<p class="mo-warn">{blockers[format]}</p>{/if}
+			<!-- moment-webkit: the greyed-out choice says why on screen too (a phone has no hover title) -->
+			{#if blockers.mp4 && format !== 'mp4'}<p id="moment-mp4-blocked" class="mo-dim">MP4: {blockers.mp4}</p>{/if}
 			{#if gifTooLong}<p id="moment-gif-long" class="mo-warn">A GIF is at most {MOMENT_GIF_MAX_SECONDS} s: shorten the trim, or pick MP4.</p>{/if}
 			{#if error}<p id="moment-error" class="mo-warn" role="alert">{error}</p>{/if}
 			{#if phase === 'encoding'}

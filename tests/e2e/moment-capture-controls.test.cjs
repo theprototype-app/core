@@ -13,6 +13,7 @@
 //      one advice line; the mark is IN the file bottom-right (decoded pixels), the label wider, none when removed;
 //      remembered on the device
 //   8. the last-seconds buffer still works beside it (F8), and a take started over it gives way and comes back
+//   9. a browser with no WebCodecs (iOS before 16.4): MP4 is greyed out and the dialog SAYS why; a GIF is still made
 // Counterfactual (base v1.93.0): no record button, no `startTake` — sections 1-2 are red there.
 // Evidence: MOMENT_SHOTS=<dir> writes screenshots and the files there.
 const h = require('./helpers.cjs');
@@ -712,6 +713,32 @@ h.run(async () => {
 		after.armed && !after.taking && after.frames > 5 && !!(await page.$('#moment-share')),
 		`and the last-seconds buffer records again afterwards (${after.frames} frames)`
 	);
+
+	// ---------- 9. a browser with no frame-by-frame video encoder (iOS before 16.4: no WebCodecs) ----------
+	// moment-webkit: the MP4 choice is greyed out AND says why on screen; a GIF is still made
+	const O = await h.setupPage(browser, 'old', {
+		context: { viewport: { width: 1280, height: 800 } },
+		storage: { 'moment:record': '0' },
+		init: () => {
+			delete (/** @type {any} */ (window)).VideoEncoder;
+			delete (/** @type {any} */ (window)).VideoFrame;
+		}
+	});
+	const op = O.page;
+	await op.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create box'));
+	await setPlaying(op, true);
+	await op.waitForFunction(() => !!(/** @type {any} */ (window).__tp.test.v1.momentBuffer), null, { timeout: 30000 });
+	await take(op, 2500);
+	await stop(op);
+	const mp4Opt = op.locator('#moment-format [data-value="mp4"]').first();
+	const why = ((await op.textContent('#moment-mp4-blocked').catch(() => '')) || '').trim();
+	check(
+		(await mp4Opt.isDisabled()) && /cannot write an MP4/.test(why) && (await mp4Opt.getAttribute('title')) === why.replace(/^MP4: /, ''),
+		`no WebCodecs: MP4 is greyed out and the dialog says why (${why})`
+	);
+	const og = await make(op, 'gif');
+	check(!og.error && og.mime === 'image/gif' && og.bytes > 1000, `and a GIF is still made (${og.error || og.mime + ' ' + og.bytes} bytes)`);
+	await h.closePeer(O);
 
 	await h.finish(browser);
 });

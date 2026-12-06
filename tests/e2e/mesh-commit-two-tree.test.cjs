@@ -520,14 +520,16 @@ h.run(async () => {
 		r1.facts.positions === s3.facts.positions,
 		'4b. ...and hold EXACTLY the snapshot bytes again'
 	);
+	// Q10: the extrude is older than the release's inset, so its undo would take the inset away: it is refused
+	// with words (the step leaves the stack) and the mesh stays at the bytes before the snapshot, inset kept
 	await undo(L, 2); // the snapshot, then the extrude (the release's inset is not on the branch stack)
-	const u2 = await agree('4c. branch undo (extrude) -> both peers agree');
+	const u2 = await agree('4c. branch undo (snapshot, then the stale extrude) -> both peers agree');
 	h.check(
-		u2.facts.tris === 12 && u2.facts.positions === start.positions,
-		`4c. ...and hold EXACTLY the box before the extrude (${show(u2.facts)} vs ${show(start)})`
+		u2.facts.positions === s2.facts.positions && u2.facts.faces === s2.facts.faces,
+		`4c. ...the stale extrude undo is refused: the release's inset stays (${show(u2.facts)} vs ${show(s2.facts)})`
 	);
 	await redo(L);
-	await agree('4d. branch redo (extrude) -> both peers agree');
+	await agree('4d. branch redo (the snapshot: the refused extrude left the stack) -> both peers agree');
 
 	// 5. the release peer undoes its inset (its own, pre-K2, replay)
 	await undo(O);

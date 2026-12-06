@@ -19,7 +19,7 @@ import * as THREE from 'three';
  * a triangle in OBJECT space plus its index, as `readTriangles` order
  * @typedef {{ uvs: number[][][], islands: number[][] }} UnwrapResult
  *   `uvs[i]` = the three [u,v] corners for face i; `islands` = groups of face indices
- * @typedef {(faces: UnwrapFace[], options?: any) => UnwrapResult} UnwrapBackend
+ * @typedef {(faces: UnwrapFace[], options?: any) => UnwrapResult|Promise<any>|null} UnwrapBackend
  */
 
 /** @type {Map<string, {label: string, run: UnwrapBackend}>} */
@@ -340,8 +340,53 @@ export function packIslands(raw, islands, options = {}) {
 	return { uvs: out, islands };
 }
 
+// ---- seams (roadmap 99 / DESIGN 6, lane fw-mesh-features stage 4) ----------------------------
+
+/**
+ * Unwrap cut at the edges marked as seams (Edit Mesh > Marks): LSCM per island in the mesh session's
+ * worker. Needs `options.geometry` (unwrapObject passes it); `options.scoped` = only these faces, packed
+ * into their old texture box. A closed island, a tube or one too big keeps its coordinates (uvs[i] =
+ * null) and the reason comes back in `report.problems` (words). Progress and cancel: `options.onProgress`,
+ * `options.signal`.
+ * @param {UnwrapFace[]} faces @param {any} [options]
+ * @returns {Promise<any>}
+ */
+async function seamsUnwrap(faces, options = {}) {
+	const geometry = options.geometry;
+	if (!geometry) return null;
+	const onlyTris = options.scoped ? faces.map((face) => face.tri) : null;
+	/** @type {number[]|null} */
+	let fit = null;
+	const uvAttr = geometry.attributes?.uv;
+	if (onlyTris && uvAttr) {
+		const index = geometry.index;
+		let uMin = Infinity, vMin = Infinity, uMax = -Infinity, vMax = -Infinity;
+		for (const t of onlyTris)
+			for (let k = 0; k < 3; k++) {
+				const at = index ? index.getX(t * 3 + k) : t * 3 + k;
+				const u = uvAttr.getX(at), v = uvAttr.getY(at);
+				if (u < uMin) uMin = u;
+				if (u > uMax) uMax = u;
+				if (v < vMin) vMin = v;
+				if (v > vMax) vMax = v;
+			}
+		if (uMax - uMin > 1e-4 && vMax - vMin > 1e-4) fit = [uMin, vMin, uMax, vMax];
+	}
+	const { runSeamUnwrap } = await import('./meshSession.js');
+	const report = await runSeamUnwrap(geometry, { onlyTris, fit, margin: options.margin, auto: !!options.auto, onProgress: options.onProgress, signal: options.signal });
+	if (!report?.uv) return { uvs: [], islands: [], report };
+	const uv = report.uv;
+	const uvs = faces.map((face) => {
+		const o = face.tri * 6;
+		if (!Number.isFinite(uv[o])) return null;
+		return [[uv[o], uv[o + 1]], [uv[o + 2], uv[o + 3]], [uv[o + 4], uv[o + 5]]];
+	});
+	return { uvs, islands: [], report: { ...report, uv: undefined } };
+}
+
 registerUnwrapBackend('smart', 'Smart projection', smartUnwrap);
 registerUnwrapBackend('box', 'Box projection', boxUnwrap);
 registerUnwrapBackend('planar', 'Planar projection', planarUnwrap);
 registerUnwrapBackend('cylindrical', 'Cylindrical', cylindricalUnwrap);
 registerUnwrapBackend('spherical', 'Spherical', sphericalUnwrap);
+registerUnwrapBackend('seams', 'From seams', seamsUnwrap);

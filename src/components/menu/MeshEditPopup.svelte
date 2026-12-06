@@ -77,7 +77,7 @@
 		vertexSlide
 	} from '$lib/meshEdit';
 	import { undo, redo, canUndo, canRedo } from '$lib/history';
-	import { faceEditObject, faceEditHighlight, faceEditHoverTri, faceEditAmount, faceEditOp, faceAutoApply, faceEditGranularity, faceEditSelectedTris, faceGizmoSpace, meshGizmoEnabled, meshEditWireframe, meshEditHotkeys, meshEditOutline, meshEditTriWire, faceEditSubmode, edgeEditSelected, opAdjustState } from '$lib/faceEditState';
+	import { faceEditObject, faceEditHighlight, faceEditHoverTri, faceEditAmount, faceEditOp, faceAutoApply, faceEditGranularity, faceEditSelectedTris, faceGizmoSpace, meshGizmoEnabled, meshEditWireframe, meshEditHotkeys, meshEditOutline, meshEditTriWire, faceEditSubmode, edgeEditSelected, opAdjustState, meshHealthLine, meshHealthFacts, edgeCreaseAmount } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit } from '$lib/faceEditLazy';
 	/** 102-boot-diet-2: an op adjust only opens inside a session (faceEdit loaded); false = refused, as before
 	 * @param {Parameters<typeof import('$lib/faceEdit').beginOpAdjust>} args @returns {boolean} */
@@ -1178,6 +1178,40 @@
 				}}><Icon name="tool:delete-face" size={20} /></button
 			>
 			{@render proportionalBtn()}
+			<!-- fw-mesh-features stage 3 (DESIGN 5): edge marks. Word commands (no new icons): a crease shapes the
+			     subdivision surface, sharp splits shading, a seam is where an unwrap cuts. -->
+			<span class="tbx-label">Marks</span>
+			<div id="edge-marks" class="tbx-row text-xs text-text-2 flex-wrap">
+				<DragRow
+					id="edge-crease-amount"
+					label="crease"
+					value={$edgeCreaseAmount}
+					step={0.05}
+					snap={0.25}
+					decimals={2}
+					min={0}
+					max={1}
+					title="How hard the subdivided surface holds the edge: 0 = smooth, 1 = a sharp corner"
+					onchange={(v) => edgeCreaseAmount.set(Math.max(0, Math.min(1, v)))}
+				/>
+				<button id="edge-crease" class="tbx-cmd" title="Crease the selected edges by the amount (shows with Subdivision on)" onclick={() => faceEditNow()?.markSelectedEdges({ crease: $edgeCreaseAmount })}>crease</button>
+				<button id="edge-uncrease" class="tbx-cmd" title="Clear the crease on the selected edges" onclick={() => faceEditNow()?.markSelectedEdges({ crease: 0 })}>uncrease</button>
+				<button id="edge-sharp" class="tbx-cmd mark-sharp" title="Mark sharp: shading splits along these edges, at any subdivision level" onclick={() => faceEditNow()?.markSelectedEdges({ sharp: true })}>sharp</button>
+				<button id="edge-unsharp" class="tbx-cmd" title="Clear sharp on the selected edges" onclick={() => faceEditNow()?.markSelectedEdges({ sharp: false })}>unsharp</button>
+				<button id="edge-seam" class="tbx-cmd mark-seam" title="Mark seam: an unwrap cuts the UVs here" onclick={() => faceEditNow()?.markSelectedEdges({ seam: true })}>seam</button>
+				<button id="edge-unseam" class="tbx-cmd" title="Clear seams on the selected edges" onclick={() => faceEditNow()?.markSelectedEdges({ seam: false })}>unseam</button>
+			</div>
+			<div id="edge-marks-select" class="tbx-row text-xs text-text-2 flex-wrap">
+				<span title="Select every edge with this mark">select</span>
+				<button id="edge-sel-creased" class="tbx-cmd mark-crease" onclick={() => faceEditNow()?.selectMarkedEdges('crease')}>creased</button>
+				<button id="edge-sel-sharp" class="tbx-cmd mark-sharp" onclick={() => faceEditNow()?.selectMarkedEdges('sharp')}>sharp</button>
+				<button id="edge-sel-seam" class="tbx-cmd mark-seam" onclick={() => faceEditNow()?.selectMarkedEdges('seam')}>seam</button>
+			</div>
+			<div id="edge-marks-derive" class="tbx-row text-xs text-text-2 flex-wrap">
+				<button id="edge-sharp-angle" class="tbx-cmd" title="Mark sharp where faces meet at more than 30° (the selected edges, or the whole mesh when none are picked)" onclick={() => faceEditNow()?.deriveEdgeMarks('sharp-angle', { angle: 30 })}>sharp by angle</button>
+				<button id="edge-seams-uv" class="tbx-cmd" title="Mark seams where the UV islands meet" onclick={() => faceEditNow()?.deriveEdgeMarks('seams-islands')}>seams from UVs</button>
+				<button id="edge-crease-sharp" class="tbx-cmd" title="Give every sharp edge a full crease" onclick={() => faceEditNow()?.deriveEdgeMarks('crease-sharp')}>crease sharp</button>
+			</div>
 		{:else if mode === 'faces'}
 			<!-- TOOLS = armed: they change what your next viewport click does, and
 			     stay lit (solid accent) until you pick another. -->
@@ -1504,7 +1538,19 @@
 						flash('shading');
 					})}><Icon name="tool:shading" size={20} /></button
 			>
-			<!-- the merge threshold sits with its own button now -->
+			<!-- owner addition (5 Dec): Repair = weld + drop slivers + fix normals, one undo step -->
+			<button
+				id="mesh-repair"
+				class="tbx-cmd {wholeMeshReady ? '' : 'tbx-disabled'}"
+				title="Repair — weld vertices closer than the merge distance, remove zero-area slivers, turn faces outward"
+				onclick={() => runWholeMesh(() => faceEditNow()?.repairMeshNow($mergeDistance))}>repair</button
+			>
+			{#if $meshHealthLine}
+				<div id="mesh-health" class="tbx-row text-xs {$meshHealthFacts?.clean ? 'text-text-2' : 'text-warn-text'}" role="status">
+					{$meshHealthLine}
+				</div>
+			{/if}
+						<!-- the merge threshold sits with its own button now -->
 			<div class="tbx-row text-xs text-text-2">
 				<DragRow
 					id="mesh-merge-dist"

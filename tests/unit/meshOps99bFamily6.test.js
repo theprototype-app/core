@@ -5,7 +5,7 @@
 // the same new-triangle selection and the same counts the toasts print.
 import { describe, it, expect } from 'vitest';
 import { readTriangles } from '$lib/faceEdit.js';
-import { composeFaces } from '$lib/meshTopology.js';
+import { composeFaces } from '$lib/meshTopologyEdit.js';
 import * as ops from '$lib/meshOps/index.js';
 import * as soup from './fixtures/soupOps99b.js';
 import * as fx from './fixtures/meshOps99bFixtures.js';

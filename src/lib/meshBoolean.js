@@ -16,6 +16,7 @@ import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
 import { booleanGeometry, openEdgeCount, weldScaleOf, resultSlots, slotOrder, sameLook } from './meshBooleanCore';
 import { commitMaterialList, materialsOf, cloneSlotMaterial } from './materialsHandler';
+import { subdivRefusal } from './subdivProp'; // fw-mesh-features
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
 export { openEdgeCount } from './meshBooleanCore';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
@@ -90,6 +91,9 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		return { ok: false, error: 'Boolean needs two MESH objects (ungroup a group first, or Convert to mesh)' };
 	}
 	if (targetUuid === cutterUuid) return { ok: false, error: 'Boolean needs two different objects' };
+	// fw-mesh-features: a boolean cuts the CAGE, which would not be what the person sees
+	const subdivWhy = subdivRefusal(target) ?? subdivRefusal(cutter);
+	if (subdivWhy) return { ok: false, error: subdivWhy };
 	const locks = get(lockedObjects);
 	if (locks.some((lock) => lock[1] === targetUuid || lock[1] === cutterUuid)) {
 		return { ok: false, error: 'One of those objects is locked by another peer' };

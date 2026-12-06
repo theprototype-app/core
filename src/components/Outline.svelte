@@ -69,6 +69,7 @@
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
 	import { viewOwnsFrame, drawView, setViewSelection } from '$lib/render/view.js'; // 100 C1
+	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
 
 	let outlineEffectSelected: OutlineEffect | null = null;
@@ -595,8 +596,13 @@
 	// outline show exactly what the gizmo will move.
 	function addMeshes(selection: any, uuid: string) {
 		const object = $objectsGroup?.getObjectByProperty('uuid', uuid);
+		const view = subdivViewNow();
 		object?.traverse((node: any) => {
-			if (node.isMesh) selection.add(node);
+			if (!node.isMesh) return;
+			selection.add(node);
+			// fw-mesh-features: a subdivided mesh draws its SURFACE (a scene-root sibling), not the cage
+			const surface = view && node.userData?.subdiv ? view.surfaceOf(node.uuid) : null;
+			if (surface) selection.add(surface);
 		});
 	}
 	$effect(() => {
@@ -605,6 +611,7 @@
 		// inspector binds to it), so it can never signal "no outline". Empty set =
 		// cleared outline; a multi-selection outlines every member. $objectsGroup
 		// is a live dependency, so late-arriving children re-outline on the poke.
+		void $subdivDisplay; // fw-mesh-features: a surface built or rebuilt re-outlines
 		outlineEffectSelected.selection.clear();
 		// While a mesh-edit session is open the outline is glare, not information:
 		// it is composited AFTER the whole scene, so it paints over the vertex

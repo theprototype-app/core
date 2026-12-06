@@ -1,15 +1,17 @@
 <script lang="ts">
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three'
-	import { onMount } from 'svelte'
+	import { onMount, onDestroy } from 'svelte'
+	import { get } from 'svelte/store'
 	import { T, useTask, useThrelte } from '@threlte/core'
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrAiPanelOpen, vrMenuHand } from '../../stores/sceneStore'
 	import { vrHovered, controllerIndexFor } from '$lib/vrControls'
-	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel } from '$lib/vr/aiPanel.js'
+	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel, vrHf, askAi } from '$lib/vr/aiPanel.js'
 	import { dictation } from '$lib/ai/sttCapture.js'
-	import { speakReplies } from '$lib/ai/aiState.js'
+	import { speakReplies, loadSpeech } from '$lib/ai/aiState.js'
+	import { hapticPulse } from '$lib/vr/haptics.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vrRadialMenu'
@@ -41,6 +43,72 @@
 	})
 
 	onMount(() => mountVRAiPanel())
+
+	// voice-hf-vr-phones: HANDS-FREE in the headset, the same mode as the AI window's button (ai/handsFree.js, loaded
+	// with the speech modules on the first press through loadSpeech(): nothing of it is on a boot). The panel is the
+	// session's window (owner 'vr'): its turns go out through askAi (the assistant, or the agent the desktop window
+	// talks to), and closing the panel (or leaving VR, which closes it) ends it. The talk binding never switches the
+	// mode: while the assistant speaks, its press cuts the voice and listening starts again; otherwise it is
+	// hold-to-talk as before (hands-free waits while dictation holds the microphone).
+	let hf: any = $state.raw(null)
+	let hfView = $state.raw({ state: 'off', ask: false, notice: '', headphones: false, owner: '' })
+	let hfUnsub: (() => void) | null = null
+	const hfMine = $derived(hfView.owner === 'vr')
+	const hfOn = $derived(hfView.state !== 'off')
+	/** the notice of a press made here (why it did not start, why it ended), shown for a few seconds */
+	let hfNote = $state('')
+	let hfNoteTimer: any = null
+	$effect(() => {
+		const text = hfView.notice
+		if (!text || !$vrAiPanelOpen) return
+		hfNote = text
+		clearTimeout(hfNoteTimer)
+		hfNoteTimer = setTimeout(() => (hfNote = ''), 6000)
+	})
+	async function hfToggle() {
+		if (!$vrAiReady) return hapticPulse(0.4, 80)
+		let m: any
+		try {
+			m = hf ?? (await loadSpeech()).handsFree
+		} catch {
+			return void (hfNote = 'Hands-free could not load. Check the connection and try again.')
+		}
+		hfUnsub ??= m.handsFree.subscribe((v: any) => (hfView = v))
+		hf = m
+		hapticPulse(0.4, 40)
+		const view = get(m.handsFree) as any
+		if (view.state !== 'off') return m.stopHandsFree()
+		// the first start on this device shows what an open microphone means; a second press agrees
+		const agreed = view.ask && view.owner === 'vr'
+		await m.startHandsFree({ send: askAi, canSend: () => !get(vrAiBusy), busy: () => get(vrAiBusy), agreed, owner: 'vr' })
+	}
+	vrHf.toggle = () => void hfToggle()
+	vrHf.talk = () => (hfMine && hfView.state === 'speaking' ? hf.stopPress() : false)
+	$effect(() => {
+		const busy = $vrAiBusy
+		if (hfOn && hfMine) hf?.setBusy(busy)
+	})
+	// out of sight = off: the panel closing (leaving VR closes it) ends a session it started, and the question
+	$effect(() => {
+		if (!$vrAiPanelOpen && hfMine && (hfOn || hfView.ask)) hf?.stopHandsFree()
+	})
+	onDestroy(() => {
+		if (hfMine) hf?.stopHandsFree()
+		hfUnsub?.()
+		delete vrHf.toggle
+		delete vrHf.talk
+	})
+	const hfLine = $derived(
+		hfView.state === 'speaking'
+			? hfView.headphones
+				? 'Speaking. Talk to interrupt'
+				: `Speaking. Press ${talkBindingLabel()} to stop`
+			: hfView.state === 'sending' || hfView.state === 'thinking'
+				? 'Thinking'
+				: hfOn
+					? 'Listening'
+					: ''
+	)
 
 	let recent = $derived(($vrAiMessages as any[]).slice(-MAX))
 	const panelH = HEADER_H + MAX * ROW_H + 0.075
@@ -135,6 +203,17 @@
 				<T.MeshBasicMaterial map={vrIconTexture('volume-2')} color={$speakReplies ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
+		<!-- voice-hf-vr-phones: "Hands-free", the AI window's button; lit while it is on -->
+		<T.Mesh name="vrai-handsfree" position={[WIDTH / 2 - 0.06, top - HEADER_H / 2 + 0.004, 0]}>
+			<T.CircleGeometry args={[0.009, 20]} />
+			<T.MeshBasicMaterial color={$vrHovered === 'ai:handsfree' ? '#4b3aa8' : hfOn && hfMine ? '#6a55d8' : '#3a3f4a'} side={THREE.DoubleSide} />
+		</T.Mesh>
+		{#if vrIconTexture('audio-lines')}
+			<T.Mesh position={[WIDTH / 2 - 0.06, top - HEADER_H / 2 + 0.004, 0.002]}>
+				<T.PlaneGeometry args={[0.011, 0.011]} />
+				<T.MeshBasicMaterial map={vrIconTexture('audio-lines')} color={hfOn && hfMine ? '#ffffff' : '#7a808a'} transparent depthWrite={false} side={THREE.DoubleSide} />
+			</T.Mesh>
+		{/if}
 		<T.Mesh name="vrai-close" position={[WIDTH / 2 - 0.012, top - HEADER_H / 2 + 0.004, 0]}>
 			<T.CircleGeometry args={[0.009, 20]} />
 			<T.MeshBasicMaterial color={$vrHovered === 'ai:close' ? '#ff4000' : '#463a80'} side={THREE.DoubleSide} />
@@ -191,8 +270,37 @@
 			{/if}
 		{/each}
 
-		<!-- the status line: a run in flight (with STOP), listening, transcribing, a note, or the talk hint -->
-		{#if $vrAiBusy}
+		{#if hfView.ask && hfMine}
+			<!-- the first start on this device: what an open microphone means, over the thread, before it opens -->
+			<T.Mesh name="vr-ai-hf-ask" position={[0, 0.01, 0.0025]}>
+				<T.PlaneGeometry args={[WIDTH, 0.1]} />
+				<T.MeshBasicMaterial color="#1b1636" side={THREE.DoubleSide} />
+			</T.Mesh>
+			<Text
+				text={'Hands-free keeps the microphone on. What it hears is sent to your voice typing service and then to the assistant as your message. People near you are heard too.\n\nPress Hands-free again to start.'}
+				color="#f2efff"
+				fontSize={0.0082}
+				anchorX="center"
+				anchorY="middle"
+				textAlign="center"
+				maxWidth={WIDTH - 0.03}
+				position={[0, 0.01, 0.004]}
+			/>
+		{/if}
+		<!-- the status line: hands-free's state, a run in flight (with STOP), listening, transcribing, a note, or the talk hint -->
+		{#if hfOn && hfMine && (hfView.state === 'speaking' || (!$vrAiBusy && $dictation.state === 'idle'))}
+			<!-- voice-hf-vr-phones: Listening / Thinking / Speaking; a press on the Speaking line cuts the voice -->
+			<T.Mesh name="vrai-hfline" position={[0, statusY, 0]}>
+				<T.PlaneGeometry args={[WIDTH - 0.01, 0.018]} />
+				<T.MeshBasicMaterial color={hfView.state === 'speaking' && $vrHovered === 'ai:hfline' ? '#4b3aa8' : '#1b1f27'} side={THREE.DoubleSide} />
+			</T.Mesh>
+			<T.Mesh name="vr-ai-hf-dot" position={[-WIDTH / 2 + 0.014, statusY, 0.002]}>
+				<T.CircleGeometry args={[0.004, 16]} />
+				<T.MeshBasicMaterial color={hfView.state === 'speaking' ? '#7c5cff' : '#5fd39a'} side={THREE.DoubleSide} />
+			</T.Mesh>
+			<Text text={hfLine} color="#e8ecf2" fontSize={0.0075} anchorX="left" anchorY="middle"
+				position={[-WIDTH / 2 + 0.024, statusY, 0.002]} />
+		{:else if $vrAiBusy}
 			<Text
 				text={$vrAiStatus || 'Working…'}
 				color="#c9bcff"
@@ -217,8 +325,8 @@
 		{:else if $dictation.state === 'transcribing'}
 			<Text text="Transcribing…" color="#c9bcff" fontSize={0.0075} anchorX="left" anchorY="middle"
 				position={[-WIDTH / 2 + 0.01, statusY, 0.002]} />
-		{:else if $vrAiNotice}
-			<Text text={$vrAiNotice} color="#ffcf70" fontSize={0.0072} anchorX="left" anchorY="middle"
+		{:else if $vrAiNotice || hfNote}
+			<Text text={$vrAiNotice || hfNote} color="#ffcf70" fontSize={0.0072} anchorX="left" anchorY="middle"
 				maxWidth={WIDTH - 0.02} position={[-WIDTH / 2 + 0.01, statusY, 0.002]} />
 		{:else if $vrAiReady && $vrSttReady}
 			<Text text={`Hold ${talkBindingLabel()} or the mic to talk`} color="#6c7480" fontSize={0.007} anchorX="left"

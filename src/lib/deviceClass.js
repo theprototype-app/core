@@ -50,6 +50,17 @@ export function browserSaysMobile() {
 	return /Mobi|iPhone|iPod/.test(ua);
 }
 
+/** an iPhone or iPad (an iPad's Safari says Macintosh, with touch): hands-free is hidden there (voice-hf-vr-phones,
+ *  brief section 7: Safari moves a page with an open microphone to play-and-record, the reply can go quiet or to the
+ *  earpiece; not measured yet, so not offered) */
+export function appleTouchDevice() {
+	if (typeof navigator === 'undefined') return false;
+	/** @type {any} */
+	const nav = navigator;
+	const ua = String(nav.userAgent || '');
+	return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
+}
+
 /** the inner screen of an unfolded foldable: near-square and phone-sized (the UA cannot be trusted there, see above)
  *  @param {{width: number, height: number}|undefined} [scr] the screen (default: this one) */
 export function foldableInnerScreen(scr = typeof screen === 'undefined' ? undefined : screen) {

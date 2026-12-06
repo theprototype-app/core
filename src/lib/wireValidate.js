@@ -272,7 +272,7 @@ export const VALIDATORS = {
 	// 101 F2: the ObjectLoader form (no `uuids` list) passes the schema's size and shape verdict here;
 	// the applier cleans it field by field (loadGuard.parseCheckedObject). The other form is checked
 	// by its own rule in the applier.
-	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)),
+	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)) && (d.revs === undefined || (typeof d.revs === 'object' && d.revs !== null && !Array.isArray(d.revs))),
 	group: (d) => d.uuid !== undefined,
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
@@ -302,7 +302,14 @@ export const VALIDATORS = {
 		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
 	nodedefs: (d) => isArray(d.defs),
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices),
-	meshgeo: (d) => isUuid(d.uuid) && (Array.isArray(d.positions) || d.positions instanceof ArrayBuffer || ArrayBuffer.isView(d.positions)),
+	// Q10 part 2: `rev` (the stamp of this state) and `on` (the author of the one it was built on) are optional
+	meshgeo: (d) =>
+		isUuid(d.uuid) &&
+		(Array.isArray(d.positions) || d.positions instanceof ArrayBuffer || ArrayBuffer.isView(d.positions)) &&
+		(d.rev === undefined || (Number.isSafeInteger(d.rev) && d.rev >= 1)) &&
+		(d.on === undefined || (typeof d.on === 'string' && d.on.length <= 64)),
+	// Q10 part 2: "I hold a newer one", the answer to a commit that was dropped as stale
+	meshnewer: (d) => isUuid(d.uuid) && Number.isSafeInteger(d.rev) && d.rev >= 1 && typeof d.by === 'string' && d.by.length <= 64,
 	assetstart: (d) => typeof d.hash === 'string' && Number.isInteger(d.chunks) && d.chunks > 0 && d.chunks <= 4096 && typeof d.size === 'number',
 	assetchunk: (d) => typeof d.hash === 'string' && Number.isInteger(d.seq),
 	assetfile: (d) => typeof d.hash === 'string',

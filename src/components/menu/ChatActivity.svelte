@@ -5,6 +5,7 @@
 	// until it picks up its next message. Found in one step: the AI window's third tab, always there.
 	import Button from '../ui/Button.svelte';
 	import Icon from '../ui/Icon.svelte';
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { agentChatState, agentTargets, haltAgent, haltAllAgents, canHaltAgents, peerLabel, myPeerId } from '$lib/agentChat';
 	import { runningRequest, samePeer } from '$lib/agentChatCore';
 
@@ -28,7 +29,7 @@
 	const may = $derived(rows.length > 0 && canHaltAgents());
 </script>
 
-<div id="chat-activity" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2" role="tabpanel" aria-labelledby="chat-tab-activity" hidden={!visible}>
+<div id="chat-activity" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2" role="tabpanel" aria-labelledby="chat-tab-activity" hidden={!visible} use:minimalScroll>
 	<div class="flex items-center gap-2">
 		<p class="flex-1 text-sm text-muted-foreground">{rows.length ? 'What each agent is doing' : 'No agents in this session.'}</p>
 		<Button id="activity-stop-all" variant={anyBusy ? 'danger' : 'outline'} size="sm" icon="square" disabled={!may} onclick={() => haltAllAgents()}>Stop all</Button>

@@ -112,6 +112,7 @@ h.run(async () => {
 		h.check(JSON.stringify(help).includes('profile') && JSON.stringify(help).includes('sections'), '7. what_can_you_do {create_shape, loft} answers the loft fields: ' + short(help).slice(0, 200));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
-		await bounded(browser.close().catch(() => {}), 20000);
 	}
+	// 194-int (check:e2e-exit): end with h.finish, which closes the browser and exits 1 on a failed check
+	await h.finish(browser);
 });

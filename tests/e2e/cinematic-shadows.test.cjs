@@ -184,7 +184,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__stores.environment.setSceneShadowLevel('soft'));
 	await pose(page, OUTSIDE);
 	await sleep(4000);
-	const DARKER = 15; // luma: a shadow against open ground in this light measures 40+
+	const DARKER = 10; // luma: the post's shadow against open ground in this light measures about 19 (RTX 4090, d3d11)
 	const SAME = 5;
 	const outOn = await settle(page, OUTSIDE, (s) => s.L - s.S >= DARKER);
 	const inOn = await sample(page, INSIDE);

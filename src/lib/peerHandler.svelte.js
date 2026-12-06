@@ -36,7 +36,8 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone } from '$lib/agentChat'; // 56 C1
+import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
+import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
 import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
@@ -89,6 +90,7 @@ import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVe
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
+import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
 import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
@@ -1622,7 +1624,13 @@ export class PeerConnection {
 					applyRateNotice(data); // 71 TR7: a receiver dropped some of ours
 				} else if(data.type == 'sent') {
 					// 37 R15: `id` + `at` are additive (an older peer sends neither; addMessage mints)
-					addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at});
+					// 113-consent row 5: `agent` marks a line an agent posted (it only LOWERS trust, so it is believed); a muted
+					// agent peer's line is not shown; an agent page hands lines that @mention it to its inbox (wait_for_message)
+					const agent = typeof data.agent === 'string' && data.agent ? data.agent.slice(0, 64) : undefined;
+					if (!(agent && agentMutedPeer(conn.peer))) {
+						addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
+						if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveChatLine(conn.peer, data)).catch(() => {});
+					}
 				} else if(data.type == 'getchat') {
 					// 37 R15: a joiner's chat history. MESH-WIDE like chat itself (never room-gated)
 					// and answered over the stable channel; empty history = no reply at all.
@@ -2302,6 +2310,8 @@ export class PeerConnection {
 					applyAgentUndo(conn.peer, data); // 55 A8: an editor's per-line Undo, to the agent that holds it
 				} else if(data.type == 'agentview') {
 					applyAgentView(conn.peer, data); // 55 A7: where the agent's last screenshot looked
+				} else if(data.type == 'connectormute') {
+					receiveConnectorMute(conn.peer, data); // 113-final Q6b: only the host's / an admin's is believed
 				} else if(data.type == 'agentchat') {
 					// 56: ONE branch for both halves — the window's reducer (56-chat: a request / streamed reply / Stop /
 					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
@@ -2545,6 +2555,7 @@ export class PeerConnection {
 		// 55 A8: the newest agent log lines, so a late joiner's AI window shows what was built
 		sendAgentLogTo(conn);
 		sendAgentChatBacklogTo(conn); // 56 C1: the agent chats so far
+		sendConnectorMutesTo(conn); // 113-final Q6b: whose connector lines the host hid
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
 		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
 		// 55 A9: a moderator hands its block list on, so a blocked re-dial is refused by
@@ -3602,8 +3613,8 @@ export class PeerConnection {
 		this.keyframer.dropPeer(peerId);
 	}
 
-	/** @param {string} message @param {string} [type] */
-	sendMessage(message, type) {
+	/** @param {string} message @param {string} [type] @param {{agent?: string}} [mark] 113-consent row 5: a line an agent posted */
+	sendMessage(message, type, mark) {
 		if(message.startsWith('/')) {
 			sceneCommand(message);
 		} else {
@@ -3613,8 +3624,9 @@ export class PeerConnection {
 			// 37 R15: a stable id (the history merge keys on it) and the sender's clock
 			const at = Date.now();
 			const id = this.peer.id + '-' + at.toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-			addMessage({message: message, type: type, sender: this.peer.id, id, at});
-			this.broadcast({message: message, type: type, sender: this.peer.id, id, at});
+			const agent = typeof mark?.agent === 'string' && mark.agent ? mark.agent.slice(0, 64) : undefined;
+			addMessage({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
+			this.broadcast({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
 		}
 	}
 
@@ -3633,6 +3645,7 @@ export class PeerConnection {
 			const claim = claimForEdit(u, releaseEditLock);
 			if (claim) this.broadcast(claim);
 			touchMyLock(u);
+			touchAgentLock(u); // 113-consent row 6: an edit restarts an agent lock's 10 minutes
 		}
 		// 78-int PL13: a live scene-singleton edit says it is one (`by`, additive; older peers ignore it)
 		const by = noteLocalSceneEdit(data);

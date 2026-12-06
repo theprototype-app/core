@@ -22,7 +22,7 @@
 // and never uses a stored one (104-int: 89's app names x 104's show).
 
 import { get } from 'svelte/store';
-import { showToastById, specatorMode } from '../../stores/appStore';
+import { showToastById, specatorMode, peers as peersStore } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson, askKnown, personQuestionOpen, personQuestionOwner, withdrawPersonQuestion } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
@@ -41,6 +41,10 @@ import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
 // 114: "allow everything" (flag ai-allow-all), one question on a card of its own
 import { ALL_KIND, ALL_SHOW_KINDS, ALLOW_ALL_WORDS, ALLOW_ALL_OPEN, allowAllOn, allowAllGroups, askOnceRows, allCoversRow, noteAllRows, presentAllowAll, allowAllCard, allowAllResetForTest } from './allowAll.js';
 import { connectorState } from '../connector/connectorStore.js';
+import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN, LOCKS_PER_AGENT, LOCK_IDLE_MS } from './together3.js';
+import { connectorMutedPeer } from '../connectorMute.js'; // 113-final Q6b
+import { pinAgentLock, locksOf, lockingAgents, idleAgentLocks, agentPinned, resetAgentLocksForTest } from '../agentLocks.js';
+import { isAgentSession } from '../inviteStore.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -67,14 +71,54 @@ const calls = createPaceBucket(personPace, clock);
 const ownPace = new Map();
 /** @type {Map<string, ReturnType<typeof createPaceBucket>>} */
 const ownBuckets = new Map();
+// 113-consent (flag ai-together-3, Q0-Q2): Tour mode, ONE agent at a time, for 10 minutes, only after the person's "10 minutes"
+const tour = createTour(clock);
+/** @type {ReturnType<typeof createPaceBucket> | null} the touring agent's own bucket (Tour's numbers, not the tab's) */
+let tourBucket = null;
+/** that agent's Tour, when on and the flag is on @param {string} by */
+const touring = (by) => (together3On() ? tour.of(by) : null);
+/** end Tour mode (Stop, the time, that agent left) @param {string} [by] */
+export function endTour(by) {
+	if (tour.stop(by)) tourBucket = null;
+	tourChip.set(tour.current());
+}
+tourStopper.stop = () => endTour();
+let tourWatch = /** @type {(() => void) | null} */ (null);
+/**
+ * call `gone` once the connector app `by` disconnects (the connector's list of connected apps); the in-app assistant is
+ * never in that list, so it never "goes" @param {string} by @param {() => void} gone @returns {Promise<(() => void) | null>}
+ */
+async function watchConnectorGone(by, gone) {
+	try {
+		const { connectorState } = await import('../connector/connectorStore.js');
+		/** @param {any} c */
+		const named = (c) => c?.app === by || c?.client === by;
+		let seen = false;
+		return connectorState.subscribe((s) => {
+			const here = (s?.connections ?? []).some(named);
+			seen ||= here;
+			if ((seen && !here) || s?.phase === 'closed' || (s?.phase === 'idle' && seen)) gone();
+		});
+	} catch {
+		return null;
+	}
+}
+/** the agent's connection goes, its Tour goes @param {string} by */
+async function watchTourAgent(by) {
+	tourWatch?.();
+	tourWatch = await watchConnectorGone(by, () => endTour(by));
+}
+
 /** the pace this agent runs at now: the person's, or its own when that is lower @param {string} by */
 export function paceOf(by) {
+	if (touring(by)) return 'tour';
 	const p = personPace();
 	const own = ownPace.get(by);
 	return own && PACE_ORDER.indexOf(/** @type {any} */ (own)) < PACE_ORDER.indexOf(p) ? own : p;
 }
 /** @param {string} by */
 function bucketsOf(by) {
+	if (touring(by)) return [(tourBucket ??= createPaceBucket(() => 'tour', clock))];
 	if (paceOf(by) === personPace()) return [calls];
 	let b = ownBuckets.get(by);
 	if (!b) ownBuckets.set(by, (b = createPaceBucket(() => paceOf(by), clock)));
@@ -83,7 +127,8 @@ function bucketsOf(by) {
 /** row 3: what every show answer carries @param {string} by */
 export function paceNow(by) {
 	const st = bucketsOf(by).map((b) => b.status());
-	return { remaining: Math.min(...st.map((x) => x.remaining)), retryAfterMs: Math.max(...st.map((x) => x.retryAfterMs)), pace: paceOf(by) };
+	const t = touring(by);
+	return { remaining: Math.min(...st.map((x) => x.remaining)), retryAfterMs: Math.max(...st.map((x) => x.retryAfterMs)), pace: paceOf(by), ...(t ? { tourUntil: t.until } : {}) };
 }
 /** the refusal when the bucket is empty, or null @param {string} by @param {string} [what] */
 function pacedFail(by, what = 'show') {
@@ -724,8 +769,40 @@ async function codeTarget(args) {
 	return { request: { source: extOf(r.item.name) === 'js' ? 'script' : 'text', ref: { itemId: r.item.id } }, label: '"' + r.item.name + '"' };
 }
 
+/**
+ * 113-consent row 4 (Q5): the ONE open Code tab `path` (a file path, a tab title or a tabId) names, or why not: none, more
+ * than one, or one with unsaved changes (`blocked: "unsaved"` + the file: never closed, never discarded).
+ * @param {any} args @returns {Promise<{tab: any} | {error: string, [k: string]: any}>}
+ */
+async function closeTabTarget(args) {
+	const ws = await import('../codeWorkspace');
+	const tabs = /** @type {any[]} */ (get(ws.codeTabs));
+	const want = String(args.path ?? args.tabId ?? args.name ?? '').trim();
+	if (!want) return fail('close_tab: path (a file path or the tab\'s title) or tabId', { tabs: tabs.map((t) => t.title).slice(0, 20) });
+	const base = want.split('/').pop() ?? want;
+	const hits = tabs.filter((t) => t.id === want || t.title === want || t.title === base);
+	if (!hits.length) return fail('no open Code tab is "' + want.slice(0, 80) + '"', { tabs: tabs.map((t) => t.title).slice(0, 20) });
+	if (hits.length > 1) return fail('"' + want.slice(0, 80) + '" names ' + hits.length + ' tabs: send tabId', { tabs: hits.map((t) => ({ tabId: t.id, title: t.title })) });
+	if (isDirty(hits[0])) return fail(hits[0].title + ' has unsaved changes: it stays open (the person saves or discards it)', { blocked: 'unsaved', file: hits[0].title, refused: true });
+	return { tab: hits[0] };
+}
+
+/** close the tab closeTabTarget found (asked and paced already) @param {any} args @param {string} by */
+async function closeTabAction(args, by) {
+	const hit = await closeTabTarget(args);
+	if ('error' in hit) return hit;
+	const ws = await import('../codeWorkspace');
+	const tab = hit.tab;
+	const wasActive = get(ws.activeCodeTab) === tab.id;
+	// never forced: a tab that turned dirty since is refused by closeCodeTab itself
+	if (!ws.closeCodeTab(tab.id, { keepOpen: true })) return fail(tab.title + ' has unsaved changes: it stays open', { blocked: 'unsaved', file: tab.title, refused: true });
+	line(by + ' closed the Code tab ' + tab.title);
+	return { closed: tab.title, tabId: tab.id, wasActive, left: /** @type {any[]} */ (get(ws.codeTabs)).length };
+}
+
 /** @param {any} args @param {string} by */
 async function codeAction(args, by) {
+	if (String(args.state ?? '') === 'close_tab' && together3On()) return closeTabAction(args, by);
 	const target = await codeTarget(args);
 	if ('error' in target) return fail(String(target.error));
 	const ws = await import('../codeWorkspace');
@@ -793,6 +870,73 @@ export async function showTool(args, ctx = {}) {
 	return paceFields(await showToolInner(args && typeof args === 'object' ? args : {}, ctx, by), paceNow(by));
 }
 
+/**
+ * 113-consent Q2: the agent asks for Tour mode; the person answers on screen ("10 minutes" / "No", no Always: the lasting
+ * choice is Settings ▸ AI ▸ Pace). Not paced, never a grant.
+ * @param {any} a @param {{owner?: string}} ctx @param {string} by
+ */
+async function tourAsk(a, ctx, by) {
+	const W = TOGETHER3_WORDS;
+	const confirm = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	const on = touring(by);
+	if (on && !confirm) return { pace: 'tour', tourUntil: on.until, note: 'Tour mode is already on for you.' };
+	if (!confirm) {
+		const no = tour.mayAsk(by);
+		if (no.why) return fail(no.why, { refused: true, ...(no.retryAfterMs ? { retryAfter: Math.ceil(no.retryAfterMs / 1000) } : {}) }); // retryAfterMs is the pace's own field
+		tour.asked(by);
+	}
+	const r = await askPerson('show-tour', a, {
+		owner: ctx.owner,
+		summary: 'Tour mode for 10 minutes',
+		prompt: W.tourPrompt(by),
+		choices: [{ label: W.tourYes, value: 'tour' }, { label: W.tourNo, value: 'no', cancel: true }],
+		// the press itself starts it (or says No), whether or not the agent reads the answer
+		onAnswer: (value) => {
+			if (value !== 'tour') return tour.decline(by);
+			tour.accept(by);
+			tourBucket = null;
+			tourChip.set(tour.current());
+			void watchTourAgent(by);
+		},
+		apply: () => {
+			const t = touring(by);
+			return t ? { pace: 'tour', tourUntil: t.until, note: 'Tour mode is on for 10 minutes: about one step a second. The person can Stop it any time.' } : { pace: paceOf(by), note: 'Tour mode has ended already.' };
+		}
+	});
+	if (r?.cancelled) tour.decline(by);
+	return r?.cancelled ? { ...r, note: 'The person said No: keep the pace you have. You cannot ask for Tour mode again on this page.' } : r;
+}
+
+/**
+ * 113-consent row 3 (Q4): Save / Cancel / Discard on the app's own unsaved-changes dialog, never any other dialog (sign-in,
+ * consent, permission, publish, share or delete-many questions are not this kind and are never pressed). Save and Cancel
+ * ride the `dialog` kind's ask-once; Discard asks each time (This time / No) and is never covered by an Always.
+ * @param {any} a @param {{owner?: string}} ctx @param {string} by
+ */
+async function dialogAction(a, ctx, by) {
+	const choice = String(a.choice ?? '').toLowerCase();
+	if (a.file === undefined && a.path !== undefined) a = { ...a, file: a.path }; // the listing names it path
+	if (!['save', 'cancel', 'discard'].includes(choice)) return fail('choice: save, cancel or discard');
+	const doc = typeof document === 'undefined' ? null : document;
+	const confirm = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	const found = unsavedDialog(doc, a.file === undefined ? undefined : String(a.file));
+	if (!found && !confirm) {
+		const open = openDialogs(doc);
+		return fail('no "Save changes?" question of the app is open' + (a.file ? ' for ' + String(a.file) : '') + (open.length ? ': the open dialogs are not yours to answer' : ''), { dialogs: open });
+	}
+	const file = found?.file ?? String(a.file ?? '');
+	const press = () => {
+		const now = unsavedDialog(doc, file || undefined);
+		const btn = now?.el.querySelector('[data-choice="' + choice + '"]');
+		if (!btn) return fail('the "Save changes?" question for ' + (file || 'that file') + ' is not open any more: nothing was pressed', { gone: true });
+		/** @type {HTMLElement} */ (btn).click();
+		return { dialog: 'unsaved', file, choice, pressed: true, note: choice === 'save' ? 'Saved ' + file + '.' : choice === 'discard' ? 'The changes to ' + file + ' are gone.' : 'The question is closed; ' + file + ' stays open, unsaved.' };
+	};
+	if (choice === 'discard')
+		return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner, everyTime: true, prompt: TOGETHER3_WORDS.discardPrompt(by, file), summary: 'discard your changes to ' + file });
+	return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner });
+}
+
 /** @param {any} a @param {{by?: string, owner?: string}} ctx @param {string} by */
 async function showToolInner(a, ctx, by) {
 	const raw = String(a.action ?? '');
@@ -805,6 +949,8 @@ async function showToolInner(a, ctx, by) {
 	}
 	// 113 row 10: an agent LOWERS its own pace (Free); raising is the person's (Settings ▸ AI ▸ Pace; Tour mode later)
 	if (raw === 'pace') {
+		if (together3On() && String(a.pace ?? '').toLowerCase() === 'tour' && personPace() !== 'tour') return tourAsk(a, ctx, by);
+		if (touring(by)) endTour(by); // asking for a lower pace ends the agent's own Tour
 		const r = lowerPaceAnswer(personPace(), a.pace);
 		if (r.error !== undefined) return fail(r.error, { refused: true, personPace: personPace() });
 		if (r.pace === personPace()) ownPace.delete(by);
@@ -813,6 +959,14 @@ async function showToolInner(a, ctx, by) {
 		return { pace: r.pace, personPace: personPace(), note: r.pace === personPace() ? 'You run at the person\'s pace.' : 'You run slower than the person\'s pace now; pace ' + personPace() + ' goes back to theirs.' };
 	}
 	if (raw === 'steps') return stepsAction(a, ctx, by);
+	// 113-consent row 3 (flag ai-together-3): answer the app's own "Save changes?" question (kind `dialog`; Discard asks each time)
+	if (raw === 'dialog' && together3On()) return dialogAction(a, ctx, by);
+	// 113-consent row 4: close ONE Code tab. Checked before anyone is asked: no such tab, or unsaved = refused here
+	if (raw === 'code' && String(a.state ?? '') === 'close_tab') {
+		if (!together3On()) return fail('state close_tab is not available in this app yet: ask the person to close the tab');
+		const hit = await closeTabTarget(a);
+		if ('error' in hit) return hit;
+	}
 	// 107-panels: the panel list only reads — no question, no pacing
 	if (raw === 'panels') {
 		const { readPanels } = await import('./panels.js');
@@ -1240,6 +1394,63 @@ async function allowAllAction(a, by, ctx) {
 	return r;
 }
 
+// ---------------------------------------------------------------- 113-consent (flag ai-together-3): dialog / chat / lock
+
+/**
+ * The question of a group-3 kind (`dialog`, `chat`, `lock`): its OWN question, asked once per app (Always / This time /
+ * No, answered in this tab by the person only; Settings ▸ Privacy lists it with Revoke), never show's combined question and
+ * never covered by an older "Allow everything". Not paced here (each row keeps its own limit). A confirmId call reads its
+ * own question's answer. `everyTime`: Discard's question (This time / No, asked on each call, never stored).
+ * @param {'dialog' | 'chat' | 'lock'} kind @param {string} tool the asking tool @param {any} args @param {string} by
+ * @param {() => Promise<any> | any} run @param {{owner?: string, tail?: string, prompt?: string, summary?: string, everyTime?: boolean}} [o]
+ * @returns {Promise<any>}
+ */
+export async function gateOwnKind(kind, tool, args, by, run, o = {}) {
+	const who = String(by || 'The assistant');
+	if (!together3On()) return fail('not available yet', { refused: true });
+	/** @param {any} r */
+	const heard = (r) => {
+		if (r?.cancelled && !o.everyTime) answers.set(answerKey(kind, who, o.owner), 'no');
+		return r;
+	};
+	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '')
+		return askPerson(tool, args, { owner: o.owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
+	if (answers.get(answerKey(kind, who, o.owner)) === 'no')
+		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them to do it instead', { refused: true, denied: true });
+	if (!o.everyTime && allowed(kind, who, o.owner)) return run();
+	return askPerson(tool, args, {
+		owner: o.owner,
+		summary: o.summary ?? KIND_WORDS[kind],
+		prompt: o.prompt ?? 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (o.tail ?? ''),
+		choices: [...(trustedApp(who) && !o.everyTime ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (!o.everyTime) {
+				if (value === 'always') setAlways(kind, true, who);
+				else answers.set(answerKey(kind, who, o.owner), 'session');
+			}
+			return run();
+		}
+	}).then(heard);
+}
+
+/** may this agent use a group-3 kind without asking (the Privacy list's answer) @param {string} kind @param {string} by @param {string} [owner] the call's connection (193-int: #857's per-connection key for unnamed apps) */
+export const ownKindAllowed = (kind, by, owner) => together3On() && allowed(kind, String(by || 'The assistant'), owner);
+/**
+ * 193-int (#857 x #865): the lock sweep knows an agent only by its name (agentLocks keys by name), while an unnamed app's
+ * This time is kept per connection (#857). Its locks stay while ANY connection of that name holds `lock`; a Revoke or a
+ * No of every one of them, or the flag off, ends them (as #865 alone did with one shared key).
+ * @param {string} kind @param {string} by
+ */
+export function ownKindAllowedAnyConn(kind, by) {
+	const who = String(by || 'The assistant');
+	if (!together3On()) return false;
+	if (allowed(kind, who)) return true;
+	if (trustedApp(who)) return false;
+	const head = kind + '\n' + who + '\n';
+	for (const [key, value] of answers) if (value === 'session' && key.startsWith(head)) return true;
+	return false;
+}
+
 // ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
 // switch. personTools registers both with uiTree's seams (setReadGate / setPointGate) on each call.
 
@@ -1292,6 +1503,139 @@ export function marksGate(by, phase) {
 }
 
 /** unit / e2e: forget this page's answers and pacing */
+/** 113-consent row 5: the Chat lines each agent posted in the last minute, by its name @type {Map<string, number[]>} */
+const chatTimes = new Map();
+/** the most a Chat line from an agent carries */
+export const CHAT_SAY_MAX = 1000;
+/** the seam the session's Chat is sent through (peers.sendMessage); a suite swaps it @type {(text: string, mark: {agent: string}) => boolean} */
+let chatSend = (text, mark) => {
+	const p = /** @type {any} */ (get(peersStore));
+	if (!p?.sendMessage) return false;
+	p.sendMessage(text, 'sent', mark);
+	return true;
+};
+/** @param {typeof chatSend} fn */
+export const chatSendForTest = (fn) => (chatSend = fn);
+
+/**
+ * 113-consent row 5 (Q6, flag ai-together-3): the connector's run {action: "say", to: "chat"}: one line in this session's
+ * Chat, marked as from the agent ("<name> (agent)") for everyone. Its own `chat` question (Always / This time / No, per app;
+ * Revoke in Settings ▸ Privacy), at most CHAT_PER_MIN lines a minute per agent, counted when posted.
+ * @param {any} args {to: "chat", text} @param {{by?: string, owner?: string}} [ctx]
+ */
+export async function chatSayTool(args, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	if (!together3On()) return fail('say to the Chat is not available in this app yet', { refused: true });
+	if (String(args?.to ?? 'chat') !== 'chat') return fail('to: "chat" (this session\'s Chat; another agent is reached with its own reply / ask)');
+	const text = String(args?.text ?? '').trim().slice(0, CHAT_SAY_MAX);
+	if (!text && !(args?.confirmId)) return fail('text: what to say in the Chat');
+	if (text.startsWith('/')) return fail('a Chat line from an agent is never a / command');
+	const post = () => {
+		const now = clock();
+		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
+		if (times.length >= CHAT_PER_MIN) return fail('at most ' + CHAT_PER_MIN + ' Chat messages a minute: wait', { limited: true, retryAfterMs: 60_000 - (now - times[0]) });
+		if (!chatSend(text, { agent: by.slice(0, 64) })) return fail('not in a session: there is no Chat to post in');
+		times.push(now);
+		chatTimes.set(by, times);
+		// 113-final Q6b: the host's mute hides these lines from the others (display only); the AI is told, not stopped
+		const muted = connectorMutedPeer(/** @type {any} */ (get(peersStore))?.peer?.id);
+		return { said: true, to: 'chat', as: by + ' (agent)', left: CHAT_PER_MIN - times.length, ...(muted ? { mutedByHost: true, note: 'the host has muted your Chat lines: the others in the session do not see them' } : {}) };
+	};
+	return gateOwnKind('chat', 'chat_say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
+}
+
+/** @type {Map<string, (() => void) | null>} agent -> its disconnect watch (row 6) */
+const lockWatch = new Map();
+let lockTimer = /** @type {any} */ (null);
+/** row 6: end locks that went 10 minutes without an edit, every lock of an agent no longer allowed (Revoke, flag off) */
+export async function sweepAgentLocks() {
+	const { releaseAgentLocks } = await import('../lockControl.js');
+	const idle = idleAgentLocks(clock(), LOCK_IDLE_MS);
+	if (idle.length) releaseAgentLocks(idle);
+	for (const by of lockingAgents()) if (!ownKindAllowedAnyConn('lock', by)) releaseAgentLocks(locksOf(by), by);
+	armLockSweep();
+}
+function armLockSweep() {
+	const any = agentPinned().length > 0;
+	if (any && !lockTimer) lockTimer = setInterval(() => void sweepAgentLocks(), 15_000);
+	if (!any && lockTimer) (clearInterval(lockTimer), (lockTimer = null));
+	for (const [by, stop] of lockWatch) if (!locksOf(by).length) (stop?.(), lockWatch.delete(by));
+}
+/** row 6: when the agent disconnects, its locks end @param {string} by */
+async function watchLockAgent(by) {
+	if (lockWatch.has(by)) return;
+	lockWatch.set(by, null);
+	const stop = await watchConnectorGone(by, async () => {
+		const { releaseAgentLocks } = await import('../lockControl.js');
+		releaseAgentLocks(locksOf(by), by);
+		armLockSweep();
+	});
+	if (lockWatch.has(by)) lockWatch.set(by, stop);
+	else stop?.();
+}
+/** the objects of an update_objects call that can hold a lock (not "scene", a note, a layer) @param {any} args */
+const lockTargets = (args) => [
+	...new Set(
+		(Array.isArray(args?.updates) ? args.updates : [])
+			.map((/** @type {any} */ r) => r?.uuid)
+			.filter((/** @type {any} */ u) => typeof u === 'string' && u && u !== 'scene' && !u.includes(':'))
+	)
+];
+
+/**
+ * 113-consent row 6 (Q7, flag ai-together-3): update_objects {lock: true | false}. The rows' edits apply first (building
+ * is Free); lock: true then asks the `lock` question (Always / This time / No, per app; Revoke in Settings ▸ Privacy)
+ * and holds each row's object for this agent: at most LOCKS_PER_AGENT, each ending on disconnect, after LOCK_IDLE_MS
+ * without an edit, on lock: false, on the person's Release, or on the host's ask. lock: false is Free (it only lets go;
+ * no uuids = all of this agent's locks). On an agent's OWN page (a bridge peer) nobody is there to answer: refused.
+ * @param {any} args @param {{by?: string, owner?: string, lockSkip?: (uuid: string, obj: any) => string | null}} ctx @param {(rows: any[]) => Promise<any>} applyRows
+ */
+export async function lockObjectsTool(args, ctx, applyRows) {
+	const by = String(ctx?.by || 'The assistant');
+	const lock = args?.lock;
+	if (lock !== true && lock !== false) return fail('lock: true (hold these objects for you) or false (let them go)');
+	if (!together3On()) return fail('lock is not available in this app yet: leave it out', { refused: true });
+	const confirming = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+	const rows = (Array.isArray(args?.updates) ? args.updates : []).filter((/** @type {any} */ r) => r && Object.keys(r).some((k) => k !== 'uuid' && k !== 'lock'));
+	const edited = !confirming && rows.length ? await applyRows(rows) : {};
+	const uuids = lockTargets(args);
+	if (lock === false) {
+		const { releaseAgentLocks } = await import('../lockControl.js');
+		const freed = releaseAgentLocks(uuids.length ? uuids : locksOf(by), by);
+		armLockSweep();
+		return { ...edited, unlocked: freed, locks: locksOf(by).length };
+	}
+	if (isAgentSession())
+		return { ...edited, ...fail('locks are asked of the person in their own tab; an invited agent cannot ask yet: ask them in the AI window', { refused: true }) };
+	if (!uuids.length && !confirming) return { ...edited, ...fail('updates: [{uuid}] rows naming the objects to lock') };
+	const take = async () => {
+		const { heldByOther } = await import('../lockHeld.js');
+		const { sendMyLocks } = await import('../lockControl.js');
+		/** @type {string[]} */
+		const locked = [];
+		/** @type {string[]} */
+		const skipped = [];
+		for (const u of uuids) {
+			const obj = get(objectsGroup)?.getObjectByProperty?.('uuid', u);
+			const no = !obj ? 'no object with that uuid' : heldByOther(u) ? '' : pinAgentLock(u, by, clock());
+			if (obj && heldByOther(u)) skipped.push(ctx.lockSkip?.(u, obj) ?? u + ': locked by someone else');
+			else if (no) skipped.push(u + ': ' + no);
+			else locked.push(u);
+		}
+		if (locked.length) (sendMyLocks(), void watchLockAgent(by));
+		armLockSweep();
+		return {
+			locked,
+			...(skipped.length ? { lockSkipped: skipped } : {}),
+			locks: locksOf(by).length,
+			lockLimit: LOCKS_PER_AGENT,
+			note: 'nobody else can change these until you let go (update_objects {lock: false}); each lock ends when you disconnect or after 10 minutes without an edit to that object, and the person or the host can unlock any time'
+		};
+	};
+	const r = await gateOwnKind('lock', 'update_objects', args, by, take, { owner: ctx?.owner, tail: TOGETHER3_WORDS.lockTail });
+	return { ...edited, ...r };
+}
+
 export function showToolResetForTest() {
 	for (const id of allAskIds.keys()) withdrawPersonQuestion(id);
 	allowAllResetForTest();
@@ -1302,6 +1646,14 @@ export function showToolResetForTest() {
 	calls.reset();
 	ownPace.clear();
 	ownBuckets.clear();
+	tour.reset();
+	tourBucket = null;
+	chatTimes.clear();
+	resetAgentLocksForTest();
+	for (const stop of lockWatch.values()) stop?.();
+	lockWatch.clear();
+	if (lockTimer) (clearInterval(lockTimer), (lockTimer = null));
+	tourChip.set(null);
 	prefsPace.reset();
 	lastCameraAt = 0;
 	stack = [];

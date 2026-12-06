@@ -125,12 +125,12 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace', 'dialog'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form)'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check', 'close_tab'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form). code: close_tab = close that tab (never one with unsaved changes)'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
@@ -150,6 +150,7 @@ export const PERSON_AI_TOOLS = [
 					focus: { type: 'boolean', description: 'code: true = focus their editor with the caret on it (default: highlight only)' },
 					// 113-show-pace
 					steps: { type: 'array', items: { type: 'object' }, description: 'steps: up to 8 show actions, one call, one Back' },
+					choice: { type: 'string', enum: ['save', 'cancel', 'discard'], description: 'dialog: the button to press (path: its file)' },
 					pace: { type: 'string', enum: ['calm', 'normal', 'tour'], description: 'pace: go slower (only the person raises it)' },
 					open: { type: 'boolean', description: 'reveal: true = into the folder' },
 					frame: { type: 'array', items: { type: 'string' }, description: 'camera: object uuids to frame together' },
@@ -318,6 +319,22 @@ export const PERSON_AI_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'chat_say',
+			description: "Post one line in this session's Chat, marked as from you (agent); everyone in the session sees it. The person is asked once (Always / This time / No). At most 6 a minute; the host's mute silences you.",
+			parameters: {
+				type: 'object',
+				properties: {
+					to: { type: 'string', enum: ['chat'] },
+					text: { type: 'string', description: 'the line (at most 1000 characters)' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' }
+				},
+				required: ['text']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'press_game',
 			description:
 				"Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) " +
@@ -404,6 +421,8 @@ export async function runPersonTool(name, args, opts) {
 	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
 	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts), owner: opts?.owner });
 	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts), owner: opts?.owner });
+	// 113-consent row 5: the connector's run {action: "say", to: "chat"} (flag ai-together-3; the `chat` kind's own question)
+	if (name === 'chat_say') return (await import('./showTool.js')).chatSayTool(args, { by: byOf(opts), owner: opts?.owner });
 	// 108 U1: the tree rides the uiStateTool chunk; its gates (the `read` question, the Guide marks switch) ride showTool's
 	if (name === 'ui_tree' || name === 'point_at') {
 		const [U, S] = await Promise.all([import('./uiStateTool.js'), import('./showTool.js')]);

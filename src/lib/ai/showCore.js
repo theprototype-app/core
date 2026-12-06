@@ -14,6 +14,7 @@
 //   8 editing text stays files {write}: show {code} only opens, goes to a line and highlights     (no text argument)
 
 import { PANELS, panelOf, deniedPanel, normalName, blockedReason, BLOCKED } from './panelsCore.js';
+import { together3On, TOGETHER3_WORDS } from './together3.js';
 
 /** the kinds the person is asked about, once each */
 export const SHOW_KINDS = /** @type {const} */ (['panel', 'camera', 'code']);
@@ -145,7 +146,10 @@ export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel
 export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	panel: 'open and close your panels and select things in them',
 	camera: 'move your view',
-	code: 'open code for you',
+	// 113-consent (flag ai-together-3, Q5): the same kind also closes one tab (never one with unsaved changes)
+	get code() {
+		return together3On() ? TOGETHER3_WORDS.code : 'open code for you';
+	},
 	// 107b H1: not a show kind (undo_last {press} asks it, on its own question); here so the Privacy list names it the same way
 	undo: 'press your Undo and Redo',
 	// 107b P1: run {play} / run {press} ask these, each on its own question
@@ -157,6 +161,10 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	assistant: 'give tasks to your Assistant',
 	// 110 (110-settings-ask): show {preference} and set_quality ask it, on ONE question of its own (showTool.gatePrefsKind)
 	prefs: 'change this device\'s preferences (quality, controls, gizmo and layout)',
+	// 113-consent (flag ai-together-3): each asked on its own question (Q4, Q6, Q7), never show's combined one
+	dialog: TOGETHER3_WORDS.dialog,
+	chat: TOGETHER3_WORDS.chat,
+	lock: TOGETHER3_WORDS.lock,
 	// 114 (114-allow-all, flag ai-allow-all): show {preference, name: "all"} asks it, on a card of its own (allowAll.js)
 	all: 'change your preferences and screen without asking'
 });

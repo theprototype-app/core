@@ -19,6 +19,8 @@ import { agentInbox } from './agent/agentInbox.js';
 import { peerEditLog } from './peerFacts.js';
 import { remoteSimulating } from './physics.js';
 import { pickUndoLines, entryUuids, personEntriesAbove, undoConflicts, conflictWords, linesSince, CHECKPOINT_MAX } from './undoLastCore.js';
+// 113-consent row 7: AgentLog reaches the plan through this (already lazy) module, so undoLastCore gets no chunk of its own
+export { peerUndoPlan } from './undoLastCore.js';
 import { ownerOf } from './agent/confirmCore.js';
 
 /** line id -> the history entries the call recorded @type {Map<string, any[]>} */

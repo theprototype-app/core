@@ -5,8 +5,9 @@ import { selectObject, applySelectionSet, deselectObject } from './objectActions
 import { registerLockModeHooks, clearEditTimers, resetLockMode, lockOnEdit, lockMode } from './lockMode';
 import { sessionHost } from './connectionState';
 import { createRequestLimiter, holdsLock, isHeld, holderOf, gatedUuid, lockGateVerdict } from './lockTrust';
-import { myLocks, myClaim, dropMyLocks, heldByMe, holderNow, nameOf, lockedView, noteLinkHealed, forgetLink } from './lockHeld';
+import { myLocks, myClaim, dropMyLocks, heldByMe, holderNow, nameOf, lockedView, noteLinkHealed, forgetLink, lockMessage } from './lockHeld';
 import { lockGeometry } from './geometries.svelte';
+import { isAgentPinned, agentOfLock, unpinAgentLocks, noteRemoteAgents, forgetRemoteAgents } from './agentLocks.js';
 
 // Lock visibility + polite takeover: request control of a locked object, the
 // holder gets an Approve/Deny toast; approving releases (new `unlock` message)
@@ -54,6 +55,14 @@ export function applyLockRequest(data, from) {
 	if (!heldByMe(data.uuid)) return;
 	if (!requestLimiter.allow(from, data.uuid, Date.now())) return;
 	const objectName = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid)?.name ?? 'object';
+	// 113-consent row 6 (Q7): the host can always unlock an agent's lock: their ask is the answer (the sender is the
+	// connection, never a payload field)
+	const agent = agentOfLock(data.uuid);
+	if (agent && from === get(sessionHost)) {
+		releaseLock(data.uuid);
+		showToast(nameOf(from) + ' (host) unlocked "' + objectName + '" from ' + agent);
+		return;
+	}
 	// decision-toasts-sweep: the asker waits (controlAsked) until this answer comes, so the card is sticky, one per
 	// asker and object; it used to close after 15 s and leave the asker waiting with nobody able to answer
 	const id = lockAskId(from, data.uuid);
@@ -95,6 +104,7 @@ function watchLockAsks() {
 export function releaseLock(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
+	unpinAgentLocks([uuid]); // 113-consent row 6: Release / Approve / the host end an agent's lock too
 	if (!peer) return;
 	if (get(selectedObject)?.uuid === uuid) {
 		get(TControls)?.detach();
@@ -103,6 +113,32 @@ export function releaseLock(uuid) {
 	lockedObjects.update((locks) => locks.filter((l) => !(l[0] === peer.peer.id && l[1] === uuid)));
 	dropMyLocks([uuid]);
 	peer.send({ type: 'unlock', peerId: peer.peer.id, uuid: uuid });
+}
+
+/** 113-consent row 6: send this tab's whole lock set (an agent took some) */
+export function sendMyLocks() {
+	/** @type {any} */
+	const peer = get(peers);
+	if (!peer?.peer?.id) return;
+	const held = [...get(myLocks).keys()];
+	const msg = lockMessage(held, peer.peer.id);
+	if (msg.uuid) peer.send(msg);
+}
+
+/**
+ * 113-consent row 6: an agent's locks end (lock: false, 10 minutes idle, it disconnected, Revoke). An object the person
+ * has selected stays held as theirs; the rest are let go for everyone.
+ * @param {string[]} uuids @param {string} [by] only that agent's @returns {string[]} the ones let go
+ */
+export function releaseAgentLocks(uuids, by) {
+	const freed = unpinAgentLocks(uuids, by);
+	const keep = new Set(lockOnEdit() ? [] : get(selectedObjects));
+	/** @type {any} */
+	const peer = get(peers);
+	const drop = freed.filter((u) => !keep.has(u) && get(myLocks).has(u));
+	dropMyLocks(drop);
+	if (peer?.peer?.id) for (const uuid of drop) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+	return freed;
 }
 
 /**
@@ -185,6 +221,7 @@ function objectName(uuid) {
 export function applyRemoteLock(data, from) {
 	if (!from) return;
 	lockGeometry(data.uuid, from, data.uuids, data.ats);
+	noteRemoteAgents(from, data.agents); // 113-consent row 6: which of its objects an agent in that tab holds
 	yieldLostLocks(from);
 }
 
@@ -276,6 +313,7 @@ export function flushParked() {
 export function dropPeerLockState(peerId) {
 	withdrawLockAsks((a) => a.from === peerId); // the asker left: nobody waits on the answer
 	forgetLink(peerId);
+	forgetRemoteAgents(peerId);
 	for (const [key, entry] of parked) if (key.startsWith(peerId + '\n')) (clearTimeout(entry.timer), parked.delete(key));
 	for (const key of rejectAt.keys()) if (key.startsWith(peerId + '\n')) rejectAt.delete(key);
 	for (const [key, t] of healTimers) if (key.startsWith(peerId + '\n')) (clearTimeout(t), healTimers.delete(key));
@@ -430,6 +468,7 @@ export function healLinkLocks(peerId) {
  * @param {string} uuid
  */
 export function releaseEditLock(uuid) {
+	if (isAgentPinned(uuid)) return; // 113-consent row 6: an agent's lock outlives the person's edit window
 	/** @type {any} */
 	const peer = get(peers);
 	dropMyLocks([uuid]);

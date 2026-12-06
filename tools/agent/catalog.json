@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 124,
+		"hostTools": 125,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -724,6 +724,10 @@
 								"uuid"
 							]
 						}
+					},
+					"lock": {
+						"type": "boolean",
+						"description": "true: only you may change these objects (asks once); false: let go ([] = all)"
 					}
 				},
 				"required": [
@@ -9061,7 +9065,8 @@
 							"view",
 							"preference",
 							"steps",
-							"pace"
+							"pace",
+							"dialog"
 						],
 						"description": "what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)"
 					},
@@ -9089,9 +9094,10 @@
 							"fullscreen",
 							"next",
 							"previous",
-							"check"
+							"check",
+							"close_tab"
 						],
-						"description": "panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form)"
+						"description": "panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form). code: close_tab = close that tab (never one with unsaved changes)"
 					},
 					"to": {
 						"description": "panel: where to move it — dock, left, right or floating. code: with line, the last line to select",
@@ -9179,6 +9185,15 @@
 							"type": "object"
 						},
 						"description": "steps: up to 8 show actions, one call, one Back"
+					},
+					"choice": {
+						"type": "string",
+						"enum": [
+							"save",
+							"cancel",
+							"discard"
+						],
+						"description": "dialog: the button to press (path: its file)"
 					},
 					"pace": {
 						"type": "string",
@@ -9704,6 +9719,39 @@
 				"title": "Start or stop Play on the person's screen",
 				"readOnlyHint": false,
 				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "chat_say",
+			"title": "Chat say",
+			"description": "Post one line in this session's Chat, marked as from you (agent); everyone in the session sees it. The person is asked once (Always / This time / No). At most 6 a minute; the host's mute silences you.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"to": {
+						"type": "string",
+						"enum": [
+							"chat"
+						]
+					},
+					"text": {
+						"type": "string",
+						"description": "the line (at most 1000 characters)"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					}
+				},
+				"required": [
+					"text"
+				]
+			},
+			"annotations": {
+				"title": "Chat say",
+				"readOnlyHint": false,
+				"destructiveHint": true,
 				"openWorldHint": false
 			}
 		},
@@ -10338,7 +10386,8 @@
 				"record": "perf_recording",
 				"tree": "ui_tree",
 				"point": "point_at",
-				"assistant": "assistant_task"
+				"assistant": "assistant_task",
+				"say": "chat_say"
 			},
 			"assets": {
 				"search": "search_assets",
@@ -10943,6 +10992,9 @@
 									"uuid"
 								]
 							}
+						},
+						"lock": {
+							"description": "true: only you may change these objects (asks once); false: let go ([] = all)"
 						}
 					},
 					"required": [
@@ -12880,7 +12932,7 @@
 			{
 				"name": "run",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep); assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"run\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"run\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12899,7 +12951,8 @@
 								"record",
 								"tree",
 								"point",
-								"assistant"
+								"assistant",
+								"say"
 							]
 						},
 						"inspect": {
@@ -12982,41 +13035,11 @@
 						},
 						"stats": {
 							"type": "object",
-							"properties": {
-								"action": {
-									"enum": [
-										"read",
-										"compare",
-										"snapshot",
-										"diff",
-										"snapshots",
-										"target"
-									],
-									"description": "default read"
-								},
-								"name": {
-									"description": "snapshot: its name (at most 40 characters)"
-								},
-								"from": {
-									"description": "diff: the earlier snapshot (default the newest)"
-								},
-								"to": {
-									"description": "diff: the later snapshot (default now)"
-								},
-								"target": {
-									"enum": [
-										"quest",
-										"phone",
-										"desktop"
-									],
-									"description": "target: the device to judge for"
-								}
-							},
 							"description": "The person's Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target."
 						},
 						"debug": {
 							"type": "object",
-							"description": "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch."
+							"description": "The person's node Debugger (their tab, Play only)."
 						},
 						"play": {
 							"type": "object",
@@ -13060,7 +13083,7 @@
 						},
 						"record": {
 							"type": "object",
-							"description": "Profiler recordings of the person's own device: start (wait; up to 30 s, 6 in 10 minutes, not in a hidden tab), stop, list, read in words, compare two, rename, keep as a Library file."
+							"description": "Profiler recordings of the person's own device."
 						},
 						"tree": {
 							"type": "object",
@@ -13091,6 +13114,22 @@
 								"wait": {}
 							},
 							"description": "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one. The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
+						},
+						"say": {
+							"type": "object",
+							"properties": {
+								"to": {
+									"enum": [
+										"chat"
+									]
+								},
+								"text": {},
+								"confirmId": {}
+							},
+							"required": [
+								"text"
+							],
+							"description": "One line in this session's Chat, marked as from you (an agent); everyone there sees it."
 						},
 						"wait": {
 							"type": "number"
@@ -15060,7 +15099,7 @@
 			{
 				"name": "show",
 				"title": "Show the person something on their screen",
-				"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = every panel with its state now (open, where, visible, front) and its panes; it only reads. panel = open, close, focus, toggle, move (to: dock, left, right, floating), maximize / restore, collapse / expand (pane) one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\". An unknown name opens nothing and the error lists the valid names: never guess another panel. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply (unsaved Code tabs ask first), save, list or delete a saved layout by name; fullscreen = a button for the person. arrange = several moves in ONE call and ONE Back (moves: what_can_you_do). panel maximize takes floating windows too; popout = a button for the person (a pop-out needs their click). Inspector / Configure Scene: section opens (or with state collapse / expand) a section by name, filter sets the search box. Layout changes: not in a headset, not under Lock layout; a phone only opens, closes and applies layouts. camera = frame objects, go to a position + target, or look through a scene camera; code = open a file or a node's code in their Code tab and highlight lines or the first match of find, without focusing their editor; reveal = show a Library file or folder in their Explorer (open: true goes into the folder, select: a file there); preview = a Library file in their file Preview (state next / previous walks its folder); select = set / add / remove / clear their selection WITHOUT moving the camera; flow = the Flow editor on the scene flow, an object's flow or a node; camera also takes note, savedView (or \"start\") or move {closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit + = right, pan [right, up] m}; view = this device's view (state list reads it; camera question): saved views, shading, grid, snap, layers (fields: what_can_you_do); preference = a Settings row by name; name + value changes it if its tier allows; name all asks once for all + panel/camera/code; publish = the Publish form prepared, never sent: state check reads the publish check; default types title / summary / tags and opens it. Publish, update and Unpublish are the person's presses: no tool can. back = undo what the last show changed. guide_marks = up to 12 arrows, rings, numbers or labels on their screen instead of a screenshot (details: what_can_you_do {tool: \"show\"}). The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace; pace {pace} only slows you. steps = up to 8 actions, ONE call, ONE Back, one camera move at most. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. All of it: what_can_you_do {\"tool\": \"show\"}.",
+				"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = every panel with its state now (open, where, visible, front) and its panes; it only reads. panel = open, close, focus, toggle, move (to: dock, left, right, floating), maximize / restore, collapse / expand (pane) one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\". An unknown name opens nothing and the error lists the valid names: never guess another panel. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply (unsaved Code tabs ask first), save, list or delete a saved layout by name; fullscreen = a button for the person. arrange = several moves in ONE call and ONE Back (moves: what_can_you_do). panel maximize takes floating windows too; popout = a button for the person (a pop-out needs their click). Inspector / Configure Scene: section opens (or with state collapse / expand) a section by name, filter sets the search box. Layout changes: not in a headset, not under Lock layout; a phone only opens, closes and applies layouts. camera = frame objects, go to a position + target, or look through a scene camera; code = open a file or a node's code in their Code tab and highlight lines or the first match of find, without focusing their editor (state close_tab: never unsaved); dialog {choice} = the app's Save changes? question; reveal = show a Library file or folder in their Explorer (open: true goes into the folder, select: a file there); preview = a Library file in their file Preview (state next / previous walks its folder); select = set / add / remove / clear their selection WITHOUT moving the camera; flow = the Flow editor on the scene flow, an object's flow or a node; camera also takes note, savedView (or \"start\") or move {closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit + = right, pan [right, up] m}; view = this device's view (state list reads it; camera question): saved views, shading, grid, snap, layers (fields: what_can_you_do); preference = a Settings row by name; name + value changes it if its tier allows; name all asks once for all + panel/camera/code; publish = the Publish form prepared, never sent: state check reads the publish check; default types title / summary / tags and opens it. Publish, update and Unpublish are the person's presses: no tool can. back = undo what the last show changed. guide_marks = up to 12 arrows, rings, numbers or labels on their screen instead of a screenshot (details: what_can_you_do {tool: \"show\"}). The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace; pace {pace} only slows you (tour asks the person). steps = up to 8 actions, ONE call, ONE Back, one camera move at most. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. All of it: what_can_you_do {\"tool\": \"show\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15083,7 +15122,8 @@
 								"view",
 								"preference",
 								"steps",
-								"pace"
+								"pace",
+								"dialog"
 							],
 							"description": "what to show (panels = the list, reads only; publish = the Publish form prepared…"
 						},
@@ -15109,7 +15149,8 @@
 								"fullscreen",
 								"next",
 								"previous",
-								"check"
+								"check",
+								"close_tab"
 							],
 							"description": "panel: default open (with to: opens it there); focus brings an open one to the front…"
 						},
@@ -15184,6 +15225,14 @@
 								"type": "object"
 							},
 							"description": "steps: up to 8 show actions, one call, one Back"
+						},
+						"choice": {
+							"enum": [
+								"save",
+								"cancel",
+								"discard"
+							],
+							"description": "dialog: the button to press (path: its file)"
 						},
 						"pace": {
 							"enum": [

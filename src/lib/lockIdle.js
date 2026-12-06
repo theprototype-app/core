@@ -4,6 +4,7 @@
 // the toast says so. Runs only while we hold something (a 15 s check, cheap).
 import { get } from 'svelte/store';
 import { myLocks, myLockIdle, touchMyLock } from './lockHeld';
+import { isAgentPinned } from './agentLocks.js';
 
 export const LOCK_IDLE_MS = 5 * 60 * 1000;
 export const LOCK_ASK_MS = 30 * 1000;
@@ -52,7 +53,8 @@ export function startLockIdle(hooks) {
 			for (const u of held.keys()) touchMyLock(u);
 			return;
 		}
-		const { ask, release } = idleVerdict(myLockIdle(), asked, windows);
+		// 113-consent row 6: an agent's locks keep their own 10 minutes (agentLocks), never this ask
+		const { ask, release } = idleVerdict(myLockIdle().filter(([u]) => !isAgentPinned(u)), asked, windows);
 		if (release.length) {
 			for (const u of release) asked.delete(u);
 			hooks.letGo(release);

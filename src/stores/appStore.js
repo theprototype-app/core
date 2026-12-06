@@ -1144,7 +1144,7 @@ export const messages = writable([]);
 // merge without duplicates; a local line (a system note, an older peer's message) mints one.
 let chatSeq = 0;
 
-/** @param {{message: string, type: string, sender: any, id?: string, at?: number}} newMessage @param {string} [type] unused @param {any} [sender] unused */
+/** @param {{message: string, type: string, sender: any, id?: string, at?: number, agent?: string}} newMessage @param {string} [type] unused @param {any} [sender] unused */
 export function addMessage(newMessage, type, sender) {
 	const ts = Date.now(); // local receive time — the bubble's clock
 	const id = typeof newMessage.id === 'string' && newMessage.id ? newMessage.id : 'local-' + ++chatSeq + '-' + ts;
@@ -1155,7 +1155,9 @@ export function addMessage(newMessage, type, sender) {
 		added = true;
 		// every chat view renders from here: a line is text, at most the history's 4000 characters
 		const text = String(newMessage.message ?? '').slice(0, 4000);
-		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at }];
+		// 113-consent row 5: a line an agent posted carries its name (the bubble says "<name> (agent)")
+		const agent = typeof newMessage.agent === 'string' && newMessage.agent ? newMessage.agent.slice(0, 64) : undefined;
+		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at, ...(agent ? { agent } : {}) }];
 	});
 	if (added && newMessage.type === 'received') noteUnreadChat(String(newMessage.message ?? ''));
 }
@@ -1200,7 +1202,7 @@ export function chatHistory(cap = 200) {
 	return get(messages)
 		.filter((/** @type {any} */ m) => (m.type === 'sent' || m.type === 'received') && typeof m.text === 'string')
 		.slice(-cap)
-		.map((/** @type {any} */ m) => ({ id: String(m.id), text: m.text, sender: String(m.sender ?? ''), at: m.at ?? m.ts }));
+		.map((/** @type {any} */ m) => ({ id: String(m.id), text: m.text, sender: String(m.sender ?? ''), at: m.at ?? m.ts, ...(m.agent ? { agent: m.agent } : {}) }));
 }
 
 /** Merge a history (a peer's reply, a loaded session) into ours, by id. Nothing in it counts
@@ -1219,7 +1221,9 @@ export function mergeChatHistory(list) {
 			type: m.sender && m.sender === me ? 'sent' : 'received',
 			ts: Date.now(),
 			at: Number.isFinite(m.at) ? m.at : Date.now(),
-			past: true
+			past: true,
+			// 113-consent row 5: a late joiner sees an agent's line marked too
+			...(typeof m.agent === 'string' && m.agent ? { agent: m.agent.slice(0, 64) } : {})
 		}));
 	let added = 0;
 	messages.update((current) => {

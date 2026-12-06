@@ -7,7 +7,11 @@
 	import { get } from 'svelte/store';
 	import Icon from '../ui/Icon.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { agentLog, requestAgentUndo } from '$lib/agentLog';
+	import { agentLog, requestAgentUndo, requestAgentUndos } from '$lib/agentLog';
+	import { together3On, TOGETHER3_WORDS as W3 } from '$lib/ai/together3.js';
+	import { peerEditLog } from '$lib/peerFacts';
+	import { undoStack } from '$lib/history';
+	import { showChoiceEx } from '$lib/confirmDialog';
 	import { groupEntries } from '$lib/agentLogCore';
 	import { peers, showToast, userdata, username } from '../../stores/appStore';
 	import { isConnectorLabel } from '$lib/connector/appName.js';
@@ -44,8 +48,35 @@
 		// 80a: what we hold of the step goes first (the agent's undo is an edit of it, which a lock we
 		// hold would refuse); the unlock leaves on the same ordered link ahead of the request
 		const p = /** @type {any} */ (get(peers));
-		if (e.uuids?.length && e.peer !== String(p?.peer?.id || 'me').toLowerCase()) letGoOf(e.uuids.filter((u) => heldByMe(u)));
+		if (e.uuids?.length && e.peer !== String(p?.peer?.id || 'me').toLowerCase()) letGoOf(e.uuids.filter((/** @type {string} */ u) => heldByMe(u)));
 		if (!requestAgentUndo(e)) showToast('The AI agent has left — nobody holds that step any more.');
+	}
+
+	// 113 row 7 (flag ai-together-3, Q8): the person's own "Undo <agent>'s steps" on an agent's group. Steps
+	// someone changed since stay (the confirm says how many); the agent still undoes only its own with undo_last.
+	const together3 = together3On();
+	/** @param {any[]} entries */
+	const anyUndoable = (entries) => entries.some((e) => e.undoable && !e.undone);
+	/** @param {{peer: string, name: string}} g */
+	async function undoAgentSteps(g) {
+		const me = String(/** @type {any} */ (get(peers))?.peer?.id || 'me').toLowerCase();
+		// a connector's own steps share this tab's stack: they are its own, not a person's later edit
+		const rec = await import('$lib/agentLogRecorder.js');
+		const own = g.peer === me ? rec.stepTextOf() : null;
+		const plan = rec.peerUndoPlan(get(agentLog), g.peer, peerEditLog(), get(undoStack), { isAgentStep: (e) => !!own?.(e) });
+		if (!plan.n) return;
+		const who = g.name || 'AI agent';
+		const answer = await showChoiceEx({
+			id: 'undo-agent-steps',
+			title: W3.undoMenu(who),
+			message: W3.undoConfirm(who, plan.n, plan.k),
+			choices: plan.undo.length ? [{ value: 'undo', label: W3.undoYes }] : [],
+			cancelLabel: W3.undoNo
+		});
+		if (answer?.value !== 'undo') return;
+		// what we hold of those steps goes first (as the one-line Undo does)
+		if (g.peer !== me) letGoOf(plan.undo.flatMap((e) => e.uuids ?? []).filter((u) => heldByMe(u)));
+		if (!requestAgentUndos(plan.undo)) showToast('The AI agent has left — nobody holds that step any more.');
 	}
 
 	// a connector runs in a person's tab: its group says whose, by the roster (never the line's words)
@@ -72,7 +103,7 @@
 			<div class="alog-body" use:minimalScroll>
 				{#each groups as g, gi (g.peer + ':' + gi)}
 					<div class="alog-group" data-peer={g.peer}>
-						<div class="alog-who">{g.name || 'AI agent'}{#if isConnectorLabel(g.name)}<span class="alog-by">{' · ' + rosterName(g.peer, $userdata, myId, $username)}</span>{/if} <span class="alog-id">{g.peer.slice(0, 5).toUpperCase()}</span></div>
+						<div class="alog-who">{g.name || 'AI agent'}{#if isConnectorLabel(g.name)}<span class="alog-by">{' · ' + rosterName(g.peer, $userdata, myId, $username)}</span>{/if} <span class="alog-id">{g.peer.slice(0, 5).toUpperCase()}</span>{#if together3 && canUndo && online.has(g.peer) && anyUndoable(g.entries)}<button type="button" class="alog-undo alog-undo-all" data-undo-agent={g.peer} onclick={() => undoAgentSteps(g)}>{W3.undoMenu(g.name || 'AI agent')}</button>{/if}</div>
 						<ul class="alog-lines">
 							{#each g.entries as e (e.id)}
 								<li class="alog-line" class:undone={e.undone} class:failed={!e.ok} data-entry={e.id}>
@@ -193,6 +224,9 @@
 		font-size: var(--fs-badge);
 		color: var(--accent-text);
 		border-radius: 6px;
+	}
+	.alog-undo-all {
+		margin-left: 0.5rem;
 	}
 	.alog-undo:disabled {
 		color: var(--text-faint);

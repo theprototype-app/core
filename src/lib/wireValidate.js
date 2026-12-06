@@ -123,6 +123,12 @@ function isNum(v) {
 export const KIT_ENTITY_MAX_ROWS = 256;
 /** 80a K3: one peer's lock set (`lock` uuids / ats) and a whole lock table (`locked`) */
 export const LOCK_SET_MAX = 4096;
+/** a `lock` message's `agents` (113-consent row 6): a plain object, at most LOCK_SET_MAX entries, uuid -> name (<= 64) @param {any} a */
+const lockAgentsOk = (a) => {
+	if (!a || typeof a !== 'object' || Array.isArray(a)) return false;
+	const e = Object.entries(a);
+	return e.length <= LOCK_SET_MAX && e.every(([u, n]) => isUuid(u) && typeof n === 'string' && n.length > 0 && n.length <= 64);
+};
 export const LOCK_TABLE_MAX_ROWS = 16384;
 
 /**
@@ -203,7 +209,8 @@ export const VALIDATORS = {
 		typeof d.message === 'string' &&
 		d.message.length <= CHAT_TEXT_MAX &&
 		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
-		(d.at === undefined || Number.isFinite(d.at)),
+		(d.at === undefined || Number.isFinite(d.at)) &&
+		(d.agent === undefined || (typeof d.agent === 'string' && d.agent.length <= 64)), // 113-consent row 5
 	// 48 S2: a sequence document (normalized again on apply) / its delete / the full map
 	seq: (d) => typeof d.id === 'string' && d.id.length <= 64 && !!d.doc && typeof d.doc === 'object' && !Array.isArray(d.doc),
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)
@@ -232,7 +239,9 @@ export const VALIDATORS = {
 	lock: (d) =>
 		isUuid(d.uuid) &&
 		(d.uuids === undefined || (isArray(d.uuids) && d.uuids.length <= LOCK_SET_MAX)) &&
-		(d.ats === undefined || (isArray(d.ats) && d.ats.length <= LOCK_SET_MAX)),
+		(d.ats === undefined || (isArray(d.ats) && d.ats.length <= LOCK_SET_MAX)) &&
+		// 113-consent row 6: which objects an agent in that tab holds (uuid -> its name, <= 64)
+		(d.agents === undefined || lockAgentsOk(d.agents)),
 	// 80a K3: the holder refused an edit of ours (only the holder's is acted on: lockControl)
 	lockreject: (d) => isUuid(d.uuid),
 	// 80a K15: the room's lock mode (only the host's or an admin's is followed: lockMode.js)
@@ -329,7 +338,9 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
-	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)),
+	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat'),
+	// 113-final Q6b: the host's / an admin's "Mute AI lines" for a person (display only)
+	connectormute: (d) => typeof d.to === 'string' && d.to.length > 0 && d.to.length <= 64 && typeof d.mute === 'boolean',
 	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)),
 	// fix-agenttest 4: a page's hidden/visible notice (peerDrop.AWAY_GRACE_MS)
 	linkaway: (d) => typeof d.hidden === 'boolean',

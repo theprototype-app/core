@@ -92,21 +92,24 @@
 
 		<!-- 219: in-window unsaved-changes dialog (was a toast) -->
 		{#if showSavePrompt}
-			<div class="absolute inset-0 z-10 flex items-center justify-center bg-scrim">
+			<!-- 113-consent: the app's own unsaved-changes question (run ui lists it, show dialog answers it) -->
+			<div class="absolute inset-0 z-10 flex items-center justify-center bg-scrim" role="alertdialog" aria-modal="true" aria-labelledby="text-editor-save-title" data-ai-dialog="unsaved" data-file={$textEditorTarget.title}>
 				<div class="ui-panel w-72 rounded-lg p-4 text-sm shadow-2xl">
-					<p class="mb-3 font-semibold text-text">Save changes to {$textEditorTarget.title}?</p>
+					<p id="text-editor-save-title" class="mb-3 font-semibold text-text">Save changes to {$textEditorTarget.title}?</p>
 					<p class="mb-4 text-xs text-text-muted">Your edits will be lost if you don't save them.</p>
 					<div class="flex justify-end gap-2">
 						<button
 							id="text-editor-cancel"
+							data-choice="cancel"
 							class="ui-button-quiet"
 							onclick={() => (showSavePrompt = false)}>Cancel</button
 						>
-						<button id="text-editor-discard" class="ui-button-quiet text-warn-text" onclick={close}
+						<button id="text-editor-discard" data-choice="discard" class="ui-button-quiet text-warn-text" onclick={close}
 							>Don't save</button
 						>
 						<button
 							id="text-editor-savenclose"
+							data-choice="save"
 							class="ui-button-quiet bg-accent-fill text-on-accent"
 							onclick={() => {
 								save();

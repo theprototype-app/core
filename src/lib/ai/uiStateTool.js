@@ -14,6 +14,7 @@
 // (never the scene, never sent) and leaves the person a line with Back.
 
 import { get } from 'svelte/store';
+import { together3On, openDialogs } from './together3.js';
 import {
 	selectedObjects,
 	objectsGroup,
@@ -329,6 +330,8 @@ export async function uiState(_args) {
 		...(grants ? { permissions: grants } : {}),
 		// 107-int: 107-panels' registry (readPanels), compact: what is open, where, visible and in front
 		panels,
+		// 113-consent (flag ai-together-3): the modal dialogs open now; a sign-in / consent / permission one has no text
+		...(together3On() ? { dialogs: openDialogs(typeof document === 'undefined' ? null : document) } : {}),
 		note: "Read-only: nothing on the person's screen changed. scene_stats reads the Statistics and Profiler figures; show changes what they see."
 	};
 }

@@ -5,6 +5,7 @@
 import { get } from 'svelte/store';
 import { lockedObjects } from '../../stores/sceneStore.js';
 import { userdata } from '../../stores/appStore.js';
+import { remoteAgentOf } from '../agentLocks.js';
 
 /** @param {string} uuid @returns {{peerId: string, name: string} | null} the peer holding the object's lock */
 export function lockHolder(uuid) {
@@ -12,16 +13,19 @@ export function lockHolder(uuid) {
 	if (!row) return null;
 	const peerId = String(row[0] ?? '');
 	const user = /** @type {any[]} */ (get(userdata) ?? []).find((u) => u?.[0] === peerId);
-	return { peerId, name: String(user?.[1] ?? '') };
+	const agent = remoteAgentOf(peerId, uuid); // 113-consent row 6: an agent in that tab holds it
+	return { peerId, name: String(user?.[1] ?? ''), ...(agent ? { agent } : {}) };
 }
 
 /**
  * The skip text: the object (by name when it has one) and who holds it. Pure over its inputs (exported for the unit test).
- * @param {string} uuid @param {string} objectName @param {{peerId: string, name: string}} holder
+ * @param {string} uuid @param {string} objectName @param {{peerId: string, name: string, agent?: string}} holder
  */
 export function lockNoteText(uuid, objectName, holder) {
 	const what = objectName ? '"' + objectName + '" (' + uuid + ')' : uuid;
 	const who = holder.name ? holder.name + ' (peer ' + holder.peerId + ')' : 'peer ' + holder.peerId;
+	// 113-consent row 6: an agent's lock names the agent, then whose tab it works in
+	if (holder.agent) return what + ' is locked by ' + holder.agent + ' (agent, working for ' + who + ') — try again when it lets go, or ask ' + (holder.name || 'them');
 	return what + ' is locked by ' + who + ' — they are editing it; try again when they let go';
 }
 

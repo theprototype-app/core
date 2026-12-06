@@ -128,3 +128,34 @@ export function linesSince(log, me, since, stepsOf, stack) {
 		stack
 	);
 }
+
+/**
+ * 113 row 7 (Q8): the person's own "Undo <agent>'s steps". Unlike undo_last (all or nothing), the steps others
+ * changed since STAY and the clean ones go: each of the agent's lines (undoable, not undone) is checked on its own,
+ * by the same rule as a refusal (another peer's later edit of what it touched, or a later step on this tab's stack
+ * that is not an agent's own).
+ * @param {any[]} log the agent log, oldest first @param {string} peer whose lines
+ * @param {Record<string, {at: number, uuid: string, verb: string}[]>} edits every peer's edits (peerEditLog)
+ * @param {any[]} local this tab's undo stack (entries carry `at`)
+ * @param {{isAgentStep?: (entry: any) => boolean, ignoreMovesUntil?: number}} [opts]
+ * @returns {{undo: any[], blocked: any[], n: number, k: number}} both newest first; n = all, k = blocked
+ */
+export function peerUndoPlan(log, peer, edits, local, opts = {}) {
+	const isAgentStep = opts.isAgentStep ?? (() => false);
+	/** @type {any[]} */
+	const undo = [];
+	/** @type {any[]} */
+	const blocked = [];
+	for (let i = log.length - 1; i >= 0; i--) {
+		const line = log[i];
+		if (line?.peer !== peer || line.undone || !line.undoable) continue;
+		const at = Number(line.at) || 0;
+		const row = {
+			line,
+			uuids: new Set(Array.isArray(line.uuids) ? line.uuids : []),
+			local: local.filter((e) => Number(e?.at) > at && !isAgentStep(e))
+		};
+		(undoConflicts([row], edits, { ignoreMovesUntil: opts.ignoreMovesUntil }).length ? blocked : undo).push(line);
+	}
+	return { undo, blocked, n: undo.length + blocked.length, k: blocked.length };
+}

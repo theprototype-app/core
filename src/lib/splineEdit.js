@@ -1,5 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { writable, get } from 'svelte/store';
 import { lockMessage } from './lockHeld'; // 80a K3
 import {
@@ -294,7 +295,7 @@ export function exitSplineEdit() {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer && edited) peer.send({ type: 'unlock', uuid: edited.uuid, peerId: peer.peer.id });
+	if (peer && edited && !isAgentPinned(edited.uuid)) peer.send({ type: 'unlock', uuid: edited.uuid, peerId: peer.peer.id }); // 113-consent row 6
 	if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown, true);
 	edited = null;
 	proxy = null;

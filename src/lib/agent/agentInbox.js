@@ -13,6 +13,8 @@ import { knownRoleOf, rolesInfo } from '$lib/cloudHooks';
 import { checkAgentName } from '../agentChatCore.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { isAgentPeer } from '../inviteStore.js';
+import { together3On } from '../ai/together3.js';
+import { inviterChatState, inviterChatAnswer } from './confirmGate.js';
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -59,6 +61,17 @@ export function agentInbox() {
 		nameOf,
 		myName: () => nameOf(myId()),
 		send: (msg) => /** @type {any} */ (get(peers))?.send?.(msg),
+		together3: together3On, // 113-consent row 5: Chat lines that @mention this agent
+		sendChat: (text, mark) => {
+			const p = /** @type {any} */ (get(peers));
+			if (!p?.sendMessage) return false;
+			p.sendMessage(text, 'sent', mark);
+			return true;
+		},
+		// owner Q6a (6 Dec): the person who invited this agent answers "Let <agent> post in this session's Chat?" on their
+		// own screen (the host's tab: invites are made and checked there); one answer for this page's session
+		chatAllowed: () => inviterChatState() === 'allowed',
+		chatAsk: (name) => inviterChatAnswer(name),
 		// 113: a direct message to one agent: that peer's connection only (ids compared without case)
 		sendTo: (id, msg) => {
 			/** @type {any} */
@@ -98,4 +111,9 @@ export function agentInbox() {
 /** peerHandler's `agentchat` line on an agent page @param {string} fromPeer @param {any} data */
 export function receiveAgentChat(fromPeer, data) {
 	agentInbox().receive(fromPeer, data);
+}
+
+/** 113-consent row 5: a session Chat line (peerHandler's `sent`, an agent page only) @param {string} fromPeer @param {any} data */
+export function receiveChatLine(fromPeer, data) {
+	return agentInbox().receiveChatLine(fromPeer, data);
 }

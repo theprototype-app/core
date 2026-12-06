@@ -95,6 +95,9 @@ export function agentStatusOf(state, id) {
 	return Object.entries(state.agents).find(([k]) => samePeer(k, id))?.[1] ?? null;
 }
 
+/** 113-consent row 5: has the host / an admin muted this agent peer? (its Chat lines are not shown) @param {string} id */
+export const agentMutedPeer = (id) => !!agentStatusOf(get(agentChatState), id)?.muted;
+
 // ---------------------------------------------------------------- roles (C5)
 
 /** a peer's role as THIS peer knows it (rolesInfo; null = no roles in this build) @param {string} id */

@@ -28,13 +28,16 @@ The first time an AI app wants to do one of these, the app asks you on screen: *
 
 - Open and close your panels and select things in them.
 - Move your view.
-- Open code for you.
+- Open and close code tabs for you.
 - Press your Undo and Redo.
 - Start and stop Play for you.
 - Press game buttons for you.
 - See the names and values of controls in your open panels.
 - Give tasks to your Assistant.
 - Change this device's preferences (quality, controls, gizmo and layout).
+- Answer the app's Save changes questions for you (Save or Cancel).
+- Post in this session's Chat.
+- Lock the objects it is working on.
 - Change your preferences and screen without asking.
 
 **Always** is kept on this device for that app. An app that shows no name (only "an AI app") is never offered

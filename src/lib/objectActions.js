@@ -44,6 +44,7 @@ import {
 import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
 import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore } from './lockHeld'; // 80a K3 / K4
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
+import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
 // B7: the transient marker (a LEAF — two stores only, so no cycle back through history)
 import { markTransient } from './transientObjects';
@@ -427,7 +428,8 @@ export function selectObject(uuid, openProperties = false, additive = false) {
 export function broadcastSelectionRelease(uuids) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (!uuids?.length) return;
+	uuids = (uuids ?? []).filter((u) => !isAgentPinned(u)); // 113-consent row 6: an agent's lock stays when the person lets go
+	if (!uuids.length) return;
 	dropMyLocks(uuids);
 	if (!peer?.peer?.id) return;
 	for (const uuid of uuids) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });

@@ -742,14 +742,15 @@
 			<p class="code-muted p-4">No open sources. Pick one in Project ({keyText('Ctrl+B')}), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
 		{/if}
 		{#if confirmClose}
-			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim">
+			<!-- 113-consent: data-ai-dialog marks the app's own unsaved-changes question (run ui lists it, show dialog answers it) -->
+			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim" role="alertdialog" aria-modal="true" aria-labelledby="code-ws-confirm-title" data-ai-dialog="unsaved" data-file={tabById(confirmClose)?.title}>
 				<div class="ui-panel w-80 rounded-lg p-4 text-sm shadow-2xl">
-					<p class="mb-3 font-semibold">Save changes to {tabById(confirmClose)?.title}?</p>
+					<p id="code-ws-confirm-title" class="mb-3 font-semibold">Save changes to {tabById(confirmClose)?.title}?</p>
 					<p class="code-muted mb-4 text-xs">Your edits are lost if you close without saving.</p>
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-cancel" class="ui-button-quiet" onclick={() => (confirmClose = null)}>Cancel</button>
-						<button id="code-ws-confirm-discard" class="ui-button-quiet code-bad" onclick={confirmDiscard}>Don't save</button>
-						<button id="code-ws-confirm-save" class="ui-button-quiet code-save-armed" onclick={confirmSave}>Save</button>
+						<button id="code-ws-confirm-cancel" data-choice="cancel" class="ui-button-quiet" onclick={() => (confirmClose = null)}>Cancel</button>
+						<button id="code-ws-confirm-discard" data-choice="discard" class="ui-button-quiet code-bad" onclick={confirmDiscard}>Don't save</button>
+						<button id="code-ws-confirm-save" data-choice="save" class="ui-button-quiet code-save-armed" onclick={confirmSave}>Save</button>
 					</div>
 				</div>
 			</div>
@@ -782,7 +783,8 @@
 			/>
 		{/if}
 		{#if confirmCloseAll}
-			<div id="code-ws-confirm-all" class="absolute inset-0 z-29 flex items-center justify-center bg-scrim" role="dialog" aria-modal="true" aria-label="Unsaved changes">
+			<!-- 113-consent: the window's own close question is the owner's case (show Code close): marked like code-ws-confirm -->
+			<div id="code-ws-confirm-all" class="absolute inset-0 z-29 flex items-center justify-center bg-scrim" role="dialog" aria-modal="true" aria-label="Unsaved changes" data-ai-dialog="unsaved" data-file={dirtyTabs().map((t) => t.title).join(', ')}>
 				<div class="ui-panel w-96 rounded-lg p-4 text-sm shadow-2xl">
 					<p class="mb-2 font-semibold">{dirtyTabs().length === 1 ? '1 file has' : dirtyTabs().length + ' files have'} unsaved changes</p>
 					<ul class="code-muted mb-3 max-h-24 overflow-auto text-xs" use:minimalScroll>
@@ -790,9 +792,9 @@
 					</ul>
 					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved — their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
-						<button id="code-ws-confirm-all-discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
-						<button id="code-ws-confirm-all-save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
+						<button id="code-ws-confirm-all-cancel" data-choice="cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
+						<button id="code-ws-confirm-all-discard" data-choice="discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
+						<button id="code-ws-confirm-all-save" data-choice="save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
 					</div>
 				</div>
 			</div>

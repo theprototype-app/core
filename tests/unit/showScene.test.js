@@ -61,12 +61,12 @@ describe('show: camera and code maths', () => {
 
 describe('show + scene: schemas', () => {
 	it('the person tools are files, show, scene', () => {
-		expect(PERSON_TOOL_NAMES).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']); // 107-ui-state, 107b-timeline, 107b-nodes, 107b-play, 107b-perf
-		expect(PERSON_AI_TOOLS.map((t) => t.function.name)).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']);
+		expect(PERSON_TOOL_NAMES).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at', 'chat_say']); // 113-consent row 5; 107-ui-state, 107b-timeline, 107b-nodes, 107b-play, 107b-perf
+		expect(PERSON_AI_TOOLS.map((t) => t.function.name)).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'chat_say', 'press_game', 'perf_recording', 'ui_tree', 'point_at']);
 	});
 	it('show: panels | panel | layout | camera | code | reveal | select | flow | guide_marks | clear_guide_marks | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace']); // 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace', 'dialog']); // 113-consent: dialog; 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
 		expect(s.description).toMatch(/preference = one Settings row by name; every row has ONE tier/); // 110 + 114: the tier table, never the Settings dialog
 		expect(s.description).toMatch(/Settings dialog is never opened or read/);
 		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything

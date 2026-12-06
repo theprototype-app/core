@@ -142,6 +142,8 @@
 	import CloudSlot from '../CloudSlot.svelte';
 	import { usersSlot, profileSlot, rolesInfo, scenePresence, peerMenuItems } from '$lib/cloudHooks';
 	import { agentChatState, agentStatusOf, stopAgent, muteAgent, canMuteAgents, canStop } from '$lib/agentChat'; // 56 C5/C6
+	import { mutedConnectors, connectorMutedPeer, canMuteConnectors, setConnectorMute } from '$lib/connectorMute.js'; // 113-final Q6b
+	import { together3On } from '$lib/ai/together3.js';
 	import { runningRequest, samePeer } from '$lib/agentChatCore';
 	import { safeStorage } from '$lib/safeStorage';
 	// 45 N4: a pinned / closed right sidebar moves the profile circle while its menu may be open
@@ -377,6 +379,7 @@
 				isAgent: row?.[6]?.kind === 'agent',
 				agentBusy: agentRuns(id).length > 0,
 				agentMuted: !!agentStatusOf($agentChatState, id)?.muted,
+				connectorMuted: connectorMutedPeer(id, $mutedConnectors),
 				inviteId,
 				requestAsked: $sceneAccessAsked.includes(id),
 				canInvite: typeof $scenePresence?.invite === 'function',
@@ -397,6 +400,8 @@
 				toggleMute: () => toggleMutePeer(id),
 				agentStop: agentRuns(id).some((r) => canStop(r)) ? () => stopAgent(id) : undefined,
 				agentMute: row?.[6]?.kind === 'agent' && canMuteAgents() ? () => muteAgent(id, !agentStatusOf($agentChatState, id)?.muted) : undefined,
+				// 113-final Q6b (flag ai-together-3): hide a person's connector lines in the Chat, for everyone
+				connectorMute: row?.[6]?.kind !== 'agent' && together3On() && canMuteConnectors() ? () => setConnectorMute(id, !connectorMutedPeer(id, $mutedConnectors)) : undefined,
 				requestAccess: () => askForScene(id),
 				invite: () => $scenePresence?.invite?.(id),
 				toggleHide: () => setPeerHidden(id),

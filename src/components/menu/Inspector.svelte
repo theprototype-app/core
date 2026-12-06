@@ -40,7 +40,6 @@
 	import UiButton from '../ui/Button.svelte';
 	import MenuButton from './inspector/MenuButton.svelte';
 	import InsToggle from './inspector/InsToggle.svelte';
-	import FilmLookSection from './inspector/FilmLookSection.svelte';
 	import SceneQualitySection from './inspector/SceneQualitySection.svelte'; // 42 I12
 	import ArrangeSection from './inspector/ArrangeSection.svelte'; // 47 M2
 	import TerrainPaintSection from './inspector/TerrainPaintSection.svelte'; // 47 T1/T2
@@ -3848,7 +3847,8 @@
 					</p>
 				</Section>
 				<!-- 77 L1: the camera's film look (DOF, focus target, letterbox) -->
-				<FilmLookSection object={$selectedObject} />
+				<!-- boot-diet-195: lazy, fetched the first time the Inspector shows a camera (one file, no CSS of its own) -->
+				{#await import('./inspector/FilmLookSection.svelte') then m}<m.default object={$selectedObject} />{/await}
 			{/if}
 			<!-- 36 U9: a kit piece still loading — its file, its progress, Retry / Replace / Remove -->
 			{#if !multiCount && isLoadingStubOf($selectedObject, $objectsGroup)}

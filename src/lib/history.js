@@ -111,6 +111,8 @@ function foldIntoGesture(top, next) {
 function foldIntoTop(list, entry, gesture) {
 	const top = list[list.length - 1];
 	if (!top || gestureOf.get(top) !== gesture) return null;
+	// build-history-tags: a step of one call never takes another's entry in (a rollback takes back by tag)
+	if ((top.call ?? null) !== (entry?.call ?? null)) return null;
 	// never reach below a mesh-edit session's barrier
 	if (!batch && sessionBase >= 0 && list.length <= sessionBase) return null;
 	foldIntoGesture(top, entry);
@@ -198,6 +200,117 @@ export function historyApplying() {
 
 export function historyBatchOpen() {
 	return batch !== null;
+}
+
+// --- build-history-tags: every entry says which call recorded it ------------------------------------------------
+// A tag is {call, actor}: `call` names ONE tool call (a build), `actor` whose call it is: the call's own owner, the
+// word a step's actor is known by (one idea: WHO recorded this, down to the call). recordEntry stamps both on every
+// entry recorded inside the tag's span, also inside an open batch, so a failed call takes back exactly its own
+// entries (rollbackTagged) wherever they ended up: its own batch, another call's batch, the stack. The span is
+// SYNCHRONOUS (withHistoryTag): the person's own edit and another call's entries, recorded while this call waits,
+// run outside it and are never this call's. Code that records after an await keeps its caller's tag by hand
+// (keepHistoryTag, taken before the first await).
+/** @typedef {{call: string, actor?: string}} HistoryTag */
+/** @type {HistoryTag | null} */
+let tag = null;
+let callSeq = 0;
+/** a tag for one call @param {string} [actor] the call's own owner @returns {HistoryTag} */
+export function newHistoryTag(actor) {
+	return { call: 'c' + ++callSeq, ...(actor ? { actor: String(actor) } : {}) };
+}
+/** run `fn` with every entry it records (synchronously) tagged `t`; null = untagged
+ * @template T @param {HistoryTag | null} t @param {() => T} fn @returns {T} */
+export function withHistoryTag(t, fn) {
+	const outer = tag;
+	tag = t;
+	try {
+		return fn();
+	} finally {
+		tag = outer;
+	}
+}
+/** the tag of the span this is called in, to run a later part (after an await) under: `const keep = keepHistoryTag()`
+ * first, `keep(() => ...)` after the await @returns {<T>(fn: () => T) => T} */
+export function keepHistoryTag() {
+	const t = tag;
+	return (fn) => withHistoryTag(t, fn);
+}
+/** is this a step that only holds others (a batch, a gesture)? its members are looked at one by one @param {any} e */
+const holdsEntries = (e) => !e?.call && Array.isArray(e?.entries);
+/** every entry `call` recorded that the history still holds (the stack, the batches on it, the open batch), oldest
+ * first @param {string} call @returns {any[]} */
+function taggedEntries(call) {
+	/** @type {any[]} */
+	const out = [];
+	/** @param {any[]} list */
+	const walk = (list) => {
+		for (const e of list) {
+			if (e?.call === call) out.push(e);
+			else if (holdsEntries(e)) walk(e.entries);
+		}
+	};
+	walk(get(undoStack));
+	if (batch) walk(batch);
+	return out;
+}
+/** how many entries `call` has recorded so far: the mark `rollbackTagged` keeps up to @param {string} call */
+export function taggedCount(call) {
+	return taggedEntries(call).length;
+}
+/** take `gone` out of a list and out of the batches in it; a batch left empty goes too @param {any[]} list @param {Set<any>} gone @returns {boolean} changed */
+function pruneEntries(list, gone) {
+	let changed = false;
+	for (let i = list.length - 1; i >= 0; i--) {
+		const e = list[i];
+		if (gone.has(e)) {
+			list.splice(i, 1);
+			changed = true;
+		} else if (holdsEntries(e) && pruneEntries(e.entries, gone)) {
+			changed = true;
+			forgetPayloadBytes(e); // its payload changed in place: counted again
+			if (!e.entries.length) list.splice(i, 1);
+		}
+	}
+	return changed;
+}
+/**
+ * Take back the entries `call` recorded, newest first, through the same replicated appliers an undo uses, and drop
+ * them (no redo: they never happened). Chosen by TAG, not by position: an entry anyone else recorded meanwhile (the
+ * person's own edit, another call) stays where it is and is not replayed. `keep` = leave the call's first `keep`
+ * entries (a mark from taggedCount: one failed item of a build). False when an applier refused.
+ * @param {string} call @param {number} [keep]
+ */
+export function rollbackTagged(call, keep = 0) {
+	const mine = taggedEntries(call).slice(keep);
+	if (!keep) {
+		// a step of the call the person already undid must not come back with a redo
+		const redo = [...get(redoStack)];
+		const all = /** @type {any[]} */ ([]);
+		/** @param {any[]} list */
+		const find = (list) => list.forEach((e) => (e?.call === call ? all.push(e) : holdsEntries(e) && find(e.entries)));
+		find(redo);
+		if (all.length && pruneEntries(redo, new Set(all))) redoStack.set(redo);
+	}
+	if (!mine.length) return true;
+	const gone = new Set(mine);
+	if (batch) pruneEntries(batch, gone);
+	const stack = get(undoStack);
+	const next = [...stack];
+	if (pruneEntries(next, gone)) {
+		// an open session's barrier is an index: steps taken from under it move it down with them
+		if (sessionBase >= 0) sessionBase -= stack.slice(0, sessionBase).filter((e) => !next.includes(e)).length;
+		undoStack.set(next);
+	}
+	applying = true;
+	try {
+		let ok = true;
+		withWireBatch(() => {
+			for (const entry of mine.reverse()) if (applyState(entry, entry.before) === false) ok = false;
+		});
+		return ok;
+	} finally {
+		applying = false;
+	}
 }
 
 /** 107: where the history stands now, for `rollbackTo` (a multi-step call that fails part-way) */
@@ -310,7 +423,13 @@ export function redoSteps() {
 /** @param {any} entry */
 export function recordEntry(entry) {
 	if (applying) return;
-	tellRecorded(entry);
+	// build-history-tags: the entry is the open call's (its tag), and a listener's own record is not (a hand edit's seal)
+	if (tag && entry && typeof entry === 'object' && !entry.call) {
+		entry.call = tag.call;
+		if (tag.actor && !entry.actor) entry.actor = tag.actor;
+	}
+	if (tag) withHistoryTag(null, () => tellRecorded(entry));
+	else tellRecorded(entry);
 	const gesture = currentHistoryGesture();
 	if (gesture) {
 		const folded = foldIntoTop(batch ?? get(undoStack), entry, gesture);

@@ -10,6 +10,7 @@ import { objectsGroup } from '../../stores/sceneStore';
 import { clipRefsOf, setClipRefs, setAnimationState, ensureClipModel, restPoseOf } from '../animatedImports';
 import { buildPartsClip } from './partsClip.js';
 import { saveClip } from './clipEdit.js';
+import { keepHistoryTag } from '../history';
 import { CHARACTER_ACTIONS } from './characterTools.js';
 
 // 108 C1: the Animation states window's Locomotion preset is the tool's (one implementation, one undo step)
@@ -44,8 +45,10 @@ export async function animateParts(spec) {
 		root.traverse((/** @type {any} */ o) => o !== root && o.name && names.push(o.name));
 		return { error: 'none of the parts were found (or no keys had times) — the model has: ' + names.slice(0, 40).join(', '), missing };
 	}
+	const keep = keepHistoryTag(); // build-history-tags: the clip's step is the caller's, though it lands after the write
 	const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + tp.name);
 	if (!saved) return { error: 'the clip could not be written to the Explorer' };
+	return keep(() => {
 	const refs = clipRefsOf(root).filter((r) => r.name !== tp.name);
 	// 96 R5: `layer` plays it OVER the model's current clip (a head turn on a walk), `additive` adds it
 	// as a delta from its first key, `weight` 0..1 — normalizeClipRefs keeps only valid values
@@ -58,4 +61,5 @@ export async function animateParts(spec) {
 	// a layer plays with the transport; it never takes the transport over
 	if (spec.play !== false && spec.layer !== true) setAnimationState(root.uuid, { clip: tp.name, playing: true });
 	return { ok: true, uuid: root.uuid, clip: tp.name, hash: saved.hash, parts, missing };
+	});
 }

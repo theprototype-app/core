@@ -411,7 +411,8 @@ async function setupPage(browser, name, options = {}) {
 	// onMount, so a hash assigned to a live page arrives long after the decision.
 	// Absent means an unchanged URL, so every existing caller is untouched.
 	// options.url (fix-late-joiners): a page of ANOTHER build (a release next to the branch: the wire both ways) (105-slots: the release before this one, for a two-tree run)
-	await page.goto((options.url ?? URL) + (options.hash ?? ''), { waitUntil: 'domcontentloaded', timeout: 60000 });
+	const bootStart = Date.now();
+	await page.goto((options.url ?? URL) + (options.hash ?? ''), { waitUntil: 'domcontentloaded', timeout: Math.max(60000, BOOT_CAP_MS) });
 	await page.waitForTimeout(4000);
 	// 43-tests: a THIRD page in one browser boots in ~50 s on a loaded e2e box (two pages already
 	// rendering software GL starve it: logs/p1-probe6.log — no error, no crash, just slow), so the
@@ -419,7 +420,8 @@ async function setupPage(browser, name, options = {}) {
 	// This waits for the same state; it only stops calling a slow boot a dead one. The options are
 	// the THIRD argument: passed second (as this line did) they are the page-function's `arg`, and
 	// Playwright's default 30 s applied whatever the number said.
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 });
+	// freshreload-wait: the same boot wait as freshReload (waitForBoot), at least the 90 s above
+	await waitForBoot(page, name + ' setup', { since: bootStart, atLeast: 90000 });
 	if (CLOUD_PLUGIN)
 		await page
 			.waitForFunction(() => window.__tp.test.v1.cloudHooks?.hasCapabilityProvider?.(), null, { timeout: 30000 })
@@ -612,6 +614,9 @@ const BATTERY_CI = process.env.BATTERY_CI === '1';
 }
 /** Playwright's default action / wait / navigation timeout on a CI page (locally Playwright's own 30 s). */
 const CI_DEFAULT_TIMEOUT_MS = 90000;
+// freshreload-wait: the boot cap of setupPage / freshReload / waitForBoot (see waitForBoot)
+const REMOTE_SLOT = !!(process.env.E2E_SLOT_REMOTE || process.env.PW_REMOTE_WS);
+const BOOT_CAP_MS = Number(process.env.E2E_BOOT_CAP_MS) || Math.max(REMOTE_SLOT ? 120000 : 30000, BATTERY_CI ? CI_DEFAULT_TIMEOUT_MS : 0);
 const LOCAL_DEFAULT_TIMEOUT_MS = 30000;
 /** `eventually`'s timeout multiplier on CI. */
 const CI_WAIT_SCALE = 3;
@@ -948,17 +953,52 @@ function projectPoint(page, world) {
  * it first, then `freshReload`, then assert component-rendered UI. Session-only
  * stores must be set AFTER the reload.
  */
-async function freshReload(peer) {
+async function freshReload(peer, options = {}) {
+	const since = Date.now();
+	const cap = Math.max(options.atLeast ?? 0, BOOT_CAP_MS);
+	// the reload's own DOMContentLoaded waits for the dev server's module graph too, so it shares the boot cap
+	const reload = () => peer.page.reload({ waitUntil: 'domcontentloaded', timeout: cap });
 	try {
-		await peer.page.reload({ waitUntil: 'domcontentloaded' });
+		await reload();
 	} catch (e) {
 		// phone-polish Android Back: closing a menu/sheet spends its history marker with history.back(), and a reload
 		// issued before that popstate lands is aborted by it (net::ERR_ABORTED) — settle, then reload once more
 		if (!/ERR_ABORTED|frame was detached/.test(String(e?.message ?? e))) throw e;
 		await peer.page.waitForTimeout(500);
-		await peer.page.reload({ waitUntil: 'domcontentloaded' });
+		await reload();
 	}
-	await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+	return waitForBoot(peer.page, options.label ?? 'reload', { since, atLeast: cap, ready: options.ready });
+}
+
+/**
+ * freshreload-wait (6 Dec): a dev-server boot through a remote 4090 slot took 22-59 s on 1.92.1 and 1.92.2 (over
+ * 30 s in 4 of 10 reloads), so a fixed 30 s wait made every reload suite a coin flip there. The cap is now per
+ * slot kind: BOOT_CAP_MS is 120 s on a remote slot (e2e-slot sets E2E_SLOT_REMOTE), the 30 s it always was locally,
+ * and never below the CI default in the battery; E2E_BOOT_CAP_MS overrides it. The wait is for the STATE (the
+ * debug hook republished), polled every 250 ms, so a fast boot returns at once; every boot logs its time
+ * (`[helpers] boot <label>: x s`, grep "[helpers] boot") so the margin is in every log. A miss throws Playwright's
+ * TimeoutError with the cap and the slot kind in front of its message.
+ * `atLeast` is a suite's own floor (a three-page suite that boots slowly everywhere): it lengthens the cap, never
+ * shortens it. `ready` replaces the default marker (a suite that also needs e.g. `flowRuntime`); `since` is when the
+ * navigation started, for the logged time and the cap. freshReload takes the same `atLeast` / `ready` and a `label`.
+ * @param {any} page @param {string} label
+ * @param {{since?: number, atLeast?: number, ready?: () => any}} [options]
+ * @returns {Promise<number>} the boot time in ms
+ */
+async function waitForBoot(page, label, { since = Date.now(), atLeast = 0, ready } = {}) {
+	const cap = Math.max(atLeast, BOOT_CAP_MS);
+	const marker = ready ?? (() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK);
+	const left = Math.max(5000, cap - (Date.now() - since));
+	try {
+		await page.waitForFunction(marker, null, { timeout: left, polling: 250 });
+	} catch (e) {
+		if (e && typeof e === 'object' && /Timeout/.test(String(e.message)))
+			e.message = `boot ${label}: no debug hook after ${((Date.now() - since) / 1000).toFixed(1)} s (cap ${cap / 1000} s, ${REMOTE_SLOT ? 'remote' : 'local'} slot): ` + e.message;
+		throw e;
+	}
+	const ms = Date.now() - since;
+	console.log(`[helpers] boot ${label}: ${(ms / 1000).toFixed(1)} s (cap ${cap / 1000} s, ${REMOTE_SLOT ? 'remote' : 'local'})`);
+	return ms;
 }
 
 /**
@@ -1865,4 +1905,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

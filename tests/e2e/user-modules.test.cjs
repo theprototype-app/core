@@ -138,18 +138,16 @@ h.run(async () => {
 	);
 
 	// persists + auto-activates on reload
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload(A);
 	await A.page.waitForTimeout(4500);
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await h.eventually(() => loadedIds(A.page), (ids) => ids.includes('testmod'), 'auto-activates after reload', 15000);
 
 	// disable -> reload -> not loaded (but still installed)
 	await A.page.evaluate(() => {
 		window.__tp.test.v1.moduleSDK.disabledModules.update((l) => [...l, 'testmod']);
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload(A);
 	await A.page.waitForTimeout(4500);
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	const ids = await loadedIds(A.page);
 	const stillInstalled = await A.page.evaluate(
 		() => new Promise((r) => window.__tp.test.v1.userModules.userModules.subscribe((l) => r(l.length))())

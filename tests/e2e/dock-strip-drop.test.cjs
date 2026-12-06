@@ -318,8 +318,7 @@ h.run(async () => {
 	await page.waitForTimeout(1000);
 	ie = await pv();
 	h.check(ie.hosted === 'shown' && ie.pinned, `6.5 its header's Pin to dock docks it again (${JSON.stringify(ie)})`);
-	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+	await h.freshReload({ page });
 	await page.waitForTimeout(2500);
 	await S(page, async (id) => {
 		await window.__tp.test.v1.explorer.loadExplorer?.();

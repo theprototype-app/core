@@ -22,8 +22,7 @@ const linkOf = (p) =>
 	});
 /** a reload with a patient boot wait (h.freshReload allows 30 s; a loaded slot's second boot can take longer) */
 const reload = async (p) => {
-	await p.page.reload({ waitUntil: 'domcontentloaded' });
-	await p.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 });
+	await h.freshReload(p, { atLeast: 90000 });
 };
 const restoreUp = (p) =>
 	p.page.evaluate(() => {

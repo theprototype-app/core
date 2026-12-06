@@ -193,8 +193,7 @@ h.run(async () => {
 				return real.call(this, k);
 			};
 		});
-		await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
-		await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.errorReports, null, { timeout: 90000 });
+		await h.freshReload({ page }, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.errorReports });
 		await waitRequests(page, 1, 8000);
 		const crash = requests.find((x) => x.body?.kind === 'crash');
 		h.check(!!crash && crash.body.area === 'edit' && crash.body.frames.length === 0, `D2 the next load reports kind crash with the area it died in (${JSON.stringify(crash?.body ?? requests.map((x) => x.body?.kind))})`);

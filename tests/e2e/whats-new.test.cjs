@@ -60,8 +60,7 @@ h.run(async () => {
 	);
 
 	// --- second visit: nothing greets the user ---------------------------------
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew, null, { timeout: 90000 });
+	await h.freshReload(A, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew });
 	await A.page.waitForTimeout(600);
 	h.check(!(await A.page.locator('#welcome-overlay').isVisible()), 'RW: a returning user gets no overlay');
 	await A.ctx.close();
@@ -145,8 +144,7 @@ h.run(async () => {
 	h.check(!(await B.page.locator('#whats-new-window').isVisible()), 'RW: Esc closes the changelog window');
 
 	// a reload no longer nags
-	await B.page.reload({ waitUntil: 'domcontentloaded' });
-	await B.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew, null, { timeout: 90000 });
+	await h.freshReload(B, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew });
 	await B.page.waitForTimeout(600);
 	h.check(
 		!(await B.page.locator('#logo-menu .update-dot').isVisible().catch(() => false)),

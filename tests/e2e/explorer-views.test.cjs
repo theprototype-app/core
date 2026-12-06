@@ -682,8 +682,7 @@ h.run(async () => {
 	);
 
 	// ---- 9. the prefs survive a reload ---------------------------------------------
-	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(() => !!window.__tp?.test.v1?.explorerView, null, { timeout: 30000 });
+	await h.freshReload({ page }, { ready: () => !!window.__tp?.test.v1?.explorerView });
 	await page.waitForTimeout(1500);
 	const restored = await page.evaluate(() => {
 		const v = window.__tp.test.v1.explorerView;

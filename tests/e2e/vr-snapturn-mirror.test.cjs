@@ -31,8 +31,7 @@ h.run(async () => {
 		localStorage.setItem('vrSnapAngle', '0');
 		localStorage.setItem('vrMirrorSnapTurn', 'true');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1 && !!window.__tp.test.v1.vrControls, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1 && !!window.__tp.test.v1.vrControls });
 	await A.page.waitForTimeout(400);
 	const persisted = await A.page.evaluate(() => {
 		let a, m;

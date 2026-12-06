@@ -140,8 +140,7 @@ h.run(async () => {
 	h.check(!!d2 && !d2.slots[0].empty, '2.8 the new game is in save slot 1 on this device');
 
 	console.log('\n=== 3. a reload: Continue ===');
-	await p.reload({ waitUntil: 'domcontentloaded' });
-	await p.waitForFunction(() => window.__tp?.test.v1?.exportRuntime?.exportRuntimeState, null, { timeout: 90000 });
+	await h.freshReload({ page: p }, { atLeast: 90000, ready: () => window.__tp?.test.v1?.exportRuntime?.exportRuntimeState });
 	// as on the first boot: the export finished booting before anything is pressed
 	await poll(() => p.evaluate(() => ['playing', 'failed'].includes(window.__tp.test.v1.exportRuntime.exportRuntimeState.phase)), 90000);
 	await p.locator('#game-title-screen').waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});

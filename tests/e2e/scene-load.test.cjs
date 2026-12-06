@@ -132,8 +132,7 @@ h.run(async () => {
 	/** a fresh page (empty pack-template cache), the probe armed-able, a CDP session */
 	const fresh = async ({ keepRestore = false } = {}) => {
 		if (cdp) await throttle(1).catch(() => {});
-		await page.reload({ waitUntil: 'domcontentloaded' });
-		await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 60000 });
+		await h.freshReload({ page }, { atLeast: 60000 });
 		await page.waitForTimeout(1500);
 		await page.evaluate(PROBE);
 		if (!keepRestore) await page.evaluate(() => window.__tp.test.v1.autosave.dismissRestore());

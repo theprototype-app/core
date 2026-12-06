@@ -12,8 +12,7 @@ const reload = async (page, flowDocked, explorerDocked) => {
 		},
 		[flowDocked, explorerDocked]
 	);
-	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload({ page }, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 };
 
 const dockState = (page) =>

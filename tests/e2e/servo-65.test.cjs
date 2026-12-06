@@ -62,13 +62,7 @@ async function install(page) {
 
 /** freshReload with a slow-boot grace (constraints.test's) */
 async function reload(peer) {
-	try {
-		await h.freshReload(peer);
-	} catch (e) {
-		if (!/Timeout/.test(String(e?.message ?? e))) throw e;
-		console.log('  (slow boot: waiting up to 150 s more for the debug hook)');
-		await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 150000 });
-	}
+	await h.freshReload(peer, { atLeast: 180000 });
 }
 
 const pose = (peer) => peer.page.evaluate(() => window.__sv.pose());

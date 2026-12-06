@@ -230,7 +230,7 @@ h.run(async () => {
 
 	// two-peer + reload: B reloads, rejoins, and has the rounded box (GLTF sync carries vertices + params)
 	// a loaded machine can take longer than the helper's 30 s to boot the reloaded page
-	await h.freshReload(B).catch(() => B.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 }));
+	await h.freshReload(B, { atLeast: 150000 });
 	await h.answerRestore(B).catch(() => false);
 	await h.eventually(() => B.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); const o = p?.openedPeers; return o ? (o.size ?? o.length ?? Object.keys(o).length) : 0; }), (n) => n >= 1, '3. B is back in the session after its reload', 60000);
 	await h.eventually(() => geoOf(B.page, crate), (o) => o?.verts === 1764 && o.gp?.params?.radius === 0.2, '3. after the reload B has the rounded box with its radius (rows editable)', 60000);

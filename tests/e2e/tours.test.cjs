@@ -238,7 +238,7 @@ async function firstVisit(browser, storage, context) {
 	page.__errors = [];
 	page.on('pageerror', (e) => page.__errors.push(e.message));
 	await page.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.tours && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+	await h.waitForBoot(page, 'tours page', { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.tours && !!window.__tp.test.v1.moduleSDK });
 	await page.waitForTimeout(800);
 	return { ctx, page };
 }
@@ -291,8 +291,7 @@ async function screenPart(browser) {
 	await page.waitForTimeout(300);
 	h.check((await page.locator('#tour-card').count()) === 0, 'I5: Done closes the tour');
 	h.check(await page.evaluate(() => window.__tp.test.v1.tours.tours.seen('editor')), 'I5: …and records it seen');
-	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.tours, { timeout: 30000 });
+	await h.freshReload({ page }, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.tours });
 	await page.waitForTimeout(1500);
 	h.check((await page.locator('#tour-card').count()) === 0, 'I5: a returning visit shows no tour');
 

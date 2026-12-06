@@ -44,18 +44,18 @@ const notes = (p, since) =>
 
 /** a reload with a patient boot wait, then the restore question answered as asked */
 const reload = async (p, choice) => {
-	const t = Date.now();
-	await p.page.reload({ waitUntil: 'domcontentloaded' });
 	// a reloaded page on a loaded e2e box boots in 60-120 s (software GL, three pages): wait long, and on a miss say how far it got
-	const up = await p.page
-		.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 180000, polling: 1000 })
+	const up = await h
+		.freshReload(p, { atLeast: 180000, label: `${p.name ?? 'page'} reload` })
 		.then(() => true)
-		.catch(() => false);
+		.catch((e) => {
+			if (!/Timeout/.test(String(e?.message ?? e))) throw e;
+			return false;
+		});
 	if (!up) {
 		const where = await p.page.evaluate(() => ({ ready: document.readyState, tp: !!window.__tp, v1: !!window.__tp?.test?.v1 })).catch((e) => String(e));
 		throw new Error(`${p.name ?? 'page'} did not boot within 180 s of its reload: ${JSON.stringify(where)}`);
 	}
-	console.log(`  (${p.name ?? 'page'} booted ${((Date.now() - t) / 1000).toFixed(0)} s after its reload)`);
 	return answerRestore(p, choice);
 };
 

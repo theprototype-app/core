@@ -249,6 +249,9 @@ async function undoLastTool(args, opts) {
 	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder, opts);
 	const count = undoCount(args?.count);
 	const preview = args?.preview === true;
+	// mesh-tools-tail: redo = its own undone call(s) again (the person's own Redo is press: "redo")
+	if (args?.redo === true)
+		return recorder.recordingThisCall(opts?.owner) ? recorder.redoLastCalls(count, { preview, owner: opts?.owner }) : { error: 'redo: true brings back a connected app\'s own undone call; here use press: "redo" (the person\'s Redo)' };
 	return recorder.recordingThisCall(opts?.owner) ? recorder.undoLastCalls(count, { preview, owner: opts?.owner }) : undoAssistantSteps(count, preview);
 }
 
@@ -284,13 +287,14 @@ export const ASSIST_AI_TOOLS = [
 				'Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. ' +
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
-				' names). preview: true says what it would take back, changing nothing. ' +
+				' names). preview: true says what it would take back, changing nothing. redo: true brings your last undone call back (count). ' +
 				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
 				properties: {
 					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1); with press, how many steps; with history, how many rows' },
 					preview: { type: 'boolean', description: 'true = say what this undo would take back (or why it would refuse); nothing changes' },
+					redo: { type: 'boolean' },
 					history: { type: 'boolean', description: 'true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back' },
 					press: { type: 'string', enum: ['undo', 'redo'], description: 'press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
 					to: { type: 'string', description: 'with press: a step id from history; every step down to and including it' },

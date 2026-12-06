@@ -53,7 +53,7 @@ import { validateWireMessage, CHAT_TEXT_MAX } from '$lib/wireValidate';
 import { isPlainMessage } from '$lib/wireShape';
 import { acceptedRosterRows, acceptedMeshIds, acceptsGoneReport, asSendersOwn, acceptedChatLines } from '$lib/rosterTrust';
 import { noteRosterRows, confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
-import { holdForWireBatch, withWireBatch } from '$lib/wireBatch';
+import { holdForWireBatch, withWireBatch, wireBatchOpen, afterWireBatch, createdNote } from '$lib/wireBatch';
 // 60 Q2: the fast movement channel (an unordered, unreliable second channel for pose streams)
 import { tapAgentEdit } from '$lib/agentPresence';
 import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap, tapPose } from '$lib/fastChannel';
@@ -508,6 +508,8 @@ export class PeerConnection {
 		// `{type:'batch'}` envelope; everyone else gets the envelope's items one by one
 		/** @type {Set<string>} */
 		this.wireBatchPeers = new Set();
+		/** @type {string[]} wire-info-batch: kinds created inside the open wire batch, for its one note */
+		this.createdKinds = [];
 		/** @type {Map<string, any>} 29 (rooms access): a cloud plugin's dial data per peer we
 		 * are joining — read by every join dial and its restore re-dials (dialOptions) */
 		this.dialCloud = new Map();
@@ -3658,8 +3660,18 @@ export class PeerConnection {
 		// 78-int PL13: a live scene-singleton edit says it is one (`by`, additive; older peers ignore it)
 		const by = noteLocalSceneEdit(data);
 		if (by) data.by = by;
-		if(data.type == 'create')
-		this.sendMessage('created a ' + data.command.split(' ')[1], 'info');
+		if (data.type == 'create') {
+			const kind = String(data.command).split(' ')[1];
+			// wire-info-batch: inside a batch (an AI build, a paste, an array) the notes wait and leave as ONE
+			// line after the envelope (wireBatch.afterWireBatch): one note per object flushed the envelope per object
+			if (wireBatchOpen()) {
+				if (!this.createdKinds.length) afterWireBatch(() => {
+					const note = createdNote(this.createdKinds.splice(0));
+					if (note) this.sendMessage(note, 'info');
+				});
+				this.createdKinds.push(kind);
+			} else this.sendMessage('created a ' + kind, 'info');
+		}
 		this.broadcast(data, opts);
 	}
 

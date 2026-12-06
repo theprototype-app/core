@@ -210,7 +210,7 @@ h.run(async () => {
 		await ask('undo_last', {});
 		await bothHave([], '9. undo_last clears it');
 
-		console.log('\n=== 10. skip ===');
+		console.log('\n=== 10. onError: leave the bad item out ===');
 		const skipBuild = LAMP();
 		skipBuild.objects.push({ kind: 'primitive', primitive: 'Box', name: 'bad', params: [-1, 1, 1] });
 		skipBuild.groups[1].members.push('bad');

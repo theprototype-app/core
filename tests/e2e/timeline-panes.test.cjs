@@ -106,7 +106,15 @@ h.run(async () => {
 	h.check((await pa.locator('#timeline-sequences [data-seq-id]').count()) === 2, 'both sequences are rows of the left list');
 	await pa.click(`[data-seq-id="${ids.outro}"]`);
 	await h.eventually(() => seqs(pa), (s) => s.active === ids.outro, 'a click on Outro picks it');
-	h.check((await pa.getAttribute(`[data-seq-id="${ids.outro}"]`, 'aria-selected')) === 'true' && (await pa.getAttribute(`[data-seq-id="${ids.intro}"]`, 'aria-selected')) === 'false', 'only the picked row is selected');
+	h.check((await pa.getAttribute(`[data-seq-id="${ids.outro}"]`, 'aria-current')) === 'true' && (await pa.getAttribute(`[data-seq-id="${ids.intro}"]`, 'aria-current')) === 'false', 'only the picked row is current');
+	{
+		// 77-video-diet: the list is a list of rows (pick + ⋯ menu), not a listbox owning buttons (axe aria-required-children)
+		const { AxeBuilder } = require('@axe-core/playwright');
+		const res = await new AxeBuilder({ page: pa }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).include('#timeline-sequences').analyze();
+		const bad = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+		for (const v of res.violations) console.log(`  axe ${v.impact} ${v.id} ×${v.nodes.length}`);
+		h.check(!bad.length, `axe: the Sequences list has no serious/critical violations (${bad.map((v) => v.id).join(', ') || 'none'})`);
+	}
 	await pa.dblclick(`[data-seq-id="${ids.outro}"]`);
 	await pa.locator('#timeline-rename').fill('Credits');
 	await pa.locator('#timeline-rename').press('Enter');

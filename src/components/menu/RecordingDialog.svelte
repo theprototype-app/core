@@ -267,6 +267,7 @@
 				<label class="rec-check" class:rec-off={!soundOk} title={soundOk ? "Put the scene's music and sound effects in the video (never voices or a microphone). A scene that plays no sound makes a silent file." : 'GIF, WebP and PNG have no sound'}
 					><input id="recording-sound" class="tp-check" type="checkbox" disabled={!soundOk} checked={p.sound && soundOk} onchange={(e) => setRecordingPrefs({ sound: /** @type {any} */ (e.currentTarget).checked })} /> Scene sound (music and sound effects){soundOk ? '' : ' — MP4 and WebM only'}</label
 				>
+				<label class="rec-check"><input id="recording-captions" class="tp-check" type="checkbox" checked={p.captions} onchange={(e) => setRecordingPrefs({ captions: /** @type {any} */ (e.currentTarget).checked })} /> Burn in captions (the subtitles and caption lines on screen while it records)</label>
 				<div id="recording-estimate" class="rec-dim" data-frames={plan.frames} data-path={plan.path}>
 					{plan.size.w} × {plan.size.h} · {plan.frames} frames at {plan.fps} fps · about {fmt(estimate)} as .{plan.ext}{live ? ' (live recording)' : ''}
 				</div>

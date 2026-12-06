@@ -11,10 +11,11 @@
 // What the store needs from the scene comes in `ctx` (resolvers), so nothing here reads a store:
 //   ctx.object(ref)  -> {uuid, name, camera?: boolean} | null     a uuid or an exact name
 //   ctx.sound(ref)   -> {hash, name} | null                       a Library sound by name or hash
+//   ctx.media(ref)   -> {hash, name, kind} | null                 77: a Library video or image (a video track's clip)
 //   ctx.value(uuid, path) -> the property's value now (curve units) | null (does not apply)
 //   ctx.nameOf(uuid) -> a display name ('' when gone)
 
-import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, contentEnd, findSequence, MIN_DURATION, MAX_DURATION } from '../sequenceCore.js';
+import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, contentEnd, findSequence, MIN_DURATION, MAX_DURATION, TRANSITIONS } from '../sequenceCore.js';
 import { insertKey, normalizeCurve, widthOf } from '../curveCore.js';
 import { applyPreset } from '../curveEdit.js';
 import { resolvePath, propType } from '../propTracks.js';
@@ -48,7 +49,23 @@ export const EASE_BEZIER = /** @type {Record<string, number[]>} */ ({
 });
 
 /** the kinds a tool names, -> the document's kind */
-const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot: 'camera', shots: 'camera', anim: 'anim', clip: 'anim', clips: 'anim', animation: 'anim', audio: 'audio', sound: 'audio', event: 'event', events: 'event', property: 'prop', prop: 'prop' });
+const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot: 'camera', shots: 'camera', anim: 'anim', clip: 'anim', clips: 'anim', animation: 'anim', audio: 'audio', sound: 'audio', event: 'event', events: 'event', property: 'prop', prop: 'prop', caption: 'caption', captions: 'caption', subtitle: 'caption', subtitles: 'caption', title: 'title', titles: 'title', video: 'video', videos: 'video' });
+
+/** 77: the title looks a title item may wear (lib/cut/titlePresets.js ids) */
+const TITLE_PRESET_IDS = ['title', 'lower', 'caption', 'corner', 'end'];
+/** 77: how an item comes in (sequenceCore TRANSITIONS), and its fade out — on any item with a length */
+/** @param {any} raw @param {string} where */
+function cutSpec(raw, where) {
+	const out = /** @type {any} */ ({});
+	if (raw.trans !== undefined && raw.trans !== null) {
+		const tr = typeof raw.trans === 'string' ? { kind: raw.trans } : raw.trans;
+		if (!tr || !TRANSITIONS.includes(tr.kind)) refuse(where + '.trans: ' + TRANSITIONS.join(', ') + ' (or {kind, dur, color?, dir?}); null = a cut');
+		out.trans = { ...tr, ...(tr.dur !== undefined ? { dur: num(tr.dur, where + '.trans.dur') } : {}) };
+	}
+	if (raw.fadeOut !== undefined && raw.fadeOut !== null) out.fadeOut = num(raw.fadeOut, where + '.fadeOut');
+	if (raw.in !== undefined) out.in = num(raw.in, where + '.in');
+	return out;
+}
 
 /** how many items / keys one call may write (a tool call is a sentence, not a recording) */
 export const MAX_ITEMS = 200;
@@ -159,7 +176,7 @@ function time(v, what) {
 /** @param {string} kind */
 function kindOf(kind) {
 	const k = KIND_OF[String(kind ?? '').toLowerCase()];
-	if (!k) refuse('track kind "' + kind + '": camera (shots), clip (an object\'s animation), audio, event or property');
+	if (!k) refuse('track kind "' + kind + '": camera (shots), clip (an object\'s animation), audio, event, property, caption (subtitles), title or video');
 	return k;
 }
 
@@ -184,7 +201,7 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		if (ease !== 'smooth' && ease !== 'linear') refuse(where + '.ease: a shot glides smooth or linear');
 		// 110: a shot list's beat id and its words ride the shot (the Timeline shows them; kept by every edit)
 		const story = raw.beat ? { beat: String(raw.beat).slice(0, 40), ...(raw.note ? { note: String(raw.note).slice(0, 300) } : {}) } : {};
-		return normalizeItem('camera', { ...base, camera: cam.uuid, to, ease, ...story });
+		return normalizeItem('camera', { ...base, ...cutSpec(raw, where), camera: cam.uuid, to, ease, ...story });
 	}
 	if (kind === 'anim') {
 		const o = ctx.object(raw.object ?? raw.target);
@@ -202,6 +219,28 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		const s = !raw.sound && caption ? { hash: '', name: '' } : ctx.sound(raw.sound);
 		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there; a caption alone needs no sound)');
 		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
+	}
+	// 77 C1: a subtitle cue
+	if (kind === 'caption') {
+		const text = String(raw.text ?? raw.caption ?? '').trim();
+		if (!text) refuse(where + ': a caption cue needs text');
+		return normalizeItem('caption', { ...base, text, ...(raw.speaker ? { speaker: String(raw.speaker) } : {}) });
+	}
+	// 77 cut-a: a title / lower third over the frame
+	if (kind === 'title') {
+		const preset = raw.preset === undefined ? 'title' : String(raw.preset);
+		if (!TITLE_PRESET_IDS.includes(preset)) refuse(where + '.preset: ' + TITLE_PRESET_IDS.join(', '));
+		return normalizeItem('title', { ...base, ...cutSpec(raw, where), text: String(raw.text ?? 'Title'), sub: String(raw.sub ?? ''), preset });
+	}
+	// 77 cut-a: a clip or a still from the Library (it covers the frame while it runs)
+	if (kind === 'video') {
+		const m = ctx.media?.(raw.clip ?? raw.src ?? raw.video ?? raw.file);
+		if (!m) refuse(where + ': no video or image "' + (raw.clip ?? raw.src ?? '') + '" in the Library (Timeline ▸ Import clip…, or assets upload puts one there)');
+		const look = /** @type {any} */ ({});
+		if (raw.fit !== undefined) look.fit = raw.fit === 'contain' ? 'contain' : 'cover';
+		if (raw.opacity !== undefined) look.opacity = num(raw.opacity, where + '.opacity');
+		if (raw.gain !== undefined) look.gain = num(raw.gain, where + '.gain');
+		return normalizeItem('video', { ...base, ...cutSpec(raw, where), src: m.hash, name: m.name, media: m.kind === 'image' ? 'image' : 'video', ...look });
 	}
 	const name = String(raw.name ?? raw.event ?? '').trim();
 	if (!name) refuse(where + ': an event needs a name (an On Sequence Event node hears it)');
@@ -379,6 +418,9 @@ export function editSequenceDoc(seq, args, all, ctx) {
 			const next = itemFromSpec(t.kind, merged, ctx, where);
 			t.items[at] = { ...cur, ...next, id: cur.id };
 			if (c.caption === '' || c.caption === null) delete t.items[at].caption;
+			// 77: null takes a transition / fade off (a cut again)
+			if (c.trans === null) delete t.items[at].trans;
+			if (c.fadeOut === null || c.fadeOut === 0) delete t.items[at].fadeOut;
 			changed.push(key);
 			return;
 		}
@@ -427,8 +469,16 @@ function toolPathForTrack(tr) {
 	return tr.path === 'quaternion' ? toolPath('rotation') : toolPath(tr.path);
 }
 
+/** 77: an item's transition / fade / source start, in the tool's words @param {any} it */
+function cutOf(it) {
+	return { ...(it.trans ? { trans: it.trans } : {}), ...(it.fadeOut ? { fadeOut: it.fadeOut } : {}), ...(it.in ? { in: it.in } : {}) };
+}
+
 /** an item in the tool's words (the shape itemFromSpec reads back) @param {string} kind @param {any} it */
 function publicItem(kind, it) {
+	if (kind === 'caption') return { t: it.t, dur: it.dur, text: it.text, ...(it.speaker ? { speaker: it.speaker } : {}) };
+	if (kind === 'title') return { t: it.t, dur: it.dur, text: it.text, sub: it.sub, preset: it.preset, ...cutOf(it) };
+	if (kind === 'video') return { t: it.t, dur: it.dur, clip: it.src, fit: it.fit, opacity: it.opacity, gain: it.gain, ...cutOf(it) };
 	if (kind === 'camera') return { t: it.t, dur: it.dur, camera: it.camera, ...(it.to ? { to: it.to } : {}), ease: it.ease };
 	if (kind === 'anim') return { t: it.t, dur: it.dur, object: it.target, clip: it.clip, speed: it.speed };
 	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
@@ -461,7 +511,7 @@ export function describeSequence(seq, nameOf, opts = {}) {
 			const p = toolPathForTrack(tr);
 			return { ...head, object: tr.target, objectName: nameOf(tr.target) || '(gone)', path: tr.path === 'quaternion' ? 'rotation' : tr.path, keys: tr.keys.map((/** @type {any} */ k) => ({ t: r3(k.t), v: p.fromCurve(k.v) })) };
 		}
-		if (!['camera', 'anim', 'audio', 'event'].includes(tr.kind)) return { ...head, note: 'a newer kind of track: kept as it is' };
+		if (!['camera', 'anim', 'audio', 'event', 'caption', 'title', 'video'].includes(tr.kind)) return { ...head, note: 'a newer kind of track: kept as it is' };
 		return {
 			...head,
 			items: tr.items.map((/** @type {any} */ it) => {
@@ -469,6 +519,10 @@ export function describeSequence(seq, nameOf, opts = {}) {
 				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease, ...(it.beat ? { beat: it.beat, note: it.note ?? '' } : {}) };
 				if (tr.kind === 'anim') return { ...base, object: it.target, objectName: nameOf(it.target) || '(gone)', clip: it.clip || '(its default clip)', speed: it.speed };
 				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+				// 77: the captions and the cut
+				if (tr.kind === 'caption') return { ...base, text: it.text, ...(it.speaker ? { speaker: it.speaker } : {}) };
+				if (tr.kind === 'title') return { ...base, text: it.text, ...(it.sub ? { sub: it.sub } : {}), preset: it.preset, ...cutOf(it) };
+				if (tr.kind === 'video') return { ...base, clip: it.name || it.src, media: it.media, ...(it.fit !== 'cover' ? { fit: it.fit } : {}), ...(it.opacity !== 1 ? { opacity: it.opacity } : {}), ...cutOf(it) };
 				return { ...base, name: it.name };
 			})
 		};

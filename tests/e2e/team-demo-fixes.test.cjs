@@ -37,8 +37,8 @@ async function waitJoined(client, ms = 120000) {
 	return st;
 }
 const box = (name, x) => ({ objects: [{ kind: 'primitive', primitive: 'Box', name, position: [x, 0.5, 0] }] });
-const short = (o) => JSON.stringify(o).slice(0, 220);
-const sceneHas = async (client, name) => JSON.stringify(json(await call(client, 'list_scene'))).includes(name);
+const short = (o) => String(JSON.stringify(o) ?? o).slice(0, 220);
+const sceneHas = async (client, name) => JSON.stringify(json(await call(client, 'list_scene', { name, brief: true }))).includes('"' + name + '"');
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -68,8 +68,9 @@ h.run(async () => {
 		await h.eventually(() => rows.allTextContents(), (t) => t.length === 2 && t.some((x) => /Builder/.test(x)) && t.some((x) => /Blender/.test(x)), '1b. one tap on Activity lists both agents with what they do', 30000);
 		h.check(/building the table/.test((await rows.filter({ hasText: 'Builder' }).textContent()) ?? ''), '1c. the row says what the agent says it is doing');
 		await rows.filter({ hasText: 'Builder' }).locator('button[data-stop]').click();
-		const stopped = await h.eventually(() => call(A1.client, 'create_objects', box('TdfTwo', 2)).then(json), (r) => r?.stopped === true, '1d. after Stop, Builder\'s next edit is refused', 30000);
-		h.check(/guest pressed Stop in the Activity tab/i.test(String(stopped?.note ?? '')), '1e. the refusal names who pressed Stop: ' + short(stopped));
+		/** @type {any} */ let stopped = null; // h.eventually returns no value: keep the last answer here
+		await h.eventually(() => call(A1.client, 'create_objects', box('TdfTwo', 2)).then(json).then((r) => (stopped = r)), (r) => r?.stopped === true, '1d. after Stop, Builder\'s next edit is refused', 30000);
+		h.check(/^Guest \d+ pressed Stop in the Activity tab/.test(String(stopped?.note ?? '')), '1e. the refusal names who pressed Stop: ' + short(stopped));
 		const other = json(await call(A2.client, 'create_objects', box('TdfThree', 4)));
 		h.check(other.error === undefined, '1f. counterfactual: Blender (not stopped) still edits');
 		await h.eventually(() => rows.filter({ hasText: 'Builder' }).getAttribute('data-state'), (s) => s === 'Stopped by you', '1g. Builder\'s row reads "Stopped by you"', 15000);
@@ -83,6 +84,7 @@ h.run(async () => {
 		const got = json(await w1);
 		h.check(/clear the scene/.test(JSON.stringify(got)), '2a. Builder took Blender\'s request (its stop cleared by the new message)');
 		h.check(json(await call(A1.client, 'create_objects', box('TdfKeep', 8))).error === undefined, '2b. counterfactual: a non-destructive edit in the same request runs without a card');
+		h.check(await sceneHas(A1.client, 'TdfKeep'), '2b2. the scene read sees TdfKeep before the card (the 2f/2i read is live)');
 		const clearing = call(A1.client, 'clear_scene', { confirm: true }).then(json);
 		const card = h.toast(A.page, 'was asked by Blender to clear the whole scene');
 		await card.first().waitFor({ timeout: 30000 });
@@ -94,8 +96,9 @@ h.run(async () => {
 		await card.first().getByRole('button', { name: 'No', exact: true }).click();
 		const refused = await clearing;
 		h.check(refused.refused === true && refused.denied === true, '2e. No: Builder\'s clear_scene is refused: ' + short(refused));
-		h.check(await sceneHas(A1.client, 'TdfKeep'), '2f. nothing was deleted');
 		const told = json(await w2);
+		// read through Blender: Builder's request is cancelled now, and a cancelled request answers `cancelled` to every call
+		h.check(await sceneHas(A2.client, 'TdfKeep'), '2f. nothing was deleted');
 		h.check(/No: .* did not allow me to clear the whole scene\. Nothing changed\./.test(JSON.stringify(told)), '2g. Blender is told plainly: ' + short(told?.text ?? told));
 
 		const w3 = call(A1.client, 'wait_for_message', { timeoutS: 60 });

@@ -150,6 +150,16 @@ h.run(async () => {
 	await page.waitForTimeout(1500);
 	const saveOff = await saveText(page);
 	const envAt0 = (await state(page)).envAt;
+	// contact-switch-106 (1.93.0): the pass marches the DEPTH buffer, and the ground under this box is the editor grid.
+	// @threlte/extras 9.23 drew the grid without depth, and the pass found nothing to shade (0 px on Metal and d3d11).
+	const gridDepth = await page.evaluate(() => {
+		const S = /** @type {any} */ (window).__tp.test.v1;
+		let sc;
+		S.globalScene.subscribe((/** @type {any} */ x) => (sc = x))();
+		const grid = sc?.getObjectByName?.('editor-grid');
+		return grid ? grid.material?.depthWrite : 'no grid';
+	});
+	h.check(gridDepth === true, `2. premise: the ground grid writes depth, which the pass reads (depthWrite ${gridDepth})`);
 	// the box's foot, and the frame's own noise floor (two grabs with nothing changed)
 	const clip = await h.centeredClip(A, [0, 0, 0], 400);
 	const frameAuto = await h.grabFrame(A, clip);

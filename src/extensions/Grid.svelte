@@ -77,12 +77,16 @@
   </script>
 
    {#if showGrid && $editorHelpersShown}
+    <!-- contact-switch-106: @threlte/extras 9.23 made the grid depthWrite=false by default. The grid is the ground of an
+         empty scene, and every depth-buffer pass reads it: with no depth there the contact shadows found "sky" under a
+         box and drew nothing (1.93.0, row 2 red on Metal and d3d11). Keep the grid in the depth buffer as before. -->
     <Grid
       name="editor-grid"
       infiniteGrid={$gridSettings.infinite}
       gridSize={$gridSettings.infinite ? undefined : [$gridSettings.size, $gridSettings.size]}
       followCamera={$gridSettings.follow === 'camera'}
       renderOrder={9999}
+      depthWrite={true}
       position={[centerX, 0, centerZ + 0.03]}
       cellSize={cell}
       sectionSize={section}

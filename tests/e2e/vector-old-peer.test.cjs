@@ -131,8 +131,7 @@ h.run(async () => {
 	// v1.89.2 as the branch). The gate's promise is the PREVIOUS release: old-peer-rejoin (desk.compat, previous) holds that row. This
 	// section runs by hand with EVIDENCE_REJOIN=1 (battery.json desk.evidence); without it the gate says so and goes on.
 	if (process.env.EVIDENCE_REJOIN === '1') {
-		await O.page.reload({ waitUntil: 'domcontentloaded' });
-		await O.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+		await h.freshReload(O, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 		await h.eventually(
 			() =>
 				O.page.evaluate(() => {

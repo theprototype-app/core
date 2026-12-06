@@ -48,13 +48,7 @@ async function install(page) {
 
 /** freshReload with a slow-boot grace: its own wait is 30 s, and a remote slot or a loaded Deck boots the dev app slower */
 async function reload(peer) {
-	try {
-		await h.freshReload(peer);
-	} catch (e) {
-		if (!/Timeout/.test(String(e?.message ?? e))) throw e;
-		console.log('  (slow boot: waiting up to 150 s more for the debug hook)');
-		await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 150000 });
-	}
+	await h.freshReload(peer, { atLeast: 180000 });
 }
 
 const dist = (a, b) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : Infinity);

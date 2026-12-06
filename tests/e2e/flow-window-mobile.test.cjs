@@ -14,8 +14,7 @@ h.run(async () => {
 		localStorage.setItem('flowDocked', 'false');
 	});
 	await A.page.setViewportSize({ width: 420, height: 780 });
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions });
 	await A.page.evaluate(() => window.__tp.test.v1.flowGraphClose.set(false));
 	await A.page.waitForTimeout(600);
 

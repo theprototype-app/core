@@ -196,8 +196,7 @@ h.run(async () => {
 	// ---- 4 reload and a file ---------------------------------------------------------------------------
 	const want = await layersOf(A.page, [...all, drawn.uuid]);
 	h.check(Object.values(want).some((l) => l > 0), '4. premise: some shapes carry layers');
-	await B.page.reload({ waitUntil: 'domcontentloaded' });
-	await B.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+	await h.freshReload(B, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(() => layersOf(B.page, Object.keys(want)), (l) => JSON.stringify(l) === JSON.stringify(want), '4. B reloads, rejoins and has every layer', 90000);
 	const saved = await A.page.evaluate(() => JSON.parse(JSON.stringify(window.__stores.sessions.buildSessionPayload('vector-layers', { thumbnail: false }))));
 	await B.page.context().close();

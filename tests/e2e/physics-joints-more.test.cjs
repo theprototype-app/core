@@ -18,8 +18,7 @@ async function reloadAndRestore(peer, others) {
 	for (const o of others) await o.ctx.close().catch(() => {});
 	await peer.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
 	await peer.page.waitForTimeout(2000);
-	await peer.page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-	await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 180000 });
+	await h.freshReload(peer, { atLeast: 180000 });
 	await peer.page.waitForFunction(
 		() => {
 			let v;

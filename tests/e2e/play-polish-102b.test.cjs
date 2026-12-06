@@ -45,8 +45,7 @@ h.run(async () => {
 		};
 	});
 	// the init script lands on the next navigation; reload once so App's onMount sees EyeDropper
-	await E.page.reload({ waitUntil: 'domcontentloaded' });
-	await E.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.annotationsHandler, null, { timeout: 90000 });
+	await h.freshReload(E, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.annotationsHandler });
 	await h.answerRestore(E);
 
 	const plain = await E.page.evaluate(() => {

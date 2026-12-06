@@ -95,8 +95,8 @@ async function share(page, files) {
 			/** @type {HTMLFormElement} */ (document.getElementById('tp-share-form')).submit()
 		)
 	]);
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, {
-		timeout: 90000
+	await h.waitForBoot(page, 'share-form landing', {
+		atLeast: 90000
 	});
 }
 

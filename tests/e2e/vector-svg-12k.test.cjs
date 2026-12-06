@@ -110,8 +110,7 @@ h.run(async () => {
 	await h.eventually(() => shapeOn(B.page, uuid), (s) => s?.fill === '#ff8800' && s.verts === a.verts, '3. a fill change on the 4 000-node record reaches B', 60000);
 
 	// ---- 4 reload + a late joiner -------------------------------------------------------------
-	await B.page.reload({ waitUntil: 'domcontentloaded' });
-	await B.page.waitForFunction(() => !!window.__tp?.test?.v1?.peers, null, { timeout: 150000 });
+	await h.freshReload(B, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(() => shapeOn(B.page, uuid), (s) => !!s && s.nodes === a.nodes && s.verts === a.verts && s.fill === '#ff8800', '4. B reloads, rejoins and has the shape again', 120000);
 	const C = await h.setupPageQuiet(browser, 'C', [A, B]);
 	await h.connect(C, A);

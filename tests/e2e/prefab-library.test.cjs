@@ -166,8 +166,7 @@ h.run(async () => {
 		await s.prefabLibrary.movePrefabsTo([lamp.id], path);
 	});
 	await A.page.waitForTimeout(500);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.prefabs, { timeout: 60000 });
+	await h.freshReload(A, { atLeast: 60000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.prefabs });
 	const reloaded = await A.page.evaluate(async () => {
 		await window.__tp.test.v1.prefabs.loadPrefabs();
 		await window.__tp.test.v1.prefabLibrary.loadPrefabFolders();

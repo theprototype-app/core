@@ -227,8 +227,7 @@ h.run(async () => {
 		const st = await page.evaluate(() => ({ running: window.__tp.test.v1.perfBeacon.beaconDebug().running, offered: localStorage.getItem('perfReports:offered'), send: localStorage.getItem('perfReports:send') }));
 		h.check(st.running && st.offered === 'yes' && st.send === 'true', 'C3 accepting turns reports on and remembers the answer');
 		h.check(!(await toastIds(page)).includes('perf-reports-offer'), 'C4 the offer card goes away');
-		await page.reload({ waitUntil: 'domcontentloaded' });
-		await page.waitForFunction(() => window.__tp?.test.v1?.perfBeacon, null, { timeout: 60000 });
+		await h.freshReload({ page }, { atLeast: 60000, ready: () => window.__tp?.test.v1?.perfBeacon });
 		await page.waitForTimeout(1500);
 		h.check(!(await toastIds(page)).includes('perf-reports-offer'), 'C5 never offered twice');
 		h.check(await page.evaluate(() => window.__tp.test.v1.perfBeacon.beaconDebug().running), 'C6 the switch survives the reload');

@@ -2,7 +2,7 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, BRIDGE_ONLY_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
@@ -276,7 +276,9 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const got = paths(shown, '', new Map());
 		// 113: a bridge-only field (BRIDGE_ONLY_FIELDS: an agent of its own sets it, the AI in a person's tab is that person) is left out
 		const bridgeOnly = /** @type {Record<string, string[]>} */ (BRIDGE_ONLY_FIELDS)[where] ?? [];
-		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e && !bridgeOnly.some((f) => p === '.' + f || p.startsWith('.' + f + '.'))) lost.push(where + p);
+		// build-one-call: a LEAN field is listed as its bare kind; what is inside it is another tool's listed shape (checked below)
+		const lean = /** @type {Record<string, string[]>} */ (LEAN_FIELDS)[where] ?? [];
+		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e && !bridgeOnly.some((f) => p === '.' + f || p.startsWith('.' + f + '.')) && !lean.some((f) => p.startsWith('.' + f + '.') || p.startsWith('.' + f + '#'))) lost.push(where + p);
 	};
 	for (const t of list) {
 		const actions = v.families[t.name];
@@ -302,6 +304,19 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		}
 	}
 	if (lost.length) console.log('     lost: ' + lost.slice(0, 12).join(', '));
+	// build-one-call row 16: create_objects' build fields are listed lean, and their fine item shapes ARE the source tools' (one source, no copy)
+	{
+		const co = list.find((/** @type {any} */ t) => t.name === 'create_objects');
+		const fineCo = fineBy.get('create_objects')?.inputSchema?.properties ?? {};
+		const fineAp = fineBy.get('animate_parts')?.inputSchema?.properties ?? {};
+		const lean = Object.fromEntries(['groups', 'rig', 'clip', 'onError'].map((k) => [k, co?.inputSchema?.properties?.[k]]));
+		const sentence = String(CONNECTOR_BRIEF.create_objects).match(/ A whole build in one call[^.]*\./)?.[0] ?? '';
+		console.log('     build-one-call: listed ' + (size(JSON.stringify(lean)) - 2 + size(sentence)) + ' bytes (fields ' + (size(JSON.stringify(lean)) - 2) + ' + sentence ' + size(sentence) + ')');
+		check('build-one-call: create_objects lists groups / rig / clip / onError lean, and the brief names the build', JSON.stringify(lean) === '{"groups":{"type":"array"},"rig":{"type":"array"},"clip":{"type":"object"},"onError":{"enum":["skip","stop","rollback"]}}' && co.description.includes(sentence.trim()) && /\[\{name, members, pivot\}\]/.test(sentence));
+		check('build-one-call: the fine rig items deep-equal rig set\'s constraint items', JSON.stringify(fineCo.rig?.items) === JSON.stringify(fineBy.get('rig')?.inputSchema?.properties?.constraints?.items) && !!fineCo.rig?.items?.properties?.target);
+		check('build-one-call: the fine clip fields deep-equal animate_parts\' own', ['object', 'clip', 'tracks', 'loop', 'mode', 'play'].every((k) => fineCo.clip?.properties?.[k] && JSON.stringify(fineCo.clip.properties[k]) === JSON.stringify(fineAp[k])) && Object.keys(fineCo.clip?.properties ?? {}).length === 6);
+		check('build-one-call: the fine schema keeps the limits (what_can_you_do answers them)', fineCo.groups?.maxItems === 50 && fineCo.rig?.maxItems === 32 && /2,000 keys in all/.test(fineBy.get('create_objects').description));
+	}
 	const stConn = list.find((/** @type {any} */ t) => t.name === 'status');
 	check('113: status {name, task, model} is the bridge\'s (an agent of its own), not in the connector listing', !!fineBy.get('status')?.inputSchema.properties.model && !!fineBy.get('status')?.inputSchema.properties.name && !['name', 'task', 'model'].some((f) => stConn?.inputSchema?.properties?.[f]));
 	check('diet: no argument, enum value or required field of any tool or action is missing from the listing (tier 3: required + consent fields)', lost.length === 0);

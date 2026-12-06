@@ -14,7 +14,9 @@ import { foreignConfirm } from './personAsk.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
-import { recordObjectPresence, recordTransform } from '$lib/history';
+import { recordObjectPresence, recordTransform, historyMark, rollbackTo, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
+import { beginWireBatch, endWireBatch } from '$lib/wireBatch.js';
+import { isBuildCall, checkBuild, runBuild, buildLabel } from '$lib/agent/buildCore.js'; // build-one-call
 import {
 	renameObject,
 	toggleObjectVisibility,
@@ -1386,6 +1388,84 @@ const SINCE_CAP = 2000;
 /** who a call is for (`since` tokens and repeat notes are kept per caller) @param {ToolOpts | undefined} opts */
 const callerKey = (opts) => String(opts?.owner ?? opts?.by ?? '');
 
+/** build-one-call: a scene reference as the tools read it today: a uuid, then an exact name (a top-level one first)
+ * @param {string} ref @returns {string | null} */
+function sceneRefOf(ref) {
+	const want = String(ref ?? '').trim();
+	const group = get(objectsGroup);
+	if (!want || !group) return null;
+	if (objectOf(want)) return want;
+	const top = group.children.find((/** @type {any} */ c) => c.name === want);
+	if (top) return top.uuid;
+	return group.getObjectByName(want)?.uuid ?? null;
+}
+
+/** build-one-call: how long the last build held its batches open (e2e reads it: the open-batch window) */
+let lastBuildWindow = /** @type {{ownBatch: boolean, batchMs: number, wireMs: number, clipMs: number} | null} */ (null);
+export function buildWindow() {
+	return lastBuildWindow;
+}
+
+/**
+ * build-one-call: create_objects {objects, groups, rig, clip, onError} -- the check, then objects, groups, rig, clip
+ * through the SAME functions the tools call (createOne, group_objects / create_pivot, rig set, animateParts), as ONE
+ * history step (folded into an open batch: an assistant prompt, a hand-over) and ONE wire envelope for objects +
+ * groups + rig; the clip follows on its own replicated path. The lazy chunks load BEFORE anything opens, so the batch is
+ * open across the rig settle and the clip write only.
+ * @param {any} args @param {ToolOpts | undefined} opts
+ */
+async function runBuildCall(args, opts) {
+	const checked = checkBuild(args, sceneRefOf);
+	if ('error' in checked) return checked;
+	const { plan } = checked;
+	if (plan.objects.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
+	if (plan.objects.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
+	if (plan.rig.length) await import('./rigToolsRun.js');
+	const animateParts = plan.clip ? (await import('$lib/tpanim/animateParts.js')).animateParts : null;
+	const ownBatch = !historyBatchOpen();
+	if (ownBatch) beginHistoryBatch();
+	beginWireBatch();
+	let wireOpen = true;
+	const t0 = performance.now();
+	let tWire = 0;
+	let clipMs = 0;
+	const closeWire = () => {
+		if (!wireOpen) return;
+		wireOpen = false;
+		tWire = performance.now() - t0;
+		endWireBatch();
+	};
+	try {
+		return await runBuild(plan, {
+			sceneRef: sceneRefOf,
+			locked: (u) => (lockedByPeer(u) ? String(lockSkip(u, objectOf(u)) ?? 'that object is being edited by another peer') : null),
+			createObject: (s) => createOne(s),
+			copies: () => duplicateFrom(args),
+			makeGroup: (g) =>
+				g.pivot !== undefined
+					? assistTool('create_pivot', { objects: g.members, at: g.pivot, name: g.name }, opts)
+					: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false),
+			setRig: (constraints) => rigTool('rig', { action: 'set', constraints }),
+			beforeClip: closeWire,
+			writeClip: async (c) => {
+				if (lockedByPeer(c.object)) return { error: String(lockSkip(c.object, objectOf(c.object)) ?? 'that object is being edited by another peer') };
+				const t = performance.now();
+				try {
+					return await /** @type {any} */ (animateParts)(c);
+				} finally {
+					clipMs = performance.now() - t;
+				}
+			},
+			mark: historyMark,
+			rollback: rollbackTo
+		});
+	} finally {
+		closeWire();
+		if (ownBatch) endHistoryBatch(buildLabel(plan));
+		lastBuildWindow = { ownBatch, batchMs: Math.round(performance.now() - t0), wireMs: Math.round(tWire), clipMs: Math.round(clipMs) };
+	}
+}
+
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function runAiTool(rawName, rawArgs, opts) {
 	const { name, args } = repairToolCall(rawName, rawArgs);
@@ -1467,6 +1547,8 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'create_objects': {
+				// build-one-call: groups / rig / clip / onError = a whole build in one call (none of them = today's path)
+				if (isBuildCall(args)) return await runBuildCall(args, opts);
 				const specs = Array.isArray(args?.objects) ? args.objects : [];
 				// mcp-shapes: {from, count, ...} = copies of an existing object (with objects too: both, one undo step)
 				const copies = args?.from !== undefined ? duplicateFrom(args) : null;
@@ -1847,6 +1929,41 @@ const LIGHT_SCHEMA = {
 };
 
 /** OpenAI-format tool schemas. Batch-first so one prompt = few tool calls. */
+/** animate_parts {action: "parts"}'s own fields: ONE object, also create_objects' `clip` (build-one-call: no copy to drift) */
+const PARTS_CLIP_FIELDS = {
+				object: { type: 'string', description: 'the model: its uuid (from list_scene) or exact name' },
+				clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use; clip: the clip to read' },
+				tracks: {
+	type: 'array',
+	items: {
+		type: 'object',
+		properties: {
+			part: { type: 'string', description: 'the part (child node) name' },
+			keys: {
+				type: 'array',
+				items: {
+					type: 'object',
+					properties: {
+						t: { type: 'number', description: 'seconds' },
+						pos: { type: 'array', items: { type: 'number' } },
+						rot: { type: 'array', items: { type: 'number' } },
+						scale: { type: 'array', items: { type: 'number' } }
+					},
+					required: ['t']
+				}
+			}
+		},
+		required: ['part', 'keys']
+	}
+				},
+				loop: { type: 'boolean', description: 'repeat (default true); false = play once and hold' },
+				mode: { type: 'string', enum: ['relative', 'absolute'] },
+				play: { type: 'boolean', description: 'start it now (default true)' }
+};
+
+/** rig {action: "set"}'s constraint item, ONE object, also create_objects' `rig` items (build-one-call) */
+const RIG_CONSTRAINT_ITEM = RIG_AI_TOOLS[0].function.parameters.properties.constraints.items;
+
 export const AI_TOOLS = [
 	{
 		type: 'function',
@@ -1891,7 +2008,11 @@ export const AI_TOOLS = [
 		function: {
 			name: 'create_objects',
 			description:
-				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}.',
+				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}. ' +
+				'A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot\'s at: [x, y, z] world or "center" / "bottom" / "top", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step ("AI: build <first group>") and one line for undo_last. ' +
+				'onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when the history moved under it); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). ' +
+				'Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. ' +
+				'A desk lamp that nods: {objects: [{kind: "primitive", primitive: "Cylinder", name: "base", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: "primitive", primitive: "Box", name: "arm", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: "primitive", primitive: "Cone", name: "shade", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: "head", members: ["shade"], pivot: [0, 0.65, 0]}, {name: "lamp", members: ["base", "arm", "head"]}], rig: [{object: "head", kind: "limit", x: [-40, 40]}], clip: {object: "lamp", clip: "Nod", tracks: [{part: "head", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1972,7 +2093,30 @@ export const AI_TOOLS = [
 							},
 							required: ['kind']
 						}
-					}
+					},
+					// build-one-call: a whole build in one call (the item shapes ARE rig set's and animate_parts' own)
+					groups: {
+						type: 'array',
+						maxItems: 50,
+						description: 'a build: groups made from this call\'s names (or object uuids), children first',
+						items: {
+							type: 'object',
+							properties: {
+								name: { type: 'string' },
+								members: { type: 'array', items: { type: 'string' }, description: 'names from this call (objects or groups) or object uuids' },
+								pivot: { description: 'create_pivot\'s at: [x, y, z] world metres or "center" / "bottom" / "top"; omit = a plain group' }
+							},
+							required: ['name', 'members']
+						}
+					},
+					rig: { type: 'array', maxItems: 32, description: 'a build: rig set\'s constraints, by this call\'s names', items: RIG_CONSTRAINT_ITEM },
+					clip: {
+						type: 'object',
+						description: 'a build: ONE animate_parts parts clip, written last',
+						properties: { object: PARTS_CLIP_FIELDS.object, clip: PARTS_CLIP_FIELDS.clip, tracks: PARTS_CLIP_FIELDS.tracks, loop: PARTS_CLIP_FIELDS.loop, mode: PARTS_CLIP_FIELDS.mode, play: PARTS_CLIP_FIELDS.play },
+						required: ['object', 'tracks']
+					},
+					onError: { type: 'string', enum: ['skip', 'stop', 'rollback'], description: 'a build: what a failure while running does (default rollback with groups / rig / clip)' }
 				},
 				required: []
 			}
@@ -2124,34 +2268,7 @@ export const AI_TOOLS = [
 				type: 'object',
 				properties: {
 					action: { type: 'string', enum: ['parts', 'pose', 'joints', 'apply', 'locomotion', 'clip'], description: 'default parts' },
-					object: { type: 'string', description: 'the model: its uuid (from list_scene) or exact name' },
-					clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use; clip: the clip to read' },
-					tracks: {
-						type: 'array',
-						items: {
-							type: 'object',
-							properties: {
-								part: { type: 'string', description: 'the part (child node) name' },
-								keys: {
-									type: 'array',
-									items: {
-										type: 'object',
-										properties: {
-											t: { type: 'number', description: 'seconds' },
-											pos: { type: 'array', items: { type: 'number' } },
-											rot: { type: 'array', items: { type: 'number' } },
-											scale: { type: 'array', items: { type: 'number' } }
-										},
-										required: ['t']
-									}
-								}
-							},
-							required: ['part', 'keys']
-						}
-					},
-					loop: { type: 'boolean', description: 'repeat (default true); false = play once and hold' },
-					mode: { type: 'string', enum: ['relative', 'absolute'] },
-					play: { type: 'boolean', description: 'start it now (default true)' },
+					...PARTS_CLIP_FIELDS,
 					joints: { type: 'object', description: 'pose: {jointName: "up" | [x, y, z] degrees | "rest" | {point, rot, move}}' },
 					from: { type: 'string', description: 'apply: the character whose clip to use (uuid or exact name)' },
 					reset: { type: 'boolean', description: 'pose: start from rest, not from the clip\'s last pose' },

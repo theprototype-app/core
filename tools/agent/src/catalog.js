@@ -576,6 +576,23 @@ function withoutBridgeFields(t) {
 	return { ...t, inputSchema: { ...t.inputSchema, properties } };
 }
 
+/** build-one-call: fields a standalone tool LISTS as their bare kind only (an array, an object, an enum); the item shapes
+ * are other tools' listed shapes (rig set's constraints, animate_parts' fields) and the brief says so; the full schema
+ * is what_can_you_do {tool} */
+export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({ create_objects: ['groups', 'rig', 'clip', 'onError'] });
+
+/** @param {string} name @param {any} schema */
+function leanFields(name, schema) {
+	const lean = LEAN_FIELDS[name];
+	if (!lean || !schema?.properties) return schema;
+	const properties = { ...schema.properties };
+	for (const f of lean) {
+		const p = properties[f];
+		if (p) properties[f] = Array.isArray(p.enum) ? { enum: p.enum } : { type: p.type };
+	}
+	return { ...schema, properties };
+}
+
 /**
  * 107 T0 — a standalone tool as the connector lists it: its written brief (listingBriefs.js), or its own text when
  * that is short, else its first sentences; field descriptions shortened; and where anything was shortened, the call
@@ -590,7 +607,7 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-	const inputSchema = slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole));
+	const inputSchema = leanFields(t.name, slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole)));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'All of it: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };

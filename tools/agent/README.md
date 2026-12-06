@@ -47,6 +47,12 @@ over stdio. For Claude Desktop, in `claude_desktop_config.json`:
 and ask it to join your link. Claude Desktop starts the bridge in a folder of its own choosing, so name the
 folder it may read files from with `--allow-dir` (see *Local files* below).
 
+A small local model does better with a short list: `--tools basic` lists 16 tools (create, update, delete,
+group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, undo_last,
+save_scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
+thing that changes: every other tool still runs when called, with the same checks, and a failed call to one answers
+with its fields. A made-up tool name answers with the real one to use.
+
 Needs Node 20 or newer. The first run downloads a headless Chromium (~100 MB, once) unless it
 finds Chrome, Edge or Chromium installed.
 

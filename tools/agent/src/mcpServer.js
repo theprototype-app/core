@@ -20,6 +20,10 @@ import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBrid
 import { parseLink, checkOrigin, redactText } from './link.js';
 import { compactView, resolveFamilyCall } from './catalog.js';
 import { announcePanels, machineName, readToolManifests } from './panels.js';
+import { parseProfile, listed as profileListed, namesLine, nearestTool, fieldsOf, coerceArgs } from './toolProfile.js';
+
+/** basic-profile-fix: what the local where_are_users answer is */
+export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
 
 export const PKG_VERSION = (() => {
 	try {
@@ -73,8 +77,9 @@ export function catalogHostTools() {
  * @param {string[]} [opts.allowDirs] folders (beyond the working directory and the spool) local `path`s may be in
  * @param {(m: string) => void} [opts.log]
  * @param {boolean | string} [opts.watch] 113 row 2: serve `theprototype-agent watch` (a label for its list)
- * @param {'full'|'compact'} [opts.tools] local-tool-compact: 'compact' lists the connector's short family list (the
- *   fine tools stay callable by name); 'full' (default) lists every host tool with its whole text
+ * @param {'full'|'compact'|'basic'} [opts.tools] 'full' (default) lists every host tool with its whole text; local-tool-compact:
+ *   'compact' lists the connector's short family list (the fine tools stay callable by name); basic-profile-fix: 'basic'
+ *   lists 16 tools for a small local model (every tool still runs)
  * @param {{machine?: string, tools?: any[]} | null} [opts.panels] 67: the panel header's machine + declared tools
  */
 export function createBridgeServer(opts) {
@@ -83,6 +88,8 @@ export function createBridgeServer(opts) {
 	const spool = opts.spool === undefined ? new ImageSpool() : opts.spool;
 	const pathPolicy = createPathPolicy({ allowDirs: opts.allowDirs, spoolRoot: spool?.root ?? null });
 	const reserved = builtins.map((t) => t.name);
+	// basic-profile-fix: `--tools basic` shortens the LIST; every tool still runs (toolProfile.js)
+	const profile = parseProfile(opts.tools);
 	/** @type {any} */
 	let engine = null;
 	/** @type {Promise<any> | null} */
@@ -270,7 +277,7 @@ export function createBridgeServer(opts) {
 		}
 		out.joined = joined;
 		// fw-mcp-enhance E: the names are the tool list the client already holds (1.6 KB in every status); the count says they are there
-		out.toolCount = listed.length;
+		out.toolCount = profile === 'basic' ? profileListed(listed, profile).length : listed.length;
 		// local-tool-compact: the compact list is NOT the fine list the client may expect, so it names the families it shows
 		if (compact) out.tools = listed.map((t) => t.name);
 		if (dropped.length) out.toolsNotOffered = dropped;
@@ -285,7 +292,19 @@ export function createBridgeServer(opts) {
 		return out;
 	}
 
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...builtins, ...listed] }));
+	/** the tools this profile lists; in basic, what_can_you_do carries the one line naming the rest */
+	function listing() {
+		const all = [...builtins, ...listed]; // listed = the fine list, or its compact view
+		if (profile !== 'basic') return all;
+		const shown = profileListed(all, profile);
+		const names = new Set(shown.map((t) => t.name));
+		const line = namesLine(all.map((t) => t.name).filter((n) => !names.has(n)));
+		return shown.map((t) => (t.name === 'what_can_you_do' && line ? { ...t, description: (t.description || '') + ' ' + line } : t));
+	}
+	/** a listed tool? (basic: the profile's; full: all) @param {string} name */
+	const isListed = (name) => profile !== 'basic' || listing().some((t) => t.name === name);
+
+	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listing() }));
 
 	server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
 		let name = req.params.name;
@@ -353,6 +372,12 @@ export function createBridgeServer(opts) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
 			}
+			// basic-profile-fix: where_are_users is the connector's (a person's tab); every local model guesses it. Here it
+			// answers with the session's own people list (status peers: name, selection, latest ping), unlisted.
+			if (name === 'where_are_users' && engineReady() && !hostTools.some((t) => t.name === name)) {
+				const st = /** @type {any} */ (await engine.status());
+				return textResult({ people: st?.peers ?? [], ...(st?.dataNote ? { dataNote: st.dataNote } : {}), note: WHERE_NOTE });
+			}
 			// local-tool-compact: a family call is the fine tool's call (the Worker's resolveCall, same words)
 			if (compact && families[name]) {
 				const r = /** @type {any} */ (resolveFamilyCall(families, name, a));
@@ -361,6 +386,9 @@ export function createBridgeServer(opts) {
 				a = r.args;
 			}
 			if (!hostTools.some((t) => t.name === name)) {
+				// basic-profile-fix: a made-up name gets the one real name to use, in one line
+				const near = engineReady() ? nearestTool(name, [...reserved, ...hostTools.map((t) => t.name)]) : null;
+				if (near) return textResult({ error: 'unknown tool: ' + name + '; use ' + near }, true);
 				return textResult({ error: 'unknown tool: ' + name, note: engineReady() ? 'call status for the tools this session offers' : 'the scene tools appear once connected' }, true);
 			}
 			if (!engineReady() || !(await engine.joined())) {
@@ -373,9 +401,17 @@ export function createBridgeServer(opts) {
 					true
 				);
 			}
-			const r = await execBridged(engine, name, a, pathPolicy);
+			// basic-profile-fix: a list / object / number / boolean sent as a string of exactly that is read as it (the
+			// turn-cap cause in the tool map: a model re-sent a hidden tool's lists as JSON strings until its turns ran out)
+			const schema = hostTools.find((t) => t.name === name)?.inputSchema;
+			const r = await execBridged(engine, name, coerceArgs(a, schema).args, pathPolicy);
 			refreshTools().catch(() => {});
 			if (r && r.__missing) return textResult({ error: 'this app build has no exec()' }, true);
+			// basic-profile-fix: a tool the list did not show ran anyway; when it fails, its fields come with the answer
+			if (resultIsError(r) && !isListed(name) && r && typeof r === 'object' && !('fields' in r)) {
+				const t = hostTools.find((x) => x.name === name);
+				return textResult({ ...r, fields: fieldsOf(t?.inputSchema) }, true);
+			}
 			return textResult(r, resultIsError(r));
 		} catch (e) {
 			return textResult({ error: redactText(String(/** @type {any} */ (e).message || e).split('\n')[0]) }, true);

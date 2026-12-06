@@ -118,6 +118,7 @@ function as(r, fn) {
 	const before = get(toastStore).length;
 	Object.assign(rv.meshRevHooks, {
 		me: () => r.id,
+		holder: () => r.holder ?? null,
 		newer: (to, uuid, rev) => r.newer.push({ to, uuid, rev: rev.n, by: rev.by }),
 		heal: (to, uuid) => r.heals.push({ to, uuid }),
 		toOld: (msg) => r.old.push(msg),
@@ -632,6 +633,34 @@ describe('Q10 part 2: mesh revision stamp', () => {
 		expect(rv.peerMeshEdits(m.uuid)).toBe(0);
 		history.undo();
 		expect(mine.refused).toBeUndefined();
+	});
+
+	it('U18: a crossing while one side HOLDS the mesh (an edit claim): the holder is kept on every peer; the other side is told "replaced", never "kept"', () => {
+		// peerB took the edit claim first; peerA (the lower id, which the stamp alone would keep) lost the tie
+		const { a, b, c, uuid, editA, editB } = crossing(['peerA', 'peerB', 'peerC']);
+		for (const r of [a, b, c]) r.holder = 'peerB';
+		const msgA = commit(a, editA);
+		const msgB = commit(b, editB);
+		expect(receive(a, msgB, b.id)).toBe(true);
+		expect(a.toasts).toEqual(['peerB changed this mesh at the same moment: their edit is kept, yours was replaced']);
+		expect(view(a)).toEqual(VIEW_B);
+		expect(a.revs.get(uuid)).toEqual({ n: 1, by: 'peerB' });
+		// (peerB's gate refuses msgA before the applier; were it to arrive, the holder still keeps its own)
+		expect(receive(b, msgA, a.id)).toBe(false);
+		expect(view(b)).toEqual(VIEW_B);
+		// a watcher that got the loser's commit first still ends on the holder's
+		receive(c, msgA, a.id);
+		expect(receive(c, msgB, b.id)).toBe(true);
+		expect(view(c)).toEqual(VIEW_B);
+		expect(c.toasts).toEqual([]);
+		// nobody holds it: the lower id, as before (U5's words)
+		const x = crossing();
+		const mA = commit(x.a, x.editA);
+		const mB = commit(x.b, x.editB);
+		expect(receive(x.a, mB, x.b.id)).toBe(false);
+		expect(x.a.toasts).toEqual([KEPT]);
+		expect(receive(x.b, mA, x.a.id)).toBe(true);
+		expect(x.b.toasts).toEqual([REPLACED]);
 	});
 
 	it('U6: a stamp more than 64 ahead is taken as unstamped: applied, counted as n + 1', () => {

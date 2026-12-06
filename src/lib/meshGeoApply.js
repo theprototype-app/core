@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { nameOf } from './lockHeld';
+import { nameOf, holderNow } from './lockHeld';
 import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
@@ -191,7 +191,7 @@ function quietFor(key, now = Date.now()) {
  * - `me()`: this peer's id; - `newer(to, uuid, rev)`: tell the author of a dropped commit what we hold;
  * - `heal(to, uuid)`: the object as it is here, to one peer; - `toOld(msg)`: down the links without the `mr` cap.
  * - `replaced(uuid, words, name)`: my commit of that mesh was replaced by `name`'s (the agent recorder's log line).
- * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, timer: (fn: () => void, ms: number) => any }}
+ * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, holder: ((uuid: string) => string | null) | null, timer: (fn: () => void, ms: number) => any }}
  */
 export const meshRevHooks = {
 	me: () => /** @type {any} */ (get(peers))?.peer?.id ?? '',
@@ -199,6 +199,8 @@ export const meshRevHooks = {
 	heal: null,
 	toOld: null,
 	replaced: null,
+	/** who holds the object's lock right now, us included (null = nobody) */
+	holder: (/** @type {string} */ uuid) => holderNow(uuid),
 	timer: (fn, ms) => setTimeout(fn, ms)
 };
 /** the words of a crossing @param {string} from */
@@ -256,7 +258,11 @@ export function receivePeerMeshGeo(from, stamp, ...args) {
 		setMeshRev(uuid, live.n + 1, from);
 		return true;
 	}
-	const order = rev - live.n || (from === live.by ? 0 : from < live.by ? 1 : -1);
+	// A crossing while one of the two HOLDS the mesh (an edit claim in "Lock only while editing"): the lock has
+	// already decided it (the holder's gate refuses the other commit and heals its sender), so the stamp follows
+	// the holder. Without that the side about to be healed was told "your edit is kept". Nobody holds it: the lower id.
+	const holder = rev === live.n && from !== live.by ? (meshRevHooks.holder?.(uuid) ?? null) : null;
+	const order = rev - live.n || (from === live.by ? 0 : holder === from ? 1 : holder && holder === live.by ? -1 : from < live.by ? 1 : -1);
 	if (order <= 0) {
 		stats.stale++;
 		if (live.by === me && rev === live.n && from !== me && !quietFor(`kept|${from}|${uuid}`)) {

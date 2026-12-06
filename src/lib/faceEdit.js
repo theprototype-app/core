@@ -8610,7 +8610,7 @@ export const OBJECT_FACE_OPS = /** @type {const} */ (['extrude', 'inset', 'move'
  * @param {string} op one of OBJECT_FACE_OPS
  * @param {number[]} triIndices
  * @param {{amount?: number, width?: number, segments?: number, profile?: number, direction?: 'out'|'in', levels?: number,
- *   point?: number[], normal?: number[], clear?: 'inner'|'outer'|null, fill?: boolean}} [options]
+ *   point?: number[], normal?: number[], clear?: 'inner'|'outer'|null, fill?: boolean, shift?: number[]}} [options]
  *   `levels` = subdivide_smooth's Catmull-Clark levels (1-3); `point` / `normal` / `clear` / `fill` = bisect's plane
  *   (object-local) and options
  * @returns {{ok: true, triangles: number, kept: number[] | null} | {ok: false, error: string}}
@@ -8681,8 +8681,12 @@ export function faceOpOnObject(uuid, op, triIndices, options = {}) {
 	} else if (op === 'duplicate') {
 		// mesh-tools-tail: the toolbox's Duplicate faces (duplicateSelectedFaces) without a session: the copies are
 		// APPENDED exactly on their source, grouped like it, and are what stays selected (a transform moves them next)
+		// `shift` [x, y, z] (object-local) moves the copies off their source in the same step: a copy left exactly in
+		// place shares its corners' positions with the source, and the position-keyed ops then move both
 		const copyOf = new Map(picked.map((ti, i) => [ti, tris.length + i]));
-		next = [...tris, ...picked.map((ti) => withSlot([tris[ti][0].clone(), tris[ti][1].clone(), tris[ti][2].clone()], tris[ti].mi, tris[ti].uv))];
+		const sh = Array.isArray(options.shift) && options.shift.length === 3 && options.shift.every((n) => Number.isFinite(n)) ? new THREE.Vector3(options.shift[0], options.shift[1], options.shift[2]) : null;
+		const copy = (/** @type {any} */ v) => (sh ? v.clone().add(sh) : v.clone());
+		next = [...tris, ...picked.map((ti) => withSlot([copy(tris[ti][0]), copy(tris[ti][1]), copy(tris[ti][2])], tris[ti].mi, tris[ti].uv))];
 		nextFaces = [...partition];
 		for (const f of partition) {
 			const members = f.filter((ti) => copyOf.has(ti)).map((ti) => /** @type {number} */ (copyOf.get(ti)));

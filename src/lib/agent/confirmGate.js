@@ -238,9 +238,10 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '') {
  * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
+ * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
  * @returns {Promise<any>} the tool's result
  */
-export async function gateScenewide(tool, args, change, caller) {
+export async function gateScenewide(tool, args, change, caller, only) {
 	const me = caller ?? probeCaller();
 	const owner = me.owner;
 	if (args?.confirmId !== undefined) {
@@ -311,7 +312,8 @@ export async function gateScenewide(tool, args, change, caller) {
 		me: String(peer?.peer?.id ?? ''),
 		open,
 		roleOf: typeof roles?.roleOf === 'function' ? (/** @type {string} */ id) => roles.roleOf(id) : undefined,
-		isAgent: (id) => isAgentPeer(id)
+		isAgent: (id) => isAgentPeer(id),
+		hostOnly: only?.hostOnly === true
 	});
 	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
 	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';

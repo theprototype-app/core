@@ -135,7 +135,12 @@ h.run(async () => {
 
 	// ---- 2: control_simulation says what start did ---------------------------------------------------------------
 	console.log('\n=== 2. control_simulation start warnings ===');
-	await call('clear_scene', { confirm: true });
+	// 102b: the AI's confirm no longer clears; the person presses Clear in the tab
+	const clr = await call('clear_scene', { confirm: true });
+	if (clr?.needsConfirm) {
+		await A.page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Clear'));
+		await call('clear_scene', { confirm: true, confirmId: clr.confirmId, wait: 5 });
+	}
 	const spinner = await mk('Spinner', [0, 2, 0]);
 	await call('create_flow_nodes', { graph: spinner, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
 	await A.page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id, false), spinner);

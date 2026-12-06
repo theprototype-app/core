@@ -167,7 +167,7 @@ async function personTab(browser, name) {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(
 		() => connectorPhase(A),
 		(/** @type {string} */ p) => p === 'connected',

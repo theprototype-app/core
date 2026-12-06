@@ -25,7 +25,13 @@ h.run(async () => {
 		const r = await page.evaluate(async ({ name, args }) => {
 			const t = /** @type {any} */ (window).__tp.test.v1;
 			try {
-				return JSON.parse(JSON.stringify(await t.aiTools.executeAiTool(name, args, { physics: true })));
+				let out = await t.aiTools.executeAiTool(name, args, { physics: true });
+				// 102b: clearing a scene with anything in it waits for the person's press; the author is the person here
+				if (out?.needsConfirm && name === 'clear_scene') {
+					await t.personAsk.answerNewestAsk('Clear');
+					out = await t.aiTools.executeAiTool(name, { ...args, confirmId: out.confirmId, wait: 5 }, { physics: true });
+				}
+				return JSON.parse(JSON.stringify(out));
 			} catch (e) {
 				return { thrown: String(/** @type {any} */ (e)?.message ?? e) };
 			}

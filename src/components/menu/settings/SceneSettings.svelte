@@ -29,6 +29,8 @@
 		'wireframe colour': ['wireframe color', 'wireframe'],
 		'selection outline colour': ['selection outline color', 'outline', 'selection'],
 		'edit mesh wireframe colour': ['edit mesh wireframe', 'mesh', 'edges'],
+		'vertex dot size': ['dots', 'handles', 'points', 'mesh'],
+		'show triangulation': ['triangles', 'diagonals', 'mesh', 'wire'],
 		'reset line colours': ['reset line colors', 'colors', 'colours']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
@@ -63,6 +65,8 @@
 	import { shadowQuality } from '$lib/lightParams';
 	import { autoQuality, qualityPreset } from '$lib/qualityGovernor';
 	import { lodEnabled } from '$lib/lod';
+	import { vertexHandleScale } from '$lib/meshEdit';
+	import { meshEditTriWire } from '$lib/faceEditState';
 	import { kitInstancingEnabled } from '$lib/kitInstancing';
 	import { spatialVoice } from '$lib/voiceChat';
 	import { pingColor, pingSound } from '$lib/ping';
@@ -259,6 +263,13 @@
 			{#if !editWireAuto}
 				<input type="color" id="edit-wire-color" class="settings-color" aria-label="Edit mesh wireframe colour" value={$viewPrefs.editWireColor} oninput={(e) => setViewPrefs({ editWireColor: e.currentTarget.value })} />
 			{/if}
+		</SettingRow>
+		<SettingRow id="row-vertex-dot" label="Vertex dot size" description="The dots on a mesh in Vertex mode, as a multiple of their usual size. Also in the mesh toolbar.">
+			<input id="vertex-dot-size" class="settings-num" type="range" min="0.2" max="3" step="0.1" aria-label="Vertex dot size" value={$vertexHandleScale} oninput={(e) => vertexHandleScale.set(Number(e.currentTarget.value))} />
+			<span class="settings-unit">{$vertexHandleScale.toFixed(1)}x</span>
+		</SettingRow>
+		<SettingRow id="row-tri-wire" label="Show triangulation" description="Edit Mesh draws every triangle edge, diagonals included, instead of the quad structure.">
+			<Toggle id="tri-wire" label="Show triangulation" checked={$meshEditTriWire} onchange={(v) => meshEditTriWire.set(v)} />
 		</SettingRow>
 		<SettingRow id="row-reset-colors" label="Reset line colours" description={'Back to ' + DEFAULT_VIEW_PREFS.wireColor + ' / ' + DEFAULT_VIEW_PREFS.outlineColor + ' / auto.'}>
 			<Button

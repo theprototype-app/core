@@ -16,6 +16,8 @@ import { safeStorage } from '../../src/lib/safeStorage';
 import { toastStore } from '../../src/stores/appStore';
 import { gizmoStyle } from '../../src/lib/gizmo/gizmoPrefs';
 import { panEnabled } from '../../src/lib/trackpadNav';
+import { vertexHandleScale } from '../../src/lib/meshEdit';
+import { meshEditTriWire } from '../../src/lib/faceEditState';
 
 const textOf = (t) => (typeof t === 'string' ? t : t?.text ?? '');
 const pref = (args, by = 'Claude', owner) => showTool({ action: 'preference', ...args }, { by, ...(owner ? { owner } : {}) });
@@ -34,19 +36,22 @@ beforeEach(() => {
 	toastStore.set([]);
 	gizmoStyle.set('auto');
 	panEnabled.set(true);
+	vertexHandleScale.set(1);
+	meshEditTriWire.set(false);
 });
 
-// P1 (claude:9 ruling, 2 Dec 2026): the 20 rows written out by hand. A row added to PREFS + PREF_BINDINGS together
+// P1 (claude:9 ruling, 2 Dec 2026): the 22 rows written out by hand (Q27, owner YES 6 Dec 2026: vertex_dot_size and triangulation_wire added; the ask-once tier, display only). A row added to PREFS + PREF_BINDINGS together
 // (which the test below allows) goes red here until claude:9 has read the move to a freer tier.
 const FROZEN_PREFS = Object.freeze([
 	'quality', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
 	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse',
-	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button'
+	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button',
+	'vertex_dot_size', 'triangulation_wire'
 ]);
 
 describe('110: the allow-list', () => {
-	it('the rows are exactly the 20 frozen names (a new row needs claude:9\'s read)', () => {
-		expect(FROZEN_PREFS).toHaveLength(20);
+	it('the rows are exactly the 22 frozen names (a new row needs claude:9\'s read)', () => {
+		expect(FROZEN_PREFS).toHaveLength(22);
 		expect(PREFS.map((p) => p.name).sort()).toEqual([...FROZEN_PREFS].sort());
 	});
 	it('every row has its own binding and nothing else is bound', () => {
@@ -92,11 +97,11 @@ describe('110: the allow-list', () => {
 	it('the list is a narrow answer and hides values until the person has allowed changes', () => {
 		const hidden = prefsList('');
 		expect(hidden).toMatchObject({ count: PREFS.length, more: 0 });
-		expect(hidden.count).toBeLessThanOrEqual(20);
+		expect(hidden.count).toBeLessThanOrEqual(22);
 		expect(hidden.items.every((i) => !('value' in i))).toBe(true);
 		expect(hidden.summary.never).toMatch(/privacy, safety/);
-		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : 'M'));
-		expect(shown.items.map((i) => [i.name, i.value])).toEqual([['gizmo_style', 'box'], ['gizmo_size', 'medium']]);
+		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : p.name === 'vertex_dot_size' ? 1.5 : p.name === 'triangulation_wire' ? true : 'M'));
+		expect(shown.items.map((i) => [i.name, i.value])).toEqual([['gizmo_style', 'box'], ['gizmo_size', 'medium'], ['vertex_dot_size', 1.5], ['triangulation_wire', true]]);
 		expect(prefChanged(findPref('gizmo_style'), 'auto', 'box')).toMatchObject({ objects: [], added: 0, removed: 0, preferences: [{ name: 'gizmo_style', before: 'auto', after: 'box' }] });
 	});
 });
@@ -208,5 +213,35 @@ describe('110: show {preference}', () => {
 			if (r.retryAfter) paced = r;
 		}
 		expect(paced?.error).toMatch(/paced/);
+	});
+});
+
+// Q27 (owner YES 6 Dec 2026): the mesh-edit vertex dot size and the triangulation wire, display preferences of this device.
+describe('Q27: vertex dot size and triangulation wire', () => {
+	it('are listed with the gizmo group, read without a question, range stated', async () => {
+		const list = await pref({ name: 'gizmo' });
+		expect(list.items.map((i) => i.name)).toEqual(['gizmo_style', 'gizmo_size', 'vertex_dot_size', 'triangulation_wire']);
+		expect(list.items.find((i) => i.name === 'vertex_dot_size').range).toEqual([0.2, 3]);
+		expect(list.needsConfirm).toBeUndefined();
+	});
+	it('a change asks once, writes the very store the Settings row and the toolbar use, and Back puts it back', async () => {
+		const done = await through({ name: 'vertex_dot_size', value: 2 }, 'Always');
+		expect(done).toMatchObject({ preference: 'vertex_dot_size', value: 2, was: 1 });
+		expect(get(vertexHandleScale)).toBe(2);
+		const wire = await pref({ name: 'triangulation_wire', value: true });
+		expect(wire.needsConfirm).toBeUndefined();
+		expect(wire).toMatchObject({ preference: 'triangulation_wire', value: true, was: false });
+		expect(get(meshEditTriWire)).toBe(true);
+		await showTool({ action: 'back' }, { by: 'Claude' });
+		expect(get(meshEditTriWire)).toBe(false);
+		expect(get(vertexHandleScale)).toBe(2);
+	});
+	it('a value out of range changes nothing and asks nothing', async () => {
+		for (const bad of [0.1, 3.5, 'big', null]) {
+			const r = await pref({ name: 'vertex_dot_size', value: bad });
+			expect(r.error, String(bad)).toMatch(/0\.2 to 3/);
+			expect(r.needsConfirm).toBeUndefined();
+		}
+		expect(get(vertexHandleScale)).toBe(1);
 	});
 });

@@ -159,19 +159,166 @@ describe('a static scene draws its shadow maps once', () => {
 	});
 
 	// r187-leak-fix: the Cinematic view's WebGPU renderer draws the same lights with three's shadow nodes, which
-	// redraw a map only on shadow.needsUpdate || shadow.autoUpdate: a light left autoUpdate false kept a stale map
-	test('held (the Cinematic view is live): the lights go back to three at once, with no WebGL pass in between', async () => {
+	// redraw a map only on shadow.needsUpdate || shadow.autoUpdate: a light left autoUpdate false kept a stale map.
+	// shadow-needsupdate: the view drives the redraw-on-change itself (renderHeldShadows); `node` stands in for
+	// three's ShadowNode.updateBefore
+	/** @param {any} scene @param {string[]} drawn @param {(l: any) => boolean} [built] */
+	const node = (scene, drawn, built = () => true) => () =>
+		scene.traverseVisible((/** @type {any} */ l) => {
+			if (!l.isLight || !l.castShadow || !built(l)) return;
+			const sh = l.shadow;
+			if (!(sh.needsUpdate || sh.autoUpdate)) return;
+			if (sh.map === null) sh.map = { fake: true };
+			if (!l.isPointLight) sh.updateMatrices(l);
+			drawn.push(l.name);
+			sh.needsUpdate = false;
+		});
+	/** @param {ReturnType<typeof world>} w @param {(l: any) => boolean} [built] */
+	const heldWorld = (w, built) => {
+		/** @type {string[]} */
+		const drawn = [];
+		const render = node(w.scene, drawn, built);
+		return async () => {
+			w.scene.updateMatrixWorld();
+			w.camera.updateMatrixWorld();
+			su.renderHeldShadows(w.scene, w.camera, render);
+			await Promise.resolve();
+			return drawn.splice(0).sort();
+		};
+	};
+
+	test('held (the Cinematic view is live): every map redraws once on enter, then nothing in a static scene', async () => {
 		const w = world();
 		w.scene.add(pointLight('A', [0, 3, 0]), pointLight('B', [20, 3, 0]), box('b1', [0, 1, 0]));
 		expect(await w.frame()).toEqual(['A', 'B']);
 		const shadows = w.scene.children.slice(0, 2).map((l) => /** @type {any} */ (l).shadow);
-		expect(shadows.map((s) => s.autoUpdate)).toEqual([false, false]); // the premise: this is what the view inherited
 		su.holdShadowUpdates(true);
 		expect(su.shadowUpdatesHeld()).toBe(true);
-		expect(shadows.map((s) => s.autoUpdate)).toEqual([true, true]);
-		// a WebGL pass that still runs passes through and does not take the lights again
-		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual(['A', 'B']);
-		expect(shadows.map((s) => s.autoUpdate)).toEqual([true, true]);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A', 'B']);
+		for (let i = 0; i < 3; i++) expect(await frame()).toEqual([]);
+		expect(shadows.map((s) => s.autoUpdate)).toEqual([false, false]);
+		expect(su.shadowUpdateStats().drawnLastFrame).toBe(0);
+	});
+
+	test('held: a caster moved, built, hidden or removed redraws the lights it touches at once, and only those', async () => {
+		const w = world();
+		const b1 = box('b1', [0, 1, 0]);
+		w.scene.add(pointLight('A', [0, 3, 0]), pointLight('B', [20, 3, 0]), b1);
+		su.holdShadowUpdates(true);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A', 'B']);
+		b1.position.x = 1;
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+		const b2 = box('b2', [20, 1, 0]);
+		w.scene.add(b2);
+		expect(await frame()).toEqual(['B']);
+		b2.visible = false;
+		expect(await frame()).toEqual(['B']);
+		w.scene.remove(b1);
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+	});
+
+	test('held: a move is seen in the frame it happens (the check brings the world matrices up to date itself)', async () => {
+		const w = world();
+		const b1 = box('b1', [0, 1, 0]);
+		w.scene.add(pointLight('A', [0, 3, 0]), b1);
+		su.holdShadowUpdates(true);
+		/** @type {string[]} */
+		const drawn = [];
+		const render = node(w.scene, drawn);
+		const frame = () => (su.renderHeldShadows(w.scene, w.camera, render), drawn.splice(0));
+		expect(frame()).toEqual(['A']);
+		await Promise.resolve();
+		b1.position.x = 1; // no updateMatrixWorld: three's render() would do it, after the check
+		expect(frame()).toEqual(['A']);
+	});
+
+	test('held: a light moved, a new light and a light switched to cast redraw; a light that stops casting is left alone', async () => {
+		const w = world();
+		const A = pointLight('A', [0, 3, 0]);
+		w.scene.add(A, box('b1', [0, 1, 0]));
+		su.holdShadowUpdates(true);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A']);
+		A.position.y = 4;
+		expect(await frame()).toEqual(['A']);
+		const B = pointLight('B', [20, 3, 0]);
+		w.scene.add(B);
+		expect(await frame()).toEqual(['B']);
+		B.castShadow = false;
+		expect(await frame()).toEqual([]);
+		B.castShadow = true;
+		expect(await frame()).toEqual(['B']);
+		expect(await frame()).toEqual([]);
+	});
+
+	test('held: a light whose shadow node is not built yet stays owed until three draws it', async () => {
+		const w = world();
+		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));
+		su.holdShadowUpdates(true);
+		let built = false;
+		const frame = heldWorld(w, () => built);
+		for (let i = 0; i < 3; i++) expect(await frame()).toEqual([]);
+		built = true;
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+	});
+
+	test('held: needsUpdate set by three itself (a new shadow node, setupShadowMap) is kept, not cleared', async () => {
+		const w = world();
+		const A = pointLight('A', [0, 3, 0]);
+		w.scene.add(A, box('b1', [0, 1, 0]));
+		su.holdShadowUpdates(true);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+		A.shadow.needsUpdate = true;
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+	});
+
+	test('held and switched off (the A/B): every frame draws every light; switched on again, on a change only', async () => {
+		const w = world();
+		const A = pointLight('A', [0, 3, 0]);
+		w.scene.add(A, box('b1', [0, 1, 0]));
+		su.holdShadowUpdates(true);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A']);
+		su.setShadowUpdatesEnabled(false);
+		for (let i = 0; i < 3; i++) expect(await frame()).toEqual(['A']);
+		expect(A.shadow.autoUpdate).toBe(true);
+		su.setShadowUpdatesEnabled(true);
+		expect(await frame()).toEqual(['A']);
+		for (let i = 0; i < 3; i++) expect(await frame()).toEqual([]);
+		expect(A.shadow.autoUpdate).toBe(false);
+	});
+
+	test('held: a WebGL pass that still runs draws every map and leaves the holder its flags', async () => {
+		const w = world();
+		const A = pointLight('A', [0, 3, 0]);
+		const b1 = box('b1', [0, 1, 0]);
+		w.scene.add(A, b1);
+		expect(await w.frame()).toEqual(['A']);
+		su.holdShadowUpdates(true);
+		const frame = heldWorld(w);
+		expect(await frame()).toEqual(['A']);
+		for (let i = 0; i < 2; i++) expect(await w.frame()).toEqual(['A']);
+		expect(A.shadow.autoUpdate).toBe(false);
+		expect(A.shadow.needsUpdate).toBe(false);
+		expect(await frame()).toEqual([]);
+	});
+
+	test('not held: renderHeldShadows only renders', async () => {
+		const w = world();
+		const A = pointLight('A', [0, 3, 0]);
+		w.scene.add(A, box('b1', [0, 1, 0]));
+		expect(await w.frame()).toEqual(['A']);
+		const frame = heldWorld(w);
+		for (let i = 0; i < 2; i++) expect(await frame()).toEqual([]);
+		expect(su.renderHeldShadows(w.scene, w.camera, () => 7)).toBe(7);
 	});
 
 	test('the hold released: every light redraws once, then only on a change again', async () => {

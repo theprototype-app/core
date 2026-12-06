@@ -79,11 +79,14 @@ const SETUP = () => {
 		cam.lookAt(new T.Vector3(...at));
 		cam.updateMatrixWorld(true);
 	};
+	/** the grid and helpers are not shadows. The editor grid is a shader MESH (not a Line): its fade follows the camera
+	 * a frame late, so the first frame at a new pose draws it differently (4.29 % of pixels on a GPU slot) */
+	const helper = (o) => o.isLine || o.isLineSegments || o.isSprite || o.isPoints || o.name === 'editor-grid';
 	/** render now (lines hidden: grid and helpers are not shadows) and read every requested world point (5x5 mean) */
 	const sample = (points) => {
 		const hidden = [];
 		scene.traverse((o) => {
-			if ((o.isLine || o.isLineSegments || o.isSprite || o.isPoints) && o.visible) {
+			if (helper(o) && o.visible) {
 				o.visible = false;
 				hidden.push(o);
 			}
@@ -136,7 +139,7 @@ const SETUP = () => {
 		const x = k.getContext('2d', { willReadFrequently: true });
 		const hidden = [];
 		scene.traverse((o) => {
-			if ((o.isLine || o.isLineSegments || o.isSprite || o.isPoints) && o.visible) {
+			if (helper(o) && o.visible) {
 				o.visible = false;
 				hidden.push(o);
 			}

@@ -112,9 +112,9 @@ export const TIMELINE_AI_TOOLS = [
 	),
 	fn(
 		'edit_clip',
-		'Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode ("in place" / "moving"), and as a layer over the clip under it: layer, additive, weight (0..1), bones (the bones it moves; [] = all) · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track\'s keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.',
+		'Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode ("in place" / "moving"), and as a layer over the clip under it: layer, additive, weight (0..1), bones (the bones it moves; [] = all) · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track\'s keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees) · bake = record what its Script nodes do to its bones for seconds (default 4, fps 30) as a new clip file on it (name; bones only, travel stays with Follow Path). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.',
 		{
-			op: { type: 'string', enum: ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys'] },
+			op: { type: 'string', enum: ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys', 'bake'] },
 			object: { type: 'string' },
 			clip: { type: 'string', description: 'which of the object\'s clip files' },
 			file: { type: 'string', description: 'a .tpanim in the Library (name or hash)' },
@@ -131,6 +131,8 @@ export const TIMELINE_AI_TOOLS = [
 			at: { type: 'number' },
 			clips: { type: 'array', items: { type: 'string' }, description: 'join: the clips in order; split: the two new names' },
 			fade: { type: 'number' },
+			seconds: { type: 'number' },
+			fps: { type: 'number' },
 			track: { type: 'number' },
 			keys: { type: 'array', description: '[[t, [x, y, z]], ...]' }
 		},

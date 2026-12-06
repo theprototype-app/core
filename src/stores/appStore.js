@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { safeStorage } from '../lib/safeStorage';
 import { notifyOn } from '../lib/notifyPrefs';
-import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
+import { mentionsIn, mergeChat, cleanAgentMark } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
 import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
 import { apiOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
@@ -1152,7 +1152,7 @@ export function addMessage(newMessage, type, sender) {
 		// every chat view renders from here: a line is text, at most the history's 4000 characters
 		const text = String(newMessage.message ?? '').slice(0, 4000);
 		// 113-consent row 5: a line an agent posted carries its name (the bubble says "<name> (agent)")
-		const agent = typeof newMessage.agent === 'string' && newMessage.agent ? newMessage.agent.slice(0, 64) : undefined;
+		const agent = cleanAgentMark(newMessage.agent);
 		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at, ...(agent ? { agent } : {}) }];
 	});
 	if (added && newMessage.type === 'received') noteUnreadChat(String(newMessage.message ?? ''));
@@ -1219,7 +1219,7 @@ export function mergeChatHistory(list) {
 			at: Number.isFinite(m.at) ? m.at : Date.now(),
 			past: true,
 			// 113-consent row 5: a late joiner sees an agent's line marked too
-			...(typeof m.agent === 'string' && m.agent ? { agent: m.agent.slice(0, 64) } : {})
+			...(cleanAgentMark(m.agent) ? { agent: cleanAgentMark(m.agent) } : {})
 		}));
 	let added = 0;
 	messages.update((current) => {

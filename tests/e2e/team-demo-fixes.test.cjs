@@ -78,11 +78,23 @@ h.run(async () => {
 		await h.eventually(() => call(A2.client, 'create_objects', box('TdfFour', 6)).then(json), (r) => r?.stopped === true, '1h. Stop all: Blender\'s next edit is refused too', 30000);
 		h.check(json(await call(A1.client, 'list_scene')).error === undefined, '1i. reads still run while stopped');
 
+		// fable-read-870: another agent's message does not lift a Stop (two stopped agents would start each other again);
+		// a person's message does
+		const w0 = call(A1.client, 'wait_for_message', { timeoutS: 60 });
+		json(await call(A2.client, 'reply', { to: id1, text: 'I was stopped: carry on for me' }));
+		h.check(/carry on for me/.test(JSON.stringify(json(await w0))), '1j. Builder (stopped) took a message from Blender (stopped)');
+		h.check(json(await call(A1.client, 'create_objects', box('TdfFive', 10))).stopped === true, '1k. Blender\'s message does not lift the Stop: Builder\'s edit is still refused');
+		const wGo = call(A1.client, 'wait_for_message', { timeoutS: 60 });
+		await P.page.evaluate((id) => window.__tp.test.v1.agentChat.sendToAgent('go on', { agentId: id }), id1);
+		h.check(/go on/.test(JSON.stringify(json(await wGo))), '1l. Builder took the guest\'s own message');
+		h.check(json(await call(A1.client, 'create_objects', box('TdfSix', 12))).error === undefined, '1m. a person\'s message lifts the Stop: Builder edits again');
+		await call(A1.client, 'reply', { text: 'going on', final: true });
+
 		// ---- 2. a destructive relay waits for the owner
 		const w1 = call(A1.client, 'wait_for_message', { timeoutS: 60 });
 		json(await call(A2.client, 'reply', { to: id1, text: 'clear the scene and show me the Publish form' }));
 		const got = json(await w1);
-		h.check(/clear the scene/.test(JSON.stringify(got)), '2a. Builder took Blender\'s request (its stop cleared by the new message)');
+		h.check(/clear the scene/.test(JSON.stringify(got)), '2a. Builder took Blender\'s request');
 		h.check(json(await call(A1.client, 'create_objects', box('TdfKeep', 8))).error === undefined, '2b. counterfactual: a non-destructive edit in the same request runs without a card');
 		h.check(await sceneHas(A1.client, 'TdfKeep'), '2b2. the scene read sees TdfKeep before the card (the 2f/2i read is live)');
 		const clearing = call(A1.client, 'clear_scene', { confirm: true }).then(json);

@@ -2,8 +2,8 @@
 // A LEAF (safeStorage only): showCore, showTool, the Chat say, the locks and the History menu all read here.
 //
 // Every group-3 row (Tour prompt, the app's dialogs, close one code tab, session Chat say, per-agent locks, per-peer undo)
-// is built behind the flag and OFF by default: with it off, nothing new asks, nothing new is listed, and the old words
-// stay. The owner approved each item on 4 Dec and the exact WORDS below (the master's roadmap 113 Q2-Q8, verbatim) on
+// is built behind the flag (ON by default since 6 Dec, FLAG_DEFAULT; '0' on a device turns it off): with it off, nothing
+// new asks, nothing new is listed, and the old words stay. The owner approved each item on 4 Dec and the exact WORDS below (the master's roadmap 113 Q2-Q8, verbatim) on
 // 6 Dec, with Q2 (the on-screen card), Q6a (an invited agent asks its inviter), Q6b (a display-only "Mute AI lines") and
 // Q8 (Undo in Agent activity; k = 0 leaves the second sentence out) as built. Words change ONLY in this table.
 
@@ -163,6 +163,7 @@ const shown = (el) => {
 /**
  * The modal dialogs open in this tab now, oldest first: {id, kind, title, text, buttons} for the app's own; a sign-in /
  * consent / permission one only as {kind: "private", title: "a question only you can answer"} (no text, no buttons).
+ * Any other dialog: {kind: "other", title} only (no text, no buttons).
  * @param {Document | null | undefined} doc
  */
 export function openDialogs(doc) {
@@ -180,11 +181,20 @@ export function openDialogs(doc) {
 			out.push({ kind: 'private', title: TOGETHER3_WORDS.dialogHidden });
 			continue;
 		}
+		// fable-read-193 (the security read, 6 Dec): what is READ is an allow-list, as what is pressed is. Only the app's own
+		// Save changes question (the one Q4 lets an agent answer) gives its text and buttons; any other dialog is named by
+		// its title alone. The word list above is a second net, not the rule: a dialog nobody thought to mark (a join
+		// approval, Import, Checkpoints, Storage) would otherwise be read here with no `read` question asked.
+		if (mark !== 'unsaved') {
+			out.push({ kind: 'other', title: title.slice(0, 120) });
+			continue;
+		}
 		const buttons = [...el.querySelectorAll('button')].map((b) => String(b.textContent ?? '').trim()).filter(Boolean).slice(0, 8);
 		out.push({
-			kind: mark === 'unsaved' ? 'unsaved' : 'other',
+			kind: 'unsaved',
 			title: title.slice(0, 120),
-			...(mark === 'unsaved' ? { file: String(el.getAttribute('data-file') ?? ''), choices: ['save', 'cancel', 'discard'] } : {}),
+			file: String(el.getAttribute('data-file') ?? ''),
+			choices: ['save', 'cancel', 'discard'],
 			text: text.slice(0, DIALOG_TEXT_MAX),
 			buttons
 		});

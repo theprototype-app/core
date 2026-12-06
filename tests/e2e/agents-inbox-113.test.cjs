@@ -7,6 +7,7 @@
 //   3. ten messages each way by peer id (reply {to: <id>}), each taken by the other side's wait_for_message: zero
 //      lost, in order, from {kind: agent, id, label}, the agent note; a name never routes
 //   4. the host's AI window holds them (shown to everyone); no Library file was written for any of it
+//   5. owner Q6a: reply {to: "chat"} asks the person who invited the agent (pending, asked); the host's card, Allow, posted
 const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
@@ -155,6 +156,26 @@ h.run(async () => {
 		);
 		const filesAfter = (await read(A.page, 'explorer.explorerItems').catch(() => null))?.length ?? null;
 		h.check(filesBefore === filesAfter, 'no Library file was written for any of it (' + filesBefore + ' -> ' + filesAfter + ')');
+
+		// ---- 5 (owner Q6a, 6 Dec): an invited agent asks the person who invited it, on their screen, before it posts in the
+		// session Chat; the host's tab words the card itself
+		const sayChat = async () => JSON.stringify(json(await call(A1.client, 'reply', { to: 'chat', text: 'Hello from Builder' }).catch((e) => ({ content: [{ type: 'text', text: JSON.stringify({ error: String(e) }) }] }))));
+		const first = await sayChat();
+		h.check(/"pending":true/.test(first) && /"asked":true/.test(first) && /nothing was posted/.test(first), '5.1 reply {to: "chat"} asks first: pending, asked, nothing posted (' + first.slice(0, 200) + ')');
+		const card = h.toast(A.page, /post in this session's Chat\?/);
+		await h.eventually(() => card.first().isVisible().catch(() => false), (v) => v === true, "5.2 the host sees the card \"Let <agent> post in this session's Chat?\"", 30000);
+		const words = String(await card.first().textContent());
+		h.check(/Let .+ post in this session's Chat\? Everyone here sees its messages, marked as from .+ \(agent\)\./.test(words), '5.3 the exact sentence (' + words.slice(0, 160) + ')');
+		await card.first().getByRole('button', { name: 'Allow' }).click();
+		let again = '';
+		await h.eventually(async () => (again = await sayChat()), (t) => !/"pending":true/.test(t), '5.4 after Allow the agent is answered', 20000);
+		h.check(!/refused|denied|"error"/.test(again), '5.5 after Allow the line is posted (' + again.slice(0, 200) + ')');
+		await h.eventually(
+			() => A.page.evaluate(() => { let m = []; window.__tp.test.v1.messages.subscribe((v) => (m = v))(); const x = m.find((y) => /Hello from Builder/.test(JSON.stringify(y))); return x ? String(x.agent ?? '') : null; }),
+			(a) => !!a,
+			"5.6 the host's Chat holds the line, marked as from the agent",
+			20000
+		);
 	} finally {
 		watcher?.kill();
 		for (const B of [A1, A2]) await B.client.close().catch(() => {});

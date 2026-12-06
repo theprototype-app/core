@@ -593,6 +593,8 @@ export const DEBUG_HOOKS = [
 	// 104 C1-C3: the person's tools (files counters, the in-tab questions)
 	['filesTool', () => import('./ai/filesTool.js')],
 	['personAsk', () => import('./ai/personAsk.js')],
+	// 113-final Q6b: the host's "Mute AI lines" list (e2e connector-together3-113)
+	['connectorMute', () => import('./connectorMute.js')],
 	// 107b L1: the Inspector's sections by name (show panel {section})
 	['inspectorSections', () => import('./inspectorSections.js')],
 	['showTool', () => import('./ai/showTool.js')],

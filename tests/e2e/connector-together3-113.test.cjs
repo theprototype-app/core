@@ -233,6 +233,23 @@ h.run(async () => {
 	for (let i = 2; i <= 7; i++) last = await call('run', { action: 'say', to: 'chat', text: 'line ' + i });
 	h.check(/at most 6/.test(err(last)), `the 7th in a minute is refused (${short(last)})`);
 
+	// ---- 4b (owner Q6b, 6 Dec): the host's "Mute AI lines" hides a person's AI lines in the Chat, display only ----------
+	console.log('\n=== 4b. Mute AI lines (display only) ===');
+	await B.page.evaluate(() => window.__tp.test.v1.chatWindow.openChatTab('session'));
+	const shownOnB = () => B.page.locator('#messages li', { hasText: 'Hello from Claude' }).count();
+	await h.eventually(shownOnB, (n) => n >= 1, "4b.1 B's Session tab shows the AI line before the mute", 15000);
+	h.check((await page.evaluate((id) => window.__tp.test.v1.connectorMute.setConnectorMute(id, true), A.id)) === true, '4b.2 the host mutes the AI lines of A (connectormute sent)');
+	await h.eventually(shownOnB, (n) => n === 0, "4b.3 B: the AI line is hidden in the Chat", 15000);
+	const keptOnB = await B.page.evaluate(() => { let m = []; window.__tp.test.v1.messages.subscribe((v) => (m = v))(); return m.some((x) => /Hello from Claude/.test(JSON.stringify(x))); });
+	h.check(keptOnB === true, '4b.4 B still holds the line (nothing dropped on the wire, only hidden)');
+	// a forged unmute from the guest B: the host does not believe it
+	await B.page.evaluate((id) => { let p = null; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); p?.send?.({ type: 'connectormute', to: id, mute: false }); }, A.id);
+	await page.waitForTimeout(1500);
+	h.check((await page.evaluate((id) => window.__tp.test.v1.connectorMute.connectorMutedPeer(id), A.id)) === true, "4b.5 a guest's forged unmute is ignored by the host");
+	h.check((await shownOnB()) === 0, '4b.6 B still hides the line');
+	await page.evaluate((id) => window.__tp.test.v1.connectorMute.setConnectorMute(id, false), A.id);
+	await h.eventually(shownOnB, (n) => n >= 1, '4b.7 Unmute: B shows the line again', 15000);
+
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 5. per-agent locks ===');
 	const mk = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Lock_Box', position: [0, 0.5, 0] }] });

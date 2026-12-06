@@ -637,6 +637,7 @@
 		"connector-allow-all-114": 120,
 		"connector-assistant-108": 16,
 		"connector-build-one-call": 60,
+		"connector-build-overlap": 60,
 		"connector-characters-108": 44,
 		"connector-faces-107b": 43,
 		"connector-files": 18,

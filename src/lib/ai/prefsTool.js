@@ -69,6 +69,7 @@ const names = () => PREFS.map((p) => p.name).join(', ');
  * @property {boolean} mayRead this app holds the person's answer for preferences (values are shown only then)
  * @property {(tool: string, args: any, by: string, run: () => Promise<any>, owner?: string, what?: string, row?: string) => Promise<any>} gate the ONE question
  *   (114: `row` lets "allow everything" cover an ask-once row by its name)
+ * @property {string} [listMore] a sentence the list's note ends with (114: names the one question while its flag is on)
  */
 
 /** @param {any} a the call's arguments @param {PrefsCtx} ctx @returns {Promise<any>} */
@@ -79,7 +80,7 @@ export async function preferenceAction(a, ctx) {
 	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
 	const group = prefGroup(asked);
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
-	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' };
+	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' + (ctx.listMore ?? '') };
 	const row = findPref(asked);
 	if (!row) {
 		const surface = neverSurface(asked);

@@ -133,35 +133,20 @@
 	/** touch pointers down now, by id (a held stick never fades) @type {Set<number>} */
 	const fingers = new Set();
 	let faded = $state(false);
-	/** @type {ReturnType<typeof setTimeout> | 0} */
-	let fadeTimer = 0;
-	function stopFadeTimer() {
-		if (fadeTimer) clearTimeout(fadeTimer);
-		fadeTimer = 0;
-	}
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let fadeTimer;
 	function armFade() {
-		stopFadeTimer();
-		if (!autoHide || fingers.size) return;
-		fadeTimer = setTimeout(() => {
-			fadeTimer = 0;
-			if (autoHide && !fingers.size) faded = true;
-		}, TOUCH_AUTOHIDE_MS);
+		clearTimeout(fadeTimer);
+		if (autoHide && !fingers.size) fadeTimer = setTimeout(() => (faded = autoHide && !fingers.size), TOUCH_AUTOHIDE_MS);
 	}
-	/** @param {PointerEvent} event */
-	function noteTouchDown(event) {
+	/** a touch down shows them at once; the last one up starts the clock @param {PointerEvent} event @param {boolean} down */
+	function noteTouch(event, down) {
 		if (event.pointerType !== 'touch') return;
-		fingers.add(event.pointerId);
-		stopFadeTimer();
-		if (faded) faded = false;
-	}
-	/** @param {PointerEvent} event */
-	function noteTouchUp(event) {
-		if (event.pointerType !== 'touch' || !fingers.delete(event.pointerId)) return;
-		if (!fingers.size) armFade();
-	}
-	function forgetFingers() {
-		fingers.clear();
-		armFade();
+		if (down) {
+			fingers.add(event.pointerId);
+			clearTimeout(fadeTimer);
+			faded = false;
+		} else if (fingers.delete(event.pointerId)) armFade();
 	}
 	// every Play start (and every switch to Auto-hide) shows them first, then the clock runs
 	$effect(() => {
@@ -169,9 +154,9 @@
 		untrack(() => {
 			faded = false;
 			if (live) armFade();
-			else stopFadeTimer();
+			else clearTimeout(fadeTimer);
 		});
-		return stopFadeTimer;
+		return () => clearTimeout(fadeTimer);
 	});
 
 	const layout = $derived(effectiveTouchLayout(spec, savedLayoutFor($touchLayouts, $gameId), viewW, viewH, $scenePlay.touch ?? null));
@@ -192,6 +177,8 @@
 	}
 
 	function releaseButtons() {
+		fingers.clear(); // a blur loses the fingers' pointerups too: the clock starts again
+		armFade();
 		buttonTouches.clear();
 		pressedIds = [];
 		releaseAllTouchActions({ canvas: canvasEl() });
@@ -270,7 +257,7 @@
 	 */
 	function onPointerDownCapture(event) {
 		if (/** @type {any} */ (event)[TOUCH_ACTION_EVENT]) return;
-		noteTouchDown(event);
+		noteTouch(event, true);
 		if (event.pointerType === 'touch' && !$touchSeen) touchSeen.set(true);
 		if (!buttonsShown) return;
 		const id = buttonOf(event.target);
@@ -352,7 +339,7 @@
 	 */
 	function onPointerUp(event) {
 		if (/** @type {any} */ (event)[TOUCH_ACTION_EVENT]) return;
-		noteTouchUp(event);
+		noteTouch(event, false);
 		const held = buttonTouches.get(event.pointerId);
 		if (held) {
 			buttonTouches.delete(event.pointerId);
@@ -387,9 +374,7 @@
 		window.addEventListener('pointerup', onPointerUp, true);
 		window.addEventListener('pointercancel', onPointerUp, true);
 		window.addEventListener('blur', releaseButtons);
-		window.addEventListener('blur', forgetFingers);
 		return () => {
-			window.removeEventListener('blur', forgetFingers);
 			window.removeEventListener('pointerdown', onPointerDownCapture, true);
 			window.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('pointermove', onPointerMove);
@@ -418,7 +403,7 @@
 {#if shown}
 	<!-- presentation only, and never in the way: the halves catch nothing (the window
 	     listeners above decide), so a HUD button under a thumb still wins. -->
-	<div id="touch-play" class="touch-play" class:faded data-faded={faded ? 'true' : 'false'} aria-hidden="true">
+	<div id="touch-play" class="touch-play" class:faded data-faded={faded} aria-hidden="true">
 		{#if stickLive && stickItem && !stickItem.hidden && !sticks.move}
 			<div
 				class="touch-stick-rest"
@@ -461,7 +446,7 @@
 {/if}
 
 {#if buttonsShown}
-	<div id="touch-actions" class="touch-actions" class:in-editor={!playing} class:faded data-faded={faded ? 'true' : 'false'}>
+	<div id="touch-actions" class="touch-actions" class:in-editor={!playing} class:faded>
 		{#each spec.actions as action (action.id)}
 			{@const item = layout.items['btn:' + action.id]}
 			{#if item && !item.hidden}
@@ -569,12 +554,10 @@
 	/* play-hud-options: Auto-hide fades the look only (the input stays live) */
 	.touch-play,
 	.touch-actions {
-		transition: opacity 150ms ease-out;
+		transition: opacity 0.5s;
 	}
-	.touch-play.faded,
-	.touch-actions.faded {
+	.faded {
 		opacity: 0;
-		transition-duration: 600ms;
 	}
 	.play-exit {
 		position: fixed;

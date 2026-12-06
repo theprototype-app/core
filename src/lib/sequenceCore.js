@@ -54,7 +54,7 @@
 // editing a sequence would have broken a newer peer's track). Only id/name/muted/items are
 // made safe; the rest rides through verbatim, and the player and editor skip the track.
 
-import { normalizeCurve, isCurveType, sampleCurve } from './curveCore.js';
+import { normalizeCurve, isCurveType } from './curveCore.js';
 
 export const TRACK_KINDS = /** @type {const} */ (['camera', 'anim', 'audio', 'event', 'prop', 'caption', 'video', 'title']);
 

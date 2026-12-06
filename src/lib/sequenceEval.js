@@ -3,6 +3,7 @@
 // Timeline editor, the cut runtime and the AI's timeline tools use it, and they are all lazy, so it rides the
 // sequence-run file; sequenceCore keeps the document rules (normalize, names, captions) the boot needs.
 import { DEFAULT_DURATION, DEFAULT_FPS, MIN_DURATION, clamp, isTrackKind, num } from './sequenceCore';
+import { sampleCurve } from './curveCore.js';
 
 // ---- evaluation ---------------------------------------------------------------
 

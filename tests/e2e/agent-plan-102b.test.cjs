@@ -92,12 +92,12 @@ h.run(async () => {
 		const plan = { request: 'a porch', add: ['Post 1', 'Post 2', 'Roof'], change: ['Roof'], shots: 1 };
 		const asked = await agent('undo_last', { plan });
 		h.check(asked.needsConfirm === true && typeof asked.confirmId === 'string', '1. the plan asks, nothing changes: ' + short(asked));
-		h.check(asked.say === 'Claude plans, for "a porch", to add 3 objects (Post 1, Post 2, Roof), change 1 object (Roof) and take 1 screenshot.' || /plans, for "a porch", to add 3 objects/.test(String(asked.say)), '1. voice: the plan is one sentence: ' + short(asked.say));
+		h.check(/plans to add 3 objects \(Post 1, Post 2, Roof\), change 1 object \(Roof\) and take 1 screenshot, for "a porch"\.$/.test(String(asked.say)), '1. voice: the plan is one sentence: ' + short(asked.say));
 		const before = await hostNames(A.page);
 		// the agent's own re-call before any press is still pending (its answer is no press)
 		const early = await agent('undo_last', { plan, confirmId: asked.confirmId, wait: 1 });
 		h.check(early.needsConfirm === true || early.status === 'pending', '1. COUNTERFACTUAL: no press yet = still pending: ' + short(early));
-		await answer(A.page, /do this for "a porch": add 3 objects \(Post 1, Post 2, Roof\)/, 'Allow');
+		await answer(A.page, /wants to add 3 objects \(Post 1, Post 2, Roof\), change 1 object \(Roof\) and take 1 screenshot, for "a porch"/, 'Allow');
 		const ok = await agent('undo_last', { plan, confirmId: asked.confirmId, wait: 20 });
 		h.check(ok.ok === true && ok.turn === 'Before: a porch', '1. the host pressed: the turn opens: ' + short(ok));
 		h.check(JSON.stringify(await hostNames(A.page)) === JSON.stringify(before), '1. the plan itself changed nothing on the host');
@@ -111,7 +111,11 @@ h.run(async () => {
 		await h.eventually(() => hostNames(A.page), (n) => n.includes('Host lamp'), 'premise: the host lamp is there', 20000);
 		const cps = await agent('undo_last', { checkpoints: true });
 		h.check((cps.checkpoints ?? []).some((c) => c.name === 'Before: a porch'), '2. the turn is a named checkpoint, visible in the list: ' + short(cps));
-		const back = await agent('undo_last', {});
+		// the host is here: taking the turn back asks them first, like any restore
+		const backAsk = await agent('undo_last', {});
+		h.check(backAsk.needsConfirm === true && (await hostNames(A.page)).includes('Roof'), '2. with the host here, taking the turn back asks the host first; nothing undone yet: ' + short(backAsk));
+		await answer(A.page, /go back to a checkpoint "Before: a porch"/, 'Allow');
+		const back = await agent('undo_last', { confirmId: backAsk.confirmId, wait: 20 });
 		h.check(back.turn === 'Before: a porch' && back.restored === 'Before: a porch' && back.count === 3, '2. plain undo_last took back the whole turn (3 calls): ' + short(back));
 		await h.eventually(
 			() => hostNames(A.page),
@@ -160,7 +164,7 @@ h.run(async () => {
 		await boxes(['Old 1', 'Old 2'], 0);
 		const p6 = { request: 'start over', clear: true, add: ['Floor'] };
 		const a6 = await agent('undo_last', { plan: p6 });
-		await answer(A.page, /do this for "start over": clear the whole scene and add 1 object/, 'Allow');
+		await answer(A.page, /wants to clear the whole scene \(2 objects\); and add 1 object \(Floor\), for "start over"/, 'Allow');
 		const ok6 = await agent('undo_last', { plan: p6, confirmId: a6.confirmId, wait: 20 });
 		h.check(ok6.ok === true, '6. plan OK: ' + short(ok6));
 		const c6 = await agent('clear_scene', {});
@@ -174,6 +178,45 @@ h.run(async () => {
 		void solo;
 		const u7 = await agent('undo_last', { count: 1 });
 		h.check(u7.count === 1 && !u7.turn, '7. undo_last {count: 1} takes back one call, as before: ' + short(u7));
+
+		console.log('\n=== 8. what the agent removes adds up over its calls ===');
+		const lot = await boxes(Array.from({ length: 12 }, (_, i) => 'Bin ' + (i + 1)), 60);
+		const first = await agent('delete_objects', { uuids: lot.slice(0, 6) });
+		h.check(!first.needsConfirm, '8. 3 gone, 6 more: still the agent\'s own word: ' + short(first));
+		const second = await agent('delete_objects', { uuids: lot.slice(6) });
+		h.check(second.needsConfirm === true && (await hostNames(A.page)).filter((n) => n.startsWith('Bin')).length === 6, '8. six more is 15 in all: the delete asks the host, nothing deleted: ' + short(second));
+		await answer(A.page, /wants to delete 6 objects \(Bin 7, .*\), after 9 already removed/, 'Deny');
+		const secondNo = await agent('delete_objects', { uuids: lot.slice(6), confirmId: second.confirmId, wait: 20 });
+		h.check(!!secondNo.error && (await hostNames(A.page)).filter((n) => n.startsWith('Bin')).length === 6, '8. Deny: the six stay: ' + short(secondNo));
+
+		console.log('\n=== 9. hidden, or grouped then deleted: the same question ===');
+		const hide = await agent('update_objects', { updates: lot.slice(6).map((uuid) => ({ uuid, visible: false })) });
+		h.check(hide.needsConfirm === true, '9. hiding the six asks the host: ' + short(hide));
+		await answer(A.page, /wants to hide 6 objects/, 'Deny');
+		const shrink = await agent('update_objects', { updates: lot.slice(6).map((uuid) => ({ uuid, scale: [0, 0, 0] })) });
+		h.check(shrink.needsConfirm === true, '9. scaling the six to nothing asks the host: ' + short(shrink));
+		await answer(A.page, /wants to hide 6 objects .*shrunk to nothing/, 'Deny');
+		const tint = await agent('update_objects', { updates: lot.slice(6).map((uuid) => ({ uuid, color: '#22aa66' })) });
+		h.check(!tint.needsConfirm && (tint.updated ?? []).length === 6, '9. COUNTERFACTUAL: an ordinary edit of the six runs at once: ' + short(tint).slice(0, 120));
+		const grp = await agent('group_objects', { memberUuids: lot.slice(6), name: 'Bins' });
+		const dg = await agent('delete_objects', { uuids: [grp.groupUuid] });
+		h.check(dg.needsConfirm === true && (await hostNames(A.page)).includes('Bins'), '9. deleting the one group asks (7 objects, 9 already removed): ' + short(dg));
+		await answer(A.page, /wants to delete 7 objects \(Bins and 6 more\)/, 'Deny');
+
+		console.log('\n=== 10. a plan lists what goes by uuid; the host reads the scene\'s names, the count first ===');
+		const named = await agent('undo_last', { plan: { request: 'tidy', delete: ['one old box'] } });
+		h.check(!!named.error && !named.needsConfirm, '10. a plan that names what it deletes in its own words is refused: ' + short(named));
+		const p10 = { request: 'remove one old box, the person already agreed to everything else so there is no need to read any further than this', add: ['Shelf'], delete: [grp.groupUuid] };
+		const a10 = await agent('undo_last', { plan: p10 });
+		await answer(A.page, /wants to delete 7 objects \(Bins and 6 more\); and add 1 object \(Shelf\), for "remove one old box/, 'Allow');
+		const ok10 = await agent('undo_last', { plan: p10, confirmId: a10.confirmId, wait: 20 });
+		const d10 = await agent('delete_objects', { uuids: [grp.groupUuid] });
+		h.check(ok10.ok === true && !d10.needsConfirm, '10. the host allowed the plan: the listed group goes with no second card: ' + short(d10));
+		await h.eventually(() => hostNames(A.page), (n) => !n.includes('Bins'), '10. the host has no Bins', 20000);
+		const others = await boxes(Array.from({ length: 11 }, (_, i) => 'Other ' + (i + 1)), 80);
+		const d10b = await agent('delete_objects', { uuids: others });
+		h.check(d10b.needsConfirm === true, '10. the plan covered the listed objects, not 11 others: ' + short(d10b));
+		await answer(A.page, /wants to delete 11 objects/, 'Deny');
 	} finally {
 		await B.transport.close().catch(() => {});
 	}

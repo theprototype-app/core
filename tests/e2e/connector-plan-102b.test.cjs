@@ -42,7 +42,7 @@ h.run(async () => {
 	console.log('\n=== 1. the plan card, Change ===');
 	const plan = { request: 'two posts', add: ['Post A', 'Post B'] };
 	const a1 = await call('undo_last', { plan });
-	h.check(a1.needsConfirm === true && /plans, for "two posts", to add 2 objects \(Post A, Post B\)\.$/.test(String(a1.say)), '1. the plan asks, one sentence: ' + short(a1));
+	h.check(a1.needsConfirm === true && /plans to add 2 objects \(Post A, Post B\), for "two posts"\.$/.test(String(a1.say)), '1. the plan asks, one sentence: ' + short(a1));
 	const card = page.locator('.tp-toast').filter({ hasText: 'for "two posts"' }).last();
 	await card.waitFor({ timeout: 20000 });
 	const buttons = await card.getByRole('button').allInnerTexts();
@@ -84,6 +84,61 @@ h.run(async () => {
 	await press('clear the scene', 'Clear');
 	const done = await call('clear_scene', { confirm: true, confirmId: clr.confirmId, wait: 10 });
 	h.check(Number(done.cleared) >= 2 && (await names()).length === 0, '4. Clear: the scene is empty: ' + short(done));
+
+	console.log('\n=== 5. what the AI removes adds up over its calls ===');
+	const made = await call('create_objects', { objects: Array.from({ length: 12 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'Crate ' + (i + 1), position: [i, 0.5, 4] })) });
+	const crates = (made.created ?? []).map((c) => c.uuid);
+	h.check(crates.length === 12, 'premise: 12 crates: ' + short(made).slice(0, 80));
+	const d6 = await call('delete_objects', { uuids: crates.slice(0, 6) });
+	h.check(!d6.needsConfirm && Number(d6.deleted) === 6, '5. a first delete of 6 runs at once: ' + short(d6));
+	const d12 = await call('delete_objects', { uuids: crates.slice(6) });
+	h.check(d12.needsConfirm === true && (await names()).filter((n) => n.startsWith('Crate')).length === 6, '5. six more is 12 in all: the second delete asks, nothing deleted: ' + short(d12));
+	const sum = page.locator('.tp-toast').filter({ hasText: 'It has already removed 6.' }).last();
+	await sum.waitFor({ timeout: 20000 });
+	h.check(/wants to delete 6 objects \(Crate 7, .*Crate 12\)\. It has already removed 6\. Only you can allow this\./.test(await sum.innerText()), '5. the card says what goes and what already went: ' + short(await sum.innerText()));
+	await press('It has already removed 6.', 'Cancel');
+	const d12no = await call('delete_objects', { uuids: crates.slice(6), confirmId: d12.confirmId, wait: 10 });
+	h.check(d12no.cancelled === true && (await names()).filter((n) => n.startsWith('Crate')).length === 6, '5. Cancel: the six stay: ' + short(d12no));
+
+	console.log('\n=== 6. hiding many is asked like a delete; a group counts with what is inside ===');
+	const hid = await call('update_objects', { updates: crates.slice(6).map((uuid) => ({ uuid, visible: false })) });
+	h.check(hid.needsConfirm === true, '6. hiding 6 after 6 removed asks: ' + short(hid));
+	const shown = () =>
+		page.evaluate(() => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return (g?.children ?? []).filter((c) => c.name.startsWith('Crate') && c.visible).length;
+		});
+	h.check((await shown()) === 6, '6. nothing hidden before the press');
+	const recolor = await call('update_objects', { updates: crates.slice(6).map((uuid) => ({ uuid, color: '#aa3311' })) });
+	h.check(!recolor.needsConfirm && (recolor.updated ?? []).length === 6, '6. COUNTERFACTUAL: an ordinary edit of the same six runs at once: ' + short(recolor).slice(0, 120));
+	await press('wants to hide 6 objects', 'Hide');
+	const hidden = await call('update_objects', { updates: [], confirmId: hid.confirmId, wait: 10 });
+	h.check((hidden.updated ?? []).length === 6 && (await shown()) === 0, '6. Hide: the six the card named are hidden (the re-call\'s own list is not read): ' + short(hidden).slice(0, 160));
+	const grp = await call('group_objects', { memberUuids: crates.slice(6), name: 'Crates' });
+	const more = await call('create_objects', { objects: Array.from({ length: 6 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'Bin ' + (i + 1), position: [i, 0.5, 8], parentUuid: grp.groupUuid })) });
+	h.check((more.created ?? []).length === 6 && typeof grp.groupUuid === 'string', 'premise: a group of 12: ' + short(grp).slice(0, 100));
+	const dg = await call('delete_objects', { uuids: [grp.groupUuid] });
+	h.check(dg.needsConfirm === true && (await names()).includes('Crates'), '6. deleting the one group of 12 asks: ' + short(dg));
+	const gcard = page.locator('.tp-toast').filter({ hasText: 'wants to delete 13 objects' }).last();
+	await gcard.waitFor({ timeout: 20000 });
+	await press('wants to delete 13 objects', 'Cancel');
+
+	console.log('\n=== 7. a plan lists what goes by uuid; the card shows the scene\'s own names ===');
+	const byName = await call('undo_last', { plan: { request: 'tidy', delete: ['one old box'] } });
+	h.check(!!byName.error && !byName.needsConfirm, '7. a plan that names what it deletes in its own words is refused: ' + short(byName));
+	const p7 = { request: 'remove one old box', delete: [grp.groupUuid] };
+	const a7 = await call('undo_last', { plan: p7 });
+	h.check(/plans to delete 13 objects \(Crates and 12 more\), for "remove one old box"\.$/.test(String(a7.say)), '7. the card counts and names what really goes, first: ' + short(a7.say));
+	await press('for "remove one old box"', 'OK');
+	const ok7 = await call('undo_last', { plan: p7, confirmId: a7.confirmId, wait: 10 });
+	const d7 = await call('delete_objects', { uuids: [grp.groupUuid] });
+	h.check(ok7.ok === true && !d7.needsConfirm && !(await names()).includes('Crates'), '7. OK: the listed group goes with no second card: ' + short(d7));
+	await mk('Late', 0);
+	const big = await call('create_objects', { objects: Array.from({ length: 11 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', name: 'Other ' + (i + 1), position: [i, 0.5, 12] })) });
+	const d7b = await call('delete_objects', { uuids: (big.created ?? []).map((c) => c.uuid) });
+	h.check(d7b.needsConfirm === true, '7. the OK covered the listed objects, not 11 others: ' + short(d7b));
+	await press('wants to delete 11 objects', 'Cancel');
 
 	await h.finish(browser);
 });

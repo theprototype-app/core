@@ -224,7 +224,7 @@ function promptHere(text, answer, no = 'Deny', more = []) {
  * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
  * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
  *   never lends its app, grants or questions to it (absent = the running connector call, as before)
- * @param {{hostOnly?: boolean}} [only] 102b: `hostOnly` = when the question is relayed, the host alone is asked (not the admins)
+ * @param {{hostOnly?: boolean}} [only] `hostOnly` (roadmap 102b) = when the question is relayed, the host alone is asked (not the admins)
  * @returns {Promise<any>} the tool's result
  */
 export async function gateScenewide(tool, args, change, caller, only) {

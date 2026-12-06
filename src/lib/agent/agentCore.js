@@ -139,7 +139,7 @@ export function toolName(tool) {
  * @property {() => Promise<void>} leave
  * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
  *   agent-only tools (run locally, never batched — they change no shared scene state)
- * @property {(name: string, isEdit: boolean) => any} [gate] 56: the chat inbox's say on a call — null runs
+ * @property {(name: string, isEdit: boolean, args?: any) => any} [gate] 56: the chat inbox's say on a call — null runs
  *   it, anything else is the answer (a Stopped request → `cancelled`; a viewer's request → refused edits)
  * @property {() => number} [now]
  * @property {(fn: () => void, ms: number) => any} [setTimer]
@@ -281,7 +281,8 @@ export function createAgentCore(deps) {
 	/** @param {string} name @param {any} args @param {AgentCall} [call] */
 	async function run(name, args, call) {
 		const real = resolved(name, args);
-		const held = deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real));
+		// team-demo-fixes: the gate may wait (a destructive call in another agent's request asks this agent's owner)
+		const held = await deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real), args);
 		if (held) return held;
 		if (extra[real]) {
 			try {

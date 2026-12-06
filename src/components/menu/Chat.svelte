@@ -15,6 +15,7 @@
 	import { dockTab } from '$lib/dockMenu';
 	import ChatSession from './ChatSession.svelte';
 	import ChatAssistant from './ChatAssistant.svelte';
+	import ChatActivity from './ChatActivity.svelte';
 	import ChatHistory from './ChatHistory.svelte';
 	import { chatHidden, chatTab, chatUnread, chatMentioned, showToastById } from '../../stores/appStore';
 	import { chatHintOnce } from '$lib/chat/chatHint.js'; // uir-int: the release's first-use hint
@@ -75,11 +76,13 @@
 	// ---- the tabs -----------------------------------------------------------------------------------
 	const TABS = [
 		{ id: 'session', label: 'Session', icon: 'message-square' },
-		{ id: 'assistant', label: 'Assistant', icon: 'sparkles' }
+		{ id: 'assistant', label: 'Assistant', icon: 'sparkles' },
+		// team-demo-fixes: what each agent is doing, with Stop and Stop all (Team demo 3 step 8: Stop was not found)
+		{ id: 'activity', label: 'Activity', icon: 'activity' }
 	] as const;
 	/** @type {HTMLElement[]} */
 	const tabEls: HTMLElement[] = [];
-	function pick(id: 'session' | 'assistant') {
+	function pick(id: 'session' | 'assistant' | 'activity') {
 		if (id !== $chatTab) chatTab.set(id);
 		historyOpen = false;
 	}
@@ -113,7 +116,12 @@
 		}
 		return false;
 	});
-	const dots = $derived({ session: $chatUnread > 0, assistant: aiReplyUnseen || agentUnseen });
+	const dots = $derived({
+		session: $chatUnread > 0,
+		assistant: aiReplyUnseen || agentUnseen,
+		// team-demo-fixes: an agent at work shows on the Activity tab, so Stop is one tap from wherever the window is
+		activity: Object.values($agentChatState.agents).some((a: any) => a?.status === 'working')
+	});
 
 	// ---- header actions -------------------------------------------------------------------------------
 	const agentId = $derived($chatTarget?.kind === 'agent' ? $chatTarget.id : null);
@@ -248,7 +256,7 @@
 						id={'chat-tab-' + t.id}
 						class="chat-tab"
 						aria-selected={tab === t.id}
-						aria-controls={t.id === 'session' ? 'chat-session' : 'ai-assistant-window'}
+						aria-controls={t.id === 'session' ? 'chat-session' : t.id === 'activity' ? 'chat-activity' : 'ai-assistant-window'}
 						tabindex={tab === t.id ? 0 : -1}
 						onclick={() => pick(t.id)}
 						onkeydown={(e) => tabKey(e, i)}
@@ -261,7 +269,7 @@
 								class:mention={t.id === 'session' && $chatMentioned}
 								role="img"
 								data-unread={t.id}
-								aria-label={t.id === 'session' ? $chatUnread + ' unread' : 'New reply'}
+								aria-label={t.id === 'session' ? $chatUnread + ' unread' : t.id === 'activity' ? 'An agent is working' : 'New reply'}
 							></span>
 						{/if}
 					</button>
@@ -277,6 +285,7 @@
 					/>
 				{/if}
 				<ChatSession visible={tab === 'session'} />
+				<ChatActivity visible={tab === 'activity'} />
 				<ChatAssistant
 					bind:this={assistant}
 					bind:welcome

@@ -9,6 +9,8 @@
 //   cancel    → agent          {cancel: requestId, chatId, from, to}            (Stop)
 //   status    agent → all      {from, status: listening|working|away, muted?, chatId?, mode?: mcp|repl, model?}
 //   mute      host → agent     {from, to, mute: bool}                            (the agent page obeys)
+//   halt      → agent(s)       {halt: true, from, to: agentId | 'agents'}       (team-demo-fixes: Activity Stop /
+//                              Stop all — stops the agent's work whatever started it, a request or team files)
 //   backlog   window → window  {backlog: [msg…]}                                 (late joiner, the one relay)
 // Every peer sees every message (F1: the session reads the thread); only the agent page ACTS on
 // one. The window keeps a reducer over them: chats keyed by chatId, messages merged by id (a
@@ -88,12 +90,13 @@ export const samePeer = (a, b) => typeof a === 'string' && typeof b === 'string'
  * What a wire message is. Cancel / status / mute / backlog are CONTROL (they change state,
  * not the thread); the rest are thread messages.
  * @param {any} d
- * @returns {'backlog'|'cancel'|'status'|'mute'|'ask'|'cli'|'reply'|'request'|null}
+ * @returns {'backlog'|'cancel'|'halt'|'status'|'mute'|'ask'|'cli'|'reply'|'request'|null}
  */
 export function kindOf(d) {
 	if (!d || typeof d !== 'object') return null;
 	if (Array.isArray(d.backlog)) return 'backlog';
 	if (d.cancel !== undefined) return 'cancel';
+	if (d.halt !== undefined) return 'halt';
 	if (d.status !== undefined) return 'status';
 	if (d.mute !== undefined) return 'mute';
 	if (d.ask !== undefined) return 'ask';
@@ -112,10 +115,14 @@ export function isAgentChatWire(d) {
 	if (!d || typeof d !== 'object') return false;
 	const k = kindOf(d);
 	if (!k) return false;
+	// fable-read-870: halt rides alone: the agent page reads `halt` first, so a message that is also a cancel / mute /
+	// status would stop every agent while the window showed something smaller
+	if (d.halt !== undefined && k !== 'halt') return false;
 	if (k === 'backlog') return d.backlog.length <= BACKLOG_CAP;
 	if (k === 'status') return STATUSES.includes(d.status) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'cancel') return isId(d.cancel) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'mute') return typeof d.mute === 'boolean' && isId(d.to);
+	if (k === 'halt') return d.halt === true && isId(d.to) && d.mute === undefined && d.status === undefined && d.id === undefined;
 	return isId(d.id) && isId(d.chatId) && (d.text === undefined || typeof d.text === 'string');
 }
 
@@ -280,6 +287,23 @@ export function applyAgentChat(state, fromPeer, d, now = Date.now()) {
 		return { ...state, agents: { ...state.agents, [d.from]: row } };
 	}
 	if (kind === 'mute') return state; // the AGENT obeys it and says so in its status — that is what we show
+	if (kind === 'halt') {
+		// team-demo-fixes: Stop (one agent) / Stop all ('agents'): every running request to it reads as stopped, and its
+		// Activity row says who stopped it (the agent page obeys and refuses its own edits until its next message)
+		if (d.halt !== true || !isId(d.to)) return state;
+		const all = d.to === 'agents';
+		let next = state;
+		for (const chat of Object.values(state.chats)) {
+			if (!all && !samePeer(chat.agent, d.to)) continue;
+			const run = runningRequest(chat);
+			if (!run) continue;
+			const messages = chat.messages.map((/** @type {any} */ x) => (x.id === run.id ? { ...x, cancelled: true, cancelledBy: d.from } : x));
+			next = { ...next, chats: { ...next.chats, [chat.id]: { ...chat, messages } } };
+		}
+		const agents = { ...next.agents };
+		for (const k of Object.keys(agents)) if (all || samePeer(k, d.to)) agents[k] = { ...agents[k], stoppedBy: d.from, stoppedAt: now };
+		return { ...next, agents };
+	}
 	if (kind === 'cancel') {
 		if (!isId(d.cancel)) return state;
 		let next = state;

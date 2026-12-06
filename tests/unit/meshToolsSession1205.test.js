@@ -221,3 +221,57 @@ describe('fw-mesh-tools T8: the session block does not repeat the rows', () => {
 		expect(Array.isArray(r.session.picked.items)).toBe(true);
 	});
 });
+
+// mesh-tools-tail (6 Dec): separate / knife / duplicate while the person's Edit Mesh is open, and undo + redo over them
+describe("mesh-tools-tail: the new ops in the person's Edit Mesh", () => {
+	const trisOf = (o) => fe.facePartitionOf(o.geometry).tris.length;
+	it('separate with session "close": one step; undo takes both halves back, redo brings both again', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		await call(b, { session: 'keep', select: { normal: 'right' }, ops: [{ op: 'duplicate', distance: 0.5 }] });
+		expect(trisOf(b)).toBe(14);
+		const r = await call(b, { session: 'close', select: { normal: 'bottom' }, ops: [{ op: 'separate' }] });
+		const uuid = r.updated[0].ops[0].created.uuid;
+		expect(get(fe.faceEditObject)).toBe(null);
+		expect(trisOf(b)).toBe(12);
+		// Done sealed the session INTO this call's step: one undo is the whole Edit Mesh session, oldest step first
+		const top = get(history.undoStack).at(-1);
+		expect(top.entries.map((e) => e.kind)).toEqual(['session', 'meshgeo', 'create']);
+		history.undo();
+		expect(group.children.some((c) => c.uuid === uuid)).toBe(false);
+		expect(trisOf(b)).toBe(12);
+		b.geometry.computeBoundingBox();
+		expect(b.geometry.boundingBox.max.x).toBeCloseTo(0.5, 5); // the duplicate is back too: before the session
+		history.redo();
+		expect(group.children.some((c) => c.uuid === uuid)).toBe(true);
+		expect(trisOf(b)).toBe(12);
+		b.geometry.computeBoundingBox();
+		expect(b.geometry.boundingBox.max.x).toBeCloseTo(1, 5); // the copy stands 0.5 m out again
+		expect(b.geometry.boundingBox.min.y).toBeCloseTo(-0.5, 5);
+	});
+	it('BASE ORDER (an old op too): extrude in the session, then inset + "close": undo = before the session, redo = after the inset', async () => {
+		const b = box();
+		await call(b, { session: 'keep', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.5 }] });
+		const mid = trisOf(b);
+		await call(b, { session: 'close', select: { normal: 'top' }, ops: [{ op: 'inset', amount: 0.3 }] });
+		const end = trisOf(b);
+		expect(end).toBeGreaterThan(mid);
+		history.undo();
+		expect(trisOf(b)).toBe(12);
+		history.redo();
+		expect(trisOf(b)).toBe(end);
+	});
+	it('knife in the open session: their undo takes the cut back, redo brings it again', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		const r = await call(b, { session: 'keep', ops: [{ op: 'knife', points: [[-0.2, 0.5, -0.8], [0.2, 0.5, 0.8]] }] });
+		expect(r.error).toBeUndefined();
+		const cut = trisOf(b);
+		expect(cut).toBeGreaterThan(12);
+		expect(get(fe.faceEditObject)).toBe(b.uuid);
+		history.undo();
+		expect(trisOf(b)).toBe(12);
+		history.redo();
+		expect(trisOf(b)).toBe(cut);
+	});
+});

@@ -457,10 +457,24 @@ export function endHistorySession(mode = 'collapse', label = 'Mesh edit') {
 		// sessions take the composite path below, which replays each sub-entry
 		// through its own kind
 		if (!sameState(first.before, last.after))
-			recordEntry({ kind: 'meshgeo', uuid: first.uuid, before: first.before, after: last.after });
+			recordSealed({ kind: 'meshgeo', uuid: first.uuid, before: first.before, after: last.after });
 		return;
 	}
-	recordEntry({ kind: 'session', label, entries, before: 'before', after: 'after' });
+	recordSealed({ kind: 'session', label, entries, before: 'before', after: 'after' });
+}
+
+/**
+ * mesh-tools-tail: the sealed session's entry. Inside an open batch (an agent call that runs its ops in the person's
+ * Edit Mesh and then presses Done) it goes FIRST: the session's steps were on the stack before the batch opened, so
+ * they are older than everything the batch holds. Pushed last, undo unwound the session before the call's own ops and
+ * redo replayed the ops before the session: both left the mesh as it was before the call's ops, not before / after
+ * the step.
+ * @param {any} entry
+ */
+function recordSealed(entry) {
+	if (!batch || !batch.length || applying) return recordEntry(entry);
+	tellRecorded(entry);
+	batch.unshift(entry);
 }
 
 /** @param {any} entry */

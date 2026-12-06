@@ -5,7 +5,7 @@
 // Runs against a built app (scripts/serve-build.cjs); a dev server ships no policy, so it is RED (FIXTURE MISSING, rc 2) there.
 const h = require('./helpers.cjs');
 h.run(async () => {
-	const browser = await h.launch();
+	const browser = await h.launch({ args: h.AUDIO_ARGS });
 	const collect = () => {
 		window.__csp = [];
 		document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
@@ -75,6 +75,34 @@ h.run(async () => {
 		return out;
 	}, ktx2Files);
 	h.check(ktx2.every((r) => r.ok && r.width === size), 'the KTX2 transcoder starts and transcodes ETC1S + UASTC under the policy (' + JSON.stringify(ktx2) + ')');
+
+	// the scene's sound tap (moment buffer) runs on its AudioWorklet under the policy. The build used to inline the small
+	// worklet module as a data: URL, which script-src (self, wasm-unsafe-eval, blob:) refuses; the tap then fell back to
+	// the ScriptProcessor path. It is loaded from a Blob URL of its ?raw source now (lane csp-worklet).
+	const tap = await page.evaluate(async () => {
+		const t = /** @type {any} */ (window).__tp.test.v1;
+		const ctx = t.audioEngine.ensureAudioContext();
+		const o = ctx.createOscillator();
+		const g = ctx.createGain();
+		g.gain.value = 0.1;
+		o.connect(g).connect(t.audioEngine.bus('sfx'));
+		o.start();
+		/** @type {any} */ (window).__cspTone = o;
+		t.isLocked.set(true);
+		const until = performance.now() + 30000;
+		while (performance.now() < until) {
+			const a = t.momentBuffer?.state()?.audio;
+			if (a?.listening && a.path !== 'none') break;
+			await new Promise((r) => setTimeout(r, 250));
+		}
+		await new Promise((r) => setTimeout(r, 1500));
+		const a = t.momentBuffer?.state()?.audio ?? null;
+		o.stop();
+		t.isLocked.set(false);
+		return { ctx: ctx.state, audio: a && { listening: a.listening, path: a.path, blocks: a.blocks, lastError: a.lastError } };
+	});
+	h.check(tap.ctx === 'running' && !!tap.audio?.listening, 'premise: the scene sound ring listens (' + JSON.stringify(tap) + ')');
+	h.check(tap.audio?.path === 'worklet' && !tap.audio.lastError && tap.audio.blocks > 0, 'the scene sound tap runs on its AudioWorklet under the policy, not the script fallback (' + JSON.stringify(tap.audio) + ')');
 
 	const before = await page.evaluate(() => window.__csp.slice());
 	h.check(before.length === 0, 'no policy violations while the app ran (' + JSON.stringify(before) + ')');

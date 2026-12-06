@@ -108,6 +108,8 @@ const PAGES = {
 		{ id: 'wire-color', kind: 'color', set: '#112233', key: 'viewPrefs', want: field('wireColor', '#112233'), def: (raw) => raw === null || json(raw)?.wireColor === '#9aa4b0' },
 		{ id: 'outline-color', kind: 'color', set: '#445566', key: 'viewPrefs', want: field('outlineColor', '#445566'), def: (raw) => raw === null || json(raw)?.outlineColor === '#353535' },
 		{ id: 'edit-wire-mode', kind: 'seg', set: 'custom', key: 'viewPrefs', want: field('editWireColor', '#2f81f7'), def: (raw) => raw === null || json(raw)?.editWireColor === 'auto' },
+		{ id: 'vertex-dot-size', kind: 'range', set: '2', key: 'vertexHandleScale', want: '2', def: absentOr('1') },
+		{ id: 'tri-wire', kind: 'toggle', key: 'meshEditTriWire', want: 'true', def: absentOr('false') },
 		// the grid rows are gated on the modern style + grid on: drive them before those two
 		{ id: 'placeholder-grid-size', kind: 'num', set: '1', key: 'placeholderGrid', want: field('size', 1), def: (raw) => raw === null || json(raw)?.size === 0.5 },
 		{ id: 'placeholder-grid-color', kind: 'color', set: '#00ff00', key: 'placeholderGrid', want: field('color', '#00ff00'), def: (raw) => raw === null || json(raw)?.color === '#bfe6ff' },

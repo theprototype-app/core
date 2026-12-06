@@ -71,6 +71,8 @@ export const PREFS = Object.freeze(
 			stored: { separate: 'A', all_in_one: 'B', touch_puck: 'C', box: 'D' }
 		},
 		{ name: 'gizmo_size', group: 'gizmo', label: 'Handle size', where: 'Settings > Scene > Gizmo', type: 'enum', values: ['small', 'medium', 'large'], stored: { small: 'S', medium: 'M', large: 'L' } },
+		{ name: 'vertex_dot_size', group: 'gizmo', label: 'Vertex dot size', where: 'Settings > Scene > Colours', type: 'number', min: 0.2, max: 3 },
+		{ name: 'triangulation_wire', group: 'gizmo', label: 'Show triangulation', where: 'Settings > Scene > Colours', type: 'bool' },
 		{ name: 'sidebar_handles', group: 'layout', label: 'Show viewport sidebar handles', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
 		{ name: 'sidebar_handles_dim', group: 'layout', label: 'Dim the handles at rest', where: 'Settings > Interface', type: 'bool' },
 		{ name: 'panels_button', group: 'layout', label: 'Panels button', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
@@ -363,7 +365,7 @@ export const PREFS_NEVER_NOTE =
 	'Never, not even with a question: privacy, safety, consent and permission answers, sign-in, account, AI keys, connection, connected apps, sharing, publishing and payment. Every Settings row has one tier (ask once, prepare, never, read): a Settings page name lists them.';
 
 /**
- * The list as a narrow answer: {count, summary, items, more}. One page holds every row (there are 21).
+ * The list as a narrow answer: {count, summary, items, more}. One page holds every row (there are 23).
  * @param {string} group '' = every group @param {(row: Pref) => any} [read] the value now (absent = values are not shown)
  */
 export function prefsList(group, read) {

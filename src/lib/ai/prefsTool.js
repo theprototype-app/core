@@ -23,6 +23,8 @@ import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
 import { speakReplies } from './aiState.js'; // fw-voice-replies: the switch only (a boot leaf: no speech code, no engine config)
+import { vertexHandleScale } from '../meshEdit';
+import { meshEditTriWire } from '../faceEditState';
 import { PREFS, findPref, prefGroup, prefKey, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE, findSetting, settingSections, sectionRows, closestSettings } from './prefsCore.js';
 import { prepareOn, prepareAction } from './prepareCard.js';
 
@@ -50,6 +52,8 @@ export const PREF_BINDINGS = {
 	node_editor_mouse: ofStore(flowMouseBindings),
 	gizmo_style: ofStore(gizmoStyle),
 	gizmo_size: ofStore(gizmoSize),
+	vertex_dot_size: ofStore(vertexHandleScale),
+	triangulation_wire: ofStore(meshEditTriWire),
 	sidebar_handles: ofStore(sidebarHandlesMode),
 	sidebar_handles_dim: ofStore(sidebarHandlesDim),
 	panels_button: ofStore(panelsButtonMode),

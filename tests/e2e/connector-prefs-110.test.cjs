@@ -109,7 +109,7 @@ h.run(async () => {
 	const before = (await toasts()).length;
 	const list = await call(SHOW, pref());
 	const items = res(list).items ?? [];
-	h.check(res(list).count === 21 && items.length === 21 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 21 rows (1.93: + speak_replies), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
+	h.check(res(list).count === 23 && items.length === 23 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 23 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
 	h.check(items.every((i) => !('value' in i)) && /hidden/.test(String(res(list).summary?.values)), 'no value is shown before the person has answered');
 	h.check(/Never, not even with a question: privacy, safety/.test(String(res(list).summary?.never)), 'the list says what is never changed');
 	const controls = await call(SHOW, pref('controls'));
@@ -144,6 +144,13 @@ h.run(async () => {
 	const list2 = await call(SHOW, pref('gizmo'));
 	const g2 = Object.fromEntries((res(list2).items ?? []).map((i) => [i.name, i.value]));
 	h.check(g2.gizmo_style === 'box' && g2.gizmo_size === 'medium' && res(list2).summary?.values === 'shown', `the list shows the values in the call's own words (${short(g2)})`);
+	// Q27: the two mesh-edit display rows go through the same question (already Always) and write the toolbar's own keys
+	const dot = await call(SHOW, pref('vertex_dot_size', 2));
+	const tri = await call(SHOW, pref('triangulation_wire', true));
+	const keys = await page.evaluate(() => [localStorage.getItem('vertexHandleScale'), localStorage.getItem('meshEditTriWire')]);
+	h.check(!res(dot).needsConfirm && res(dot).value === 2 && res(tri).value === true && keys[0] === '2' && keys[1] === 'true', `vertex dot size and triangulation wire apply and are stored (${short(keys)})`);
+	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
+	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);
 	const gr = await grantsOf('prefs');
 	h.check(gr.length === 1 && gr[0].answer === 'always' && gr[0].app === 'Claude' && /change this device's preferences/.test(gr[0].what), `the grants list names it (${short(gr)})`);
 	const others = await page.evaluate(() => ['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));

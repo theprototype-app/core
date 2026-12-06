@@ -30,13 +30,15 @@ export function confirmRoute(facts) {
 
 /**
  * Whom to ask: the host and every admin, never the asker or another agent.
- * @param {{host: string | null, me: string, open: string[], roleOf?: (id: string) => any, isAgent?: (id: string) => boolean}} facts
+ * `hostOnly` (102b: a plan, a mass delete): the host alone, whatever anyone's role.
+ * @param {{host: string | null, me: string, open: string[], roleOf?: (id: string) => any, isAgent?: (id: string) => boolean, hostOnly?: boolean}} facts
  * @returns {string[]}
  */
 export function confirmTargets(facts) {
 	const out = new Set();
 	const open = new Set(facts.open);
 	if (facts.host && open.has(facts.host) && facts.host !== facts.me) out.add(facts.host);
+	if (facts.hostOnly) return [...out];
 	for (const id of facts.open) {
 		if (id === facts.me || facts.isAgent?.(id)) continue;
 		if (facts.roleOf?.(id) === 'admin') out.add(id);

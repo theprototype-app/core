@@ -10,8 +10,8 @@ import { sceneFilter, cursorOffset, cursorAt, PAGE_MAX, SPATIAL_TESTS, nearGap, 
 import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, aimFront } from './placement.js';
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
 import { foreignConfirm } from './personAsk.js';
-import { pressGate } from './planTurn.js'; // 102b
-import { PLAN_DELETE_N } from '../agent/planCore.js';
+import { pressGate, PRESS_WORDS } from './planTurn.js'; // 102b
+import { PLAN_DELETE_N, AWAY_M } from '../agent/planCore.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
@@ -1424,7 +1424,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 	}
 }
 
-/** 102b: delete_objects args the person's press made (never an agent's) @type {WeakSet<object>} */
+/** 102b: delete_objects / update_objects args the gate let through or the person's press made (never an agent's) @type {WeakSet<object>} */
 const pressedDeletes = new WeakSet();
 
 /** the tools themselves @param {string} name @param {any} args @param {ToolOpts | undefined} opts @param {string} rawName @param {boolean} physics @returns {Promise<any>} */
@@ -1490,6 +1490,15 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'update_objects': {
+				// 102b (roadmap 110 tier): taking objects out of view (hidden, shrunk to nothing, moved far away) counts as removing them
+				if (!pressedDeletes.has(args)) {
+					const asked = await pressGate('update_objects', args, opts, () => {
+						const again = { ...args, confirmId: undefined, wait: undefined };
+						pressedDeletes.add(again);
+						return dispatchAiTool('update_objects', again, opts, rawName, physics);
+					});
+					if (asked) return asked;
+				}
 				const updates = Array.isArray(args?.updates) ? args.updates : [];
 				if (!updates.length) return { error: 'no updates provided' };
 				/** @type {any[]} */
@@ -1509,7 +1518,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'delete_objects': {
-				// 102b (roadmap 110 tier): more than PLAN_DELETE_N objects waits for the person's press (or an OK'd plan)
+				// 102b (roadmap 110 tier): past what the agent's own word may remove, the person's press (or an OK'd plan that lists them)
 				if (!pressedDeletes.has(args)) {
 					const asked = await pressGate('delete_objects', args, opts, () => {
 						// the person pressed: the same uuids, run once (an args object only this module makes: no call can forge it)
@@ -1993,7 +2002,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: "align"}; note on an object leaves a scene note there; uuid "note:<id>" takes note (text), name (title), reply; uuid "layer:<name>" takes name, color, locked (made when new). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: "align"}; note on an object leaves a scene note there; uuid "note:<id>" takes note (text), name (title), reply; uuid "layer:<name>" takes name, color, locked (made when new). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, a scale of 0, a move of more than ' + AWAY_M + ' m) counts as deleting them: past ' + PLAN_DELETE_N + ', ' + PRESS_WORDS + '.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -2074,7 +2083,9 @@ export const AI_TOOLS = [
 							},
 							required: ['uuid']
 						}
-					}
+					},
+					confirmId: { type: 'string', description: 'hiding many: the confirmId a needsConfirm answer gave' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
 				},
 				required: ['updates']
 			}
@@ -2084,7 +2095,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'delete_objects',
-			description: 'Delete objects by uuid. More than ' + PLAN_DELETE_N + ' objects: the person presses Delete in the tab (or OKs a plan listing them, see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
+			description: 'Delete objects by uuid. More than ' + PLAN_DELETE_N + ' objects (counted over your calls, with everything inside each): ' + PRESS_WORDS + ', or list them in a plan first (see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
 			parameters: {
 				type: 'object',
 				properties: { uuids: { type: 'array', items: { type: 'string' } }, confirmId: { type: 'string' }, wait: { type: 'number' } },
@@ -2111,7 +2122,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'clear_scene',
-			description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over. The person presses Clear in the tab (or OKs a plan with clear: true, see undo_last).',
+			description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over: ' + PRESS_WORDS + ' (or a plan with clear: true first, see undo_last).',
 			parameters: {
 				type: 'object',
 				properties: { confirm: { type: 'boolean' }, confirmId: { type: 'string' }, wait: { type: 'number' } }

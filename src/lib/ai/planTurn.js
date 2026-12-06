@@ -1,32 +1,44 @@
 // Roadmap 102b (scout row 12) — PLAN FIRST, AND A WHOLE TURN IS ONE UNDO. The stateful half (planCore.js is the pure one).
 //
-//   undo_last {plan: {request, add, change, delete, clear, shots}}
+//   undo_last {plan: {request, add, change, hide, delete, clear, shots}}
 //        a card in THIS tab reads the plan as one sentence: OK / Change / No (personAsk: never relayed, never applied
 //        without the press). The answer comes back the confirmGate way: {needsConfirm, confirmId} then a call with
-//        {confirmId, wait}.
+//        {confirmId, wait}. delete / hide are uuids: the card shows the scene's own names and counts for them.
 //   OK   opens a TURN for this caller: a named checkpoint "Before: <request>" (the recorder's own, so it takes back only
-//        this caller's calls and a second peer's edits stay), and the plan's delete budget / clear.
-//   undo_last (no count, a turn open) takes back the whole turn: the checkpoint's restore, all or nothing.
+//        this caller's calls and a second peer's edits stay), and the press for the removals the plan LISTS: those
+//        objects, each once, clear once, for PLAN_COVER_MS.
+//   undo_last (no count, a turn open) takes back the whole turn: the checkpoint's restore, all or nothing (with other
+//        people here the host is asked first, as for any restore).
 //
-// The tier rule (roadmap 110, claude:9): clear_scene and a delete_objects of more than PLAN_DELETE_N objects never run on
-// the AI's own `confirm: true`. An OK'd plan that lists them is the person's press; without one the call asks on its own
-// card (Delete / Cancel). Feature unused = nothing changes for any other call.
+// The tier rule (roadmap 110, claude:9): an agent removes at most PLAN_DELETE_N objects on its own word between two
+// presses of the person. Removed = deleted (delete_objects, with everything inside each object) or taken out of view
+// (update_objects: hidden, shrunk to nothing, moved far away); the count adds up over this caller's calls. Past it, and
+// for clear_scene, the call asks on its own card unless an OK'd plan lists those objects. On an agent page the press is
+// the HOST's alone. Feature unused = nothing changes for any other call.
 
 import { get } from 'svelte/store';
 import { askPerson } from './personAsk.js';
 import { ownerOf } from '../agent/confirmCore.js';
-import { normalizePlan, planSentence, turnName, pressNeeded, planCovers, PLAN_DELETE_N } from '../agent/planCore.js';
+import { normalizePlan, planSentence, planSummary, turnName, pressNeeded, deleteUuids, treeCount, outOfSight, PLAN_DELETE_N, PLAN_COVER_MS, PLAN_NAMES_MAX } from '../agent/planCore.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import { agentRequested } from '../agent/agentMode.js';
 import { sessionHost } from '../connectionState';
 
-/** a turn lives at most this long after its OK (a forgotten turn never lends its OK to a later delete) */
+/** a turn can be taken back whole for this long after its OK (its press for removals ends sooner: PLAN_COVER_MS) */
 export const TURN_TTL_MS = 30 * 60 * 1000;
 
-/** owner -> the open turn @type {Map<string, {plan: import('../agent/planCore.js').Plan, name: string, deleteLeft: number, at: number, sentence: string}>} */
+/**
+ * owner -> the open turn. `del` / `hide`: the listed objects the OK still covers (each leaves the set when used);
+ * `clear`: the one clear it covers.
+ * @type {Map<string, {plan: import('../agent/planCore.js').Plan, name: string, del: Set<string>, hide: Set<string>, clear: boolean, at: number, sentence: string}>}
+ */
 const turns = new Map();
 /** the confirmIds plan questions gave (a confirmId call to undo_last reads the plan's answer only for these) @type {Set<string>} */
 const planAsks = new Set();
+/** the confirmIds the removal cards gave (another question of the same tool, e.g. a "scene" row's, is not ours) @type {Set<string>} */
+const pressAsks = new Set();
+/** owner -> objects removed on the agent's own word since the person last pressed @type {Map<string, number>} */
+const gone = new Map();
 const debug = { planned: 0, ok: 0, change: 0, no: 0, gated: 0, covered: 0 };
 
 /** @param {string | undefined} owner */
@@ -54,7 +66,8 @@ export function isPlanCall(args) {
 /**
  * The person's press, wherever the person is. In their own tab (the connector, the in-app assistant): a card here with
  * the question's own buttons (personAsk). On an agent page the person is the HOST: the confirm gate's relay
- * (agentconfirmreq, Allow / Deny, an older host reads it as before); no host = nobody to press, refused.
+ * (agentconfirmreq, Allow / Deny, an older host reads it as before), sent to the host ONLY; no host = nobody to press,
+ * refused.
  * @param {string} tool @param {any} args @param {{summary: string, prompt: string, choices: any[], apply: (v: string) => any, onAnswer?: (v: string) => void}} q
  * @param {{by?: string, owner?: string}} [opts]
  */
@@ -62,7 +75,8 @@ async function askThePerson(tool, args, q, opts) {
 	if (!agentRequested()) return askPerson(tool, args, { ...q, owner: opts?.owner });
 	if (!get(sessionHost)) return { error: 'nobody can press OK here: this agent page is not in anyone\'s session. Nothing changed.' };
 	const [{ gateScenewide }, { callerOf }] = await Promise.all([import('../agent/confirmGate.js'), import('../agent/confirmCore.js')]);
-	return gateScenewide('undo_last', args, { summary: q.summary, apply: () => q.apply('ok') }, callerOf(opts) ?? undefined);
+	// the host alone: an admin guest is not the person whose scene this is
+	return gateScenewide('undo_last', args, { summary: q.summary, apply: () => q.apply('ok') }, callerOf(opts) ?? undefined, { hostOnly: true });
 }
 
 /** the app's name on the card @param {{by?: string}} [opts] */
@@ -75,13 +89,13 @@ const whoOf = (opts) => String(opts?.by || 'The assistant').slice(0, 40);
 export async function planTool(args, opts) {
 	const owner = opts?.owner;
 	const reading = args.confirmId !== undefined && planAsks.has(String(args.confirmId));
-	const plan = reading ? null : normalizePlan(args.plan);
+	const plan = reading ? null : normalizePlan(args.plan, { lookup: lookupObject, objects: sceneCount() });
 	if (plan && 'error' in plan) return { error: plan.error };
 	const sentence = plan ? planSentence(plan, whoOf(opts)) : '';
 	if (plan) debug.planned++;
 	const r = await askThePerson('undo_last', reading ? { confirmId: args.confirmId, wait: args.wait } : { plan: args.plan }, {
-		// the host's relayed card reads "<app> wants to <summary>"
-		summary: plan ? sentence.replace(/^.*? plans, for (".*?"), to /, 'do this for $1: ') : '',
+		// the host's relayed card reads "<app> wants to <summary>", cut at 160 characters: what goes stands first
+		summary: plan ? planSummary(plan) : '',
 		prompt: sentence,
 		choices: [
 			{ label: 'OK', value: 'ok' },
@@ -100,13 +114,14 @@ export async function planTool(args, opts) {
 			const { saveCheckpoint, recordingThisCall } = await import('$lib/agentLogRecorder.js');
 			// the in-app assistant has no recorder: its turn is already one undo step per prompt
 			if (recordingThisCall(owner)) await saveCheckpoint(name, owner);
-			turns.set(ownerOf(owner), { plan, name, deleteLeft: plan.delete.count, at: Date.now(), sentence });
+			turns.set(ownerOf(owner), { plan, name, del: new Set(plan.delete.uuids), hide: new Set(plan.hide.uuids), clear: plan.clear, at: Date.now(), sentence });
+			gone.set(ownerOf(owner), 0); // the person just pressed
 			return {
 				ok: true,
 				status: 'ok',
 				turn: name,
 				plan: sentence,
-				note: 'The person said OK. Go ahead. undo_last (no count) now takes back this whole turn' + (plan.clear || plan.delete.count ? '; the deletes in this plan need no second press' : '') + '.'
+				note: 'The person said OK. Go ahead. undo_last (no count) now takes back this whole turn' + (plan.clear || plan.delete.count || plan.hide.count ? '; what this plan lists to delete or hide needs no second press for ' + PLAN_COVER_MS / 60000 + ' minutes' : '') + '.'
 			};
 		}
 	}, opts);
@@ -114,15 +129,21 @@ export async function planTool(args, opts) {
 	return r && typeof r === 'object' && r.needsConfirm ? { ...r, plan: sentence || undefined, say: sentence || undefined } : r;
 }
 
-/** undo_last with no count while a turn is open: the whole turn @param {{owner?: string}} [opts] @returns {Promise<any | null>} null = no turn */
-export async function undoTurn(opts) {
+/**
+ * undo_last with no count while a turn is open: the whole turn. It goes back the way ANY checkpoint does (`restore` is
+ * the checkpoint tool's own restore: with other people here the host is asked first), never by a shorter road.
+ * @param {any} args the call's own (`confirmId` / `wait` read the host's answer)
+ * @param {{owner?: string} | undefined} opts
+ * @param {(args: {restore: string, confirmId?: any, wait?: any}) => Promise<any>} restore
+ * @returns {Promise<any | null>} null = no turn
+ */
+export async function undoTurn(args, opts, restore) {
 	const t = turnOf(opts?.owner);
 	if (!t) return null;
-	const recorder = await import('$lib/agentLogRecorder.js');
-	if (!recorder.recordingThisCall(opts?.owner)) return null;
-	const r = await recorder.restoreCheckpoint(t.name, opts?.owner);
-	if (!r?.error) turns.delete(ownerOf(opts?.owner));
-	return { ...r, turn: t.name };
+	const r = await restore({ restore: t.name, ...(args?.confirmId !== undefined ? { confirmId: args.confirmId, wait: args.wait } : {}) });
+	// taken back: the turn is over, and so is its press
+	if (r && typeof r === 'object' && !r.error && !r.needsConfirm) turns.delete(ownerOf(opts?.owner));
+	return r && typeof r === 'object' ? { ...r, turn: t.name } : r;
 }
 
 /** top-level objects in the scene now */
@@ -132,48 +153,140 @@ function sceneCount() {
 	return g ? g.children.length : 0;
 }
 
+/** @param {string} uuid @returns {any} the scene's object, or null */
+function objectOf(uuid) {
+	/** @type {any} */
+	const g = get(objectsGroup);
+	const o = g && typeof g.getObjectByProperty === 'function' ? g.getObjectByProperty('uuid', uuid) : null;
+	return o && o !== g ? o : null;
+}
+
+/** the scene's own name and count for a uuid (the plan card's words) @param {string} uuid */
+function lookupObject(uuid) {
+	const o = objectOf(uuid);
+	return o ? { name: String(o.name || o.type || 'object'), count: treeCount(o) } : null;
+}
+
+/** @typedef {{uuid: string, name: string, count: number}} Root */
+
+/** drop a root that sits inside another listed one (it is counted there) @param {any[]} objects @returns {Root[]} */
+function roots(objects) {
+	const set = new Set(objects);
+	return objects
+		.filter((o) => {
+			for (let p = o.parent; p; p = p.parent) if (set.has(p)) return false;
+			return true;
+		})
+		.map((o) => ({ uuid: String(o.uuid), name: String(o.name || o.type || 'object'), count: treeCount(o) }));
+}
+
 /**
- * clear_scene / a big delete_objects: the person's press first. null = run it now (nothing to ask, or an OK'd plan
- * covers it); else the answer to return (a card was shown; `run` is applied at the press, inside the confirmId call).
+ * What a call would remove, read from the SCENE (never from the call's own words).
+ * @param {string} tool @param {any} args @returns {{kind: 'clear' | 'delete' | 'hide', roots: Root[], how?: string} | null}
+ */
+function effectOf(tool, args) {
+	if (tool === 'clear_scene') {
+		const n = sceneCount();
+		return n ? { kind: 'clear', roots: [{ uuid: '', name: '', count: n }] } : null;
+	}
+	if (tool === 'delete_objects') {
+		const found = roots(deleteUuids(args).map(objectOf).filter(Boolean));
+		return found.length ? { kind: 'delete', roots: found } : null;
+	}
+	if (tool === 'update_objects') {
+		/** @type {Map<any, string>} */
+		const out = new Map();
+		for (const u of Array.isArray(args?.updates) ? args.updates : []) {
+			const o = typeof u?.uuid === 'string' ? objectOf(u.uuid) : null;
+			if (!o) continue;
+			const how = outOfSight(u, { visible: o.visible !== false, scale: o.scale ? [o.scale.x, o.scale.y, o.scale.z] : [1, 1, 1], position: o.position ? [o.position.x, o.position.y, o.position.z] : [0, 0, 0] });
+			if (how) out.set(o, how);
+		}
+		const hows = new Set(out.values());
+		return out.size ? { kind: 'hide', roots: roots([...out.keys()]), how: hows.size === 1 && hows.has('hidden') ? '' : 'moved far away or shrunk to nothing' } : null;
+	}
+	return null;
+}
+
+/** "3 objects (Roof, Door and 1 more)" @param {Root[]} list */
+function rootWords(list) {
+	const n = list.reduce((sum, r) => sum + r.count, 0);
+	const names = list.map((r) => r.name).filter(Boolean).slice(0, PLAN_NAMES_MAX);
+	const more = n - names.length;
+	return n + ' object' + (n === 1 ? '' : 's') + (names.length ? ' (' + names.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + ')' : '');
+}
+
+/**
+ * clear_scene, delete_objects and an update_objects that takes objects out of view: the person's press first, once this
+ * caller's own word has removed PLAN_DELETE_N. null = run it now (within what its own word may remove, or an OK'd plan
+ * lists these objects); else the answer to return (a card was shown; `run` is applied at the press, inside the confirmId
+ * call, with the arguments the card was shown for).
  * @param {string} tool @param {any} args @param {{by?: string, owner?: string} | undefined} opts @param {() => Promise<any>} run
  * @returns {Promise<any | null>}
  */
 export async function pressGate(tool, args, opts, run) {
-	const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
-	if (!reading) {
-		const n = pressNeeded(tool, args, sceneCount());
-		if (!n) return null;
-		const t = turnOf(opts?.owner);
-		const c = planCovers(t, tool, n);
-		if (t && c.covered) {
-			t.deleteLeft = c.deleteLeft;
-			debug.covered++;
-			return null;
-		}
-		debug.gated++;
+	const key = ownerOf(opts?.owner);
+	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '') {
+		// a "scene" row's own question (update_objects) is not ours: the tool reads that one
+		if (!pressAsks.has(String(args.confirmId))) return tool === 'update_objects' ? null : { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+		return askThePerson(tool, { confirmId: args.confirmId, wait: args.wait }, { summary: '', prompt: '', choices: [], apply: () => ({ error: 'that question is gone: call again without confirmId' }) }, opts);
 	}
-	const n = tool === 'clear_scene' ? sceneCount() : pressNeeded(tool, args, 0);
-	const what = tool === 'clear_scene' ? 'clear the scene (' + n + ' object' + (n === 1 ? '' : 's') + ')' : 'delete ' + n + ' objects';
-	return askThePerson(tool, args, {
-		summary: what,
-		prompt: whoOf(opts) + ' wants to ' + what + '. Only you can allow a delete this big.',
+	const fx = effectOf(tool, args);
+	if (!fx) return null;
+	const t = turnOf(opts?.owner);
+	const cover = t && Date.now() - t.at <= PLAN_COVER_MS ? t : null;
+	const listed = fx.kind === 'clear' ? null : fx.kind === 'delete' ? cover?.del : cover?.hide;
+	// a plan that lists an object to delete also covers hiding it (the lesser of the two)
+	const open = fx.kind === 'clear' ? (cover?.clear ? [] : fx.roots) : fx.roots.filter((r) => !(listed?.has(r.uuid) || (fx.kind === 'hide' && cover?.del.has(r.uuid))));
+	const use = () => {
+		if (!cover) return;
+		if (fx.kind === 'clear') cover.clear = false;
+		else if (fx.kind === 'delete') for (const r of fx.roots) cover.del.delete(r.uuid);
+		else for (const r of fx.roots) cover.hide.delete(r.uuid);
+	};
+	const n = open.reduce((sum, r) => sum + r.count, 0);
+	const before = gone.get(key) ?? 0;
+	if (!pressNeeded(tool, n, before)) {
+		if (open.length < fx.roots.length || (fx.kind === 'clear' && !n)) debug.covered++;
+		use();
+		if (n) gone.set(key, before + n);
+		return null;
+	}
+	debug.gated++;
+	const verb = fx.kind === 'hide' ? 'hide' : 'delete';
+	const what = fx.kind === 'clear' ? 'clear the scene (' + n + ' object' + (n === 1 ? '' : 's') + ')' : verb + ' ' + rootWords(fx.roots) + (fx.how ? ': ' + fx.how : '');
+	const r = await askThePerson(tool, args, {
+		summary: what + (before ? ', after ' + before + ' already removed' : ''),
+		prompt: whoOf(opts) + ' wants to ' + what + '.' + (before ? ' It has already removed ' + before + '.' : '') + ' Only you can allow this.',
 		choices: [
-			{ label: tool === 'clear_scene' ? 'Clear' : 'Delete', value: 'yes' },
+			{ label: fx.kind === 'clear' ? 'Clear' : fx.kind === 'hide' ? 'Hide' : 'Delete', value: 'yes' },
 			{ label: 'Cancel', value: 'cancel', cancel: true }
 		],
-		apply: () => run()
+		apply: () => {
+			// the person pressed: this call runs, and the count of what went on the agent's own word starts again
+			gone.set(key, 0);
+			use();
+			return run();
+		}
 	}, opts);
+	if (r && typeof r.confirmId === 'string') pressAsks.add(r.confirmId);
+	return r;
 }
 
 /** the words the tool descriptions use */
-export const PLAN_RULE_WORDS = 'clear_scene, and delete_objects of more than ' + PLAN_DELETE_N + ' objects, run only after the person\'s press in the tab';
+export const PLAN_RULE_WORDS =
+	'You may remove (delete, hide, shrink to nothing or move far away) ' + PLAN_DELETE_N + ' objects on your own, counted over your calls and with everything inside each; past that, and for clear_scene, the person is asked first (a card in their tab; on an agent page the host\'s Allow / Deny)';
+/** the same, for the tools that ask */
+export const PRESS_WORDS = 'the person is asked first (a card in their tab; on an agent page the host\'s Allow / Deny), then call again with confirmId';
 
 /** unit / e2e */
 export function planTurnDebug() {
-	return { ...debug, turns: [...turns].map(([owner, t]) => ({ owner, name: t.name, deleteLeft: t.deleteLeft })) };
+	return { ...debug, turns: [...turns].map(([owner, t]) => ({ owner, name: t.name, deleteLeft: t.del.size, hideLeft: t.hide.size, clear: t.clear })), gone: Object.fromEntries(gone) };
 }
 export function planTurnResetForTest() {
 	turns.clear();
 	planAsks.clear();
+	pressAsks.clear();
+	gone.clear();
 	for (const k of Object.keys(debug)) /** @type {any} */ (debug)[k] = 0;
 }

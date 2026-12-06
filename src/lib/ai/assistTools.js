@@ -250,8 +250,12 @@ async function undoLastTool(args, opts) {
 	// 102b: a plan (or its answer); with no count while an OK'd plan's turn is open, the whole turn
 	if (isPlanCall(args)) return planTool(args, opts);
 	if (args?.count === undefined && args?.preview !== true && args?.checkpoint === undefined && args?.restore === undefined && args?.checkpoints !== true) {
-		const turn = await undoTurn(opts);
+		// the turn's own checkpoint, restored the way any checkpoint is: with other people here the host is asked first
+		const recorder = await import('$lib/agentLogRecorder.js');
+		const turn = recorder.recordingThisCall(opts?.owner) ? await undoTurn(args, opts, (a) => checkpointTool(a, recorder, opts)) : null;
 		if (turn) return turn;
+		// a question's answer read again once its turn is over: the answer, never one more undo
+		if (args?.confirmId !== undefined) return checkpointTool({ restore: 'turn', confirmId: args.confirmId, wait: args.wait }, recorder, opts);
 	}
 	const recorder = await import('$lib/agentLogRecorder.js');
 	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder, opts);
@@ -293,7 +297,7 @@ export const ASSIST_AI_TOOLS = [
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
 				' names). preview: true says what it would take back, changing nothing. ' +
-				'Before a change of more than ' + PLAN_SMALL + ' objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. ' + PLAN_RULE_WORDS + ' (an OK\'d plan that lists them counts). ' +
+				'Before a change of more than ' + PLAN_SMALL + ' objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. ' + PLAN_RULE_WORDS + ', unless an OK\'d plan lists those objects (plan.delete / plan.hide: uuids). ' +
 				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
@@ -317,7 +321,8 @@ export const ASSIST_AI_TOOLS = [
 							request: { type: 'string', description: 'the person\'s request in a few words' },
 							add: { type: 'array', items: { type: 'string' }, description: 'names to add' },
 							change: { type: 'array', items: { type: 'string' } },
-							delete: { type: 'array', items: { type: 'string' } },
+							hide: { type: 'array', items: { type: 'string' }, description: 'uuids to hide (or shrink to nothing, or move far away)' },
+							delete: { type: 'array', items: { type: 'string' }, description: 'uuids to delete: the card shows their real names' },
 							clear: { type: 'boolean', description: 'true = clear the whole scene' },
 							shots: { type: 'integer', minimum: 0, description: 'screenshots you mean to take' }
 						},

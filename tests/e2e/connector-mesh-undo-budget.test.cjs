@@ -3,8 +3,10 @@
 // listing names them). One tab = one undo stack: the person's steps and every connected app's steps share 50 steps and
 // 256 MiB. An app that floods a 100,000-triangle mesh (about 16 MB a step) must only ever push out ITS OWN old steps.
 //   1  premise: the heavy mesh, what one step holds
-//   2  the flood: Claude edits the heavy mesh 24 times back to back; the person's steps and Claude Code's steps stay,
-//      the stack stays inside the budget, the answer says how many of its steps are left once one was dropped
+//   2  the flood: Claude edits the heavy mesh 30 times back to back; the person's steps and Claude Code's steps stay,
+//      the stack stays inside the budget, the answer says how many of its steps are left once one was dropped; the
+//      tab's array memory (CDP Runtime.getHeapUsage backingStorageSize, after a collection) grows by no more than the
+//      budget: a dropped step is really let go (the agent log's lines do not keep it)
 //   3  undo_last still answers right: Claude Code takes back its own step; Claude takes back its newest; asked for
 //      more than it has left, it says how many could be undone; the person's Ctrl+Z still reaches their steps
 //   4  the count: 60 cheap steps from one app leave the person's steps on the stack
@@ -15,7 +17,7 @@ const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 
 const agentDir = path.resolve(__dirname, '../../tools/agent');
-const FLOOD = Number(process.env.UNDO_FLOOD || 24);
+const FLOOD = Number(process.env.UNDO_FLOOD || 30);
 const MIB = 1024 * 1024;
 
 const CAP_MS = 20 * 60 * 1000;
@@ -65,6 +67,25 @@ h.run(async () => {
 			const rows = list.map((e) => ({ id: e.id, kind: e.kind ?? 'transform', by: e.by, label: e.label ?? '', bytes: s.meshBudget.entryBytes(e) }));
 			/** @type {any} */ const mem = /** @type {any} */ (performance).memory;
 			return { rows, n: rows.length, bytes: s.meshBudget.historyBytes(list), budget: s.meshBudget.HISTORY_BYTES, heap: mem ? mem.usedJSHeapSize : 0 };
+		});
+	const cdp = await page.context().newCDPSession(page);
+	/** the bytes this tab's ArrayBuffers hold, after a collection */
+	const arrays = async () => {
+		await cdp.send('HeapProfiler.collectGarbage');
+		await page.waitForTimeout(300);
+		await cdp.send('HeapProfiler.collectGarbage');
+		return Number((await cdp.send('Runtime.getHeapUsage')).backingStorageSize ?? 0);
+	};
+	/** what the agent log's lines hold that is on neither stack (null: this build has no such hook) */
+	const strays = () =>
+		page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			if (!s.agentLogRecorder?.heldSteps) return null;
+			let list = [];
+			s.history.undoStack.subscribe((v) => (list = v))();
+			const on = new Set([...list, ...s.history.redoSteps()]);
+			const gone = s.agentLogRecorder.heldSteps().filter((e) => !on.has(e));
+			return { n: gone.length, bytes: s.meshBudget.historyBytes(gone) };
 		});
 	const byCount = (s) => {
 		/** @type {Record<string, number>} */ const out = {};
@@ -119,6 +140,7 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. the flood ===');
+	const arrays0 = await arrays();
 	let peakBytes = s0.bytes;
 	let peakHeap = s0.heap;
 	let stepBytes = 0;
@@ -142,7 +164,13 @@ h.run(async () => {
 	const c1 = byCount(s1);
 	console.log(`    ${FLOOD} edits in ${ms} ms (${Math.round(ms / FLOOD)} ms each), one step holds ${(stepBytes / MIB).toFixed(1)} MiB; peak ${(peakBytes / MIB).toFixed(1)} MiB of ${(s1.budget / MIB).toFixed(0)}; JS heap peak ${(peakHeap / MIB).toFixed(0)} MiB`);
 	console.log('    after the flood: ' + short({ n: s1.n, by: c1, MiB: +(s1.bytes / MIB).toFixed(1), firstLoss }));
+	const arrays1 = await arrays();
+	const grew = arrays1 - arrays0;
+	const stray = await strays();
+	console.log(`    array memory: ${(arrays0 / MIB).toFixed(0)} MiB before the flood, ${(arrays1 / MIB).toFixed(0)} MiB after (+${(grew / MIB).toFixed(0)} MiB; the stack holds ${((s1.bytes - s0.bytes) / MIB).toFixed(0)} MiB more); steps the log's lines hold off the stack: ${short(stray)}`);
 	h.check(floodErrors === 0, `2. every flood edit ran (${floodErrors} errors)`);
+	h.check(grew <= s1.budget + 48 * MIB, `2. the tab's array memory grew by no more than the budget (+${(grew / MIB).toFixed(0)} MiB for a flood of ${((stepBytes * FLOOD) / MIB).toFixed(0)} MiB): a dropped step is let go`);
+	h.check(stray !== null && stray.n === 0, `2. the agent log's lines hold no step that left the stack (${short(stray)})`);
 	h.check(stepBytes * FLOOD > s1.budget, `2. premise: the flood is bigger than the budget (${FLOOD} x ${(stepBytes / MIB).toFixed(1)} MiB)`);
 	h.check(peakBytes <= s1.budget, `2. the stack never held more than the budget (peak ${(peakBytes / MIB).toFixed(1)} MiB)`);
 	h.check(c1.you === 3, `2. the person's 3 steps are still on the stack (${c1.you ?? 0}; first loss ${short(firstLoss)})`);

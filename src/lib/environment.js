@@ -555,7 +555,7 @@ export function applyEnvironment() {
 				// farther toward the sun than that from the map (a 20 m box cast half a shadow, shadow-levels-106 on a
 				// GPU). An orthographic near may be negative: start the depth window behind the fitted sphere. far stays
 				// 4r (shadow-identity-106 compares it); the bias, a share of the window, grows at most a quarter (2 cm on a
-				// 240 m map, 0.06 mm on a preset-sized one)
+				// 240 m map, 0.6 mm on a preset-sized one)
 				const d = sun.position.length();
 				cam.near = Math.min(0.5, d - r);
 				cam.far = Math.max(r * 4, d + r);

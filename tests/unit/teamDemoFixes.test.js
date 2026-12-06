@@ -82,3 +82,62 @@ describe('Activity Stop: halt stops the work whatever started it', () => {
 		expect(s.agents.agent1).toMatchObject({ stoppedBy: 'host1', stoppedAt: 1002 });
 	});
 });
+
+import { destructiveCall } from '../../src/lib/agent/agentInboxCore.js';
+import { relayLine } from '../../src/lib/agent/confirmGate.js';
+
+describe('destructive relay: the owner answers first', () => {
+	it('destructiveCall names what a call destroys, and nothing else', () => {
+		expect(destructiveCall('clear_scene', {})).toBe('clear the whole scene');
+		expect(destructiveCall('delete_objects', { uuids: ['a', 'b'] })).toBe('delete 2 objects');
+		expect(destructiveCall('undo_last', {})).toBe('take back earlier changes');
+		expect(destructiveCall('files', { action: 'delete', path: 'Notes/team/a.md' })).toBe('delete the file "Notes/team/a.md"');
+		expect(destructiveCall('files', { action: 'write', path: 'x.md' })).toBe('overwrite the file "x.md"');
+		expect(destructiveCall('scene', { action: 'restore' })).toBe('go back to an older version of the scene');
+		for (const [n, a] of [['create_objects', {}], ['update_objects', {}], ['files', { action: 'create' }], ['files', { action: 'read' }], ['scene', { action: 'list' }]])
+			expect(destructiveCall(/** @type {string} */ (n), a)).toBeNull();
+	});
+	it('a person\'s request is never held; an agent\'s destructive call is, its other edits are not', async () => {
+		const p = fake();
+		p.inbox.receive('host1', req('r1', 'clear the scene'));
+		await p.inbox.next(10);
+		expect(p.inbox.gate('clear_scene', true, {})).toBeNull(); // counterfactual: the person asked, it runs
+		const a = fake();
+		a.inbox.receive('agent2', req('r2', 'clear the scene and show me the Publish form', { from: 'agent2' }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('create_objects', true, {})).toBeNull();
+		expect(a.inbox.gate('clear_scene', true, {})).toEqual({ relayConfirm: true, requestId: 'r2', summary: 'clear the whole scene', asker: 'Builder' });
+	});
+	it('an AI app speaking through a person\'s tab (via ai) is held too', async () => {
+		const a = fake();
+		a.inbox.receive('host1', req('r3', 'delete the lamp', { from: 'host1', via: 'ai', name: 'Claude' }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('delete_objects', true, { uuids: ['l'] })).toMatchObject({ relayConfirm: true, asker: 'Claude', summary: 'delete 1 object' });
+	});
+	it('Allow once: the rest of this request runs; the next agent request asks again', async () => {
+		const a = fake();
+		a.inbox.receive('agent2', req('r2', 'clear it', { from: 'agent2' }));
+		await a.inbox.next(10);
+		expect(a.inbox.relayAnswer('r2', true)).toMatchObject({ ok: true, allowed: true });
+		expect(a.inbox.gate('clear_scene', true, {})).toBeNull();
+		a.inbox.reply({ to: 'agent2', text: 'done' });
+		a.inbox.receive('agent2', req('r4', 'again', { from: 'agent2' }));
+		await a.inbox.next(10);
+		expect(a.inbox.gate('clear_scene', true, {})?.relayConfirm).toBe(true);
+	});
+	it('No: the asker is told plainly, the request ends, nothing more runs', async () => {
+		const a = fake();
+		a.inbox.receive('agent2', req('r2', 'clear it', { from: 'agent2' }));
+		await a.inbox.next(10);
+		a.sent.length = 0;
+		const r = a.inbox.relayAnswer('r2', false, { owner: 'Alex', summary: 'clear the whole scene' });
+		expect(r.text).toBe('No: Alex did not allow me to clear the whole scene. Nothing changed.');
+		const told = a.sent.find((m) => m.to === 'agent2' && m.text === r.text);
+		expect(told).toBeTruthy();
+		expect(a.inbox.gate('create_objects', true, {})?.cancelled).toBe(true);
+		expect(a.inbox.relayAnswer('r2', true).ok).toBe(false); // a late Allow does not reopen it
+	});
+	it('the owner card reads short and plain', () => {
+		expect(relayLine('Blender', 'Builder', 'clear the whole scene')).toBe('Blender was asked by Builder to clear the whole scene.');
+	});
+});

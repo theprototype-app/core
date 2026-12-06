@@ -281,7 +281,8 @@ export function createAgentCore(deps) {
 	/** @param {string} name @param {any} args @param {AgentCall} [call] */
 	async function run(name, args, call) {
 		const real = resolved(name, args);
-		const held = deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real));
+		// team-demo-fixes: the gate may wait (a destructive call in another agent's request asks this agent's owner)
+		const held = await deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real), args);
 		if (held) return held;
 		if (extra[real]) {
 			try {

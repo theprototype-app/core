@@ -155,6 +155,12 @@ export function askLine(tool, summary) {
 	return tool === 'undo_last' ? ' wants to ' + summary : ' wants to change the whole scene: ' + summary;
 }
 
+/** team-demo-fixes: the owner's card, short and plain: "Blender was asked by Builder to clear the whole scene."
+ * @param {string} agent @param {string} asker @param {string} summary */
+export function relayLine(agent, asker, summary) {
+	return agent + ' was asked by ' + (asker || 'another agent') + ' to ' + summary + '.';
+}
+
 /** an allowed call's own result, saying so (an error from the change itself stays an error) @param {any} result @param {any} [extra] */
 function withStatus(result, extra = {}) {
 	if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
@@ -205,12 +211,13 @@ function waitFor(ask, seconds) {
 }
 
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
- * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1) */
-function promptHere(text, answer, no = 'Deny', more = []) {
+ * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1)
+ * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once') */
+function promptHere(text, answer, no = 'Deny', more = [], yes = 'Allow') {
 	return showToast(
 		text,
 		[
-			{ label: 'Allow', action: () => answer(true) },
+			{ label: yes, action: () => answer(true) },
 			...more,
 			{ label: no, action: () => answer(false) }
 		],
@@ -368,6 +375,33 @@ export async function gateOwner(tool, args, change, caller, to) {
 }
 
 /**
+ * team-demo-fixes (Team demo 3 step 9) — THIS agent page was asked by another agent (or a person's AI app) to do
+ * something destructive: ask the agent's owner — the person who let it in, the session's host — on their screen,
+ * Allow once / No, before it runs. One question per request and call (a repeat call waits on the same one). The
+ * relay is gateScenewide's (agentconfirmreq / agentconfirmans) with one additive field, `relay: {asker}`; a host
+ * before this build reads "<agent> wants to change the whole scene: <summary>" with Allow / Deny, still a question.
+ * @param {{tool: string, summary: string, asker: string, requestId: string, waitS?: number}} r
+ * @returns {Promise<{status: string, ownerName?: string, confirmId?: string}>} 'apply' = nobody owns this agent page
+ *   (no host: it is alone) · 'nobody' = the owner is not connected · else the question's status
+ */
+export async function askRelayOwner(r) {
+	const host = get(sessionHost);
+	if (!host) return { status: 'apply' };
+	const ownerName = nameOf(host);
+	const key = 'relay\n' + r.requestId + '\n' + r.tool + '\n' + r.summary;
+	let ask = [...asks.values()].find((a) => a.key === key);
+	if (!ask) {
+		/** @type {Ask} */
+		const fresh = { id: questionId('x'), owner: 'relay', tool: r.tool, summary: cleanSummary(r.summary), status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], key, remote: true };
+		if (!sendTo(host, { type: 'agentconfirmreq', id: fresh.id, tool: r.tool, summary: fresh.summary, who: 'agent', relay: { asker: cleanWho(r.asker) } })) return { status: 'nobody', ownerName };
+		asks.set(fresh.id, fresh);
+		ask = fresh;
+	}
+	await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, r.waitS ?? CONFIRM_MAX_WAIT_S));
+	return { status: statusOf(ask), ownerName, confirmId: ask.id };
+}
+
+/**
  * Dispatch one message (peerHandler, lazily). Never throws.
  * @param {string} from @param {any} data
  */
@@ -415,6 +449,30 @@ export function handleConfirmRelay(from, data) {
 					release();
 				}, CONFIRM_TTL_MS);
 			}
+			return;
+		}
+		// team-demo-fixes: an agent page asks its owner (this tab, the host) before a destructive call another agent or an
+		// AI app asked of it. Only an agent asks this; Allow once / No, never a standing grant
+		if (data.relay && typeof data.relay === 'object') {
+			const no = !isAgentPeer(from) ? 'only an agent asks this' : askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
+			if (no) {
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				return;
+			}
+			showing.set(from, (showing.get(from) ?? 0) + 1);
+			let done = false;
+			const reply = (/** @type {boolean} */ allow) => {
+				if (done) return;
+				done = true;
+				showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+				sendTo(from, { type: 'agentconfirmans', id, allow });
+			};
+			setTimeout(() => {
+				if (done) return;
+				done = true;
+				showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+			}, CONFIRM_TTL_MS);
+			promptHere(relayLine(nameOf(from), cleanWho(data.relay.asker), cleanSummary(data.summary)), reply, 'No', [], 'Allow once');
 			return;
 		}
 		const refusal = askRefusal({ role, pending: showing.get(from) ?? 0, summary: data.summary });

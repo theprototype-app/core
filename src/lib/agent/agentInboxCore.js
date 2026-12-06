@@ -144,6 +144,27 @@ export function summarizeThread(earlier, selfId) {
 /**
  * @param {InboxDeps} deps
  */
+/**
+ * team-demo-fixes (Team demo 3 step 9) — what a call DESTROYS, in a few plain words for the owner's card, or null.
+ * Asked only while the running request came from another agent or an AI app (`fromKind: 'agent'`): delete objects,
+ * clear the scene, take changes back, replace or delete a file, swap the scene for another.
+ * @param {string} name the resolved tool name @param {any} args @returns {string | null}
+ */
+export function destructiveCall(name, args) {
+	const a = args && typeof args === 'object' ? args : {};
+	const n = Array.isArray(a.uuids) ? a.uuids.length : Array.isArray(a.ids) ? a.ids.length : 0;
+	const path = typeof a.path === 'string' && a.path ? ' "' + a.path.slice(0, 80) + '"' : '';
+	if (name === 'delete_objects') return n === 1 ? 'delete 1 object' : n ? 'delete ' + n + ' objects' : 'delete objects';
+	if (name === 'clear_scene') return 'clear the whole scene';
+	if (name === 'undo_last') return 'take back earlier changes';
+	if (name === 'files') {
+		if (a.action === 'delete') return 'delete the file' + path;
+		if (a.action === 'write' || a.action === 'replace') return 'overwrite the file' + path;
+	}
+	if (name === 'scene' && (a.action === 'new' || a.action === 'open' || a.action === 'restore')) return a.action === 'restore' ? 'go back to an older version of the scene' : 'replace this scene with another';
+	return null;
+}
+
 export function createInbox(deps) {
 	const now = deps.now ?? (() => Date.now());
 	const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
@@ -158,7 +179,7 @@ export function createInbox(deps) {
 	const queue = [];
 	/** armed waits: token -> resolver @type {Map<string, (m: any) => void>} */
 	const waiters = new Map();
-	/** the request the agent is working on @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean}} */
+	/** the request the agent is working on @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: boolean}} */
 	let current = null;
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
@@ -662,10 +683,11 @@ export function createInbox(deps) {
 
 	/**
 	 * May a tool run now? null = yes, else the result to answer with. Edits are gated by the running
-	 * request: cancelled → `cancelled`; a viewer's → refused.
+	 * request: cancelled → `cancelled`; a viewer's → refused; a destructive call in an agent's request → `relayConfirm`
+ * (the bridge asks the owner, then calls `relayAnswer`).
 	 * @param {string} name @param {boolean} isEdit
 	 */
-	function gate(name, isEdit) {
+	function gate(name, isEdit, args) {
 		if (halted && isEdit)
 			return {
 				error: 'stopped',
@@ -676,6 +698,9 @@ export function createInbox(deps) {
 		if (!current || current.done) return null;
 		if (current.cancelled)
 			return { error: 'cancelled', cancelled: true, note: 'The person pressed Stop on this request. Do not continue it: call wait_for_message for the next one.' };
+		// team-demo-fixes: another agent (or an AI app) asked for something destructive — the agent's owner answers first
+		const what = current.fromKind === 'agent' && !current.allowed ? destructiveCall(name, args) : null;
+		if (what) return { relayConfirm: true, requestId: current.id, summary: what, asker: current.name || deps.nameOf?.(current.from) || 'another agent' };
 		if (isEdit && current.role === 'viewer')
 			return {
 				error: 'refused: this request came from a VIEWER, and viewers may not change the scene. Tell them so in your reply.',
@@ -683,6 +708,28 @@ export function createInbox(deps) {
 				role: 'viewer'
 			};
 		return null;
+	}
+
+	/**
+	 * team-demo-fixes: the owner's answer to a `relayConfirm`. Allow once = the rest of THIS request; No = the request
+	 * ends and the asker hears it plainly (an agent as a message, an AI app as the reply to its request).
+	 * @param {string} requestId @param {boolean} allow @param {{owner?: string, summary?: string, unasked?: boolean}} [o] `unasked`:
+ *   the owner never answered (not connected, or no answer in time)
+	 */
+	function relayAnswer(requestId, allow, o = {}) {
+		if (!current || current.id !== requestId || current.done || current.cancelled) return { ok: false };
+		if (allow) {
+			current.allowed = true;
+			return { ok: true, allowed: true };
+		}
+		const who = o.owner || 'the person';
+		const what = o.summary || 'do that';
+		const text = o.unasked ? 'No: I could not ask ' + who + ', so I did not ' + what + '. Nothing changed.' : 'No: ' + who + ' did not allow me to ' + what + '. Nothing changed.';
+		const asker = current.from;
+		const r = isAgent(asker) ? reply({ to: asker, text }) : reply({ text, final: true });
+		current.cancelled = true;
+		publishStatus();
+		return { ok: true, allowed: false, told: !!r?.ok, text };
 	}
 
 	/**
@@ -710,6 +757,7 @@ export function createInbox(deps) {
 		ask,
 		thread,
 		gate,
+		relayAnswer,
 		setStatus,
 		setIdentity,
 		resolveTo,

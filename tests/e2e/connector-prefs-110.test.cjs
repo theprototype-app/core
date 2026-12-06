@@ -144,13 +144,6 @@ h.run(async () => {
 	const list2 = await call(SHOW, pref('gizmo'));
 	const g2 = Object.fromEntries((res(list2).items ?? []).map((i) => [i.name, i.value]));
 	h.check(g2.gizmo_style === 'box' && g2.gizmo_size === 'medium' && res(list2).summary?.values === 'shown', `the list shows the values in the call's own words (${short(g2)})`);
-	// Q27: the two mesh-edit display rows go through the same question (already Always) and write the toolbar's own keys
-	const dot = await call(SHOW, pref('vertex_dot_size', 2));
-	const tri = await call(SHOW, pref('triangulation_wire', true));
-	const keys = await page.evaluate(() => [localStorage.getItem('vertexHandleScale'), localStorage.getItem('meshEditTriWire')]);
-	h.check(!res(dot).needsConfirm && res(dot).value === 2 && res(tri).value === true && keys[0] === '2' && keys[1] === 'true', `vertex dot size and triangulation wire apply and are stored (${short(keys)})`);
-	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
-	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);
 	const gr = await grantsOf('prefs');
 	h.check(gr.length === 1 && gr[0].answer === 'always' && gr[0].app === 'Claude' && /change this device's preferences/.test(gr[0].what), `the grants list names it (${short(gr)})`);
 	const others = await page.evaluate(() => ['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));
@@ -170,6 +163,14 @@ h.run(async () => {
 	h.check(pressed, 'the person pressed Back on the line');
 	const back = await call(SHOW, { action: 'back' });
 	h.check(res(back).back === true && /Gizmo style back to auto/.test(String(res(back).did)) && (await stored()).style === 'auto', `show {back} puts the gizmo style back (${short(back)})`);
+	// Q27: the two mesh-edit display rows go through the same question (already Always) and write the toolbar's own keys.
+	// After the Back rows (194-int): two more changes in section 4 would be the newest on the Back line, so Back took them instead of the gizmo style
+	const dot = await call(SHOW, pref('vertex_dot_size', 2));
+	const tri = await call(SHOW, pref('triangulation_wire', true));
+	const keys = await page.evaluate(() => [localStorage.getItem('vertexHandleScale'), localStorage.getItem('meshEditTriWire')]);
+	h.check(!res(dot).needsConfirm && res(dot).value === 2 && res(tri).value === true && keys[0] === '2' && keys[1] === 'true', `vertex dot size and triangulation wire apply and are stored (${short(keys)})`);
+	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
+	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. Never, and nothing by guess ===');
@@ -225,7 +226,7 @@ h.run(async () => {
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. another app is asked for itself ===');
 	const gptList = await call(SHOW, pref('gizmo'), 'g_2');
-	h.check((res(gptList).items ?? []).length === 2 && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
+	h.check((res(gptList).items ?? []).length === 4 /* gizmo group: style, size + Q27 dot size, triangulation */ && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
 	const gptAsk = await call(SHOW, pref('gizmo_size', 'large'), 'g_2');
 	h.check(res(gptAsk).needsConfirm === true, `ChatGPT's first change asks (${short(gptAsk)})`);
 	const gptCard = (await cards())[0]?.text ?? '';

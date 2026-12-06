@@ -18,6 +18,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { bridgeTools, connectorOnlyTools, mapHostTools, toolSignature, textResult, resultIsError } from './mcpTools.js';
 import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBridged } from './chat.js';
 import { parseLink } from './link.js';
+import { compactView, resolveFamilyCall } from './catalog.js';
 
 export const PKG_VERSION = (() => {
 	try {
@@ -64,6 +65,8 @@ export function catalogHostTools() {
  * @param {number} [opts.connectWaitMs]
  * @param {ImageSpool | null} [opts.spool] where chat images are written (null = no temp files)
  * @param {(m: string) => void} [opts.log]
+ * @param {'full'|'compact'} [opts.tools] local-tool-compact: 'compact' lists the connector's short family list (the
+ *   fine tools stay callable by name); 'full' (default) lists every host tool with its whole text
  */
 export function createBridgeServer(opts) {
 	const log = opts.log || (() => {});
@@ -79,6 +82,17 @@ export function createBridgeServer(opts) {
 	/** @type {string[]} */
 	let dropped = [];
 	let signature = '';
+	const compact = opts.tools === 'compact';
+	/** what tools/list shows of the host's tools: the fine list, or its compact (family) view @type {any[]} */
+	let listed = [];
+	/** @type {Record<string, Record<string, string>>} */
+	let families = {};
+	const relist = () => {
+		if (!compact) return void (listed = hostTools);
+		const v = hostTools.length ? compactView(hostTools) : { tools: [], families: {} };
+		listed = v.tools.filter((t) => !reserved.includes(t.name));
+		families = v.families;
+	};
 	let wasJoined = false;
 	/** @type {ReturnType<typeof setInterval> | null} */
 	let poll = null;
@@ -90,6 +104,7 @@ export function createBridgeServer(opts) {
 		dropped = m.dropped;
 		signature = toolSignature(hostTools);
 	}
+	relist();
 
 	const server = new Server(
 		{ name: 'theprototype', version: PKG_VERSION },
@@ -120,6 +135,7 @@ export function createBridgeServer(opts) {
 			signature = sig;
 			hostTools = mapped;
 			dropped = m.dropped;
+			relist();
 			log('host tool list: ' + hostTools.length + ' tools');
 			notifyChanged();
 		}
@@ -188,7 +204,7 @@ export function createBridgeServer(opts) {
 			}
 		}
 		out.joined = joined;
-		out.tools = hostTools.map((t) => t.name);
+		out.tools = listed.map((t) => t.name);
 		if (dropped.length) out.toolsNotOffered = dropped;
 		const role = out.session && out.session.role;
 		if (out.state === 'failed') out.note = 'the agent could not start: ' + (out.error || 'unknown error');
@@ -201,11 +217,11 @@ export function createBridgeServer(opts) {
 		return out;
 	}
 
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...builtins, ...hostTools] }));
+	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...builtins, ...listed] }));
 
 	server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
-		const name = req.params.name;
-		const a = /** @type {any} */ (req.params.arguments || {});
+		let name = req.params.name;
+		let a = /** @type {any} */ (req.params.arguments || {});
 		try {
 			if (name === 'connect') {
 				const link = a.link || a.peer_id || a.url;
@@ -265,6 +281,13 @@ export function createBridgeServer(opts) {
 			if (name === 'wait_for_message' || name === 'reply' || name === 'ask' || name === 'get_thread') {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
+			}
+			// local-tool-compact: a family call is the fine tool's call (the Worker's resolveCall, same words)
+			if (compact && families[name]) {
+				const r = /** @type {any} */ (resolveFamilyCall(families, name, a));
+				if (r.error) return textResult({ error: r.error }, true);
+				name = r.tool;
+				a = r.args;
 			}
 			if (!hostTools.some((t) => t.name === name)) {
 				return textResult({ error: 'unknown tool: ' + name, note: engineReady() ? 'call status for the tools this session offers' : 'the scene tools appear once connected' }, true);
@@ -360,7 +383,7 @@ export function nameFromClient(info) {
 /**
  * stdio entry point.
  * @param {Record<string, any>} args parsed CLI flags
- * @param {{ kind: 'browser'|'wire', link: string | null, makeEngine: (link: string, name: string) => any, staticTools?: any[] }} deps
+ * @param {{ kind: 'browser'|'wire', link: string | null, makeEngine: (link: string, name: string) => any, staticTools?: any[], tools?: 'full'|'compact' }} deps
  */
 export async function runMcp(args, deps) {
 	// stdout is the protocol: anything a dependency prints goes to stderr instead
@@ -371,6 +394,7 @@ export async function runMcp(args, deps) {
 	const bridge = createBridgeServer({
 		kind: deps.kind,
 		staticTools: deps.staticTools,
+		tools: deps.tools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
 		log: args.verbose ? log : () => {}
 	});

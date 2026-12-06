@@ -539,6 +539,22 @@ export function connectorView(plain, excluded) {
 	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
 }
 
+/**
+ * local-tool-compact (Q22): the agent bridge's `--tools compact` profile — the connector's short family list built from
+ * the host tools the bridge holds (live or the static catalog). Every host tool stays reachable: a tool in no connector
+ * list (the ones the connector leaves out, a newer host's tool) is listed on its own, shortened like any standalone.
+ * Calls to a family go back to the fine tool through resolveFamilyCall, as in the Worker.
+ * @param {{name: string, description: string, inputSchema: any}[]} fine the host tools, mapped
+ * @returns {{tools: any[], families: Record<string, Record<string, string>>}}
+ */
+export function compactView(fine) {
+	const plain = fine.map(annotate);
+	const member = new Set(Object.values(CONNECTOR_FAMILIES).flatMap((f) => [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]));
+	const loose = plain.map((t) => t.name).filter((n) => !member.has(n) && !CONNECTOR_STANDALONE.includes(n));
+	const v = connectorView(plain, loose);
+	return { tools: v.tools, families: v.families };
+}
+
 /** the call that answers a tool's full text (107 T0) @param {string} tool @param {string} [action] */
 export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + '"' + (action ? ', "action": "' + action + '"' : '') + '}';
 

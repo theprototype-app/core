@@ -97,6 +97,7 @@ export async function runHttp(args, deps) {
 	const bridge = createBridgeServer({
 		kind: deps.kind,
 		staticTools: deps.staticTools,
+		tools: deps.tools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
 		log: args.verbose ? log : () => {}
 	});

@@ -9,12 +9,12 @@
 // Test connection tells them apart (diagnoseNetwork), describeAiError() says it plainly.
 
 import { parseTextToolCalls, visiblePrefixLength } from './toolCallText.js';
-import { normalizeEndpointUrl, CHAT_TAILS, serverKind, corsHint } from './url.js'; // fix-batch-2: a leaf
+import { normalizeEndpointUrl, CHAT_TAILS, serverKind, corsBlockedMessage, isPrivateHost, PRIVATE_NETWORK_HINT } from './url.js'; // fix-batch-2: a leaf
 import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
-import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
-export { AiHttpError, TEST_TIMEOUT_MS, serverErrorHint, describeAiError } from './aiErrors.js';
+import { AiHttpError, AiRedirectError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
+export { AiHttpError, AiRedirectError, TEST_TIMEOUT_MS, serverErrorHint, describeAiError } from './aiErrors.js';
 
 /**
  * @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig
@@ -57,6 +57,37 @@ function authHeaders(config) {
 }
 
 /**
+ * provider-redirect: the init of a provider request. One that carries the key never follows a
+ * redirect: `redirect: 'manual'` stops at the redirect (the browser sends nothing on) and hands back
+ * an opaque-redirect answer, which `keyedFetch` turns into AiRedirectError. `manual` and not `error`,
+ * because `error` rejects with the same TypeError as CORS or a closed port and the message could not
+ * say a redirect was refused. A request without a key is unchanged (it follows, as before).
+ * Exported for the unit rows.
+ * @param {AiProviderConfig} config @param {RequestInit} [init] @returns {RequestInit}
+ */
+export function providerInit(config, init = {}) {
+	return config.apiKey ? { ...init, redirect: 'manual' } : init;
+}
+
+/**
+ * fetch for every provider request of this client (the only caller of authHeaders).
+ * @param {AiProviderConfig} config @param {string} url @param {RequestInit} [init]
+ */
+async function keyedFetch(config, url, init = {}) {
+	const res = await fetch(url, providerInit(config, { ...init, headers: authHeaders(config) }));
+	if (res.type === 'opaqueredirect') {
+		let host = '';
+		try {
+			host = new URL(url).host;
+		} catch {
+			/* the message names "the server" */
+		}
+		throw new AiRedirectError(host);
+	}
+	return res;
+}
+
+/**
  * One streamed chat-completions call. Accumulates assistant text (via onDelta) and
  * tool_calls (index-keyed — providers stream `function.arguments` in fragments).
  * Also accumulates `reasoning`/`reasoning_content` deltas (thinking models served by
@@ -86,9 +117,8 @@ export async function chatOnce({ config, messages, tools, onDelta, onReasoning, 
 		body.tool_choice = 'auto';
 	}
 
-	const res = await fetch(endpoint(config, '/chat/completions'), {
+	const res = await keyedFetch(config, endpoint(config, '/chat/completions'), {
 		method: 'POST',
-		headers: authHeaders(config),
 		body: JSON.stringify(body),
 		signal
 	});
@@ -363,7 +393,7 @@ function stageSignal(signal) {
  */
 async function fetchModels(config, signal) {
 	try {
-		const res = await fetch(endpoint(config, '/models'), { headers: authHeaders(config), signal });
+		const res = await keyedFetch(config, endpoint(config, '/models'), { signal });
 		if (!res.ok) return { models: null, error: new AiHttpError(res.status, await res.text().catch(() => '')) };
 		/** @type {any} */
 		const json = await res.json().catch(() => ({}));
@@ -399,9 +429,8 @@ export async function listModels(config, signal) {
  * @returns {Promise<{ok: boolean, detail: string}>} */
 async function probeCompletion(config, signal) {
 	try {
-		const res = await fetch(endpoint(config, '/chat/completions'), {
+		const res = await keyedFetch(config, endpoint(config, '/chat/completions'), {
 			method: 'POST',
-			headers: authHeaders(config),
 			body: JSON.stringify({
 				model: config.model,
 				messages: [{ role: 'user', content: 'Reply with OK.' }],
@@ -432,6 +461,15 @@ function isLoopback(host) {
  * certificate, DNS, a closed port, mixed content. A `no-cors` request to the same server
  * tells two of them apart: it RESOLVES when the server answered with valid TLS (so the
  * real failure was CORS), and fails when it could not be reached at all.
+ * provider-cors-message (claude:9's conditions): the probe goes to the URL the person typed (not
+ * /models), with no key, no headers, no cookies and no referrer, once per Test press; nothing about
+ * the endpoint is logged. It must follow redirects: Fetch turns a no-cors request with any other
+ * redirect mode into a network error, which read as "Could not reach" for every server. The words never claim more
+ * than the probe proved: CORS only when it answered, never when it also failed.
+ * provider-redirect: the probe carries no key, so following is safe, and it is never how a redirect
+ * is found: a keyed request that met a redirect the page may read is AiRedirectError before this runs.
+ * A redirect the page may NOT read (no Access-Control-Allow-Origin on it, or one on the preflight) is a
+ * plain TypeError and lands here as CORS, which is what it is.
  * @param {AiProviderConfig} config @param {AbortSignal} [signal] @returns {Promise<string>}
  */
 export async function diagnoseNetwork(config, signal) {
@@ -445,22 +483,41 @@ export async function diagnoseNetwork(config, signal) {
 	}
 	const kind = serverKind(base);
 	try {
-		await fetch(base + '/models', { mode: 'no-cors', signal: stageSignal(signal), cache: 'no-store' });
-		return 'The server answered, but does not allow this site (CORS) — ' + corsHint(kind);
+		await fetch(base, probeInit(signal));
+		return corsBlockedMessage(kind, !!config.apiKey);
 	} catch (err) {
 		if (err instanceof Error && err.name === 'AbortError') return 'Cancelled';
 		if (err instanceof Error && err.name === 'TimeoutError') return 'No answer from ' + url.host + ' within ' + TEST_TIMEOUT_MS / 1000 + ' s';
 	}
-	const page = typeof location !== 'undefined' ? location.protocol : 'https:';
-	if (page === 'https:' && url.protocol === 'http:' && !isLoopback(url.hostname)) {
+	const page = typeof location !== 'undefined' ? location : null;
+	if ((page?.protocol ?? 'https:') === 'https:' && url.protocol === 'http:' && !isLoopback(url.hostname)) {
 		return 'The browser blocks an http:// address on this https page — use https, or http://127.0.0.1 for a server on this computer';
 	}
+	const pageIsPublic = !page || !isPrivateHost(page.hostname);
 	return (
 		'Could not reach ' + url.host + ' — check the address, the port and that the server is running.' +
 		(url.protocol === 'https:'
 			? ' A self-signed certificate is refused: open ' + base + '/models in a new tab, accept it, then test again.'
-			: '')
+			: '') +
+		(pageIsPublic && isPrivateHost(url.hostname) ? PRIVATE_NETWORK_HINT : '')
 	);
+}
+
+/**
+ * The probe's whole request: no headers, no credentials, no referrer.
+ * Exported for the unit row that holds claude:9's no-credentials condition.
+ * @param {AbortSignal} [signal] @returns {RequestInit}
+ */
+export function probeInit(signal) {
+	return {
+		method: 'GET',
+		mode: 'no-cors',
+		credentials: 'omit',
+		redirect: 'follow',
+		referrerPolicy: 'no-referrer',
+		cache: 'no-store',
+		signal: stageSignal(signal)
+	};
 }
 
 /**
@@ -497,6 +554,9 @@ export async function testConnection(config, signal) {
 
 	// /models failed in a way that would fail the completion too: stop here with the reason
 	if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
+		return { ok: false, detail: describeAiError(error, config), models: null, modelOk: null };
+	// provider-redirect: a keyed request stopped at a redirect; the completion would stop there too
+	if (error instanceof AiRedirectError)
 		return { ok: false, detail: describeAiError(error, config), models: null, modelOk: null };
 	if (isNetworkError(error))
 		return { ok: false, detail: await diagnoseNetwork(config, signal), models: null, modelOk: null };

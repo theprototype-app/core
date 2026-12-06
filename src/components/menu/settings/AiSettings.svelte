@@ -460,6 +460,10 @@
 					{/if}
 				{:else}
 					<span class="ai-bad">✗ {aiTestResult.detail}</span>
+					<!-- provider-cors-message: the browser hides the reason, the guide says what the server must send -->
+					{#if /CORS|local-network/.test(aiTestResult.detail)}
+						<a id="ai-test-help" href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>
+					{/if}
 				{/if}
 			</p>
 		{/if}

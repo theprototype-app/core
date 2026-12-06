@@ -285,6 +285,29 @@ describe('the press for what an agent removes (roadmap 110 tier)', () => {
 		expect(await turn.pressGate('delete_objects', { uuids: ids(11), confirmId: r.confirmId }, A, async () => ++ran)).toMatchObject({ cancelled: true });
 		expect(ran).toBe(0);
 	});
+	it("the person's own assistant (person: true) is asked like any app: a card, no run before the press, its own count", async () => {
+		const me = { person: true };
+		fill(12);
+		let ran = 0;
+		const go = async () => ({ deleted: ++ran && 12 });
+		// within its own word: runs, and counts for it alone (not for a connector app)
+		expect(await turn.pressGate('delete_objects', { uuids: ids(10) }, me, run)).toBeNull();
+		expect(await turn.pressGate('delete_objects', { uuids: ids(10) }, A, run)).toBeNull();
+		const r = await turn.pressGate('delete_objects', { uuids: ids(12) }, me, go);
+		expect(r.needsConfirm).toBe(true);
+		expect(ran).toBe(0);
+		expect(cards[0].text).toMatch(/^The assistant wants to delete 12 objects \(Tree 0, .*\)\. It has already removed 10\. Only you can allow this\.$/);
+		// its own "yes" is no press
+		expect((await turn.pressGate('delete_objects', { uuids: ids(12), confirmId: r.confirmId }, me, go)).needsConfirm).toBe(true);
+		expect(ran).toBe(0);
+		const c = await turn.pressGate('clear_scene', { confirm: true }, me, go);
+		expect(c.needsConfirm).toBe(true);
+		expect(cards[1].text).toMatch(/^The assistant wants to clear the scene \(12 objects\)/);
+		expect(ran).toBe(0);
+		cards[0].buttons.find((b) => b.label === 'Delete').action();
+		expect(await turn.pressGate('delete_objects', { uuids: ids(12), confirmId: r.confirmId }, me, go)).toMatchObject({ deleted: 12 });
+		expect(ran).toBe(1);
+	});
 	it("item 3: an OK'd plan is the press for the objects it LISTS, not for as many others, and only its own caller's", async () => {
 		fill(40);
 		await okPlan({ request: 'clear out', delete: ids(14) });

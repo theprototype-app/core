@@ -370,6 +370,8 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | — API key (`#ai-tts-key`) | `ttsConfig.apiKey` | `aiTts` | `''` | DEVICE | lib/ai/tts.js | plaintext; registered as a secret source for diagnostics; kept by the AI category reset |
 | — Models and voices, per language | `ttsConfig.voices.<lang>` via `setTtsVoice(lang, {model, voice})` | `aiTts` | preset defaults | DEVICE | lib/ai/tts.js | browser engine: `voice` = a system voice name, `''` = best match for the language |
 | — Speed (`#ai-tts-speed`) / How much to say (`#ai-tts-length`) / Audio format (`#ai-tts-format`) | `ttsConfig.speed` / `.length` / `.format` | `aiTts` | `1` / `'short'` / `'mp3'` | DEVICE | lib/ai/tts.js | length `'short'` \| `'full'`; format one of mp3, wav, opus, flac, aac |
+| I am wearing headphones (`#ai-hf-headphones`; the same switch is `#ai-headphones` in the AI window while hands-free is on) | `handsFree.headphones` via `setHeadphones(on)` | `aiHandsFree` (`headphones`) | `false` | DEVICE | lib/ai/handsFree.js | json `{headphones, seen}`; the self-hearing guard writes `false` itself (two self-heard interruptions in 60 s); never AI-reachable |
+| *(no row)* the hands-free first-start text was agreed to | — | `aiHandsFree` (`seen`) | `false` | DEVICE | lib/ai/handsFree.js | set by Start in the AI window; the hands-free MODE itself is never stored (a reload starts with it off) |
 
 ## ExportSettingsSection.svelte (Export)
 

@@ -26,17 +26,8 @@ import { sessionNow } from './sessionClock';
 import { isLocked } from '../stores/sceneStore';
 import { specatorMode } from '../stores/appStore';
 import { sequences } from './sequences';
-import {
-	findSequence,
-	shotAt,
-	crossedStarts,
-	liveItems,
-	playheadAt,
-	propsAt,
-	END_EVENT,
-	clamp,
-	captionsAt
-} from './sequenceCore';
+import { findSequence, END_EVENT, clamp, captionsAt } from './sequenceCore';
+import { shotAt, crossedStarts, liveItems, playheadAt, propsAt } from './sequenceEval';
 // 68: property tracks (the one keyframe model) — posed locally, bases restored + parked
 import { applyProps, releaseProps, skipTargets } from './propPlayback';
 import { findCameraObject, cameraSpec } from './cameraObjects';

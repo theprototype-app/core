@@ -106,18 +106,8 @@
 		scrubSequence,
 		releaseScrub
 	} from '$lib/sequencePlayer';
-	import {
-		ADDABLE_KINDS,
-		TRACK_LABELS,
-		isTrackKind,
-		formatTime,
-		rulerTicks,
-		snapTime,
-		snapTargets,
-		contentEnd,
-		MIN_ITEM,
-		clamp
-	} from '$lib/sequenceCore';
+	import { ADDABLE_KINDS, TRACK_LABELS, isTrackKind, MIN_ITEM, clamp } from '$lib/sequenceCore';
+	import { formatTime, rulerTicks, snapTime, snapTargets, contentEnd } from '$lib/sequenceEval';
 	import {
 		splitAt,
 		rippleDelete,

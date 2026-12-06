@@ -15,7 +15,8 @@
 //   ctx.value(uuid, path) -> the property's value now (curve units) | null (does not apply)
 //   ctx.nameOf(uuid) -> a display name ('' when gone)
 
-import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, contentEnd, findSequence, MIN_DURATION, MAX_DURATION, TRANSITIONS } from '../sequenceCore.js';
+import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, findSequence, MIN_DURATION, MAX_DURATION, TRANSITIONS } from '../sequenceCore.js';
+import { contentEnd } from '../sequenceEval.js';
 import { insertKey, normalizeCurve, widthOf } from '../curveCore.js';
 import { applyPreset } from '../curveEdit.js';
 import { resolvePath, propType } from '../propTracks.js';

@@ -134,9 +134,13 @@ check('a made-up name: one line with the real name', made.isError === true && bo
 const none = await basic.call('fly_to_moon', {});
 check('a name with nothing close: the old answer', none.isError === true && /^unknown tool: fly_to_moon$/.test(body(none).error) && /status/.test(body(none).note));
 
+const wau = await basic.call('where_are_users', {});
+check('where_are_users: answered from the status peers, not an error', !wau.isError && body(wau).people?.[0]?.name === 'Ana' && /status/.test(body(wau).note));
+check('where_are_users: not listed (no new listing text)', !bn.includes('where_are_users'));
 const full = await open({});
 const fn = (await full.client.listTools()).tools.map((t) => t.name);
 check('full (default): every tool listed, what_can_you_do unchanged', fn.includes('create_lathe') && fn.includes('screenshot') && !/More tools/.test((await full.client.listTools()).tools.find((t) => t.name === 'what_can_you_do').description));
+check('full: where_are_users not listed, still answered', !fn.includes('where_are_users') && !(await full.call('where_are_users', { pings: true })).isError);
 const fullBad = await full.call('create_lathe', {});
 check('full: a failing tool answers as before (no fields)', fullBad.isError === true && !('fields' in body(fullBad)));
 

@@ -20,6 +20,9 @@ import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBrid
 import { parseLink, checkOrigin, redactText } from './link.js';
 import { parseProfile, listed, namesLine, nearestTool, fieldsOf } from './toolProfile.js';
 
+/** basic-profile-fix: what the local where_are_users answer is */
+export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
+
 export const PKG_VERSION = (() => {
 	try {
 		return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '0.0.0';
@@ -287,6 +290,12 @@ export function createBridgeServer(opts) {
 			if (name === 'wait_for_message' || name === 'reply' || name === 'ask' || name === 'get_thread') {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
+			}
+			// basic-profile-fix: where_are_users is the connector's (a person's tab); every local model guesses it. Here it
+			// answers with the session's own people list (status peers: name, selection, latest ping), unlisted.
+			if (name === 'where_are_users' && engineReady() && !hostTools.some((t) => t.name === name)) {
+				const st = /** @type {any} */ (await engine.status());
+				return textResult({ people: st?.peers ?? [], ...(st?.dataNote ? { dataNote: st.dataNote } : {}), note: WHERE_NOTE });
 			}
 			if (!hostTools.some((t) => t.name === name)) {
 				// basic-profile-fix: a made-up name gets the one real name to use, in one line

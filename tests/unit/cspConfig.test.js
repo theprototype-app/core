@@ -64,6 +64,6 @@ describe('worklets under the policy', () => {
 		};
 		walk('src');
 		expect(bad).toEqual([]);
-		expect(cspDirectives({})['script-src']).not.toContain('data:');
+		expect((/** @type {Record<string, string[]>} */ (cspDirectives({})))['script-src']).not.toContain('data:');
 	});
 });

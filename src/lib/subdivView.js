@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene } from '../stores/sceneStore';
 import { fromBufferGeometry, storedPartition } from './meshKernel/geometry.js';
-import { derivedFacesOf } from './triFrame';
+import { derivedFacesOf } from './triFrameEdit';
 import { storeFaces } from './meshTopology';
 import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';

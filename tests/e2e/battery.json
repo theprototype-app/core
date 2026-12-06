@@ -481,6 +481,8 @@
 		"agent-mcp": "agent",
 		"agent-mcp-enhance": "agent",
 		"agent-mesh-tools-1205": "agent",
+		"agent-mesh-marks": "agent",
+		"agent-seam-unwrap": "agent",
 		"agent-mesh-session-110": "agent",
 		"agent-mesh-words-110": "agent",
 		"agent-named-parts-110": "agent",

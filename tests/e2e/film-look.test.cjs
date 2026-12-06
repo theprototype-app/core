@@ -71,10 +71,11 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 1. registry
 	console.log('\n=== 1. the kinds and the look properties ===');
-	const reg = await page.evaluate(() => {
+	const reg = await page.evaluate(async () => {
 		const s = window.__stores;
 		const kinds = s.scenePost.postEffectKinds().map((d) => d.kind);
-		const live = s.postEffects.liveLookKinds();
+		// boot-diet-195: the live-look table rides the lazy film-look module (post/filmLookFrame)
+		const live = (await s.postEffects.loadFilmLook()).liveLookKinds();
 		const table = Object.fromEntries(Object.entries(s.lookProps.LIVE_LOOK).map(([k, v]) => [k, Object.keys(v).sort()]));
 		return { kinds, live, table, paths: Object.keys(s.lookProps.LOOK_PROPS) };
 	});

@@ -185,11 +185,11 @@ describe('meshAdapters/comfyui.js', () => {
 	});
 	it('poll with a token: a redirect is an error result; without one unchanged', async () => {
 		let calls = stubFetch(() => REDIRECT);
-		const r = await comfyui.poll(keyed, { promptId: 'p1', clientId: 'c' });
+		const r = await comfyui.poll(keyed, { promptId: 'p1' });
 		expect(r.status).toBe('error');
 		expect(r.error).toMatch(REFUSED);
 		calls = stubFetch(() => json({}));
-		expect((await comfyui.poll(lan, { promptId: 'p1', clientId: 'c' })).status).toBe('running');
+		expect((await comfyui.poll(lan, { promptId: 'p1' })).status).toBe('running');
 		expect('redirect' in calls[0].init).toBe(false);
 	});
 	it('the picture upload and the result download with a token stop at a redirect too', async () => {

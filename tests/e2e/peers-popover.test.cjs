@@ -32,7 +32,8 @@ h.run(async () => {
 		// renders nothing at all, which is why this suite went red. The reaper only runs on
 		// a conn CLOSE, so the fake rows survive for the length of the suite.
 		window.__tp.test.v1.peers.update((p) => {
-			p.openedPeers.add('p1');
+			// 1.93 B1 (#858): the trigger counts sessionPeople (live connections), so all four are live
+			for (const id of ['p1', 'p2', 'p3', 'p4']) p.openedPeers.add(id);
 			return p;
 		});
 	});

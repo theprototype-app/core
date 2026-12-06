@@ -22,6 +22,7 @@ import { setViewOwner, flushHeldDisposals, viewSelection } from '../render/view.
 import { releaseMainContext, restoreMainContext } from './mainContext.js';
 import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGenerationEnded, generationStats } from '../render/generations.js';
 import { compileAsync } from '../render/compile.js';
+import { holdShadowUpdates } from '../render/shadowUpdates.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
 import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
@@ -384,6 +385,9 @@ async function enterSteps() {
 	// W17: PCFSoftShadowMap is gone from the WebGPU renderer (r186): PCF, as the WebGL view asks for too
 	r.shadowMap.enabled = gl.shadowMap.enabled;
 	r.shadowMap.type = THREE.PCFShadowMap;
+	// r187-leak-fix: the WebGL view left every light `shadow.autoUpdate = false` (render/shadowUpdates.js) and
+	// three's WebGPU shadow node then never redraws its map: back to three's every-frame redraw while this view is live
+	holdShadowUpdates(true);
 	useCopies(scene, env);
 	padNewSkeletons();
 	// C2-1: troika text draws as canvas-texture quads (troika's own SDF shader cannot run here); first, so
@@ -675,6 +679,7 @@ async function teardown(reason) {
 	const restored = await restoreMainContext(g.gl);
 	const envBack = restoreEnvironment(g.gl, g.scene, g.env);
 	const shadowsBack = giveShadowMapsBack(g.scene);
+	holdShadowUpdates(false);
 	const camerasBack = giveCamerasBack(g.gl, g.scene, [g.camera, app?.camera?.()]);
 	g.glCanvas.style.opacity = '';
 	const held = flushHeldDisposals();

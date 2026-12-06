@@ -157,6 +157,34 @@ describe('a static scene draws its shadow maps once', () => {
 		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual(['A']);
 		expect(/** @type {any} */ (w.scene.children[0]).shadow.autoUpdate).toBe(true);
 	});
+
+	// r187-leak-fix: the Cinematic view's WebGPU renderer draws the same lights with three's shadow nodes, which
+	// redraw a map only on shadow.needsUpdate || shadow.autoUpdate: a light left autoUpdate false kept a stale map
+	test('held (the Cinematic view is live): the lights go back to three at once, with no WebGL pass in between', async () => {
+		const w = world();
+		w.scene.add(pointLight('A', [0, 3, 0]), pointLight('B', [20, 3, 0]), box('b1', [0, 1, 0]));
+		expect(await w.frame()).toEqual(['A', 'B']);
+		const shadows = w.scene.children.slice(0, 2).map((l) => /** @type {any} */ (l).shadow);
+		expect(shadows.map((s) => s.autoUpdate)).toEqual([false, false]); // the premise: this is what the view inherited
+		su.holdShadowUpdates(true);
+		expect(su.shadowUpdatesHeld()).toBe(true);
+		expect(shadows.map((s) => s.autoUpdate)).toEqual([true, true]);
+		// a WebGL pass that still runs passes through and does not take the lights again
+		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual(['A', 'B']);
+		expect(shadows.map((s) => s.autoUpdate)).toEqual([true, true]);
+	});
+
+	test('the hold released: every light redraws once, then only on a change again', async () => {
+		const w = world();
+		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));
+		expect(await w.frame()).toEqual(['A']);
+		su.holdShadowUpdates(true);
+		su.holdShadowUpdates(false);
+		expect(su.shadowUpdatesHeld()).toBe(false);
+		expect(await w.frame()).toEqual(['A']);
+		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual([]);
+		expect(/** @type {any} */ (w.scene.children[0]).shadow.autoUpdate).toBe(false);
+	});
 });
 
 describe('a lost and restored context (107b-int-3: render-seam, cinematic-water)', () => {

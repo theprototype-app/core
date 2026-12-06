@@ -36,6 +36,8 @@ import { Frustum, Matrix4 } from 'three';
 /** cube lights refreshed per frame (Infinity = all) */
 let cubeBudget = Infinity;
 let enabled = true;
+/** another renderer (the Cinematic view's WebGPU one) draws these lights: see holdShadowUpdates */
+let held = false;
 /** bumped by markShadowsDirty: every light whose `epoch` is older redraws */
 let epoch = 1;
 /** why the last whole-world mark happened (debug / suites) */
@@ -585,8 +587,8 @@ export function installShadowUpdates(renderer) {
 		// (a change is still a change at the next check); a user's switch (lightParams) asks with needsUpdate.
 		const on = sm.enabled !== false;
 		// three would draw nothing, or it is a pass that asked for no shadow update: as before
-		if (!enabled || !on || !lights?.length || (sm.autoUpdate === false && sm.needsUpdate === false) || sm.type === 3 /* VSMShadowMap: receivers draw too */) {
-			if (!enabled || sm.type === 3) handBack(lights);
+		if (!enabled || held || !on || !lights?.length || (sm.autoUpdate === false && sm.needsUpdate === false) || sm.type === 3 /* VSMShadowMap: receivers draw too */) {
+			if (!enabled || held || sm.type === 3) handBack(lights);
 			return inner.call(this, lights, scene, camera);
 		}
 		openFrame();
@@ -660,6 +662,28 @@ export function setShadowUpdatesEnabled(on) {
 	enabled = !!on;
 	if (!enabled) handBack();
 	else markShadowsDirty('enabled');
+}
+
+/**
+ * r187-leak-fix: THE LIGHTS ARE SHARED WITH THE CINEMATIC VIEW. Its WebGPU renderer draws the same lights with
+ * three's own shadow nodes (ShadowNode.updateBefore: a map is drawn only on `shadow.needsUpdate || shadow.autoUpdate`),
+ * and this wrapper, which only wraps the WebGL shadow pass, had left every light `autoUpdate = false`: the view
+ * never redrew a shadow map. On three r186 the map was never drawn at all (an empty depth map: every receiver in
+ * shadow, the sun lit nothing); on r187 it is drawn once when the node is set up and then kept (the sun shone
+ * into a sealed room built afterwards). While held, every light is back on three's every-frame redraw and a WebGL
+ * pass that still runs passes straight through; on release everything redraws once.
+ * @param {boolean} on
+ */
+export function holdShadowUpdates(on) {
+	if (held === !!on) return;
+	held = !!on;
+	if (held) handBack();
+	else markShadowsDirty('hold released');
+}
+
+/** For the suites: is the wrapper held (holdShadowUpdates)? */
+export function shadowUpdatesHeld() {
+	return held;
 }
 
 /** The counters (Statistics reads drawnLastFrame; the suites read the totals). */

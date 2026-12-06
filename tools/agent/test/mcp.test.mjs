@@ -325,6 +325,35 @@ const s3 = JSON.parse((await c3.callTool({ name: 'status', arguments: {} })).con
 check('status: joined:true comes with the settled role, never the one from a moment before', s3.joined === true && s3.session?.role === 'editor');
 await settle.shutdown();
 
+// --- agent-connect-rejoin: connect twice keeps the session ---
+{
+	/** @type {FakeEngine[]} */
+	const es = [];
+	const twice = createBridgeServer({ kind: 'browser', createEngine: (link) => { const e = new FakeEngine(link); es.push(e); return e; }, pollMs: 30 });
+	const [ctT, stT] = InMemoryTransport.createLinkedPair();
+	const cT = new Client({ name: 'claude-code', version: '1' });
+	await twice.server.connect(stT);
+	await cT.connect(ctT);
+	const jT = (/** @type {any} */ r) => JSON.parse(r.content[0].text);
+	// a bridge started on a dev / local link, as the local-model runs are
+	await cT.callTool({ name: 'connect', arguments: { link: 'https://localhost:5173/#F0FD3&invite=SECRET' } });
+	es[0].isJoined = true;
+	await tick(40);
+	for (const again of ['https://localhost:5173/#F0FD3', 'F0FD3', '#f0fd3', 'https://localhost:5173/#F0FD3&invite=OTHER']) {
+		const r = jT(await cT.callTool({ name: 'connect', arguments: { link: again } }));
+		check('connect twice (' + again.replace(/invite=\w+/, 'invite=…') + '): same engine, still joined, says so', es.length === 1 && !es[0].closed && r.joined === true && r.already === true && r.session?.role === 'editor');
+	}
+	const scene = await cT.callTool({ name: 'list_scene', arguments: {} });
+	check('connect twice: a scene call after it still runs (never "not in the session yet")', !scene.isError && es[0].calls.some((c) => c[0] === 'list_scene'));
+	// a DIFFERENT session keeps today's behaviour: the old engine goes, a new one starts and is not joined
+	const other = jT(await cT.callTool({ name: 'connect', arguments: { link: 'https://localhost:5173/#AB12C' } }));
+	check('connect to a different session: the old engine closes, a new one starts', es.length === 2 && es[0].closed && es[1].hostId === 'ab12c' && other.joined === false && other.already === undefined);
+	// a bare id of another session reads the PRODUCTION origin, as before
+	jT(await cT.callTool({ name: 'connect', arguments: { link: 'ZZ999' } }));
+	check('connect with a bare id of another session: production origin, as before', es.length === 3 && es[2].link.origin === 'https://theprototype.app');
+	await twice.shutdown();
+}
+
 // --- the wire kind lists its catalog before connecting ---
 const wire = createBridgeServer({ kind: 'wire', staticTools: [{ name: 'list_scene', parameters: { type: 'object', properties: {} } }, { name: 'get_status' }], createEngine: () => new FakeEngine('x1') });
 const [ct2, st2] = InMemoryTransport.createLinkedPair();

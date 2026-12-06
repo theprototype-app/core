@@ -131,12 +131,22 @@ export function createBridgeServer(opts) {
 		}
 	}
 
+	/**
+	 * Is `link` the session the live engine is already in (or joining)? A bare id or `#id` names no origin, so it
+	 * means the origin we are on: read with the production default, a bridge started on a dev or local link tore
+	 * down its joined engine and every later scene call answered "not in the session yet" (agent-connect-rejoin).
+	 * @param {string} link
+	 */
+	function sameSession(link) {
+		if (!engine || ['failed', 'closed'].includes(engine.state)) return false;
+		const here = parseLink(link, { defaultOrigin: engine.link.origin });
+		return engine.hostId === here.peerId && engine.link.origin === here.origin;
+	}
+
 	/** @param {string} link */
 	async function connect(link) {
-		const parsed = parseLink(link); // throws a readable error on a bad link
-		if (engine && engine.hostId === parsed.peerId && engine.link.origin === parsed.origin && !['failed', 'closed'].includes(engine.state)) {
-			return starting;
-		}
+		parseLink(link); // throws a readable error on a bad link
+		if (sameSession(link)) return starting;
 		if (engine) {
 			const old = engine;
 			engine = null;
@@ -210,9 +220,12 @@ export function createBridgeServer(opts) {
 			if (name === 'connect') {
 				const link = a.link || a.peer_id || a.url;
 				if (!link) return textResult({ error: 'pass the session link: connect({ link: "https://theprototype.app/#F0FD3" })' }, true);
+				// the same session again (a client that calls connect twice) answers what it has and changes nothing
+				const again = sameSession(String(link));
 				const p = connect(String(link));
 				await Promise.race([p, sleep(opts.connectWaitMs ?? CONNECT_WAIT_MS)]);
 				const st = await statusInfo();
+				if (again) st.already = true;
 				if (engineReady()) {
 					const guide = await engine.systemPrompt().catch(() => '');
 					if (guide) st.guide = guide;

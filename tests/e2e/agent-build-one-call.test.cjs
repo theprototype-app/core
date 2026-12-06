@@ -3,7 +3,9 @@
 // approves, the tools run in the HOST page; a SECOND browser peer (C) joins the host and must see the same build.
 //   6  the lamp of design 3 in ONE call: 3 objects, 2 groups, 1 constraint on host and peer; the clip plays on the peer
 //      (pose read in scene.onBeforeRender: the head swings)
-//   7  ONE undo_last takes it all back on both; the person's Undo list grew by ONE step "AI: build lamp"
+//   7  ONE undo_last takes it all back on both; the AI's own list has ONE line for it ("built lamp (...)"). The tools
+//      run in the AGENT's page, so the person's Undo list and the batch window are checked where the tools run in the
+//      person's tab: connector-build-one-call
 //   8  rollback: a missing target is refused by the check (at rig[0].target), a constraint rig refuses while running
 //      (a part that is not there) takes the whole build back on both peers; the person's Undo list is as before
 //   9  stop: objects and groups stay, notRun lists rig[0] and clip     10 skip: one bad object, the group is built from the rest
@@ -129,12 +131,15 @@ const uuidOn = (page, name) =>
 		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 		return g?.getObjectByName(n)?.uuid ?? null;
 	}, name);
-/** hold / let go of an object on the HOST as peer `by` holds it (lockedObjects = the others' locks) */
-const holdOnHost = (page, by, uuid, on) =>
-	page.evaluate(
-		({ by, uuid, on }) => window.__tp.test.v1.lockedObjects.update((l) => (on ? [...l, [by, uuid]] : l.filter((x) => !(x[0] === by && x[1] === uuid)))),
-		{ by, uuid, on }
-	);
+/** the peer selects (default lock mode "Lock while selected": every other peer, the agent's page too, sees it held) */
+const peerSelects = (page, uuid) => page.evaluate((u) => (u ? window.__tp.test.v1.objectActions.selectObject(u) : window.__tp.test.v1.objectActions.deselectObject()), uuid);
+/** does `page` see `uuid` held by someone else @param {any} page @param {string} uuid */
+const seesHeld = (page, uuid) =>
+	page.evaluate((u) => {
+		/** @type {any[]} */ let rows = [];
+		window.__tp.test.v1.lockedObjects.subscribe((x) => (rows = x))();
+		return rows.some((r) => r?.[1] === u);
+	}, uuid);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -146,9 +151,8 @@ h.run(async () => {
 	const ask = async (/** @type {string} */ name, /** @type {any} */ args) => json(await call(B.client, name, args));
 	/** both pages hold exactly these rows (or none of the names) */
 	const bothHave = async (/** @type {string[]} */ rows, /** @type {string} */ label, names = NAMES) => {
-		await h.eventually(() => treeOf(C.page, names), (t) => JSON.stringify(t) === JSON.stringify(rows), label + ' (peer)', 20000);
-		const host = await treeOf(A.page, names);
-		h.check(JSON.stringify(host) === JSON.stringify(rows), label + ' (host): ' + short(host));
+		await h.eventually(() => treeOf(C.page, names), (t) => JSON.stringify(t) === JSON.stringify(rows), label + ' (peer)', 40000);
+		await h.eventually(() => treeOf(A.page, names), (t) => JSON.stringify(t) === JSON.stringify(rows), label + ' (host)', 20000);
 	};
 	const LAMP_ROWS = ['arm<lamp c0', 'base<lamp c0', 'head<lamp c1', 'lamp<root c0', 'shade<head c0'];
 	try {
@@ -158,29 +162,26 @@ h.run(async () => {
 		const co = tools.find((t) => t.name === 'create_objects');
 		h.check(['groups', 'rig', 'clip', 'onError'].every((k) => co?.inputSchema?.properties?.[k]), 'premise: create_objects lists groups / rig / clip / onError: ' + short(Object.keys(co?.inputSchema?.properties ?? {})));
 
+		// premise: the agent's edits reach both the host and the second peer
+		const probe = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'probe', params: [0.1, 0.1, 0.1], position: [0, 2, 0] }] });
+		await h.eventually(() => treeOf(C.page, ['probe']), (t) => t.length === 1, 'premise: the peer sees the agent\'s edits', 60000);
+		await ask('delete_objects', { uuids: [probe.created?.[0]?.uuid] });
+
 		console.log('\n=== 6. the lamp in ONE call ===');
-		const u0 = await undoTop(A.page);
 		const t6 = Date.now();
 		const lamp = await ask('create_objects', LAMP());
 		console.log('     lamp answer (' + (Date.now() - t6) + ' ms, ' + JSON.stringify(lamp).length + ' B): ' + short(lamp));
 		h.check(!lamp.error && Object.keys(lamp.created ?? {}).join() === 'base,arm,shade' && Object.keys(lamp.groups ?? {}).join() === 'head,lamp' && lamp.rig?.length === 1 && lamp.clip?.clip === 'Nod' && lamp.clip?.parts?.includes('head'), '6. one call answers created {base, arm, shade}, groups {head, lamp}, rig [1 id], clip Nod on head');
 		await bothHave(LAMP_ROWS, '6. host and peer hold the same tree: 3 objects, 2 groups, 1 constraint on head');
-		const win = await A.page.evaluate(() => window.__tp.test.v1.aiTools.buildWindow());
-		console.log('     open-batch window: ' + JSON.stringify(win));
-		h.check(win?.ownBatch === true && win.batchMs >= win.wireMs && win.clipMs >= 0, '6. the build opened its own history batch (open ' + win?.batchMs + ' ms; wire envelope ' + win?.wireMs + ' ms; clip write ' + win?.clipMs + ' ms)');
 		const sw = await swing(C.page, 'head', 2500);
 		h.check(sw.n >= 5 && sw.max > 10, '6. the clip plays on the PEER: the head turns ' + sw.max + ' degrees over ' + sw.n + ' drawn frames');
-		const u1 = await undoTop(A.page);
-		h.check(u1.size === u0.size + 1 && u1.label === 'AI: build lamp' && u1.kind === 'aibatch', '7. the person\'s Undo list grew by ONE step "AI: build lamp": ' + short(u1));
 
 		console.log('\n=== 7. one undo_last ===');
 		const preview = await ask('undo_last', { preview: true });
-		h.check(preview.count === 1, '7. undo_last {preview} would take back ONE line (the whole build): ' + short(preview));
+		h.check(preview.count === 1 && /^built lamp \(3 objects, 2 groups, 1 constraint, clip Nod\)$/.test(String(preview.wouldUndo?.[0]?.text)), '7. undo_last {preview} would take back ONE line, the whole build: ' + short(preview));
 		const undone = await ask('undo_last', {});
 		h.check(!undone.error, '7. undo_last answers: ' + short(undone));
 		await bothHave([], '7. after one undo_last neither host nor peer holds any of the lamp');
-		const u2 = await undoTop(A.page);
-		h.check(u2.size === u0.size, '7. the person\'s Undo list is back where it was: ' + short(u2));
 
 		console.log('\n=== 8. rollback ===');
 		const missing = LAMP();
@@ -193,13 +194,15 @@ h.run(async () => {
 		const rolled = await ask('create_objects', bad);
 		h.check(/rig\[0\]/.test(JSON.stringify(rolled)) && /rolledBack"?\s*:\s*true|rolled back|Nothing of this build was kept/i.test(JSON.stringify(rolled)), '8. a constraint rig refuses while running takes the build back; the answer names rig[0]: ' + short(rolled));
 		await bothHave([], '8. the scene is as before on both peers');
-		h.check((await undoTop(A.page)).size === u0.size, '8. the person\'s Undo list is as before');
+		const pv8 = await ask('undo_last', { preview: true });
+		h.check(!/^built/.test(String(pv8.wouldUndo?.[0]?.text ?? '')), '8. the AI\'s list has no build line to take back: ' + short(pv8));
 
 		console.log('\n=== 9. stop ===');
 		const stopped = await ask('create_objects', { ...bad, onError: 'stop' });
 		h.check(stopped.stoppedAt === 'rig[0]' && JSON.stringify(stopped.notRun) === '["rig[0]","clip"]' && stopped.groups?.lamp, '9. stop keeps objects and groups, notRun = [rig[0], clip]: ' + short(stopped));
 		await bothHave(['arm<lamp c0', 'base<lamp c0', 'head<lamp c0', 'lamp<root c0', 'shade<head c0'], '9. both peers hold the objects and groups, no constraint');
-		h.check((await undoTop(A.page)).size === u0.size + 1, '9. what ran is ONE undo step');
+		const pv9 = await ask('undo_last', { preview: true });
+		h.check(pv9.count === 1 && /^built lamp \(3 objects, 2 groups, stopped at rig\[0\]\)$/.test(String(pv9.wouldUndo?.[0]?.text)), '9. what ran is ONE line for undo_last: ' + short(pv9));
 		await ask('undo_last', {});
 		await bothHave([], '9. undo_last clears it');
 
@@ -219,7 +222,9 @@ h.run(async () => {
 		const tableAns = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'table', params: [1, 0.1, 1], position: [2, 0.5, 0] }] });
 		const table = tableAns.created?.[0]?.uuid;
 		h.check(!!table, 'premise: a table exists');
-		await holdOnHost(A.page, C.id, table, true);
+		await h.eventually(() => treeOf(C.page, ['table']), (t) => t.length === 1, 'premise: the peer has the table', 30000);
+		await peerSelects(C.page, table);
+		await h.eventually(() => seesHeld(A.page, table), (x) => x === true, 'premise: the peer holds the table (the host sees its lock)', 20000);
 		const held = LAMP();
 		held.groups[1].members.push('table');
 		const r11 = await ask('create_objects', held);
@@ -233,7 +238,7 @@ h.run(async () => {
 		await bothHave(LAMP_ROWS, '11. skip: both peers hold the lamp, the table is not in it');
 		h.check(JSON.stringify(await treeOf(A.page, ['table'])) === '["table<root c0"]', '11. the held table did not move');
 		await ask('undo_last', {});
-		await holdOnHost(A.page, C.id, table, false);
+		await peerSelects(C.page, null);
 
 		console.log('\n=== 12. regression pin: objects only ===');
 		const plain = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'pin', params: [0.2], position: [0, 3, 0] }] });
@@ -257,7 +262,20 @@ h.run(async () => {
 			g.traverse((/** @type {any} */ o) => /^g\d+$/.test(o.name) && n++);
 			return n;
 		});
-		h.check(n13 === 50, '13. the host holds 50 groups: ' + n13);
+		console.log('     the host holds ' + n13 + ' groups right after the answer (it catches up below)');
+		await h.eventually(
+			() =>
+				C.page.evaluate(() => {
+					/** @type {any} */ let g;
+					window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+					let n = 0;
+					g.traverse((/** @type {any} */ o) => /^g\d+$/.test(o.name) && o.children.length === 4 && n++);
+					return n;
+				}),
+			(n) => n === 50,
+			'13. the second peer holds the 50 groups of 4',
+			60000
+		);
 		const over = await ask('create_objects', { objects: [...objects, { kind: 'primitive', primitive: 'Box', name: 'b200' }], groups: [{ name: 'x', members: ['b0'] }] });
 		h.check(/at most 200 objects/.test(String(over.error)) && /"objects"|at.{0,4}objects/.test(JSON.stringify(over)), '13. 201 objects are refused by the check: ' + short(over));
 	} finally {

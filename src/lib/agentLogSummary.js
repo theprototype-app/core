@@ -32,6 +32,8 @@ export function touchedUuids(tool, args, result) {
 		if (typeof u === 'string' && u && u !== 'scene' && !out.includes(u)) out.push(u);
 	};
 	for (const r of arr(result?.created)) add(r?.uuid);
+	// build-one-call: a build answers name -> uuid maps (created, groups)
+	for (const k of ['created', 'groups']) if (result?.[k] && typeof result[k] === 'object' && !Array.isArray(result[k])) for (const u of Object.values(result[k])) add(u);
 	for (const r of arr(result?.updated)) add(r?.uuid);
 	add(result?.groupUuid);
 	if (tool === 'import_file') add(result?.uuid); // 66 S4b: the placed card
@@ -65,6 +67,12 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 	if (failed) return 'tried ' + tool.replace(/_/g, ' ') + ' — ' + String(result?.error ?? 'it failed').slice(0, 80);
 	switch (tool) {
 		case 'create_objects': {
+			// build-one-call: a whole build (name -> uuid maps)
+			if (result.created && typeof result.created === 'object' && !Array.isArray(result.created)) {
+				const groups = Object.keys(result.groups ?? {});
+				const parts = [count(Object.keys(result.created).length, 'object'), ...(groups.length ? [count(groups.length, 'group')] : []), ...(arr(result.rig).length ? [count(arr(result.rig).length, 'constraint')] : []), ...(result.clip?.clip ? ['clip ' + result.clip.clip] : [])];
+				return 'built ' + (groups.length ? groups[groups.length - 1] : 'objects') + ' (' + parts.join(', ') + ')' + (result.stoppedAt ? ', stopped at ' + result.stoppedAt : '');
+			}
 			const made = arr(result.created).filter((r) => r && !r.error);
 			const names = nameList(made.map((r) => r.name));
 			return 'created ' + count(made.length, 'object') + (names ? ' (' + names + ')' : '');

@@ -1,6 +1,7 @@
 // build-one-call rows 1-5: the pure core of "a whole build in one call" (create_objects groups / rig / clip / onError)
 // with fake handlers: a scene of named things, a history that is a list, a mark that is its length.
 import { describe, it, expect } from 'vitest';
+import { summarizeToolCall, touchedUuids } from '../../src/lib/agentLogSummary.js';
 import { checkBuild, runBuild, isBuildCall, buildLabel, fitAnswer, BUILD_LIMITS } from '../../src/lib/agent/buildCore.js';
 
 const LAMP = () => ({
@@ -239,5 +240,15 @@ describe('build-one-call: defaults (row 4) and names (row 5)', () => {
 		expect(JSON.stringify(a).length).toBeLessThan(BUILD_LIMITS.answer + 200);
 		expect(a.createdMore).toBeGreaterThan(0);
 		expect(a.note).toMatch(/list_scene/);
+	});
+});
+
+describe('build-one-call: the AI\'s one line', () => {
+	it('names the build and touches every object and group it made', () => {
+		const r = { created: { base: 'u1', arm: 'u2' }, groups: { head: 'g1', lamp: 'g2' }, rig: ['c1'], clip: { clip: 'Nod', parts: ['head'], missing: [] } };
+		expect(summarizeToolCall('create_objects', {}, r)).toBe('built lamp (2 objects, 2 groups, 1 constraint, clip Nod)');
+		expect(touchedUuids('create_objects', {}, r)).toEqual(['u1', 'u2', 'g1', 'g2']);
+		expect(summarizeToolCall('create_objects', {}, { error: 'x', failedAt: 'rig[0]', rolledBack: true })).toMatch(/^tried create objects/);
+		expect(summarizeToolCall('create_objects', {}, { created: [{ uuid: 'a', name: 'pin' }] })).toBe('created 1 object (pin)');
 	});
 });

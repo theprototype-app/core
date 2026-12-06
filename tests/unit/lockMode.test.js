@@ -1,9 +1,11 @@
 // 80a K15: who may set the room's lock mode, and which `lockmode` is followed.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { lockMode, setLockMode, applyLockMode, lockModeMessage, resetLockMode, maySetLockMode, speaksForLockMode, isLockMode } from '../../src/lib/lockMode.js';
+import { lockMode, setLockMode, applyLockMode, lockModeMessage, resetLockMode, maySetLockMode, speaksForLockMode, isLockMode, claimForEdit, lostClaimsToAnnounce, clearEditTimers, LOCK_EDIT_RELEASE_MS } from '../../src/lib/lockMode.js';
 import { sessionHost } from '../../src/lib/connectionState.js';
 import { rolesInfo } from '../../src/lib/cloudHooks.js';
+import { myLocks, dropMyLocks } from '../../src/lib/lockHeld.js';
+import { peers } from '../../src/stores/appStore';
 
 describe('lock mode', () => {
 	beforeEach(() => {
@@ -50,5 +52,43 @@ describe('lock mode', () => {
 		expect(isLockMode('edit')).toBe(true);
 		expect(isLockMode('take')).toBe(false);
 		expect(setLockMode(/** @type {any} */ ('take'))).toBe(false);
+	});
+});
+
+describe('lock only while editing: a claim that lost', () => {
+	beforeEach(() => {
+		sessionHost.set(null);
+		rolesInfo.set(null);
+		resetLockMode();
+		clearEditTimers();
+		dropMyLocks();
+		peers.set(/** @type {any} */ ({ peer: { id: 'me' } }));
+		vi.useFakeTimers();
+		return () => {
+			vi.useRealTimers();
+			peers.set(/** @type {any} */ (null));
+		};
+	});
+	it('an edit claim that lost outside the selection is announced with an unlock, and its release timer ends', () => {
+		setLockMode('edit');
+		const released = [];
+		const claim = claimForEdit('box', (u) => released.push(u));
+		expect(claim?.type).toBe('lock');
+		expect(get(myLocks).has('box')).toBe(true);
+		// the tie is lost: lockControl drops the claim, then asks what no lock set will tell the peers
+		dropMyLocks(['box']);
+		expect(lostClaimsToAnnounce(['box'], [])).toEqual(['box']);
+		// we take it again later: the OLD timer must not let go of the new claim early
+		vi.advanceTimersByTime(LOCK_EDIT_RELEASE_MS - 500);
+		claimForEdit('box', (u) => released.push(u));
+		vi.advanceTimersByTime(600);
+		expect(released).toEqual([]);
+		vi.advanceTimersByTime(LOCK_EDIT_RELEASE_MS);
+		expect(released).toEqual(['box']);
+	});
+	it('a lost object in the selection is left to the selection\'s lock set', () => {
+		expect(lostClaimsToAnnounce(['box', 'ball'], ['box'])).toEqual(['ball']);
+		expect(lostClaimsToAnnounce(['box'], ['box'])).toEqual([]);
+		expect(lostClaimsToAnnounce(/** @type {any} */ ([null, '']), [])).toEqual([]);
 	});
 });

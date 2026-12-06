@@ -2,7 +2,7 @@ import { get, writable } from 'svelte/store';
 import { lockedObjects, objectsGroup, TControls, selectedObject, selectedObjects } from '../stores/sceneStore';
 import { peers, showToast, closeSelectionInspector, showAskToast, withdrawAskToast } from '../stores/appStore';
 import { selectObject, applySelectionSet, deselectObject } from './objectActions';
-import { registerLockModeHooks, clearEditTimers, resetLockMode, lockOnEdit, lockMode } from './lockMode';
+import { registerLockModeHooks, clearEditTimers, resetLockMode, lockOnEdit, lockMode, lostClaimsToAnnounce } from './lockMode';
 import { sessionHost } from './connectionState';
 import { createRequestLimiter, holdsLock, isHeld, holderOf, gatedUuid, lockGateVerdict } from './lockTrust';
 import { myLocks, myClaim, dropMyLocks, heldByMe, holderNow, nameOf, lockedView, noteLinkHealed, forgetLink } from './lockHeld';
@@ -189,6 +189,22 @@ export function applyRemoteLock(data, from) {
 }
 
 /**
+ * A lost claim outside the selection is told to the peers with an `unlock` (lockMode.lostClaimsToAnnounce):
+ * no lock set of ours will say it, and the row would hold the object once the winner lets go.
+ * @param {string[]} lost @param {string[]} selection
+ */
+function announceLostClaims(lost, selection) {
+	/** @type {any} */
+	const peer = get(peers);
+	const self = peer?.peer?.id;
+	if (!self) return;
+	for (const uuid of lostClaimsToAnnounce(lost, selection)) {
+		lockedObjects.update((locks) => (locks.some((l) => l[0] === self && l[1] === uuid) ? locks.filter((l) => !(l[0] === self && l[1] === uuid)) : locks));
+		peer.send({ type: 'unlock', peerId: self, uuid });
+	}
+}
+
+/**
  * Our claims that lost to another peer's: drop them, take them out of the selection and say who
  * has them. `by` names the peer whose message decided it (for the toast).
  * @param {string} [by]
@@ -208,6 +224,7 @@ export function yieldLostLocks(by) {
 	if (!lost.length) return;
 	dropMyLocks(lost);
 	const current = get(selectedObjects);
+	announceLostClaims(lost, current);
 	if (current.some((u) => lost.includes(u))) applySelectionSet(current.filter((u) => !lost.includes(u)));
 	const who = holderOf(table, lost[0]) ?? by ?? '';
 	showToast(nameOf(who) + ' took "' + objectName(lost[0]) + '" first');
@@ -383,8 +400,10 @@ export function applyLockReject(data, from) {
 	// counting OUR claim too: in a crossed race both sides reject the other's first edit, and only
 	// the one whose claim really wins may make us let go
 	if (holderOf(get(lockedObjects), data.uuid, myClaim(data.uuid)) !== from) return;
-	if (myClaim(data.uuid)) dropMyLocks([data.uuid]);
+	const mine = !!myClaim(data.uuid);
+	if (mine) dropMyLocks([data.uuid]);
 	const current = get(selectedObjects);
+	if (mine) announceLostClaims([data.uuid], current);
 	if (current.includes(data.uuid)) applySelectionSet(current.filter((u) => u !== data.uuid));
 	const now = Date.now();
 	if (now - (rejectToastAt.get(data.uuid) ?? -Infinity) < 3000) return;

@@ -126,6 +126,23 @@ export function claimForEdit(uuid, release) {
 	return had ? null : lockMessage([...get(myLocks).keys(), uuid]);
 }
 
+/**
+ * Claims of ours that LOST (a crossed claim's tie, the holder's reject) and are already out of `myLocks`.
+ * A lost object in the selection is told by the selection's new lock set; one outside it (an edit claim,
+ * an Edit Mesh session) has nothing that says so: its row would stay on every peer, and hold the object
+ * once the winner lets go. Returns those: each needs an `unlock`. Their release timers end here.
+ * @param {string[]} lost @param {string[]} selection @returns {string[]}
+ */
+export function lostClaimsToAnnounce(lost, selection) {
+	const selected = new Set(selection);
+	const out = lost.filter((u) => typeof u === 'string' && u && !selected.has(u));
+	for (const u of out) {
+		clearTimeout(releaseTimers.get(u));
+		releaseTimers.delete(u);
+	}
+	return out;
+}
+
 /** forget the timers (a mode change, a reset) */
 export function clearEditTimers() {
 	for (const t of releaseTimers.values()) clearTimeout(t);

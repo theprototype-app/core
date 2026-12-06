@@ -209,13 +209,22 @@ export function treeCount(node) {
 export function outOfSight(u, now) {
 	if (!u || typeof u !== 'object') return '';
 	const tiny = (/** @type {number[]} */ s) => s.some((c) => Math.abs(c) < SCALE_GONE);
-	const nums = (/** @type {any} */ v) => (Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((c) => typeof c === 'number' && Number.isFinite(c)) ? v.slice(0, 3) : null);
-	if (u.visible === false && now.visible !== false) return 'hidden';
+	// a number written as a string ("100000") is applied as that number, so it is read as one here too
+	const num = (/** @type {any} */ c) => (typeof c === 'string' && c.trim() !== '' ? Number(c) : c);
+	const nums = (/** @type {any} */ v) => {
+		const three = Array.isArray(v) && v.length >= 3 ? v.slice(0, 3).map(num) : null;
+		return three && three.every((/** @type {any} */ c) => typeof c === 'number' && Number.isFinite(c)) ? three : null;
+	};
+	// the same switch by its Inspector path: set {"object.visible": false} or set {object: {visible: false}}
+	const set = u.set && typeof u.set === 'object' && !Array.isArray(u.set) ? u.set : null;
+	const setHides = !!set && (set['object.visible'] === false || (set.object && typeof set.object === 'object' && set.object.visible === false));
+	if ((u.visible === false || setHides) && now.visible !== false) return 'hidden';
 	if (now.visible === false) return ''; // already out of view: nothing more goes
 	if (!tiny(now.scale)) {
 		const scale = nums(u.scale);
 		if (scale && tiny(scale)) return 'shrunk';
-		const f = typeof u.resize === 'number' && Number.isFinite(u.resize) ? [u.resize, u.resize, u.resize] : nums(u.resize);
+		const one = num(u.resize);
+		const f = typeof one === 'number' && Number.isFinite(one) ? [one, one, one] : nums(u.resize);
 		if (f && tiny(f.map((c, i) => c * now.scale[i]))) return 'shrunk';
 	}
 	const far = (/** @type {number[]} */ d) => Math.hypot(d[0], d[1], d[2]) > AWAY_M;

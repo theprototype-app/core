@@ -334,6 +334,79 @@ describe('the press for what an agent removes (roadmap 110 tier)', () => {
 	});
 });
 
+describe('the re-read of the press (no way round it)', () => {
+	const hide = (list) => ({ updates: list.map((uuid) => ({ uuid, visible: false })) });
+	it('an unknown confirmId on update_objects does not skip the press', async () => {
+		fill(30);
+		const r = await turn.pressGate('update_objects', { ...hide(ids(11)), confirmId: 'c-not-ours' }, A, run);
+		expect(r.needsConfirm).toBe(true);
+		expect(cards[0].text).toMatch(/^Claude wants to hide 11 objects /);
+		// within its own word the call goes on, and is counted
+		turn.planTurnResetForTest();
+		expect(await turn.pressGate('update_objects', { ...hide(ids(4)), confirmId: 'c-scene' }, A, run)).toBeNull();
+		expect(turn.planTurnDebug().gone['connector:a']).toBe(4);
+		// the other two tools have one question only: an unknown confirmId is an error, as before
+		expect((await turn.pressGate('delete_objects', { uuids: ['u0'], confirmId: 'c-not-ours' }, A, run)).error).toMatch(/no question/);
+	});
+	it('hiding by the Inspector path (set object.visible) and numbers written as strings count the same', () => {
+		const now = { visible: true, scale: [1, 1, 1], position: [0, 0, 0] };
+		expect(core.outOfSight({ set: { 'object.visible': false } }, now)).toBe('hidden');
+		expect(core.outOfSight({ set: { object: { visible: false } } }, now)).toBe('hidden');
+		expect(core.outOfSight({ set: { 'object.visible': true, 'light.angle': 30 } }, now)).toBe('');
+		expect(core.outOfSight({ position: ['100000', 0, 0] }, now)).toBe('moved');
+		expect(core.outOfSight({ move: [0, '-900', 0] }, now)).toBe('moved');
+		expect(core.outOfSight({ scale: ['0', '0', '0'] }, now)).toBe('shrunk');
+		expect(core.outOfSight({ resize: '0' }, now)).toBe('shrunk');
+		expect(core.outOfSight({ position: ['1', 0, 0], scale: ['2', 2, 2] }, now)).toBe('');
+	});
+	it('the gate reads the rows the tool will read (body units already metres), and asks with the call as sent', async () => {
+		fill(30);
+		const sent = { updates: ids(11).map((uuid) => ({ uuid, position: ['900 reach', 0, 0] })) };
+		const seen = { updates: ids(11).map((uuid) => ({ uuid, position: [630, 0, 0] })) };
+		expect(await turn.pressGate('update_objects', sent, B, run)).toBeNull(); // unread, it looks like no move at all
+		expect((await turn.pressGate('update_objects', sent, A, run, seen)).needsConfirm).toBe(true);
+		expect(cards[0].text).toMatch(/^Claude wants to hide 11 objects .*moved far away or shrunk to nothing/);
+	});
+	it("an OK'd plan does not hand back the ten: what went on the AI's own word still counts", async () => {
+		fill(30);
+		expect(await turn.pressGate('delete_objects', { uuids: ids(10) }, A, run)).toBeNull();
+		expect((await okPlan({ request: 'add a tree', add: 1 })).ok).toBe(true);
+		expect((await turn.pressGate('delete_objects', { uuids: ['u10'] }, A, run)).needsConfirm).toBe(true);
+	});
+	it("an OK'd plan covers a listed object as the person saw it: one that holds more now is asked for", async () => {
+		const g = box('g', ids(3).map((u) => mesh(u)));
+		group.children = [g, ...ids(20, 100).map((u) => mesh(u))];
+		expect((await okPlan({ request: 'drop the small group', delete: ['g'] })).ok).toBe(true);
+		expect(cards[0].text).toMatch(/delete 4 objects \(Group and 3 more\)/);
+		// the rest of the scene is moved inside the listed group, then the group is deleted
+		const rest = group.children.slice(1);
+		for (const o of rest) o.parent = g;
+		g.children = [...g.children, ...rest];
+		group.children = [g];
+		const r = await turn.pressGate('delete_objects', { uuids: ['g'] }, A, run);
+		expect(r.needsConfirm).toBe(true);
+		expect(cards[cards.length - 1].text).toMatch(/^Claude wants to delete 24 objects /);
+	});
+	it('a card is the press for what it said: if the call would remove more by then, nothing runs', async () => {
+		const g = box('g', ids(11).map((u) => mesh(u)));
+		group.children = [g, ...ids(20, 100).map((u) => mesh(u))];
+		let ran = 0;
+		const r = await turn.pressGate('delete_objects', { uuids: ['g'] }, A, async () => ({ deleted: ++ran }));
+		expect(cards[0].text).toMatch(/^Claude wants to delete 12 objects /);
+		const rest = group.children.slice(1);
+		for (const o of rest) o.parent = g;
+		g.children = [...g.children, ...rest];
+		group.children = [g];
+		press('Delete');
+		const after = await turn.pressGate('delete_objects', { uuids: ['g'], confirmId: r.confirmId }, A, run);
+		expect(after.error).toMatch(/the scene changed while the person was asked \(12 objects then, 32 now\): nothing changed/);
+		expect(ran).toBe(0);
+		// the count did not start again either
+		expect(turn.planTurnDebug().gone['connector:a'] ?? 0).toBe(0);
+		expect((await turn.pressGate('delete_objects', { uuids: ['g'] }, A, run)).needsConfirm).toBe(true);
+	});
+});
+
 describe('an agent page: the person is the host', () => {
 	it("relays the plan to the host's card (the confirm gate, Allow / Deny), not a card nobody sees", async () => {
 		agentPage = true;

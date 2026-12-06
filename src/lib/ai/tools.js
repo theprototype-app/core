@@ -1496,7 +1496,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 						const again = { ...args, confirmId: undefined, wait: undefined };
 						pressedDeletes.add(again);
 						return dispatchAiTool('update_objects', again, opts, rawName, physics);
-					});
+					}, { ...args, updates: (Array.isArray(args?.updates) ? args.updates : []).map((/** @type {any} */ u) => (u && typeof u === 'object' ? withBodyUnits(u).spec : u)) }); // the rows as updateOne reads them ("900 reach" is metres)
 					if (asked) return asked;
 				}
 				const updates = Array.isArray(args?.updates) ? args.updates : [];

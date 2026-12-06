@@ -30,7 +30,9 @@ export const TURN_TTL_MS = 30 * 60 * 1000;
 /**
  * owner -> the open turn. `del` / `hide`: the listed objects the OK still covers (each leaves the set when used);
  * `clear`: the one clear it covers.
- * @type {Map<string, {plan: import('../agent/planCore.js').Plan, name: string, del: Set<string>, hide: Set<string>, clear: boolean, at: number, sentence: string}>}
+ * `sizes`: how many objects each listed one held when the person said OK (the card's count): one that has GROWN since
+ * (others moved inside it) is no longer what they agreed to.
+ * @type {Map<string, {plan: import('../agent/planCore.js').Plan, name: string, del: Set<string>, hide: Set<string>, sizes: Map<string, number>, clear: boolean, at: number, sentence: string}>}
  */
 const turns = new Map();
 /** the confirmIds plan questions gave (a confirmId call to undo_last reads the plan's answer only for these) @type {Set<string>} */
@@ -114,8 +116,10 @@ export async function planTool(args, opts) {
 			const { saveCheckpoint, recordingThisCall } = await import('$lib/agentLogRecorder.js');
 			// the in-app assistant has no recorder: its turn is already one undo step per prompt
 			if (recordingThisCall(owner)) await saveCheckpoint(name, owner);
-			turns.set(ownerOf(owner), { plan, name, del: new Set(plan.delete.uuids), hide: new Set(plan.hide.uuids), clear: plan.clear, at: Date.now(), sentence });
-			gone.set(ownerOf(owner), 0); // the person just pressed
+			const sizes = new Map([...plan.delete.uuids, ...plan.hide.uuids].map((u) => [u, lookupObject(u)?.count ?? 0]));
+			turns.set(ownerOf(owner), { plan, name, del: new Set(plan.delete.uuids), hide: new Set(plan.hide.uuids), sizes, clear: plan.clear, at: Date.now(), sentence });
+			// the OK is the press for what the plan LISTS, nothing more: what this caller already removed on its own
+			// word still counts (else an OK for "add one tree" would hand it ten more removals)
 			return {
 				ok: true,
 				status: 'ok',
@@ -222,22 +226,26 @@ function rootWords(list) {
  * lists these objects); else the answer to return (a card was shown; `run` is applied at the press, inside the confirmId
  * call, with the arguments the card was shown for).
  * @param {string} tool @param {any} args @param {{by?: string, owner?: string} | undefined} opts @param {() => Promise<any>} run
+ * @param {any} [seen] the same call as the tool will READ it (update_objects: body units turned into metres); default `args`
  * @returns {Promise<any | null>}
  */
-export async function pressGate(tool, args, opts, run) {
+export async function pressGate(tool, args, opts, run, seen = args) {
 	const key = ownerOf(opts?.owner);
-	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '') {
-		// a "scene" row's own question (update_objects) is not ours: the tool reads that one
-		if (!pressAsks.has(String(args.confirmId))) return tool === 'update_objects' ? null : { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+	const asked = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+	if (asked && pressAsks.has(String(args.confirmId)))
 		return askThePerson(tool, { confirmId: args.confirmId, wait: args.wait }, { summary: '', prompt: '', choices: [], apply: () => ({ error: 'that question is gone: call again without confirmId' }) }, opts);
-	}
-	const fx = effectOf(tool, args);
+	// a confirmId that is not ours: update_objects has a second question (a "scene" row's own, read by the tool), so
+	// the call goes on, but THROUGH this gate: an unknown confirmId is never a way round the press
+	if (asked && tool !== 'update_objects') return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+	const fx = effectOf(tool, seen);
 	if (!fx) return null;
 	const t = turnOf(opts?.owner);
 	const cover = t && Date.now() - t.at <= PLAN_COVER_MS ? t : null;
 	const listed = fx.kind === 'clear' ? null : fx.kind === 'delete' ? cover?.del : cover?.hide;
 	// a plan that lists an object to delete also covers hiding it (the lesser of the two)
-	const open = fx.kind === 'clear' ? (cover?.clear ? [] : fx.roots) : fx.roots.filter((r) => !(listed?.has(r.uuid) || (fx.kind === 'hide' && cover?.del.has(r.uuid))));
+	// ...and only as the person saw it: a listed object that holds more now than at the OK is not covered
+	const asSeen = (/** @type {Root} */ r) => r.count <= (cover?.sizes.get(r.uuid) ?? 0);
+	const open = fx.kind === 'clear' ? (cover?.clear ? [] : fx.roots) : fx.roots.filter((r) => !((listed?.has(r.uuid) || (fx.kind === 'hide' && cover?.del.has(r.uuid))) && asSeen(r)));
 	const use = () => {
 		if (!cover) return;
 		if (fx.kind === 'clear') cover.clear = false;
@@ -253,9 +261,11 @@ export async function pressGate(tool, args, opts, run) {
 		return null;
 	}
 	debug.gated++;
+	const total = fx.roots.reduce((sum, r) => sum + r.count, 0); // what the card says goes
 	const verb = fx.kind === 'hide' ? 'hide' : 'delete';
 	const what = fx.kind === 'clear' ? 'clear the scene (' + n + ' object' + (n === 1 ? '' : 's') + ')' : verb + ' ' + rootWords(fx.roots) + (fx.how ? ': ' + fx.how : '');
-	const r = await askThePerson(tool, args, {
+	// asked as a NEW question (a confirmId that is not ours is not this card's)
+	const r = await askThePerson(tool, asked ? { ...args, confirmId: undefined, wait: undefined } : args, {
 		summary: what + (before ? ', after ' + before + ' already removed' : ''),
 		prompt: whoOf(opts) + ' wants to ' + what + '.' + (before ? ' It has already removed ' + before + '.' : '') + ' Only you can allow this.',
 		choices: [
@@ -263,6 +273,10 @@ export async function pressGate(tool, args, opts, run) {
 			{ label: 'Cancel', value: 'cancel', cancel: true }
 		],
 		apply: () => {
+			// the press is for what the card said: if the call would remove MORE now (objects moved inside a listed one
+			// while the card was open), nothing runs and the person is asked again
+			const now = effectOf(tool, seen)?.roots.reduce((sum, r) => sum + r.count, 0) ?? 0;
+			if (now > total) return { error: 'the scene changed while the person was asked (' + total + ' object' + (total === 1 ? '' : 's') + ' then, ' + now + ' now): nothing changed. Call again without confirmId to ask again.' };
 			// the person pressed: this call runs, and the count of what went on the agent's own word starts again
 			gone.set(key, 0);
 			use();

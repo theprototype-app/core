@@ -74,8 +74,7 @@ h.run(async () => {
 			await seed(page, n);
 			await h.eventually(() => page.locator('#chat-activity li[data-agent]').count(), (c) => c === n, `0 ${tag}: the Activity tab lists ${n}`, 10000);
 			await page.evaluate(() => {
-				const p = document.querySelector('#chat-activity');
-				if (p) p.scrollTop = 0;
+				for (const p of document.querySelectorAll('#chat-activity, #chat-activity ul')) p.scrollTop = 0;
 			});
 			await page.waitForTimeout(400); // the sheet's height transition
 			const a = await stopAllFits(page, viewport);
@@ -96,8 +95,7 @@ h.run(async () => {
 			if (n === 20) await page.screenshot({ path: path.join(OUT, `${name}-${n}-scrolled.png`) }).catch(() => {});
 			// d: Stop all works
 			await page.evaluate(() => {
-				const p = document.querySelector('#chat-activity');
-				if (p) p.scrollTop = 0;
+				for (const p of document.querySelectorAll('#chat-activity, #chat-activity ul')) p.scrollTop = 0;
 			});
 			await page.locator('#activity-stop-all').click({ timeout: 5000 });
 			await h.eventually(

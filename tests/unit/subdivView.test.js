@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { buildSurfaceGeometry, clampLevel, QUAD_BUDGET, refreshSurface, columnsOfSource, createPreviewGovernor } from '$lib/subdivView.js';
 import { noticeText, newlyLowered } from '$lib/qualityNoticeCore.js';
-import { derivedFacesOf } from '$lib/triFrame';
+import { derivedFacesOf } from '$lib/triFrameEdit';
 import { storedPartition } from '$lib/meshKernel/geometry.js';
 import { normalizeSubdiv } from '$lib/subdivProp.js';
 

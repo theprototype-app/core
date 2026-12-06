@@ -15,8 +15,7 @@ import {
 	normalPlan,
 	applyNormalPlan,
 	changedCorners,
-	keyOf as frameKeyOf,
-	quadScore
+	keyOf as frameKeyOf
 } from './triFrame';
 import {
 	EMPTY_FRAME,
@@ -37,7 +36,8 @@ import {
 	edgeIdOf,
 	centroidOf,
 	stateOf,
-	edgeKey
+	edgeKey,
+	quadScore
 } from './triFrameEdit';
 import { peers, showToast } from '../stores/appStore';
 import {
@@ -330,7 +330,7 @@ export function pairQuads(tris) {
 	return pairQuadsOf(frameOfTris(tris), QUAD_COPLANAR, quadScore);
 }
 
-// quadScore moved to triFrame.js (fw-mesh-features: the subdivision view derives the same quads)
+// quadScore moved to triFrameEdit.js (fw-mesh-features: the subdivision view derives the same quads)
 
 function cloneTris(/** @type {any[]} */ tris) {
 	return tris.map((t) =>

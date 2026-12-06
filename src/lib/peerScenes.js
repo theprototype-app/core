@@ -636,7 +636,7 @@ export const ROOM_SCOPED = new Set([
 	// 56 C10/C8: a scene's AI chats and kept pictures are room content like its HUD
 	'tpchat', 'tpchatdel', 'tpchats', 'tprefs',
 	// coordination
-	'lock', 'locked', 'lockrequest', 'unlock', 'lockdenied', 'lockreject', 'sessionproposal',
+	'lock', 'locked', 'lockrequest', 'unlock', 'lockdenied', 'lockreject', 'meshnewer', 'sessionproposal',
 	'sessionanswer', 'ping', 'sceneadopt'
 ]);
 // 34 R2 (kit-entities): the kit's entities are room content like the kit document

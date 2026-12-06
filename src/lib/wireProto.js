@@ -79,7 +79,9 @@ export function myCaps(opts = {}) {
 	// 108 M3 `lf`: sweep and loft — a peer without it gets a loft as a plain mesh (`loftFallback`)
 	// 108 clip-keys `ck` (1.89): an authored clip on a model root may key its nodes ('@<node>/' channels). A peer
 	// without it keeps such a clip and does not pose it; Edit as keys says so (clipEdit.olderKeyPeers)
-	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1 };
+	// Q10 part 2 `mr`: mesh revision stamps (`meshgeo.rev` / `on`, `object.revs`, `meshnewer`). It gates nothing: a
+	// peer without it applies mesh commits in arrival order and gets one re-send after a crossing it watched
+	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1 };
 	if (opts.fc) caps.fc = 1;
 	// test seam: `localStorage.debugCapsOff = 'slots2'` dials as a build without that flag (the heal path)
 	try {

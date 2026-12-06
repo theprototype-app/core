@@ -2586,6 +2586,7 @@
 				"Allow text selection everywhere",
 				"Apply a look preset",
 				"Bake the lighting",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
@@ -2624,6 +2625,7 @@
 				"Scene",
 				"Import",
 				"VR",
+				"AI",
 				"Privacy"
 			]
 		},
@@ -3322,9 +3324,11 @@
 		"llm": {
 			"rows": [
 				"Blender and other 3D tools",
+				"Camera moves",
 				"Coding agents",
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
+				"Pace",
 				"Rigging and animation services",
 				"Voice typing",
 				"Your own GPU box"
@@ -3374,12 +3378,14 @@
 		"model": {
 			"rows": [
 				"Blender and other 3D tools",
+				"Camera moves",
 				"Coding agents",
 				"Distant scatter",
 				"Keep sent pictures in Explorer",
 				"Meshes guests may generate, per session",
 				"My hand model",
 				"Optimize big models automatically",
+				"Pace",
 				"Peer hands",
 				"Pen only draws",
 				"Placement preview",
@@ -3994,6 +4000,7 @@
 				"Apply a look preset",
 				"Bake the lighting",
 				"Blender and other 3D tools",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
@@ -4007,6 +4014,7 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Pace",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Rigging and animation services",
@@ -4736,6 +4744,7 @@
 				"Editor tour",
 				"First-game quest",
 				"Offer Enter VR in a headset browser",
+				"Pace",
 				"Reset tips",
 				"Reset tours",
 				"Show everything",
@@ -4743,7 +4752,8 @@
 				"VR welcome tour"
 			],
 			"sections": [
-				"Interface"
+				"Interface",
+				"AI"
 			]
 		},
 		"welcome": {
@@ -5128,6 +5138,7 @@
 				"Blender and other 3D tools",
 				"Both grips scale the world",
 				"Cached downloads",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
@@ -5166,6 +5177,7 @@
 				"Open code for me",
 				"Optimize big models automatically",
 				"Optimize for",
+				"Pace",
 				"Paint tool (in the UV editor)",
 				"Pen only draws",
 				"Placeholder style",

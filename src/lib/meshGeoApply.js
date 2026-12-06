@@ -149,6 +149,29 @@ function wholeFiniteTriangles(floats) {
  * @param {any} [edges] K9 edge marks (meshTopology `applyEdges`): undefined = carry when the triangle count is
  *   unchanged; null / an empty channel = none; `{at, val}` lists or the wire's buffers = these
  */
+// Q10 (fw-mesh): how many times SOMEONE ELSE has swapped each object's geometry in this session. A `meshgeo`
+// history step remembers the count it was made at; its undo / redo is refused with words when the count has moved,
+// because replaying the step's snapshot would silently take the other person's later edit away (BUG-S4).
+// Local only: kept beside the object (not in userData), never sent and never saved.
+/** @type {WeakMap<object, number>} */
+const peerEdits = new WeakMap();
+/** @param {string} uuid @returns {number} */
+export function peerMeshEdits(uuid) {
+	const object = lookupEditable(uuid);
+	return object ? (peerEdits.get(object) ?? 0) : 0;
+}
+/**
+ * A peer's `meshgeo`: THE receive path (peerHandler). Counts the edit as someone else's, then applies it.
+ * @param {Parameters<typeof applyMeshGeo>} args
+ */
+export function applyPeerMeshGeo(...args) {
+	const object = lookupEditable(args[0]);
+	if (object) peerEdits.set(object, (peerEdits.get(object) ?? 0) + 1);
+	applyMeshGeo(...args);
+}
+/** the words of a refused step @param {boolean} undoing */
+export const staleMeshStepWords = (undoing) => (undoing ? 'Undo' : 'Redo') + ' skipped: someone else changed this mesh after your step';
+
 export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts, edges) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;

@@ -211,3 +211,51 @@ describe('110: show {preference}', () => {
 		expect(paced?.error).toMatch(/paced/);
 	});
 });
+
+// fable-read-193 (the security read of the 21st row, 6 Dec 2026): speak_replies is the SWITCH only, and its answer tells
+// the truth about what follows: sound on this device and, with a server engine, the text of each reply going to it.
+describe('fable-read-193: speak_replies is the switch only, and says what it does', () => {
+	it('the voice engine, its address, its key and the microphone stay refused with no question', async () => {
+		const asked = personAskDebug().asked;
+		for (const name of ['voice_engine', 'Voice engine', 'voice', 'speech server', 'tts_key', 'tts api key', 'voice typing', 'speech_speed']) {
+			expect(findPref(name), name).toBeNull();
+			const r = await pref({ name, value: 'openai' });
+			expect(r.refused, name).toBe(true);
+			expect(r.never, name).toBe(true);
+			expect(r.needsConfirm, name).toBeUndefined();
+		}
+		// a name outside every list is refused just the same (nothing is guessed to the nearest row)
+		for (const name of ['tts', 'speak', 'replies', 'speak_replies_engine']) expect((await pref({ name, value: true })).refused, name).toBe(true);
+		expect(personAskDebug().asked).toBe(asked);
+		expect(PREFS.filter((p) => /speak|voice|speech|tts/.test(p.name)).map((p) => p.name)).toEqual(['speak_replies']);
+	});
+	it('the list and the answer carry its effect; "nothing was sent" is not said for it, and still is for every other row', async () => {
+		const row = findPref('speak_replies');
+		expect(row.effect).toMatch(/read aloud on this device/);
+		expect(row.effect).toMatch(/a server engine receives the text of each reply/);
+		expect(PREFS.filter((p) => p.effect).map((p) => p.name)).toEqual(['speak_replies']);
+		expect(prefsList('').items.find((i) => i.name === 'speak_replies').effect).toBe(row.effect);
+		expect(prefChanged(row, false, true).say).not.toMatch(/nothing was sent/);
+		expect(prefChanged(findPref('gizmo_style'), 'auto', 'box').say).toMatch(/nothing was sent/);
+		PREF_BINDINGS.speak_replies.write(false);
+		const on = await through({ name: 'speak_replies', value: true }, 'This time');
+		expect(on).toMatchObject({ preference: 'speak_replies', value: true, was: false });
+		expect(PREF_BINDINGS.speak_replies.read()).toBe(true);
+		expect(on.note).toContain(row.effect);
+		expect(JSON.stringify(on)).not.toMatch(/nothing was sent/);
+		expect(get(toastStore).some((t) => /Claude set Speak replies to true on this device/.test(textOf(t)))).toBe(true);
+		const other = await pref({ name: 'two_finger_pan', value: false });
+		expect(other.note).toMatch(/nothing was sent/);
+		// Back puts the switch off again
+		await showTool({ action: 'back' }, { by: 'Claude' });
+		await showTool({ action: 'back' }, { by: 'Claude' });
+		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
+	});
+	it('only true / false are taken, and No leaves the switch as it was', async () => {
+		for (const bad of ['openai', 1, 'loud', null, {}]) expect(prefValue(findPref('speak_replies'), bad).ok, String(bad)).toBe(false);
+		PREF_BINDINGS.speak_replies.write(false);
+		const no = await through({ name: 'speak_replies', value: true }, 'No');
+		expect(no.error ?? no.cancelled ?? no.refused).toBeTruthy();
+		expect(PREF_BINDINGS.speak_replies.read()).toBe(false);
+	});
+});

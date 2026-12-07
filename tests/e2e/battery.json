@@ -1806,7 +1806,6 @@
 		"mesh-sculpt": false,
 		"mesh-seam-unwrap": false,
 		"mesh-shear": false,
-		"mesh-subdiv": false,
 		"mesh-subdiv-live": false,
 		"mesh-toolbox-redesign": false,
 		"mobile-hud": false,

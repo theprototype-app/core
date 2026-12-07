@@ -447,3 +447,39 @@ describe('sharp edges split the surface normals', async () => {
 		expect(Array.from(N)).toEqual(Array.from(wantN));
 	});
 });
+
+describe('Apply keeps the live shading', () => {
+	it('smooth welded normals on the baked refinement match the live surface normals; flat ones do not', async () => {
+		const { meshNormals } = await import('$lib/meshGeoApply');
+		const { geometry: live } = buildSurfaceGeometry(cube(), 2, 'linear', false);
+		const lp = live.attributes.position;
+		const ln = live.attributes.normal;
+		const idx = live.index.array;
+		// the baked mesh: the same triangles as plain non-indexed positions, normals re-derived by the object's shading rule
+		const flat = new Float32Array(idx.length * 3);
+		for (let i = 0; i < idx.length; i++) {
+			flat[i * 3] = lp.getX(idx[i]);
+			flat[i * 3 + 1] = lp.getY(idx[i]);
+			flat[i * 3 + 2] = lp.getZ(idx[i]);
+		}
+		const liveAt = new Map();
+		for (let i = 0; i < lp.count; i++) liveAt.set(`${lp.getX(i).toFixed(4)},${lp.getY(i).toFixed(4)},${lp.getZ(i).toFixed(4)}`, new THREE.Vector3().fromBufferAttribute(ln, i));
+		const worst = (/** @type {boolean} */ smooth) => {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute('position', new THREE.BufferAttribute(flat.slice(), 3));
+			meshNormals(g, smooth);
+			const n = g.attributes.normal;
+			const p = g.attributes.position;
+			let w = 0;
+			for (let i = 0; i < p.count; i++) {
+				const ref = liveAt.get(`${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`);
+				w = Math.max(w, ref.angleTo(new THREE.Vector3().fromBufferAttribute(n, i)));
+			}
+			return w;
+		};
+		const smoothErr = worst(true);
+		const flatErr = worst(false);
+		expect(smoothErr).toBeLessThan(0.15);
+		expect(flatErr).toBeGreaterThan(smoothErr * 2);
+	});
+});

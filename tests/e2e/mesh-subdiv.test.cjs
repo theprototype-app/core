@@ -131,6 +131,35 @@ h.run(async () => {
 	const preview = await points(A.page, box, 'surface');
 	const depth = () => A.page.evaluate(() => { let n = 0; window.__tp.test.v1.history.undoStack.subscribe((v) => (n = v.length))(); return n; });
 	const d0 = await depth();
+	// Apply keeps the live look: the drawn surface (smooth limit normals) vs the baked mesh (shading rule) -- the
+	// viewport before and after, and the normals at every shared point
+	const normalsAt = (which) =>
+		A.page.evaluate(({ uuid, which }) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			const o = g.getObjectByProperty('uuid', uuid);
+			const geo = which === 'surface' ? s.subdivProp.subdivViewNow().surfaceOf(uuid).geometry : o.geometry;
+			const p = geo.attributes.position.array, n = geo.attributes.normal.array;
+			const m = {};
+			for (let i = 0; i < p.length; i += 3) m[[p[i], p[i + 1], p[i + 2]].map((v) => v.toFixed(3)).join(',')] = [n[i], n[i + 1], n[i + 2]];
+			return m;
+		}, { uuid: box, which });
+	const shot = async () => (await A.page.screenshot({ type: 'png' })).toString('base64');
+	const pixDiff = (a, b) =>
+		A.page.evaluate(async ({ a, b }) => {
+			const load = (x) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + x; });
+			const [ia, ib] = await Promise.all([load(a), load(b)]);
+			const d = (i) => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(0, 0, i.width, i.height).data; };
+			const da = d(ia), db = d(ib);
+			let sum = 0, n = 0;
+			for (let k = 0; k < da.length; k += 4) { const e = Math.abs(da[k] - db[k]) + Math.abs(da[k + 1] - db[k + 1]) + Math.abs(da[k + 2] - db[k + 2]); sum += e; if (e > 24) n++; }
+			return { mean: sum / (da.length / 4) / 3, over: n / (da.length / 4) };
+		}, { a, b });
+	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.focusObject(u), box);
+	await new Promise((r) => setTimeout(r, 800));
+	const liveNormals = await normalsAt('surface');
+	const shotBefore = await shot();
 	const applied = await A.page.evaluate((u) => window.__tp.test.v1.subdivProp.applySubdivision(u), box);
 	h.check(applied.ok === true && applied.triangles === 192, `Apply: real geometry, ${applied.triangles} triangles = 96 quads * 2`);
 	const fApplied = await facts(A.page, box);
@@ -138,9 +167,23 @@ h.run(async () => {
 	const real = await points(A.page, box, 'own');
 	h.check(real.length === preview.length && real.join('|') === preview.join('|'), `Apply equals the preview: the same ${real.length} points`);
 	h.check((await depth()) === d0 + 1, 'Apply is ONE undo step');
+	await new Promise((r) => setTimeout(r, 800));
+	const bakedNormals = await normalsAt('own');
+	let worstDot = 1, shared = 0;
+	for (const k of Object.keys(bakedNormals)) {
+		const l = liveNormals[k];
+		if (!l) continue;
+		shared++;
+		const b = bakedNormals[k];
+		worstDot = Math.min(worstDot, l[0] * b[0] + l[1] * b[1] + l[2] * b[2]);
+	}
+	h.check(shared > 50 && worstDot > 0.98, `Apply keeps the live shading: ${shared} shared points, worst normal agreement ${worstDot.toFixed(3)} (faceted would be well under)`);
+	const pd = await pixDiff(shotBefore, await shot());
+	h.check(pd.mean < 0.25 && pd.over < 0.005, `the viewport before and after Apply matches (mean ${pd.mean.toFixed(2)}, ${(pd.over * 100).toFixed(2)} % of pixels off by > 24)`);
 	await h.eventually(() => facts(B.page, box), (f) => f && !f.subdiv && f.cageTris === 192, 'B holds the applied geometry, property off', 20000);
 	await undo(A.page);
 	await h.eventually(() => facts(A.page, box), (f) => f.cageTris === 12 && f.subdiv?.levels === 2 && f.drawn, 'one undo: the cage and the live surface are back', 10000);
+	h.check(await A.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !g.getObjectByProperty('uuid', u).userData.shading; }, box), 'the undo also restores the cage shading flag');
 	await h.eventually(() => facts(B.page, box), (f) => f && f.cageTris === 12 && f.subdiv?.levels === 2, 'B too', 20000);
 
 	// ------------------------------------------------------------------------ UI

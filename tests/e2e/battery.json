@@ -525,6 +525,7 @@
 		"agent-video-desk-77": "agent",
 		"agent-world": "agent",
 		"agents-inbox-113": "agent",
+		"bridge-call-deadline": "agent",
 		"ai-speak": "agent",
 		"import-file": "agent"
 	},
@@ -602,6 +603,7 @@
 		"agent-travel": 240,
 		"agent-world": 48,
 		"agents-inbox-113": 150,
+		"bridge-call-deadline": 60,
 		"ai-chat-focus": 65,
 		"ai-connection": 90,
 		"ai-flow-physics": 21,

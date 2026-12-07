@@ -79,6 +79,7 @@ import { applyShadowFlags, SHADOW_SCHEMA } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
 import { duplicatePlan, DUPLICATE_MAX } from './duplicateCore.js';
 import { LOOK_TOOL_NAMES, LOOK_AI_TOOLS, LOOK_PROMPT, lookTool } from './lookTools.js';
+import { answerAlways, causeOf, failAnswer } from './toolAnswer.js';
 import { HUD_TOOL_NAMES, HUD_AI_TOOLS, HUD_PROMPT, hudTool } from './hudTools.js';
 import { SCENE_SETUP_TOOL_NAMES, SCENE_SETUP_AI_TOOLS, SCENE_SETUP_PROMPT, sceneSetupTool } from './sceneSetupTools.js';
 import { LEVELS_TOOL_NAMES, LEVELS_AI_TOOLS, LEVELS_PROMPT, levelsTool } from './levelsTools.js'; // 93
@@ -1370,7 +1371,10 @@ export async function executeAiTool(rawName, rawArgs, opts) {
 
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function observedAiTool(rawName, rawArgs, opts) {
-	if (!aiToolObserver) return runAiTool(rawName, rawArgs, opts);
+	// tool-always-answers: a throw, an error with no words or a call that never settles still answers (toolAnswer.js),
+	// and the action log's line gets that answer too
+	const guarded = () => answerAlways(String(rawName ?? ''), () => runAiTool(rawName, rawArgs, opts));
+	if (!aiToolObserver) return guarded();
 	const { name, args } = repairToolCall(rawName, rawArgs);
 	/** @type {any} */
 	let done = null;
@@ -1379,7 +1383,7 @@ async function observedAiTool(rawName, rawArgs, opts) {
 	} catch {
 		/* the log is presentation: never let it stop a call */
 	}
-	const result = await runAiTool(rawName, rawArgs, opts);
+	const result = await guarded();
 	try {
 		Promise.resolve(done?.(result)).catch(() => {});
 	} catch {
@@ -1540,432 +1544,441 @@ const pressedDeletes = new WeakSet();
 /** the tools themselves @param {string} name @param {any} args @param {ToolOpts | undefined} opts @param {string} rawName @param {boolean} physics @returns {Promise<any>} */
 async function dispatchAiTool(name, args, opts, rawName, physics) {
 	try {
-		switch (name) {
-			case 'list_scene':
-				// 55: `{flow, page}` reads one page of a big graph's summary
-				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1, { positions: args.positions === true });
-				// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
-				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
-				// 107b-small (S1): the scene notes (the notes drawer's list, with replies)
-				if (args && args.notes !== undefined && args.notes !== false) return (await import('./propPaths/index.js')).readNotes(args.notes);
-				// 110 row 1: the reference images' facts (no pixels: the picture is screenshot {reference}, which asks)
-				if (args && args.references === true) return listReferences({ limit: args.limit, cursor: args.cursor });
-				// 55 (1.48.1): narrowed reads
-				// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
-				for (const k of /** @type {const} */ (['near', 'bounds']))
-					if (args?.[k]?.by !== undefined && !SPATIAL_TESTS.includes(args[k].by)) return { error: k + '.by: ' + SPATIAL_TESTS.join(', ') };
-				if (args?.near && args.near.object === undefined && !(Array.isArray(args.near.position) && Number.isFinite(Number(args.near.radius))))
-					return { error: 'near: {position: [x, y, z], radius} around a point, or {object: uuid or name, radius} around an object' };
-				if (args?.near?.object !== undefined) {
-					const near = nearObject(args.near);
-					if ('error' in near) return near;
-					args = { ...args, near };
-				}
-				// list-scene-repeat: {since} = only what changed after that read (the plain read's whole rows, no cap)
-				if (args?.since !== undefined) {
-					if (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined)
-						return { error: 'since goes with the plain list_scene only (no filter or page)' };
-					return sinceAnswer(callerKey(opts), String(args.since), summarizeScene(SINCE_CAP));
-				}
-				if (args && (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined))
-					return summarizeScene(200, { brief: args.brief === true, name: args.name, type: args.type, near: args.near, bounds: args.bounds, limit: args.limit, cursor: args.cursor });
-				return keepRead(callerKey(opts), summarizeScene(), () => summarizeScene(SINCE_CAP));
-
-			case 'animate_parts': {
-				// 57 M12: one clip on a model's named parts, assigned + played through the replicated,
-				// undoable clip path (lazy: the clip tools load only when asked)
-				const { animateParts } = await import('$lib/tpanim/animateParts.js');
-				if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
-				return await animateParts(args ?? {});
-			}
-
-			case 'create_objects': {
-				// build-one-call: groups / rig / clip / onError = a whole build in one call (none of them = today's path)
-				if (isBuildCall(args)) return await runBuildCall(args, opts);
-				const specs = Array.isArray(args?.objects) ? args.objects : [];
-				// mcp-shapes: {from, count, ...} = copies of an existing object (with objects too: both, one undo step)
-				const copies = args?.from !== undefined ? duplicateFrom(args) : null;
-				if (copies && !specs.length) return copies;
-				if (!specs.length)
-					return { error: 'no objects provided — pass objects: [{ kind: "primitive", primitive: "Box", ... }]' };
-				// 102 M3: the decal write path is a lazy chunk, loaded only when a decal is asked for
-				if (specs.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
-				// 110: Measure's kept item, the same lazy way
-				if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
-				const results = specs.map((/** @type {any} */ s) => createOne(s));
-				if (copies) return { created: foldSameErrors(results), copies };
-				// surface a total failure at the TOP level so the caller (and the undo
-				// summary) doesn't count a no-op as an applied action
-				if (results.every((/** @type {any} */ r) => r.error))
-					return { error: 'nothing was created: ' + results[0].error, created: foldSameErrors(results) };
-				return { created: foldSameErrors(results) };
-			}
-
-			case 'update_objects': {
-				// 102b (roadmap 110 tier): taking objects out of view (hidden, shrunk to nothing, moved far away) counts as removing them
-				if (!pressedDeletes.has(args)) {
-					const asked = await pressGate('update_objects', args, opts, () => {
-						const again = { ...args, confirmId: undefined, wait: undefined };
-						pressedDeletes.add(again);
-						return dispatchAiTool('update_objects', again, opts, rawName, physics);
-					}, { ...args, updates: (Array.isArray(args?.updates) ? args.updates : []).map((/** @type {any} */ u) => (u && typeof u === 'object' ? withBodyUnits(u).spec : u)) }); // the rows as updateOne reads them ("900 reach" is metres)
-					if (asked) return asked;
-				}
-				/** @param {any[]} updates */
-				const applyRows = async (updates) => {
-				/** @type {any[]} */
-				const results = [];
-				for (const u of updates)
-					results.push(
-						// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
-						u?.uuid === 'scene'
-							? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne, opts)
-							: // 107b-small (S1): a note ("note:<id>", or note on an object) and a layer ("layer:<name>")
-								typeof u?.uuid === 'string' && (u.uuid.startsWith('note:') || u.uuid.startsWith('layer:') || u.note !== undefined)
-								? await noteOrLayerRow(u, opts)
-								: await updateOne(u)
-					);
-				const failed = results.filter((r) => r.errors || r.error).length;
-				return failed ? { updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
-				};
-				// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
-				if (args?.lock !== undefined)
-					return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own
-				const updates = Array.isArray(args?.updates) ? args.updates : [];
-				if (!updates.length) return { error: 'no updates provided' };
-				return applyRows(updates);
-			}
-
-			case 'delete_objects': {
-				// 102b (roadmap 110 tier): past what the agent's own word may remove, the person's press (or an OK'd plan that lists them)
-				if (!pressedDeletes.has(args)) {
-					const asked = await pressGate('delete_objects', args, opts, () => {
-						// the person pressed: the same uuids, run once (an args object only this module makes: no call can forge it)
-						const again = { ...args, confirmId: undefined, wait: undefined };
-						pressedDeletes.add(again);
-						return dispatchAiTool('delete_objects', again, opts, rawName, physics);
-					});
-					if (asked) return asked;
-				}
-				const all = Array.isArray(args?.uuids) ? args.uuids : [];
-				// 107b-scene (I1): "joint:<id>" removes a joint (the Inspector's Delete this joint: replicated, undoable)
-				const jointRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && u.startsWith('joint:'));
-				// 107b-small (S1): "note:<id>" deletes a note, "layer:<name>" removes a layer (its objects stay, on no layer)
-				const otherRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && (u.startsWith('note:') || u.startsWith('layer:')));
-				const uuids = all.filter((/** @type {any} */ u) => !jointRefs.includes(u) && !otherRefs.includes(u));
-				const allowed = uuids.filter((/** @type {string} */ u) => objectOf(u) && !lockedByPeer(u));
-				const skipped = uuids.filter((/** @type {string} */ u) => !allowed.includes(u));
-				const count = deleteObjectsByUuid(allowed);
-				// 55 (1.48.1 b): why each was skipped — gone, or locked by whom
-				const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': no object with that uuid'));
-				/** @type {string[]} */
-				const jointsGone = [];
-				for (const ref of jointRefs) {
-					const joint = get(sceneJoints).find((j) => j.id === ref.slice(6));
-					const held = joint ? [joint.a, joint.b].map((u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : null)).find(Boolean) : null;
-					if (!joint) why.push(ref + ': no joint with that id (list_scene lists the joints)');
-					else if (held) why.push(ref + ': ' + held);
-					else {
-						deleteJoint(joint.id);
-						jointsGone.push(ref);
-						continue;
-					}
-					skipped.push(ref);
-				}
-				/** @type {string[]} */
-				const refsGone = [];
-				if (otherRefs.length) {
-					const NL = await import('./propPaths/index.js');
-					for (const ref of otherRefs) {
-						const r = ref.startsWith('note:') ? await NL.deleteNote(ref) : await NL.deleteLayerRow(ref);
-						if (r.error) {
-							why.push(r.error);
-							skipped.push(ref);
-						} else refsGone.push(ref);
-					}
-				}
-				return { deleted: count, ...(jointRefs.length ? { jointsDeleted: jointsGone } : {}), ...(refsGone.length ? { removed: refsGone } : {}), skipped, ...(why.length ? { skippedWhy: why } : {}) };
-			}
-
-			case 'group_objects': {
-				const members = Array.isArray(args?.memberUuids) ? args.memberUuids : [];
-				const name = (args?.name || 'Group').replace(/\s+/g, '_');
-				const groupUuid = genUuid();
-				const command = '/group ' + name;
-				createGroup(command, groupUuid);
-				const group = objectOf(groupUuid);
-				if (!group) return { error: 'group creation failed' };
-				broadcast({ type: 'group', command, uuid: groupUuid });
-				recordObjectPresence('create', group);
-				// 55 (41's research): the name as given — the command form turns 'G group' into 'G_group Group'
-				if (typeof args?.name === 'string' && args.name.trim()) renameObject(groupUuid, args.name.trim().slice(0, 120));
-				const moved = [];
-				/** @type {string[]} */
-				const skippedWhy = [];
-				for (const uuid of members) {
-					if (objectOf(uuid) && !lockedByPeer(uuid)) {
-						moveObjectToGroup(uuid, groupUuid);
-						moved.push(uuid);
-					} else skippedWhy.push(objectOf(uuid) ? String(lockSkip(uuid, objectOf(uuid))) : uuid + ': no object with that uuid');
-				}
-				return { groupUuid, name: group.name, members: moved, ...(skippedWhy.length ? { skippedWhy } : {}) };
-			}
-
-			case 'clear_scene': {
-				// 102b (roadmap 110 tier): the AI's own confirm no longer clears a scene with anything in it: the person's press
-				// in the tab does (an OK'd plan with clear: true, or this call's own card)
-				const clear = async () => {
-					const group = get(objectsGroup);
-					const top = group ? group.children.map((/** @type {any} */ c) => c.uuid) : [];
-					return { cleared: deleteObjectsByUuid(top) };
-				};
-				const asked = await pressGate('clear_scene', args, opts, clear);
-				return asked ?? (await clear());
-			}
-
-			case 'undo_last':
-			case 'set_pivot':
-			case 'create_pivot':
-			case 'add_image':
-				return await assistTool(name, args, opts);
-
-			case 'create_flow_nodes':
-				return createFlowNodesTool(args, { physics });
-
-			case 'describe_node_types':
-				return await describeNodeTypesTool(args, { physics });
-
-			case 'update_flow_nodes':
-				return updateFlowNodesTool(args);
-
-			case 'create_behaviour':
-			case 'edit_behaviour':
-				if (!behaviourHost()) await loadBehaviours(); // 102-boot-diet: a call that beat the load
-				return await behaviourTool(name, args);
-
-			case 'set_physics': {
-				if (!physics) return { error: PHYSICS_DISABLED };
-				return setPhysicsTool(args);
-			}
-
-			case 'create_joints': {
-				if (!physics) return { error: PHYSICS_DISABLED };
-				return createJointsTool(args);
-			}
-
-			case 'control_simulation': {
-				if (!physics) return { error: PHYSICS_DISABLED };
-				return await controlSimulationTool(args);
-			}
-
-			case 'generate_mesh': {
-				// LONG tool: generation takes minutes, so we DON'T block the chat loop.
-				// Kick off the job and return immediately; the job runner places +
-				// replicates the mesh when it lands (a progress card shows status).
-				const prompt = String(args?.prompt || '').trim();
-				// 73 AI1 + AI2: a picture the person attached to this message, 1 = the first
-				const pictureAt = args?.from_picture === true ? 1 : Number(args?.from_picture) || 0;
-				const picture = pictureAt ? turnPictures[pictureAt - 1] : null;
-				if (pictureAt && !picture) return { error: 'no such picture on this message (' + turnPictures.length + ' attached)' };
-				if (!prompt && !picture) return { error: 'prompt required' };
-				if (!meshGenReady()) return { error: 'no mesh-generation provider is configured — tell the user: ' + featureStatus('generateMesh').message };
-				if (picture && !meshTakesImage(activeMeshConfig())) return { error: 'the active mesh provider cannot start from a picture; describe the object in words instead' };
-				import('$lib/ai/meshJobs')
-					.then((m) => m.generateMesh({ prompt, name: args?.name, position: args?.position, ...(picture ? { image: picture } : {}) }))
-					.catch(() => {});
-				return {
-					started: true,
-					note:
-						'Generating a 3D mesh from ' +
-						(picture ? 'the attached picture' : '"' + prompt.slice(0, 60) + '"') +
-						'. It will appear in the scene in ~1-3 minutes; a progress card shows status.' +
-						(picture && activeMeshConfig()?.kind === 'meshy' ? ' The person is first asked to confirm sending the picture to Meshy; if they cancel, nothing is made.' : '') +
-						' Do not call generate_mesh again for the same request.'
-				};
-			}
-
-			case 'import_model':
-				// 56 C9: a self-contained GLB through the app's own import path (one undo, synced)
-				return await (await import('./importModel.js')).importModelTool(args);
-
-			case 'upload_asset':
-				// diorama2 items 16 + 24: a sound or an HDR sky as bytes → the library, its hash back
-				return await (await import('./uploadAsset.js')).uploadAssetTool(args);
-
-			case 'import_shape':
-				// diorama2 item 9: a model file by data / chunks / https url → library first, then the app's import path
-				return await (await import('./importShape.js')).importShapeTool(args);
-
-			case 'import_file':
-				// 66 S4b: a PNG / WebP / JSON / .tpanim made on the agent's machine (Explorer + a scene card)
-				return await (async (m) => m.withAgentUpdateHint(await m.importFileTool(args)))(await import('./importFile.js'));
-			case 'set_geometry':
-			case 'create_lathe':
-			case 'create_tube':
-			case 'extrude_shape':
-			case 'edit_mesh':
-			case 'create_mesh':
-			case 'create_shapes':
-			case 'update_mesh':
-			case 'duplicate': // diorama2 item 8
-			case 'align_objects': // 107b-small (S1)
-			case 'boolean_objects':
-			case 'convert_to_mesh':
-				// 85 G1-G6 (+ mcp-shapes: create_shapes, many in one call): shape and model objects (geometryTools.js)
-				return await geometryTool(name, args, createOne, opts); // 110-mesh-session: edit_mesh {session} reads opts.person
-			case 'create_text':
-			case 'list_fonts':
-				// 64-text TX7: 3D text objects and their fonts (textTools.js)
-				return await textTool(name, args);
-			case 'create_path':
-				// 78 F4: the Path object (pathTools.js)
-				return await pathTool(name, args);
-			case 'create_vector':
-				// 64-vector: flat vector shapes and SVG text (vectorTools.js)
-				return await vectorTool(name, args);
-			case 'edit_reference':
-				// 110 row 6: set, calibrate and level a reference image, the owner's tab only (referenceTools.js)
-				return await referenceTool(name, args);
-			case 'create_loft':
-			case 'check_shapes':
-				// 108 M3: sweep, loft and the result in words (loftTools.js)
-				return await loftTool(name, args);
-			case 'simplify_mesh':
-				// 102 M1: fewer triangles, attributes kept (simplifyTools.js)
-				return await simplifyTool(name, args);
-
-			case 'search_assets':
-			case 'place_asset':
-			case 'prefab':
-			case 'create_particles':
-			case 'scatter':
-			case 'terrain':
-			case 'water':
-			case 'place_sound':
-			case 'set_music':
-				// 85b W1-W7: assets, terrain, scatter, water, particles, sound (worldTools.js)
-				return await worldTool(name, args, createOne);
-
-			case 'set_material': {
-				// 85b L7: a procedural texture by name (pattern / maps.<slot>.pattern) becomes a library image first
-				const resolved = await resolvePatterns(args);
-				if ('error' in resolved) return { error: resolved.error };
-				const done = await lookTool(name, resolved.args);
-				const noise = 'noise' in resolved ? resolved.noise : undefined;
-				if (!done || typeof done !== 'object' || done.error || (!resolved.patterns?.length && !noise?.length)) return done;
-				// patternScale: the texture repeats that many times (set_uv's tiling, in the same call's undo step)
-				const tiled = resolved.tiling ? await lookTool('set_uv', { objects: resolved.args.objects, tiling: resolved.tiling }) : null;
-				return {
-					...done,
-					...(resolved.patterns?.length ? { patterns: resolved.patterns } : {}),
-					// 105-noise: what each generated noise map is (kind, scale, octaves, seed, size, its library hash)
-					...(noise?.length ? { noise } : {}),
-					...(tiled?.error ? { warnings: ['patternScale: ' + tiled.error] } : {})
-				};
-			}
-			case 'list_materials':
-			case 'get_material':
-			case 'create_shader':
-			case 'edit_shader':
-			case 'assign_shader':
-			case 'describe_shader_nodes':
-			case 'preview_shader': // 108 M2: a graph on a sample sphere, as a picture
-			case 'shader_code': // 108 M2: Your GLSL by tool (tested first)
-			case 'shader_glsl': // 108 M2: the GLSL a graph compiles to
-			case 'set_post':
-			case 'get_post':
-			case 'create_post_graph':
-			case 'uv_unwrap':
-			case 'set_uv':
-			case 'uv_islands': // 108 V1
-			case 'transform_uv': // 108 V1
-			case 'set_look_preset': // 98 P5 pro presets
-			case 'bake_light': // 98 P1: set_look {action: 'bake'}
-			case 'set_quality': // diorama2 item 7 (owner add-on): this device's quality, asked on its own screen
-				// 85 L1-L5: materials, shaders, the look stack, UVs (lookTools.js); 107: opts names who asks (set_quality's card)
-				return await lookTool(name, args, opts);
-
-			case 'create_hud':
-			case 'edit_hud':
-			case 'list_hud':
-			case 'hud_panel':
-				// 85 H1 / H2 + hud panel (hudTools.js)
-				return await hudTool(name, args);
-
-			case 'set_sky':
-			case 'set_light':
-			case 'get_environment':
-			case 'place_spawn':
-			case 'set_play_camera':
-				// 85 H3-H7 (sceneSetupTools.js)
-				return await sceneSetupTool(name, args, opts);
-
-			case 'set_levels':
-			case 'set_portal':
-			case 'set_checkpoint':
-			case 'set_loading':
-				// 93 (levelsTools.js)
-				return await levelsTool(name, args, createOne);
-
-			case 'set_title_screen':
-			case 'set_pause_menu':
-			case 'set_save_slots':
-				// 92 (menusTools.js)
-				return await menusTool(name, args);
-
-			case 'set_npc':
-				// 61-nav G10 (npcTools.js): the navigation module's enemy recipe
-				return await npcTool(name, args);
-
-			case 'set_dialogue':
-				// 92-dialogue GC6 (dialogueTools.js): a talk on an object
-				return await dialogueTool(name, args);
-
-			case 'inspect_runtime':
-			case 'validate_scene':
-			case 'logs':
-			case 'playtest':
-			case 'take_photo': // 110-tour: listed with the runtime tools but never routed here ("unknown tool")
-				// 85b R1-R4: see what the game does (runtimeTools.js)
-				return await runtimeTool(name, args, opts);
-
-			case 'probe':
-				// 104 B1: the ground and the water under a point (probeTools.js)
-				return await probeTool(name, args);
-
-			case 'rig': {
-				// 107b K1: look at / copy / parent / limit / IK constraints (rigTools.js; the work is a lazy chunk)
-				return await rigTool(name, args);
-			}
-
-			case 'create_bones':
-				// 96 R1: a skeleton + automatic weights for a built object (bonesTools.js; the work is a lazy chunk).
-				// `opts` = the call's own identity (by / owner), as every tool path carries it since 1.88.1
-				return await bonesTool(name, args, opts);
-
-			case 'list_sequences':
-			case 'create_sequence':
-			case 'edit_sequence':
-			case 'list_clips':
-			case 'play_clip':
-			case 'key_object':
-			case 'edit_clip':
-				// 107b T1: the Timeline and clips (timelineTools.js; the work is the lazy timelineRun.js)
-				// 110: a shot list makes its camera and stand-ins the way create_objects does
-				return await timelineTool(name, args, { create: (/** @type {any} */ spec) => createOne(spec) });
-
-			default:
-				return {
-					error:
-						'unknown tool "' +
-						rawName +
-						'". Call one of: ' +
-						TOOL_NAMES.join(', ') +
-						'. To add objects use create_objects with { objects: [{ kind, primitive, position, color, name }] }.'
-				};
-		}
+		// tool-always-answers: awaited HERE, so a case that hands back a handler's promise without await (most do) is
+		// caught too; before, its rejection went past this catch
+		return await dispatchCases(name, args, opts, rawName, physics);
 	} catch (error) {
-		return { error: error instanceof Error ? error.message : String(error) };
+		// tool-always-answers: the answer names the tool and the cause (a cause with no words still says which tool)
+		console.warn('[ai tool] ' + name + ' stopped on an error', error);
+		return failAnswer(name, 'it stopped on an error', causeOf(error));
+	}
+}
+
+/** the switch of dispatchAiTool (which catches for it) @param {string} name @param {any} args @param {ToolOpts | undefined} opts @param {string} rawName @param {boolean} physics @returns {Promise<any>} */
+async function dispatchCases(name, args, opts, rawName, physics) {
+	switch (name) {
+		case 'list_scene':
+			// 55: `{flow, page}` reads one page of a big graph's summary
+			if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1, { positions: args.positions === true });
+			// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
+			if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
+			// 107b-small (S1): the scene notes (the notes drawer's list, with replies)
+			if (args && args.notes !== undefined && args.notes !== false) return (await import('./propPaths/index.js')).readNotes(args.notes);
+			// 110 row 1: the reference images' facts (no pixels: the picture is screenshot {reference}, which asks)
+			if (args && args.references === true) return listReferences({ limit: args.limit, cursor: args.cursor });
+			// 55 (1.48.1): narrowed reads
+			// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
+			for (const k of /** @type {const} */ (['near', 'bounds']))
+				if (args?.[k]?.by !== undefined && !SPATIAL_TESTS.includes(args[k].by)) return { error: k + '.by: ' + SPATIAL_TESTS.join(', ') };
+			if (args?.near && args.near.object === undefined && !(Array.isArray(args.near.position) && Number.isFinite(Number(args.near.radius))))
+				return { error: 'near: {position: [x, y, z], radius} around a point, or {object: uuid or name, radius} around an object' };
+			if (args?.near?.object !== undefined) {
+				const near = nearObject(args.near);
+				if ('error' in near) return near;
+				args = { ...args, near };
+			}
+			// list-scene-repeat: {since} = only what changed after that read (the plain read's whole rows, no cap)
+			if (args?.since !== undefined) {
+				if (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined)
+					return { error: 'since goes with the plain list_scene only (no filter or page)' };
+				return sinceAnswer(callerKey(opts), String(args.since), summarizeScene(SINCE_CAP));
+			}
+			if (args && (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined))
+				return summarizeScene(200, { brief: args.brief === true, name: args.name, type: args.type, near: args.near, bounds: args.bounds, limit: args.limit, cursor: args.cursor });
+			return keepRead(callerKey(opts), summarizeScene(), () => summarizeScene(SINCE_CAP));
+
+		case 'animate_parts': {
+			// 57 M12: one clip on a model's named parts, assigned + played through the replicated,
+			// undoable clip path (lazy: the clip tools load only when asked)
+			const { animateParts } = await import('$lib/tpanim/animateParts.js');
+			if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
+			return await animateParts(args ?? {});
+		}
+
+		case 'create_objects': {
+			// build-one-call: groups / rig / clip / onError = a whole build in one call (none of them = today's path)
+			if (isBuildCall(args)) return await runBuildCall(args, opts);
+			const specs = Array.isArray(args?.objects) ? args.objects : [];
+			// mcp-shapes: {from, count, ...} = copies of an existing object (with objects too: both, one undo step)
+			const copies = args?.from !== undefined ? duplicateFrom(args) : null;
+			if (copies && !specs.length) return copies;
+			if (!specs.length)
+				return { error: 'no objects provided — pass objects: [{ kind: "primitive", primitive: "Box", ... }]' };
+			// 102 M3: the decal write path is a lazy chunk, loaded only when a decal is asked for
+			if (specs.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
+			// 110: Measure's kept item, the same lazy way
+			if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
+			const results = specs.map((/** @type {any} */ s) => createOne(s));
+			if (copies) return { created: foldSameErrors(results), copies };
+			// surface a total failure at the TOP level so the caller (and the undo
+			// summary) doesn't count a no-op as an applied action
+			if (results.every((/** @type {any} */ r) => r.error))
+				return { error: 'nothing was created: ' + results[0].error, created: foldSameErrors(results) };
+			return { created: foldSameErrors(results) };
+		}
+
+		case 'update_objects': {
+			// 102b (roadmap 110 tier): taking objects out of view (hidden, shrunk to nothing, moved far away) counts as removing them
+			if (!pressedDeletes.has(args)) {
+				const asked = await pressGate('update_objects', args, opts, () => {
+					const again = { ...args, confirmId: undefined, wait: undefined };
+					pressedDeletes.add(again);
+					return dispatchAiTool('update_objects', again, opts, rawName, physics);
+				}, { ...args, updates: (Array.isArray(args?.updates) ? args.updates : []).map((/** @type {any} */ u) => (u && typeof u === 'object' ? withBodyUnits(u).spec : u)) }); // the rows as updateOne reads them ("900 reach" is metres)
+				if (asked) return asked;
+			}
+			/** @param {any[]} updates */
+			const applyRows = async (updates) => {
+			/** @type {any[]} */
+			const results = [];
+			for (const u of updates)
+				results.push(
+					// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
+					u?.uuid === 'scene'
+						? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne, opts)
+						: // 107b-small (S1): a note ("note:<id>", or note on an object) and a layer ("layer:<name>")
+							typeof u?.uuid === 'string' && (u.uuid.startsWith('note:') || u.uuid.startsWith('layer:') || u.note !== undefined)
+							? await noteOrLayerRow(u, opts)
+							: await updateOne(u)
+				);
+			const failed = results.filter((r) => r.errors || r.error).length;
+			return failed ? { updated: foldSameErrors(results), warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
+			};
+			// 113-consent row 6 (Q7, flag ai-together-3): {lock: true | false} holds / lets go of the rows' objects
+			if (args?.lock !== undefined)
+				return (await import('./showTool.js')).lockObjectsTool(args, { by: agentByOf(opts), owner: opts?.owner, lockSkip }, applyRows); // lockSkip handed in: an import of lockNote in showTool splits it into a build file of its own
+			const updates = Array.isArray(args?.updates) ? args.updates : [];
+			if (!updates.length) return { error: 'no updates provided' };
+			return applyRows(updates);
+		}
+
+		case 'delete_objects': {
+			// 102b (roadmap 110 tier): past what the agent's own word may remove, the person's press (or an OK'd plan that lists them)
+			if (!pressedDeletes.has(args)) {
+				const asked = await pressGate('delete_objects', args, opts, () => {
+					// the person pressed: the same uuids, run once (an args object only this module makes: no call can forge it)
+					const again = { ...args, confirmId: undefined, wait: undefined };
+					pressedDeletes.add(again);
+					return dispatchAiTool('delete_objects', again, opts, rawName, physics);
+				});
+				if (asked) return asked;
+			}
+			const all = Array.isArray(args?.uuids) ? args.uuids : [];
+			// 107b-scene (I1): "joint:<id>" removes a joint (the Inspector's Delete this joint: replicated, undoable)
+			const jointRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && u.startsWith('joint:'));
+			// 107b-small (S1): "note:<id>" deletes a note, "layer:<name>" removes a layer (its objects stay, on no layer)
+			const otherRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && (u.startsWith('note:') || u.startsWith('layer:')));
+			const uuids = all.filter((/** @type {any} */ u) => !jointRefs.includes(u) && !otherRefs.includes(u));
+			const allowed = uuids.filter((/** @type {string} */ u) => objectOf(u) && !lockedByPeer(u));
+			const skipped = uuids.filter((/** @type {string} */ u) => !allowed.includes(u));
+			const count = deleteObjectsByUuid(allowed);
+			// 55 (1.48.1 b): why each was skipped — gone, or locked by whom
+			const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': no object with that uuid'));
+			/** @type {string[]} */
+			const jointsGone = [];
+			for (const ref of jointRefs) {
+				const joint = get(sceneJoints).find((j) => j.id === ref.slice(6));
+				const held = joint ? [joint.a, joint.b].map((u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : null)).find(Boolean) : null;
+				if (!joint) why.push(ref + ': no joint with that id (list_scene lists the joints)');
+				else if (held) why.push(ref + ': ' + held);
+				else {
+					deleteJoint(joint.id);
+					jointsGone.push(ref);
+					continue;
+				}
+				skipped.push(ref);
+			}
+			/** @type {string[]} */
+			const refsGone = [];
+			if (otherRefs.length) {
+				const NL = await import('./propPaths/index.js');
+				for (const ref of otherRefs) {
+					const r = ref.startsWith('note:') ? await NL.deleteNote(ref) : await NL.deleteLayerRow(ref);
+					if (r.error) {
+						why.push(r.error);
+						skipped.push(ref);
+					} else refsGone.push(ref);
+				}
+			}
+			return { deleted: count, ...(jointRefs.length ? { jointsDeleted: jointsGone } : {}), ...(refsGone.length ? { removed: refsGone } : {}), skipped, ...(why.length ? { skippedWhy: why } : {}) };
+		}
+
+		case 'group_objects': {
+			const members = Array.isArray(args?.memberUuids) ? args.memberUuids : [];
+			const name = (args?.name || 'Group').replace(/\s+/g, '_');
+			const groupUuid = genUuid();
+			const command = '/group ' + name;
+			createGroup(command, groupUuid);
+			const group = objectOf(groupUuid);
+			if (!group) return { error: 'group creation failed' };
+			broadcast({ type: 'group', command, uuid: groupUuid });
+			recordObjectPresence('create', group);
+			// 55 (41's research): the name as given — the command form turns 'G group' into 'G_group Group'
+			if (typeof args?.name === 'string' && args.name.trim()) renameObject(groupUuid, args.name.trim().slice(0, 120));
+			const moved = [];
+			/** @type {string[]} */
+			const skippedWhy = [];
+			for (const uuid of members) {
+				if (objectOf(uuid) && !lockedByPeer(uuid)) {
+					moveObjectToGroup(uuid, groupUuid);
+					moved.push(uuid);
+				} else skippedWhy.push(objectOf(uuid) ? String(lockSkip(uuid, objectOf(uuid))) : uuid + ': no object with that uuid');
+			}
+			return { groupUuid, name: group.name, members: moved, ...(skippedWhy.length ? { skippedWhy } : {}) };
+		}
+
+		case 'clear_scene': {
+			// 102b (roadmap 110 tier): the AI's own confirm no longer clears a scene with anything in it: the person's press
+			// in the tab does (an OK'd plan with clear: true, or this call's own card)
+			const clear = async () => {
+				const group = get(objectsGroup);
+				const top = group ? group.children.map((/** @type {any} */ c) => c.uuid) : [];
+				return { cleared: deleteObjectsByUuid(top) };
+			};
+			const asked = await pressGate('clear_scene', args, opts, clear);
+			return asked ?? (await clear());
+		}
+
+		case 'undo_last':
+		case 'set_pivot':
+		case 'create_pivot':
+		case 'add_image':
+			return await assistTool(name, args, opts);
+
+		case 'create_flow_nodes':
+			return createFlowNodesTool(args, { physics });
+
+		case 'describe_node_types':
+			return await describeNodeTypesTool(args, { physics });
+
+		case 'update_flow_nodes':
+			return updateFlowNodesTool(args);
+
+		case 'create_behaviour':
+		case 'edit_behaviour':
+			if (!behaviourHost()) await loadBehaviours(); // 102-boot-diet: a call that beat the load
+			return await behaviourTool(name, args);
+
+		case 'set_physics': {
+			if (!physics) return { error: PHYSICS_DISABLED };
+			return setPhysicsTool(args);
+		}
+
+		case 'create_joints': {
+			if (!physics) return { error: PHYSICS_DISABLED };
+			return createJointsTool(args);
+		}
+
+		case 'control_simulation': {
+			if (!physics) return { error: PHYSICS_DISABLED };
+			return await controlSimulationTool(args);
+		}
+
+		case 'generate_mesh': {
+			// LONG tool: generation takes minutes, so we DON'T block the chat loop.
+			// Kick off the job and return immediately; the job runner places +
+			// replicates the mesh when it lands (a progress card shows status).
+			const prompt = String(args?.prompt || '').trim();
+			// 73 AI1 + AI2: a picture the person attached to this message, 1 = the first
+			const pictureAt = args?.from_picture === true ? 1 : Number(args?.from_picture) || 0;
+			const picture = pictureAt ? turnPictures[pictureAt - 1] : null;
+			if (pictureAt && !picture) return { error: 'no such picture on this message (' + turnPictures.length + ' attached)' };
+			if (!prompt && !picture) return { error: 'prompt required' };
+			if (!meshGenReady()) return { error: 'no mesh-generation provider is configured — tell the user: ' + featureStatus('generateMesh').message };
+			if (picture && !meshTakesImage(activeMeshConfig())) return { error: 'the active mesh provider cannot start from a picture; describe the object in words instead' };
+			import('$lib/ai/meshJobs')
+				.then((m) => m.generateMesh({ prompt, name: args?.name, position: args?.position, ...(picture ? { image: picture } : {}) }))
+				.catch(() => {});
+			return {
+				started: true,
+				note:
+					'Generating a 3D mesh from ' +
+					(picture ? 'the attached picture' : '"' + prompt.slice(0, 60) + '"') +
+					'. It will appear in the scene in ~1-3 minutes; a progress card shows status.' +
+					(picture && activeMeshConfig()?.kind === 'meshy' ? ' The person is first asked to confirm sending the picture to Meshy; if they cancel, nothing is made.' : '') +
+					' Do not call generate_mesh again for the same request.'
+			};
+		}
+
+		case 'import_model':
+			// 56 C9: a self-contained GLB through the app's own import path (one undo, synced)
+			return await (await import('./importModel.js')).importModelTool(args);
+
+		case 'upload_asset':
+			// diorama2 items 16 + 24: a sound or an HDR sky as bytes → the library, its hash back
+			return await (await import('./uploadAsset.js')).uploadAssetTool(args);
+
+		case 'import_shape':
+			// diorama2 item 9: a model file by data / chunks / https url → library first, then the app's import path
+			return await (await import('./importShape.js')).importShapeTool(args);
+
+		case 'import_file':
+			// 66 S4b: a PNG / WebP / JSON / .tpanim made on the agent's machine (Explorer + a scene card)
+			return await (async (m) => m.withAgentUpdateHint(await m.importFileTool(args)))(await import('./importFile.js'));
+		case 'set_geometry':
+		case 'create_lathe':
+		case 'create_tube':
+		case 'extrude_shape':
+		case 'edit_mesh':
+		case 'create_mesh':
+		case 'create_shapes':
+		case 'update_mesh':
+		case 'duplicate': // diorama2 item 8
+		case 'align_objects': // 107b-small (S1)
+		case 'boolean_objects':
+		case 'convert_to_mesh':
+			// 85 G1-G6 (+ mcp-shapes: create_shapes, many in one call): shape and model objects (geometryTools.js)
+			return await geometryTool(name, args, createOne, opts); // 110-mesh-session: edit_mesh {session} reads opts.person
+		case 'create_text':
+		case 'list_fonts':
+			// 64-text TX7: 3D text objects and their fonts (textTools.js)
+			return await textTool(name, args);
+		case 'create_path':
+			// 78 F4: the Path object (pathTools.js)
+			return await pathTool(name, args);
+		case 'create_vector':
+			// 64-vector: flat vector shapes and SVG text (vectorTools.js)
+			return await vectorTool(name, args);
+		case 'edit_reference':
+			// 110 row 6: set, calibrate and level a reference image, the owner's tab only (referenceTools.js)
+			return await referenceTool(name, args);
+		case 'create_loft':
+		case 'check_shapes':
+			// 108 M3: sweep, loft and the result in words (loftTools.js)
+			return await loftTool(name, args);
+		case 'simplify_mesh':
+			// 102 M1: fewer triangles, attributes kept (simplifyTools.js)
+			return await simplifyTool(name, args);
+
+		case 'search_assets':
+		case 'place_asset':
+		case 'prefab':
+		case 'create_particles':
+		case 'scatter':
+		case 'terrain':
+		case 'water':
+		case 'place_sound':
+		case 'set_music':
+			// 85b W1-W7: assets, terrain, scatter, water, particles, sound (worldTools.js)
+			return await worldTool(name, args, createOne);
+
+		case 'set_material': {
+			// 85b L7: a procedural texture by name (pattern / maps.<slot>.pattern) becomes a library image first
+			const resolved = await resolvePatterns(args);
+			if ('error' in resolved) return { error: resolved.error };
+			const done = await lookTool(name, resolved.args);
+			const noise = 'noise' in resolved ? resolved.noise : undefined;
+			if (!done || typeof done !== 'object' || done.error || (!resolved.patterns?.length && !noise?.length)) return done;
+			// patternScale: the texture repeats that many times (set_uv's tiling, in the same call's undo step)
+			const tiled = resolved.tiling ? await lookTool('set_uv', { objects: resolved.args.objects, tiling: resolved.tiling }) : null;
+			return {
+				...done,
+				...(resolved.patterns?.length ? { patterns: resolved.patterns } : {}),
+				// 105-noise: what each generated noise map is (kind, scale, octaves, seed, size, its library hash)
+				...(noise?.length ? { noise } : {}),
+				...(tiled?.error ? { warnings: ['patternScale: ' + tiled.error] } : {})
+			};
+		}
+		case 'list_materials':
+		case 'get_material':
+		case 'create_shader':
+		case 'edit_shader':
+		case 'assign_shader':
+		case 'describe_shader_nodes':
+		case 'preview_shader': // 108 M2: a graph on a sample sphere, as a picture
+		case 'shader_code': // 108 M2: Your GLSL by tool (tested first)
+		case 'shader_glsl': // 108 M2: the GLSL a graph compiles to
+		case 'set_post':
+		case 'get_post':
+		case 'create_post_graph':
+		case 'uv_unwrap':
+		case 'set_uv':
+		case 'uv_islands': // 108 V1
+		case 'transform_uv': // 108 V1
+		case 'set_look_preset': // 98 P5 pro presets
+		case 'bake_light': // 98 P1: set_look {action: 'bake'}
+		case 'set_quality': // diorama2 item 7 (owner add-on): this device's quality, asked on its own screen
+			// 85 L1-L5: materials, shaders, the look stack, UVs (lookTools.js); 107: opts names who asks (set_quality's card)
+			return await lookTool(name, args, opts);
+
+		case 'create_hud':
+		case 'edit_hud':
+		case 'list_hud':
+		case 'hud_panel':
+			// 85 H1 / H2 + hud panel (hudTools.js)
+			return await hudTool(name, args);
+
+		case 'set_sky':
+		case 'set_light':
+		case 'get_environment':
+		case 'place_spawn':
+		case 'set_play_camera':
+			// 85 H3-H7 (sceneSetupTools.js)
+			return await sceneSetupTool(name, args, opts);
+
+		case 'set_levels':
+		case 'set_portal':
+		case 'set_checkpoint':
+		case 'set_loading':
+			// 93 (levelsTools.js)
+			return await levelsTool(name, args, createOne);
+
+		case 'set_title_screen':
+		case 'set_pause_menu':
+		case 'set_save_slots':
+			// 92 (menusTools.js)
+			return await menusTool(name, args);
+
+		case 'set_npc':
+			// 61-nav G10 (npcTools.js): the navigation module's enemy recipe
+			return await npcTool(name, args);
+
+		case 'set_dialogue':
+			// 92-dialogue GC6 (dialogueTools.js): a talk on an object
+			return await dialogueTool(name, args);
+
+		case 'inspect_runtime':
+		case 'validate_scene':
+		case 'logs':
+		case 'playtest':
+		case 'take_photo': // 110-tour: listed with the runtime tools but never routed here ("unknown tool")
+			// 85b R1-R4: see what the game does (runtimeTools.js)
+			return await runtimeTool(name, args, opts);
+
+		case 'probe':
+			// 104 B1: the ground and the water under a point (probeTools.js)
+			return await probeTool(name, args);
+
+		case 'rig': {
+			// 107b K1: look at / copy / parent / limit / IK constraints (rigTools.js; the work is a lazy chunk)
+			return await rigTool(name, args);
+		}
+
+		case 'create_bones':
+			// 96 R1: a skeleton + automatic weights for a built object (bonesTools.js; the work is a lazy chunk).
+			// `opts` = the call's own identity (by / owner), as every tool path carries it since 1.88.1
+			return await bonesTool(name, args, opts);
+
+		case 'list_sequences':
+		case 'create_sequence':
+		case 'edit_sequence':
+		case 'list_clips':
+		case 'play_clip':
+		case 'key_object':
+		case 'edit_clip':
+			// 107b T1: the Timeline and clips (timelineTools.js; the work is the lazy timelineRun.js)
+			// 110: a shot list makes its camera and stand-ins the way create_objects does
+			return await timelineTool(name, args, { create: (/** @type {any} */ spec) => createOne(spec) });
+
+		default:
+			return {
+				error:
+					'unknown tool "' +
+					rawName +
+					'". Call one of: ' +
+					TOOL_NAMES.join(', ') +
+					'. To add objects use create_objects with { objects: [{ kind, primitive, position, color, name }] }.'
+			};
 	}
 }
 

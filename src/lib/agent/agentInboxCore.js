@@ -462,7 +462,9 @@ export function createInbox(deps) {
 			times.push(now());
 			agentTimes.set(from, times);
 		}
-		if (!agentWhole && (!toMe || msg.replyTo || msg.kind)) {
+		// fable-read-939: a streamed copy (`partial`) is a reply in progress (agentChatCore.kindOf), never a request: without
+		// this line one addressed to us with no replyTo was queued as a person's request, whoever sent it
+		if (!agentWhole && (!toMe || msg.replyTo || msg.kind || msg.partial)) {
 			// someone else's conversation, or another agent's reply / ask: the log only (history, get_thread)
 			if (msg.text || msg.ask) remember(msg.chatId, logEntry({ ...msg, to: str(data.to, 64) || undefined }));
 			return;
@@ -538,6 +540,8 @@ export function createInbox(deps) {
 		const from = String(fromPeer || '').toLowerCase();
 		const me = self();
 		if (!me || from === me || (data.sender !== undefined && String(data.sender).toLowerCase() !== from)) return false;
+		// fable-read-939: "a line another agent posted" is judged by the session list as well as by the line's own mark
+		if (isAgent(from)) return false;
 		const text = str(data.message);
 		const low = text.toLowerCase();
 		const label = myLabel().toLowerCase();
@@ -546,7 +550,7 @@ export function createInbox(deps) {
 		const id = isId(data.id) ? data.id : makeId();
 		if (queue.some((m) => m.id === id) || current?.id === id) return false;
 		/** @type {any} */
-		const msg = { id, chatId: 'session', from, text, at: now(), via: 'chat', role: deps.roleOf(from) ?? 'editor' };
+		const msg = { id, chatId: 'session', from, text, at: now(), via: 'chat', role: deps.roleOf(from) ?? 'editor', sender: senderOf(from) };
 		const name = deps.nameOf?.(from) || '';
 		if (name) msg.name = name;
 		remember('session', logEntry(msg));

@@ -536,10 +536,15 @@ h.run(async () => {
 	);
 	/** the file's own bit rate over its 3 s @param {any} f */
 	const rate = (f) => (f.bytes * 8) / 3;
+	// "fills its own target": judged against the encoder's own target with a stated margin of 20 %. The noise
+	// background is repainted by a 16 ms timer, so a loaded host paints fewer fresh frames and the encoder gets
+	// less to spend: High measured 1086k idle and 873-931k loaded (a 0.9 line, 900k, flaked). An encoder that
+	// under-delivers a target by more than a fifth fails here, and the ordering rows below (High > 1.5x Standard, Small < 0.75x Standard) still fail a preset that does not scale.
+	const FILL = 0.8;
 	check(
-		rate(files.small) >= 0.9 * files.small.bitrate &&
-			rate(files.standard) >= 0.9 * files.standard.bitrate &&
-			rate(files.high) >= 0.9 * files.high.bitrate,
+		rate(files.small) >= FILL * files.small.bitrate &&
+			rate(files.standard) >= FILL * files.standard.bitrate &&
+			rate(files.high) >= FILL * files.high.bitrate,
 		`(the scene is busier than every target: each file fills its own, ${['small', 'standard', 'high'].map((q) => `${Math.round(rate(files[q]) / 1000)}k of ${files[q].bitrate / 1000}k`).join(' · ')} bit/s)`
 	);
 	check(

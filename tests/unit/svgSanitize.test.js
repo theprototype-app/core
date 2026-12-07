@@ -576,11 +576,15 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 	let scale = 1;
 	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES * scale as whole units allow (all ASCII) */
 	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES * scale - head.length - tail.length) / unit.length)) + tail;
-	/** one timing of fn(input), in ms */
+	/** one timing of fn(input), in ms of THIS thread's CPU time (process.threadCpuUsage), not wall time: in a full
+	 * run other test files share the cores and a wall clock counts every slice this thread was descheduled, which
+	 * lands unevenly on the 1 MB and 2 MB runs; a quadratic path burns 4x the CPU either way, so the check keeps
+	 * its teeth. Falls back to the wall clock where threadCpuUsage is missing. */
+	const cpu = typeof process.threadCpuUsage === 'function' ? () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000; } : () => performance.now();
 	const time = (fn, input) => {
-		const t0 = performance.now();
+		const t0 = cpu();
 		fn(input);
-		return performance.now() - t0;
+		return cpu() - t0;
 	};
 	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
 	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
@@ -606,6 +610,17 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
 		expect(b).toBeLessThan(CEIL_MS);
 	};
+
+	// the measure keeps its teeth: a synthetic quadratic function (work ~ length squared) must fail `linear`
+	test('the linear check fails a quadratic function (the CPU-time measure still sees it)', () => {
+		let sink = 0;
+		const quad = (input) => {
+			const n = input.length / 20000;
+			for (let i = 0; i < n * n * 12000; i++) sink += Math.sqrt(i);
+		};
+		expect(() => linear('synthetic quadratic', quad, 'x'.repeat(1_000_000), 'x'.repeat(2_000_000))).toThrow();
+		expect(sink).toBeGreaterThan(0);
+	}, 60000);
 
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const style = (unit) => full(`${OPEN}<style>`, unit, '</style></svg>');

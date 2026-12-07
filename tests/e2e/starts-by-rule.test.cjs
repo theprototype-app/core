@@ -10,6 +10,9 @@
 //   5  TEAMS: the kit's Set team puts both joiners on team 2: both start on team 2's points; moved to team 1,
 //      the kit's Respawn puts that player on a team 1 point and "respawned" fires
 //   6  FALL: a walker that falls below the scene's fall depth is back on their start ("respawned", why fall)
+//   7  (run before 6) CONFIGURE SCENE > PLAY: the start rule rows on desktop and on a phone (one undo step each, the
+//      peers hold them, Teams 2-8, the fall switch); the object menu's Start point offers all eight teams; random:
+//      one seed per session (the host's), the same on every page, never in the scene state; a respawn moves it on
 // Run: e2e-slot --dev <lane> <port> -- node tests/e2e/starts-by-rule.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -260,6 +263,81 @@ h.run(async () => {
 		h.check(fired.length === 1 && fired[0] === 'respawn', '5. "respawned" fired once on that player: ' + short(fired));
 		h.check(flat((await where(J1)).at, spots[1].at) < 0.05, '5. the other player was not moved');
 		for (const P of [J0, J1]) await stop(P);
+	}
+
+	console.log('\n=== 7. Configure Scene > Play: the start rule rows (desktop, phone), the menu\'s eight teams, the session seed ===');
+	{
+		const P = await h.setupPageQuiet(browser, 'P', [A, J0, J1, J2], { context: { viewport: { width: 385, height: 864 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.75, userAgent: h.N6_UA } });
+		await h.connect(P, A);
+		await h.eventually(() => playBlock(P), (b) => b?.starts?.rule === 'team', 'premise: the phone holds the team rule', 60000);
+		const undos = (Q) => Q.page.evaluate(async () => { let v; (await /** @type {any} */ (window).__tp.test.v1.history).undoStack.subscribe((x) => (v = x))(); return v.length; });
+		const undo = (Q) => Q.page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.history).undo());
+		const openPlay = (Q) => Q.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.openSceneSection('Play'));
+		const rulePicked = (Q) => Q.page.locator('#physics-play-starts-rule [role="radio"][aria-checked="true"]').innerText().catch(() => '');
+
+		// 7.1 desktop: the rule row shows the scene's rule; Random is one press, one undo step, and the peers hold it
+		await openPlay(A);
+		await h.eventually(() => rulePicked(A), (t) => /team/i.test(t), '7.1 premise: the desktop row shows the team rule', 20000);
+		const n0 = await undos(A);
+		await A.page.locator('#physics-play-starts-rule-random').click();
+		await h.eventually(() => playBlock(A), (b) => b?.starts?.rule === 'random', '7.1 the Random press sets the rule', 10000);
+		h.check((await undos(A)) === n0 + 1, `7.1 one undo step (${n0} -> ${await undos(A)})`);
+		for (const Q of [J0, P]) await h.eventually(() => playBlock(Q), (b) => b?.starts?.rule === 'random', `7.1 ${Q.id} holds the random rule`, 30000);
+		await undo(A);
+		h.check((await playBlock(A))?.starts?.rule === 'team', '7.1 one undo puts the team rule back: ' + short((await playBlock(A))?.starts));
+		await h.eventually(() => playBlock(J0), (b) => b?.starts?.rule === 'team', '7.1 and the peers follow the undo', 30000);
+
+		// 7.2 phone: the same rows; the team count (Team shows it, 2-8) and the fall switch
+		await openPlay(P);
+		await h.eventually(() => P.page.locator('#physics-play-starts-teams').isVisible().catch(() => false), (v) => v === true, '7.2 the phone shows the Teams row under the team rule', 20000);
+		const n1 = await undos(P);
+		await P.page.locator('#physics-play-starts-teams').click();
+		await P.page.locator('[role="listbox"] [role="option"]', { hasText: '8 teams' }).click();
+		await h.eventually(() => playBlock(P), (b) => b?.starts?.teams === 8, '7.2 the phone picks 8 teams', 10000);
+		h.check((await undos(P)) === n1 + 1, `7.2 one undo step on the phone (${n1} -> ${await undos(P)})`);
+		await h.eventually(() => playBlock(A), (b) => b?.starts?.rule === 'team' && b?.starts?.teams === 8, '7.2 the host holds 8 teams', 30000);
+		await P.page.locator('#physics-play-starts-fall').click();
+		await h.eventually(() => playBlock(A), (b) => b?.starts && b.starts.fall === null, '7.2 the fall switch off reaches the host (fall null)', 30000);
+		await P.page.locator('#physics-play-starts-fall').click();
+		await h.eventually(() => playBlock(A), (b) => b?.starts?.fall === -50, '7.2 and on again: -50 m', 30000);
+		await P.page.locator('#physics-play-starts-rule-ring').click();
+		await P.page.locator('#physics-play-starts-teams').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+		h.check((await P.page.locator('#physics-play-starts-teams').count()) === 0, '7.2 the Teams row is gone under ring');
+		await h.eventually(() => playBlock(A), (b) => b?.starts?.rule === 'ring' && b.starts.teams === 8, '7.2 ring keeps the team count (not the default: the key stays)', 30000);
+
+		// 7.3 the object menu: Start point offers all eight teams in three rows
+		const menu = await A.page.evaluate(async (id) => {
+			const rows = (await /** @type {any} */ (window).__tp.test.v1.objectMenu).buildObjectMenuItems(id).find((r) => r.label === 'Start point')?.children ?? [];
+			return rows.map((r) => ({ label: r.label, checked: !!r.checked, note: r.note ?? null, kids: (r.children ?? []).map((k) => k.label + (k.checked ? '*' : '')) }));
+		}, uuids['Start south east']);
+		h.check(menu.map((r) => r.label).join() === 'Any team,Team,Remove start point', '7.3 three rows: ' + short(menu.map((r) => r.label)));
+		const teamRow = menu.find((r) => r.label === 'Team');
+		h.check(teamRow?.kids.length === 8 && teamRow.kids[1] === 'Team 2*' && teamRow.note === '2', '7.3 Team holds Team 1-8, Team 2 picked and noted: ' + short(teamRow));
+		const n2 = await undos(A);
+		await A.page.evaluate(async (id) => {
+			const rows = (await /** @type {any} */ (window).__tp.test.v1.objectMenu).buildObjectMenuItems(id).find((r) => r.label === 'Start point').children;
+			rows.find((r) => r.label === 'Team').children.find((k) => k.label === 'Team 7').action();
+		}, uuids['Start south east']);
+		h.check((await undos(A)) === n2 + 1, '7.3 Team 7 is one undo step');
+		for (const Q of [A, J0, P]) await h.eventually(() => marksOn(Q), (m) => m['Start south east']?.team === 7 && m['Start south east']?.order === 4, `7.3 ${Q.id} holds team 7 on the box (order kept)`, 30000);
+		await undo(A);
+		await h.eventually(() => marksOn(J0), (m) => m['Start south east']?.team === 2, '7.3 one undo gives team 2 back, on the peers too', 30000);
+		await P.page.context().close();
+
+		// 7.4 random: one seed per session (the host's), so every page agrees on a Play start; a respawn moves on
+		await A.page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.scenePhysics).setScenePhysics({ play: { starts: { rule: 'random', teams: 2, fall: -50 } } }));
+		for (const Q of [J0, J1, J2]) await h.eventually(() => playBlock(Q), (b) => b?.starts?.rule === 'random', `7.4 premise: ${Q.id} holds the random rule`, 30000);
+		const spots = await playAll([A, J0, J1, J2]);
+		const seeds = spots.map((s) => s.pick?.seed);
+		console.log('random', short(spots.map((s) => ({ at: s.at.map((v) => +v.toFixed(2)), rule: s.pick?.rule, seed: s.pick?.seed }))));
+		h.check(spots.every((s) => s.pick?.rule === 'random'), `7.4 every start came from the random rule (${spots.map((s) => s.pick?.rule).join(', ')})`);
+		h.check(typeof seeds[0] === 'string' && seeds[0].length > 0 && seeds.every((v) => v === seeds[0]), `7.4 one seed on all four pages, the host's (${seeds.join(', ')})`);
+		h.check(spots.every((s) => !!pointAt(s.at, 2.6)), `7.4 each player on or around a start point (${spots.map((s) => pointAt(s.at, 2.6)?.name ?? 'none').join(' / ')})`);
+		h.check((await Promise.all([A, J0].map(playBlock))).every((b) => b?.starts && !('seed' in b.starts)), '7.4 the seed is not in the scene state (never saved)');
+		await J0.page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.kit).kit.impls.starts.respawn());
+		const again = await where(J0);
+		h.check(again.pick?.seed === seeds[0] + ':1', `7.4 a respawn moves the seed on (${again.pick?.seed})`);
+		for (const Q of [A, J0, J1, J2]) await stop(Q);
 	}
 
 	console.log('\n=== 6. a fall puts the walker back on their start ===');

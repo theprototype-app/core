@@ -1,3 +1,4 @@
+// @ts-nocheck
 // modifier-stack (1.96): Mirror, Bevel, Solidify cores (src/lib/meshOps/modifiers.js): counts, normals, closed where expected.
 import { describe, it, expect } from 'vitest';
 import { evaluateModifiers, polyFromSoup, normalizeModifier, mirrorPoly, solidifyPoly, bevelPoly, soupFromPoly } from '../../src/lib/meshOps/modifiers.js';

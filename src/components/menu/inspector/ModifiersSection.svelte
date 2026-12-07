@@ -16,12 +16,14 @@
 	let view = $state(null);
 	void loadSubdivView().then((v) => (view = v));
 
+	/** @type {any[]} */
 	const stack = $derived.by(() => {
 		void $sceneRevision;
 		return view ? view.normalizeStack(modifiersOf(object) ?? []) : [];
 	});
 	const info = $derived($subdivDisplay[object.uuid]?.mods ?? null);
 
+	/** @type {Record<string, string>} */
 	const NAMES = { mirror: 'Mirror', bevel: 'Bevel', solidify: 'Solidify' };
 	/** number rows per type: [key, label, min, max, step, title] @type {Record<string, any[][]>} */
 	const NUMBERS = {

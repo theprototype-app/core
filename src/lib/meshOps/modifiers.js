@@ -295,11 +295,11 @@ function mirrorAxis(pm, a, merge, clip) {
 				const dq = P[q * 3 + a];
 				if (dp >= 0) {
 					v.push(p);
-					uv?.push(f.uv[i * 2], f.uv[i * 2 + 1]);
+					if (uv && f.uv) uv.push(f.uv[i * 2], f.uv[i * 2 + 1]);
 				}
 				if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) {
 					v.push(cut(p, q));
-					if (uv) {
+					if (uv && f.uv) {
 						const t = dp / (dp - dq);
 						const j = (i + 1) % n;
 						uv.push(f.uv[i * 2] + (f.uv[j * 2] - f.uv[i * 2]) * t, f.uv[i * 2 + 1] + (f.uv[j * 2 + 1] - f.uv[i * 2 + 1]) * t);
@@ -329,7 +329,7 @@ function mirrorAxis(pm, a, merge, clip) {
 		const uv = f.uv ? [] : null;
 		for (let i = n - 1; i >= 0; i--) {
 			v.push(twinOf(f.v[i]));
-			uv?.push(f.uv[i * 2], f.uv[i * 2 + 1]);
+			if (uv && f.uv) uv.push(f.uv[i * 2], f.uv[i * 2 + 1]);
 		}
 		out.push({ v, uv, m: f.m });
 	}
@@ -398,7 +398,7 @@ export function solidifyPoly(pm, o) {
 		const uv = f.uv ? [] : null;
 		for (let i = n - 1; i >= 0; i--) {
 			v.push(f.v[i] + add);
-			uv?.push(f.uv[i * 2], f.uv[i * 2 + 1]);
+			if (uv && f.uv) uv.push(f.uv[i * 2], f.uv[i * 2 + 1]);
 		}
 		return { v, uv, m: f.m };
 	};

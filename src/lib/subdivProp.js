@@ -42,7 +42,7 @@ export function isSubdivisible(object) {
 /**
  * What each subdivided object shows on THIS device: `shown` < `levels` when the per-device clamp lowered it (never
  * the stored level), with the words the property row prints. Written by subdivView.js.
- * @type {import('svelte/store').Writable<Record<string, { levels: number, shown: number, why: string, quads: number }>>}
+ * @type {import('svelte/store').Writable<Record<string, { levels: number, shown: number, why: string, quads: number, mods?: { triangles: number, notes: string[] } }>>}
  */
 export const subdivDisplay = writable({});
 

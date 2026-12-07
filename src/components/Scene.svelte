@@ -2196,7 +2196,13 @@ position={[0, 2, 3]}
 					vrm.applyVRFrameRate();
 					if (!arTableActive()) vrm.onVRSessionStart();
 				},
-				() => {}
+				() => {
+					// fable-read-958: the chunk would not load (offline, or a deploy replaced it; chunkReload has put its
+					// sticky Reload card on the page). A headset session without the controls has no rays, no menu and
+					// no in-app way out, so leave it: the person is back on the page, where the card is. A phone AR
+					// session keeps its own on-screen Exit.
+					if (renderer.xr.isPresenting && !arTableActive()) renderer.xr.getSession()?.end().catch(() => {});
+				}
 			);
 		}
 		// passthrough (90): AR sessions blend with the room — drop the local sky

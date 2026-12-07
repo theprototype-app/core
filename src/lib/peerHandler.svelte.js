@@ -236,6 +236,16 @@ export function createPeer() {
 const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
 // uv-peer-latency: a remote's uvpaint stroke, likewise (a re-import per segment cost 1.2-2.0 s on a busy peer: lazyOnce.js)
 const uvEditorLazy = lazyOnce(() => import('$lib/uvEditor'));
+// meshpaint-lazyonce: every other message kind that loads a module per message, likewise (kept once loaded, same task per message)
+const meshPaintLazy = lazyOnce(() => import('$lib/meshPaint'));
+const decalStampLazy = lazyOnce(() => import('$lib/decalStamp.js'));
+const agentInboxLazy = lazyOnce(() => import('$lib/agent/agentInbox.js'));
+const photoModeLazy = lazyOnce(() => import('$lib/photo/photoMode.js'));
+const scenePrivacyLazy = lazyOnce(() => import('$lib/scenePrivacy'));
+const meshRelayLazy = lazyOnce(() => import('$lib/agent/meshRelay.js'));
+const simRelayLazy = lazyOnce(() => import('$lib/agent/simRelay.js'));
+const levelsLazy = lazyOnce(() => import('$lib/levels'));
+const sessionVolumesLazy = lazyOnce(() => import('$lib/sessionVolumes.js'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -1636,7 +1646,7 @@ export class PeerConnection {
 					const { sender, agent } = receivedChatAuthor(conn.peer, data);
 					if (!(agent && agentMutedPeer(conn.peer))) {
 						addMessage({message: data.message, type: 'received', sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
-						if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveChatLine(conn.peer, data)).catch(() => {});
+						if (isAgentSession()) agentInboxLazy((m) => m.receiveChatLine(conn.peer, data));
 					}
 				} else if(data.type == 'getchat') {
 					// 37 R15: a joiner's chat history. MESH-WIDE like chat itself (never room-gated)
@@ -1855,7 +1865,7 @@ export class PeerConnection {
 					answerYText(data, conn.peer, sameRoomOrUnknown(conn.peer));
 				} else if(data.type == 'photoreq' || data.type == 'photores' || data.type == 'photostop') {
 					// 98 P2: Photo mode's hand-off (a Quest / phone asks a PC to path-trace its view); lazy
-					import('$lib/photo/photoMode.js').then((m) => m.onPhotoMessage(data, conn.peer)).catch(() => {});
+					photoModeLazy((m) => m.onPhotoMessage(data, conn.peer));
 				} else if(data.type == 'tpchat') {
 					// 56 C10: one chat, whole-doc latest-wins on changedAt (one writer per session)
 					applyRemoteTpchat(data);
@@ -1982,7 +1992,7 @@ export class PeerConnection {
 					// DYNAMIC, the `sceneadopt` precedent one case below: scenePrivacy sits on
 					// top of levels.js, and this dispatcher has never had a static edge into
 					// that subtree.
-					import('$lib/scenePrivacy').then((m) => m.applySceneAccess(conn.peer, data)).catch(() => {});
+					scenePrivacyLazy((m) => m.applySceneAccess(conn.peer, data));
 				} else if(data.type == 'getobjects') {
 					// share-or-stash (50): the reply may wait for the user's choice.
 					// A1: the request carries CONTEXT now — not just how much they hold, but
@@ -2145,7 +2155,7 @@ export class PeerConnection {
 						applyRemoteTriggers(data);
 					} else if(data.type == 'decalstamp') {
 						// 102 M3: a mark the stepping peer stamped — every peer draws the same one
-						void import('$lib/decalStamp.js').then((m) => m.applyRemoteDecalStamp(data));
+						decalStampLazy((m) => m.applyRemoteDecalStamp(data));
 					} else if(data.type == 'particleburst') {
 						// PFX-A: shared-timestamp burst — every peer seeds the identical
 						// particle burst from t (no re-broadcast)
@@ -2179,22 +2189,22 @@ export class PeerConnection {
 					// bytes; an older peer never sets it and is unaffected.
 					// The current share settings decide per request (sessionVolumes.answerAssetAsk).
 					const from = conn.peer;
-					sessionVolumesNow().then((m) => m.answerAssetAsk(from, data)).catch(() => {});
+					sessionVolumesLazy((m) => m.answerAssetAsk(from, data));
 				} else if(data.type == 'module') {
 					applyModuleMessage(data);
 				} else if(data.type == 'volidx' || data.type == 'volthumbs' || data.type == 'volget' || data.type == 'volsave' || data.type == 'volsaveack' || data.type == 'volcancel' || data.type == 'volresolve' || data.type == 'volhash') {
 					// 56 C13: the host's files as a read-only Explorer volume — lazy, like the mesh relay
 					const from = conn.peer;
-					sessionVolumesNow().then((m) => m.handleVolumeMessage(from, data)).catch(() => {});
+					sessionVolumesLazy((m) => m.handleVolumeMessage(from, data));
 				} else if(data.type == 'meshgenask' || data.type == 'meshgenstate' || data.type == 'meshgenreq' || data.type == 'meshgenack') {
 					// 55 A6: an agent's generate_mesh relayed to the host's provider — lazy, so a session with no agent never loads it
 					const from = conn.peer;
-					import('$lib/agent/meshRelay.js').then((m) => m.handleMeshRelay(from, data)).catch(() => {});
+					meshRelayLazy((m) => m.handleMeshRelay(from, data));
 				} else if(data.type == 'agentsimreq' || data.type == 'agentsimack') {
 					// 55 (41's physics research): an agent's control_simulation runs on the HOST — a headless
 					// page stepping the world slowed the whole session's physics 4-6x
 					const from = conn.peer;
-					import('$lib/agent/simRelay.js').then((m) => m.handleSimRelay(from, data)).catch(() => {});
+					simRelayLazy((m) => m.handleSimRelay(from, data));
 				} else if(data.type == 'agentconfirmreq' || data.type == 'agentconfirmans') {
 					// 85 rule 7: Allow / Deny for a scene-wide look change — lazy, like the two above
 					const from = conn.peer;
@@ -2260,7 +2270,7 @@ export class PeerConnection {
 					// ever had a static edge into it. The module is already resolved in
 					// practice (App.svelte's debug hook imports it at boot), and a message
 					// that arrives before it is not one anybody is waiting on.
-					import('$lib/levels').then((m) => m.applyRemoteSceneAdopt(data)).catch(() => {});
+					levelsLazy((m) => m.applyRemoteSceneAdopt(data));
 				} else if(data.type == 'modulestate') {
 					applyModuleStates(data.states);
 				} else if(data.type == 'campreview') {
@@ -2302,9 +2312,10 @@ export class PeerConnection {
 					// uv-peer-latency: kept once loaded, so a segment draws in the task it arrived in (lazyOnce.js)
 					uvEditorLazy((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data)), (e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
-					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
+					// 102 M6: a live mesh-paint stroke (a lazy chunk). meshpaint-lazyonce: kept once loaded, so a segment draws in the
+					// task it arrived in (a per-message import().then waited 1+ s on a busy page); a failed load is a wire error
 					const kind = data.type;
-					import('$lib/meshPaint').then((m) => (kind == 'meshpaint' ? m.applyMeshPaint(data) : m.applyMeshPaintEnd(data))).catch(() => {});
+					meshPaintLazy((m) => (kind == 'meshpaint' ? m.applyMeshPaint(data) : m.applyMeshPaintEnd(data)), (e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 				} else if(data.type == 'splineedit') {
 					// 57.3: only the RECORD travels — the receiver rebuilds the tube
 					applySplineEdit(data.uuid, data.spline);
@@ -2325,7 +2336,7 @@ export class PeerConnection {
 					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
 					applyAgentChatMessage(conn.peer, data);
 					const from = conn.peer;
-					if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+					if (isAgentSession()) agentInboxLazy((m) => m.receiveAgentChat(from, data));
 				} else if(data.type == 'vrhands') {
 					peerHands.update((map) => ({
 						...map,

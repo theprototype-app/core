@@ -1876,7 +1876,7 @@
 		// and the two "what am I holding" reads keep a probe off its own carried object.
 		// A2: the hand that hit gets a buzz — LOCAL, the same seam shape as the hand poses
 		// play-diet-195: the hand poses come from the VR controls once loaded (no session = no hands)
-		const vrHandSnapshot = (/** @type {string} */ h) => $vrControlsModule?.handSnapshot(h) ?? null;
+		const vrHandSnapshot = /** @param {string} h */ (h) => $vrControlsModule?.handSnapshot(h) ?? null;
 		startKnock({ hands: vrHandSnapshot, heldUuids: () => [carriedUuid(), ...($vrControlsModule?.vrGrabbedUuids() ?? [])], haptic: hapticKnock });
 		startClap({ hands: vrHandSnapshot }); // 31: the same hand seam
 		startPackBehaviors({ hands: vrHandSnapshot }); // 33 P2: functional pack items (the knock reads hands)

@@ -17,7 +17,12 @@ function fourSlots(w, h) {
 	const cuts = [0, 3 * Math.floor(n / 12), 3 * Math.floor(n / 6), 3 * Math.floor(n / 4.5), n];
 	geometry.clearGroups();
 	[2, 0, 3, 1].forEach((slot, k) => geometry.addGroup(cuts[k], cuts[k + 1] - cuts[k], slot));
-	return new THREE.Mesh(geometry, [0xff2020, 0x20ff20, 0x2020ff, 0xffd020].map((c) => new THREE.MeshStandardMaterial({ color: c })));
+	return new THREE.Mesh(
+		geometry,
+		[0xff2020, 0x20ff20, 0x2020ff, 0xffd020].map(
+			(c) => new THREE.MeshStandardMaterial({ color: c })
+		)
+	);
 }
 
 describe('packFrame: the same bytes as PeerJS, without a call per element', () => {
@@ -64,7 +69,12 @@ describe('packFrame: the same bytes as PeerJS, without a call per element', () =
 		new Uint8Array([1, 2, 3]).buffer,
 		new Float32Array([1.5, -2.5, 3.25]),
 		new Uint8Array(20000).fill(7),
-		{ type: 'meshgeo', uuid: 'u', positions: new Float32Array(9).buffer, groups: [{ start: 0, count: 3, materialIndex: 1 }] }
+		{
+			type: 'meshgeo',
+			uuid: 'u',
+			positions: new Float32Array(9).buffer,
+			groups: [{ start: 0, count: 3, materialIndex: 1 }]
+		}
 	];
 	it('every kind of value packs byte for byte as PeerJS packs it', () => {
 		for (const value of corpus) expect(hex(packFrame(value))).toBe(hex(pack(value)));
@@ -88,7 +98,16 @@ describe('packFrame: the same bytes as PeerJS, without a call per element', () =
 		expect(() => pack({ f: () => 1 })).toThrow(/not yet supported/);
 	});
 	it('a Blob inside a list keeps the asynchronous path, same bytes, later elements in order', async () => {
-		const value = () => ({ type: 'x', items: [1, new Blob([new Uint8Array([9, 8, 7])]), 'after', { b: new Blob([new Uint8Array([6])]), tail: [1, 2] }], end: true });
+		const value = () => ({
+			type: 'x',
+			items: [
+				1,
+				new Blob([new Uint8Array([9, 8, 7])]),
+				'after',
+				{ b: new Blob([new Uint8Array([6])]), tail: [1, 2] }
+			],
+			end: true
+		});
 		const mine = packFrame(value());
 		expect(mine).toBeInstanceOf(Promise);
 		expect(hex(await mine)).toBe(hex(await pack(value())));
@@ -131,7 +150,14 @@ describe('a multi-slot mesh as an `object` message, at the sizes that never left
 			const total = Math.ceil(blob.byteLength / PIECE_BYTES);
 			let joined = null;
 			for (let n = 0, start = 0; start < blob.byteLength; n++, start += PIECE_BYTES) {
-				const piece = decodeFrame(packFrame({ __peerData: 1, n, data: blob.slice(start, Math.min(blob.byteLength, start + PIECE_BYTES)), total }));
+				const piece = decodeFrame(
+					packFrame({
+						__peerData: 1,
+						n,
+						data: blob.slice(start, Math.min(blob.byteLength, start + PIECE_BYTES)),
+						total
+					})
+				);
 				joined = joiner.add(piece) ?? joined;
 			}
 			expect(joined).toBeTruthy();
@@ -139,12 +165,20 @@ describe('a multi-slot mesh as an `object` message, at the sizes that never left
 			expect(validateWireMessage(back)).toBe(true);
 			expect(approxSize(back, LIMITS.objectBytes)).toBeLessThan(LIMITS.objectBytes);
 			const loaded = new THREE.ObjectLoader().parse(back.element);
-			expect(loaded.geometry.attributes.position.count).toBe(mesh.geometry.attributes.position.count);
+			expect(loaded.geometry.attributes.position.count).toBe(
+				mesh.geometry.attributes.position.count
+			);
 			expect(loaded.geometry.index.count).toBe(mesh.geometry.index.count);
 			expect(loaded.geometry.attributes.uv.count).toBe(mesh.geometry.attributes.uv.count);
-			expect(loaded.geometry.groups.map((g) => [g.start, g.count, g.materialIndex])).toEqual(mesh.geometry.groups.map((g) => [g.start, g.count, g.materialIndex]));
-			expect(loaded.material.map((m) => m.color.getHex())).toEqual([0xff2020, 0x20ff20, 0x2020ff, 0xffd020]);
-			expect(Array.from(loaded.geometry.index.array.slice(-6))).toEqual(Array.from(mesh.geometry.index.array.slice(-6)));
+			expect(loaded.geometry.groups.map((g) => [g.start, g.count, g.materialIndex])).toEqual(
+				mesh.geometry.groups.map((g) => [g.start, g.count, g.materialIndex])
+			);
+			expect(loaded.material.map((m) => m.color.getHex())).toEqual([
+				0xff2020, 0x20ff20, 0x2020ff, 0xffd020
+			]);
+			expect(Array.from(loaded.geometry.index.array.slice(-6))).toEqual(
+				Array.from(mesh.geometry.index.array.slice(-6))
+			);
 		});
 	}
 	it('counterfactual: PeerJS cannot pack the 14.6k one (its index alone is 85,680 numbers)', () => {

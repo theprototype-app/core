@@ -1431,11 +1431,11 @@ function inSceneObjects(element) {
  * Should this leaf mesh be sent as toJSON instead of GLTF? Only a MATERIAL ARRAY
  * needs it (GLTF loses the array — see the branch that uses this).
  *
- * Size is the catch: toJSON writes geometry attributes as PLAIN NUMBER ARRAYS, and
- * binarypack recurses per element, so a big mesh blows the call stack and
- * `broadcast`'s catch swallows it — the message would silently never leave. The GLTF
- * path packs attributes as base64 and has no such limit, so above the cap we fall
- * back to it and accept losing the slots rather than losing the object.
+ * Size is the catch: toJSON writes geometry attributes and the index as PLAIN NUMBER ARRAYS,
+ * about 9 bytes a number on the wire, where the GLTF path packs them as binary. So above the cap
+ * the mesh goes by GLTF with its slot layout beside it. (Until mesh-msg-chunks the sender's packer
+ * also made one nested call per element and overflowed the call stack on a long array, under this
+ * cap too since the index is not counted here; peerCodec's FlatPacker walks arrays in a loop now.)
  * @param {any} element
  */
 function multiMaterialSyncable(element) {
@@ -1443,8 +1443,7 @@ function multiMaterialSyncable(element) {
     const position = element.geometry?.attributes?.position;
     // 45000 floats, and this one does NOT follow the raised meshBudget ceiling:
     // that ceiling was raised because RAW BYTES ride the wire fine (12 MB measured),
-    // while this path sends toJSON's PLAIN NUMBER ARRAYS, whose limit is binarypack's
-    // per-element recursion — an unrelated constraint that did not move.
+    // while this path sends toJSON's PLAIN NUMBER ARRAYS (bigger on the wire, slower to read).
     if (position && position.count * 3 > 45000) {
         // fix-late-joiners row 6: it goes by glTF, and its slot LAYOUT rides beside it (slotGroups.slotLayoutOf):
         // the joiner folds the per-slot primitives back into this mesh, so nothing is lost and nothing is said

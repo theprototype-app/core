@@ -5,8 +5,8 @@
 //   2  set_light {update: [{id: "nope"}]}: the page's refusal says "a tool that is not in this profile" where it named
 //      get_environment, and the answer carries notInProfile once
 //   3  counterfactual: the same call through a FULL bridge names get_environment and has no notInProfile
-// Not covered here: tools RELAYED to the host tab (control_simulation, generate_mesh): the host has no listing, so their
-// answers keep the full wording (owed, said in the PR).
+//   2b relay-hints-profile: control_simulation {action:'start'} is relayed to the host tab, which refuses (no dynamic
+//      physics): basic's answer names no unlisted tool (set_physics) and carries notInProfile once; 3b full names it
 // Run: e2e-slot --dev <tree> 6150 -- node tests/e2e/agent-result-hints-basic.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -68,7 +68,10 @@ h.run(async () => {
 			await h.eventually(() => hostNames(A.page), (n) => n.includes(name), profile + ': the host has ' + name, 20000);
 			h.check(!made?.error, profile + ': premise: create_objects made ' + name + ': ' + short(made).slice(0, 200));
 			const lit = json(await call(B.client, 'set_light', { update: [{ id: 'nope', intensity: 2 }] }));
-			return { names, made: lit, said: JSON.stringify(lit) };
+			// relay-hints-profile: control_simulation is relayed to the host tab; the host answers under THIS caller's listing
+			const sim = json(await call(B.client, 'control_simulation', { action: 'start' }));
+			if (!sim?.error) await call(B.client, 'control_simulation', { action: 'stop' }).catch(() => {});
+			return { names, made: lit, said: JSON.stringify(lit), sim, simSaid: JSON.stringify(sim) };
 		} finally {
 			await bounded(B.client.close().catch(() => {}), 10000);
 		}
@@ -79,8 +82,13 @@ h.run(async () => {
 	h.check(/no environment light \\"nope/.test(b.said), '2. the refusal is there: ' + short(b.made).slice(0, 400));
 	h.check(!/get_environment/.test(b.said) && /a tool that is not in this profile/.test(b.said), '2. ... and names no unlisted tool (get_environment said as not in this profile)');
 	h.check(/--tools full/.test(String(b.made?.notInProfile)) && (b.said.match(/notInProfile/g) ?? []).length === 1, '2. … the answer carries notInProfile once: ' + short(b.made?.notInProfile));
+	console.log('\n=== 2b. basic: the relayed refusal ===');
+	h.check(!!b.sim?.error && /the host refused/.test(b.simSaid) && /no object has dynamic physics/.test(b.simSaid), '2b. the host refused the start (relayed): ' + short(b.sim).slice(0, 400));
+	h.check(!/set_physics/.test(b.simSaid) && /a tool that is not in this profile/.test(b.simSaid), '2b. ... and names only listed tools (set_physics said as not in this profile)');
+	h.check(/--tools full/.test(String(b.sim?.notInProfile)) && (b.simSaid.match(/notInProfile/g) ?? []).length === 1, '2b. ... with notInProfile once: ' + short(b.sim?.notInProfile));
 	console.log('\n=== 3. full (counterfactual) ===');
 	const f = await run('full', 'HintFull');
 	h.check(/no environment light \\"nope/.test(f.said) && /get_environment/.test(f.said) && !/notInProfile|not in this profile/.test(f.said), '3. full names get_environment and says nothing about a profile: ' + short(f.made).slice(0, 400));
+	h.check(!!f.sim?.error && /set_physics/.test(f.simSaid) && !/notInProfile|not in this profile/.test(f.simSaid), '3b. full relayed refusal names set_physics, nothing about a profile: ' + short(f.sim).slice(0, 300));
 	await h.finish(browser);
 });

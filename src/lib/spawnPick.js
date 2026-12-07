@@ -5,9 +5,10 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, peerPlayModes } from '../stores/appStore';
 import { globalScene, playerCam } from '../stores/sceneStore';
-import { startFor, normalizeStartMark } from './startRule';
+import { startFor, normalizeStartMark, autoTeam } from './startRule';
+import { kitStarts } from './kit/runtime.js';
 import { resolvePlaySettings } from './playSettings';
-import { currentSpawn, otherPlayerIds, avatarPositions, SPAWN_EYE } from './playSpawn';
+import { currentSpawn, playHereSpawn, otherPlayerIds, avatarPositions, SPAWN_EYE } from './playSpawn';
 
 /** objects marked as spawn points (`userData.spawnPoint`), their world feet and facing, by uuid */
 export function spawnPointMarks() {
@@ -89,29 +90,77 @@ function spawnProbe(origin) {
  */
 export function mySpawn(spawn) {
 	const inForce = currentSpawn();
-	const primary = (spawn === undefined ? inForce : spawn) ?? null;
-	const starts = resolvePlaySettings(get(globalScene)).starts;
+	let primary = (spawn === undefined ? inForce : spawn) ?? null;
+	const facts = startFacts();
 	const same = !!primary && !!inForce && primary.position.every((v, i) => Math.abs(v - inForce.position[i]) < 1e-6);
-	const points = same || (!primary && !inForce && starts.rule !== 'ring') ? spawnPointMarks() : [];
-	/** @type {any} */
-	const me = get(peers)?.peer?.id;
-	const others = otherPlayerIds();
+	// the scene's own start is being asked for (not a checkpoint or a module's spot handed in)
+	const own = same || (!primary && !inForce);
+	let rule = facts.rule;
+	let points = same || (own && rule !== 'ring') ? spawnPointMarks() : [];
+	// this player's own start (kit.starts.setStart), unless they pressed Play here for this round
+	const mine = own && !playHereSpawn() ? startRefSpot(facts.kit.start[facts.me]) : null;
+	if (mine) primary = mine;
+	// Play here, a level's landing, a checkpoint, a module's start and the player's own start are THAT player's:
+	// the rule deals players only onto the scene's starts
+	if (mine || playHereSpawn() || facts.spawnFrom === 'runtime') rule = 'ring';
+	if (mine) points = [];
 	const res = startFor({
-		rule: starts.rule,
-		teams: starts.teams,
+		rule,
+		teams: facts.teams,
+		team: facts.kit.team[facts.me] ?? 0,
+		teamOf: (id) => facts.kit.team[id] ?? 0,
 		primary,
 		points,
-		me: typeof me === 'string' ? me : '',
-		roster: others,
+		me: facts.me,
+		roster: facts.others,
 		arriving: arrivingPeer,
 		seed: playSeed,
-		avatars: avatarPositions(others),
+		avatars: avatarPositions(facts.others),
 		probe: spawnProbe
 	});
 	const picked = res.spot;
 	if (!picked) return null;
-	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team };
+	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team, own: !!mine };
 	return { position: [picked.position[0], picked.position[1], picked.position[2]], yaw: picked.yaw };
+}
+
+/** who I am, who else is here, and the start rule in force: the kit's (kit.starts) over the scene's (play.starts) */
+function startFacts() {
+	const settings = resolvePlaySettings(get(globalScene));
+	const k = kitStarts();
+	/** @type {any} */
+	const id = get(peers)?.peer?.id;
+	return {
+		me: typeof id === 'string' ? id : '',
+		others: otherPlayerIds(),
+		rule: k.rule ?? settings.starts.rule,
+		teams: k.teams ?? settings.starts.teams,
+		spawnFrom: settings.spawnFrom,
+		kit: k
+	};
+}
+
+/** this player's team under the team rule (the kit's row, else the automatic deal), else 0 */
+export function myTeam() {
+	const f = startFacts();
+	if (f.rule !== 'team') return 0;
+	const own = f.kit.team[f.me] ?? 0;
+	return own >= 1 && own <= f.teams ? own : autoTeam(f.me, [f.me, ...f.others], f.teams);
+}
+
+/** a kit start (an object's id or name, or `{position, yaw}`) as a start here; null = none / not in this scene
+ * @param {any} ref @returns {{position: number[], yaw: number} | null} */
+function startRefSpot(ref) {
+	if (!ref) return null;
+	if (typeof ref !== 'string') return Array.isArray(ref.position) ? { position: ref.position.slice(0, 3), yaw: Number(ref.yaw) || 0 } : null;
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const o = group?.getObjectByProperty?.('uuid', ref) ?? group?.getObjectByName?.(ref);
+	if (!o || o === group) return null;
+	o.updateWorldMatrix(true, false);
+	const v = o.getWorldPosition(new THREE.Vector3());
+	const q = o.getWorldQuaternion(new THREE.Quaternion());
+	return { position: [v.x, v.y, v.z], yaw: new THREE.Euler().setFromQuaternion(q, 'YXZ').y };
 }
 
 /** the `random` rule's seed: changes with every start this page takes (a respawn lands somewhere else) */
@@ -155,7 +204,7 @@ export function stepClear(eye, yaw) {
 	return [res.spot.position[0], eye[1], res.spot.position[2]];
 }
 
-/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number} | null} */
+/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number, own: boolean} | null} */
 let last = null;
 /** the last spawn this page chose (playSpawn.lastSpawnPick) */
 export const lastSpawnPick = () => last;

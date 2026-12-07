@@ -52,6 +52,10 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'levels.next': 'deny',
 	'levels.complete': 'deny',
 	'levels.setMode': 'deny',
+	// roadmap 112: the start rule, teams and starts are the game's (a guest is dealt a team like anyone)
+	'starts.setRule': 'deny',
+	'starts.setTeam': 'deny',
+	'starts.setStart': 'deny',
 	// the game's own rules
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',

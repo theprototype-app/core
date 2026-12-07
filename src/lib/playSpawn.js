@@ -8,7 +8,9 @@
 // a publisher's userData.play.spawn, else the scene's play.spawn.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { playerCam, isLocked } from '../stores/sceneStore';
+import { playerCam, isLocked, isVRMode, editorMode } from '../stores/sceneStore';
+import { kit, kitStarts } from './kit/runtime.js';
+import { vrControlsRef, objectActionsRef } from './sdk/refs.js';
 import { resolvePlaySettings } from './playSettings';
 import { scenePlay } from './scenePhysics';
 import { globalScene } from '../stores/sceneStore';
@@ -112,7 +114,11 @@ peers.subscribe((/** @type {any} */ p) => {
 	if (!pick && p?.connections && Object.keys(p.connections).length) loadPick();
 });
 /** does the scene name a start rule of its own? (then one player alone needs the rule too) */
-const hasStartRule = () => !!(/** @type {any} */ (get(scenePlay))?.starts);
+const hasStartRule = () => {
+	if (/** @type {any} */ (get(scenePlay))?.starts) return true;
+	const k = kitStarts();
+	return !!k.rule || Object.keys(k.start).length > 0;
+};
 // a scene with a start rule loads the rule with the scene, not at the first Play
 scenePlay.subscribe((/** @type {any} */ p) => {
 	if (!pick && p?.starts) loadPick();
@@ -197,3 +203,29 @@ export function stepClearOfAvatars() {
 	cam.updateMatrixWorld(true);
 	return true;
 }
+
+/**
+ * roadmap 112 — RESPAWN: put this player back on their start now (the one rule every caller shares: a module's
+ * respawnPlayer, the levels' checkpoints, the kit's Respawn, a fall). VR moves the rig, desktop Play the play
+ * camera, desktop Interact flies the editor view; Edit is never moved. A VR-only start leaves a desktop view alone.
+ * @param {string} [why] what the kit's `respawned` event says ('respawn' | 'fall' | …) @returns {boolean} moved
+ */
+export function respawnMe(why = 'respawn') {
+	let moved = false;
+	if (get(isVRMode)) {
+		if (get(editorMode) === 'interact') moved = !!vrControlsRef?.spawnPlayer?.();
+	} else if (get(isLocked) === true) moved = spawnDesktopPlayer();
+	else if (get(editorMode) === 'interact') {
+		const desk = desktopSpawn();
+		if (desk && objectActionsRef) {
+			const { eye, lookAt } = spawnEyePose(desk);
+			objectActionsRef.flyTo?.(eye, lookAt);
+			moved = true;
+		}
+	}
+	if (moved) kit.impls.starts?.extra?.noteRespawned?.(why);
+	return moved;
+}
+
+// the kit's Respawn and "My team" reach the app here (kit/starts.js is a pure piece)
+kit.impls.starts?.extra?.attach?.({ respawn: () => respawnMe('respawn'), team: () => pick?.myTeam() });

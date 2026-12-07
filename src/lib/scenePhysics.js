@@ -247,7 +247,7 @@ export function normalizeScenePhysics(raw) {
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus', 'starts']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway

@@ -270,11 +270,6 @@ function lockedByPeer(uuid) {
 	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
 }
 
-/**
- * Resolve the `graph` argument: 'scene' (or the literal SCENE_GRAPH id) → the
- * scene graph; an existing object uuid → that object's graph. Null = invalid.
- * @param {any} raw @returns {string|null}
- */
 /** objects whose name is `raw` (case-insensitive), for the name-as-graph refusal @param {any} raw */
 function objectsNamed(raw) {
 	const want = String(raw ?? '').trim().toLowerCase();
@@ -284,6 +279,11 @@ function objectsNamed(raw) {
 	return out;
 }
 
+/**
+ * Resolve the `graph` argument: 'scene' (or the literal SCENE_GRAPH id) → the
+ * scene graph; an existing object uuid → that object's graph. Null = invalid.
+ * @param {any} raw @returns {string|null}
+ */
 function resolveGraph(raw) {
 	const id = String(raw ?? '').trim();
 	if (!id || id === 'scene' || id === SCENE_GRAPH) return SCENE_GRAPH;

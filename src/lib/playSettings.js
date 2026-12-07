@@ -23,15 +23,33 @@ import { moduleGroupOf } from './moduleContent';
  */
 export const runtimeSpawn = writable(null);
 
-/** @param {any} position @param {any} [yaw] @param {string} [owner] @returns {boolean} */
+// roadmap 112: ONE START PER OWNER. `runtimeSpawn` was one value every owner overwrote (a module's setSpawn wiped
+// the level's landing, and clearing either cleared both). Each owner (a module id, 'levels', '' = unnamed) now
+// keeps its own; the store reads the one set LAST, and clearing an owner gives the start back to the one before.
+/** @type {Map<string, {position: [number, number, number], yaw: number, owner?: string}>} in the order they were set */
+const runtimeStarts = new Map();
+const lastRuntimeStart = () => [...runtimeStarts.values()].pop() ?? null;
+
+/** every owner's runtime start, oldest first (debug / tests) */
+export const runtimeStartsNow = () => [...runtimeStarts.values()];
+
+/**
+ * Set `owner`'s runtime start, or clear it with a null position (no owner = clear every owner's).
+ * @param {any} position @param {any} [yaw] @param {string} [owner] @returns {boolean}
+ */
 export function setRuntimeSpawn(position, yaw, owner) {
+	const key = owner || '';
 	if (position == null) {
-		runtimeSpawn.set(null);
+		if (owner) runtimeStarts.delete(key);
+		else runtimeStarts.clear();
+		runtimeSpawn.set(lastRuntimeStart());
 		return true;
 	}
 	const spawn = normalizeSpawn(position, yaw);
 	if (!spawn) return false;
-	runtimeSpawn.set(owner ? { ...spawn, owner } : spawn);
+	runtimeStarts.delete(key);
+	runtimeStarts.set(key, owner ? { ...spawn, owner } : spawn);
+	runtimeSpawn.set(lastRuntimeStart());
 	return true;
 }
 
@@ -178,9 +196,10 @@ export function resolvePlaySettings(scene) {
 	delete out.locomotion.noFly;
 	out.fly = decision.reason;
 	out.grounded = !decision.fly;
-	const runtime = get(runtimeSpawn);
-	// 33 (L4): Waves' spawn at its crystal must not put the Towers player there
-	if (runtime && ownerInScope(runtime.owner)) out.spawn = { position: runtime.position, yaw: runtime.yaw };
+	// 33 (L4): Waves' spawn at its crystal must not put the Towers player there: the last one set by an owner
+	// that belongs to this scene
+	const runtime = [...runtimeStarts.values()].reverse().find((s) => ownerInScope(s.owner));
+	if (runtime) out.spawn = { position: runtime.position, yaw: runtime.yaw };
 	return out;
 }
 

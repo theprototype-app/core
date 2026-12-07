@@ -1,0 +1,9 @@
+{
+	"default": { "max": 0.002, "channel": 16 },
+	"hold": "boot",
+	"editFrames": 30,
+	"playFrames": 180,
+	"settleMs": 1500,
+	"storage": {},
+	"scenes": {}
+}

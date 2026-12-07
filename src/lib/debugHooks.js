@@ -889,7 +889,10 @@ export function installDebugHooks(opts = {}) {
 		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.(),
 		// editor-boot-room: the Sessions / Templates / Character / Generate windows (Menu.svelte's lazy MenuModals), so a
 		// suite that opens one and acts at once finds it mounted (`debugLazyPanels` = 'cold': the real first open)
-		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.menuModalsLazy?.load?.().catch(() => null)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.menuModalsLazy?.load?.().catch(() => null),
+		// nodes-panel-lazy: the Node editor's canvas (Flow.svelte's lazy FlowCanvas), so a suite that opens the panel and
+		// reads the graph's DOM at once finds it (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.flowCanvasLazy?.load?.().catch(() => null)
 	]).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};

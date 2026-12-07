@@ -11,7 +11,7 @@
 export const RECIPE_RULE =
 	'Behaviour for rules, state, scoring and rounds (one JS module, replicated, late joiners get its state); nodes for wiring, triggers and what to show (an event into a behaviour input, a behaviour output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so the nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
 
-/** @typedef {{name: string, when: string, steps: string[]}} Recipe */
+/** @typedef {{name: string, when: string, steps: string[], rule?: false}} Recipe `rule: false` = not a behaviour / nodes build (the rule is left out of its answer) */
 
 /** @type {Recipe[]} */
 export const RECIPES = [
@@ -76,6 +76,20 @@ export const RECIPES = [
 			'create_behaviour Lanterns: state {lit1: false, lit2: false, lit3: false}, inputs ["click1", "click2", "click3"], outputs ["lit1", "lit2", "lit3"], on.click1() { this.state.lit1 = true } (…2, 3)',
 			'create_objects a glow sphere at each lantern (emissive), then for each lantern n, create_flow_nodes scene (the behaviour\'s graph): c = onclick; p = objectselector {selected: "<lantern n uuid>"}; v = visibility {target: "<glow n uuid>", on: false}; c -> p; c -> <behaviour>.clickN; <behaviour>.litN -> v.on (behaviour STATE replicates to a late joiner; a node chain re-derives from the trigger log)'
 		]
+	},
+	{
+		// edit-mesh-hints: mesh-fix-injected (an extrude made before the model arrived) was the hardest mesh sequence of the
+		// tool-map runs. The unit layer replays these steps on a real mesh (editMeshHints.test.js).
+		name: 'undo-extrude',
+		when: 'an extrude went on the wrong face or the wrong way (yours, or one made before you came)',
+		rule: false,
+		steps: [
+			'your own last call: undo_last takes it back. An edit_mesh answer carries changed (size before and after), so a wrong extrude shows at once',
+			'someone else\'s, or an older one: repair the mesh. edit_mesh {object: "<uuid>", summary: true} gives its size and its faces by direction: the side that stands out too far is the extruded cap, and how far = the size now minus the size it should have',
+			'edit_mesh {object: "<uuid>", select: {normal: "bottom"}, ops: [{op: "move", distance: -1}, {op: "repair"}]}: the cap goes back by that distance (negative = against its normal) and repair removes the flattened side walls. changed then says "shorter by 1 m" and the face count is the old one',
+			'then the extrude that was meant: edit_mesh {object: "<uuid>", select: {normal: "top"}, ops: [{op: "extrude", distance: 1}]}',
+			'NOT a second extrude with a negative distance: it adds another band of faces inside the mesh'
+		]
 	}
 ];
 
@@ -88,5 +102,5 @@ export function recipeAnswer(which) {
 	if (!name) return { rule: RECIPE_RULE, recipes: RECIPES.map((r) => ({ name: r.name, when: r.when })), next: 'pass recipe:"<name>" for its steps' };
 	const r = RECIPES.find((x) => x.name === name);
 	if (!r) return { error: 'no recipe "' + String(which).slice(0, 40) + '". Recipes: ' + RECIPES.map((x) => x.name).join(', ') };
-	return { recipe: r.name, when: r.when, steps: r.steps, rule: RECIPE_RULE };
+	return { recipe: r.name, when: r.when, steps: r.steps, ...(r.rule === false ? {} : { rule: RECIPE_RULE }) };
 }

@@ -3,7 +3,7 @@ import { RECIPES, recipeAnswer } from '../../src/lib/ai/recipes.js';
 import { describeNodeTypes } from '../../src/lib/ai/nodeTypesCore.js';
 import { findNodeSpec } from '../../src/lib/nodeCatalog';
 
-// 2.0-n3b step 3: six short recipes behind describe_node_types {recipe}
+// 2.0-n3b step 3: six short recipes behind describe_node_types {recipe} (+ undo-extrude, edit-mesh-hints: a mesh repair)
 const src = { vocabulary: [{ group: 'Logic', types: ['latch'] }], match: (/** @type {string} */ t) => t, doc: () => '' };
 describe('2.0-n3b recipes', () => {
 	it('seven, each with a name, a when and steps', () => {

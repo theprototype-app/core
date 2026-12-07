@@ -1118,3 +1118,243 @@ export function softWeights(topo, mine, f) {
 	}
 	return out;
 }
+
+// ---- edit-mesh-hints: the near-miss shapes ----------------------------------------------------------------------
+// The tool-map sequences (7 Dec) refused edit_mesh 64 times, on three shapes: select given as a word or a list of
+// numbers, ops that are not a list of {op}, and the object given by its name. A shape with ONE reading is taken and
+// the answer says how it was read (`read`), so the next call can use the real form; anything else is refused with the
+// right shape built from the caller's own input. Pure: geometryTools runs these before its own checks.
+
+/** @param {any} v */
+const j = (v) => {
+	const s = JSON.stringify(v) ?? String(v);
+	return s.length > 120 ? s.slice(0, 117) + '…' : s;
+};
+/** @param {any} v */
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** a select given as text: "top", "the top face", "all" @param {string} text @returns {any | null} */
+function selectOfWord(text) {
+	const w = text.trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+(face|faces|side|sides)$/, '');
+	if (w === 'all' || w === 'everything' || w === '*') return { all: true };
+	return directionOf(w) ? { normal: w } : null;
+}
+
+/** the keys a caller reaches for in place of indices / normal, and the field each one means */
+const SELECT_KEY_ALIASES = /** @type {Record<string, string>} */ ({ faces: 'indices', face: 'indices', index: 'indices', ids: 'indices', id: 'indices', vertices: 'indices', edges: 'indices', direction: 'normal', side: 'normal', facing: 'normal', dir: 'normal' });
+
+/**
+ * A select object whose keys are not select fields ({faces: "top"}, {face: 2}): the same select in its real shape,
+ * for the refusal's example. Null when nothing can be read from it.
+ * @param {any} select @returns {any | null}
+ */
+export function selectKeyHint(select) {
+	if (!isObj(select)) return null;
+	for (const [k, field] of Object.entries(SELECT_KEY_ALIASES)) {
+		const v = select[k];
+		if (v === undefined) continue;
+		const mode = k === 'vertices' || k === 'edges' ? { mode: k } : {};
+		if (typeof v === 'string') {
+			const read = selectOfWord(v);
+			if (read) return { ...mode, ...read };
+		} else if (isIndex(v)) return { ...mode, indices: [v] };
+		else if (Array.isArray(v) && v.length && v.every(isIndex)) return { ...mode, indices: v };
+		else if (field === 'normal' && directionOf(v)) return { normal: v };
+	}
+	return null;
+}
+
+/**
+ * A select in a near-miss shape, read where there is ONE reading: a direction word ("top" = {normal: "top"}), "all",
+ * a list of whole numbers (= {indices}), a list of such words (their union). Everything else is left as it is (the
+ * parser refuses it) or refused here with the caller's own value in the right shape.
+ * @param {any} select @param {string} where 'select' or 'ops[i].select'
+ * @returns {{select: any, read: string | null} | {error: string}}
+ */
+export function easeSelect(select, where) {
+	const shapes = '{"normal": "top"} (a direction: ' + DIRECTION_WORDS.split(':')[0] + '), {"indices": [0, 3]} (numbers from a preview), {"all": true}, {"part": "<name>"}';
+	if (typeof select === 'string' && /^\s*[[{]/.test(select)) {
+		// the select as JSON text: read as the value it spells
+		try {
+			return easeSelect(JSON.parse(select), where);
+		} catch {
+			return { error: where + ': JSON that does not parse (' + j(select) + '); a select is an object: ' + shapes };
+		}
+	}
+	if (typeof select === 'string') {
+		const read = selectOfWord(select);
+		if (read) return { select: read, read: where + ': ' + j(select) + ' read as ' + j(read) };
+		return { error: where + ': ' + j(select) + ' is text; a select is an object: ' + shapes + '. A named part of this mesh is ' + j({ part: select.trim().slice(0, 60) }) };
+	}
+	if (Array.isArray(select) && select.length) {
+		if (select.every(isIndex)) return { select: { indices: select }, read: where + ': ' + j(select) + ' read as ' + j({ indices: select }) };
+		if (select.every((s) => typeof s === 'string')) {
+			const each = select.map(selectOfWord);
+			const bad = each.findIndex((s) => !s);
+			if (bad < 0) return { select: each, read: where + ': ' + j(select) + ' read as ' + j(each) };
+			return { error: where + '[' + bad + ']: ' + j(select[bad]) + ' is text; a list holds selects (their union), each an object: ' + shapes };
+		}
+		if (select.some((s) => typeof s === 'number' || typeof s === 'string'))
+			return { error: where + ': a list is either whole numbers (= {"indices": [..]}) or selects (objects, their union), not a mix; got ' + j(select) };
+	}
+	if (isObj(select)) {
+		const hint = selectKeyHint(select);
+		const known = ['indices', 'normal', 'all', 'box', 'slot', 'part', 'picked'].some((k) => select[k] !== undefined);
+		if (hint && !known) {
+			const key = Object.keys(SELECT_KEY_ALIASES).find((k) => select[k] !== undefined);
+			return { error: where + '.' + key + ' is not a select field: write ' + where + ': ' + j(hint) + ' (fields: indices, normal, box, slot, part, all; mode says faces, vertices or edges)' };
+		}
+	}
+	return { select, read: null };
+}
+
+/** one worked example per op a caller is likely to mis-shape */
+const OP_EXAMPLES = /** @type {Record<string, any>} */ ({
+	extrude: { distance: 0.5 },
+	inset: { distance: 0.1 },
+	move: { distance: 0.5 },
+	bevel: { width: 0.05, segments: 2 },
+	loop_cut: { around: 'y', cuts: 1 },
+	transform: { scale: 0.5 },
+	subdivide_smooth: { levels: 1 },
+	bisect: { point: [0, 0, 0], normal: [0, 1, 0], clear: 'below', fill: true }
+});
+/** @param {string} name */
+const exampleOf = (name) => ({ op: name, ...(OP_EXAMPLES[name] ?? {}) });
+
+/** words a caller writes for an op that has another name, and what to say */
+const OP_OTHER_NAMES = /** @type {Record<string, string>} */ ({
+	scale: '{"op": "transform", "scale": 0.5}',
+	resize: '{"op": "transform", "scale": 0.5}',
+	rotate: '{"op": "transform", "rotate": {"axis": "y", "degrees": 45}}',
+	translate: '{"op": "move", "distance": 0.5} (faces, along their normal) or {"op": "transform", "offset": [0, 0.5, 0]}',
+	remove: '{"op": "delete"}',
+	loopcut: '{"op": "loop_cut", "around": "y", "cuts": 1}',
+	cut: '{"op": "loop_cut", "around": "y", "cuts": 1} or bisect {point, normal}',
+	undo: 'undo is its own tool, undo_last; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}',
+	revert: 'undo is its own tool, undo_last; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}'
+});
+
+/** @param {string} s */
+const opWord = (s) => s.trim().toLowerCase().replace(/[\s-]+/g, '_');
+
+/**
+ * The op a wrong name most likely means ("Extrude Faces" = extrude), or null. @param {string} name @param {string[]} known
+ */
+function nearOp(name, known) {
+	const w = opWord(name);
+	if (known.includes(w)) return w;
+	const bare = w.replace(/_(faces?|edges?|vertices|vertex|verts?|region|selection|selected)$/, '');
+	return known.includes(bare) ? bare : null;
+}
+
+/**
+ * An op name the tool does not have: what to write instead, or '' when nothing is close.
+ * @param {any} name @param {string[]} known every op name @returns {string}
+ */
+export function opNameHint(name, known) {
+	if (typeof name !== 'string') return '';
+	const w = opWord(name);
+	const near = nearOp(name, known);
+	if (near && near !== name) return 'write ' + j(exampleOf(near));
+	const other = OP_OTHER_NAMES[w.replace(/_/g, '')] ?? OP_OTHER_NAMES[w];
+	return other ? (other.startsWith('undo') ? other : 'write ' + other) : '';
+}
+
+/**
+ * edit_mesh's ops in a near-miss shape. Taken, with a line saying how: ONE op object (a list of one), the op's name
+ * under type / action / operation ({type: "extrude"}), an op keyed by its name ({extrude: {distance: 1}}), its
+ * numbers under params / args / options. Refused with the caller's own op in the right shape: a bare word, a
+ * "select" op (the select goes ON the op it picks for), ops JSON as text that does not parse, anything else.
+ * @param {any} raw args.ops @param {string[]} known every op name
+ * @returns {{ops: any[], read: string[]} | {error: string}}
+ */
+export function easeOps(raw, known) {
+	/** @type {string[]} */
+	const read = [];
+	if (raw === undefined || raw === null) return { ops: [], read };
+	let list = raw;
+	if (typeof list === 'string') {
+		const text = list.trim();
+		try {
+			list = JSON.parse(text);
+		} catch {
+			const near = nearOp(text, known);
+			return { error: 'ops: a list of op objects, got text ' + j(text) + '; write ops: [' + j(exampleOf(near ?? 'extrude')) + ']' };
+		}
+	}
+	if (isObj(list)) {
+		read.push('ops: one op read as a list of one (ops is a list: [{"op": …}])');
+		list = [list];
+	}
+	if (!Array.isArray(list)) return { error: 'ops: a list of op objects: [{"op": "extrude", "distance": 0.5}], got ' + j(raw) };
+	/** @type {any[]} */
+	const ops = [];
+	for (let i = 0; i < list.length; i++) {
+		let op = list[i];
+		const at = 'ops[' + i + ']';
+		if (typeof op === 'string') {
+			const near = nearOp(op, known);
+			const hint = near ? '' : opNameHint(op, known);
+			return { error: at + ': ' + j(op) + ' is text; an op is an object: ' + (hint ? hint.replace(/^write /, '') : j(exampleOf(near ?? 'extrude'))) };
+		}
+		if (!isObj(op)) return { error: at + ': an op is an object like {"op": "extrude", "distance": 0.5}, got ' + j(op) };
+		if (typeof op.op !== 'string') {
+			const alias = ['type', 'action', 'operation'].find((k) => typeof op[k] === 'string' && (known.includes(op[k]) || opWord(op[k]) === 'select'));
+			const keyed = Object.keys(op).filter((k) => known.includes(k));
+			if (alias) {
+				const { [alias]: name, ...rest } = op;
+				read.push(at + '.' + alias + ' read as op (' + j({ op: name }) + ')');
+				op = { op: name, ...rest };
+			} else if (keyed.length === 1 && (isObj(op[keyed[0]]) || op[keyed[0]] === true)) {
+				const { [keyed[0]]: inner, ...rest } = op;
+				const next = { op: keyed[0], ...rest, ...(isObj(inner) ? inner : {}) };
+				read.push(at + ': ' + j(op) + ' read as ' + j(next));
+				op = next;
+			} else if (keyed.length === 1 && typeof op[keyed[0]] === 'number') {
+				const { [keyed[0]]: n, ...rest } = op;
+				const field = Object.keys(OP_EXAMPLES[keyed[0]] ?? {})[0];
+				return { error: at + ': the op\'s name goes under "op" and each number under its own name: ' + j({ op: keyed[0], ...(field ? { [field]: n } : {}), ...rest }) + (field ? '' : ' (' + keyed[0] + ' takes no bare number)') };
+			} else {
+				const near = Object.keys(op).map((k) => (typeof op[k] === 'string' ? nearOp(op[k], known) : null)).find(Boolean);
+				return { error: at + ': no "op" in ' + j(op) + '; each op names itself: ' + j(exampleOf(near ?? 'extrude')) };
+			}
+		}
+		const nested = ['params', 'args', 'options', 'parameters'].find((k) => isObj(op[k]));
+		if (nested) {
+			const { [nested]: inner, ...rest } = op;
+			const next = { ...inner, ...rest };
+			read.push(at + '.' + nested + ': its fields read on the op itself (' + j(next) + ')');
+			op = next;
+		}
+		if (opWord(op.op) === 'select' || opWord(op.op) === 'select_faces') {
+			const { op: _op, select: given, ...rest } = op;
+			// the select they meant, in its real shape, for the example
+			const g = given ?? rest;
+			const eased = easeSelect(g, 'select');
+			const fields = isObj(g) && ['indices', 'normal', 'all', 'box', 'slot', 'part', 'picked'].some((k) => g[k] !== undefined);
+			const sel = selectKeyHint(g) ?? (!('error' in eased) && (!isObj(g) || fields) ? eased.select : { normal: 'top' });
+			const after = list[i + 1];
+			const next = isObj(after) && typeof after.op === 'string' && known.includes(after.op) ? after : exampleOf('extrude');
+			return { error: at + ': "select" is not an op; a select goes ON the op it picks for (or once at the top level, for them all): ' + j({ ...next, select: sel }) };
+		}
+		ops.push(op);
+	}
+	return { ops, read };
+}
+
+/**
+ * `object` is not a uuid of the scene: when it is an object's NAME, the refusal names the uuid (create_flow_nodes'
+ * rule for graph, #925: named, not taken, because a name is not unique and the scene shows it to everyone as text).
+ * @param {any} raw @param {{uuid: string, name: string, mesh: boolean}[]} named objects whose name is `raw` (case-insensitive)
+ * @returns {string}
+ */
+export function objectNameRefusal(raw, named) {
+	const shown = String(raw ?? '').slice(0, 60);
+	if (!shown) return 'object: the uuid of the mesh to edit (list_scene lists them)';
+	const meshes = named.filter((o) => o.mesh);
+	if (named.length === 1 && meshes.length === 1) return 'object: "' + shown + '" is the object\'s name; pass its uuid, object: "' + named[0].uuid + '"';
+	if (named.length === 1) return 'object: "' + shown + '" is the name of ' + named[0].uuid + ', which is not a mesh (a group or a light has no faces); pass the uuid of one of its child meshes';
+	if (named.length > 1) return 'object: ' + named.length + ' objects are named "' + shown + '" (' + named.slice(0, 4).map((o) => o.uuid + (o.mesh ? '' : ' (not a mesh)')).join(', ') + '); pass one uuid';
+	return 'object: no object with that uuid (list_scene lists them; object takes the uuid, not the name)';
+}

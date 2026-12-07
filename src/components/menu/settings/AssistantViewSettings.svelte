@@ -50,6 +50,8 @@
 		const [g, r] = await Promise.all([G ?? import('$lib/ai/showGrants.js'), R ?? import('$lib/ai/referenceAsk.js')]);
 		g.revokeAllGrants();
 		r.revokeReferenceGrants();
+		// settings-map-114: what the host let invited agents do without asking ends too (the trust book, host's tab)
+		import('$lib/agent/confirmGate').then((m) => m.trustRevokeAll()).catch(() => {});
 	}
 
 	/** the app the three switches stand for (showGrants.OLD_GRANTS_APP) */

@@ -224,6 +224,8 @@ export function haltAgent(agentId) {
 	const me = myPeerId();
 	if (!me || !agentId || !canHaltAgents()) return false;
 	const msg = { halt: true, from: me, to: agentId };
+	// settings-map-114: the host's Stop ends what it allowed "for this task" (the host's tab holds the book)
+	if (get(sessionHost) === null) import('$lib/agent/confirmGate').then((m) => m.trustStopped(agentId)).catch(() => {});
 	applyOwn(msg);
 	return broadcast(msg);
 }

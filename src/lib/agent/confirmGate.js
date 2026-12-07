@@ -14,7 +14,9 @@ import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
-import { isAgentPeer } from '$lib/inviteStore';
+import { isAgentPeer, inviteIdOf, invites } from '$lib/inviteStore';
+import { writable } from 'svelte/store';
+import { createTrust, TRUST_WORDS, TRUST_DURATIONS } from './trustCore.js';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
 import { agentRequested } from './agentMode.js';
 import { connectorState } from '$lib/connector/connectorStore.js';
@@ -186,6 +188,8 @@ function grantNote(grant) {
 	if (grant === 'session') return { allowedFor: 'this session', note: 'Allowed without a question: the person allowed this kind of change for this session (Settings ▸ Privacy lists it, with Revoke).' };
 	if (grant === 'always') return { allowedFor: 'always', note: 'Allowed without a question: the person allowed this kind of change Always on this device (Settings ▸ Privacy lists it, with Revoke).' };
 	if (grant === 'host-session') return { allowedFor: 'this session', note: 'The host allowed this kind of change for this session.' };
+	// settings-map-114: the host's answer named how long its yes stands (words only: the host decides every call)
+	if (grant === 'host-task' || grant === 'host-hour') return { allowedFor: TRUST_WORDS.durations[grant.slice(5)], note: 'The host allowed this without a question for ' + TRUST_WORDS.durations[grant.slice(5)] + '; after that it asks again.' };
 	return {};
 }
 
@@ -520,7 +524,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.type === 'agentconfirmans') {
 			const ask = asks.get(String(data.id));
 			if (!ask || !ask.targets.has(from)) return; // only someone we asked answers
-			if (data.allow === true && data.grant === 'session' && ask.status === 'pending') ask.grant = 'host-session';
+			if (data.allow === true && (data.grant === 'session' || data.grant === 'task' || data.grant === 'hour') && ask.status === 'pending') ask.grant = 'host-' + data.grant;
 			settle(ask, data.allow === true ? 'allowed' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
 			return;
 		}
@@ -602,6 +606,14 @@ export function handleConfirmRelay(from, data) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: 'that question did not match its tool' });
 			return;
 		}
+		// settings-map-114: THE TRUST GATE. This tab's own book (trustCore), read with the peer id this tab's connection
+		// table gives and the tool's name against this tab's tables: a yes with no card while a grant of the host's
+		// stands. Nothing in `data` is read as trust. (The relay, Chat and reference questions returned above.)
+		const trusted = get(sessionHost) === null && isAgentPeer(from) ? trust.allows(from, data.tool) : null;
+		if (trusted) {
+			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: trusted.duration, ...(trusted.leftS !== undefined ? { until: trusted.leftS } : {}) });
+			return;
+		}
 		// the host's own "This session" for this guest and kind: answered by this tab, no card
 		if (kind && grants.guestAllowed(kind, from)) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: 'session' });
@@ -609,12 +621,23 @@ export function handleConfirmRelay(from, data) {
 		}
 		showing.set(from, (showing.get(from) ?? 0) + 1);
 		let answered = false;
-		const answer = (/** @type {boolean} */ allow, /** @type {boolean} */ session = false) => {
+		const answer = (/** @type {boolean} */ allow, /** @type {boolean | 'task' | 'hour'} */ session = false) => {
 			if (answered) return;
 			answered = true;
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
-			sendTo(from, { type: 'agentconfirmans', id, allow, ...(session ? { grant: 'session' } : {}) });
+			sendTo(from, { type: 'agentconfirmans', id, allow, ...(session ? { grant: session === true ? 'session' : session } : {}) });
 		};
+		// settings-map-114: an invited agent's look question, in the host's own tab, can be allowed for a while: This
+		// task / 1 hour (the trust book; each ends in asking again). The wide level and the invite scope are set only
+		// in the AI window's Activity tab, never from a card an agent can make appear
+		const timed = kind && get(sessionHost) === null && isAgentPeer(from);
+		const forA = (/** @type {'task' | 'hour'} */ duration) => ({
+			label: duration === 'task' ? 'This task' : '1 hour',
+			action: () => {
+				// a press the book refuses is still this one yes, never a standing one
+				answer(true, trust.grant('agent', from, { level: 'kind', kind: String(kind), duration }) ? duration : false);
+			}
+		});
 		// a question nobody answers must not hold the asker's slot for ever
 		setTimeout(() => {
 			if (answered) return;
@@ -626,10 +649,12 @@ export function handleConfirmRelay(from, data) {
 		/** @type {{label: string, action: () => void}[]} */
 		const more = kind
 			? [
+					...(timed ? [forA('task'), forA('hour')] : []),
 					{
 						label: 'This session',
 						action: () => {
 							grants.grantGuest(kind, from, label);
+							if (timed) trust.note(from, 'allowed ' + (LOOK_KIND_WORDS[kind] ?? kind) + ' without asking, for this session');
 							answer(true, true);
 						}
 					}
@@ -641,7 +666,105 @@ export function handleConfirmRelay(from, data) {
 	}
 }
 
+// ---------------------------------------------------------------- settings-map-114: the host's trust book
+// THE GATE is `trust.allows` in handleConfirmRelay above; THE EXPIRY is trustCore.grantEnded, run by `sweep` on every
+// read and by the timer below (so the Activity row and the log move without a question). The book is this page's
+// memory only: nothing is stored, a reload is ask for everyone. Only the functions below write it, and each refuses
+// outside the host's own tab; the controls that call them are `data-tree-skip` (no agent reads or presses them).
+
+/** bumps when the book changes (the Activity tab reads it) */
+export const trustVersion = writable(0);
+/** @param {string} inviteId is this invite still one of this tab's own, not revoked and not expired */
+function inviteLive(inviteId) {
+	const r = get(invites).find((x) => x.id === inviteId);
+	return !!r && !r.revoked && Date.now() < r.expiresAt;
+}
+const trust = createTrust({
+	now: () => Date.now(),
+	mono: () => performance.now(),
+	isAgent: (id) => isAgentPeer(id),
+	inviteOf: (id) => inviteIdOf(id),
+	inviteLive,
+	connected: (id) => !!(/** @type {any} */ (get(peers))?.connections?.[id]?.open),
+	nameOf: (id) => nameOf(id),
+	inviteName: (id) => {
+		const r = /** @type {any} */ (get(invites).find((x) => x.id === id));
+		return r?.label ? '"' + String(r.label).slice(0, 30) + '"' : 'made ' + new Date(r?.createdAt ?? Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	},
+	onChange: () => {
+		trustVersion.update((n) => n + 1);
+		trustTimer();
+	}
+});
+/** @type {ReturnType<typeof setInterval> | null} */
+let trustTick = null;
+/** while anything stands (or is pinned), look every 5 s for what ended */
+function trustTimer() {
+	const live = trust.size() + trust.pinnedCount() > 0;
+	if (live && !trustTick)
+		trustTick = setInterval(() => {
+			trust.sweep();
+			trustVersion.update((n) => n + 1); // the time left moves on the row
+			trustTimer();
+		}, 5000);
+	else if (!live && trustTick) {
+		clearInterval(trustTick);
+		trustTick = null;
+	}
+}
+const iHost = () => get(sessionHost) === null && !agentRequested();
+
+/**
+ * The person's own choice in the Activity tab (host's tab only). `invite` = every agent the same invite admitted.
+ * @param {string} peerId the agent's row @param {{level: string, kind?: string, duration: string, invite?: boolean}} what
+ * @returns {boolean} false = nothing was granted
+ */
+export function trustGrant(peerId, what) {
+	if (!iHost() || !isAgentPeer(peerId)) return false;
+	if (!what?.invite) return trust.grant('agent', peerId, what);
+	const inviteId = inviteIdOf(peerId);
+	return !!inviteId && trust.grant('invite', inviteId, what);
+}
+/** Revoke, at once: this agent's own grants (the card's "This session" answers too), and with `invite` its invite's
+ * @param {string} peerId @param {{invite?: boolean}} [what] */
+export function trustRevoke(peerId, what) {
+	if (!iHost()) return false;
+	const had = grants.showGrants().some((g) => g.guest === peerId);
+	grants.dropGuest(peerId);
+	if (had) trust.note(peerId, 'back to asking (' + TRUST_WORDS.ends.revoked + ')');
+	trust.revoke('agent', peerId);
+	const inviteId = what?.invite ? inviteIdOf(peerId) : null;
+	if (inviteId) trust.revoke('invite', inviteId);
+	return true;
+}
+/** Settings ▸ Privacy ▸ Revoke all */
+export function trustRevokeAll() {
+	trust.revokeAll();
+}
+/** the host pressed Stop for this agent ('agents' = Stop all): its task grants end @param {string} agentId */
+export function trustStopped(agentId) {
+	return trust.stopped(agentId);
+}
+/** one agent's row: what stands for it, in words, with the time left @param {string} peerId */
+export function trustView(peerId) {
+	const v = trust.view(peerId);
+	// the card's own "This session" answers (showGrants' guest rows) stand beside the book's
+	const session = grants.showGrants().filter((g) => g.guest === peerId).map((g) => String(g.what));
+	const text = session.length ? (v.agent.length || !v.invite.length ? (v.agent.length ? v.text + '; ' : 'Without asking: ') + session.map((w) => w + ', this session').join('; ') : v.text) : v.text;
+	return { ...v, session, text, standing: v.agent.length + session.length > 0, host: iHost() };
+}
+/** the log, newest first */
+export const trustLog = () => trust.log();
+export { TRUST_DURATIONS };
+/** unit tests */
+export function resetTrustForTest() {
+	trust.revokeAll();
+	for (const id of Object.keys(/** @type {any} */ (get(peers))?.connections ?? {})) trust.peerLeft(id);
+}
+
 registerDebugHook('confirmGate', {
+	trust: (/** @type {string} */ peerId) => trustView(peerId),
+	trustLog,
 	asks: () => [...asks.values()].map((a) => ({ id: a.id, tool: a.tool, summary: a.summary, status: a.status, grant: a.grant ?? null })),
 	openQuestions,
 	kindWords: () => ({ ...LOOK_KIND_WORDS })

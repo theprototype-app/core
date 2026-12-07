@@ -41,7 +41,7 @@ export const TRUST_WORDS = Object.freeze({
 /**
  * @typedef {{level: 'kind' | 'all', kind: string, duration: 'task' | 'hour' | 'session', at: number, mono: number, last: number, lastMono: number}} TrustGrant
  * @typedef {{now: () => number, mono: () => number, isAgent: (peerId: string) => boolean, inviteOf: (peerId: string) => string | null,
- *   inviteLive: (inviteId: string) => boolean, nameOf?: (peerId: string) => string, inviteName?: (inviteId: string) => string, onChange?: () => void}} TrustFacts
+ *   inviteLive: (inviteId: string) => boolean, connected?: (peerId: string) => boolean, nameOf?: (peerId: string) => string, inviteName?: (inviteId: string) => string, onChange?: () => void}} TrustFacts
  */
 
 const lc = (/** @type {unknown} */ id) => (typeof id === 'string' ? id.toLowerCase() : '');
@@ -114,6 +114,15 @@ export function createTrust(facts) {
 		const now = facts.now();
 		const mono = facts.mono();
 		let any = false;
+		// an agent that is gone (the host's own connection table): its grants and its pin go with it
+		if (facts.connected) {
+			for (const id of [...agents.keys(), ...pinned]) {
+				if (safe(() => /** @type {any} */ (facts).connected(id))) continue;
+				if (agents.delete(id)) say(agentName(id) + ': back to asking (' + TRUST_WORDS.ends.left + ')');
+				pinned.delete(id);
+				any = true;
+			}
+		}
 		for (const [scope, book] of /** @type {const} */ ([['agent', agents], ['invite', invitesHeld]])) {
 			for (const [id, list] of [...book]) {
 				const dead = scope === 'invite' && !safe(() => facts.inviteLive(id));
@@ -270,7 +279,13 @@ export function createTrust(facts) {
 		return { agent, invite, inviteId, pinned: isPinned, text };
 	}
 
-	return { grant, allows, revoke, revokeAll, stopped, peerLeft, view, sweep, log: () => log.map((l) => ({ ...l })), size: () => agents.size + invitesHeld.size };
+	/** a line the gate writes itself (the card's own "This session", kept where it always was) @param {string} peerId @param {string} text */
+	function note(peerId, text) {
+		say(agentName(lc(peerId)) + ': ' + String(text).slice(0, 160));
+		changed();
+	}
+
+	return { grant, allows, revoke, revokeAll, stopped, peerLeft, view, sweep, note, pinnedCount: () => pinned.size, log: () => log.map((l) => ({ ...l })), size: () => agents.size + invitesHeld.size };
 }
 
 /** "42 s" / "12 min" @param {number} s */

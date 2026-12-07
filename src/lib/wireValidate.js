@@ -426,10 +426,17 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
-	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat'),
+	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') &&
+		// settings-map-114 (strict): the additive fields have one shape each, and a question carries NO trust field
+		(d.kind == null || (typeof d.kind === 'string' && d.kind.length <= 24)) && (d.who == null || (typeof d.who === 'string' && d.who.length <= 80)) &&
+		(d.relay == null || (typeof d.relay === 'object' && !Array.isArray(d.relay) && typeof d.relay.asker === 'string' && d.relay.asker.length <= 80)) &&
+		d.grant === undefined && d.until === undefined && d.trust === undefined && d.level === undefined && d.duration === undefined,
 	// 113-final Q6b: the host's / an admin's "Mute AI lines" for a person (display only)
 	connectormute: (d) => typeof d.to === 'string' && d.to.length > 0 && d.to.length <= 64 && typeof d.mute === 'boolean',
-	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)),
+	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
+		// settings-map-114 (strict): how long the host's yes stands (words for the asker's reply), only on a yes
+		(d.grant == null || (d.allow === true && (d.grant === 'session' || d.grant === 'task' || d.grant === 'hour'))) &&
+		(d.until == null || (d.grant != null && typeof d.until === 'number' && Number.isFinite(d.until) && d.until >= 0 && d.until <= 3600)),
 	// fix-agenttest 4: a page's hidden/visible notice (peerDrop.AWAY_GRACE_MS)
 	linkaway: (d) => typeof d.hidden === 'boolean',
 	// 56 C13: the session volume (sessionVolumes.js) — rows are re-normalised on arrival, the host

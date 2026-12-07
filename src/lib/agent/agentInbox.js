@@ -102,8 +102,14 @@ export function agentInbox() {
 		toolNames: () => toolNamesHook?.() ?? []
 	});
 	const beat = inbox.heartbeat;
+	// relay-no-agent: an answer held for an asking agent whose link was down leaves when the link is open again
+	const flushOwed = () => {
+		for (const id of /** @type {any} */ (get(peers))?.openedPeers ?? []) inbox.linkOpened(String(id));
+	};
+	peers.subscribe(flushOwed);
 	setInterval(() => {
 		if (myId()) beat();
+		flushOwed();
 	}, HEARTBEAT_MS);
 	return inbox;
 }

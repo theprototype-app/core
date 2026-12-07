@@ -1026,6 +1026,14 @@ export class PeerConnection {
 				try { this.broadcast({ type: 'linkaway', hidden: document.hidden }); } catch (e) { /* no peers yet */ }
 				if (!document.hidden) retryNow();
 			});
+			// host-away-followups: a FROZEN page (the browser stops its JS; a phone after an app switch) is away too, and
+			// says so on its way down (the kit authority stands aside on it); `resume` says where it stands now
+			document.addEventListener('freeze', () => {
+				try { this.broadcast({ type: 'linkaway', hidden: true }); } catch (e) { /* no peers yet */ }
+			});
+			document.addEventListener('resume', () => {
+				try { this.broadcast({ type: 'linkaway', hidden: document.hidden }); } catch (e) { /* no peers yet */ }
+			});
 		}
 
 		// Wire the message dispatcher onto a connection. Historically only INBOUND

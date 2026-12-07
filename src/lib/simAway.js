@@ -65,6 +65,21 @@ export function pickAwayTarget(votes, now, opts = {}) {
 	return best ? best.peerId : null;
 }
 
+/**
+ * host-away-followups: the votes a PAUSED run may go to. A paused run moves house paused, and only a build that says it
+ * starts a handed-over run paused (`takesPaused` on its vote) gets one: an older build would start it running.
+ * @template {{takesPaused?: boolean}} V @param {V[]} votes @param {boolean} paused @returns {V[]}
+ */
+export function awayVotes(votes, paused) {
+	return paused ? (votes ?? []).filter((v) => v?.takesPaused === true) : [...(votes ?? [])];
+}
+
+/** a vote's device kind as the wire carries it (anything else is an older or a foreign build: none)
+ * @param {unknown} dev @returns {'desktop' | 'phone' | 'vr' | undefined} */
+export function readDev(dev) {
+	return dev === 'desktop' || dev === 'phone' || dev === 'vr' ? dev : undefined;
+}
+
 /** @param {{dev?: string}} v */
 function rank(v) {
 	return v.dev === 'desktop' || v.dev === undefined ? 0 : 1; // an older build sends no `dev`: it is not put last

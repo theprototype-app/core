@@ -101,7 +101,7 @@ h.run(async () => {
 		h.check(r0.labels.join('/') === 'Shown/Auto-hide/Hidden', `${tag}: three choices (${r0.labels.join('/')})`);
 		h.check(r0.hidden === 'true' && r0.shown === 'false', `${tag}: the old Never shows as Hidden (hidden=${r0.hidden}, shown=${r0.shown})`);
 		h.check(r0.exit === 'true' && r0.dot === 'true', `${tag}: exit button and centre dot start on (exit=${r0.exit}, dot=${r0.dot})`);
-		h.check(/Esc or Back also ends Play/.test(r0.desc), `${tag}: the exit row says Esc or Back also ends Play`);
+		h.check(/Esc on a keyboard also ends Play/.test(r0.desc), `${tag}: the exit row says Esc on a keyboard also ends Play (true on iOS: no Back button there)`);
 		h.check(/4 s after your last touch/.test(r0.visDesc), `${tag}: the row says the Auto-hide delay (4 s)`);
 		h.check((await stored(page))?.visibility === 'never', `${tag}: the stored value is untouched by the read`);
 		await closeSettings(page);

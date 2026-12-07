@@ -28,14 +28,22 @@
 // holds (the same answer everywhere): viewers leave the eligible set, then an ADMIN (the host, or whoever the host
 // handed the room to) is tier 0. No roles (open source, no plugin) = no viewers = the rule as it was.
 
+// host-away-followups: A PAGE THAT IS AWAY STANDS ASIDE. A phone whose player switched apps keeps its links up but its
+// page is hidden (no frames, so no kit tick) or frozen: as the authority it decided for nobody and the round stood still.
+// `away` = the ids whose last `linkaway` said hidden (every peer hears the same broadcast; a page counts itself while it
+// is hidden). They leave the eligible set for the admin, incumbent and smallest-id tiers, as agents do (a room where
+// everyone is away keeps the rule as it was). The physics INITIATOR tier is not judged here: a stepper that goes away
+// hands its run over itself (simAway), and the authority follows the run.
+
 /**
  * @param {{me?: string | null, peers?: (string | null | undefined)[], host?: string | null,
  *   initiator?: string | null, incumbent?: string | null, agents?: (string | null | undefined)[],
- *   roleOf?: ((id: string) => string | null | undefined) | null}} facts
+ *   roleOf?: ((id: string) => string | null | undefined) | null, away?: (string | null | undefined)[]}} facts
  *   `me` this peer's id · `peers` the ids it is connected to · `host` the session host as this
  *   peer knows it · `initiator` the peer stepping the physics (this peer's id when it is)
  *   · `incumbent` the peer that wrote the kit document last ('' / null before any write)
  *   · `agents` the AI agents' ids among them (this peer's own too when it is one)
+ *   · `away` the ids whose page is hidden or frozen (this peer's own too while it is)
  * @returns {string | null} the authority's id (null only when nobody has an id: then `me` decides)
  */
 export function pickAuthority(facts) {
@@ -46,26 +54,31 @@ export function pickAuthority(facts) {
 	const people = [...present].filter((id) => !agents.has(id));
 	let eligible = new Set(people.length ? people : present);
 	const roleOf = typeof facts?.roleOf === 'function' ? facts.roleOf : null;
+	const role = (/** @type {string} */ id) => {
+		try {
+			return roleOf ? roleOf(id) ?? null : null;
+		} catch {
+			return null;
+		}
+	};
 	if (roleOf) {
-		const role = (/** @type {string} */ id) => {
-			try {
-				return roleOf(id) ?? null;
-			} catch {
-				return null;
-			}
-		};
 		const editors = [...eligible].filter((id) => role(id) !== 'viewer');
 		if (editors.length) eligible = new Set(editors);
-		const admins = [...eligible].filter((id) => role(id) === 'admin').sort();
+	}
+	const away = new Set((facts?.away ?? []).filter(Boolean).map(String));
+	const here = [...eligible].filter((id) => !away.has(id));
+	const standing = here.length ? new Set(here) : eligible;
+	if (roleOf) {
+		const admins = [...standing].filter((id) => role(id) === 'admin').sort();
 		if (admins.length) return admins[0];
 	}
 	const host = facts?.host ? String(facts.host) : null;
-	if (host && eligible.has(host)) return host;
+	if (host && standing.has(host)) return host;
 	const initiator = facts?.initiator ? String(facts.initiator) : null;
 	if (initiator && eligible.has(initiator)) return initiator;
 	const incumbent = facts?.incumbent ? String(facts.incumbent) : null;
-	if (incumbent && eligible.has(incumbent)) return incumbent;
-	const ids = [...eligible].sort();
+	if (incumbent && standing.has(incumbent)) return incumbent;
+	const ids = [...standing].sort();
 	return ids[0] ?? null;
 }
 

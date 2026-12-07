@@ -41,7 +41,7 @@ import { simulateVerdict } from './simAuthority';
 import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
 import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
 // phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
-import { pickAwayTarget, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
+import { pickAwayTarget, awayVotes, readDev, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
@@ -132,14 +132,14 @@ let accumulator = 0; // fixed-timestep leftover (see step)
 let substepEma = 0;
 /** @type {{simTime: number, startedAt: number, maxSub: number, feed: number, substeps: number, dropped: number}} */
 let pace = { simTime: 0, startedAt: 0, maxSub: 8, feed: 0.25, substeps: 0, dropped: 0 };
-/** @type {Map<string, {peerId: string, frameMs: number, at: number}>} the spectators' frame times (initiator) */
+/** @type {Map<string, {peerId: string, frameMs: number, at: number, dev?: string, takesPaused?: boolean}>} the spectators' frame times (initiator) */
 const simVotes = new Map();
 let handoffState = { candidate: /** @type {string | null} */ (null), since: 0, lastHandoff: 0 };
 let handoffCount = 0;
 let handoffEnabled = true; // TEST/DEBUG knob (setSimHandoffEnabled)
 /** 78-int u1: when a body was last seen held at a vote round (0 = never this run) */
 let lastHeldAt = 0;
-/** @type {{from: string, at: number, velocities: Record<string, number[]>, before: Record<string, any>} | null} */
+/** @type {{from: string, at: number, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean} | null} */
 let pendingHandoff = null;
 /** @type {ReturnType<typeof setInterval> | null} */
 let paceTimer = null;
@@ -1235,7 +1235,7 @@ export function simStartReport() {
 
 /** 78 F25: `handoff` = this peer takes over a run a slower initiator handed it (the bodies'
  * velocities and the run's original start poses ride along).
- * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>}}} [opts] */
+ * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean}}} [opts] */
 async function startSimulation(opts = {}) {
 	startFallback = null;
 	const group = get(objectsGroup);
@@ -1406,13 +1406,14 @@ async function startSimulation(opts = {}) {
 	}
 
 	simulating.set(true);
-	simPaused.set(false);
+	// host-away-followups: a run handed over paused (its host went away while it was paused) stays paused here
+	simPaused.set(opts.handoff?.paused === true);
 	releaseWalker(true); // mac-play-stop-walls: the world is back — a held player walks again once it has stepped
 	// phone-host-handoff: a run that moves house (handoff, succession) is one epoch above the highest seen and keeps
 	// the world from the page it left; a person's own Play keeps the epoch, so a race of two presses is the lower-id rule
 	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
 	resumeHoldUntil = 0;
-	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}) });
+	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}), ...(get(simPaused) ? { paused: true } : {}) });
 	lastStep = performance.now();
 	lastStepEnd = 0;
 	accumulator = 0;
@@ -2938,7 +2939,9 @@ function paceRound() {
 		}
 		if (hidden) return;
 		const frameMs = currentFrameMs();
-		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10, dev: myDevice() });
+		// host-away-followups: `takesPaused` = this build starts a run handed over paused, paused (an older one ignores
+		// the handoff's flag and would run it)
+		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10, dev: myDevice(), takesPaused: true });
 		return;
 	}
 	if (paceTimer) clearInterval(paceTimer);
@@ -2986,7 +2989,7 @@ function handOffTo(peer, mine, to) {
 	const before = {};
 	beforeStates.forEach((row) => (before[row.uuid] = row.before));
 	handoffCount++;
-	peer.send({ type: 'simhandoff', to, from: mine, velocities, before });
+	peer.send({ type: 'simhandoff', to, from: mine, velocities, before, ...(get(simPaused) ? { paused: true } : {}) });
 	stopSimulation({ handoff: true });
 }
 
@@ -3010,16 +3013,18 @@ function myDevice() {
 /** hidden / pagehide / freeze on the page that steps: hand the world to the best visible spectator NOW, in this
  * handler (the page may be frozen right after it). Unlike the slow-initiator vote this ignores Play, the successor
  * hold and a carry: a page that is away walks nowhere and holds nothing, and its world would stand still.
- * @param {string} why */
+ * host-away-followups: a PAUSED run moves too, still paused (only to a voter that promised to keep it paused), so the
+ * room can resume it without the away page. @param {string} why */
 function hostAway(why) {
-	if (!get(simulating) || !handoffEnabled || get(simPaused)) return;
+	if (!get(simulating) || !handoffEnabled) return;
 	/** @type {any} */
 	const peer = get(peers);
 	const mine = peer?.peer?.id;
 	if (!peer || !mine) return;
 	const now = Date.now();
-	const to = pickAwayTarget([...simVotes.values()], now, { open: peer.openedPeers ?? [] });
-	awayStats.last = { why, to, at: now, epoch: myEpoch };
+	const paused = get(simPaused) === true;
+	const to = pickAwayTarget(awayVotes([...simVotes.values()], paused), now, { open: peer.openedPeers ?? [] });
+	awayStats.last = { why, to, at: now, epoch: myEpoch, paused };
 	if (!to) return; // nobody visible voted: the spectators' silence rule is the backstop
 	awayStats.handoffs++;
 	handoffState.lastHandoff = now;
@@ -3057,7 +3062,9 @@ export function applySimVote(data, fromPeer) {
 	if (!get(simulating)) return;
 	const frameMs = Number(data?.frameMs);
 	if (!fromPeer || !Number.isFinite(frameMs) || frameMs <= 0) return;
-	simVotes.set(fromPeer, { peerId: fromPeer, frameMs, at: Date.now() });
+	// host-away-followups: the device kind and the paused-run promise ride along (the away pick reads both; the kind was
+	// dropped here before, so "a desktop first" never applied)
+	simVotes.set(fromPeer, { peerId: fromPeer, frameMs, at: Date.now(), dev: readDev(data?.dev), takesPaused: data?.takesPaused === true });
 }
 
 /** the initiator picked us: remember it, and start on its stop (applySimulate)
@@ -3069,7 +3076,7 @@ export function applySimHandoff(data, fromPeer) {
 	if (get(simulating) || myKind() === 'agent') return;
 	const velocities = data?.velocities && typeof data.velocities === 'object' ? data.velocities : {};
 	const before = data?.before && typeof data.before === 'object' ? data.before : {};
-	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before };
+	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before, paused: data?.paused === true };
 }
 
 function takeHandoff() {

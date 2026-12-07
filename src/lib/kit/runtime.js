@@ -96,9 +96,20 @@ const roleOfPeer = () => {
 	return typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null;
 };
 
+/** host-away-followups: the pages that are away (hidden or frozen: their last `linkaway` said so), this one too while
+ * it is hidden — they stand aside as the authority (kit/authority.js) */
+const awayIds = () => {
+	const p = /** @type {any} */ (get(peers));
+	const open = new Set(openPeers());
+	const ids = [...(p?.awayPeers?.keys?.() ?? [])].map(String).filter((id) => open.has(id));
+	const self = me();
+	if (self && typeof document !== 'undefined' && document.visibilityState === 'hidden') ids.push(self);
+	return ids;
+};
+
 /** the facts this peer decides the authority from (the debug hook reads them too) */
 export function kitAuthorityFacts() {
-	return { me: me(), peers: openPeers(), host: null, initiator: initiator(), incumbent: incumbent(), agents: agentIds(), roleOf: roleOfPeer() };
+	return { me: me(), peers: openPeers(), host: null, initiator: initiator(), incumbent: incumbent(), agents: agentIds(), roleOf: roleOfPeer(), away: awayIds() };
 }
 
 /** who decides, as this peer sees it */

@@ -220,7 +220,7 @@ h.run(async () => {
 			let r;
 			window.__stores.globalRenderer.subscribe((v) => (r = v))();
 			const b = r.domElement.getBoundingClientRect();
-			return window.__stores.filmLookCore.matteBars(b.width / b.height, 16 / 9, m);
+			return window.__stores.filmLookMath.matteBars(b.width / b.height, 16 / 9, m);
 		}, matte);
 	const bar239 = (await barOf(2.39)).y;
 	// left of the centred chrome (the Connect pill and the "Previewing" banner sit over the top bar)

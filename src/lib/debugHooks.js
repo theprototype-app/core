@@ -497,8 +497,9 @@ export const DEBUG_HOOKS = [
 	['xrLookCore', () => import('./xrLookCore.js')],
 	// 77 L1: the film look (lens, focus pull, matte, live look props, tap-to-focus)
 	['filmLook', () => import('./filmLook')],
-	// boot-diet-195: filmLookCore + its lazy per-frame half (post/filmLookMath), one namespace as before
-	['filmLookCore', () => Promise.all([import('./filmLookCore'), import('./post/filmLookMath')]).then(([a, b]) => ({ ...a, ...b }))],
+	// boot-diet-195: filmLookCore's lazy per-frame half (matteBars, dofFromLens, ...) is its own hook (one import per row)
+	['filmLookCore', () => import('./filmLookCore')],
+	['filmLookMath', () => import('./post/filmLookMath')],
 	['lookProps', () => import('./lookProps')],
 	['focusPick', () => import('./focusPick')],
 	['viewportOverrides', () => import('./viewportOverrides')],

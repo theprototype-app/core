@@ -25,6 +25,40 @@ describe('askCloseCode waits for the Code window to mount', () => {
 		expect(answered).toBe(false);
 		off();
 	});
+	it('fable-read-931: the window never mounts (its load failed): no hang, and "unasked", never a yes nobody gave', async () => {
+		vi.useFakeTimers();
+		try {
+			codeWorkspaceClose.set(false);
+			cw.codeTabs.set([{ id: 't1', kind: 'file', title: 'a.js', code: 'unsaved', saved: 'saved' }]);
+			let answered = null;
+			cw.askCloseCode().then((v) => (answered = v));
+			await vi.advanceTimersByTimeAsync(3900);
+			expect(answered).toBe(null);
+			await vi.advanceTimersByTimeAsync(200);
+			expect(answered).toBe('unasked'); // before: true, and the layout closed Code over the unsaved tab without a word
+			expect(cw.dirtyTabs().length).toBe(1); // the text is still there
+			// a window that mounts after that is not handed a stale question
+			const off = cw.hostCodeCloseAsk();
+			expect(get(cw.codeCloseAsk)).toBe(null);
+			off();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('fable-read-931: the tabs were saved while it waited for the window: a plain yes', async () => {
+		vi.useFakeTimers();
+		try {
+			codeWorkspaceClose.set(false);
+			cw.codeTabs.set([{ id: 't1', kind: 'file', title: 'a.js', code: 'unsaved', saved: 'saved' }]);
+			let answered = null;
+			cw.askCloseCode().then((v) => (answered = v));
+			cw.codeTabs.set([]);
+			await vi.advanceTimersByTimeAsync(4100);
+			expect(answered).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it('nothing unsaved: answers at once, no window needed', async () => {
 		codeWorkspaceClose.set(false);
 		cw.codeTabs.set([]);

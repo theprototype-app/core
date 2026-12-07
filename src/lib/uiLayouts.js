@@ -167,6 +167,7 @@ export async function applyLayout(id, opts = {}) {
 export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 	if (!layout || applying) return false;
 	applying = true;
+	let unasked = 0;
 	try {
 		// Settings snapshots the panels when it opens and RESTORES them when it closes, which
 		// would undo the layout the moment the dialog went away — close it first.
@@ -178,9 +179,13 @@ export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 			const { askCloseCode, dirtyTabs } = await import('./codeWorkspace');
 			// the question is IN the Code window: the Layouts popover is modal and would cover it (as Settings would)
 			if (dirtyTabs().length) layoutsMenuOpen.set(false);
-			if (!(await askCloseCode())) return false;
+			const answer = await askCloseCode();
+			if (!answer) return false;
+			// fable-read-931: the Code window never mounted, so nobody was asked: the layout applies, Code stays open
+			// with its unsaved tabs, and the person is told (as a scene's remembered layout does)
+			if (answer === 'unasked') unasked = dirtyTabs().length;
 		}
-		const keep = opts.keepDirtyCode && (await closesDirtyCode(layout)) > 0;
+		const keep = unasked > 0 || (opts.keepDirtyCode && (await closesDirtyCode(layout)) > 0);
 		closeWorkspace(keep ? { keep: ['code'] } : {});
 		await tick();
 
@@ -209,6 +214,7 @@ export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 		applyWorkspace({ open: keep ? { ...layout.open, code: true } : layout.open, dockTab: layout.dockTab, inspector: layout.inspector });
 		await tick();
 		if (activeId) setActive(activeId);
+		if (unasked) showToastById('layout-kept-code', 'Applied the layout, but Code stayed open: it has ' + unasked + ' unsaved tab' + (unasked === 1 ? '' : 's') + '.');
 		return true;
 	} finally {
 		applying = false;

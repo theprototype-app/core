@@ -418,16 +418,19 @@ export function hostCodeCloseAsk() {
  * Something other than the window's own ✕ (Windows > Layouts) is about to close the Code window: ask the person
  * first, the way the ✕ does. Resolves true when it may close (nothing unsaved, no window on screen, Save all saved
  * everything, Don't save), false on Cancel. The text never depended on the window (codeTabs lives outside it):
- * the question is so a layout does not shut the person's unsaved work away unasked. @returns {Promise<boolean>}
+ * the question is so a layout does not shut the person's unsaved work away unasked. 'unasked' (fable-read-931): the
+ * store says Code is open but no window mounted in time to ask (it never loaded): the caller must not close it as
+ * if the person had said yes. @returns {Promise<boolean | 'unasked'>}
  */
 export function askCloseCode() {
 	if (get(codeWorkspaceClose) || !dirtyTabs().length) return Promise.resolve(true);
 	// the store says Code is open but its lazily loaded window has not mounted yet (a cold or slow load): it cannot
-	// answer, and closing now would shut unsaved tabs away unasked. Wait for it (up to 4 s), then ask.
+	// answer, and closing now would shut unsaved tabs away unasked. Wait for it (up to 4 s), then ask. No window by
+	// then (its load failed): 'unasked', never a yes nobody gave.
 	if (!askHosts) {
 		return new Promise((resolve) => {
 			const wake = () => { clearTimeout(t); resolve(askCloseCode()); };
-			const t = setTimeout(() => { hostWaiters = hostWaiters.filter((w) => w !== wake); resolve(true); }, 4000);
+			const t = setTimeout(() => { hostWaiters = hostWaiters.filter((w) => w !== wake); resolve(dirtyTabs().length ? 'unasked' : true); }, 4000);
 			hostWaiters.push(wake);
 		});
 	}

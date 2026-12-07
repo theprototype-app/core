@@ -105,8 +105,8 @@ export function mySpawn(spawn) {
 	// the rule deals players only onto the scene's starts
 	if (mine || playHereSpawn() || facts.spawnFrom === 'runtime') rule = 'ring';
 	if (mine) points = [];
-	// the session's seed (the host's): every page agrees on a player's first random start; a respawn moves on
-	const seed = playSeed > 1 ? startSeed() + ':' + playSeed : startSeed();
+	// the session's seed (the host's): every page agrees on a player's random Play start; a respawn moves on
+	const seed = respawning ? startSeed() + ':' + respawns : startSeed();
 	const res = startFor({
 		rule,
 		teams: facts.teams,
@@ -169,11 +169,16 @@ function startRefSpot(ref) {
 	return { position: [v.x, v.y, v.z], yaw: new THREE.Euler().setFromQuaternion(q, 'YXZ').y };
 }
 
-/** this page's start count: the `random` rule's seed moves on with every start after the first (a respawn lands
- * somewhere else) */
-let playSeed = 0;
-/** count one more start (playSpawn: each spawn of the desktop player or the VR one) */
-export const nextStartSeed = () => ++playSeed;
+/** this player's respawns (respawnMe: a fall, the kit's Respawn, a module's respawnPlayer, a checkpoint) and whether
+ * the pick being made now is one: a Play start takes the session's seed alone (so every page agrees where a player
+ * starts under random), a respawn moves on with the count (it lands somewhere else) */
+let respawns = 0;
+let respawning = false;
+/** playSpawn.respawnMe brackets its spawn with this @param {boolean} on */
+export function respawnScope(on) {
+	if (on) respawns++;
+	respawning = on;
+}
 
 /**
  * No start at all (a dungeon room, the saved camera): where an EYE standing at `eye` steps clear of the other

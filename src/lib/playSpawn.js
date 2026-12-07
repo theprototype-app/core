@@ -77,7 +77,6 @@ export function spawnDesktopPlayer(spawn = desktopSpawn()) {
 	// the rule's chunk is not here yet (the first Play of a page beside a peer, or in a scene with a start rule):
 	// take the bare start now and this player's own spot when it lands, unless the player has moved meanwhile
 	if (!pick && (otherPlayerIds().length || hasStartRule())) retryWhenPicked(cam, () => spawnDesktopPlayer(spawn));
-	pick?.nextStartSeed();
 	// roadmap 112: every start (entering play, the game shell's restart, a module's respawnPlayer, a fall) is THIS
 	// player's own spot by the scene's start rule: clear of the other players, never in geometry
 	const mine = mySpawn(spawn) ?? spawn;
@@ -218,6 +217,17 @@ export function stepClearOfAvatars() {
  * @param {string} [why] what the kit's `respawned` event says ('respawn' | 'fall' | …) @returns {boolean} moved
  */
 export function respawnMe(why = 'respawn') {
+	// the random rule's seed moves on for a respawn (spawnPick.respawnScope); a Play start takes the session's alone
+	pick?.respawnScope(true);
+	try {
+		return respawnNow(why);
+	} finally {
+		pick?.respawnScope(false);
+	}
+}
+
+/** @param {string} why */
+function respawnNow(why) {
 	let moved = false;
 	if (get(isVRMode)) {
 		if (get(editorMode) === 'interact') moved = !!vrControlsRef?.spawnPlayer?.();

@@ -11,8 +11,9 @@
 // Everywhere else both functions return their argument unchanged (the same string, not a copy), so
 // Linux / Windows labels cannot drift. The glyphs are text (U+2303 U+2325 U+21E7 U+2318), not emoji.
 //
-// Text that means the real Control key on a Mac too (the mesh path pick, Ctrl+wheel pinch, voice
-// push-to-talk) is simply not passed through here.
+// Text that means the real Control key on a Mac too (Ctrl+wheel pinch, voice push-to-talk) is simply not
+// passed through here. The mesh path pick has its own words per platform (faceEditState pathGestureKeys:
+// Ctrl+click, Shift+Cmd+click on a Mac, where the browser takes Ctrl+click as a secondary click).
 
 /** @type {boolean | null} */
 let mac = null;

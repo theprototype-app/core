@@ -49,14 +49,10 @@ import {
 	applyRoomAlignment,
 	clearAlignment
 } from './colocation';
-import {
-	controllerIndexFor,
-	registerNavSuppressor,
-	registerVRTriggerHooks,
-	registerVRFrameHook,
-	registerWorldGrabDivert,
-	hapticPulse
-} from './vrControls';
+// vr-primes-out: the boot halves, not the vrControls barrel (a static edge to it fetched the VR chunk on every page)
+import { controllerIndexFor } from './vr/core.js';
+import { hapticPulse } from './vr/haptics.js';
+import { registerNavSuppressor, registerVRTriggerHooks, registerVRFrameHook, registerWorldGrabDivert } from './vr/hooks.js';
 import { registerVRMenuEntry } from './vrRadialMenu';
 
 const UP = new THREE.Vector3(0, 1, 0);

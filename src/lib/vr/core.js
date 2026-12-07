@@ -117,3 +117,15 @@ export function shouldSendHands(s) {
 	const repChanged = s.lens[0] !== s.prevLens[0] || s.lens[1] !== s.prevLens[1];
 	return s.moved || s.hasJoints || repChanged;
 }
+
+// vr-primes-out: here (was vr/input.js, which pulls grip.js) so the boot halves can read a stick without the VR chunk
+/** 210: gamepad axes for the physical hand at three.js controller SLOT `slot`.
+ * The gamepad lives on the inputSource, whose ORDER can differ from the controller
+ * slot order after a hands<->controllers swap (194), so match by the slot's stamped
+ * handedness rather than indexing inputSources by the slot. @param {number} slot */
+export function axesForSlot(slot) {
+	const session = renderer?.xr.getSession();
+	const hand = renderer?.xr.getController(slot)?.userData?.handedness;
+	const src = session && hand ? [...session.inputSources].find((s) => s.handedness === hand) : null;
+	return src?.gamepad?.axes ?? [];
+}

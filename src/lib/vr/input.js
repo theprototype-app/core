@@ -5,8 +5,8 @@ import { get } from 'svelte/store';
 import { vrMenuHand, vrMenuOpen, vrGrabbedHand, vrTargetHz } from '../../stores/sceneStore';
 import { vrEndHandleDrag } from '../meshEdit';
 import { S } from './state.js';
-import { renderer, previousButtons, controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands } from './core.js';
-export { controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands }; // play-diet-195: they live in core.js
+import { renderer, previousButtons, controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands, axesForSlot } from './core.js';
+export { controllerIndexFor, handBoneSegments, handModelSegments, worldToContentPose, shouldSendHands, axesForSlot }; // play-diet-195: they live in core.js
 import { grabs, endGrab, emptyAirSqueeze, gripHeld } from './grip.js';
 import { endWorldSnap } from './worldSnap.js';
 import { triggerClaimed } from './hooks.js';
@@ -41,16 +41,6 @@ export function handSnapshot(handedness) {
 	};
 }
 
-/** 210: gamepad axes for the physical hand at three.js controller SLOT `slot`.
- * The gamepad lives on the inputSource, whose ORDER can differ from the controller
- * slot order after a hands<->controllers swap (194), so match by the slot's stamped
- * handedness rather than indexing inputSources by the slot. @param {number} slot */
-export function axesForSlot(slot) {
-	const session = renderer?.xr.getSession();
-	const hand = renderer?.xr.getController(slot)?.userData?.handedness;
-	const src = session && hand ? [...session.inputSources].find((s) => s.handedness === hand) : null;
-	return src?.gamepad?.axes ?? [];
-}
 
 
 // ---- B2.1 (roadmap 9): target VR refresh rate ----

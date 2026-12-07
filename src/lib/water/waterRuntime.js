@@ -112,6 +112,7 @@ const shared = {
 	uEnvOn: { value: 0 },
 	uEnvRot: { value: new THREE.Matrix3() },
 	uEnvIntensity: { value: 1 },
+	uEnvTexel: { value: new THREE.Vector2(1, 1) },
 	uEnvMaxMip: { value: 0 },
 	uNormalMap: { value: /** @type {any} */ (null) },
 	uSceneColor: { value: /** @type {any} */ (null) },
@@ -128,18 +129,20 @@ const shared = {
 };
 
 // (below `shared`: the subscribe fires synchronously — above it is a TDZ crash of the SSR render)
-// 37-hdri: three's PMREM mip rule (WebGLPrograms envMapMaxLod) and its envMapRotation
+// 37-hdri: three's CubeUV size rule (WebGLPrograms getTextureCubeUVSize) and its envMapRotation
 // convention (the scene Euler NEGATED), so the water samples exactly what a PBR material does
 const _envEuler = new THREE.Euler();
 const _envMat = new THREE.Matrix4();
 skyEnv.subscribe((env) => {
-	const levels = env?.texture?.mipmaps?.length ?? 0;
-	if (!env || !levels) {
+	const height = env?.texture?.image?.height ?? 0;
+	if (!env || !height) {
 		shared.uEnvOn.value = 0;
 		shared.uEnvMap.value = null;
 		return;
 	}
-	shared.uEnvMaxMip.value = levels - 1;
+	const maxMip = Math.log2(height) - 2;
+	shared.uEnvTexel.value.set(1 / (3 * Math.max(Math.pow(2, maxMip), 7 * 16)), 1 / height);
+	shared.uEnvMaxMip.value = maxMip;
 	shared.uEnvMap.value = env.texture;
 	shared.uEnvIntensity.value = env.intensity;
 	shared.uEnvRot.value.setFromMatrix4(_envMat.makeRotationFromEuler(_envEuler.set(0, -env.rotationY, 0)));

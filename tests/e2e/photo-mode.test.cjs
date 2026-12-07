@@ -197,7 +197,7 @@ h.run(async () => {
 				return { ok: false, hdri: st.state, error: String(/** @type {any} */ (e)?.message ?? e) };
 			}
 		}, look);
-		h.check(r.ok && r.hdri === 'ready' && r.env === 'pmrem', `2b ${look}: the HDRI look path-traces lit by its own sky (${JSON.stringify(r)})`);
+		h.check(r.ok && r.hdri === 'ready' && r.env === 'cubeuv', `2b ${look}: the HDRI look path-traces lit by its own sky (${JSON.stringify(r)})`);
 		h.check(!!r.ok && r.mean > 8 && !!r.restored, `2b ${look}: not black (mean ${r.mean}) and the live sky is back after the render`);
 	}
 

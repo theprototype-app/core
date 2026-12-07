@@ -189,7 +189,7 @@ export const OBJECT_FIELDS = /** @type {Record<string, Record<string, Rule>>} */
 });
 
 /** A light's shadow block (LightShadow.toJSON). Its camera is checked as a camera object. */
-const SHADOW_FIELDS = { intensity: num, bias: num, normalBias: num, radius: num, blurSamples: nonNegInt, focus: num, aspect: num, mapSize: nums(2), mapType: int, camera: () => true };
+const SHADOW_FIELDS = { intensity: num, bias: num, normalBias: num, radius: num, blurSamples: nonNegInt, focus: num, aspect: num, mapSize: nums(2), camera: () => true };
 
 /** Material fields three writes (Material.toJSON, every subclass), each with its rule. Map slots are
  * texture uuids; program fields are absent on purpose (a material carrying them takes the fallback). */
@@ -197,8 +197,7 @@ const MATERIAL_FIELDS = /** @type {Record<string, Rule>} */ ({
 	uuid, type: str, name: str, userData: () => true, metadata: plain,
 	color, emissive: color, specular: color, sheenColor: color, attenuationColor: color, specularColor: color,
 	roughness: num, metalness: num, sheen: num, sheenRoughness: num, emissiveIntensity: num, specularIntensity: num,
-	clearcoat: num, clearcoatRoughness: num, dispersion: num, iridescence: num, iridescenceIOR: num, iridescenceThicknessRange: nums(2), iridescenceThicknessMinimum: num, iridescenceThicknessMaximum: num,
-	diffuseRoughness: num, diffuseRoughnessMap: texRef,
+	clearcoat: num, clearcoatRoughness: num, dispersion: num, iridescence: num, iridescenceIOR: num, iridescenceThicknessRange: nums(2),
 	anisotropy: num, anisotropyRotation: num, shininess: num, reflectivity: num, refractionRatio: num, combine: int,
 	transmission: num, thickness: num, attenuationDistance: (/** @type {any} */ v) => num(v) || v === null,
 	lightMapIntensity: num, aoMapIntensity: num, bumpScale: num, normalMapType: int, normalScale: nums(2), clearcoatNormalScale: nums(2),

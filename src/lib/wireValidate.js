@@ -308,7 +308,10 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && d.id.length <= 64 && !!d.rec && typeof d.rec === 'object' && !Array.isArray(d.rec) &&
 		(d.src === undefined || (typeof d.src === 'string' && d.src.startsWith('data:image/') && d.src.length <= 12 * 1024 * 1024)),
 	underlaydelete: (d) => typeof d.id === 'string' && d.id.length <= 64,
-	userdata: (d) => isArray(d.userdata),
+	// a row's `hostKind` (slot 6), when present, is one of two words: anything else refuses the whole roster
+	userdata: (d) =>
+		isArray(d.userdata) &&
+		d.userdata.every((/** @type {any} */ r) => !Array.isArray(r) || !r[6] || typeof r[6] !== 'object' || r[6].hostKind === undefined || r[6].hostKind === 'agent' || r[6].hostKind === 'person'),
 	locked: (d) => isArray(d.lockeditems) && d.lockeditems.length <= LOCK_TABLE_MAX_ROWS,
 	lock: (d) =>
 		isUuid(d.uuid) &&

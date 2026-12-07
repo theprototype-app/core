@@ -33,6 +33,8 @@ import {
 } from './inviteCore.js';
 // 71 AS4: the limits (pure)
 import { mintVerdict, pruneMints, createJoinGate } from './inviteLimits.js';
+import { sessionHost } from './connectionState.js';
+import { createRosterKinds, stampRows, appliedRows } from './rosterKindCore.js';
 
 const STORE_KEY = 'tp:invites';
 /** 71 AS4: when each invite was minted, for the per-window limit (pruned to the window) */
@@ -66,13 +68,52 @@ export const myKind = () => (isAgentSession() ? 'agent' : undefined);
 /** a roster row's kind (userdata slot 6, `{kind}`) @param {any} row @returns {'agent' | 'person'} */
 export const kindOfRow = (row) => (Array.isArray(row) && row[6] && row[6].kind === 'agent' ? 'agent' : 'person');
 
-/** is this peer an agent? Its dial's or row's own claim, OR (on the host) the kind of the invite it came in
- * by: a peer that joined by an agent invite stays an agent whatever its dial says @param {string} peerId */
+/** session list: kind comes from the host (rosterKindCore.js) */
+const rosterKinds = createRosterKinds();
+/** this page's own peer id, as the roster calls last gave it */
+let selfId = '';
+sessionHost.subscribe((id) => rosterKinds.setHost(typeof id === 'string' && id ? id.toLowerCase() : null));
+
+/** is this peer an agent? On a page that joined a host: what the host's rows say (a peer the host has not named
+ * yet counts as an agent). On the host, or with a host that sends no kind of its own: the dial's or row's own
+ * claim, OR the kind of the invite it came in by @param {string} peerId */
 export function isAgentPeer(peerId) {
 	const id = String(peerId || '').toLowerCase();
+	if (id && id === selfId) return myKind() === 'agent';
 	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
-	return kindOfRow(row) === 'agent' || dialKinds.get(id) === 'agent' || grants.get(id)?.kind === 'agent';
+	return rosterKinds.isAgent(id, kindOfRow(row) === 'agent' || dialKinds.get(id) === 'agent' || grants.get(id)?.kind === 'agent');
 }
+
+/**
+ * A roster arrived: note what a peer that speaks for the session says each peer is, and give the rows back with
+ * the kind this page holds (a row's own `kind` counts only where no host decides it).
+ * @param {any[]} rows the rows accepted from `from`
+ * @param {{from: string, self: string, speaks: boolean, approved: boolean}} ctx
+ */
+export function rosterRowsIn(rows, { from, self, speaks, approved }) {
+	selfId = String(self || '').toLowerCase();
+	if (speaks) rosterKinds.note(String(from || '').toLowerCase(), rows, { approved });
+	return appliedRows(rows, {
+		self: selfId,
+		selfKind: myKind() === 'agent' ? 'agent' : 'person',
+		kindOf: (id, declared) => (rosterKinds.isAgent(id.toLowerCase(), declared || grants.get(id.toLowerCase())?.kind === 'agent') ? 'agent' : 'person')
+	});
+}
+
+/** the rows this page sends: each with the kind this page holds for it @param {any[]} rows @param {string} [self] */
+export function rosterRowsOut(rows, self) {
+	if (self) selfId = String(self).toLowerCase();
+	return stampRows(rows, { stamp: myKind() !== 'agent', kindOf: (id) => (isAgentPeer(id) ? 'agent' : 'person') });
+}
+
+/** leaving the session forgets what its host said */
+export function resetRosterKinds() {
+	rosterKinds.reset();
+	rosterKinds.setHost(/** @type {any} */ (get(sessionHost)) || null);
+}
+
+/** test seam */
+export const rosterKindsForTest = rosterKinds;
 
 /** the kind each dial declared, kept so a card and a roster row agree before userdata lands @type {Map<string, string>} */
 const dialKinds = new Map();

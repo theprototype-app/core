@@ -42,7 +42,7 @@ import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.j
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
-import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
+import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
 import { applyKick, isBlocked, isHeldOut, resetModeration, blockReplay, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
 import { notePeerFacts, notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
 import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, HARD_PEER_CAP, roomIsFull } from '$lib/connectionState';
@@ -1972,7 +1972,13 @@ export class PeerConnection {
 				} else if(data.type == 'userdata') {
 					// F-5: the roster applier UNIONS, so a third peer still linked to someone this host
 					// removed would put them straight back in Users — a removed peer stays out of ours
-					const rows = acceptedRosterRows(data.userdata, this.rosterTrustFor(conn.peer));
+					const rosterTrust = this.rosterTrustFor(conn.peer);
+					const rows = rosterRowsIn(acceptedRosterRows(data.userdata, rosterTrust), {
+						from: conn.peer,
+						self: this.peer.id,
+						speaks: rosterTrust.speaksForSession,
+						approved: get(sessionHost) === conn.peer || this.approvedBy.has(conn.peer)
+					});
 					const before = new Set(/** @type {any[]} */ (get(userdata)).map((u) => u[0]));
 					const taken = this.removedPeers.size ? rows.filter((/** @type {any} */ e) => !this.removedPeers.has(e?.[0])) : rows;
 					userData(taken);
@@ -2591,7 +2597,7 @@ export class PeerConnection {
 		const lockModeMsg = get(sessionHost) === null ? lockModeMessage() : null;
 		if (lockModeMsg) conn.send(lockModeMsg)
 		conn.send({type: 'hosts', hosts: hosts})
-		conn.send({type: 'userdata', userdata: shareableRosterRows(users.filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval))})
+		conn.send({type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(users.filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval)), this.peer.id)})
 		// 80a R1
 		this.announceJoinedHost(get(sessionHost), conn);
 		// 55 A8: the newest agent log lines, so a late joiner's AI window shows what was built
@@ -3291,7 +3297,7 @@ export class PeerConnection {
 			delete this.connections[peerId];
 			try { conn?.close(); } catch (e) { /* never opened */ }
 		}
-		this.broadcast({ type: 'userdata', userdata: shareableRosterRows(get(userdata), get(waitingForApproval)) });
+		this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata), get(waitingForApproval)), this.peer.id) });
 		showToast(shortPeer(peerId) + ' was removed. They cannot rejoin while this tab stays open.');
 	}
 
@@ -3486,6 +3492,7 @@ export class PeerConnection {
 		waitingForApproval.set([]);
 		pendingApprovals.set([]);
 		this.approvedBy.clear();
+		resetRosterKinds();
 		this.unloadedPeers.clear();
 		// every relink secret and proof goes with the session (and a host we were waiting for)
 		this.rj.reset();
@@ -3687,7 +3694,7 @@ export class PeerConnection {
 		// them local-only + warn, and skip the broadcast (peers drop them anyway).
 		if (gateCreationBroadcast(data)) return;
 		// 80a R1: roster changes are tied to the connection that made them
-		if (data?.type === 'userdata' && Array.isArray(data.userdata)) data = { ...data, userdata: shareableRosterRows(data.userdata, get(waitingForApproval)) };
+		if (data?.type === 'userdata' && Array.isArray(data.userdata)) data = { ...data, userdata: rosterRowsOut(shareableRosterRows(data.userdata, get(waitingForApproval)), this.peer?.id) };
 		// 80a K6: an edit we send of an object we hold is activity (the idle expiry counts from it)
 		for (const item of data?.type === 'batch' && Array.isArray(data.items) ? data.items : [data]) {
 			const u = item && gatedUuid(item);

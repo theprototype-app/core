@@ -250,6 +250,20 @@ export function createInbox(deps) {
 		return { id, name: String(row?.name || deps.nameOf?.(id) || '').slice(0, 64), kind };
 	}
 
+	/**
+	 * A history row with who wrote it, from this page's session list as it is NOW (never from the stored row):
+	 * `fromKind` = you | agent | host | person, or `gone` for a peer no longer in the list.
+	 * @param {any} m a log / stored chat row
+	 */
+	function withFromKind(m) {
+		const id = String(m?.from ?? '').toLowerCase();
+		if (!id) return m;
+		const { fromKind: _stored, ...row } = m;
+		if (id === String(self() ?? '').toLowerCase()) return { ...row, fromKind: 'you' };
+		const listed = (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === id);
+		return { ...row, fromKind: listed || id === String(deps.host() ?? '').toLowerCase() ? senderOf(id).kind : 'gone' };
+	}
+
 	/** @param {string} chatId @param {any} entry */
 	function remember(chatId, entry) {
 		let log = logs.get(chatId);
@@ -362,7 +376,7 @@ export function createInbox(deps) {
 			const all = await threadOf(msg.chatId);
 			const earlier = all.filter((m) => m.id !== msg.id && (m.at ?? 0) <= msg.at && !m.partial);
 			if (earlier.length) {
-				out.history = earlier.slice(-HISTORY_COUNT);
+				out.history = earlier.slice(-HISTORY_COUNT).map(withFromKind);
 				out.summary = summarizeThread(earlier, self());
 				out.olderMessages = Math.max(0, earlier.length - HISTORY_COUNT);
 			}
@@ -833,7 +847,7 @@ export function createInbox(deps) {
 			if (i >= 0) end = i;
 		}
 		const start = Math.max(0, end - limit);
-		return { chatId, messages: all.slice(start, end), more: start > 0 };
+		return { chatId, messages: all.slice(start, end).map(withFromKind), more: start > 0 };
 	}
 
 	/** fable-read-870: one call, for Allow once: the tool and its arguments @param {string} name @param {any} args */

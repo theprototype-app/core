@@ -195,6 +195,26 @@ describe('drawGapFor (the ingest rule)', () => {
 		expect(drawGapFor({ ...base, p95: 900 })).toBe(1000);
 		expect(drawGapFor({ ...base, engaged: true, engagedGap: 800, p95: 800 })).toBe(800);
 	});
+	it('late-joiner-big-scene-meshes-slow: frames too slow to fill a window of eight still give the rule a reading', () => {
+		// 350 ms a frame: under six frames in the 2 s window, so there is no p95; the median is the reading
+		const g = createGovernor();
+		for (let t = 350; t <= 3500; t += 350) g.noteFrame(350, t);
+		expect(g.decide(3500, { heavy: true }).p95).toBe(null);
+		expect(g.slowFrameMs(3500)).toBe(350);
+		expect(drawGapFor({ ...base, p95: g.slowFrameMs(3500) })).toBe(1000);
+		// one long frame after a forget (a tab that came back) covers nothing: no reading
+		g.forget();
+		g.noteFrame(400, 4000);
+		expect(g.slowFrameMs(4000)).toBe(null);
+		// a few fast frames that do not cover the window (the evidence was just thrown away): no reading
+		g.forget();
+		for (let t = 4016; t < 4100; t += 16) g.noteFrame(16, t);
+		expect(g.slowFrameMs(4100)).toBe(null);
+		// a full window of fast frames reads as its p95, as before
+		const f = createGovernor();
+		for (let t = 16; t <= 3000; t += 16) f.noteFrame(16, t);
+		expect(f.slowFrameMs(3000)).toBe(16);
+	});
 	it('is STICKY for the drain: throttled frames are cheap, and must not switch it off', () => {
 		expect(drawGapFor({ ...base, engaged: true, p95: 5, backlog: 1 })).toBe(INGEST_DRAW_GAP_MS);
 		expect(drawGapFor({ ...base, engaged: true, draining: false })).toBe(0);

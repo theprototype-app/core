@@ -4771,7 +4771,8 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   it sends one stale move; then it yields quietly (the 29-F yield) and adopts. NO TAKE-BACK: the returning host joins
   the run. Kit and module authority follow the physics stepper, so they move with it; with NO run on, their lowest-id
   fallback can still be a hidden page (a card). Debug: `successionDebug().away`. Suites: play-sim-successor-away
-  (visibility emulated, frames held) and -frozen (CDP `Page.setWebLifecycleState`), each with and without the handler.
+  (visibility emulated, frames held) and -frozen (the page's JS stopped by CDP's `Debugger.pause`; `Page.setWebLifecycleState` does not freeze a page
+  with live peer links), each with and without the handler.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

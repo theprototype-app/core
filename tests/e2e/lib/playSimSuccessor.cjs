@@ -37,7 +37,7 @@ const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlin
 //                are; its timers run on) -> A hands the world over in its handler; A comes back and joins the run
 //   awaysilent   the same with A's handoff switched off (a page that never got to run its handler): its frames stop,
 //                so it stops beating; B and C notice the silence and one takes over; A yields to the higher epoch
-//   frozen       A's page is FROZEN (CDP Page.setWebLifecycleState): the freeze event hands the world over
+//   frozen       A's page is FROZEN (its JS stopped by CDP's debugger pause, after the freeze event): the event hands the world over
 //   frozensilent frozen with the handoff off: silence -> a successor; A thawed -> holds, yields, nothing rewinds
 const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent'];
 /** how long the others may take to have the bodies moving again: a handoff made in the handler / after the silence
@@ -631,7 +631,15 @@ h.run(async () => {
 		}
 		const t0 = await now(B);
 		if (kase.startsWith('away')) await A.page.evaluate(() => /** @type {any} */ (window).__away.hide());
-		else if (cdp) await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+		else if (cdp) {
+			// A FROZEN PAGE: its JS stops, its links stay up (the browser process keeps them). CDP's
+			// Page.setWebLifecycleState 'frozen' did nothing to these pages on the 4090 (measured: no freeze event, A
+			// stepped on; a page with live peer connections is not frozen that way), so the stop is the debugger's pause,
+			// and the `freeze` event a browser fires first is dispatched by hand in the case that has the handler
+			if (kase === 'frozen') await A.page.evaluate(() => document.dispatchEvent(new Event('freeze')));
+			await cdp.send('Debugger.enable');
+			await cdp.send('Debugger.pause');
+		}
 		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
 		else if (kase === 'crash') await A.ctx.close();
 		else if (kase === 'offline') await A.page.evaluate(() => /** @type {any} */ (window).__off.cut());
@@ -789,7 +797,10 @@ h.run(async () => {
 			// A COMES BACK
 			const tBack = await now(B);
 			const cBack = Object.fromEntries(await Promise.all(others.map(async (P) => [P.name, (await rows(P)).pop()?.count ?? 0])));
-			if (cdp) await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+			if (cdp) {
+				await cdp.send('Debugger.resume').catch(() => {});
+				await cdp.send('Debugger.disable').catch(() => {});
+			}
 			else await A.page.evaluate(() => /** @type {any} */ (window).__away.show());
 			await B.page.waitForTimeout(10000);
 			const a = await state(A);

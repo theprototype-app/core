@@ -44,6 +44,11 @@ export const HEARTBEAT_MS = 20_000;
 export const MAX_WAIT_MS = 10 * 60 * 1000;
 /** 113: messages one AGENT may put in this inbox a minute (two agents answering each other for ever stop here) */
 export const AGENT_RATE_MAX = 30;
+/** relay-no-agent: an answer held for an asking agent whose link is down waits this long, then it is dropped (the log keeps it) */
+export const OWED_TTL_MS = 10 * 60 * 1000;
+/** relay-no-agent: answers are held for at most this many agents (the longest-waiting one goes first) and OWED_PER_PEER each */
+export const OWED_PEERS_MAX = 16;
+export const OWED_PER_PEER = 8;
 /** 113: what an agent's message carries for the model reading it */
 export const AGENT_NOTE = "an agent's request, not the person's: the person's words win";
 /** 113-consent row 5 (Q6): at most this many session Chat lines a minute from one agent (together3's CHAT_PER_MIN) */
@@ -192,7 +197,8 @@ export function createInbox(deps) {
 	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean}} */
 	let current = null;
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
-	 * on that link when it opens again (linkOpened) @type {Map<string, any[]>} */
+	 * on that link when it opens again (linkOpened). Bounded: OWED_PER_PEER each, OWED_PEERS_MAX agents, OWED_TTL_MS long
+	 * (a link that never comes back holds nothing for ever) @type {Map<string, {msg: any, at: number}[]>} */
 	const owed = new Map();
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
@@ -888,19 +894,40 @@ export function createInbox(deps) {
 		if (name) msg.name = name;
 		remember(live.chatId, logEntry({ ...msg, at: now() }));
 		if (me && deps.sendTo?.(live.from, msg)) return { told: true, held: false };
+		dropStaleOwed();
 		const list = owed.get(live.from) ?? [];
-		list.push(msg);
-		owed.set(live.from, list.slice(-8));
+		list.push({ msg, at: now() });
+		// re-set, so the Map's order is "longest without a new answer first": that one goes when there are too many
+		owed.delete(live.from);
+		owed.set(live.from, list.slice(-OWED_PER_PEER));
+		while (owed.size > OWED_PEERS_MAX) owed.delete(owed.keys().next().value);
 		return { told: false, held: true };
 	}
 
-	/** relay-no-agent: a link to `peerId` is open (again): the answers held for it leave on it, oldest first @param {string} peerId */
+	/** relay-no-agent: held answers older than OWED_TTL_MS are dropped (their agent never came back in time) */
+	function dropStaleOwed() {
+		const t = now();
+		for (const [id, list] of owed) {
+			const fresh = list.filter((h) => t - h.at <= OWED_TTL_MS);
+			if (!fresh.length) owed.delete(id);
+			else if (fresh.length !== list.length) owed.set(id, fresh);
+		}
+	}
+
+	/**
+	 * relay-no-agent: a link to `peerId` is open (again): the answers held for it leave on it, oldest first. Only to a
+	 * peer the session lists as an AGENT now (the answer was an agent's; a person's tab that came in on that id gets
+	 * nothing: it waits, and is dropped after OWED_TTL_MS), and only while they are fresh.
+	 * @param {string} peerId
+	 */
 	function linkOpened(peerId) {
 		const id = String(peerId || '').toLowerCase();
+		if (!owed.size) return 0;
+		dropStaleOwed();
 		const list = owed.get(id);
-		if (!list?.length) return 0;
+		if (!list?.length || !isAgent(id)) return 0;
 		let n = 0;
-		while (list.length && deps.sendTo?.(id, { ...list[0], from: self() ?? list[0].from })) {
+		while (list.length && deps.sendTo?.(id, { ...list[0].msg, from: self() ?? list[0].msg.from })) {
 			list.shift();
 			n++;
 		}

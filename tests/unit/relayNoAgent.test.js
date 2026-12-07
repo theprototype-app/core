@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createInbox } from '../../src/lib/agent/agentInboxCore.js';
+import { createInbox, OWED_TTL_MS, OWED_PEERS_MAX } from '../../src/lib/agent/agentInboxCore.js';
 
 // relay-no-agent (1.94 union card): the owner's answer on #870's card (Allow once / No / no answer) reaches the AGENT
 // that asked, as an answer to its request on that agent's own link, with told: true. In 1.93 the No went out as a new
@@ -7,7 +7,7 @@ import { createInbox } from '../../src/lib/agent/agentInboxCore.js';
 // dropped (told: false) — or, with the asker gone from the peer list, broadcast as a PERSON's reply (told: true, heard
 // by nobody).
 
-/** an agent page (agent1) whose links the test opens and closes @param {{down?: Set<string>, roster?: any[]}} [o] */
+/** an agent page (agent1) whose links the test opens and closes @param {{down?: Set<string>, roster?: any[], clock?: {t: number}}} [o] */
 function fake(o = {}) {
 	/** @type {any[]} */ const sent = [];
 	/** @type {any[]} */ const direct = [];
@@ -26,7 +26,7 @@ function fake(o = {}) {
 		send: (/** @type {any} */ m) => sent.push(m),
 		// the asker's own link: false while it is down
 		sendTo: (/** @type {string} */ id, /** @type {any} */ m) => (down.has(id) ? false : (direct.push({ id, m }), true)),
-		now: () => 1000,
+		now: () => o.clock?.t ?? 1000,
 		setTimer: () => 0,
 		clearTimer: () => {},
 		makeId: (() => {
@@ -97,8 +97,62 @@ describe('relay-no-agent: every answer on the owner card reaches the asking agen
 		expect(r).toMatchObject({ told: false, held: true });
 		expect(a.sent.filter((m) => m.text === r.text)).toHaveLength(0);
 		a.down.delete('agent2');
-		a.inbox.linkOpened('agent2');
+		// fable-read-930: the link is open but the session does not list an agent on that id (yet): still held
+		expect(a.inbox.linkOpened('agent2')).toBe(0);
+		expect(toAsker(a)).toHaveLength(0);
+		a.setRoster([{ id: 'host1', name: 'Ana', kind: 'person' }, { id: 'agent2', name: 'Voice', kind: 'agent' }]);
+		expect(a.inbox.linkOpened('agent2')).toBe(1);
 		expect(toAsker(a)[0]).toMatchObject({ to: 'agent2', replyTo: 'r2' });
+	});
+	it('fable-read-930: a PERSON\'s tab that comes in on the asker\'s id gets nothing (the held answer was an agent\'s)', async () => {
+		const a = fake();
+		await held(a);
+		a.down.add('agent2');
+		a.inbox.relayAnswer('r2', false, { owner: 'Ana', summary: 'clear the whole scene' });
+		a.down.delete('agent2');
+		a.setRoster([{ id: 'host1', name: 'Ana', kind: 'person' }, { id: 'agent2', name: 'Voice', kind: 'person' }]);
+		expect(a.inbox.linkOpened('agent2')).toBe(0);
+		expect(a.direct).toHaveLength(0);
+	});
+	it('fable-read-930: a held answer is dropped after OWED_TTL_MS: a link that comes back later hears nothing stale', async () => {
+		const clock = { t: 1000 };
+		const a = fake({ clock });
+		const g = await held(a);
+		a.down.add('agent2');
+		expect(a.inbox.relayAnswer('r2', true, { owner: 'Ana', summary: 'clear the whole scene', call: g?.call })).toMatchObject({ allowed: true, told: false, held: true });
+		a.down.delete('agent2');
+		clock.t += OWED_TTL_MS + 1;
+		expect(a.inbox.linkOpened('agent2')).toBe(0);
+		expect(a.direct).toHaveLength(0);
+		clock.t = 1000; // gone, not waiting: the clock going back does not bring it back
+		expect(a.inbox.linkOpened('agent2')).toBe(0);
+	});
+	it('fable-read-930: counterfactual: just inside OWED_TTL_MS the held answer still leaves', async () => {
+		const clock = { t: 1000 };
+		const a = fake({ clock });
+		await held(a);
+		a.down.add('agent2');
+		a.inbox.relayAnswer('r2', false, { owner: 'Ana', summary: 'clear the whole scene' });
+		a.down.delete('agent2');
+		clock.t += OWED_TTL_MS;
+		expect(a.inbox.linkOpened('agent2')).toBe(1);
+	});
+	it('fable-read-930: answers are held for at most OWED_PEERS_MAX agents: the longest-waiting one is dropped', async () => {
+		const n = OWED_PEERS_MAX + 2;
+		const roster = [{ id: 'host1', name: 'Ana', kind: 'person' }, ...Array.from({ length: n }, (_, i) => ({ id: 'ag' + i, name: 'A' + i, kind: 'agent' }))];
+		const down = new Set(roster.map((r) => r.id));
+		const a = fake({ roster, down });
+		for (let i = 0; i < n; i++) {
+			a.inbox.receive('ag' + i, { ...ask, id: 'q' + i, from: 'ag' + i });
+			await a.inbox.next(10);
+			expect(a.inbox.gate('clear_scene', true, {})?.relayConfirm).toBe(true);
+			expect(a.inbox.relayAnswer('q' + i, false, { owner: 'Ana', summary: 'clear the whole scene' })).toMatchObject({ held: true });
+		}
+		down.clear();
+		const sentTo = roster.filter((r) => r.kind === 'agent').map((r) => a.inbox.linkOpened(r.id));
+		expect(sentTo.slice(0, 2)).toEqual([0, 0]); // the two that waited longest
+		expect(sentTo.slice(2).every((x) => x === 1)).toBe(true);
+		expect(a.direct).toHaveLength(OWED_PEERS_MAX);
 	});
 	it('counterfactual: an AI app (a person\'s tab, via: ai) still gets the reply to its request, not a held message', async () => {
 		const a = fake();

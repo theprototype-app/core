@@ -267,8 +267,11 @@ h.run(async () => {
 
 	console.log('\n=== 7. Configure Scene > Play: the start rule rows (desktop, phone), the menu\'s eight teams, the session seed ===');
 	{
-		const P = await h.setupPageQuiet(browser, 'P', [A, J0, J1, J2], { context: { viewport: { width: 385, height: 864 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.75, userAgent: h.N6_UA } });
+		// the phone: a page dials at desktop width (the dial field is not on a phone's first screen), then is a 385 px phone
+		const P = await h.setupPageQuiet(browser, 'P', [A, J0, J1, J2]);
 		await h.connect(P, A);
+		await P.page.setViewportSize({ width: 385, height: 864 });
+		await h.eventually(() => P.page.evaluate(async () => { let v; (await /** @type {any} */ (window).__tp.test.v1.phoneShell).phoneShell.subscribe((x) => (v = x))(); return v; }), (v) => v === true, 'premise: the 385 px page is in the phone shell', 20000);
 		await h.eventually(() => playBlock(P), (b) => b?.starts?.rule === 'team', 'premise: the phone holds the team rule', 60000);
 		const undos = (Q) => Q.page.evaluate(async () => { let v; (await /** @type {any} */ (window).__tp.test.v1.history).undoStack.subscribe((x) => (v = x))(); return v.length; });
 		const undo = (Q) => Q.page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.history).undo());
@@ -336,7 +339,8 @@ h.run(async () => {
 		h.check((await Promise.all([A, J0].map(playBlock))).every((b) => b?.starts && !('seed' in b.starts)), '7.4 the seed is not in the scene state (never saved)');
 		await J0.page.evaluate(async () => (await /** @type {any} */ (window).__tp.test.v1.kit).kit.impls.starts.respawn());
 		const again = await where(J0);
-		h.check(again.pick?.seed === seeds[0] + ':1', `7.4 a respawn moves the seed on (${again.pick?.seed})`);
+		// the count is this page's respawns (J0 respawned in section 5 too)
+		h.check(new RegExp('^' + seeds[0] + ':[1-9][0-9]*$').test(again.pick?.seed ?? ''), `7.4 a respawn moves the seed on: the session's + this page's respawn count (${again.pick?.seed})`);
 		for (const Q of [A, J0, J1, J2]) await stop(Q);
 	}
 

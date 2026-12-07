@@ -36,8 +36,10 @@ function loadLookExport() {
 		() => null
 	);
 }
-/** @param {any} exporter @param {any[]} roots @param {any[]} [exportRoots] */
-const withLookAnimation = (exporter, roots, exportRoots) => (lookExport ? lookExport.withLookAnimation(exporter, roots, exportRoots) : exporter);
+/** @template {import('three/addons/exporters/GLTFExporter.js').GLTFExporter} T @param {T} exporter @param {any[]} roots @param {any[]} [exportRoots] @returns {T} */
+function withLookAnimation(exporter, roots, exportRoots) {
+	return lookExport ? /** @type {T} */ (lookExport.withLookAnimation(exporter, roots, exportRoots)) : exporter;
+}
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';

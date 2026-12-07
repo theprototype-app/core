@@ -24,3 +24,27 @@ describe('(1) update_objects refuses physics fields by name', () => {
 		expect(body).toMatch(/const physicsWhy = physicsFieldsRefusal\(spec\);\s*if \(physicsWhy\) errors\.push\(physicsWhy\);/);
 	});
 });
+
+import { graphNameRefusal, crossGraphEdgeText } from '../../src/lib/ai/flowEditCore.js';
+import { recipeAnswer } from '../../src/lib/ai/recipes.js';
+
+describe('(2) create_flow_nodes names the fix', () => {
+	it('a name given as the graph answers the uuid to pass', () => {
+		expect(graphNameRefusal('button', [{ uuid: 'U-1', name: 'button' }])).toMatch(/is the object's name: pass its uuid, graph: "U-1"/);
+		expect(graphNameRefusal('crate', [{ uuid: 'a', name: 'crate' }, { uuid: 'b', name: 'Crate' }])).toMatch(/2 objects have that name \(a, b\)/);
+		expect(graphNameRefusal('nope', [])).toMatch(/^unknown graph "nope"/);
+	});
+	it('a cross-graph edge names the graph holding the other end and both fixes', () => {
+		const t = crossGraphEdgeText('e', 'B1.hit', 'scene', { id: 'B1', graph: 'U-1', owner: 'button' });
+		expect(t).toContain('"B1" is in the flow of "button" (graph "U-1")');
+		expect(t).toContain('Put the trigger in graph "U-1"');
+		expect(t).toContain('or the behaviour on the object');
+		expect(t).toContain('describe_node_types {recipe: "touch-behaviour"}');
+		expect(recipeAnswer('touch-behaviour').steps.length).toBeGreaterThan(2);
+	});
+	it('flowTools uses both (red without the wiring)', () => {
+		const src = readFileSync(new URL('../../src/lib/ai/flowTools.js', import.meta.url), 'utf8');
+		expect(src).toContain('return { error: graphNameRefusal(args?.graph, objectsNamed(args?.graph)) };');
+		expect(src).toMatch(/crossGraphEdgeText\(e\?\.from, e\?\.to, graphId, \{ id: otherId, graph: otherGraph/);
+	});
+});

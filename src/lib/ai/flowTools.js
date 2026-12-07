@@ -46,7 +46,7 @@ import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
 // 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
-import { MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
+import { graphNameRefusal, crossGraphEdgeText, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
@@ -275,6 +275,15 @@ function lockedByPeer(uuid) {
  * scene graph; an existing object uuid → that object's graph. Null = invalid.
  * @param {any} raw @returns {string|null}
  */
+/** objects whose name is `raw` (case-insensitive), for the name-as-graph refusal @param {any} raw */
+function objectsNamed(raw) {
+	const want = String(raw ?? '').trim().toLowerCase();
+	/** @type {{uuid: string, name: string}[]} */
+	const out = [];
+	if (want) get(objectsGroup)?.traverse((/** @type {any} */ o) => { if (o.name && o.name.toLowerCase() === want) out.push({ uuid: o.uuid, name: o.name }); });
+	return out;
+}
+
 function resolveGraph(raw) {
 	const id = String(raw ?? '').trim();
 	if (!id || id === 'scene' || id === SCENE_GRAPH) return SCENE_GRAPH;
@@ -410,8 +419,7 @@ export function describeNodeTypesTool(args, opts) {
  */
 export function createFlowNodesTool(args, opts) {
 	const graphId = resolveGraph(args?.graph);
-	if (graphId === null)
-		return { error: 'unknown graph "' + args?.graph + '" — pass "scene" or an existing object uuid' };
+	if (graphId === null) return { error: graphNameRefusal(args?.graph, objectsNamed(args?.graph)) };
 	// 34 D5: `text` is the compact graph text (the scene summary's own format) — node lines
 	// describe NEW nodes, their ids are local refs; edge lines may also name existing ids
 	const fromText = textToSpecs(args?.text);
@@ -495,10 +503,13 @@ export function createFlowNodesTool(args, opts) {
 			const target = refIds[e?.to] ?? (inGraph.has(e?.to) ? e.to : null);
 			if (!source || !target) {
 				// 55 (41's research): an id that lives in ANOTHER graph is not unknown — say what to do instead
-				const elsewhere = [e?.from, e?.to].some((id) => typeof id === 'string' && !refIds[id] && !inGraph.has(id) && !!findNodeAnyGraph((/** @type {any} */ n) => n.id === id));
+				// agent-tool-gaps (2): ...and name that graph, so the fix is one call (put the trigger there)
+				const otherId = [e?.from, e?.to].find((id) => typeof id === 'string' && !refIds[id] && !inGraph.has(id) && !!findNodeAnyGraph((/** @type {any} */ n) => n.id === id));
+				const otherGraph = otherId ? findNodeAnyGraph((/** @type {any} */ n) => n.id === otherId)?.graphId ?? null : null;
 				errors.push(
-					'edge "' + e?.from + '" -> "' + e?.to + '": ' +
-						(elsewhere ? 'edges must stay in one graph; put the source in scene with an Object Selector' : 'unknown node ref/id')
+					otherId && otherGraph
+						? crossGraphEdgeText(e?.from, e?.to, graphId, { id: otherId, graph: otherGraph, owner: otherGraph === SCENE_GRAPH ? null : objectOf(otherGraph)?.name || null })
+						: 'edge "' + e?.from + '" -> "' + e?.to + '": ' + (otherId ? 'edges must stay in one graph; put the source in scene with an Object Selector' : 'unknown node ref/id')
 				);
 				continue;
 			}

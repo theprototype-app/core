@@ -6,13 +6,13 @@ import { findNodeSpec } from '../../src/lib/nodeCatalog';
 // 2.0-n3b step 3: six short recipes behind describe_node_types {recipe}
 const src = { vocabulary: [{ group: 'Logic', types: ['latch'] }], match: (/** @type {string} */ t) => t, doc: () => '' };
 describe('2.0-n3b recipes', () => {
-	it('six, each with a name, a when and steps', () => {
-		expect(RECIPES).toHaveLength(6);
+	it('seven, each with a name, a when and steps', () => {
+		expect(RECIPES).toHaveLength(7);
 		for (const r of RECIPES) expect(r.name && r.when && r.steps.length).toBeTruthy();
 	});
 	it('describe_node_types: no args names them; recipe "" lists them; a name gives steps; unknown says which exist', () => {
 		expect(describeNodeTypes({}, /** @type {any} */ (src)).recipes).toContain('pause-key');
-		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(6);
+		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(7);
 		expect(describeNodeTypes({ recipe: 'Pickup' }, /** @type {any} */ (src)).steps.join(' ')).toMatch(/kit-pickups-collect/);
 		expect(recipeAnswer('nope').error).toMatch(/pause-key/);
 	});
@@ -25,8 +25,16 @@ describe('2.0-n3b recipes', () => {
 	});
 	it('edges stay in one graph: a step wiring a (scene) behaviour builds in the scene graph', () => {
 		// the N3b gate caught remembered-state wiring On Click in the lantern's graph into a scene behaviour (refused)
-		for (const r of RECIPES)
+		// agent-tool-gaps: a behaviour made ON an object ({target: "<x uuid>"}) is in that object's graph, so its wiring is too
+		for (const r of RECIPES) {
+			const home = r.steps.join(' ').match(/create_behaviour \w+ \{target: "(<[a-z ]+uuid>)"\}/)?.[1];
 			for (const step of r.steps.filter((s) => s.includes('create_flow_nodes') && s.includes('<behaviour>.')))
-				expect(step, r.name).toMatch(/create_flow_nodes scene\b/);
+				expect(step.startsWith('a behaviour made with no target') || !home ? step : step.replace(home, 'HOME'), r.name).toMatch(home && !step.startsWith('a behaviour made with no target') ? /create_flow_nodes HOME:/ : /create_flow_nodes scene\b/);
+		}
+	});
+	it('agent-tool-gaps: touch-behaviour wires On Enter into the behaviour in the graph it lives in', () => {
+		const steps = recipeAnswer('touch-behaviour').steps.join(' ');
+		expect(steps).toMatch(/sensor: true/);
+		expect(steps).toMatch(/create_flow_nodes <button uuid>: e = onenter \{who: "player"\}; e -> <behaviour>\.hit/);
 	});
 });

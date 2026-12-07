@@ -1,4 +1,4 @@
-// 2.0-n3b step 3 — SIX SHORT RECIPES, from the tasks the N3a agents failed (tools/agent/eval). A LEAF (data only):
+// 2.0-n3b step 3 — SHORT RECIPES (six, + touch-behaviour from agent-tool-gaps), from the tasks the N3a agents failed (tools/agent/eval). A LEAF (data only):
 // describe_node_types {recipe} hands them out, and tools/agent/eval/controls-recipes.json replays each one, step by
 // step, against the eval task it was written for (`npm run eval:recipes` in tools/agent) — a recipe that stops working
 // there is a red, not a stale doc. EDGES STAY IN ONE GRAPH: a behaviour made without a target lives in the scene graph,
@@ -56,6 +56,17 @@ export const RECIPES = [
 			'set_physics {uuid: <spikes>, sensor: true} (On Enter / On Exit fire only for SENSORS); hud {action: "create"} with a bar element (min 0, max 100)',
 			'create_behaviour PlayerHealth: state {hp: 100, on: false}, inputs ["enter", "exit"], outputs ["hp", "died"], on.enter() { if (!this.state.on) { this.state.on = true; this.after(0.25, "tick"); } }, on.exit() { this.state.on = false; }, tick() { if (!this.state.on) return; this.state.hp = Math.max(0, this.state.hp - 5); if (!this.state.hp) { this.state.hp = 100; this.state.on = false; this.emit("died"); return; } this.after(0.25, "tick"); }',
 			'create_flow_nodes scene: s = objectselector {selected: "<spikes uuid>"}; e = onenter {who: "player"}; x = onexit {who: "player"}; b = hudbar {element: "<bar id>"}; r = kit-levels-respawn; s -> e.filter; s -> x.filter; e -> <behaviour>.enter; x -> <behaviour>.exit; <behaviour>.hp -> b.value; <behaviour>.died -> r.trigger (the behaviour is in scene, so the On Enter goes there too; its filter names the spikes)'
+		]
+	},
+	{
+		// agent-tool-gaps (2): script-then-wire was 0 of 32 in the tool-map sequences (the trigger went in another graph)
+		name: 'touch-behaviour',
+		when: 'walking into an object fires a behaviour input (a button, a pressure plate, a trap)',
+		steps: [
+			'create_behaviour Counter {target: "<button uuid>"}: state {hits: 0}, inputs ["hit"], outputs ["hits"], on.hit() { this.state.hits++; this.emit("hits", this.state.hits); } (made ON the button: its node is in the BUTTON\'s graph)',
+			'set_physics {updates: [{uuid: <button uuid>, sensor: true}]} (On Enter fires only for a SENSOR)',
+			'create_flow_nodes <button uuid>: e = onenter {who: "player"}; e -> <behaviour>.hit (the graph the behaviour is in; an On Enter in an object\'s graph watches that object)',
+			'a behaviour made with no target is in the scene graph: then create_flow_nodes scene: s = objectselector {selected: "<button uuid>"}; e = onenter {who: "player"}; s -> e.filter; e -> <behaviour>.hit'
 		]
 	},
 	{

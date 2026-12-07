@@ -6,6 +6,54 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.94.0 — The AI asks first
+
+### The AI asks before it removes things
+- The AI may remove up to 10 objects on its own; past that you are asked. Removing means deleting, hiding, shrinking to nothing or moving far away, and a group counts with what is inside it. Hiding counts however it is done, also through the Inspector. <!-- #866 -->
+- A plan now lists the exact objects it will delete or hide, by their real names, and your OK covers those objects once, for 10 minutes. If the scene changes while you are being asked so that more would go, nothing runs and you are asked again. <!-- #866 -->
+- Taking a whole turn back asks the host when other people are in the session. On an agent page only the host is asked. <!-- #866 -->
+- Asking by voice, or through another AI, to delete everything or clear the scene asks you first, on your screen. <!-- #866 #888 -->
+- AI window > Activity: Stop all stays in reach on a phone, however many agents are listed. <!-- #890 -->
+
+### Voice and hands-free
+- Hands-free in the AI window: press Hands-free and it listens, answers aloud and listens again. While the assistant speaks the microphone is ignored; Esc, a click on the Speaking line or Stop cuts the voice. With headphones you can interrupt by talking (Settings > AI > Voice > I am wearing headphones); the app turns that off itself if the assistant starts hearing its own voice. Needs voice typing and a speech server (OpenAI or your own); it turns itself off after 5 minutes of silence, when the tab is hidden or the AI window closes, and never starts by itself. A connected AI app cannot switch hands-free or the headphones setting. Not yet: hands-free in the VR AI panel, interrupting by voice on speakers. <!-- #881 -->
+- Scene audio no longer fails under the strict page policy: the audio tap loads from a Blob URL. <!-- #882 -->
+
+### Looks and rendering
+- Shadows (Basic and Soft): objects more than about 15 m from the scene centre on the sun's side cast their shadows again. <!-- #893 -->
+- Contact shadows draw again on an empty scene's ground (the grid stopped writing depth after a library update in 1.93.0; ambient occlusion at the grid is back as in 1.92). <!-- #904 -->
+
+### Editing and tools
+- Agent tool panels: an agent connected through the bridge (or a declared local tool) can open a small tool window for you, with sliders, choices, buttons and an image preview; every change and press goes to the agent as a message, every effect is the agent's own tool call. Panels save as .tppanel, are shared with editors when the owner presses Share, never sent to viewers, and show as a board in a headset. <!-- #859 -->
+- Text: Bake then Undo with no frame in between no longer leaves the baked copy on the text. Fonts are read with opentype.js 2 (bundled fonts unchanged; colour-palette fonts such as Segoe UI Emoji load again). <!-- #868 #856 -->
+- Two new preferences in Settings > Scene > Colours: vertex dot size and Show triangulation; the AI can set them too (show preference, asked once per app). <!-- #869 -->
+- Edit Mesh for the AI: edit_mesh can duplicate, separate and knife the picked faces, and undo_last {redo} brings the AI's own last undone call back. Fixed: an operation and its session close in one call were undone in the wrong order. <!-- #871 -->
+- Knife: a new option cuts only the picked faces (Knife options > only picked faces; edit_mesh knife only_selected). <!-- #873 -->
+- AI window > Activity: a new tab lists every agent in the session with its state and task, with Stop per agent and Stop all. When an agent is asked by another agent or an AI app to delete, clear, undo or overwrite, its owner is asked first (Allow once / No); a person's own request is never held. An Allow once on the owner's card is the press for that call; the card says how many objects go. <!-- #870 #866 -->
+
+
+### For agents
+- BREAKING: plan.delete takes uuids (names or a count are refused); new plan.hide; update_objects takes top-level confirmId and wait. An unknown confirmId on update_objects, and hide rows, now ask instead of running; a removal confirmId can answer "the scene changed ... call again without confirmId". <!-- #866 -->
+- The tool listing is about 2.9 KB lighter: nested schema objects and arrays no longer repeat a type already stated; nothing the AI can do changed. <!-- #884 -->
+- connect called again for the session the agent is in answers "already connected" with what to call instead, and no longer resends the guide. <!-- #889 -->
+- `--tools basic` lists 16 tools for small local models without hiding what they can do; a wrong tool name answers with the right one; where_are_users answers on the local bridge; a list or object argument sent as text is read as what the tool expects (a number or a switch sent as text is read by the app, which names what it read). <!-- #887 -->
+- `--tools compact` for the local bridge: the connector's short family list, about 49.6k tokens instead of 106.5k; list_scene no longer lists default values. <!-- #872 -->
+- Person questions (Undo, Play, game presses, hand-over) are answered per connection for apps without a name of their own; the tool listing no longer names the allow-everything preference while its flag is off. <!-- #874 -->
+
+### Fixed
+- Multiplayer: when someone opens another scene, its nodes now arrive whole; before, a node you had edited since joining could keep your old values (for a game, the previous game's rules kept running). <!-- #896 -->
+- Multiplayer: node values you edit while another person's nodes are arriving are no longer lost when they open a scene or copy a flow in that moment, or when their answer never came. <!-- #898 -->
+- Multiplayer: a flow copied with a duplicated or imported object, and a flow brought back by undoing its delete, now reach other people at once. <!-- #900 -->
+
+### Tests and CI
+- e2e reloads wait for the app's boot state (120 s on remote slots, 30 s locally) and log boot times; about 25 suites whose timeout was silently ignored now honour it. <!-- #886 -->
+- New rendered-picture lighting test (light-pixels) catches light through closed walls, the stale Cinematic sun and the far-caster cut-off. <!-- #895 -->
+- Tests: constraints s5 matches production's solved pose; workspace-layouts waits for outcomes instead of fixed sleeps; game-graphs-peers waits for the round to set up. <!-- #894 -->
+- Unit run no longer exits 1 under load from rapier finalizer errors leaked by the warmupOnce counterfactual. <!-- #901 -->
+- checkSvgText timing test uses CPU time and a looser bound. <!-- #905 -->
+- Five mesh suites (auto-quality-notice, mesh-edit-materials, mesh-fixes-round2/3, mesh-pivot-gizmo) follow 1.93.0 (tests only). <!-- #921 -->
+- New e2e agent-relay-refuse and a connector row: a relayed destructive request is refused or confirmed. <!-- #888 -->
+
 ## 1.93.0 — Agents together
 
 ### Agents working side by side

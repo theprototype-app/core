@@ -624,11 +624,7 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-<<<<<<< HEAD
-	const inputSchema = slimSchema(dietSchema(NO_DEFAULTS.has(t.name) ? withoutDefaults(t.inputSchema) : t.inputSchema, DIET.ownField, '', DIET.inner, whole));
-=======
-	const inputSchema = leanFields(t.name, slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole)));
->>>>>>> origin/lane/build-one-call
+	const inputSchema = leanFields(t.name, slimSchema(dietSchema(NO_DEFAULTS.has(t.name) ? withoutDefaults(t.inputSchema) : t.inputSchema, DIET.ownField, '', DIET.inner, whole)));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'More: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };

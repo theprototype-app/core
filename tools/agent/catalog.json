@@ -156,7 +156,7 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot's at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -471,6 +471,347 @@
 								"kind"
 							]
 						}
+					},
+					"groups": {
+						"type": "array",
+						"maxItems": 50,
+						"description": "a build: groups made from this call's names (or object uuids), children first",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"members": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "names from this call (objects or groups) or object uuids"
+								},
+								"pivot": {
+									"description": "create_pivot's at: [x, y, z] world metres or \"center\" / \"bottom\" / \"top\"; omit = a plain group"
+								}
+							},
+							"required": [
+								"name",
+								"members"
+							]
+						}
+					},
+					"rig": {
+						"type": "array",
+						"maxItems": 32,
+						"description": "a build: rig set's constraints, by this call's names",
+						"items": {
+							"type": "object",
+							"properties": {
+								"object": {
+									"type": "string",
+									"description": "what moves: uuid or exact name"
+								},
+								"part": {
+									"type": "string",
+									"description": "a bone or named part inside it (the IK tip)"
+								},
+								"id": {
+									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"look_at",
+										"copy",
+										"parent",
+										"limit",
+										"two_bone_ik",
+										"ik_chain",
+										"walk",
+										"servo",
+										"stroke",
+										"damped_follow",
+										"spring_chain"
+									]
+								},
+								"target": {
+									"type": "string",
+									"description": "uuid or exact name"
+								},
+								"target_part": {
+									"type": "string"
+								},
+								"aim": {
+									"type": "string",
+									"enum": [
+										"+x",
+										"-x",
+										"+y",
+										"-y",
+										"+z",
+										"-z"
+									],
+									"description": "look_at: axis that points (default +z; a Cylinder is y)"
+								},
+								"up": {
+									"type": "string",
+									"enum": [
+										"+x",
+										"-x",
+										"+y",
+										"-y",
+										"+z",
+										"-z"
+									]
+								},
+								"position": {
+									"type": "boolean",
+									"description": "copy channels (default position + rotation)"
+								},
+								"rotation": {
+									"type": "boolean"
+								},
+								"scale": {
+									"type": "boolean"
+								},
+								"x": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 2,
+									"maxItems": 2,
+									"description": "limit: [min, max] degrees"
+								},
+								"y": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 2,
+									"maxItems": 2,
+									"description": "limit: [min, max] degrees"
+								},
+								"z": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 2,
+									"maxItems": 2,
+									"description": "limit: [min, max] degrees"
+								},
+								"pole": {
+									"type": "string",
+									"description": "two_bone_ik: an object (uuid or name) the knee / elbow points at"
+								},
+								"pole_part": {
+									"type": "string"
+								},
+								"tip_rotation": {
+									"type": "boolean"
+								},
+								"joints": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 16,
+									"description": "ik_chain: how many parents bend (2-16); spring_chain: the bones above part"
+								},
+								"stride": {
+									"type": "number"
+								},
+								"step_height": {
+									"type": "number"
+								},
+								"step_time": {
+									"type": "number",
+									"description": "walk: seconds a step takes"
+								},
+								"follow": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1
+								},
+								"ik": {
+									"type": "string",
+									"enum": [
+										"auto",
+										"two_bone",
+										"chain"
+									]
+								},
+								"to": {
+									"type": "number",
+									"description": "servo: target degrees (length: m)"
+								},
+								"speed": {
+									"type": "number"
+								},
+								"axis": {
+									"type": "string",
+									"enum": [
+										"x",
+										"y",
+										"z"
+									]
+								},
+								"ease": {
+									"type": "string",
+									"enum": [
+										"smooth",
+										"linear",
+										"ease in",
+										"ease out"
+									]
+								},
+								"end": {
+									"type": "string",
+									"description": "stroke: the rod end"
+								},
+								"range": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 2,
+									"maxItems": 2,
+									"description": "servo [min, max]; stroke [shortest, longest] m"
+								},
+								"mode": {
+									"type": "string",
+									"enum": [
+										"distance",
+										"clock",
+										"angle",
+										"length"
+									],
+									"description": "walk: distance | clock (clock = same feet for everyone); servo: angle | length"
+								},
+								"damp": {
+									"type": "number",
+									"minimum": 0.01,
+									"maximum": 5
+								},
+								"stiffness": {
+									"type": "number",
+									"minimum": 1,
+									"maximum": 2000
+								},
+								"damping": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 2
+								},
+								"gravity": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 5
+								},
+								"max_offset": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 5
+								},
+								"weight": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1
+								},
+								"mute": {
+									"type": "boolean"
+								}
+							}
+						}
+					},
+					"clip": {
+						"type": "object",
+						"description": "a build: ONE animate_parts parts clip, written last",
+						"properties": {
+							"object": {
+								"type": "string",
+								"description": "the model: its uuid (from list_scene) or exact name"
+							},
+							"clip": {
+								"type": "string",
+								"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use; clip: the clip to read"
+							},
+							"tracks": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"part": {
+											"type": "string",
+											"description": "the part (child node) name"
+										},
+										"keys": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"t": {
+														"type": "number",
+														"description": "seconds"
+													},
+													"pos": {
+														"type": "array",
+														"items": {
+															"type": "number"
+														}
+													},
+													"rot": {
+														"type": "array",
+														"items": {
+															"type": "number"
+														}
+													},
+													"scale": {
+														"type": "array",
+														"items": {
+															"type": "number"
+														}
+													}
+												},
+												"required": [
+													"t"
+												]
+											}
+										}
+									},
+									"required": [
+										"part",
+										"keys"
+									]
+								}
+							},
+							"loop": {
+								"type": "boolean",
+								"description": "repeat (default true); false = play once and hold"
+							},
+							"mode": {
+								"type": "string",
+								"enum": [
+									"relative",
+									"absolute"
+								]
+							},
+							"play": {
+								"type": "boolean",
+								"description": "start it now (default true)"
+							}
+						},
+						"required": [
+							"object",
+							"tracks"
+						]
+					},
+					"onError": {
+						"type": "string",
+						"enum": [
+							"skip",
+							"stop",
+							"rollback"
+						],
+						"description": "a build: what a failure while running does (default rollback with groups / rig / clip)"
 					}
 				},
 				"required": []
@@ -7133,7 +7474,7 @@
 					},
 					"video": {
 						"type": "object",
-						"description": "instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library"
+						"description": "instead of a photo: film a sequence {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} into the Library (file = a .vtt beside it)"
 					}
 				}
 			},
@@ -7678,7 +8019,7 @@
 						"items": {
 							"type": "object"
 						},
-						"description": "tracks: {kind: camera | clip | audio | event | caption | title | video, name?, items} or a property track. caption items {t, dur, text, speaker?}; title {t, dur, text, sub?, preset: title|lower|caption|corner|end}; video {t, dur, clip: a Library video or image, fit?, opacity?, gain?}; any item with a length may take trans {kind: crossfade|fade|dip|wipe, dur} and fadeOut"
+						"description": "tracks: {kind: camera | clip | audio | event | caption | title | video, name?, items} or a property track. caption items {t, dur, text, speaker?}; title {t, dur, text, sub?, preset: title|lower|caption|corner|end}; video {t, dur, clip: a Library video or image, fit?, opacity?, gain?}; any item with a length may take trans {kind: crossfade|fade|dip|wipe, dur} and fadeOut (on a sound: its fade in / out); audio and video items take vol [{t: seconds into the item, v: 0..2}] (a volume curve); an audio / video track takes voice: true (dialogue) and duck: 0..1 (drops to that level while dialogue plays: music under a voice)"
 					},
 					"style": {
 						"description": "a style sheet its property keys play in, or its Library path"
@@ -7742,7 +8083,7 @@
 						"items": {
 							"type": "object"
 						},
-						"description": "{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name, text, speaker, sub, preset, fit, opacity, trans, fadeOut; null takes trans / fadeOut off) or a track (name, muted, keys, replace: true = all its keys)"
+						"description": "{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name, text, speaker, sub, preset, fit, opacity, trans, fadeOut, vol; null takes trans / fadeOut / vol off) or a track (name, muted, voice, duck (false = off), keys, replace: true = all its keys)"
 					},
 					"remove": {
 						"type": "array",
@@ -10764,7 +11105,7 @@
 			{
 				"name": "create_objects",
 				"title": "Add objects",
-				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. More: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11012,6 +11353,22 @@
 									"kind"
 								]
 							}
+						},
+						"groups": {
+							"type": "array"
+						},
+						"rig": {
+							"type": "array"
+						},
+						"clip": {
+							"type": "object"
+						},
+						"onError": {
+							"enum": [
+								"skip",
+								"stop",
+								"rollback"
+							]
 						}
 					},
 					"required": []

@@ -520,6 +520,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['update_objects: confirmId in updates', 'top = the person\'s press for taking objects out of view (102b); in updates = the "scene" row\'s own question'],
 		['update_objects: wait in updates', 'with the top confirmId vs with a "scene" row\'s confirmId'],
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
+		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
+		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
 		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],

@@ -503,6 +503,8 @@ export class PeerConnection {
 		/** F-5: peers the host removed from an automatic admission — their re-dials are
 		 * refused for the rest of this tab's session, guests setting or not @type {Set<string>} */
 		this.removedPeers = new Set();
+		/** agentchat-via-host: the peers whose agent kind this host already re-shared (once per peer) @type {Set<string>} */
+		this.kindReshared = new Set();
 		/** @type {Set<string>} peers we mean to exchange FULL STATE with — the
 		 * host we're joining (requestConnect) or a joiner we approved. Mesh-fill
 		 * dials (the `hosts` flow) don't request state, and an adopted inbound
@@ -1981,7 +1983,10 @@ export class PeerConnection {
 					// agentchat-via-host: THE HOST re-shares the list when a peer's kind first shows (its own row, after the
 					// approval's row went out without it): a peer that joined earlier and has no link to the newcomer hears
 					// of the kind from nobody else, and would not know the newcomer is an agent it can reach through the host
-					if (!get(sessionHost) && kindBefore !== 'agent' && /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind === 'agent') {
+					// once per peer: a row that goes back and forth is not re-shared again (bounded, oldest dropped)
+					if (!get(sessionHost) && kindBefore !== 'agent' && !this.kindReshared.has(conn.peer) && /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind === 'agent') {
+						this.kindReshared.add(conn.peer);
+						if (this.kindReshared.size > 256) this.kindReshared.delete(this.kindReshared.values().next().value);
 						this.broadcast({ type: 'userdata', userdata: shareableRosterRows(get(userdata), get(waitingForApproval)) });
 					}
 					// 80a R1: roster changes are tied to the connection that made them

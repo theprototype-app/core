@@ -81,7 +81,8 @@ export function createChatRelay(facts, now = Date.now) {
 		if (!isId(from) || !isId(data.relayTo)) return no('shape');
 		if (data.from !== undefined && low(data.from) !== from) return no('forged from');
 		if (to === from || to === me) return no('target');
-		for (const k of Object.keys(data)) if (!HOP1_FIELDS.has(k)) return no('field ' + k);
+		// one fixed word: the refusal counts are keyed by it, never by a name a peer wrote
+		for (const k of Object.keys(data)) if (!HOP1_FIELDS.has(k)) return no('field');
 		if (!isId(data.id) || !isId(data.chatId)) return no('shape');
 		if (typeof data.text !== 'string' || !data.text || data.text.length > RELAY_TEXT_MAX) return no('text');
 		const toWord = low(data.to);

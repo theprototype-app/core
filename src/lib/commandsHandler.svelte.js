@@ -1094,6 +1094,12 @@ function enqueueIngest(args) {
             ingestDraining = true;
             beginSceneBatch();
             void drainIngest();
+        } else if (!ingestHeld) {
+            // ljs-row1-load: a job that arrives while the drainer AWAITS a parse starts its own parse now. The look-ahead
+            // ran only when a job was taken, so glTF objects arriving one message at a time behind a glTF head (a late
+            // join's textured meshes: every one after the plain ones) waited for the head to land, then parsed eight
+            // at a time: they landed in steps, each a full parse behind the last.
+            lookAheadIngest();
         }
     });
 }

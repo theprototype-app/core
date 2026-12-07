@@ -92,8 +92,17 @@ h.run(async () => {
 
 	h.check(!crashed, `the tab survives ${RELOADS} reloads (${crashed || 'all of them'})`);
 	h.check(new Set(rows.map((r) => r.origin)).size === rows.length, `premise: each sample is a fresh document (${new Set(rows.map((r) => r.origin)).size} distinct of ${rows.length})`);
-	// growth from the FIRST reload on: reload 0 -> 1 warms caches every app has
-	const from = rows[1] ?? rows[0];
+	// growth from the SECOND reload on. Reload 0 -> 1 warms caches every app has; the THIRD document (reload 2) is
+	// Chromium's "hot" load, which (by its timing) takes the V8 code cache into the heap ONCE: a step that is flat after it
+	// and grows with the app's code (v1.94.0: 42.1 -> 64.7 MB at reload 2, then flat; 1.95 with #860: 43.1 -> 69.7).
+	// Counted in the slope it read as 5.3 MB/reload over 5 reloads, but it is no leak (195-reds-fix). The step gets
+	// its own, looser bound; the slope is measured from reload 2, where a real leak (29 MB/reload) still shows.
+	const MAX_HOT_STEP_MB = Number(process.env.MAX_HOT_STEP_MB || 40);
+	if (rows[1] && rows[2]) {
+		const step = rows[2].heapMB - rows[1].heapMB;
+		h.check(step <= MAX_HOT_STEP_MB, `the one-time code-cache step at reload 2 is <= ${MAX_HOT_STEP_MB} MB (${step.toFixed(1)} MB)`);
+	}
+	const from = rows[2] ?? rows[1] ?? rows[0];
 	const last = rows[rows.length - 1];
 	const n = Math.max(1, last.reload - from.reload);
 	const heapPer = (last.heapMB - from.heapMB) / n;

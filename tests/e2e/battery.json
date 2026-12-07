@@ -1331,6 +1331,7 @@
 		"texture-leak": 56,
 		"theme-import": 11,
 		"theme-text-sweep": 82,
+		"theme-token-values": 60,
 		"theme-tokens": 7,
 		"themed-select": 24,
 		"themes": 120,

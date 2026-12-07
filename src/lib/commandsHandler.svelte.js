@@ -11,7 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
-import { receiveSubdiv } from '$lib/subdivProp'
+import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
 import { voicePeerDisconnected } from '$lib/voiceChat'
 import { physicsPeerDisconnected, physicsShapeChanged } from '$lib/physics'
 import { dropPeerCursor } from '$lib/nodesHandler'
@@ -735,6 +735,9 @@ export async function objectParameters(data, from = 'peer') {
     } else if (data.parameter == 'subdiv') {
         // fw-mesh-features: subdivision is a property; every peer derives the surface from cage + levels
         receiveSubdiv(data);
+    } else if (data.parameter == 'modifiers') {
+        // modifier-stack: the stack is a property too; every peer evaluates it over its own copy of the mesh
+        receiveModifiers(data);
     } else if (data.parameter == 'physics') {
         // P-A: userData.physics is the source of truth for the Inspector-set
         // body params (mode/mass/restitution/friction/collider); null = cleared

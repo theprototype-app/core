@@ -12,10 +12,11 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene } from '../stores/sceneStore';
-import { geometryArrays, storedPartition } from './meshKernel/geometry.js';
+import { geometryArrays, storedPartition, plainAttribute, storedEdgeChannel } from './meshKernel/geometry.js';
+import { evaluateModifiers, normalizeModifier, MODIFIER_TYPES } from './meshOps/modifiers.js';
 import { buildSurfaceArrays, columnsOfPositions, writeCorners, unpackSurface } from './meshKernel/subdivSurface.js';
 import { derivedFacesOf } from './triFrameEdit';
-import { storeFaces } from './meshTopology';
+import { storeFaces, storeEdges } from './meshTopology';
 import { evaluate, computeNormals, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
@@ -48,7 +49,9 @@ let previewDrop = 0;
 /** @type {ReturnType<typeof createPreviewGovernor> | null} */
 let previewGov = null;
 /** test / bench counters: full refiner builds and incremental refreshes */
-const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0, workerBuilds: 0, workerDiscards: 0, lastPostMs: 0, lastLandMs: 0 };
+const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0, workerBuilds: 0, workerDiscards: 0, lastPostMs: 0, lastLandMs: 0, stackBuilds: 0, lastStackMs: 0 };
+/** modifier-stack: has this object anything derived to draw (a subdivision, a modifier stack or both)? @param {any} o */
+const derived = (o) => deps.subdivOf(o) || deps.modifiersOf?.(o);
 /** @type {any[]} cage geometries emptied for this render, with their counts */
 const hidden = [];
 /** @type {number | null} test / device-row override of the quad budget */
@@ -215,8 +218,7 @@ export function setPreviewDropForTest(n, o = {}) {
 /** @param {any} object */
 export function sync(object) {
 	if (!deps) return;
-	const sd = deps.subdivOf(object);
-	if (!sd || !deps.isSubdivisible(object)) return drop(object.uuid);
+	if (!derived(object) || !deps.isSubdivisible(object)) return drop(object.uuid);
 	const e = entries.get(object.uuid);
 	if (e) {
 		e.object = object;
@@ -237,7 +239,7 @@ export function reconcile() {
 	/** @type {Set<string>} */
 	const seen = new Set();
 	group.traverse((/** @type {any} */ n) => {
-		if (deps.subdivOf(n) && deps.isSubdivisible(n)) {
+		if (derived(n) && deps.isSubdivisible(n)) {
 			seen.add(n.uuid);
 			const e = entries.get(n.uuid);
 			if (!e || e.object !== n) sync(n);
@@ -253,6 +255,8 @@ function drop(uuid) {
 	entries.delete(uuid);
 	e.pending = null;
 	dropSurface(e);
+	e.stackGeo?.dispose();
+	e.stackGeo = null;
 	deps?.subdivDisplay.update((/** @type {any} */ m) => {
 		const { [uuid]: _, ...rest } = m;
 		return rest;
@@ -401,7 +405,32 @@ function inEditMesh(object) {
 function rebuild(e) {
 	const object = e.object;
 	const sd = deps.subdivOf(object);
-	const geo = object.geometry;
+	const cage = object.geometry;
+	const cageOnly = cageOnlyFor(object);
+	// modifier-stack: the stack's result stands in for the cage from here on (the cage itself when there is no
+	// stack, when it could not be evaluated, or while Cage only is on)
+	const mods = deps.modifiersOf?.(object) ?? null;
+	if (!mods && e.stackKey != null) clearStack(e);
+	const geo = (!cageOnly && mods && stackGeometry(e, object, mods)) || cage;
+	if (!sd) {
+		// modifiers only: the stack geometry IS the drawn surface
+		e.pending = null;
+		e.live = null;
+		e.key = null;
+		e.shown = 0;
+		if (geo === cage) dropSurface(e);
+		else if (e.surface?.geometry !== geo) {
+			dropSurface(e);
+			mount(e, geo);
+		}
+		const sig = e.stackKey + ':' + (geo === cage);
+		if (e.pubSig !== sig) {
+			e.pubSig = sig;
+			deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: 0, shown: 0, why: '', quads: 0, ...modInfo(e) } }));
+		}
+		return;
+	}
+	e.pubSig = null;
 	// a cage with no STORED partition gets the derived one stored, once (the documented order of trust: derived once
 	// and stored). Every peer derives it from the same cage, so all agree; without it a drag that pulls a corner off
 	// its plane re-derives different faces each frame (and on each peer differently from the dragger's session).
@@ -409,7 +438,6 @@ function rebuild(e) {
 	// a Worker build is on its way: what is drawn stays drawn until it lands (`landed` checks it is still wanted)
 	if (e.pending) return;
 	const budget = quadBudget();
-	const cageOnly = cageOnlyFor(object);
 	const topo = topologyKey(geo, sd.levels, sd.uv, budget, previewDrop, cageOnly);
 	const posVersion = geo.attributes.position.version;
 	if (e.key === topo && e.posVersion === posVersion) return;
@@ -460,7 +488,7 @@ function rebuild(e) {
 			why = 'could not be subdivided: the cage is shown';
 		}
 	}
-	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why, quads: e.shown > 0 ? (e.quads ?? 0) : 0 } }));
+	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why, quads: e.shown > 0 ? (e.quads ?? 0) : 0, ...modInfo(e) } }));
 }
 
 /** @param {any} object */
@@ -472,13 +500,12 @@ function cageOnlyFor(object) {
 function dropSurface(e) {
 	if (!e.surface) return;
 	e.surface.removeFromParent();
-	e.surface.geometry.dispose();
+	if (e.surface.geometry !== e.stackGeo) e.surface.geometry.dispose();
 	e.surface = null;
 }
 
-/** a finished build (page or Worker) becomes the entry's drawn surface @param {any} e @param {any} built */
-function install(e, built) {
-	const geometry = geometryFromSurface(built);
+/** @param {any} e @param {any} geometry */
+function mount(e, geometry) {
 	const surface = new THREE.Mesh(geometry, e.object.material);
 	surface.name = 'subdiv-surface';
 	surface.userData.__helper = true;
@@ -486,6 +513,119 @@ function install(e, built) {
 	surface.matrixWorldAutoUpdate = false;
 	surface.raycast = () => {};
 	e.surface = surface;
+	e.quads = 0;
+}
+
+// ---- modifier-stack (1.96): the stack geometry --------------------------------------------------------------------
+// meshOps/modifiers.js evaluates the stored stack over the cage; the result is a plain soup geometry with its face
+// partition and marks stored, so the subdivision build reads it exactly as it reads a cage. Cached per entry on
+// everything the evaluation reads; a cage edit re-evaluates the whole stack (no in-place path).
+
+/** input triangles over which a stack is not evaluated for drawing (the mesh is drawn as it is, with the words) */
+export const MODIFIER_TRIS_MAX = 200_000;
+
+/** a cage as the evaluator's soup @param {any} geometry */
+export function cageSoup(geometry) {
+	let positions = plainAttribute(geometry.attributes.position).array;
+	let uvs = geometry.attributes.uv ? plainAttribute(geometry.attributes.uv).array : null;
+	if (geometry.index) {
+		const index = plainAttribute(geometry.index).array;
+		const p = new Float32Array(index.length * 3);
+		const u = uvs ? new Float32Array(index.length * 2) : null;
+		for (let c = 0; c < index.length; c++) {
+			const v = index[c];
+			p[c * 3] = positions[v * 3];
+			p[c * 3 + 1] = positions[v * 3 + 1];
+			p[c * 3 + 2] = positions[v * 3 + 2];
+			if (u && uvs) {
+				u[c * 2] = uvs[v * 2];
+				u[c * 2 + 1] = uvs[v * 2 + 1];
+			}
+		}
+		positions = p;
+		uvs = u;
+	}
+	return { positions, uvs, groups: geometry.groups?.length ? geometry.groups : null, faces: storedPartition(geometry) ?? derivedFacesOf(geometry, null), edges: storedEdgeChannel(geometry) };
+}
+
+/** an evaluated soup as a geometry (flat normals, partition and marks stored) @param {any} out @param {boolean} slots */
+export function geometryFromSoup(out, slots) {
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.BufferAttribute(out.positions, 3));
+	if (out.uvs) g.setAttribute('uv', new THREE.BufferAttribute(out.uvs, 2));
+	if (out.groups) for (const gr of out.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+	else if (slots) g.addGroup(0, out.positions.length / 3, 0);
+	g.computeVertexNormals();
+	storeFaces(g, out.faces);
+	if (out.edges) storeEdges(g, out.edges);
+	g.computeBoundingSphere();
+	g.computeBoundingBox();
+	return g;
+}
+
+/** @param {any} geo @param {any[]} mods */
+function stackKey(geo, mods) {
+	const p = geo.attributes.position;
+	const t = geo.userData?.__topo;
+	return `${geo.uuid}:${p.version}:${p.count}:${geo.index?.version ?? -1}:${t?.counts?.length ?? -1}:${t?.tris?.length ?? -1}:${geo.attributes.uv?.version ?? -1}:${geo.groups?.length ?? 0}:${edgesKey(geo)}:${JSON.stringify(mods)}`;
+}
+
+/** the stack's geometry for `object` (cached on `e`), or null when it could not be made: draw the mesh as it is
+ * @param {any} e @param {any} object @param {any[]} mods */
+function stackGeometry(e, object, mods) {
+	const cage = object.geometry;
+	const key = stackKey(cage, mods);
+	if (e.stackKey === key) return e.stackGeo ?? null;
+	const old = e.stackGeo;
+	e.stackKey = key;
+	e.stackGeo = null;
+	e.stackNotes = [];
+	const t0 = performance.now();
+	try {
+		const tris = (cage.index ? cage.index.count : cage.attributes.position.count) / 3;
+		if (tris > MODIFIER_TRIS_MAX) e.stackNotes = ['not shown: the mesh has over ' + MODIFIER_TRIS_MAX.toLocaleString('en-US') + ' triangles'];
+		else {
+			const out = evaluateModifiers(cageSoup(cage), mods);
+			e.stackNotes = out.notes;
+			if (out.positions.length) e.stackGeo = geometryFromSoup(out, Array.isArray(object.material));
+		}
+	} catch (err) {
+		console.warn('[modifiers] the stack could not be evaluated; the mesh is drawn as it is', err);
+		e.stackNotes = ['could not be evaluated: the mesh is shown as it is'];
+	}
+	if (old) {
+		if (e.surface?.geometry === old) {
+			e.surface.removeFromParent();
+			e.surface = null;
+		}
+		old.dispose();
+	}
+	counts.stackBuilds++;
+	counts.lastStackMs = performance.now() - t0;
+	return e.stackGeo;
+}
+
+/** @param {any} e */
+function clearStack(e) {
+	if (e.stackGeo && e.surface?.geometry === e.stackGeo) {
+		e.surface.removeFromParent();
+		e.surface = null;
+	}
+	e.stackGeo?.dispose();
+	e.stackGeo = null;
+	e.stackKey = null;
+	e.stackNotes = [];
+}
+
+/** what the property rows print about the stack @param {any} e */
+function modInfo(e) {
+	return e.stackKey != null ? { mods: { triangles: e.stackGeo ? e.stackGeo.attributes.position.count / 3 : 0, notes: e.stackNotes ?? [] } } : {};
+}
+
+/** a finished build (page or Worker) becomes the entry's drawn surface @param {any} e @param {any} built */
+function install(e, built) {
+	const geometry = geometryFromSurface(built);
+	mount(e, geometry);
 	e.quads = built.quads;
 	e.live = { R: built.refiner, pos: built.pos, nrm: built.nrm, geometry, srcCol: built.srcCol };
 }
@@ -609,7 +749,8 @@ function landed(data) {
 		return;
 	}
 	const object = e.object;
-	const geo = object.geometry;
+	const mods = deps?.modifiersOf?.(object) ?? null;
+	const geo = (mods && !cageOnlyFor(object) && stackGeometry(e, object, mods)) || object.geometry;
 	const sd = deps?.subdivOf(object);
 	// still the build the cage wants? (an edit, a level change or a mark while it ran = build again next frame)
 	if (!sd || topologyKey(geo, sd.levels, sd.uv, quadBudget(), previewDrop, cageOnlyFor(object)) !== job.key) {
@@ -633,7 +774,7 @@ function landed(data) {
 		else e.key = null;
 	}
 	counts.lastLandMs = performance.now() - t0; // and to take the result
-	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why: e.why, quads: e.quads ?? 0 } }));
+	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why: e.why, quads: e.quads ?? 0, ...modInfo(e) } }));
 }
 
 /** is `object` still under objectsGroup, and visible all the way up? @param {any} object @param {any} group */
@@ -658,7 +799,7 @@ function beforeRender(_r, scene) {
 	for (const e of entries.values()) {
 		const object = e.object;
 		const state = liveAndVisible(object, group);
-		if (state < 0 || !deps.subdivOf(object)) {
+		if (state < 0 || !derived(object)) {
 			scanSoon = true;
 			if (e.surface) e.surface.visible = false;
 			continue;
@@ -735,12 +876,17 @@ export async function applySubdivision(uuid) {
 	const sd = object ? deps.subdivOf(object) : null;
 	if (!object || !sd) return { ok: false, error: 'this object has no subdivision to apply' };
 	const fe = await deps.loadFaceEdit();
-	const geo = object.geometry;
-	const triCount = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
-	const all = Array.from({ length: triCount }, (_, i) => i);
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	try {
+		// modifier-stack: the stack sits UNDER the subdivision, so it goes into the mesh first (same undo step)
+		if (deps.modifiersOf?.(object)) {
+			const m = await applyModifiers(uuid, null);
+			if (!m.ok) return m;
+		}
+		const geo = object.geometry;
+		const triCount = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+		const all = Array.from({ length: triCount }, (_, i) => i);
 		const r = fe.faceOpOnObject(uuid, 'subdivide_smooth', all, { levels: sd.levels });
 		if (!r.ok) return r;
 		deps.setSubdivision(uuid, null);
@@ -759,14 +905,22 @@ export async function applySubdivision(uuid) {
  */
 export function subdivExportGeometry(object) {
 	const sd = deps?.subdivOf(object);
-	if (!sd || !deps.isSubdivisible(object)) return null;
+	const mods = deps?.modifiersOf?.(object) ?? null;
+	if ((!sd && !mods) || !deps.isSubdivisible(object)) return null;
+	// modifier-stack: the stack's result is what a file gets (and what the subdivision is built over)
+	let base = object.geometry;
+	if (mods) {
+		const e = entries.get(object.uuid);
+		base = stackGeometry(e && e.object === object ? e : {}, object, mods) ?? base;
+	}
+	if (!sd) return base === object.geometry ? null : base;
 	const shown = get(deps.subdivDisplay)[object.uuid]?.shown;
 	if (shown === sd.levels) {
 		const g = surfaceGeometry(object);
 		if (g) return g;
 	}
 	try {
-		return buildSurfaceGeometry(object.geometry, sd.levels, sd.uv, Array.isArray(object.material)).geometry;
+		return buildSurfaceGeometry(base, sd.levels, sd.uv, Array.isArray(object.material)).geometry;
 	} catch (err) {
 		console.warn('[subdiv] export: the surface could not be built; the cage is written', err);
 		return null;
@@ -782,8 +936,49 @@ export function subdivExportPatches(roots) {
 		root?.traverse?.((/** @type {any} */ n) => {
 			const g = subdivExportGeometry(n);
 			if (!g) return;
-			const { subdiv: _drop, ...userData } = n.userData;
+			const { subdiv: _drop, modifiers: _stack, ...userData } = n.userData;
 			patch.set(n, { geometry: g, userData });
 		});
 	return patch;
+}
+
+// ---- modifier-stack (1.96): the editor-only half of the stack (Apply, the words) -----------------------------------
+
+export { normalizeModifier, MODIFIER_TYPES };
+
+/** a stack as stored: every entry normalized, unknown ones dropped, at most the cap @param {any} list @returns {any[]} */
+export function normalizeStack(list) {
+	return (Array.isArray(list) ? list : []).map(normalizeModifier).filter(Boolean).slice(0, 8);
+}
+
+/** what a stack would make of this object's mesh, without touching it (the agent's dry run and the tests)
+ * @param {any} object @param {any[]} stack @returns {{ triangles: number, faces: number, notes: string[] }} */
+export function measureStack(object, stack) {
+	const out = evaluateModifiers(cageSoup(object.geometry), stack);
+	return { triangles: out.positions.length / 9, faces: out.faces.length, notes: out.notes };
+}
+
+/**
+ * Apply: entry `index` alone (as if it were first), or with null every enabled entry in order, becomes the mesh and
+ * leaves the stack: ONE undo step (a batch unless the caller already holds one).
+ * @param {string} uuid @param {number | null} [index]
+ * @returns {Promise<{ ok: true, triangles: number } | { ok: false, error: string }>}
+ */
+export async function applyModifiers(uuid, index = null) {
+	const object = get(deps.objectsGroup)?.getObjectByProperty('uuid', uuid);
+	const mods = object ? deps.modifiersOf?.(object) : null;
+	if (!object || !mods) return { ok: false, error: 'this object has no modifier to apply' };
+	if (index !== null && !mods[index]) return { ok: false, error: 'no modifier at position ' + (Number(index) + 1) + ' (the stack has ' + mods.length + ')' };
+	const list = index === null ? mods : [{ ...mods[index], off: false }];
+	const fe = await deps.loadFaceEdit();
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
+	try {
+		const r = fe.commitWholeMesh(uuid, () => evaluateModifiers(cageSoup(object.geometry), list));
+		if (!r.ok) return r;
+		deps.setModifiers(uuid, index === null ? null : mods.filter((/** @type {any} */ _m, /** @type {number} */ i) => i !== index));
+		return { ok: true, triangles: r.triangles };
+	} finally {
+		if (own) endHistoryBatch(index === null ? 'Apply modifiers' : 'Apply modifier');
+	}
 }

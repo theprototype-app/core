@@ -687,6 +687,24 @@ export const VALIDATORS = {
 				(d.subdiv === null ||
 					(!!d.subdiv && typeof d.subdiv === 'object' && Number.isInteger(d.subdiv.levels) && d.subdiv.levels >= 0 && d.subdiv.levels <= 3 && (d.subdiv.uv === undefined || d.subdiv.uv === 'linear' || d.subdiv.uv === 'smooth')))
 			);
+		// modifier-stack: null (none) or a short list of flat entries (normalized where they are evaluated)
+		if (d.parameter === 'modifiers')
+			return (
+				isUuid(d.uuid) &&
+				(d.modifiers === null ||
+					(isArray(d.modifiers) &&
+						d.modifiers.length <= 8 &&
+						d.modifiers.every(
+							(/** @type {any} */ m) =>
+								!!m &&
+								typeof m === 'object' &&
+								!isArray(m) &&
+								typeof m.type === 'string' &&
+								m.type.length <= 16 &&
+								Object.keys(m).length <= 8 &&
+								Object.values(m).every((v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 16))
+						)))
+			);
 		if (d.parameter === 'clipRefs')
 			return (
 				isUuid(d.uuid) &&

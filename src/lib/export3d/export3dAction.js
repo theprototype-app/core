@@ -173,6 +173,7 @@ export function exportScene(uuids) {
 				if (!surface) return;
 				o.geometry = surface;
 				delete o.userData.subdiv;
+				delete o.userData.modifiers;
 			});
 			root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
 			/** @type {any[]} */

@@ -621,7 +621,7 @@
 			if (!node.isMesh) return;
 			selection.add(node);
 			// fw-mesh-features: a subdivided mesh draws its SURFACE (a scene-root sibling), not the cage
-			const surface = view && node.userData?.subdiv ? view.surfaceOf(node.uuid) : null;
+			const surface = view && (node.userData?.subdiv || node.userData?.modifiers) ? view.surfaceOf(node.uuid) : null;
 			if (surface) selection.add(surface);
 		});
 	}

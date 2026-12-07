@@ -8913,6 +8913,26 @@ export function facePartitionOf(geometry) {
 	return { tris, partition };
 }
 
+/**
+ * modifier-stack: commit a whole-mesh result computed elsewhere (Apply of a modifier stack). `make()` returns the
+ * state (positions / uvs / groups / faces / edges); one meshgeo commit, the caller's batch makes the undo step.
+ * @param {string} uuid @param {() => any} make
+ * @returns {{ok: true, triangles: number} | {ok: false, error: string}}
+ */
+export function commitWholeMesh(uuid, make) {
+	interruptOpAdjust();
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return { ok: false, error: 'not a mesh' };
+	const { tris } = facePartitionOf(object.geometry);
+	const before = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(object.geometry) };
+	const out = make();
+	if (!out.positions.length) return { ok: false, error: 'the result has no faces' };
+	if (out.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(out.positions.length, 'edit') };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, edges: out.edges };
+	if (!commitMeshGeoTriple(uuid, before, after)) return { ok: false, error: 'the edit could not be committed' };
+	return { ok: true, triangles: out.positions.length / 9 };
+}
+
 /** the face ops faceOpOnObject runs */
 export const OBJECT_FACE_OPS = /** @type {const} */ (['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', 'duplicate']);
 

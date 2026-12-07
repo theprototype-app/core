@@ -4430,6 +4430,8 @@
 						>
 					{/if}
 				</Section>
+				<!-- modifier-stack (1.96): Mirror / Bevel / Solidify, a lazy chunk -->
+				{#await import('./inspector/ModifiersSection.svelte') then m}<m.default object={$selectedObject} />{/await}
 			{/if}
 
 			{#if geoParams?.gtype === 'Vector' && !meshEditedLock && !multiCount}

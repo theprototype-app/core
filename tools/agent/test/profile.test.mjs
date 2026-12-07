@@ -22,7 +22,8 @@ const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 
 // --- pure ---
 check('parseProfile: default full, basic, a bad value refused', parseProfile(undefined) === 'full' && parseProfile('basic') === 'basic' && (() => { try { parseProfile('tiny'); return false; } catch (e) { return /full or basic/.test(e.message); } })());
-check('BASIC_TOOLS: the 16 of the local-tool-profile proposal', BASIC_TOOLS.length === 16 && BASIC_TOOLS.includes('what_can_you_do'));
+check('BASIC_TOOLS: the 16 of the local-tool-profile proposal + key_object', BASIC_TOOLS.length === 17 && BASIC_TOOLS.includes('what_can_you_do'));
+check('BASIC_TOOLS: key_object is listed (agent-tool-gaps: anim-slower 1/8 basic vs 8/8 full)', BASIC_TOOLS.includes('key_object') && !BASIC_TOOLS.includes('animate_parts'));
 const some = [{ name: 'connect' }, { name: 'status' }, { name: 'screenshot' }, { name: 'list_scene' }, { name: 'create_lathe' }];
 check('listed: full keeps all, basic keeps the profile + connect/status', listed(some, 'full').length === 5 && listed(some, 'basic').map((t) => t.name).join() === 'connect,status,list_scene');
 check('namesLine: names what is left out, empty for nothing', /create_lathe, screenshot\.$/.test(namesLine(['create_lathe', 'screenshot'])) && namesLine([]) === '');

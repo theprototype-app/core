@@ -435,13 +435,11 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 			await page.waitForTimeout(400);
 			await page.getByRole('tab', { name: /^User/ }).click();
 			await page.waitForTimeout(200);
-			await page
-				.locator('#install-module-zip')
-				.setInputFiles({
-					name: id + '.zip',
-					mimeType: 'application/zip',
-					buffer: fs.readFileSync(zip)
-				});
+			await page.locator('#install-module-zip').setInputFiles({
+				name: id + '.zip',
+				mimeType: 'application/zip',
+				buffer: fs.readFileSync(zip)
+			});
 			for (const t0 = Date.now(); ;) {
 				const ids = await page.evaluate(() =>
 					/** @type {any} */ (window).__stores.moduleSDK.loadedModules.map(
@@ -481,6 +479,25 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 		await page.waitForTimeout(1500);
 		await require('../../../scripts/perfProbe.cjs').settleScene(page);
 		await page.waitForTimeout(Number(CONFIG.settleMs ?? 1500));
+		// a kit piece that has not arrived is drawn as a placeholder box: that is a load that failed (the pack CDN), not
+		// the scene. Ask for it again; a scene that still has one is NOT SHOT (and tried once more on a fresh page)
+		const holes = () =>
+			page.evaluate(() => /** @type {any} */ (window).__stores.packRefs?.placeholderCount?.() ?? 0);
+		row.placeholderRetries = 0;
+		for (const t0 = Date.now(); (await holes()) > 0;) {
+			if (Date.now() - t0 > 45000)
+				throw new Error(
+					`${await holes()} kit piece(s) never loaded (placeholder boxes in the scene)`
+				);
+			row.placeholderRetries++;
+			await page.evaluate(() =>
+				/** @type {any} */ (window).__stores.packRefs?.retryAllPlaceholders?.()
+			);
+			await page.waitForTimeout(3000);
+			await page
+				.evaluate(() => /** @type {any} */ (window).__stores.packRefs?.packRefsSettled?.())
+				.catch(() => {});
+		}
 		// the camera the file opened on (or the config's), written back: BOTH the camera and the orbit target
 		row.camera = await page.evaluate((/** @type {any} */ want) => {
 			const s = /** @type {any} */ (window).__stores;

@@ -1,5 +1,5 @@
 // 102b-embed (row 16) — MATERIAL VARIANTS end to end. Data + check: src/lib/materialVariantsCore.js; edits:
-// materialVariants.js; flow: flowRuntime.showVariantLocal (Set Variant); glTF: gltfVariants.js (unit round trip).
+// materialVariants.js; flow: materialVariants.showVariantLocal (lazy from flowRuntime) (Set Variant); glTF: materialVariants.js (unit round trip).
 //   1. Editor, two peers: Inspector > Variants saves two looks (Enter and the Save button), B receives the list,
 //      a chip switches (A and B wear it), ONE undo puts the old look back on both.
 //   2. AI (update_objects area `variants`, Free): on the Product shot template (scenes repo, 3 looks) the describe

@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { normalizeVariants, variantsVerdict, pathFrom, nodeAt, meshesUnder, freeVariantName, cleanVariantName, MAX_VARIANTS } from '$lib/materialVariantsCore.js';
 import { validateWireMessage } from '$lib/wireValidate.js';
 import { materialsPayload } from '$lib/materialsHandler';
-import { withVariants, readGltfVariants, VARIANTS_EXT } from '$lib/gltfVariants.js';
+import { withVariants, readGltfVariants, VARIANTS_EXT } from '$lib/materialVariants.js';
 
 const UUID = '11111111-2222-4333-8444-555555555555';
 

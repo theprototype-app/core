@@ -99,12 +99,17 @@ import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedSettings.js';
-// 102b-embed row 16: Set Variant's LOCAL switch. Leaves only (loadGuard, slotGroups, slotDraw, the pure
-// variants core): materialVariants.js imports history, and history <-> flowRuntime is the TDZ cycle family
-import { parseCheckedMaterials } from './loadGuard.js';
-import { settleSlotGroups } from './slotGroups.js';
-import { syncSlotDraw } from './slotDraw.js';
-import { normalizeVariants, findLook, nodeAt } from './materialVariantsCore.js';
+// 102b-embed row 16: Set Variant's LOCAL switch (showVariantLocal) lives in the LAZY materialVariants
+// chunk: a dynamic import, so neither boot carries it (and the history <-> flowRuntime TDZ family
+// never sees a static edge). A graph holding a Set Variant node primes the load (rebuild, below).
+/** @type {any} */
+let variantsModule = null;
+/** @type {Promise<any> | null} */
+let variantsLoading = null;
+function loadVariantsModule() {
+	variantsLoading ??= import('./materialVariants.js').then((m) => (variantsModule = m));
+	return variantsLoading;
+}
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
@@ -558,6 +563,8 @@ function rebuildRuntimeGraph() {
 	addCopyInstances();
 	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
 	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
+	// 102b-embed row 16: the same for Set Variant's lazy chunk
+	if (!variantsModule && nodes.some((n) => n.type === 'setvariant')) void loadVariantsModule();
 }
 
 /** 92-correct row 2: the copies that run an instance of their template's flow, and the key of that set */
@@ -2043,44 +2050,6 @@ function storeValue(data) {
 	}
 }
 
-/** 102b-embed row 16: what Set Variant last showed on a holder @type {WeakMap<any, {mats: any, material: any}>} */
-const variantShown = new WeakMap();
-
-/**
- * 102b-embed row 16: show a saved material variant on THIS device: no undo, no message (every peer
- * runs the same replicated graph and sees the same trigger). Each mesh's payload goes through the
- * guarded material parser, as a `materials` message does. @param {any} object @param {string} name
- * @returns {boolean} whether the look was found
- */
-export function showVariantLocal(object, name) {
-	const look = findLook(normalizeVariants(object?.userData?.variants), name);
-	if (!object || !look) return false;
-	// a repeated trigger costs nothing: same look AND the first mesh still wears what this showed
-	// (an Inspector switch or a peer's look since then changes that material, and this shows again)
-	const first = nodeAt(object, Object.keys(look.mats)[0] ?? '');
-	const last = variantShown.get(object);
-	if (last && last.mats === look.mats && last.material === first?.material) return true;
-	for (const [path, payload] of Object.entries(look.mats)) {
-		const mesh = nodeAt(object, path);
-		if (!mesh?.isMesh) continue;
-		const built = parseCheckedMaterials(payload, 'device', 'materials');
-		const list = built ? payload.materials.map((/** @type {any} */ m) => built[m.uuid]).filter(Boolean) : [];
-		if (!list.length) continue;
-		list.forEach((/** @type {any} */ m, /** @type {number} */ i) => {
-			if (payload.mapDataUrls?.[i]) m.userData.mapDataUrl = payload.mapDataUrls[i];
-		});
-		mesh.material = list.length === 1 ? list[0] : list;
-		if (Array.isArray(payload.groups) && mesh.geometry) {
-			mesh.geometry.clearGroups();
-			for (const g of payload.groups) mesh.geometry.addGroup(g.start, g.count, g.materialIndex);
-		}
-		settleSlotGroups(mesh);
-		syncSlotDraw(mesh);
-	}
-	variantShown.set(object, { mats: look.mats, material: first?.material });
-	return true;
-}
-
 /** 102b-embed: the embed handler's set-value — the page writes a PUBLIC stored value (the
  * handler already checked name, value and the public list), and hears the change back.
  * @param {string} key @param {number | string} value */
@@ -2479,11 +2448,15 @@ function updateGameNodes(time, ctx) {
 			// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
 			const name = String(data.variant ?? '').trim();
 			const targets = Array.isArray(data.object) ? data.object : [data.object];
-			if (name && sceneObjects)
+			const show = (/** @type {any} */ m) => {
+				if (!name || !sceneObjects) return;
 				for (const uuid of targets) {
 					const object = typeof uuid === 'string' && uuid ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
-					if (object) showVariantLocal(object, name);
+					if (object) m.showVariantLocal(object, name);
 				}
+			};
+			if (variantsModule) show(variantsModule);
+			else if (name) void loadVariantsModule().then(show);
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence

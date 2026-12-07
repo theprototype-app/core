@@ -27,7 +27,6 @@ import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
 import { bakeAnimationsForExport } from '$lib/animationPreview';
 import { withLookAnimation, hasLookAnimation } from '$lib/gltfLookExport';
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
-import { readGltfVariants, withVariants } from '$lib/gltfVariants.js'; // 102b-embed row 16
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
 import { parkAnimatedAtBase } from '$lib/flowRuntime';
@@ -189,7 +188,26 @@ function draftsLeftOut(roots) {
  *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
+/** 102b-embed row 16: KHR_materials_variants lives in the LAZY materialVariants chunk (neither boot
+ * carries it). An export whose roots hold saved looks loads it first; once loaded every export
+ * registers the plugin (it writes nothing for an object without looks). @type {any} */
+let variantsChunk = null;
+/** @param {any[]} roots @returns {Promise<void> | null} null = nothing to wait for */
+function variantsChunkFor(roots) {
+	if (variantsChunk) return null;
+	let any = false;
+	for (const root of roots)
+		root?.traverse?.((/** @type {any} */ object) => {
+			if (object.userData?.variants) any = true;
+		});
+	return any ? import('$lib/materialVariants.js').then((m) => void (variantsChunk = m)) : null;
+}
+/** @template T @param {T} exporter @returns {T} */
+const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(exporter) : exporter);
+
 function exportGltf(format, input, opts = {}) {
+	const waitVariants = variantsChunkFor(Array.isArray(input) ? input : [input]); // 102b-embed row 16
+	if (waitVariants) return void waitVariants.then(() => exportGltf(format, input, opts));
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
 	// carries its BASE material (parkAnimatedAtBase parks ours) and the graph is left
 	// behind. Say so rather than letting the file look complete — the same honesty as
@@ -294,6 +312,8 @@ function exportGltf(format, input, opts = {}) {
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
+	const waitVariants = variantsChunkFor((Array.isArray(roots) ? roots : [roots]).filter(Boolean)); // 102b-embed row 16
+	if (waitVariants) return waitVariants.then(() => gltfBytesFor(roots, opts));
 	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
@@ -857,7 +877,8 @@ export async function parseModelFile(file, extension, extras) {
 	}
 	const result = await parseGltfSceneSafe(buffer);
 	stampGltfPrimitives(result); // 57 M6: a weight edit writes back into the right primitive
-	await readGltfVariants(result); // 102b-embed row 16: KHR_materials_variants -> userData.variants
+	// 102b-embed row 16: KHR_materials_variants -> userData.variants (the lazy chunk, only for a file that has it)
+	if (result?.parser?.json?.extensions?.KHR_materials_variants) await (await import('$lib/materialVariants.js')).readGltfVariants(result);
 	// animated rigs keep their own pipeline (raw-bytes sync) — unplaced. 57 M1/M2: so does a rig
 	// without clips (a VRM, a Meshy / UniRig character): clips get assigned / applied to it later
 	const animated = result.animations?.length > 0 || hasSkin(result.scene) ? { result, buffer, kind: 'gltf' } : null;

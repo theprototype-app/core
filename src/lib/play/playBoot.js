@@ -26,7 +26,6 @@ import { embedOpenUrl, embedSceneId } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
 import { embedSettings, setPageSender } from '../embedSettings.js';
-import { createEmbedHandler } from './embedApi.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
@@ -169,25 +168,45 @@ export function startPlayEntry() {
  * (a join, a travel) re-decides through the store. The guards live in embedApi.js. */
 function installEmbedApi() {
 	if (window.parent === window) return;
-	const settings = () => get(embedSettings);
-	const handler = createEmbedHandler({
-		settings,
-		parent: () => window.parent,
-		setValue: (/** @type {string} */ name, /** @type {number | string} */ value) => setPageValue(name, value),
-		fireEvent: (/** @type {string} */ name, /** @type {any} */ value) => firePageEvent(name, value)
-	});
-	const onMessage = (/** @type {MessageEvent} */ ev) => handler.onMessage(ev);
+	// the handler (embedApi.js, the four guards) is a LAZY chunk: fetched the first time a scene
+	// names an allowed origin, so a scene without one costs the play boot nothing
+	/** @type {any} */
+	let handler = null;
+	/** @type {Promise<void> | null} */
+	let loading = null;
+	// a message that arrives while the chunk loads (the page's `hello` on the `loaded` notice) waits
+	// here, at most 8, and then goes through the handler's guards like any other
+	/** @type {MessageEvent[]} */
+	const early = [];
+	const onMessage = (/** @type {MessageEvent} */ ev) => {
+		if (handler) handler.onMessage(ev);
+		else if (ev.source === window.parent && early.length < 8) early.push(ev); // only the parent can fill it
+	};
 	let on = false;
-	embedSettings.subscribe((s) => {
-		const want = s.origins.length > 0;
-		if (want === on) return;
-		on = want;
+	const apply = () => {
 		if (on) {
 			window.addEventListener('message', onMessage);
-			setPageSender(handler.notify);
+			if (handler) setPageSender(handler.notify);
 		} else {
 			window.removeEventListener('message', onMessage);
 			setPageSender(null);
 		}
+	};
+	embedSettings.subscribe((s) => {
+		const want = s.origins.length > 0;
+		if (want === on) return;
+		on = want;
+		apply();
+		if (handler || !on) return;
+		loading ??= import('./embedApi.js').then(({ createEmbedHandler }) => {
+			handler = createEmbedHandler({
+				settings: () => get(embedSettings),
+				parent: () => window.parent,
+				setValue: (/** @type {string} */ name, /** @type {number | string} */ value) => setPageValue(name, value),
+				fireEvent: (/** @type {string} */ name, /** @type {any} */ value) => firePageEvent(name, value)
+			});
+			if (on) setPageSender(handler.notify);
+			for (const ev of early.splice(0)) handler.onMessage(ev);
+		});
 	});
 }

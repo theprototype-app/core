@@ -1,3 +1,4 @@
+// @ts-nocheck: stubbed page globals
 // stale-tab-500: chunkReload.js takes over from the card static/boot-prefs.js shows before the app is up.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 

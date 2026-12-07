@@ -88,38 +88,16 @@ export function setCallerListing(l) {
 /** the listing set at connect, or null (full) */
 export const callerListing = () => listing;
 
-/**
- * relay-hints-profile: run `fn` (a relayed call, on the HOST's page) with a relayed caller's listing in force, so its hints
- * are said for that caller; the page's own listing comes back after (a person's tab has none). `l` is read through the
- * wire's cleanListing by the caller. Resolves {value, gap}: gap = a hint said "not in this profile".
- * @template T @param {{profile: 'basic' | 'compact', tools: string[]} | null} l @param {() => Promise<T>} fn
- * @returns {Promise<{value: T, gap: boolean}>}
- */
-export async function withCallerListing(l, fn) {
-	if (!l) return { value: await fn(), gap: false };
-	const was = listing;
-	const wasGaps = gaps;
-	setCallerListing(l);
-	gaps = 0;
-	try {
-		const value = await fn();
-		return { value, gap: gaps > 0 };
-	} finally {
-		listing = was;
-		gaps = wasGaps;
-	}
-}
-
 /** the agent side hears the host's answer said "not in this profile": the call's answer gains notInProfile (agentCore) */
 export function noteProfileGap() {
 	gaps++;
 }
 
 /** a family member said the listing's way (first action naming it), when that family is listed @param {string} tool */
-function familyWording(tool) {
-	if (!listing) return null;
+function familyWording(tool, l = listing) {
+	if (!l) return null;
 	for (const [family, actions] of Object.entries(FAMILY_ACTIONS)) {
-		if (!listing.tools.has(family)) continue;
+		if (!l.tools.has(family)) continue;
 		for (const [action, t] of Object.entries(actions)) if (t === tool) return family + " {action: '" + action + "'}";
 	}
 	return null;
@@ -131,13 +109,35 @@ function familyWording(tool) {
  * fields belong to a tool the caller cannot see). @param {string} tool @param {string} [rest] e.g. ' {flow: "<id>"}'
  */
 export function sayCall(tool, rest = '') {
-	if (!listing || listing.tools.has(tool)) return tool + rest;
-	const fam = familyWording(tool);
+	return sayFor(listing, tool, rest, () => gaps++);
+}
+
+/** sayCall over an explicit listing (no shared state) @param {any} l @param {string} tool @param {string} rest @param {() => void} onGap */
+function sayFor(l, tool, rest, onGap) {
+	if (!l || l.tools.has(tool)) return tool + rest;
+	const fam = familyWording(tool, l);
 	if (fam) return fam + rest;
 	const alt = /** @type {Record<string, string>} */ (ALTERNATIVE)[tool];
-	if (alt && listing.tools.has(alt.split(' ')[0])) return alt;
-	gaps++;
+	if (alt && l.tools.has(alt.split(' ')[0])) return alt;
+	onGap();
 	return UNLISTED_WORDS;
+}
+
+/**
+ * relay-listing-percall: ONE relayed call's own listing, passed through the call (no swap of the page's listing, so two
+ * relayed calls in flight at once each word their hints for their own caller). `l` as cleanListing reads it (or null =
+ * the full list). Resolves {sayTool, sayCall, gap()}; gap() = a hint said "not in this profile".
+ * @param {{profile: 'basic' | 'compact', tools: string[]} | null} l
+ */
+export function callListing(l) {
+	const own = l ? { profile: l.profile, tools: new Set(l.tools) } : null;
+	let gap = false;
+	const onGap = () => (gap = true);
+	return {
+		sayTool: (/** @type {string} */ t) => sayFor(own, t, '', onGap),
+		sayCall: (/** @type {string} */ t, rest = '') => sayFor(own, t, rest, onGap),
+		gap: () => gap
+	};
 }
 
 /** a tool name in a hint, said for this caller's list @param {string} tool */

@@ -7,7 +7,7 @@
 /** the Store Value node's key param (families/game.js `maxLength: 60`; embedApi.test locks the pair) */
 export const EMBED_NAME_MAX = 60;
 
-/** @typedef {{ embedSnapshot: () => any, embedRestore: (payload: any) => void }} EmbedBody */
+/** @typedef {{ embedSnapshot: () => any, embedRestore: (payload: any) => void, embedPages: () => {live: string[], waiting: string[]} }} EmbedBody */
 /** @type {EmbedBody | null} */
 let body = null;
 /** the loaded scene's `embed` key as the file had it (embedSettings.js checks it when it loads) */
@@ -41,6 +41,16 @@ export function embedSnapshot() {
 	const rest = { ...raw };
 	delete rest.origins;
 	return rest;
+}
+
+/** the page list as the Publish check reads it: `live` = the pages the scene will publish,
+ * `waiting` = pages that wait for the person's Confirm (a loaded file's, or the AI's prepared ones)
+ * @returns {{live: string[], waiting: string[]}} */
+export function embedPages() {
+	if (body) return body.embedPages();
+	// only between a load and the chunk's arrival: the chunk's check has not run yet
+	const list = Array.isArray(raw?.origins) ? raw.origins.filter((/** @type {any} */ o) => typeof o === 'string') : [];
+	return fileTrusted ? { live: list, waiting: [] } : { live: [], waiting: list };
 }
 
 /** @type {((key: any) => void) | null} the play entry's: hears each restored key at once */

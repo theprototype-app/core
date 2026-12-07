@@ -66,6 +66,13 @@ export const CHECK_FIXES = {
 		const a = row.fix?.args || {};
 		await goToNode(String(a.nodeId || ''), a.graph && a.graph !== 'scene' ? String(a.graph) : undefined);
 		return 'leave';
+	},
+	async 'scene-open-embed'() {
+		// Publish > Settings holds the Embed section (its page list, Confirm / Discard)
+		const { publishExportTab, publishExportOpen } = await import('./exportStores.js');
+		publishExportTab.set('settings');
+		publishExportOpen.set(true);
+		return 'leave';
 	}
 	// ------------------------------------------------------------- export-* (63-export)
 };

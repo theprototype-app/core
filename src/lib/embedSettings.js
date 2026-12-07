@@ -169,6 +169,11 @@ export function confirmPendingOrigins() {
 	pendingSource.set('ai');
 }
 
+/** the page list for the Publish check (embedHook.embedPages) */
+export function embedPages() {
+	return { live: [...get(embedSettings).origins], waiting: [...get(pendingOrigins)] };
+}
+
 // the boot half (embedHook.js) routes the load and the save here from now on
-attachEmbedBody({ embedSnapshot, embedRestore });
+attachEmbedBody({ embedSnapshot, embedRestore, embedPages });
 

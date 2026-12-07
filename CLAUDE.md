@@ -4750,6 +4750,28 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   left. <name> now runs it.") is `showToast(..., { play: 'users' })`, #717's Play surface, and only after a gap > 3 s
   (`stepperSeenAt`, refreshed by each pace round while the link is up); a goodbye is seamless and silent. Debug:
   `physics.successionDebug()`, `physics.maybeTakeOverSimulation()` (the refusal). Suite `play-sim-successor`.
+- **A STEPPER WHOSE PAGE WENT AWAY HANDS THE WORLD OVER, AND A SILENT ONE IS REPLACED** (phone-host-handoff; `simAway.js`, a
+  leaf that imports nothing). A phone host that switches apps has a hidden tab: no frames, so no steps, maybe a frozen
+  page, but its links stay UP, so the successor rule above never fired and the game stood still for everyone. Three rules.
+  (1) THE AWAY HANDOFF: in its `visibilitychange` (hidden) / `pagehide` / `freeze` handler the stepper hands the world
+  through the F25 path (`hostAway` -> `handOffTo`: `simhandoff`, settling moves, stop, one ordered connection) to
+  `pickAwayTarget` of the FRESH votes: a desktop first (`simvote.dev`, `deviceOf`), then the fastest frame, then the
+  lowest id. A hidden page does not vote, so a voter is visible by construction. It ignores the in-Play, carry and
+  successor-hold guards of `maybeHandOff` (a page that is away walks nowhere); paused runs stay. (2) THE SILENT
+  STEPPER: every vote round the stepper sends `simulate` + `beat: true` ONLY IF A STEP RAN in the last `BEAT_STEP_MS`
+  (a hidden tab's timers still fire; a timer alone proves nothing). A spectator that has heard a beat from this stepper,
+  with the link open, and then no beat and no body move for `SILENT_MS` (5 s) runs `deposeSilentStepper` -> the
+  ordinary `armSuccession`. Never judged: a stepper that never beat (an older build), a paused run, by a hidden page or
+  one whose own round timer was late. A beat from the watched stepper is NOT a claim (`applySimulate` returns early).
+  (3) THE EPOCH: every start of stepping sends `epoch` = one above the highest this peer has seen (`simEpoch()` rides
+  the handshake pushes too). In `applySimulate` the HIGHER EPOCH KEEPS THE WORLD, over the lower-id verdict, for the
+  two steppers and for a spectator choosing between them; equal or absent epochs leave `simulateVerdict` as it was
+  (the simultaneous-start race, older builds). A page back from more than `AWAY_GAP_MS` without a step HOLDS its
+  steps `RESUME_HOLD_MS` (`resumeHoldMs`, in `step`), so the successor's claim queued while it slept is read before
+  it sends one stale move; then it yields quietly (the 29-F yield) and adopts. NO TAKE-BACK: the returning host joins
+  the run. Kit and module authority follow the physics stepper, so they move with it; with NO run on, their lowest-id
+  fallback can still be a hidden page (a card). Debug: `successionDebug().away`. Suites: play-sim-successor-away
+  (visibility emulated, frames held) and -frozen (CDP `Page.setWebLifecycleState`), each with and without the handler.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

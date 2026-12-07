@@ -768,6 +768,8 @@ h.run(async () => {
 				stories.push(st);
 				matrix[`${label} ${P.name}`] = st.text;
 				console.log(`  [${label}] ${P.name} while A is away: ${st.text}`);
+				// the peer that TOOK the world never "notices" by the story's rule (it watches nobody): it noticed when it began to step
+				st.notice = st.notice ?? st.stepsFrom;
 				const back = st.frozen == null ? st.notice : (st.resumed ?? null);
 				const sec = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1));
 				TIMES.push({ label, peer: P.name, notice: sec(st.notice), resume: sec(back), steps: sec(st.stepsFrom), ok: back != null && back - t0 <= bound });

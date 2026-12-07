@@ -6,6 +6,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { peers, peerPlayModes } from '../stores/appStore';
 import { globalScene, playerCam } from '../stores/sceneStore';
 import { startFor, normalizeStartMark, autoTeam } from './startRule';
+import { startSeed } from './startSettings';
 import { kitStarts } from './kit/runtime.js';
 import { resolvePlaySettings } from './playSettings';
 import { currentSpawn, playHereSpawn, otherPlayerIds, avatarPositions, SPAWN_EYE } from './playSpawn';
@@ -104,6 +105,8 @@ export function mySpawn(spawn) {
 	// the rule deals players only onto the scene's starts
 	if (mine || playHereSpawn() || facts.spawnFrom === 'runtime') rule = 'ring';
 	if (mine) points = [];
+	// the session's seed (the host's): every page agrees on a player's first random start; a respawn moves on
+	const seed = playSeed > 1 ? startSeed() + ':' + playSeed : startSeed();
 	const res = startFor({
 		rule,
 		teams: facts.teams,
@@ -114,14 +117,14 @@ export function mySpawn(spawn) {
 		me: facts.me,
 		roster: facts.others,
 		arriving: arrivingPeer,
-		seed: playSeed,
+		seed,
 		// every avatar is stood clear of, an agent's too
 		avatars: avatarPositions(otherPlayerIds()),
 		probe: spawnProbe
 	});
 	const picked = res.spot;
 	if (!picked) return null;
-	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team, own: !!mine };
+	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team, own: !!mine, seed };
 	return { position: [picked.position[0], picked.position[1], picked.position[2]], yaw: picked.yaw };
 }
 
@@ -166,7 +169,8 @@ function startRefSpot(ref) {
 	return { position: [v.x, v.y, v.z], yaw: new THREE.Euler().setFromQuaternion(q, 'YXZ').y };
 }
 
-/** the `random` rule's seed: changes with every start this page takes (a respawn lands somewhere else) */
+/** this page's start count: the `random` rule's seed moves on with every start after the first (a respawn lands
+ * somewhere else) */
 let playSeed = 0;
 /** count one more start (playSpawn: each spawn of the desktop player or the VR one) */
 export const nextStartSeed = () => ++playSeed;

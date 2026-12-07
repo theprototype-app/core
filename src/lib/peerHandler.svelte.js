@@ -1768,7 +1768,7 @@ export class PeerConnection {
 				} else if(data.type == 'soundedits') {
 					applyRemoteSoundEdits(data); // 102b-sound: a scene's trims and fades
 				} else if(data.type == 'scenephysics') {
-					applyRemoteScenePhysics(data);
+					applyRemoteScenePhysics(data, get(sessionHost) === conn.peer); // roadmap 112: the host's start seed
 					noteSceneEditFrom(data, conn.peer);
 				} else if(data.type == 'roomanchor') {
 					// CO1: the room anchor, latest-wins on `at`. Applying it never re-poses

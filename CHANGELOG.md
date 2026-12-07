@@ -6,6 +6,10 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.94.1 — Session message checks
+
+- Session messages that create or replace objects are checked more strictly.
+
 ## 1.94.0 — The AI asks first
 
 ### The AI asks before it removes things

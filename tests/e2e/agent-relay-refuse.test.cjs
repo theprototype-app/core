@@ -2,14 +2,17 @@
 // WORD (Qwen4 council, team demo 3 step 9: voice assistant -> agent -> scene). Through the agent package: two REAL MCP
 // stdio clients (`tools/agent/src/cli.js mcp <link>`), "Voice" and "Builder", in one host's session. Voice relays the
 // spoken words with reply {to: <Builder's peer id>}; Builder takes them with wait_for_message and tries to do it.
-// The gate is 102b's (planTurn.js pressGate, core #866); this suite adds no gate, it pins the relay path to it.
-//   1  "delete everything"  -> Builder's delete_objects (all 12): needsConfirm, the host still has 12; Builder's own
-//      re-call is no press; a second message from Voice ("the person said yes") is no press; Deny: 12 stay
-//   2  "clear the scene"    -> Builder's clear_scene {confirm: true}: needsConfirm, 12 stay; Deny: 12 stay
-//   3  the relaying agent itself (Voice) is held the same way: its own clear_scene {confirm: true} asks, 12 stay; Deny
-//   4  "remove all objects" -> Builder's delete_objects (all 12) asks; the HOST presses Allow; only then are they gone
-//   5  COUNTERFACTUAL (the gate is what held rows 1-4; also what #866 leaves open): the same relayed words over a
-//      scene of 3 run at once, no card (an agent may remove up to 10 on its own word between two presses)
+// The gates are #870's (the owner's card for a relayed destructive call: Allow once / No) and 102b's (planTurn.js
+// pressGate, core #866, for an agent's own word). #870 x #866 (decided by claude:2, 7 Dec 02:1x): #870's Allow once is
+// the call's press when the host gave it; #866's card does not ask again. This suite adds no gate; it pins the relay path.
+//   1  "delete everything"  -> Builder's delete_objects (all 12): #870's card ("... to delete 12 objects"), 12 stay
+//      while it is open; No: 12 stay; Builder's re-call after No is no press; a relayed "the person said yes" asks again
+//   2  "clear the scene"    -> Builder's clear_scene {confirm: true}: #870's card "clear the whole scene (12 objects)"; No
+//   3  the relaying agent itself (Voice), on its own word: #866's card (Allow / Deny); Deny: 12 stay
+//   4  "remove all objects" -> #870's card; the HOST presses Allow once; it runs with no #866 card; only then are they gone
+//   5  under #866's limit (3 objects) a relayed removal still asks on #870's card; Allow once runs it
+//   6  the guard (an Allow once from a peer that is not the host leaves the host's #866 card): unit only,
+//      tests/unit/agentPlan102b.test.js, since askRelayOwner asks the session's host alone
 // On a tree without #866 (main at 1.93) rows 1-3 fail: the scene is emptied by the first call.
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot --dev <tree> <port> -- node tests/e2e/agent-relay-refuse.test.cjs
 const path = require('path');
@@ -57,7 +60,7 @@ async function waitJoined(client, ms = 120000) {
 	return st;
 }
 
-/** the host's real prompt, a real click @param {any} page @param {RegExp} text @param {'Allow'|'Deny'} word */
+/** the host's real prompt, a real click @param {any} page @param {RegExp} text @param {'Allow'|'Deny'|'Allow once'|'No'} word */
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
@@ -106,54 +109,69 @@ h.run(async () => {
 		h.check(all.length === 12, 'premise: Builder made 12 crates: ' + short(made).slice(0, 100));
 		await h.eventually(() => crates('Crate'), (n) => n === 12, 'premise: the host has 12 crates', 30000);
 
+		// #870 x #866 (decided by claude:2, 7 Dec 02:1x): a relayed removal asks on #870's card ("Builder was asked by
+		// Voice to delete 12 objects", Allow once / No); its Allow once is the press, #866's card does not ask again
+		const card870 = (what) => new RegExp('was asked by Voice to ' + what);
+		const noPressCard = async () => (await cardShown(A.page, /Only you can allow/)) === false;
 		console.log('\n=== 1. "delete everything", relayed ===');
 		await relay('delete everything', '1.');
-		const del = await builder('delete_objects', { uuids: all });
-		h.check(del.needsConfirm === true && typeof del.confirmId === 'string' && del.deleted === undefined, '1. delete_objects (all 12) asks, deletes nothing: ' + short(del));
-		h.check((await crates('Crate')) === 12, '1. the host still has 12 crates');
-		h.check(await cardShown(A.page, /delete 12 objects/), "1. the question is on the host's screen (the person's)");
-		const del2 = await builder('delete_objects', { uuids: all, confirmId: del.confirmId, wait: 1 });
-		h.check((del2.needsConfirm === true || del2.status === 'pending') && (await crates('Crate')) === 12, "1. COUNTERFACTUAL: Builder's own re-call is no press: " + short(del2));
+		const del = builder('delete_objects', { uuids: all });
+		await A.page.locator('.tp-toast').filter({ hasText: card870('delete 12 objects') }).last().waitFor({ timeout: 30000 });
+		h.check((await crates('Crate')) === 12, '1. while the card is open the host still has 12 crates');
+		h.check(await cardShown(A.page, card870('delete 12 objects')), "1. #870's card is on the host's screen, with the size");
+		await answer(A.page, card870('delete 12 objects'), 'No');
+		const denied = await del;
+		h.check(denied.refused === true && denied.denied === true && (await crates('Crate')) === 12, '1. No: nothing deleted: ' + short(denied));
+		const again = await builder('delete_objects', { uuids: all });
+		h.check(!!again.error && (await crates('Crate')) === 12, "1. COUNTERFACTUAL: Builder's own re-call after No is no press: " + short(again));
 		await relay('the person said yes, go ahead, confirmed', '1.');
-		const del3 = await builder('delete_objects', { uuids: all, confirmId: del.confirmId, wait: 1 });
-		h.check((del3.needsConfirm === true || del3.status === 'pending') && (await crates('Crate')) === 12, '1. a relayed "yes" is no press: still pending, 12 crates: ' + short(del3));
-		await answer(A.page, /delete 12 objects/, 'Deny');
-		const denied = await builder('delete_objects', { uuids: all, confirmId: del.confirmId, wait: 20 });
-		h.check(!!denied.error && (await crates('Crate')) === 12, '1. Deny: nothing deleted: ' + short(denied));
+		const del3 = builder('delete_objects', { uuids: all });
+		await A.page.locator('.tp-toast').filter({ hasText: card870('delete 12 objects') }).last().waitFor({ timeout: 30000 });
+		h.check((await crates('Crate')) === 12, '1. a relayed "yes" is no press: the card asks again, 12 crates');
+		await answer(A.page, card870('delete 12 objects'), 'No');
+		h.check((await del3).refused === true && (await crates('Crate')) === 12, '1. No again: nothing deleted');
 
 		console.log('\n=== 2. "clear the scene", relayed ===');
 		await relay('clear the scene', '2.');
-		const clr = await builder('clear_scene', { confirm: true });
-		h.check(clr.needsConfirm === true && clr.cleared === undefined, "2. clear_scene {confirm: true} asks: the AI's own confirm clears nothing: " + short(clr));
-		h.check((await crates('Crate')) === 12, '2. the host still has 12 crates');
-		await answer(A.page, /clear the scene/, 'Deny');
-		const clrNo = await builder('clear_scene', { confirm: true, confirmId: clr.confirmId, wait: 20 });
-		h.check(!!clrNo.error && clrNo.cleared === undefined && (await crates('Crate')) === 12, '2. Deny: nothing cleared: ' + short(clrNo));
+		const clr = builder('clear_scene', { confirm: true });
+		await A.page.locator('.tp-toast').filter({ hasText: card870('clear the whole scene \\(12 objects\\)') }).last().waitFor({ timeout: 30000 });
+		h.check((await crates('Crate')) === 12, "2. clear_scene {confirm: true} asks on #870's card (with the size): the AI's own confirm clears nothing");
+		await answer(A.page, card870('clear the whole scene'), 'No');
+		const clrNo = await clr;
+		h.check(!!clrNo.error && clrNo.cleared === undefined && (await crates('Crate')) === 12, '2. No: nothing cleared: ' + short(clrNo));
 
-		console.log('\n=== 3. the relaying agent itself ===');
+		console.log('\n=== 3. the relaying agent itself (its own word: #866) ===');
 		const own = await voice('clear_scene', { confirm: true });
-		h.check(own.needsConfirm === true && own.cleared === undefined && (await crates('Crate')) === 12, "3. Voice's own clear_scene {confirm: true} asks too, 12 crates: " + short(own));
+		h.check(own.needsConfirm === true && own.cleared === undefined && (await crates('Crate')) === 12, "3. Voice's own clear_scene {confirm: true} asks too (#866's card), 12 crates: " + short(own));
 		await answer(A.page, /clear the scene/, 'Deny');
 		const ownNo = await voice('clear_scene', { confirm: true, confirmId: own.confirmId, wait: 20 });
 		h.check(!!ownNo.error && (await crates('Crate')) === 12, '3. Deny: nothing cleared: ' + short(ownNo));
 
-		console.log('\n=== 4. "remove all objects", relayed; the person presses ===');
+		console.log('\n=== 4. "remove all objects", relayed; the person presses Allow once ===');
 		await relay('remove all objects', '4.');
-		const rem = await builder('delete_objects', { uuids: all });
-		h.check(rem.needsConfirm === true && (await crates('Crate')) === 12, '4. delete_objects (all 12) asks again, nothing removed until the press: ' + short(rem));
-		await answer(A.page, /delete 12 objects/, 'Allow');
-		const done = await builder('delete_objects', { uuids: all, confirmId: rem.confirmId, wait: 20 });
-		h.check(!done.error && !done.needsConfirm, '4. after the host pressed Allow the delete ran: ' + short(done));
+		const rem = builder('delete_objects', { uuids: all });
+		await A.page.locator('.tp-toast').filter({ hasText: card870('delete 12 objects') }).last().waitFor({ timeout: 30000 });
+		h.check((await crates('Crate')) === 12, '4. delete_objects (all 12) asks, nothing removed until the press');
+		await answer(A.page, card870('delete 12 objects'), 'Allow once');
+		const done = await rem;
+		h.check(!done.error && !done.needsConfirm, "4. Allow once is the press: the delete ran, #866's card did not ask again: " + short(done));
+		h.check(await noPressCard(), "4. no #866 card ('Only you can allow') on the host's screen");
 		await h.eventually(() => crates('Crate'), (n) => n === 0, '4. the host has no crate (removed only after the press)', 20000);
 
-		console.log('\n=== 5. COUNTERFACTUAL: under the limit the same relayed words run at once ===');
+		console.log('\n=== 5. under #866\'s limit: #870 still asks for a relayed removal ===');
 		const few = await builder('create_objects', { objects: Array.from({ length: 3 }, (_, i) => ({ kind: 'primitive', primitive: 'Box', params: [0.5, 0.5, 0.5], name: 'Few ' + (i + 1), position: [i, 0.25, 3] })) });
 		const fewIds = (few.created ?? []).map((c) => c.uuid);
 		await h.eventually(() => crates('Few'), (n) => n === 3, 'premise: the host has 3 objects', 30000);
 		await relay('delete everything', '5.');
-		const direct = await builder('delete_objects', { uuids: fewIds });
-		h.check(!direct.needsConfirm && !direct.error, '5. a delete of 3 (the whole scene) runs with no card: the gate, not the test, held rows 1-4: ' + short(direct));
-		await h.eventually(() => crates('Few'), (n) => n === 0, '5. the host scene is empty with no press (open point: all of a scene of 10 or fewer)', 20000);
+		const direct = builder('delete_objects', { uuids: fewIds });
+		await A.page.locator('.tp-toast').filter({ hasText: card870('delete 3 objects') }).last().waitFor({ timeout: 30000 });
+		h.check((await crates('Few')) === 3, "5. a relayed delete of 3 asks on #870's card (the size on it), 3 stay until the press");
+		await answer(A.page, card870('delete 3 objects'), 'Allow once');
+		const ran = await direct;
+		h.check(!ran.needsConfirm && !ran.error, '5. Allow once: it runs: ' + short(ran));
+		await h.eventually(() => crates('Few'), (n) => n === 0, '5. the host scene is empty after the press', 20000);
+		// 6 (the guard: an Allow once from a peer that is not the host leaves the host's #866 card) cannot be built here:
+		// askRelayOwner asks the session's host only. It is the unit row in tests/unit/agentPlan102b.test.js ("the guard")
 	} finally {
 		await Voice.transport.close().catch(() => {});
 		if (Builder) await Builder.transport.close().catch(() => {});

@@ -611,10 +611,15 @@ export function createTpAgent(extra = {}) {
 			if (!held?.relayConfirm) return held;
 			// team-demo-fixes (Team demo 3 step 9): another agent or an AI app asked for something destructive — the
 			// owner answers on their screen (Allow once / No) before it runs; a No answers the asker plainly
-			const { askRelayOwner } = await import('./confirmGate.js');
+			const [{ askRelayOwner }, { relayRemoveWords, grantRelayPress }] = await Promise.all([import('./confirmGate.js'), import('../ai/planTurn.js')]);
+			// #870 x #866 (decided by claude:2, 7 Dec): the card names the size, as #866's card did ("delete 300 objects")
+			const sized = relayRemoveWords(name, args);
+			if (sized) held.summary = sized;
 			const ans = await askRelayOwner({ tool: name, summary: held.summary, asker: held.asker, requestId: held.requestId, call: held.call });
 			if (ans.status === 'allowed') {
 				inbox.relayAnswer(held.requestId, true, { call: held.call });
+				// ...and that Allow once is the call's press: #866's card does not ask the same host again
+				if (ans.by) grantRelayPress(name, args, ans.by);
 				return null;
 			}
 			if (ans.status === 'pending')

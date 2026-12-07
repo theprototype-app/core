@@ -435,6 +435,42 @@ describe('an agent page: the person is the host', () => {
 		// the host is not connected: nobody else may answer for them
 		expect(confirmTargets({ ...facts, open: ['admin1'], hostOnly: true })).toEqual([]);
 	});
+	// #870 x #866 (decided by claude:2, 7 Dec): #870's Allow once is the press only when the host pressGate asks gave it
+	it("#870's card names the size; the host's Allow once is the relayed call's press (#866 does not ask again)", async () => {
+		agentPage = true;
+		host.set('host-peer');
+		fill(12);
+		expect(turn.relayRemoveWords('delete_objects', { uuids: ids(12) })).toBe('delete 12 objects');
+		expect(turn.relayRemoveWords('clear_scene', {})).toBe('clear the whole scene (12 objects)');
+		expect(turn.relayRemoveWords('update_objects', { updates: [] })).toBe('');
+		turn.grantRelayPress('clear_scene', {}, 'host-peer');
+		expect(await turn.pressGate('clear_scene', {}, undefined, run)).toBe(null);
+		expect(relayed.length).toBe(0);
+		expect(turn.planTurnDebug().relayGranted).toBe(1);
+		// one use: the same call again asks
+		expect((await turn.pressGate('clear_scene', {}, undefined, run)).needsConfirm).toBe(true);
+	});
+	it('the guard: a grant from a peer that is not the host (or a host that changed) leaves the host\'s #866 card', async () => {
+		agentPage = true;
+		host.set('host-peer');
+		fill(12);
+		turn.grantRelayPress('clear_scene', {}, 'joiner-peer');
+		expect((await turn.pressGate('clear_scene', {}, undefined, run)).needsConfirm).toBe(true);
+		expect(relayed[0]).toMatchObject({ tool: 'undo_last', only: { hostOnly: true } });
+		turn.grantRelayPress('delete_objects', { uuids: ids(12) }, 'host-peer');
+		host.set('new-host');
+		expect((await turn.pressGate('delete_objects', { uuids: ids(12) }, undefined, run)).needsConfirm).toBe(true);
+		expect(relayed.length).toBe(2);
+		expect(turn.planTurnDebug().relayGranted).toBe(0);
+	});
+	it('a grant covers what its card counted: a call that removes more now asks again', async () => {
+		agentPage = true;
+		host.set('host-peer');
+		fill(12);
+		turn.grantRelayPress('clear_scene', {}, 'host-peer');
+		fill(20);
+		expect((await turn.pressGate('clear_scene', {}, undefined, run)).needsConfirm).toBe(true);
+	});
 	it('with no host nobody can press: refused, nothing runs', async () => {
 		agentPage = true;
 		fill(2);

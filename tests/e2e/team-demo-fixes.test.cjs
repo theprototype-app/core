@@ -101,7 +101,7 @@ h.run(async () => {
 		const card = h.toast(A.page, 'was asked by Blender to clear the whole scene');
 		await card.first().waitFor({ timeout: 30000 });
 		const cardText = ((await card.first().textContent()) ?? '').replace(/\s+/g, ' ');
-		h.check(/Builder was asked by Blender to clear the whole scene\./.test(cardText), '2c. the host (owner) sees: ' + cardText.slice(0, 120));
+		h.check(/Builder was asked by Blender to clear the whole scene \(\d+ objects?\)\./.test(cardText), '2c. the host (owner) sees, with the size (#870 x #866): ' + cardText.slice(0, 120));
 		const buttons = await card.first().locator('button').allTextContents();
 		h.check(buttons.map((b) => b.trim()).filter((b) => /Allow once|^No$/.test(b)).length === 2, '2d. its buttons: Allow once / No (' + buttons.map((b) => b.trim()).join(' / ') + ')');
 		const w2 = call(A2.client, 'wait_for_message', { timeoutS: 60 });
@@ -111,7 +111,7 @@ h.run(async () => {
 		const told = json(await w2);
 		// read through Blender: Builder's request is cancelled now, and a cancelled request answers `cancelled` to every call
 		h.check(await sceneHas(A2.client, 'TdfKeep'), '2f. nothing was deleted');
-		h.check(/No: .* did not allow me to clear the whole scene\. I did not do it\./.test(JSON.stringify(told)), '2g. Blender is told plainly: ' + short(told?.text ?? told));
+		h.check(/No: .* did not allow me to clear the whole scene \(\d+ objects?\)\. I did not do it\./.test(JSON.stringify(told)), '2g. Blender is told plainly: ' + short(told?.text ?? told));
 
 		const w3 = call(A1.client, 'wait_for_message', { timeoutS: 60 });
 		await call(A2.client, 'reply', { to: id1, text: 'please clear the scene now' });
@@ -121,7 +121,7 @@ h.run(async () => {
 		await card2.first().waitFor({ timeout: 30000 });
 		await card2.first().getByRole('button', { name: 'Allow once' }).click();
 		const cleared = await clearing2;
-		h.check(!cleared.error, '2h. Allow once: clear_scene runs: ' + short(cleared));
+		h.check(!cleared.error, '2h. Allow once: clear_scene runs (it is the press: #866 does not ask the host again): ' + short(cleared));
 		await h.eventually(() => sceneHas(A1.client, 'TdfKeep'), (v) => v === false, '2i. the scene is cleared', 20000);
 	} finally {
 		for (const B of [A1, A2]) await B.client.close().catch(() => {});

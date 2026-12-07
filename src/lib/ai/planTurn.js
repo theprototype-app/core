@@ -41,7 +41,26 @@ const planAsks = new Set();
 const pressAsks = new Set();
 /** owner -> objects removed on the agent's own word since the person last pressed @type {Map<string, number>} */
 const gone = new Map();
-const debug = { planned: 0, ok: 0, change: 0, no: 0, gated: 0, covered: 0 };
+const debug = { planned: 0, ok: 0, change: 0, no: 0, gated: 0, covered: 0, relayGranted: 0 };
+/**
+ * #870 x #866 (decided by claude:2, 7 Dec): on an agent page a relayed removal the owner allowed once on #870's card
+ * ("<agent> was asked by <asker> to delete 300 objects", Allow once / No) is that call's press: #866's card does not ask
+ * again. ONLY when the one who allowed is the one pressGate asks now (the session's host); any other grant (a peer that
+ * is not the host, a host that changed since) leaves #866's card to the host. One use, short-lived, and only for what
+ * the card counted: a call that removes MORE now asks again.
+ * call key -> {by: the peer who allowed, at, total: the objects the card counted}
+ * @type {Map<string, {by: string, at: number, total: number}>}
+ */
+const relayGrants = new Map();
+export const RELAY_GRANT_MS = 2 * 60 * 1000;
+/** @param {string} tool @param {any} args */
+const grantKey = (tool, args) => {
+	try {
+		return tool + '\n' + JSON.stringify(args ?? {});
+	} catch {
+		return null;
+	}
+};
 
 /** @param {string | undefined} owner */
 function turnOf(owner) {
@@ -212,6 +231,42 @@ function effectOf(tool, args) {
 	return null;
 }
 
+/**
+ * #870's card names the size: what a relayed removal would take away, counted like #866's card (what is inside each
+ * counts). '' = nothing to count (the card keeps its plain words).
+ * @param {string} tool @param {any} args
+ */
+export function relayRemoveWords(tool, args) {
+	const fx = tool === 'clear_scene' || tool === 'delete_objects' ? effectOf(tool, args) : null;
+	if (!fx) return '';
+	const n = fx.roots.reduce((sum, r) => sum + r.count, 0);
+	const objects = n + ' object' + (n === 1 ? '' : 's');
+	return fx.kind === 'clear' ? 'clear the whole scene (' + objects + ')' : 'delete ' + objects;
+}
+
+/**
+ * The owner pressed Allow once on #870's card for this call: `by` = the peer who answered (askRelayOwner asks the
+ * session's host only). @param {string} tool @param {any} args @param {string} by
+ */
+export function grantRelayPress(tool, args, by) {
+	const k = grantKey(tool, args);
+	if (!k || !by) return;
+	const total = effectOf(tool, args)?.roots.reduce((sum, r) => sum + r.count, 0) ?? 0;
+	relayGrants.set(k, { by, at: Date.now(), total });
+}
+
+/** a grant this press may use (taken: one use) @param {string} tool @param {any} args @param {number} total */
+function takeRelayGrant(tool, args, total) {
+	const k = grantKey(tool, args);
+	const g = k ? relayGrants.get(k) : undefined;
+	if (!k || !g) return false;
+	relayGrants.delete(k);
+	if (Date.now() - g.at > RELAY_GRANT_MS) return false;
+	// the guard: only the one pressGate would ask now; a grant from anyone else is not the host's press
+	if (!agentRequested() || g.by !== get(sessionHost)) return false;
+	return total <= g.total;
+}
+
 /** "3 objects (Roof, Door and 1 more)" @param {Root[]} list */
 function rootWords(list) {
 	const n = list.reduce((sum, r) => sum + r.count, 0);
@@ -260,8 +315,15 @@ export async function pressGate(tool, args, opts, run, seen = args) {
 		if (n) gone.set(key, before + n);
 		return null;
 	}
-	debug.gated++;
 	const total = fx.roots.reduce((sum, r) => sum + r.count, 0); // what the card says goes
+	// #870 x #866: the host already pressed Allow once for this relayed call (its card named the size)
+	if (!asked && takeRelayGrant(tool, seen, total)) {
+		debug.relayGranted++;
+		gone.set(key, 0);
+		use();
+		return null;
+	}
+	debug.gated++;
 	const verb = fx.kind === 'hide' ? 'hide' : 'delete';
 	const what = fx.kind === 'clear' ? 'clear the scene (' + n + ' object' + (n === 1 ? '' : 's') + ')' : verb + ' ' + rootWords(fx.roots) + (fx.how ? ': ' + fx.how : '');
 	// asked as a NEW question (a confirmId that is not ours is not this card's)
@@ -302,5 +364,6 @@ export function planTurnResetForTest() {
 	planAsks.clear();
 	pressAsks.clear();
 	gone.clear();
+	relayGrants.clear();
 	for (const k of Object.keys(debug)) /** @type {any} */ (debug)[k] = 0;
 }

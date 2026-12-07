@@ -489,7 +489,7 @@ function inviterChatQuestion(from, id) {
  * before this build reads "<agent> wants to change the whole scene: <summary>" with Allow / Deny, still a question.
  * @param {{tool: string, summary: string, asker: string, requestId: string, call?: string, waitS?: number}} r `call`: the one call the
  *   question is about (tool + arguments): another call in the same request is a new question
- * @returns {Promise<{status: string, ownerName?: string, confirmId?: string}>} 'nobody' = the owner is not connected (or
+ * @returns {Promise<{status: string, ownerName?: string, confirmId?: string, by?: string}>} 'nobody' = the owner is not connected (or
  *   this page hosts: there is nobody to ask) · else the question's status
  */
 export async function askRelayOwner(r) {
@@ -507,7 +507,8 @@ export async function askRelayOwner(r) {
 		ask = fresh;
 	}
 	await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, r.waitS ?? CONFIRM_MAX_WAIT_S));
-	return { status: statusOf(ask), ownerName, confirmId: ask.id };
+	// #870 x #866: who answered (only a target answers: the host asked), so the press it stands for can be checked
+	return { status: statusOf(ask), ownerName, confirmId: ask.id, by: [...ask.targets][0] };
 }
 
 /**

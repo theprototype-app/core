@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
+	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
 	import { showToast } from '../stores/appStore.js';
 	import { get } from 'svelte/store';
 	import { chromiumMajor, postSupported, drawAsWantsAo } from '$lib/viewMode'; // 103 H11: Ambient occlusion only asks for the personal AO pass
@@ -26,7 +27,8 @@
 	} from '$lib/scenePost';
 	// side-effecting import: registers the built-in effect kinds. It also owns the
 	// postprocessing/n8ao imports, which is what keeps scenePost.js a pure leaf.
-	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao } from '$lib/postEffects';
+	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao, applyLiveLook, filmLookDebug } from '$lib/postEffects';
+	import { setLookCamera, setRenderCamera } from '$lib/filmLook';
 	// P4: side-effecting too — registers the `graph` kind, so a post-domain shader graph
 	// is just another entry in the stack above. This component owns the one thing that
 	// module cannot: the NormalPass, added ON DEMAND below when a graph reads normals.
@@ -299,6 +301,7 @@
 		const active = $camera as any;
 		if (!active) return;
 		(composer as any).setMainCamera?.(active);
+		setRenderCamera(active); // 77 L1: tap-to-focus casts through what is on screen
 		// Every stack pass gets the same treatment, declared by its registry def: a
 		// third-party Pass (N8AO) keeps its OWN camera reference, outside the sweep
 		// setMainCamera does over `pass.mainCamera`. Generic, so a future effect that
@@ -360,6 +363,8 @@
 		const adopted = watching ? lookOf(watching) : null;
 		adoptedFrom = adopted ? watching : '';
 		const throughCamera = adopted ? adopted.camera : ($cameraPreview?.uuid ?? null);
+		// 77 L1: the camera whose look is on screen — the DOF lens and the live look overrides read it
+		setLookCamera(throughCamera);
 		// resolvedDoc reads the stores with get(), which registers NO svelte dependency —
 		// so BOTH have to be touched here or this effect stops re-running when a document
 		// changes (measured: setting a camera to No files replaced rendered nothing new).
@@ -566,6 +571,8 @@
 			// what the parent plan names as the reason a param-driving node needs a seam
 			// like this one first).
 			for (const instance of stackInstances) instance.def?.tick?.(instance.object, delta);
+			// 77 L1: posed look params (sequencer property tracks) reach their uniforms, no rebuild
+			applyLiveLook(stackInstances);
 			// 43 K5: every PiP window (camera preview, the maximized dock's viewport PiP) draws FIRST,
 			// into a corner the main frame then paints over ($lib/pipViews)
 			if (!renderer.xr.isPresenting) renderPipViews(renderer, scene);
@@ -576,13 +583,17 @@
 			const unview = applyPlayView(camera.current, renderer.xr.isPresenting);
 			const unshake = applyShake(camera.current, renderer.xr.isPresenting);
 			if (!renderer.xr.isPresenting && mainViewCovered()) noteMainSkipped();
-			else if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
 			else {
-				// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
-				const probe = contactFrameProbe.on;
-				probe?.begin(renderer);
-				composer.render(delta);
-				probe?.end(contactInStack);
+				if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
+				else {
+					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
+					const probe = contactFrameProbe.on;
+					probe?.begin(renderer);
+					composer.render(delta);
+					probe?.end(contactInStack);
+				}
+				// 77: the cut's clips / titles / transitions, over the finished frame
+				if (!renderer.xr.isPresenting) drawProgramOverlay(renderer, scene, camera.current);
 			}
 			unshake?.();
 			unview?.();
@@ -683,6 +694,8 @@
 				plan: stackPlan,
 				skipped: stackSkipped.map((entry: any) => entry.kind),
 				kinds: stackInstances.map((instance: any) => instance.kind),
+				// 77 L1: the film look as built (DOF lens, matte, posed look params)
+				film: filmLookDebug(stackInstances),
 				// the ordering INVARIANT, as a boolean: the two editor-gizmo outlines
 				// are the last two passes in the chain
 				outlinesLast:

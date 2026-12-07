@@ -289,6 +289,14 @@ export const DEBUG_HOOKS = [
 	['settingsReset', () => import('./settings/resetCategory')],
 	['motion', () => import('./motion')],
 	['captionsPref', () => import('./captionsPref')],
+	// 77 C1/C2: the caption bus + subtitles, the engine registry, the (lazy) caption jobs + file formats
+	['captions', () => import('./captions')],
+	['captionEngines', () => import('./captionEngines')],
+	['captionJobs', () => import('./captionJobs')],
+	['subtitleFormat', () => import('./subtitleFormat')],
+	['captionBurn', () => import('./captionBurn')],
+	['liveCaptions', () => import('./liveCaptions')],
+	['liveCaptionCapture', () => import('./liveCaptionCapture')],
 	['phoneShell', () => import('./ui/phoneShell.js')],
 	// 42 I5: the phone bar list (phoneBar / setBar) and More's three chrome switches
 	['phoneBar', () => import('./ui/phoneBar.js')],
@@ -487,6 +495,11 @@ export const DEBUG_HOOKS = [
 	['traaPass', () => import('./post/traaPass.js')],
 	['xrLook', () => import('./xrLook.js')],
 	['xrLookCore', () => import('./xrLookCore.js')],
+	// 77 L1: the film look (lens, focus pull, matte, live look props, tap-to-focus)
+	['filmLook', () => import('./filmLook')],
+	['filmLookCore', () => import('./filmLookCore')],
+	['lookProps', () => import('./lookProps')],
+	['focusPick', () => import('./focusPick')],
 	['viewportOverrides', () => import('./viewportOverrides')],
 	['postprocessing', () => import('postprocessing')],
 	['shaderBackends', () => import('./shaderBackends')],
@@ -542,6 +555,10 @@ export const DEBUG_HOOKS = [
 	// 68 V7: who is filming (presence) + the prop-playback ledger a presence pose sits in
 	['filmPresence', () => import('./film/filmPresence')],
 	['propPlayback', () => import('./propPlayback')],
+	// 77: the cut's import path and in-page test clips (cutState() rides sequencePlayer)
+	['cutImport', () => import('./cut/clipImport.js')],
+	['cutTestClips', () => import('./cut/testClips.js')],
+	['cutCore', () => import('./cutCore')],
 	['idb', () => import('./idb')],
 	['hudKinds', () => import('./hudKinds')],
 	['hudImages', () => import('./hudImages')],

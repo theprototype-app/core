@@ -41,6 +41,9 @@ import { fixWebmDuration } from './webmDuration.js';
 import { sequences } from '../sequences';
 import { findSequence } from '../sequenceCore';
 import { bookmarks as cameraBookmarks } from '../cameraBookmarks';
+// 77 C1: captions burned into the copied frame
+/** 77 C1: the caption painter, loaded by the first recording that burns captions in (lazy chunk) @type {((ctx: CanvasRenderingContext2D, w: number, h: number) => void) | null} */
+let burnLiveCaptions = null;
 
 export const RECORDINGS_FOLDER = 'Recordings';
 
@@ -243,6 +246,7 @@ export function takeOverScene(prefs, out) {
 export async function startRecording(override) {
 	const prefs = coerceRecordingPrefs({ ...get(recordingPrefs), ...(override || {}) });
 	const blocked = recordingBlocker(prefs);
+	if (!blocked && prefs.captions && !burnLiveCaptions) burnLiveCaptions = (await import('../captionBurn.js')).burnLiveCaptions;
 	if (blocked) {
 		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: blocked });
 		return false;
@@ -459,6 +463,7 @@ function sessionAfterRender() {
 		const dom = frameCanvas(renderer);
 		const crop = coverRect(dom.width, dom.height, s.out.w, s.out.h);
 		s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, s.out.w, s.out.h);
+		if (s.prefs.captions) burnLiveCaptions?.(s.ctx, s.out.w, s.out.h);
 		if (s.manual) s.track.requestFrame();
 		s.lastCapture = now;
 		s.frames++;

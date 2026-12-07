@@ -45,6 +45,8 @@ import {
 import { sequences } from '../sequences';
 import { findSequence } from '../sequenceCore';
 import { scrubSequence, releaseScrub, previewShots } from '../sequencePlayer';
+/** 77 C1: the caption painter for a timeline export, loaded by the first one that burns captions in @type {((ctx: CanvasRenderingContext2D, w: number, h: number, seq: any, t: number) => void) | null} */
+let burnCaptionsAt = null;
 
 /** renders a frame is held for after its first render (see the header: the shot camera lags one) */
 const SETTLE = 1;
@@ -113,6 +115,8 @@ export async function startExport(override) {
 		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: blocked });
 		return false;
 	}
+	// 77 C1: a timeline export burns the sequence's own caption cues AT each frame's time (lazy chunk)
+	if (prefs.captions && seq && !burnCaptionsAt) burnCaptionsAt = (await import('../captionBurn.js')).burnCaptionsAt;
 	const canvas = document.createElement('canvas');
 	canvas.width = plan.size.w;
 	canvas.height = plan.size.h;
@@ -244,6 +248,7 @@ function after() {
 	const crop = coverRect(dom.width, dom.height, w, h);
 	if (s.plan.alpha) s.ctx.clearRect(0, 0, w, h);
 	s.ctx.drawImage(dom, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
+	if (s.prefs.captions && s.seq) burnCaptionsAt?.(s.ctx, w, h, s.seq, s.ranges ? rangeTime(s.i, s.plan.fps, s.ranges) : timelineTime(s.i, s.plan.fps, s.seq));
 	try {
 		s.sink.add(s.canvas, s.i);
 	} catch (e) {

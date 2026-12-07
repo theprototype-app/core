@@ -68,7 +68,8 @@ export async function lifecycleEnv() {
 		pointerSeam,
 		moduleWorldItems,
 		gameValues,
-		midiInput
+		midiInput,
+		captionEngines
 	] = await Promise.all([
 		import('../moduleSDK.js'),
 		import('./index.js'),
@@ -120,7 +121,8 @@ export async function lifecycleEnv() {
 		tryLoad(import('./pointerSeam.js')),
 		tryLoad(import('../moduleWorldItems.js')),
 		tryLoad(import('../gameValues.js')), // 102b-hud: api.values
-		tryLoad(import('../midiInput'))
+		tryLoad(import('../midiInput')),
+		tryLoad(import('../captionEngines.js'))
 	]);
 	const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
 	return {
@@ -178,7 +180,8 @@ export async function lifecycleEnv() {
 			sdkRegistries,
 			pointerSeam,
 			moduleWorldItems,
-			midiInput
+			midiInput,
+			captionEngines
 		}
 	};
 }

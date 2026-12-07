@@ -23,6 +23,7 @@ vi.mock('../../src/lib/explorer.js', () => ({
 		return { id: 'x' };
 	},
 	replaceItemBytes: async () => {},
+	maxItemBytes: () => 25 * 1024 * 1024,
 	hashBytes: async (/** @type {ArrayBuffer} */ buf) => createHash('sha256').update(new Uint8Array(buf)).digest('hex')
 }));
 vi.mock('../../src/lib/projectManifest.js', () => ({ projectManifest: writable({ items: [] }), isSyntheticId: () => false, itemRowLive: () => true }));

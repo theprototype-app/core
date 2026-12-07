@@ -50,7 +50,7 @@ export const TIMELINE_AI_TOOLS = [
 			duration: { type: 'number', description: 'seconds' },
 			autoplay: { type: 'boolean' },
 			loop: { type: 'boolean' },
-			tracks: { type: 'array', items: { type: 'object' }, description: 'tracks: {kind: camera | clip | audio | event, name?, items} or a property track' },
+			tracks: { type: 'array', items: { type: 'object' }, description: 'tracks: {kind: camera | clip | audio | event | caption | title | video, name?, items} or a property track. caption items {t, dur, text, speaker?}; title {t, dur, text, sub?, preset: title|lower|caption|corner|end}; video {t, dur, clip: a Library video or image, fit?, opacity?, gain?}; any item with a length may take trans {kind: crossfade|fade|dip|wipe, dur} and fadeOut' },
 			style: { description: 'a style sheet its property keys play in, or its Library path' },
 			shots: { description: 'a shot list (or its Library path): beats -> shots, moves, captions' },
 			tour: { type: 'array', items: { type: 'object' }, description: 'stops {camera, caption?, hold?, glide?}: held shots, glides, captions' }
@@ -63,7 +63,7 @@ export const TIMELINE_AI_TOOLS = [
 			sequence: { type: 'string', description: 'the sequence id or name' },
 			set: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' }, autoplay: { type: 'boolean' }, loop: { type: 'boolean' } } },
 			add: { type: 'array', items: { type: 'object' }, description: 'whole tracks (as create_sequence takes them), or {track: id or name, items} / {track, keys} onto a track there' },
-			change: { type: 'array', items: { type: 'object' }, description: '{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name) or a track (name, muted, keys, replace: true = all its keys)' },
+			change: { type: 'array', items: { type: 'object' }, description: '{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name, text, speaker, sub, preset, fit, opacity, trans, fadeOut; null takes trans / fadeOut off) or a track (name, muted, keys, replace: true = all its keys)' },
 			remove: { type: 'array', items: { type: 'string' }, description: 'track or item ids' },
 			fit: { type: 'boolean' },
 			style: { description: 'a style sheet or its Library path; null = off' },

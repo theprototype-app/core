@@ -23,6 +23,7 @@ import { gameState } from '$lib/gameState.js';
 import { entries as diagnosticEntries, redactSecrets } from '$lib/diagnostics.js';
 import { sessionNow } from '$lib/sessionClock.js';
 import { behaviourHost } from './aiExtensions.js';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 import {
 	validateScene,
 	explainNode,
@@ -225,7 +226,7 @@ async function inspectRuntime(args) {
 		const ref = String(args.motion.object ?? args.motion.uuid ?? '').trim();
 		if (!ref) return { error: 'motion: name the character (motion.object, its uuid or exact name)' };
 		const o = objectOf(ref) ?? (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => c.name === ref);
-		if (!o) return { error: 'motion: no object "' + ref.slice(0, 64) + '" (list_scene gives the uuid)' };
+		if (!o) return { error: 'motion: no object "' + ref.slice(0, 64) + '" (' + sayTool('list_scene') + ' gives the uuid)' };
 		const motion = await watchMotion(o, { seconds: args.motion.seconds, feet: Array.isArray(args.motion.feet) ? args.motion.feet : undefined });
 		if ('error' in motion) return { error: motion.error };
 		return { playingHere: base.playingHere, motion };
@@ -418,7 +419,7 @@ async function playtest(args) {
 		hud: hudValues(),
 		...(errors.length || behaviourErrs.length ? { errors: [...errors, ...behaviourErrs] } : {}),
 		seconds: Math.round((Date.now() - startedAt) / 100) / 10,
-		note: fired.length ? undefined : 'Nothing fired. inspect_runtime {node} says why a node did not.'
+		note: fired.length ? undefined : 'Nothing fired. ' + sayCall('inspect_runtime', ' {node}') + ' says why a node did not.'
 	};
 }
 

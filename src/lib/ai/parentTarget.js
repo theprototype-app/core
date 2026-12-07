@@ -5,6 +5,7 @@
 // camera is not; a uuid that names nothing is an ERROR and nothing is made.
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /**
  * @param {any} uuid the call's parentUuid
@@ -22,7 +23,7 @@ export function parentTarget(uuid) {
  * @param {any} parent @param {any} root the scene's objectsGroup
  */
 export function checkParent(parent, root) {
-	if (!parent || parent === root) return { error: 'parentUuid: no object with that uuid in the scene (list_scene lists them) — nothing was made' };
+	if (!parent || parent === root) return { error: 'parentUuid: no object with that uuid in the scene (' + sayTool('list_scene') + ' lists them) — nothing was made' };
 	if (parent.isLight || parent.isCamera) return { error: 'parentUuid: "' + (parent.name || parent.type) + '" is a ' + (parent.isLight ? 'light' : 'camera') + '; give a group or an object' };
 	return { parent, group: !!parent.isGroup };
 }

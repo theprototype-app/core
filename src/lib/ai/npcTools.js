@@ -5,6 +5,7 @@
 // installed from the gallery on first use (only scenes with NPCs pay for it).
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const NPC_TOOL_NAMES = ['set_npc'];
 
@@ -34,9 +35,9 @@ export async function npcTool(name, args) {
 	if (name !== 'set_npc') return { error: 'unknown npc tool ' + name };
 	const a = args ?? {};
 	const uuid = typeof a.object === 'string' ? a.object : '';
-	if (!uuid) return { error: 'object: the uuid of the object to make an enemy (list_scene)' };
+	if (!uuid) return { error: 'object: the uuid of the object to make an enemy (' + sayTool('list_scene') + ')' };
 	const object = objectOf(uuid);
-	if (!object) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (list_scene)' };
+	if (!object) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
 	if (object.userData?.terrain)
 		return { error: 'object: a terrain cannot walk — pick the object that should be the enemy' };
 	const { ensureNavigationModule, NAV_MODULE_ID } = await import('../npcEntry.js');

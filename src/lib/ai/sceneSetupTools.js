@@ -19,6 +19,7 @@ import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
 import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 export const SCENE_SETUP_READ_TOOLS = ['get_environment'];
@@ -203,7 +204,7 @@ async function placeSpawnTool(args) {
 	const a = { ...(args ?? {}) };
 	if (typeof a.object === 'string') {
 		const object = objectOf(a.object);
-		if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (list_scene)' };
+		if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
 		a.position = topOf(object);
 	}
 	if (typeof a.facing === 'string') {

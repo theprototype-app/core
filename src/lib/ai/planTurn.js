@@ -23,6 +23,7 @@ import { normalizePlan, planSentence, planSummary, turnName, pressNeeded, delete
 import { objectsGroup } from '../../stores/sceneStore';
 import { agentRequested } from '../agent/agentMode.js';
 import { sessionHost } from '../connectionState';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** a turn can be taken back whole for this long after its OK (its press for removals ends sooner: PLAN_COVER_MS) */
 export const TURN_TTL_MS = 30 * 60 * 1000;
@@ -144,7 +145,7 @@ export async function planTool(args, opts) {
 				status: 'ok',
 				turn: name,
 				plan: sentence,
-				note: 'The person said OK. Go ahead. undo_last (no count) now takes back this whole turn' + (plan.clear || plan.delete.count || plan.hide.count ? '; what this plan lists to delete or hide needs no second press for ' + PLAN_COVER_MS / 60000 + ' minutes' : '') + '.'
+				note: 'The person said OK. Go ahead. ' + sayTool('undo_last') + ' (no count) now takes back this whole turn' + (plan.clear || plan.delete.count || plan.hide.count ? '; what this plan lists to delete or hide needs no second press for ' + PLAN_COVER_MS / 60000 + ' minutes' : '') + '.'
 			};
 		}
 	}, opts);

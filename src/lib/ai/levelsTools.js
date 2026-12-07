@@ -19,6 +19,7 @@ import { planSetLevels, describeLevels, planPortalRecord, planCheckpointRecord, 
 import { KEEP_KINDS, UNLOCK_RULES } from '$lib/gameLevels/table.js';
 import { LOADING_PRESETS, BAR_STYLES } from '$lib/gameLevels/loadingConfig.js';
 import { PORTAL_TRANSITIONS } from '$lib/gameLevels/objects.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const LEVELS_TOOL_NAMES = ['set_levels', 'set_portal', 'set_checkpoint', 'set_loading'];
 
@@ -54,7 +55,7 @@ async function levelObjectTool(key, args, createBase) {
 	let place = null;
 	if (a.object !== undefined) {
 		const object = objectOf(String(a.object));
-		if (!object) return { error: 'object: no object ' + String(a.object).slice(0, 40) + ' (list_scene)' };
+		if (!object) return { error: 'object: no object ' + String(a.object).slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
 		if (!object.userData?.[key]) return { error: 'object: ' + (object.name || 'that object') + ' is not a ' + key + ' (leave object out to place a new one)' };
 		uuid = object.uuid;
 	} else {

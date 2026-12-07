@@ -26,6 +26,7 @@ import {
 } from '../../stores/sceneStore.js';
 import { inspectorClose, inspectorKind, showToastById } from '../../stores/appStore.js';
 import { activeGraphId, flowGraphs, SCENE_GRAPH } from '../../stores/flowStore.js';
+import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 import {
 	compareTargets,
 	snapshotOf,
@@ -596,7 +597,7 @@ const findSnap = (name) =>
 /** @param {any} args */
 async function diffStats(args) {
 	if (!snapshots.length)
-		return { error: 'no snapshots yet: scene_stats {action: "snapshot", name} keeps one' };
+		return { error: 'no snapshots yet: ' + sayCall('scene_stats', ' {action: "snapshot", name}') + ' keeps one' };
 	const from = args?.from ? findSnap(args.from) : snapshots[snapshots.length - 1];
 	if (!from)
 		return {

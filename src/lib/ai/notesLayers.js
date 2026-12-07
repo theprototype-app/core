@@ -14,6 +14,7 @@
 // note card and Configure Scene ▸ Layers do, so a 1.84 peer applies every write.
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** a note's text and a reply, at most this long (the note card's own reply cap is 2000) */
 export const NOTE_TEXT_MAX = 2000;
@@ -69,7 +70,7 @@ export async function readNotes(which) {
 	if (which !== true && which !== undefined && which !== null) {
 		const key = String(which).trim();
 		const hit = rows.find((r) => r.id === key || String(r.n) === key.replace(/^note\s*/i, '') || r.title.toLowerCase() === key.toLowerCase());
-		return hit ? { notes: [hit], note } : { error: 'no note "' + key.slice(0, 60) + '" (list_scene {notes: true} lists them)' };
+		return hit ? { notes: [hit], note } : { error: 'no note "' + key.slice(0, 60) + '" (' + sayCall('list_scene', ' {notes: true}') + ' lists them)' };
 	}
 	return { notes: rows.slice(0, READ_MAX), ...(rows.length > READ_MAX ? { more: rows.length - READ_MAX } : {}), count: rows.length, note };
 }
@@ -118,7 +119,7 @@ export async function updateNote(spec, by) {
 	const A = await import('$lib/annotationsHandler');
 	await A.loadNoteHistory();
 	const found = /** @type {any[]} */ (get(A.annotations)).find((a) => a.id === ref);
-	if (!found) return { uuid: spec.uuid, error: 'no note "' + ref.slice(0, 60) + '" (list_scene {notes: true} lists them)' };
+	if (!found) return { uuid: spec.uuid, error: 'no note "' + ref.slice(0, 60) + '" (' + sayCall('list_scene', ' {notes: true}') + ' lists them)' };
 	const other = Object.keys(spec).filter((k) => !['uuid', 'note', 'name', 'reply'].includes(k));
 	if (other.length) return { uuid: spec.uuid, error: 'a note row takes note (its text or {text, title, label}), name (its title) and reply: not ' + other.join(', ') };
 	/** @type {any} */
@@ -153,7 +154,7 @@ export async function deleteNote(ref) {
 	const id = ref.slice(5).trim();
 	const A = await import('$lib/annotationsHandler');
 	await A.loadNoteHistory();
-	if (!(/** @type {any[]} */ (get(A.annotations)).some((a) => a.id === id))) return { error: ref + ': no note with that id (list_scene {notes: true} lists them)' };
+	if (!(/** @type {any[]} */ (get(A.annotations)).some((a) => a.id === id))) return { error: ref + ': no note with that id (' + sayCall('list_scene', ' {notes: true}') + ' lists them)' };
 	A.deleteAnnotation(id);
 	return { deleted: ref };
 }
@@ -203,7 +204,7 @@ export async function deleteLayerRow(ref) {
 	const name = ref.slice(6).trim();
 	const tidy = await import('$lib/tidyActions.js');
 	const layer = layerNamed(tidy, name);
-	if (!layer) return { error: ref + ': no layer with that name (list_scene lists the layers)' };
+	if (!layer) return { error: ref + ': no layer with that name (' + sayTool('list_scene') + ' lists the layers)' };
 	const objects = tidy.membersOf(layer.id).length;
 	tidy.removeLayer(layer.id);
 	return { deleted: ref, ...(objects ? { note: objects + ' object(s) are on no layer now' } : {}) };

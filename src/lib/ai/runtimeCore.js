@@ -1,3 +1,4 @@
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 // Roadmap 85 R1 / R4 / R8 (85b, lane 85-runtime) — SEE WHAT THE GAME DOES, the pure half (imports nothing;
 // runtimeTools.js hands in a plain snapshot of the scene's graphs, trigger log and settings).
 //
@@ -211,7 +212,7 @@ export function validateScene(w) {
 					level: triggerWired ? 'warning' : 'error',
 					node: n.id,
 					message: name + (triggerWired ? ' has wires in, but no event source (On Click, On Enter, a key, On Game State…) upstream,' : ' has nothing wired into it,') + ' so it never runs: action nodes run only when an upstream source fires.',
-					fix: 'Wire a source into its trigger input (describe_node_types names the socket).'
+					fix: 'Wire a source into its trigger input (' + sayTool('describe_node_types') + ' names the socket).'
 				});
 		}
 		// 78 F13: Game Start is an action, not an event
@@ -242,7 +243,7 @@ export function validateScene(w) {
 					level: 'warning',
 					node: n.id,
 					message: 'An Object Selector picking objects ' + describeSelector(n.data, (u) => objects[u]?.name ?? null) + ' matches no objects, so what reaches it acts on nothing.',
-					fix: n.data?.pick === 'tag' ? 'Give objects the tag (update_objects {tags}) or fix the match.' : 'Fix its match (the group, or the name pattern).'
+					fix: n.data?.pick === 'tag' ? 'Give objects the tag (' + sayCall('update_objects', ' {tags}') + ') or fix the match.' : 'Fix its match (the group, or the name pattern).'
 				});
 		} else if (n.type === 'objectselector' && ix.into(n.id).length) {
 			const sel = String(n.data?.selected ?? '');
@@ -269,7 +270,7 @@ export function validateScene(w) {
 			code: 'walk-no-physics',
 			level: 'warning',
 			message: 'Play walks, but the scene has moving bodies and "run physics on Play" is off, so no physics world starts when someone presses Play: walls and floors will not stop players and sensors only feel the player.',
-			fix: 'Start the simulation with control_simulation action start (it keeps running through Play), or ask the person to turn on "Start the simulation when play mode opens" in Scene, Physics.'
+			fix: 'Start the simulation with ' + sayTool('control_simulation') + ' action start (it keeps running through Play), or ask the person to turn on "Start the simulation when play mode opens" in Scene, Physics.'
 		});
 	// unlit
 	const lights = Object.values(objects).filter((o) => o.light).length;
@@ -361,7 +362,7 @@ export function wiringIssues(w, ix, add) {
 					level: 'warning',
 					node: n.id,
 					message: name + ' takes the pickup, but nothing hides it, so it stays in view after it is taken.',
-					fix: 'Turn on its "Hide when collected" (update_flow_nodes {hide: true}), or in the same graph: a = kit-pickups-available; v = visibility; a -> v.on.'
+					fix: 'Turn on its "Hide when collected" (' + sayCall('update_flow_nodes', ' {hide: true}') + '), or in the same graph: a = kit-pickups-available; v = visibility; a -> v.on.'
 				});
 		}
 		// a toggle each person flips for themselves (a Per-player event: its pulse stays with the presser)
@@ -374,7 +375,7 @@ export function wiringIssues(w, ix, add) {
 					level: 'warning',
 					node: n.id,
 					message: name + '.toggle is fed by ' + nodeName(src) + ' that only fires for the person who pressed it, so each person flips their own copy and nobody else sees it.',
-					fix: 'For something everyone shares, turn Per-player off on ' + nodeName(src) + ' (update_flow_nodes {perPlayer: false}); keep it only for something private.'
+					fix: 'For something everyone shares, turn Per-player off on ' + nodeName(src) + ' (' + sayCall('update_flow_nodes', ' {perPlayer: false}') + '); keep it only for something private.'
 				});
 		}
 	}

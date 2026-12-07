@@ -10,6 +10,7 @@
 
 import { toBase64 } from '../chat/attachCore.js';
 import { addChunk } from './importFileCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import {
 	checkImageUrl,
 	sniffImage,
@@ -220,6 +221,6 @@ export async function addImageTool(args) {
 		...(done.file.existed ? { existed: true } : {}),
 		...(done.uuid ? { uuid: done.uuid } : {}),
 		...(made.scaled || done.warnings ? { warnings: [...(made.scaled ? ['scaled down to fit the size limit'] : []), ...(done.warnings ?? [])] } : {}),
-		note: 'In the library (see `sharing`). Use `hash` for a texture: update_objects materialParams {map: hash}. One undo step.'
+		note: 'In the library (see `sharing`). Use `hash` for a texture: ' + sayTool('update_objects') + ' materialParams {map: hash}. One undo step.'
 	};
 }

@@ -10,6 +10,7 @@ import { loadVectorCore, vectorCore, LOFT_GTYPE } from '../vector/vectorGate.js'
 import { checkBuild, sceneUnits, solidOverlap, NAMES_NOTE } from '../loft/shapeChecks.js';
 import { rankScene } from '../loft/sceneCheckCore.js';
 import { narrowAnswer, narrowLimit } from '../agent/narrowAnswer.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const LOFT_TOOL_NAMES = ['create_loft', 'check_shapes'];
 
@@ -231,7 +232,7 @@ async function createLoftTool(args) {
 		points: budget.points,
 		params: { twist: p.twist, scaleStart: p.scaleStart, scaleEnd: p.scaleEnd, segments: p.segments, samples: p.samples, smooth: p.smooth, caps: p.caps, closed: p.closed },
 		checks: checksFor(mesh),
-		hint: 'One undo step. Change it with set_geometry params (twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples); the shapes it was made from stay.',
+		hint: 'One undo step. Change it with ' + sayTool('set_geometry') + ' params (twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples); the shapes it was made from stay.',
 		...(oldSmooth ? { deprecated: 'path.smooth: write smooth at the top level ({"mode": "sweep", "path": {"points": […]}, "smooth": ' + a.path.smooth + '}); path.smooth works for now and will go' + (typeof a.smooth === 'boolean' && a.smooth !== a.path.smooth ? '; this call used the top level\'s ' + a.smooth : '') } : {})
 	};
 }

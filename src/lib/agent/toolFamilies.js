@@ -54,3 +54,71 @@ export const FAMILY_ACTIONS = Object.freeze({
 	// 107b-timeline
 	timeline: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
 });
+
+// result-hints-profile (7 Dec 2026): THE CALLER'S TOOL LIST, for the hints a tool's ANSWER carries. The agent package
+// lists a short profile (`--tools basic`, `--tools compact`) and tells its page once at connect which names it listed
+// (tpAgent.setListing, an agent page only: a person's tab never has one, so every answer there is byte-unchanged). A hint
+// that names a tool is built with sayCall / sayTool where it is written (the name is DATA, never found by scanning the
+// finished text): a listed name stays; in compact a family member is said the listing's way (`set_look {action:
+// 'material'}`); else the listed alternative, else "a tool that is not in this profile" and the call's answer gains
+// `notInProfile` (agentCore). A COPY of tools/agent/src/toolProfile.js ALTERNATIVE / NOT_IN_PROFILE (toolSay.test).
+/** the listed tool that answers where an unlisted one would be named */
+export const ALTERNATIVE = Object.freeze({ where_are_users: 'status (its peers: name, selection, latest ping)' });
+export const NOT_IN_PROFILE = 'not in this profile: ask the person to connect with --tools full';
+export const UNLISTED_WORDS = 'a tool that is not in this profile';
+
+/** @type {{profile: 'basic' | 'compact', tools: Set<string>} | null} null = the full list (nothing is rewritten) */
+let listing = null;
+let gaps = 0;
+
+/**
+ * The agent package's listing for this page: {profile, tools: the names it listed}. Anything else (full, a bad value)
+ * clears it. @param {any} l @returns {{profile: string, tools?: number}}
+ */
+export function setCallerListing(l) {
+	const profile = l && typeof l === 'object' ? String(l.profile ?? '') : '';
+	if ((profile !== 'basic' && profile !== 'compact') || !Array.isArray(l.tools)) {
+		listing = null;
+		return { profile: 'full' };
+	}
+	listing = { profile, tools: new Set(l.tools.slice(0, 500).map((/** @type {any} */ n) => String(n).slice(0, 64))) };
+	return { profile, tools: listing.tools.size };
+}
+
+/** the listing set at connect, or null (full) */
+export const callerListing = () => listing;
+
+/** a family member said the listing's way (first action naming it), when that family is listed @param {string} tool */
+function familyWording(tool) {
+	if (!listing) return null;
+	for (const [family, actions] of Object.entries(FAMILY_ACTIONS)) {
+		if (!listing.tools.has(family)) continue;
+		for (const [action, t] of Object.entries(actions)) if (t === tool) return family + " {action: '" + action + "'}";
+	}
+	return null;
+}
+
+/**
+ * A call a hint names, said for this caller's list: `tool + rest` when the tool is listed (and always on a page with no
+ * listing), the family wording + rest in compact, else the alternative / the unlisted words (rest is dropped: its
+ * fields belong to a tool the caller cannot see). @param {string} tool @param {string} [rest] e.g. ' {flow: "<id>"}'
+ */
+export function sayCall(tool, rest = '') {
+	if (!listing || listing.tools.has(tool)) return tool + rest;
+	const fam = familyWording(tool);
+	if (fam) return fam + rest;
+	const alt = /** @type {Record<string, string>} */ (ALTERNATIVE)[tool];
+	if (alt && listing.tools.has(alt.split(' ')[0])) return alt;
+	gaps++;
+	return UNLISTED_WORDS;
+}
+
+/** a tool name in a hint, said for this caller's list @param {string} tool */
+export const sayTool = (tool) => sayCall(tool);
+
+/** whether a hint since the last take said "not in this profile" (and reset) */
+export function takeProfileGap() {
+	const g = gaps;
+	gaps = 0;
+	return g > 0;
+}

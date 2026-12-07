@@ -50,6 +50,7 @@ import { MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, pl
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 
 // AI flow + physics executors (assistant v3). The behavior counterpart to
 // tools.js: create/update flow nodes (the @xyflow editor graphs driving
@@ -357,7 +358,7 @@ function buildNodeData(type, spec, raw, errors) {
 		// 85b R10: Set Color / Visibility / Spin may name the object they drive (no selector chain)
 		if (key === 'target' && DIRECT_TARGET_TOOL_TYPES.has(type)) {
 			const t = directTarget(value);
-			if (t === null) errors.push(type + ' target: an object uuid from list_scene (or "" for the usual rules) — left unset');
+			if (t === null) errors.push(type + ' target: an object uuid from ' + sayTool('list_scene') + ' (or "" for the usual rules) — left unset');
 			else data.target = t;
 			continue;
 		}
@@ -672,7 +673,7 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 			if (key === 'target' && DIRECT_TARGET_TOOL_TYPES.has(node.type)) {
 				const t = directTarget(value);
 				if (t === null) {
-					errors.push(node.type + ' target: an object uuid from list_scene (or "" for the usual rules)');
+					errors.push(node.type + ' target: an object uuid from ' + sayTool('list_scene') + ' (or "" for the usual rules)');
 					continue;
 				}
 				before.target = node.data.target ?? '';
@@ -808,7 +809,7 @@ function disconnectWires(graphId, list, errors, peer) {
 		}
 		const hit = edgesMatching(edges, ref);
 		if (!hit.length) {
-			errors.push('disconnect: no wire ' + wireWords(raw) + ' in that graph (list_scene {flow} prints its wires)');
+			errors.push('disconnect: no wire ' + wireWords(raw) + ' in that graph (' + sayCall('list_scene', ' {flow}') + ' prints its wires)');
 			continue;
 		}
 		for (const e of hit) gone.set(e.id, e);
@@ -1218,7 +1219,7 @@ export async function controlSimulationTool(args) {
 		if (!on) {
 			if (inGroups) return { error: 'simulation did not start: ' + inGroups };
 			if (gaps.lockedOut.length) return { error: 'simulation did not start: another person is editing ' + gaps.lockedOut.join(', ') + ', and those are the only objects with dynamic physics.' };
-			return { error: 'simulation did not start — no object has dynamic physics yet (use set_physics or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };
+			return { error: 'simulation did not start — no object has dynamic physics yet (use ' + sayTool('set_physics') + ' or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };
 		}
 		// mcp-fix: a joint that was not built holds nothing, so never let that pass as a clean start
 		const unbuilt = unbuiltJointIds();
@@ -1242,7 +1243,7 @@ export async function controlSimulationTool(args) {
 			warnings.push(
 				others.slice(0, 8).map(said).join(', ') + (others.length > 8 ? ' and ' + (others.length - 8) + ' more' : '') +
 					(others.length > 1 ? ' have' : ' has') + ' flow motion (Spin, Orbit …) AND dynamic physics: while the simulation runs, physics moves ' +
-					(others.length > 1 ? 'them' : 'it') + ' and the flow motion is paused. To see the flow motion, stop the simulation (flows run without it), or set_physics mode "static" (it then moves as a kinematic platform that pushes bodies).'
+					(others.length > 1 ? 'them' : 'it') + ' and the flow motion is paused. To see the flow motion, stop the simulation (flows run without it), or ' + sayTool('set_physics') + ' mode "static" (it then moves as a kinematic platform that pushes bodies).'
 			);
 			madeBodies.overridesFlowMotion = others;
 		}
@@ -1292,7 +1293,7 @@ export async function flowDebugTool(args) {
 		return n ? String(n.data?.label || findNodeSpec(n.type)?.label || n.type) : '(not in this scene)';
 	};
 	if (what === 'break' || what === 'unbreak') {
-		if (!nodeIds.length) return { error: 'nodes: the node ids to ' + (what === 'break' ? 'put a breakpoint on' : 'take the breakpoint off') + ' (list_scene {flow} lists them)' };
+		if (!nodeIds.length) return { error: 'nodes: the node ids to ' + (what === 'break' ? 'put a breakpoint on' : 'take the breakpoint off') + ' (' + sayCall('list_scene', ' {flow}') + ' lists them)' };
 		for (const id of nodeIds.slice(0, MAX_EDIT_ITEMS)) {
 			if (what === 'break' && !findNodeAnyGraph((/** @type {any} */ n) => n.id === id)) {
 				errors.push('no flow node "' + id.slice(0, 40) + '"');

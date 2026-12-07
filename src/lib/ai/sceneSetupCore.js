@@ -1,3 +1,4 @@
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -312,7 +313,7 @@ export function planLight(args, now) {
 	}
 	for (const [i, spec] of (Array.isArray(a.add) ? a.add : []).entries()) {
 		const kind = String(spec?.kind ?? 'point').toLowerCase();
-		if (!ENV_LIGHT_KINDS.includes(kind)) return { error: 'add[' + i + '].kind: one of ' + ENV_LIGHT_KINDS.join(', ') + ' (spot / area lights are objects: create_objects kind light)' };
+		if (!ENV_LIGHT_KINDS.includes(kind)) return { error: 'add[' + i + '].kind: one of ' + ENV_LIGHT_KINDS.join(', ') + ' (spot / area lights are objects: ' + sayTool('create_objects') + ' kind light)' };
 		const p = lightPatch(spec, 'add[' + i + ']', now.named);
 		if ('error' in p) return p;
 		const id = now.newId();
@@ -322,7 +323,7 @@ export function planLight(args, now) {
 	if (added.length) words.push('add ' + added.length + ' environment light' + (added.length === 1 ? '' : 's'));
 	for (const [i, spec] of (Array.isArray(a.update) ? a.update : []).entries()) {
 		const at = lights.findIndex((/** @type {any} */ l) => l.id === spec?.id);
-		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (get_environment lists them)' };
+		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (' + sayTool('get_environment') + ' lists them)' };
 		const p = lightPatch(spec, 'update[' + i + ']', now.named);
 		if ('error' in p) return p;
 		lights[at] = { ...lights[at], ...p.patch };
@@ -335,7 +336,7 @@ export function planLight(args, now) {
 		lights = lights.filter((/** @type {any} */ l) => !drop.has(l.id));
 		words.push('remove ' + drop.size + ' environment light' + (drop.size === 1 ? '' : 's'));
 	}
-	if (lights.length > MAX_ENV_LIGHTS) return { error: 'at most ' + MAX_ENV_LIGHTS + ' environment lights (more lights = objects: create_objects kind light)' };
+	if (lights.length > MAX_ENV_LIGHTS) return { error: 'at most ' + MAX_ENV_LIGHTS + ' environment lights (more lights = objects: ' + sayTool('create_objects') + ' kind light)' };
 	if (custom) payload.label = 'Custom';
 	if (a.shadowQuality !== undefined) words.push(a.shadowQuality + ' shadows');
 	const shadow = a.shadowQuality !== undefined ? { shadowLevel: a.shadowQuality === 'basic' ? undefined : a.shadowQuality } : {};

@@ -24,6 +24,7 @@ import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history
 import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 import { planWalk } from '../rig/walkPreset.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** tool kind → stored kind */
 const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', walk: 'walk', servo: 'servo', stroke: 'stroke', damped_follow: 'follow', spring_chain: 'spring' });
@@ -104,7 +105,7 @@ function riggedRootOf(node, group, rigged) {
  */
 export function findObject(group, ref) {
 	const want = typeof ref === 'string' ? ref.trim() : '';
-	if (!want) return { error: 'name the object: its uuid (list_scene) or exact name' };
+	if (!want) return { error: 'name the object: its uuid (' + sayTool('list_scene') + ') or exact name' };
 	/** @type {any} */
 	let byId = null;
 	/** @type {any[]} */
@@ -115,7 +116,7 @@ export function findObject(group, ref) {
 		else if (n.name === want) named.push(n);
 	});
 	if (byId) return { node: byId };
-	if (!named.length) return { error: 'no object "' + want + '": pass its uuid (list_scene) or exact name' };
+	if (!named.length) return { error: 'no object "' + want + '": pass its uuid (' + sayTool('list_scene') + ') or exact name' };
 	const top = named.filter((n) => n.parent === group);
 	const pick = top.length ? top : named;
 	if (pick.length > 1) return { error: pick.length + ' objects are named "' + want + '": pass the uuid of the one you mean (' + pick.slice(0, 4).map((n) => n.uuid).join(', ') + ')' };
@@ -360,10 +361,10 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (!joints) {
 			let have = 0;
 			for (let p = at.node.parent; p && p !== group; p = p.parent) have++;
-			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (create_pivot at each joint), or pick a tip lower down' };
+			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (' + sayTool('create_pivot') + ' at each joint), or pick a tip lower down' };
 		}
 		const pivoted = [...joints, at.node].filter((n) => Array.isArray(n.userData?.origin) && n.userData.origin.some((/** @type {number} */ v) => v !== 0));
-		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a set_pivot point: constraints turn a part about its own origin, so make the joint a create_pivot group instead');
+		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a ' + sayTool('set_pivot') + ' point: constraints turn a part about its own origin, so make the joint a ' + sayTool('create_pivot') + ' group instead');
 		if (targetNode && joints.includes(targetNode)) return { error: 'target: the IK target cannot be one of its own joints' };
 	} else if (stored === 'stroke') {
 		// the stop moves the joint, so one end must ride it
@@ -377,7 +378,7 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (tn && en && tn === en) return { error: 'end: the two ends of the piston must be different parts' };
 	} else if (stored === 'lookat' || stored === 'limit' || stored === 'servo') {
 		const o = at.node.userData?.origin;
-		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a set_pivot point: constraints turn it about its own origin, so make the joint a create_pivot group instead');
+		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a ' + sayTool('set_pivot') + ' point: constraints turn it about its own origin, so make the joint a ' + sayTool('create_pivot') + ' group instead');
 	}
 	if (stored !== 'limit' && stored !== 'stroke') {
 		const s = stretchedAbove(at.node, group);

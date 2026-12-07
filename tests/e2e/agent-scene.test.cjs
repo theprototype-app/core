@@ -5,6 +5,8 @@
 //   3  night scene with fog: set_sky asks the HOST (its real toast), Allow applies it; set_light adds a light
 //   4  third-person spawn: place_spawn + an opening view reach the host's scene settings; first person = a
 //      Character Controller node on the host; third person says it is unavailable
+//   4b the default walker (#994): describe play.walker (on in a new scene); update_objects play.walker off and on,
+//      each asked on the host first (Allow)
 //   5  the host's A8 log has one line per writer; per-line Undo takes each back on the host
 //   6  a viewer's page refuses every writer and may read
 // Run: e2e-slot --dev <tree> 5871 -- node tests/e2e/agent-scene.test.cjs
@@ -129,6 +131,26 @@ h.run(async () => {
 		await h.eventually(() => controllersOnHost(A.page), (n) => n.length === 1 && n[0].data?.camera === 'third' && n[0].data?.distance === 5, '4. the host\'s one Character Controller is third person', 20000);
 		const orbit = json(await call(B.client, 'set_play_camera', { mode: 'orbit' }));
 		h.check(orbit.unavailable === true && /Possess Object/.test(orbit.error || ''), '4. orbit is said to be unavailable, with the route: ' + String(orbit.error).slice(0, 80));
+		// walker-feet-above-ground (#994): the default walker is a Play field the AI reaches by path through the agent
+		// package too: a new scene has it on; update_objects {uuid: 'scene', set: {'play.walker'}} asks the host first
+		const walkerOnHost = async () => (await read(A.page, 'scenePhysics.scenePhysicsState_'))?.play?.walker === true;
+		const field = (d, p) => d?.areas?.flatMap((a) => a.fields).find((f) => f.path === p);
+		const wd = json(await call(B.client, 'list_scene', { describe: 'scene', paths: ['play.walker'] }));
+		h.check(field(wd, 'play.walker')?.value === true && (await walkerOnHost()), '4b. a new scene walks with the default walker (describe + the host agree): ' + short(field(wd, 'play.walker')));
+		const askW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', set: { 'play.walker': false } }] }));
+		const askWRow = askW?.updated?.[0] ?? askW;
+		h.check(askWRow?.needsConfirm === true && !!askWRow.confirmId, '4b. update_objects play.walker false asks the host first: ' + short(askWRow));
+		await answer(A.page, /play\.walker/, 'Allow');
+		const offW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: askWRow.confirmId, wait: 30 }] }));
+		const offRow = offW?.updated?.[0] ?? offW;
+		h.check(offRow?.ok === true && offRow.set?.['play.walker'] === false, '4b. Allow, re-call: play.walker off: ' + short(offRow));
+		await h.eventually(() => walkerOnHost(), (on) => on === false, "4b. the host's scene no longer has the default walker", 20000);
+		const askOn = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', set: { 'play.walker': true } }] }));
+		const askOnRow = askOn?.updated?.[0] ?? askOn;
+		await answer(A.page, /play\.walker/, 'Allow');
+		const onW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: askOnRow?.confirmId, wait: 30 }] }));
+		h.check((onW?.updated?.[0] ?? onW)?.set?.['play.walker'] === true, '4b. and back on: ' + short(onW?.updated?.[0] ?? onW));
+		await h.eventually(() => walkerOnHost(), (on) => on === true, "4b. the host's scene walks with the default walker again", 20000);
 
 		console.log('\n=== 5. the A8 log + Undo from the host ===');
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((t) => (l || []).some((e) => e.tool === t && e.ok !== false)), '5. the host\'s A8 log has a line for each writer', 20000);

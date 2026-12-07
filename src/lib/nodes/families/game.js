@@ -260,7 +260,7 @@ export default {
 			}
 		},
 		// 30 P4 (roadmap 30 fork 7): what a game remembers ON THIS DEVICE — a best score,
-		// a level reached. Keyed `tp:scene:<scene name>:<key>` so a best belongs to its
+		// a level reached. Keyed by the scene's id (1.96; `tp:sid:<id>:<key>`) so a best belongs to its
 		// game. LOCAL by design: Store Value writes this peer's browser and sends
 		// nothing, so a REPLICATED trigger (an ordinary On Click) makes every peer save
 		// its own copy, while a per-player trigger saves only for the one who earned it.
@@ -295,7 +295,7 @@ export default {
 			card: 'AnimationNode',
 			eval(node, { d }, rt) {
 				const key = String(d.key ?? '').trim();
-				const held = key ? rt.readStored(rt.storedKey(key), undefined) : undefined;
+				const held = key ? rt.readStored((rt.storedReadKey ?? rt.storedKey)(key), undefined) : undefined;
 				if (d.output === 'text') {
 					if (held === undefined) return String(d.fallback ?? '');
 					return typeof held === 'string' ? held : JSON.stringify(held);
@@ -798,7 +798,7 @@ function readGameValue(read, name, input, rt) {
 		case 'playerVariable':
 			return { value: rt.myPeerVar(name || 'score', 0), max: null };
 		case 'stored': {
-			const held = name ? rt.readStored(rt.storedKey(name), undefined) : undefined;
+			const held = name ? rt.readStored((rt.storedReadKey ?? rt.storedKey)(name), undefined) : undefined;
 			return { value: held === undefined ? 0 : held, max: null };
 		}
 		case 'published':

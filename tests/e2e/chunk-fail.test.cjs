@@ -4,6 +4,8 @@
 // S  the sequence-run chunk (sequenceSync + sequencePlayer) is blocked (context.route abort) while A makes timeline
 //    edits and B's edits arrive; then it is unblocked. The door asks again on its own timer (5 s), the waiting calls
 //    land IN ORDER: nothing lost, nothing doubled, the two pages hold the same sequences, A's undo still works.
+// F/P/G share ONE file (the vite group 'first-use'), blocked from before A boots: A boots and connects without asking for
+//    it (first-use-chunk: it no longer rides with files a boot or a debug row loads), then each first use is refused.
 // F  the field clipboard chunk blocked: a right-click on a field says it could not load (the stale-code card) and
 //    changes nothing; unblocked, the same right-click opens the field menu.
 // P  the Profiler store chunk blocked: a recording is started and stopped, the state leaves "recording", the take is
@@ -14,7 +16,8 @@
 // Run (after `npm run build`):
 //   LANE_DEV_CMD='node scripts/serve-build.cjs --port $PORT' e2e-slot --local --dev <tree> <port> -- \
 //     bash -c 'APP_URL=https://localhost:<port>/ node tests/e2e/chunk-fail.test.cjs'
-// Counterfactual: a build without core #919's door fix (12ef585e8) turns S red; without #924 (afb834465) F, P, G.
+// Counterfactual: a build without core #919's door fix (12ef585e8) turns S red; without #924 (afb834465) F, P, G; without
+// first-use-chunk's split of the 'first-use' group, F0 is red (the bake debug rows fetch the file at boot).
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -70,10 +73,12 @@ h.run(async () => {
 	if (!fs.existsSync(CHUNKS)) return h.fixtureMissing('the built app (npm run build)');
 	const seqFile = chunkWith('seqdelete', 'tickSequences');
 	const fieldFile = chunkWith('The clipboard is empty', 'This field cannot take a paste');
-	const lookFile = fieldFile; // the first-use group: field clipboard, Profiler store and look writer share one built file
-	const storeFile = fieldFile;
+	const lookFile = chunkWith('KHR_animation_pointer', 'KHR_node_visibility');
+	const storeFile = chunkWith('application/x-tpprof', 'Imported ');
 	console.log('chunks:', JSON.stringify({ seqFile, fieldFile, lookFile, storeFile }));
 	h.check(!!(seqFile && fieldFile && lookFile && storeFile), 'P0 premise: the four lazy files are found in the build');
+	// first-use-chunk: the vite group 'first-use' puts the field clipboard, the Profiler store and the look writer in ONE file
+	h.check(fieldFile === lookFile && fieldFile === storeFile, 'P0 premise: the first-use group is one file');
 
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const COLD = { debugFirstUse: 'cold', debugLazyPanels: 'cold', debugPanelPrefetch: 'off', debugSeqCold: 'cold' };
@@ -87,12 +92,13 @@ h.run(async () => {
 	// flowRuntime primes the player chunk right after boot, so the blocks stand BEFORE A loads: A boots with both files
 	// unreachable (a deploy that removed them), which is the real failure
 	const seqBlock = await blocker(pa, seqFile);
-	const seenAll = [];
-	pa.on('request', (r) => /\/_app\/immutable\//.test(r.url()) && seenAll.push(r.url().split('/').pop()));
+	// the first-use file is blocked from before boot too: a boot (or a debug row) that asked for it would be counted here
+	const fieldBlock = await blocker(pa, fieldFile);
 	await h.freshReload(A);
 	await h.answerRestore?.(A, 'dismiss').catch(() => {});
 	await h.connect(A, B);
-	const fieldBlock = await blocker(pa, fieldFile); // the first-use file: not asked for at boot, blocked from here on
+	await pa.waitForTimeout(1500);
+	h.check(fieldBlock.refused === 0, `F0 premise: A booted and connected without asking for the first-use file (${fieldBlock.refused} refused)`);
 
 	// ---- S: the sequence-run chunk -------------------------------------------------------------------------------
 	console.log('\n=== S. the sequence-run chunk blocked, then unblocked ===');
@@ -162,13 +168,8 @@ h.run(async () => {
 	await pa.waitForTimeout(500);
 	h.check(aId && bId && true, 'S8 (ids used)');
 
-	// FINDING: in the built app the first-use file is a shared chunk that boot files import statically, so it is fetched at boot and a later
-	// block refuses nothing; the failure UX of those loads is proven by tests/unit/fieldMenuLoad + perfStoreLoad. These rows keep the outcomes.
-	h.check(fieldBlock.refused === 0 && fieldBlock.served === 0, 'F0 premise: the first-use file is not requested after boot (shared chunk, already loaded)');
 	// ---- F: the field clipboard chunk ----------------------------------------------------------------------------
 	console.log('\n=== F. the field clipboard chunk ===');
-	const lookBlock = fieldBlock;
-	const storeBlock = fieldBlock;
 	const box = await pa.evaluate(async () => {
 		const w = window.__tp.test.v1;
 		w.commandsHandler.sceneCommand('/create Box 1 1 1');
@@ -198,17 +199,23 @@ h.run(async () => {
 	const before = await posOf();
 	const f0 = fieldBlock.refused;
 	await rclick();
-	await pa.waitForTimeout(1500);
+	await h.eventually(() => Promise.resolve(fieldBlock.refused - f0), (n) => n > 0, 'F1 the right-click asked for the first-use file (refused)', 10000);
+	await pa.waitForTimeout(1000);
+	h.check((await pa.locator('[role="menuitem"]').count()) === 0, 'F1 no field menu while the file is missing');
+	h.check((await staleCard(pa)) > 0, 'F1 the page says it could not load (the Reload card)');
 	h.check(JSON.stringify(await posOf()) === JSON.stringify(before), 'F1 nothing changed in the scene');
 	await pa.keyboard.press('Escape');
 
 	// ---- P: the Profiler store -----------------------------------------------------------------------------------
 	console.log('\n=== P. the Profiler store chunk ===');
 	const recName = 'chunk-fail take';
+	const p0 = fieldBlock.refused;
 	await pa.evaluate((n) => window.__tp.test.v1.perf.startRecording({ mode: 'light', name: n }), recName);
 	await pa.waitForTimeout(1200);
 	const stopRes = await pa.evaluate(() => window.__tp.test.v1.perf.stopRecording().then(() => 'ok', (e) => 'threw: ' + String(e?.message ?? e).slice(0, 80)));
 	console.log('stop while blocked:', stopRes);
+	h.check(fieldBlock.refused > p0, `P1 the recording asked for the store file (${fieldBlock.refused - p0} refused)`);
+	h.check(stopRes.startsWith('threw'), `P1 the stop says the save did not happen (${stopRes})`);
 	const rec = await pa.evaluate(() => {
 		let v;
 		window.__tp.test.v1.perf.perfState?.subscribe?.((x) => (v = x))();
@@ -248,8 +255,12 @@ h.run(async () => {
 		const p = await d.path();
 		return p ? fs.readFileSync(p, 'utf8') : null;
 	};
+	const g0 = fieldBlock.refused;
 	const blockedFile = await exportNow();
+	h.check(fieldBlock.refused > g0, `G1 the export asked for the look writer (${fieldBlock.refused - g0} refused)`);
 	h.check(blockedFile !== null && blockedFile.includes('"asset"'), 'G1 the export still downloaded (the scene is not lost)');
+	h.check(!!blockedFile && !blockedFile.includes('KHR_animation_pointer'), 'G1 ...without look animation');
+	h.check(await h.toastShown(pa, 'look animation (material, light, field of view) could not be added'), 'G1 one note says what the file lacks');
 	// ---- unblock the one first-use file; every row repeats ----
 	fieldBlock.on = false;
 	console.log('\n=== unblocked: F2 / P3 / G2 ===');
@@ -259,6 +270,7 @@ h.run(async () => {
 	await h.eventually(names, (l) => l.includes(recName), 'P3 the take that was kept is saved and listed', 30000);
 	const okFile = await exportNow();
 	h.check(!!okFile && okFile.includes('KHR_animation_pointer'), 'G2 the export carries the look animation');
+	h.check(fieldBlock.served >= 1, `G2 unblocked, the first-use file was fetched (${fieldBlock.served})`);
 
 	await h.finish(browser);
 });

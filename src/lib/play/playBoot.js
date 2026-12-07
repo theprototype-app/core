@@ -174,6 +174,7 @@ function installEmbedApi() {
 	let early = null;
 	watchEmbedKey((key) => {
 		if (early || !Array.isArray(key?.origins) || !key.origins.length) return;
+		/** @type {MessageEvent[]} */
 		const queue = (early = []);
 		const hold = (/** @type {MessageEvent} */ ev) => {
 			if (ev.source === window.parent && queue.length < 8) queue.push(ev);

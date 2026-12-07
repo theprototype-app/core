@@ -181,13 +181,6 @@ function draftsLeftOut(roots) {
 	return { roots: roots.map((root) => exportView(root, { skip })), excluded: skip.length };
 }
 
-/** Run the GLTFExporter over a root (or array of roots) and download it.
- * @param {string} format @param {any} input
- * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
- *   21-H2 (all three default to the pre-existing behaviour, so every old call site is
- *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
- *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
- *   in the scene. */
 /** 102b-embed row 16: KHR_materials_variants lives in the LAZY materialVariants chunk (neither boot
  * carries it). An export whose roots hold saved looks loads it first; once loaded every export
  * registers the plugin (it writes nothing for an object without looks). @type {any} */
@@ -205,6 +198,13 @@ function variantsChunkFor(roots) {
 /** @template T @param {T} exporter @returns {T} */
 const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(exporter) : exporter);
 
+/** Run the GLTFExporter over a root (or array of roots) and download it.
+ * @param {string} format @param {any} input
+ * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
+ *   21-H2 (all three default to the pre-existing behaviour, so every old call site is
+ *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
+ *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
+ *   in the scene. */
 function exportGltf(format, input, opts = {}) {
 	const waitVariants = variantsChunkFor(Array.isArray(input) ? input : [input]); // 102b-embed row 16
 	if (waitVariants) return void waitVariants.then(() => exportGltf(format, input, opts));

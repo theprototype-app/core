@@ -95,6 +95,7 @@ import {
 	sceneRenames,
 	sceneOfHash
 } from './projectManifest';
+import { copySceneValues } from './gameStorage'; // 1.96 values-by-scene-id (a leaf)
 import { sessionHost } from './connectionState';
 import { myKind } from './inviteStore';
 // loose-scenes fix: the prompt is for an EDITOR, so it stands down in play mode (see
@@ -152,6 +153,28 @@ export function payloadHoldsDrafts(payload) {
  * it by construction: travelling elsewhere, or `set(null)`, is leaving the private scene.
  * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, private?: boolean} | null>} */
 export const currentLevel = writable(null);
+
+/**
+ * 1.96 values-by-scene-id: WHOSE stored values a flow reads and writes — the open scene's
+ * name and its manifest id. A loose file or an untitled scene has no entry, so no id, and
+ * keeps the name namespace. A merge that changes the open scene's id (two peers minted
+ * one each) hands this device's values on to the id that won.
+ * @returns {{name: string|null, id: string|null}}
+ */
+export function currentSceneValueScope() {
+	const at = get(currentLevel);
+	const name = at?.name ?? null;
+	const entry = name && !at?.unsaved ? /** @type {any} */ (get(projectManifest).scenes[name]) : null;
+	const id = entry?.id ? String(entry.id) : null;
+	if (name && id) {
+		const was = lastValueScope;
+		if (was && was.name === name && was.id !== id) copySceneValues(was.id, id, { move: true });
+		if (!was || was.name !== name || was.id !== id) lastValueScope = { name, id };
+	}
+	return { name, id };
+}
+/** @type {{name: string, id: string} | null} */
+let lastValueScope = null;
 // 34 PF: a performance recording says which scene it was taken in (the recorder cannot import us)
 registerPerfContext('scene', () => get(currentLevel)?.name || null);
 
@@ -1120,7 +1143,14 @@ export async function duplicateScene(item, newName, opts = {}) {
 		thumbnail: item.thumbnail ?? null,
 		private: secret
 	});
-	if (made) showToast('Duplicated ' + from + ' as ' + levelSceneName(made.name));
+	if (made) {
+		// 1.96 values-by-scene-id: the copy starts with its source's stored values (on this device)
+		const m = get(projectManifest);
+		const fromId = /** @type {any} */ (m.scenes[from])?.id;
+		const toId = /** @type {any} */ (m.scenes[levelSceneName(made.name)])?.id;
+		if (fromId && toId) copySceneValues(fromId, toId);
+		showToast('Duplicated ' + from + ' as ' + levelSceneName(made.name));
+	}
 	return made;
 }
 

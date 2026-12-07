@@ -10,8 +10,15 @@
 // the upgrade:
 //
 //     tp:mod:<moduleId>:<key>          a module's own namespace (api.storage)
-//     tp:scene:<scene name>:<key>      a flow graph's namespace, per scene ('untitled'
-//                                      when the scene has no name)
+//     tp:sid:<scene id>:<key>          a flow graph's namespace, per scene (1.96: the
+//                                      project manifest entry's `id`, so two scenes that
+//                                      share a name stay apart and a rename keeps them)
+//     tp:scene:<scene name>:<key>      the OLD flow namespace ('untitled' when unnamed):
+//                                      still what a scene with no id writes (a loose file,
+//                                      an untitled scene), and read as a fallback for one
+//                                      release (see sceneReadKey)
+//     tp:sidmoved:<scene name>         which scene id the one-time move gave that name's
+//                                      old values to (see adoptLegacySceneValues)
 //
 // VALUES ARE JSON. `set(key, value)` stores `JSON.stringify(value)`; `get` parses it back
 // and hands the fallback over on a missing key OR a value that does not parse (a hand-edited
@@ -51,6 +58,112 @@ export function moduleStorageKey(moduleId, key) {
 /** The full key a Store Value node writes. @param {string|null|undefined} sceneName @param {string} key */
 export function sceneStorageKey(sceneName, key) {
 	return scenePrefix(sceneName) + String(key);
+}
+
+/** 1.96 values-by-scene-id: the namespace of the scene with this id. @param {string} id */
+export function sceneIdPrefix(id) {
+	return 'tp:sid:' + String(id) + ':';
+}
+
+/** @param {string} name the scene name, as scenePrefix trims it */
+function movedMarker(name) {
+	return 'tp:sidmoved:' + name;
+}
+
+/** the name part of the old namespace @param {string|null|undefined} sceneName */
+function legacyName(sceneName) {
+	return scenePrefix(sceneName).slice('tp:scene:'.length, -1);
+}
+
+/** Session memo: scene ids whose one-time move already ran here. @type {Set<string>} */
+const adopted = new Set();
+
+/**
+ * THE ONE-TIME MOVE. Stored values used to be keyed by the scene NAME; the first time a
+ * scene with an id reads or writes one, every value under its name's old namespace moves
+ * to its id (an id key that already holds a value keeps it), the old keys go, and a marker
+ * records which id took them. The first scene opened under the name after the update is
+ * the most recently opened one, so it is the one that gets the values; another scene with
+ * the same name starts empty, and the log says so. Returns how many values moved.
+ * @param {string|null|undefined} sceneName @param {string} id @param {{log?: (msg: string) => void}} [opts]
+ */
+export function adoptLegacySceneValues(sceneName, id, opts = {}) {
+	if (!id || adopted.has(id)) return 0;
+	adopted.add(id);
+	const name = legacyName(sceneName);
+	const marker = movedMarker(name);
+	if (safeStorage.getItem(marker) !== null) return 0; // the move for this name already ran
+	const from = scenePrefix(sceneName);
+	const keys = fullKeysUnder(from);
+	if (!keys.length) return 0;
+	const to = sceneIdPrefix(id);
+	for (const full of keys) {
+		const target = to + full.slice(from.length);
+		const text = safeStorage.getItem(full);
+		if (text !== null && safeStorage.getItem(target) === null) {
+			safeStorage.setItem(target, text);
+			cache.delete(target);
+		}
+		removeStored(full);
+	}
+	safeStorage.setItem(marker, JSON.stringify(id));
+	(opts.log ?? console.info)(
+		'[stored values] moved ' + keys.length + ' value(s) saved under the scene name "' + name + '" to the open scene (id ' + id + '); another scene with that name starts with none'
+	);
+	return keys.length;
+}
+
+/**
+ * The full key a Store Value node WRITES: by id when the scene has one, by name otherwise.
+ * Runs the one-time move first, so a write never lands beside values still under the name.
+ * @param {{name?: string|null, id?: string|null}|null|undefined} scene @param {string} key
+ */
+export function sceneValueKey(scene, key) {
+	const id = scene?.id ? String(scene.id) : '';
+	if (!id) return sceneStorageKey(scene?.name, key);
+	adoptLegacySceneValues(scene?.name, id);
+	return sceneIdPrefix(id) + String(key);
+}
+
+/**
+ * The full key a Stored Value node READS. The id key when it holds a value; otherwise, for
+ * ONE release, the old name key when this scene is the one the move gave that name to (or
+ * no move ran): an older build in another tab may still write there. A scene the move did
+ * not pick never reads the old key, so same-name scenes stay apart.
+ * @param {{name?: string|null, id?: string|null}|null|undefined} scene @param {string} key
+ */
+export function sceneReadKey(scene, key) {
+	const full = sceneValueKey(scene, key);
+	const id = scene?.id ? String(scene.id) : '';
+	if (!id || hasStored(full)) return full;
+	const old = sceneStorageKey(scene?.name, key);
+	if (!hasStored(old)) return full;
+	const marker = safeStorage.getItem(movedMarker(legacyName(scene?.name)));
+	return marker === null || marker === JSON.stringify(id) ? old : full;
+}
+
+/**
+ * Copy every value of one scene id to another (a duplicated scene starts with its
+ * source's values; an id that a merge replaced hands its values on). A key the target
+ * already holds keeps its value. Returns how many were copied.
+ * @param {string} fromId @param {string} toId @param {{move?: boolean}} [opts] move = remove the source keys
+ */
+export function copySceneValues(fromId, toId, opts = {}) {
+	if (!fromId || !toId || fromId === toId) return 0;
+	const from = sceneIdPrefix(fromId);
+	const to = sceneIdPrefix(toId);
+	let n = 0;
+	for (const full of fullKeysUnder(from)) {
+		const target = to + full.slice(from.length);
+		const text = safeStorage.getItem(full);
+		if (text !== null && safeStorage.getItem(target) === null) {
+			safeStorage.setItem(target, text);
+			cache.delete(target);
+			n++;
+		}
+		if (opts.move) removeStored(full);
+	}
+	return n;
 }
 
 /** Parsed-value cache keyed by the FULL key. Every write through this module keeps it
@@ -194,4 +307,5 @@ export function makeModuleStorage(moduleId, options = {}) {
 /** TEST SEAM: forget the parsed-value cache (a suite that writes localStorage directly). */
 export function debugResetGameStorage() {
 	cache.clear();
+	adopted.clear();
 }

@@ -97,7 +97,7 @@ import { breakpointReach, breakpointHit, chooseStep, enqueue, formatValue, forma
 import { outputHandleType, outputType } from './flowSockets';
 import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
-import { sceneStorageKey, readStored, writeStored } from './gameStorage';
+import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
 import { lazyOnce } from './lazyOnce.js';
 // 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
@@ -2003,14 +2003,27 @@ function updateLeaderboardNodes(time, ctx) {
 const hudSetActed = new Map();
 
 /** 30 P4: a Store Value / Stored Value key in THIS scene's namespace
- * (`tp:scene:<scene name or 'untitled'>:<key>`). The name is the scene's own (levels'
- * `currentLevel`), so a best score belongs to its game. @param {string} key */
+ * (1.96: `tp:sid:<scene id>:<key>`; a scene with no id keeps `tp:scene:<name or 'untitled'>:<key>`).
+ * The id is the open scene's manifest id, so two same-name scenes stay apart and a rename keeps them. @param {string} key */
 function storedKey(key) {
-	let name = null;
+	return sceneValueKey(valueScope(), key);
+}
+
+/** 1.96 values-by-scene-id: the open scene's {name, id} (levels' currentSceneValueScope);
+ * no id = the old name namespace */
+function valueScope() {
 	try {
-		name = levelsRef ? get(levelsRef.currentLevel)?.name ?? null : null;
-	} catch {}
-	return sceneStorageKey(name, key);
+		if (levelsRef?.currentSceneValueScope) return levelsRef.currentSceneValueScope();
+		return { name: levelsRef ? get(levelsRef.currentLevel)?.name ?? null : null, id: null };
+	} catch {
+		return { name: null, id: null };
+	}
+}
+
+/** 1.96 values-by-scene-id: the key a Stored Value READS — the id key, or for one release
+ * the old name key this scene owns (gameStorage.sceneReadKey). @param {string} key */
+function storedReadKey(key) {
+	return sceneReadKey(valueScope(), key);
 }
 
 /** 30 P4: the Store Value write. `set` keeps whatever arrived (a number or text); `max`,
@@ -2028,7 +2041,7 @@ function storeValue(data) {
 		return;
 	}
 	const value = num(data.value ?? 0);
-	const held = Number(readStored(full, undefined));
+	const held = Number(readStored(storedReadKey(key), undefined));
 	const has = Number.isFinite(held);
 	const next =
 		mode === 'max' ? (has ? Math.max(held, value) : value)
@@ -7034,6 +7047,7 @@ const RT = {
 	settingIdOf,
 	socketCount,
 	storedKey,
+	storedReadKey,
 	switcherHandle,
 	switcherIndexOf,
 	switcherItems,

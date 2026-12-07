@@ -375,9 +375,22 @@ export function normalizeManifest(data) {
 			}
 		/** @type {any} */
 		const cleanEntry = { ...(/** @type {any} */ (entry)), history, pinned };
+		// 1.96 values-by-scene-id: the scene's STABLE id (what its stored values are keyed
+		// by). A new entry mints one (publishSceneVersion); an entry from before 1.96 takes
+		// its first version's hash, so every peer derives the same id with nothing sent.
+		const rawId = typeof cleanEntry.id === 'string' ? cleanEntry.id.trim() : '';
+		cleanEntry.id = rawId || 'h:' + history[0];
 		if (Object.keys(labels).length) cleanEntry.labels = labels;
 		else delete cleanEntry.labels;
 		scenes[clean] = cleanEntry;
+	}
+	// two entries with one id (a copy that kept its source's first version): the later
+	// name in sorted order takes a derived id, the same on every peer
+	const seenIds = new Set();
+	for (const name of Object.keys(scenes).sort()) {
+		const e = /** @type {any} */ (scenes[name]);
+		if (seenIds.has(e.id)) scenes[name] = { ...e, id: e.id + ':' + name };
+		seenIds.add(scenes[name].id);
 	}
 	/** @type {any} */
 	const out = {
@@ -415,6 +428,13 @@ export function normalizeManifest(data) {
 	if (Object.keys(renames).length) out.renames = renames;
 	else delete out.renames;
 	return out;
+}
+
+/** 1.96 values-by-scene-id: a fresh scene id (a new scene, a duplicate). */
+export function newSceneId() {
+	const c = /** @type {any} */ (globalThis).crypto;
+	if (c?.randomUUID) return c.randomUUID();
+	return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
 /** The live document. @type {import('svelte/store').Writable<Manifest>} */
@@ -526,7 +546,7 @@ export function publishSceneVersion(name, hash, opts = {}) {
 	const viewer = isViewer();
 	if (viewer && !opts.own) return false;
 	const m = get(projectManifest);
-	const entry = m.scenes[scene] ?? { history: [], pinned: [] };
+	const entry = m.scenes[scene] ?? { history: [], pinned: [], id: newSceneId() };
 	if (entry.history[entry.history.length - 1] === h) return false;
 	commitManifest(
 		{
@@ -928,6 +948,10 @@ function mergeSceneEntry(a, b, remoteNewer) {
 		// history membership, so nothing here has to
 		labels: { ...(loser.labels ?? {}), ...(winner.labels ?? {}) }
 	};
+	// 1.96 values-by-scene-id: two peers that each minted an id for one scene agree on the
+	// SMALLER one, whichever side won (the winner alone would differ by who merges)
+	const ids = [a.id, b.id].filter((id) => typeof id === 'string' && id).sort();
+	if (ids.length) entry.id = ids[0];
 	return { entry, clash, novelLoser };
 }
 

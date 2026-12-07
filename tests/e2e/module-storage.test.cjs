@@ -3,7 +3,8 @@
 // Two surfaces, one leaf (gameStorage.js):
 //   · `api.storage` for modules — JSON under `tp:mod:<moduleId>:<key>` through safeStorage,
 //     256 KB per module (over it: `false` and ONE toast), LOCAL, surviving a reload.
-//   · the Store Value / Stored Value flow nodes — `tp:scene:<scene name|untitled>:<key>`,
+//   · the Store Value / Stored Value flow nodes — `tp:sid:<scene id>:<key>` for a scene with a
+//     project entry (1.96), else `tp:scene:<scene name|untitled>:<key>`,
 //     acting on the trigger's stamp edge, sending NOTHING.
 //
 // Modules are driven INLINE through `moduleSDK.initModules` (the post-backends precedent: the
@@ -268,6 +269,70 @@ h.run(async () => {
 		'pressing it saves the score as this device\'s best',
 		4000
 	);
+
+	// ===================================================================== 8. 1.96 values-by-scene-id
+	// a scene with a project entry keeps its values under its ID: the old name-keyed best moves
+	// once, a rename keeps it, and a new scene that takes the old name starts empty
+	/** read the open scene's Stored Value 'best' through a fresh node, polling until it settles */
+	const readBest = (want) =>
+		page.evaluate(async (want) => {
+			const s = window.__tp?.test.v1;
+			const nodes = [{ id: 'svRead8', type: 'storedvalue', position: { x: 0, y: 0 }, data: { type: 'storedvalue', key: 'best', output: 'number', fallback: -1 }, class: 'w-[150px]' }];
+			s.flowGraphs.update((g) => ({ ...g, scene: { nodes, edges: [] } }));
+			s.flowNodes.set(nodes);
+			s.flowEdges.set([]);
+			let v = {};
+			for (let i = 0; i < 40; i++) {
+				await new Promise((r) => setTimeout(r, 150));
+				s.flowValues.subscribe((x) => (v = x))();
+				if (v.svRead8 === want) break;
+			}
+			return v.svRead8;
+		}, want);
+	const opened = await page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		const pm = s.projectManifest;
+		pm.publishSceneVersion('Arcade', 'e2e-arcade-v1');
+		let m;
+		pm.projectManifest.subscribe((x) => (m = x))();
+		s.levels.currentLevel.set({ hash: '', name: 'Arcade' });
+		return m.scenes.Arcade?.id ?? null;
+	});
+	h.check(!!opened, `a saved Arcade has a project id (${opened})`);
+	const moved = await readBest(3);
+	const keys = await page.evaluate((id) => ({
+		byId: localStorage.getItem('tp:sid:' + id + ':best'),
+		byName: localStorage.getItem('tp:scene:Arcade:best'),
+		marker: localStorage.getItem('tp:sidmoved:Arcade')
+	}), opened);
+	h.check(moved === 3, `the old name-keyed best reads back on the saved scene (${moved})`);
+	h.check(keys.byId === '3' && keys.byName === null, `and moved once to tp:sid:<id>:best (${JSON.stringify(keys)})`);
+	h.check(keys.marker === JSON.stringify(opened), 'a marker records which scene took the name\'s values');
+	const renamed = await page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		const r = s.projectManifest.renameProjectScene('Arcade', 'Arcade deluxe');
+		s.levels.currentLevel.set({ hash: '', name: 'Arcade deluxe' });
+		return { r, scope: s.levels.currentSceneValueScope() };
+	});
+	h.check(renamed.r === 'ok' && renamed.scope.id === opened, `the scene renames and keeps its id (${JSON.stringify(renamed)})`);
+	const afterRename = await readBest(3);
+	h.check(afterRename === 3, `a renamed scene keeps its best (${afterRename})`);
+	const fresh = await page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		const pm = s.projectManifest;
+		pm.publishSceneVersion('Arcade', 'e2e-arcade-new');
+		let m;
+		pm.projectManifest.subscribe((x) => (m = x))();
+		// its own bytes: a hashless 'Arcade' would follow the rename record to 'Arcade deluxe'
+		s.levels.currentLevel.set({ hash: 'e2e-arcade-new', name: 'Arcade' });
+		return { id: m.scenes.Arcade?.id ?? null, other: m.scenes['Arcade deluxe']?.id ?? null };
+	});
+	h.check(!!fresh.id && fresh.id !== fresh.other, `a new scene named Arcade gets its own id (${JSON.stringify(fresh)})`);
+	const scopeNow = await page.evaluate(() => window.__tp.test.v1.levels.currentSceneValueScope());
+	h.check(scopeNow.name === 'Arcade' && scopeNow.id === fresh.id, `and is the open scene's value scope (${JSON.stringify(scopeNow)})`);
+	const sameName = await readBest(-1);
+	h.check(sameName === -1, `and does not see the renamed scene's best (${sameName})`);
+	h.check(h.pageErrors(A).length === 0, `no page error (${h.pageErrors(A).length})`);
 
 	await h.finish(browser);
 });

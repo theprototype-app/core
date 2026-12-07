@@ -11,10 +11,9 @@
 // gameShellWire.js, gameFeelActions.js), so the chunk is OFF THE BOOT PATH but still fetched by a flat-screen
 // player. A session that begins before it arrived runs input-less until it does (Scene's onsessionstart), and is
 // ended if the chunk cannot be fetched at all.
-// NOT a leaf: vrBootKeep.js below statically imports ~23 modules (prefabs, placeDrag, tours, ...).
+// A leaf again (svelte/store only): vr-bootkeep-shrink dropped vrBootKeep.js; the editor-boot modules the VR controls
+// reach ride ONE group (scripts/boot-chunk-groups.cjs AFTER_BOOT), not /play's boot.
 import { writable, get } from 'svelte/store';
-
-import './vrBootKeep.js'; // the editor-boot modules /play keeps booting (FILES, not bytes: see there)
 
 /** @type {import('svelte/store').Writable<any>} the vrControls namespace once loaded, else null */
 export const vrControlsModule = writable(null);

@@ -35,10 +35,50 @@ export function beginWireBatch() {
 	depth++;
 }
 
-/** Close a batch; the outermost close sends everything held. */
+/** Close a batch; the outermost close sends everything held, then runs what waited for it. */
 export function endWireBatch() {
 	if (depth > 0) depth--;
-	if (depth === 0) flushWireBatch();
+	if (depth !== 0) return;
+	flushWireBatch();
+	const run = after;
+	after = [];
+	for (const fn of run) {
+		try {
+			fn();
+		} catch (error) {
+			console.error('afterWireBatch', error);
+		}
+	}
+}
+
+// wire-info-batch: AFTER THE OUTERMOST CLOSE. A message that is not batchable (the mesh-wide "created a
+// box" chat note) sent once per item inside a batch flushed the envelope per item: a 200-object AI build
+// left as ~250 envelopes, not a few. Such a message can wait here and leave ONCE, right after the
+// envelope it describes (so it never overtakes the edit it reports). Order among the waiting is kept.
+/** @type {(() => void)[]} */
+let after = [];
+
+/** Run `fn` after the outermost batch closes and its envelope has left; now, when no batch is open. @param {() => void} fn */
+export function afterWireBatch(fn) {
+	if (depth === 0) fn();
+	else after.push(fn);
+}
+
+/**
+ * The ONE chat note for the objects a batch created: "created a box" for one (byte-identical to the old
+ * per-object note), "created 200 objects: 150 box, 50 sphere" for many (the four busiest kinds, then the rest
+ * as "N more"). @param {string[]} kinds one entry per created object @returns {string}
+ */
+export function createdNote(kinds) {
+	if (!kinds.length) return '';
+	if (kinds.length === 1) return 'created a ' + kinds[0];
+	/** @type {Map<string, number>} */
+	const by = new Map();
+	for (const k of kinds) by.set(k, (by.get(k) ?? 0) + 1);
+	const rows = [...by].sort((a, b) => b[1] - a[1]);
+	const shown = rows.slice(0, 4);
+	const rest = rows.slice(4).reduce((n, r) => n + r[1], 0);
+	return 'created ' + kinds.length + ' objects: ' + shown.map(([k, n]) => n + ' ' + k).join(', ') + (rest ? ', ' + rest + ' more' : '');
 }
 
 /** Is a batch open right now? */
@@ -113,5 +153,6 @@ export function flushWireBatch() {
 export function resetWireBatch() {
 	depth = 0;
 	held = [];
+	after = [];
 	sink = null;
 }

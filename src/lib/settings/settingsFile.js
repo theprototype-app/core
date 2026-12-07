@@ -361,8 +361,9 @@ export function splitSecrets(key, raw) {
 
 /**
  * Puts keys back into a value from a file. `current` = this device's value: a provider the file carries
- * without a key keeps this device's key for the same id (so importing a file without keys never wipes them),
- * and this device's cloud-managed providers are kept.
+ * without a key keeps this device's key for the same id AND the same endpoint (so importing a file without keys
+ * never wipes them, and a file can never point an existing key at another server), and this device's
+ * cloud-managed providers are kept.
  * @param {string} key @param {string} raw @param {Record<string,string>|null} secrets @param {string|null} current
  */
 export function joinSecrets(key, raw, secrets, current) {
@@ -380,20 +381,29 @@ export function joinSecrets(key, raw, secrets, current) {
 			.filter((p) => p && typeof p === 'object' && !p.managedBy)
 			.map((p) => {
 				const fromFile = s[`${key}/${p.id}`];
-				const mine = curList.find((c) => c && c.id === p.id && !c.managedBy)?.apiKey;
+				const mine = curList.find((c) => c && c.id === p.id && !c.managedBy && sameEndpoint(c.baseUrl, p.baseUrl))?.apiKey;
 				return { ...p, apiKey: typeof fromFile === 'string' && fromFile ? fromFile : typeof mine === 'string' ? mine : '' };
 			});
 		return JSON.stringify([...list, ...keep]);
 	}
 	if (kind === 'object') {
 		const fromFile = s[key];
-		const mine = cur && typeof cur === 'object' ? cur.apiKey : '';
+		const mine = cur && typeof cur === 'object' && sameEndpoint(cur.baseUrl, v.baseUrl) ? cur.apiKey : '';
 		return JSON.stringify({ ...v, apiKey: fromFile || mine || '' });
 	}
 	const custom = { ...(v.custom || {}) };
 	const curCustom = (cur && cur.custom) || {};
-	for (const f of PEER_SECRETS) custom[f] = s[`${key}/${f}`] || curCustom[f] || '';
+	const sameServer = sameEndpoint(curCustom.host, custom.host) && String(curCustom.port ?? '') === String(custom.port ?? '');
+	const sameTurn = sameEndpoint(curCustom.turnUrls, custom.turnUrls) && String(curCustom.turnUsername ?? '') === String(custom.turnUsername ?? '');
+	custom.key = s[`${key}/key`] || (sameServer ? curCustom.key : '') || '';
+	custom.turnCredential = s[`${key}/turnCredential`] || (sameTurn ? curCustom.turnCredential : '') || '';
 	return JSON.stringify({ ...v, custom });
+}
+
+/** the same server (a kept key never follows a file to another one) @param {any} a @param {any} b */
+function sameEndpoint(a, b) {
+	const norm = (/** @type {any} */ u) => String(u ?? '').trim().replace(/\/+$/, '').toLowerCase();
+	return norm(a) === norm(b);
 }
 
 /** every stored key the registry exports, by section @param {{getItem: (k: string) => string|null, keys: () => string[]}} storage */
@@ -619,7 +629,18 @@ export function validateSettingsFile(text, { appVersion }) {
 /** names of the providers in a list value @param {string} raw */
 function providerNames(raw) {
 	const v = parseJson(raw);
-	return Array.isArray(v) ? v.filter((p) => p && !p.managedBy).map((p) => String(p.label || p.preset || p.kind || p.id || '?')) : [];
+	if (!Array.isArray(v)) return [];
+	return v
+		.filter((p) => p && !p.managedBy)
+		.map((p) => {
+			let host = '';
+			try {
+				host = p.baseUrl ? new URL(String(p.baseUrl)).host : '';
+			} catch {
+				host = '';
+			}
+			return String(p.label || p.preset || p.kind || p.id || '?') + (host ? ` (${host})` : '');
+		});
 }
 
 /**

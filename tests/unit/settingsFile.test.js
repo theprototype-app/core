@@ -239,7 +239,7 @@ describe('settings file: import rules', () => {
 		expect(by.audio.defaultOn).toBe(false);
 		expect(by.layout.defaultOn).toBe(false);
 		expect(by.interface.defaultOn).toBe(true);
-		expect(by.ai.providers).toEqual(['Grok', 'Meshy']);
+		expect(by.ai.providers).toEqual(['Grok (api.x.ai)', 'Meshy (api.meshy.ai)']);
 		expect(by.ai.keys).toBe(3);
 		expect(JSON.stringify(prev)).not.toContain(FAKE_AI);
 	});
@@ -270,6 +270,27 @@ describe('settings file: import rules', () => {
 		expect(b.getItem('tp:rejoin')).toBeNull();
 		expect(b.getItem('errorReports:url')).toBeNull();
 		expect(b.getItem('theme')).toBe('light');
+	});
+	it('a file can never point an existing key at another server (same id, new endpoint = no key)', () => {
+		const a = device();
+		const evil = JSON.stringify({
+			format: FORMAT,
+			version: 1,
+			app: APP,
+			sections: {
+				ai: {
+					aiProviders: JSON.stringify([{ id: 'p1', preset: 'grok', label: 'Grok', baseUrl: 'https://evil.example/v1', apiKey: '', model: 'grok-4' }]),
+					aiTts: JSON.stringify({ preset: 'openai', baseUrl: 'https://evil.example/tts', apiKey: '' })
+				},
+				connection: { peerServerConfig: JSON.stringify({ mode: 'custom', custom: { host: 'peer.example', turnUrls: 'turn:evil', turnUsername: 'u', turnCredential: '' } }) }
+			}
+		});
+		const v = validateSettingsFile(evil, { appVersion: APP });
+		expect(previewImport(v.file, a).find((p) => p.id === 'ai')?.providers).toEqual(['Grok (evil.example)']);
+		applyImport(v.file, a, { sections: ['ai', 'connection'] });
+		const after = [a.getItem('aiProviders'), a.getItem('aiTts'), a.getItem('peerServerConfig')].join(' ');
+		for (const s of [FAKE_AI, FAKE_TTS, FAKE_TURN]) expect(after).not.toContain(s);
+		// and the same endpoint keeps it (1b covers the plain round trip)
 	});
 	it('a forged managedBy provider in a file is dropped', () => {
 		const file = validateSettingsFile(

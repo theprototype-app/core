@@ -16,7 +16,7 @@ import { PLAN_DELETE_N, AWAY_M } from '../agent/planCore.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
-import { recordObjectPresence, recordTransform, historyMark, rollbackTo, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
+import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen, newHistoryTag, withHistoryTag, taggedCount, rollbackTagged } from '$lib/history';
 import { beginWireBatch, endWireBatch, flushWireBatch } from '$lib/wireBatch.js';
 import { sendPacer } from '$lib/peerRateLimit';
 import { isBuildCall, checkBuild, runBuild, buildLabel } from '$lib/agent/buildCore.js'; // build-one-call
@@ -1426,10 +1426,14 @@ async function runBuildCall(args, opts) {
 	const { plan } = checked;
 	if (plan.objects.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
 	if (plan.objects.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
-	if (plan.rig.length) await import('./rigToolsRun.js');
+	// the rig chunk's own entry point, called inside the tag's span (rigTool's own await would end the span before the write)
+	const runRig = plan.rig.length ? (await import('./rigToolsRun.js')).runRig : null;
 	const animateParts = plan.clip ? (await import('$lib/tpanim/animateParts.js')).animateParts : null;
 	const ownBatch = !historyBatchOpen();
 	if (ownBatch) beginHistoryBatch();
+	// build-history-tags: every entry this call records carries its tag (the call, and its owner as the actor), so a
+	// rollback takes back exactly these, whatever else was recorded while the build waited and whichever batch holds them
+	const tag = newHistoryTag(opts?.owner);
 	beginWireBatch();
 	let wireOpen = true;
 	const t0 = performance.now();
@@ -1446,7 +1450,7 @@ async function runBuildCall(args, opts) {
 		return await runBuild(plan, {
 			sceneRef: sceneRefOf,
 			locked: (u) => (lockedByPeer(u) ? String(lockSkip(u, objectOf(u)) ?? 'that object is being edited by another peer') : null),
-			createObject: (s) => createOne(s),
+			createObject: (s) => withHistoryTag(tag, () => createOne(s)),
 			// every receiver drops a sender's edits past its rate limit (Normal: 600 at once, 120 a second), and a
 			// 200-object build sends ~700: send what is held and wait for the refill instead (peerRateLimit.sendPacer)
 			pace: async (edits) => {
@@ -1456,30 +1460,26 @@ async function runBuildCall(args, opts) {
 				pacedMs += ms;
 				await new Promise((r) => setTimeout(r, ms));
 			},
-			copies: () => duplicateFrom(args),
+			copies: () => withHistoryTag(tag, () => duplicateFrom(args)),
 			makeGroup: (g) =>
-				g.pivot !== undefined
-					? assistTool('create_pivot', { objects: g.members, at: g.pivot, name: g.name }, opts)
-					: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false),
-			setRig: (constraints) => rigTool('rig', { action: 'set', constraints }),
+				withHistoryTag(tag, () =>
+					g.pivot !== undefined
+						? assistTool('create_pivot', { objects: g.members, at: g.pivot, name: g.name }, opts)
+						: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false)
+				),
+			setRig: (constraints) => withHistoryTag(tag, () => /** @type {any} */ (runRig)({ action: 'set', constraints })),
 			beforeClip: closeWire,
 			writeClip: async (c) => {
 				if (lockedByPeer(c.object)) return { error: String(lockSkip(c.object, objectOf(c.object)) ?? 'that object is being edited by another peer') };
 				const t = performance.now();
 				try {
-					return await /** @type {any} */ (animateParts)(c);
+					return await withHistoryTag(tag, () => /** @type {any} */ (animateParts)(c));
 				} finally {
 					clipMs = performance.now() - t;
 				}
 			},
-			mark: historyMark,
-			// entries in the open batch (or on the stack): one that arrives while the build waits is the person's own edit
-			// or another call's, and a rollback never takes that back (buildCore: the build is kept and says so)
-			stamp: () => {
-				const m = historyMark();
-				return m.at + ':' + m.size;
-			},
-			rollback: rollbackTo
+			mark: () => taggedCount(tag.call),
+			rollback: (kept) => rollbackTagged(tag.call, kept)
 		});
 	} finally {
 		closeWire();
@@ -2058,7 +2058,7 @@ export const AI_TOOLS = [
 			description:
 				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}. ' +
 				'A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot\'s at: [x, y, z] world or "center" / "bottom" / "top", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step ("AI: build <its outer group>") and one line for undo_last. ' +
-				'onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when the history moved under it); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). ' +
+				'onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). ' +
 				'Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. ' +
 				'A desk lamp that nods: {objects: [{kind: "primitive", primitive: "Cylinder", name: "base", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: "primitive", primitive: "Box", name: "arm", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: "primitive", primitive: "Cone", name: "shade", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: "head", members: ["shade"], pivot: [0, 0.65, 0]}, {name: "lamp", members: ["base", "arm", "head"]}], rig: [{object: "head", kind: "limit", x: [-40, 40]}], clip: {object: "lamp", clip: "Nod", tracks: [{part: "head", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.',
 			parameters: {

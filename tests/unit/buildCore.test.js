@@ -28,6 +28,15 @@ function fakeApp(/** @type {any} */ opts = {}) {
 	let n = 0;
 	const fail = opts.fail ?? {};
 	const sceneRef = (/** @type {string} */ ref) => ([...scene.values()].includes(ref) ? ref : (scene.get(ref) ?? null));
+	/** tagged: what this call itself recorded, in order (the mark counts these; a rollback takes these and no others) */
+	const own = [];
+	const record = history.push.bind(history);
+	if (opts.tagged)
+		history.push = (/** @type {string[]} */ ...items) => {
+			// the build's hands record through here; the test's own "person" pushes go through `record` below
+			own.push(...items);
+			return record(...items);
+		};
 	/** @type {any} */
 	const h = {
 		sceneRef,
@@ -41,6 +50,7 @@ function fakeApp(/** @type {any} */ opts = {}) {
 		},
 		makeGroup: async (/** @type {any} */ g) => {
 			calls.push('group ' + g.name + (g.pivot ? ' pivot' : '') + ' [' + g.members.join(',') + ']');
+			if (opts.duringGroup) record(opts.duringGroup);
 			if (fail.group === g.name) {
 				history.push('half group');
 				return { error: 'group creation failed' };
@@ -63,14 +73,15 @@ function fakeApp(/** @type {any} */ opts = {}) {
 			history.push('clip');
 			return { ok: true, clip: c.clip, parts: c.tracks.map((/** @type {any} */ t) => t.part), missing: [] };
 		},
-		mark: () => history.length,
+		mark: () => (opts.tagged ? own.length : history.length),
 		rollback: (/** @type {number} */ m) => {
 			if (opts.historyMoved) return false;
-			history.splice(m);
+			if (opts.tagged) for (const e of own.splice(m)) history.splice(history.lastIndexOf(e), 1);
+			else history.splice(m);
 			return true;
 		}
 	};
-	return { h, history, calls, sceneRef };
+	return { h, history, calls, sceneRef, record };
 }
 
 /** @param {any} args @param {any} app */
@@ -195,28 +206,35 @@ describe('build-one-call: the onError matrix (row 3)', () => {
 			if (step !== 'clip') expect(r.clip).toBeTruthy();
 		});
 	}
-	it('an entry recorded while the build waited is not of this call: the rollback keeps the build and takes back the failed item only', async () => {
-		const app = fakeApp({ fail: { group: 'lamp' } });
+	it('an entry recorded while the build waited is not of this call: the rollback takes the build back whole and leaves that entry', async () => {
+		// the hands take back by tag: only what the call itself recorded (build-history-tags)
+		const app = fakeApp({ fail: { group: 'lamp' }, tagged: true });
 		let waits = 0;
+		let stamps = 0;
 		const h = {
 			...app.h,
-			stamp: () => app.history.length,
+			// an older runner's history count: no longer asked for (a count cannot tell whose entry arrived)
+			stamp: () => ++stamps,
 			// the person makes a box of their own while the build waits before its second object
 			pace: async () => {
-				if (++waits === 2) app.history.push('person create p1');
+				if (++waits === 2) app.record('person create p1');
 			}
 		};
 		const r = await runBuild(plan(LAMP(), app), h);
-		expect(r).toMatchObject({ rolledBack: false, failedAt: 'groups[1]', kept: { created: { base: expect.any(String), shade: expect.any(String) } } });
-		expect(r.warning).toMatch(/could not be taken back/);
-		expect(app.history).toContain('person create p1');
-		expect(app.history).not.toContain('half group');
-		expect(app.history.filter((e) => e.startsWith('create ')).length).toBe(3);
-		// nothing recorded in a wait: the same failure takes it all back, as before
-		const quiet = fakeApp({ fail: { group: 'lamp' } });
-		const q = await runBuild(plan(LAMP(), quiet), { ...quiet.h, stamp: () => quiet.history.length, pace: async () => {} });
-		expect(q).toMatchObject({ rolledBack: true, failedAt: 'groups[1]' });
-		expect(quiet.history).toEqual([]);
+		expect(r).toMatchObject({ rolledBack: true, failedAt: 'groups[1]' });
+		expect(r.kept).toBeUndefined();
+		expect([...app.history]).toEqual(['person create p1']);
+		expect(stamps).toBe(0);
+	});
+	it('skip and stop take back the failed item alone, past an entry somebody else recorded inside it', async () => {
+		for (const onError of ['skip', 'stop']) {
+			const app = fakeApp({ fail: { group: 'lamp' }, tagged: true, duringGroup: 'person create p2' });
+			const r = await runBuild(plan({ ...LAMP(), onError }, app), app.h);
+			expect(r.rolledBack, onError).toBeUndefined();
+			expect(app.history, onError).toContain('person create p2');
+			expect(app.history, onError).not.toContain('half group');
+			expect(app.history.filter((e) => e.startsWith('create ')).length, onError).toBe(3);
+		}
 	});
 	it('a rollback the history refused says so and lists what was kept', async () => {
 		const app = fakeApp({ fail: { clip: true }, historyMoved: true });

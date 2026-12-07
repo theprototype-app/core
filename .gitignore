@@ -48,3 +48,6 @@ static/cloud-plugin.js
 # 34 B2: the perf budget gate writes its table here (scripts/perf-games.cjs --check)
 /perf/out
 /.perf-deps
+
+# lane logs, screenshots and e2e outputs: never tracked (int 1.96 cleanup)
+test-results/

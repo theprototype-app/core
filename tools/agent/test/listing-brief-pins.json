@@ -5,15 +5,15 @@
 	},
 	"screenshot": {
 		"description": "930b1128f65e",
-		"brief": "69a23a250a7d"
+		"brief": "cce4129cd5fb"
 	},
 	"where_are_users": {
 		"description": "c9ed12f1e01b",
-		"brief": "3089a432cad8"
+		"brief": "dece1494e42b"
 	},
 	"list_scene": {
 		"description": "71bb3b98aefa",
-		"brief": "69c4566c4e55"
+		"brief": "d4c5a4a23aef"
 	},
 	"create_objects": {
 		"description": "d31360c22539",
@@ -22,6 +22,10 @@
 	"update_objects": {
 		"description": "9c7009db3268",
 		"brief": "db0e6df3d987"
+	},
+	"undo_last": {
+		"description": "690d6921deb5",
+		"brief": "5330cb95710a"
 	},
 	"probe": {
 		"description": "a77f159c71ba",
@@ -33,7 +37,7 @@
 	},
 	"animate_parts": {
 		"description": "68597b64db77",
-		"brief": "a9db5382821d"
+		"brief": "94b18f89749e"
 	},
 	"update_flow_nodes": {
 		"description": "217259eab9a4",
@@ -57,11 +61,11 @@
 	},
 	"files": {
 		"description": "82714dd27a16",
-		"brief": "246d040713b3"
+		"brief": "0076dab1a553"
 	},
 	"show": {
 		"description": "71fd53166d79",
-		"brief": "cbadfe56441b"
+		"brief": "3eb17d3ee458"
 	},
 	"create_shape.from_image": {
 		"description": "e3b0c44298fc",
@@ -93,7 +97,7 @@
 	},
 	"edit_mesh": {
 		"description": "22bc310d263f",
-		"brief": "48b5c470b473"
+		"brief": "bf7210975ba2"
 	},
 	"align_objects": {
 		"description": "31c5e190b9d2",

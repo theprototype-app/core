@@ -270,6 +270,10 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // 27-B: FIRST, so a failure during the rest of this boot is already recorded.
     startDiagnostics()
     startWireErrors()
+    // settings-export-import (1.96): the Undo import backup lives 7 days at most (settingsFile.js BACKUP_DAYS; its text starts with the date)
+    try { const b = safeStorage.getItem('settings:importBackup'); if (b !== null && !(Date.now() - Date.parse((/^\{"created":"([^"]+)"/.exec(b.slice(0, 80)) || [])[1]) < 7 * 864e5)) safeStorage.removeItem('settings:importBackup') } catch { /* no storage */ }
+    // settings-export-import (1.96): the tab that just imported (or undid) settings says so, with Undo import — the module loads only then
+    try { if (sessionStorage.getItem('tp:settingsImported') || sessionStorage.getItem('tp:settingsUndone')) void import('$lib/settings/settingsImportNotice.js').then((m) => m.noticeAfterReload()) } catch { /* sandboxed: no notice */ }
     // 48 O1: anonymous error + crash reports (default on, Settings ▸ Privacy; inert without VITE_ERROR_REPORTS_URL)
     startErrorReports()
     // 102 M4: anonymous play statistics, only for a page opened on a published scene (?s=<id>) — lazy, sent by the cloud plugin

@@ -67,7 +67,7 @@ h.run(async () => {
 		return { chat: of('chat'), mesh: of('mesh'), agents: of('agents'), desktop: of('desktop') };
 	});
 	h.check(where.chat === 'in-app' && where.mesh === 'in-app' && where.agents === 'in-scene' && where.desktop === 'other', `rows sit in their card (${JSON.stringify(where)})`);
-	h.check((await P.locator('#connected-apps-settings').count()) === 0 && (await P.locator('#settings-account').count()) === 0, 'no provider (OSS): no Connected apps and no Account page');
+	h.check((await P.locator('#connected-apps-settings').count()) === 0 && (await P.locator('#settings-account #row-account-connected-apps').count()) === 0, 'no provider (OSS): no Connected apps, and no Connected apps link on Account');
 	const docs = await P.locator('#ai-card-in-scene .ai-card-link').getAttribute('href');
 	h.check(docs === 'https://docs.theprototype.app/ai/use-any-ai/', `card 2 links the "Use any AI" page (${docs})`);
 	await P.locator('#ai-jump-in-scene').click();

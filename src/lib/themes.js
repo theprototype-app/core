@@ -1,5 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
+import { cleanTokenValue, cleanThemeTokens, cleanThemeList } from './themeTokenValues';
 
 // UI themes (phase 89): a theme is a token block on :root[data-theme] (see
 // styles/theme.css) — strictly LOCAL chrome, never replicated. 'light' also
@@ -141,8 +142,11 @@ function loadCustomThemes() {
 	if (typeof localStorage === 'undefined') return [];
 	try {
 		const raw = safeStorage.getItem('customThemes');
-		const parsed = raw ? JSON.parse(raw) : [];
-		return Array.isArray(parsed) ? parsed : [];
+		// the saved list is data too (a settings file can write it): only values of the token's
+		// type come back (themeTokenValues.js); the cleaned list is what gets saved again
+		const { list, dropped } = cleanThemeList(raw ? JSON.parse(raw) : [], THEME_TOKENS);
+		if (dropped) console.warn(`[themes] ${dropped} saved theme value${dropped === 1 ? '' : 's'} left out: not a colour`);
+		return list;
 	} catch {
 		return [];
 	}
@@ -174,7 +178,8 @@ function applyTheme(id) {
 		root.dataset.theme = id; // non-dark/non-light -> inherits the exotic remaps
 		root.classList.toggle('dark', true);
 		for (const [token, value] of Object.entries(custom.tokens ?? {})) {
-			if (THEME_TOKENS.includes(token)) root.style.setProperty(token, /** @type {string} */ (value));
+			const v = THEME_TOKENS.includes(token) ? cleanTokenValue(token, value) : null;
+			if (v !== null) root.style.setProperty(token, v);
 		}
 	} else {
 		root.dataset.theme = id;
@@ -230,17 +235,15 @@ export function exportActiveTheme() {
 
 /**
  * Validate + register a parsed theme object. Returns the new id or null on
- * failure. @param {any} data @returns {string | null}
+ * failure. A value that is not of its token's type (a colour) is left out; report.dropped
+ * names those tokens. @param {any} data @param {{dropped?: string[]}} [report] @returns {string | null}
  */
-export function registerCustomTheme(data) {
+export function registerCustomTheme(data, report) {
 	if (!data || typeof data !== 'object' || typeof data.name !== 'string' || typeof data.tokens !== 'object')
 		return null;
 	// keep only known tokens; a file with none is junk
-	/** @type {Record<string,string>} */
-	const tokens = {};
-	for (const [key, value] of Object.entries(data.tokens)) {
-		if (THEME_TOKENS.includes(key) && typeof value === 'string') tokens[key] = value;
-	}
+	const { tokens, dropped } = cleanThemeTokens(data.tokens, THEME_TOKENS);
+	if (report) report.dropped = dropped;
 	if (Object.keys(tokens).length === 0) return null;
 	const id = 'custom-' + Date.now();
 	customThemes.update((list) => [...list, { id, name: data.name.slice(0, 60), tokens }]);
@@ -248,11 +251,11 @@ export function registerCustomTheme(data) {
 	return id;
 }
 
-/** Read a .theme.json File and register it. @param {File} file @returns {Promise<string|null>} */
-export async function importThemeFile(file) {
+/** Read a .theme.json File and register it. @param {File} file @param {{dropped?: string[]}} [report] @returns {Promise<string|null>} */
+export async function importThemeFile(file, report) {
 	try {
 		const text = await file.text();
-		return registerCustomTheme(JSON.parse(text));
+		return registerCustomTheme(JSON.parse(text), report);
 	} catch {
 		return null;
 	}

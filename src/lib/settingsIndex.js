@@ -20,6 +20,7 @@ export const SETTINGS_SECTION_IDS = {
 	"Node types": "nodetypes",
 	"Connection": "connection",
 	"Shortcuts": "shortcuts",
+	"Account": "account",
 	"About": null
 };
 
@@ -215,4 +216,7 @@ export const SETTINGS_ROWS = [
 	["About", "Source Code", "github.com/theprototype-app/core"],
 	["About", "Modules", "github.com/theprototype-app/modules"],
 	["About", "Docs", "github.com/theprototype-app/docs"],
+	// settings-export-import (1.96): Settings ▸ Account ▸ Your settings
+	["Account", "Export settings", "Saves every setting to one .json file, to keep or to move to another device. Keys are left out unless you add them.", "settings-export-row"],
+	["Account", "Import settings", "Loads a settings file: see what changes, pick the parts, merge or replace. Undo import puts everything back.", "settings-import-row"],
 ];

@@ -15,7 +15,7 @@ export const SETTINGS_GROUPS = [
 	{ id: 'general', label: 'General' },
 	{ id: 'workspace', label: 'Workspace' },
 	{ id: 'devices', label: 'Devices & services' },
-	{ id: 'account', label: 'Account' }, // profile-notify: shown only while a cloud plugin fills Settings ▸ Account
+	{ id: 'account', label: 'Account' }, // profile-notify; settings-export-import (1.96): always there (Your settings: Export / Import)
 	{ id: 'more', label: 'More' }
 ];
 
@@ -39,7 +39,7 @@ const META = {
 	ai: { group: 'devices', order: 11, description: 'Two kinds of AI. Inside the app: the assistant, voice typing and 3D generation, with your own key. In your scene: Claude, ChatGPT and other AI apps building in this tab, with Connected apps and Revoke.' },
 	connection: { group: 'devices', order: 12, description: 'How you find other people.' },
 	// profile-notify; uir-account: + Sign-in methods, Devices (cloud plugin) and Connected apps (86 B5, its own page before)
-	account: { group: 'account', order: 14, description: 'Your theprototype.app account: its emails, the ways you sign in, your devices, and a link to the AI apps you connected.' },
+	account: { group: 'account', order: 14, description: 'Your theprototype.app account: its emails, the ways you sign in, your devices, and a link to the AI apps you connected. Export and import all your settings as one file.' },
 	privacy: { group: 'devices', order: 13, description: 'What this device sends about errors — anonymous, and you can switch it off.' },
 	aboutwhatsnew: { group: 'about', order: 99, description: '' }
 };

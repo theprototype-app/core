@@ -107,8 +107,11 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		const id = await importThemeFile(file);
-		showToast(id ? 'Theme imported' : 'Not a valid .theme.json file');
+		/** @type {{dropped?: string[]}} */
+		const report = {};
+		const id = await importThemeFile(file, report);
+		const left = report.dropped?.length ?? 0;
+		showToast(!id ? 'Not a valid .theme.json file' : left ? `Theme imported. ${left} value${left === 1 ? ' was' : 's were'} left out: not a colour` : 'Theme imported');
 	}
 
 	/** @param {string} id @param {any} _records re-read when a record changes */

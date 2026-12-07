@@ -39,7 +39,7 @@ Rows 1-3 come from embedded files (see their own tables below): `TextSelectionSe
 | *(Avatars: Your character / Show everyone as classic heads — see AvatarSettings)* | | | | | | |
 | Theme | `theme` | `theme` | `'dark'` | DEVICE | lib/themes.js:87 | raw theme id (`dark`,`light`,`green`,… or `custom-<ms>`); load-write (applyTheme writes on every set incl. boot, themes.js:116) |
 | Custom theme — Export template | *action* `exportActiveTheme()` | — (downloads a `.theme.json`) | — | — | lib/themes.js:144 | no storage write |
-| Custom theme — Browse… | *action* `importThemeFile(file)` → `customThemes` + `theme` | `customThemes` (+ `theme` set to the new id) | `[]` | DEVICE | lib/themes.js:84 (store), :180 (fn) | JSON array `[{id:'custom-<Date.now()>', name, tokens:{--token: value}}]`; load-write |
+| Custom theme — Browse… | *action* `importThemeFile(file)` → `customThemes` + `theme` | `customThemes` (+ `theme` set to the new id) | `[]` | DEVICE | lib/themes.js:84 (store), :180 (fn) | JSON array `[{id:'custom-<Date.now()>', name, tokens:{--token: value}}]`; load-write Values are checked per token type on import, on load and when a settings file is read (lib/themeTokenValues.js): a colour, or three numbers for the `-rgb` tokens; any other value is left out. |
 | Custom theme — ✕ (per theme) | *action* `removeCustomTheme(id)` | `customThemes`; `theme` → `'dark'` if it was active | — | DEVICE | lib/themes.js:190 | |
 | Game sounds | `gameSoundVolume` | `game:soundVolume` | `0.8` | DEVICE | lib/gameSfx.js:76 | num str 0..1 (step 0.05); load-write |
 | Music | `gameMusicVolume` | `game:musicVolume` | `0.6` | DEVICE | lib/gameMusic.js:46 | num str 0..1; load-write |

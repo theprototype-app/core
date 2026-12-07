@@ -82,6 +82,7 @@
 	import { cloudPluginInfo } from '$lib/cloudHooks';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { versionString } from '$lib/version.js';
+	import SettingsBackupCard from './settings/SettingsBackupCard.svelte'; // settings-export-import: Account ▸ Your settings
 	// 27-B: the diagnostics bundle — clipboard only, nothing leaves the browser
 	import { copyDiagnostics, primeDiagnostics } from '$lib/diagnostics';
 	import { clearSavedSession } from '$lib/autosave';
@@ -669,17 +670,17 @@
 					<MomentSettings />
 					<AssistantViewSettings />
 				</AccordionItem>
-				{#if $settingsSlots.account || $connectorProvider}
-					<!-- profile-notify: the cloud plugin draws its groups (Email, and since uir-account Sign-in methods + Devices);
-					     core gives the page and draws Connected apps (86 B5) under them. Each row carries its own keywords. -->
-					<AccordionItem bind:open={accountExpanded}>
-						{#snippet header()}Account{/snippet}
-						<div id="settings-account" class="settings-account" data-keywords="account">
-							{#if $settingsSlots.account}<CloudSlot mount={$settingsSlots.account} />{/if}
-							{#if ConnectedAppsLink}<svelte:component this={ConnectedAppsLink} />{/if}
-						</div>
-					</AccordionItem>
-				{/if}
+				<!-- profile-notify: the cloud plugin draws its groups (Email, and since uir-account Sign-in methods + Devices);
+				     core gives the page and draws Connected apps (86 B5) under them. Each row carries its own keywords.
+				     settings-export-import (1.96): + Your settings (Export / Import), so the page is always there. -->
+				<AccordionItem bind:open={accountExpanded}>
+					{#snippet header()}Account{/snippet}
+					<div id="settings-account" class="settings-account" data-keywords="account">
+						{#if $settingsSlots.account}<CloudSlot mount={$settingsSlots.account} />{/if}
+						{#if $settingsSlots.account || $connectorProvider}{#if ConnectedAppsLink}<svelte:component this={ConnectedAppsLink} />{/if}{/if}
+						<SettingsBackupCard />
+					</div>
+				</AccordionItem>
 				<AccordionItem bind:open={nodeTypesExpanded}>
 					{#snippet header()}Node types{/snippet}
 					<NodeTypesSection />

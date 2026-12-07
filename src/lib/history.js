@@ -4,7 +4,7 @@ import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sc
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
 import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
-import { HISTORY_BYTES, historyBytes, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
+import { fitHistory, stepActor, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
@@ -179,13 +179,32 @@ export function beginHistoryBatch() {
 }
 
 /** Commit the open batch as one 'aibatch' entry (no-op if empty).
- * @param {string} [label] */
-export function endHistoryBatch(label = 'AI edit') {
+ * mesh-undo-agents: `actor` = whose step it is in the shared budget (an agent call's own owner; two connections of one
+ * app are two actors). The answer is set only when THIS commit pushed steps of the same actor off the stack: how many
+ * went and how many of its steps are left, so an agent's tool answer can say so.
+ * @param {string} [label] @param {string} [actor] @returns {{left: number, dropped: number} | undefined} */
+export function endHistoryBatch(label = 'AI edit', actor) {
 	const entries = batch;
 	batch = null;
-	if (entries && entries.length) {
-		recordEntry({ kind: 'aibatch', label, entries, before: 'before', after: 'after' });
-	}
+	if (!entries || !entries.length) return undefined;
+	const entry = { kind: 'aibatch', label, entries, before: 'before', after: 'after', ...(actor ? { actor } : {}) };
+	lastDropped = [];
+	recordEntry(entry);
+	const who = stepActor(entry);
+	const dropped = lastDropped.filter((e) => stepActor(e) === who).length;
+	lastDropped = [];
+	return dropped ? { left: get(undoStack).filter((e) => stepActor(e) === who).length, dropped } : undefined;
+}
+/** the steps the newest record pushed off the stack @type {any[]} */
+let lastDropped = [];
+
+/** mesh-undo-agents: told about every step the limits push off the undo stack (whoever still holds the entry, e.g. the
+ * agent log's line -> steps map, must let go of it, or the budget frees nothing) @type {Set<(dropped: any[]) => void>} */
+const dropListeners = new Set();
+/** @param {(dropped: any[]) => void} fn @returns {() => void} */
+export function onHistoryDrop(fn) {
+	dropListeners.add(fn);
+	return () => dropListeners.delete(fn);
 }
 
 /** 37 R25: is a batch collecting entries right now (a caller that wants its own ONE entry
@@ -342,31 +361,29 @@ export function recordEntry(entry) {
 		return; // deferred — redoStack stays until the batch commits
 	}
 	stampStep(entry);
-	undoStack.update((stack) => {
-		const next = [...stack, entry];
-		while (next.length > LIMIT) {
-			// 'selection' entries are cheap and disposable (a list of indices), so
-			// a click-heavy mesh session must not push a GEOMETRY step off the
-			// stack — that would leave a sealed session unable to reach its own
-			// start. Evict the oldest selection first, the oldest entry otherwise.
-			const i = next.findIndex((e) => e.kind === 'selection');
-			next.splice(i >= 0 ? i : 0, 1);
+	// A COUNT is not a budget once a single entry can be megabytes (a meshgeo entry holds a before AND an after, up
+	// to 500k vertices each), so the stack has two limits: LIMIT steps and HISTORY_BYTES (99 K3: a typed array steps
+	// share by reference is counted once). The NEWEST entry is never dropped, however big it is.
+	// mesh-undo-agents: both limits are shared fairly between the person and each connected AI app (fitHistory):
+	// a flood pushes out the flooder's own old steps, never someone else's.
+	const fit = fitHistory([...get(undoStack), entry], LIMIT);
+	if (fit.dropped.length && sessionBase >= 0) {
+		// the open session's barrier is an index: steps dropped from under it move it down with them
+		const before = get(undoStack);
+		const base = sessionBase;
+		sessionBase -= fit.dropped.filter((e) => before.indexOf(e) >= 0 && before.indexOf(e) < base).length;
+	}
+	undoStack.set(fit.next);
+	if (fit.dropped.length) {
+		lastDropped = fit.dropped;
+		for (const fn of [...dropListeners]) {
+			try {
+				fn(fit.dropped);
+			} catch (error) {
+				console.log('history drop listener failed', error);
+			}
 		}
-		// A COUNT is not a budget once a single entry can be megabytes. The geometry
-		// ceiling was raised to 500k vertices, and a meshgeo entry holds a before AND
-		// an after — so fifty of them at the ceiling is gigabytes, and the tab dies
-		// holding undo steps nobody will reach for. Drop from the OLD end until the
-		// total fits: the far past is what a user has already stopped wanting.
-		// The NEWEST entry is never evicted, however big it is — an undo that cannot
-		// undo the thing you just did would be worse than the memory.
-		// 99 K3: a typed array steps share by reference (ID channels) is counted once
-		let bytes = historyBytes(next);
-		while (bytes > HISTORY_BYTES && next.length > 1) {
-			next.splice(0, 1);
-			bytes = historyBytes(next);
-		}
-		return next;
-	});
+	}
 	redoStack.set([]);
 	// 15-F: the pre-session redo entries this barrier protected are gone now
 	if (sessionBase >= 0) sessionRedoBase = 0;

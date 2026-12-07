@@ -573,7 +573,7 @@ export function createTpAgent(extra = {}) {
 		try {
 			return await executeAiTool(name, args, opts);
 		} finally {
-			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name);
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name, ownerOfCall(call));
 		}
 	};
 	/** the tools only an agent page has @returns {Record<string, any>} */
@@ -634,7 +634,7 @@ export function createTpAgent(extra = {}) {
 		systemPrompt: () => buildSystemPrompt(toolOpts),
 		summarize: (cap) => summarizeScene(cap),
 		beginBatch: () => beginHistoryBatch(),
-		endBatch: (label) => endHistoryBatch(label),
+		endBatch: (label, call) => endHistoryBatch(label, ownerOfCall(call)),
 		peerId: myPeerId,
 		// the LIVE role: `myRole` is a snapshot the plugin republishes on its next change, so in the moment
 		// a join lands it can still hold the fresh tab's own "admin" (alone = owner of its own room);
@@ -834,7 +834,9 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 			},
 			// the step carries the app of the call it belongs to (its own context), not whichever app called last
 			endBatch: (batch, call) => {
-				if (!held()) endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'));
+				// mesh-undo-agents: the step's actor in the shared undo budget is the call's own owner (one per connection)
+				if (!held()) return endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'), (typeof call?.owner === 'string' && call.owner) || 'connector:');
+				return undefined;
 			}
 		}
 	});

@@ -108,7 +108,8 @@ export function toolName(tool) {
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
  * @property {() => void} beginBatch
- * @property {(label: string, call?: AgentCall) => void} endBatch
+ * @property {(label: string, call?: AgentCall) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
+ *   (mesh-undo-agents) is set when the commit pushed this caller's own oldest steps off the full undo history
  * @property {() => string|null} peerId
  * @property {() => string|null} role 'admin'|'editor'|'viewer' or null (no roles in this build)
  * @property {() => boolean} [rolesSettled] false while a roles plugin still waits for the host's map (absent = settled)
@@ -310,15 +311,23 @@ export function createAgentCore(deps) {
 		const batched = !readOnly && real !== 'undo_last';
 		if (!readOnly) selfEditing++;
 		if (batched) deps.beginBatch();
+		/** @type {any} */
+		let answer;
 		try {
-			return await deps.runTool(String(name ?? ''), args ?? {}, call);
+			answer = await deps.runTool(String(name ?? ''), args ?? {}, call);
+			return answer;
 		} catch (e) {
-			return { error: e instanceof Error ? e.message : String(e) };
+			answer = { error: e instanceof Error ? e.message : String(e) };
+			return answer;
 		} finally {
 			if (!readOnly) {
 				if (batched) {
 					try {
-						deps.endBatch('Agent: ' + real, call);
+						// mesh-undo-agents: the undo history is full and this call's step pushed the caller's own oldest
+						// ones off: the answer says so (how many of its steps undo_last can still take back)
+						const full = deps.endBatch('Agent: ' + real, call);
+						if (full && answer && typeof answer === 'object' && !Array.isArray(answer) && answer.undo === undefined)
+							answer.undo = { left: full.left, dropped: full.dropped, note: 'undo history full: your oldest step' + (full.dropped === 1 ? ' was' : 's were') + ' dropped' };
 					} catch {}
 				}
 				// the scene-change signal can land a beat after the call (a store poke, a debounced

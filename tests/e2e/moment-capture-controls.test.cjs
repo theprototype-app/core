@@ -7,7 +7,8 @@
 //   3. a take is not "the last seconds": closing it unmade asks once more, then it is gone
 //   4. THE LIMITS: a take stops itself at its time limit and at its memory limit, and says why
 //   5. leaving Play under a running take stops it and keeps it for the preview
-//   6. QUALITY: Small / Standard / High change the file's size, rate and bytes; never above the capture (and the
+//   6. QUALITY: Small / Standard / High change the file's size, rate (read from the MP4's own header) and, on a scene
+//      busier than every bitrate target, its bytes; never above the capture (and the
 //      dialog says so); the choice is remembered on the device and the NEXT capture is made at it
 //   7. THE LOGO: [Small logo] [Big label] [Remove logo] in that order, Small the default, Remove a red button with
 //      one advice line; the mark is IN the file bottom-right (decoded pixels), the label wider, none when removed;
@@ -126,9 +127,62 @@ async function demux(b64) {
 		seconds: await input.computeDuration(),
 		width: vt?.displayWidth ?? 0,
 		height: vt?.displayHeight ?? 0,
+		fps: Math.round(stats?.averagePacketRate ?? 0),
 		bitrate: stats?.averageBitrate ?? 0
 	};
 }
+/**
+ * A BUSY scene for the quality rows: the scene's background becomes a gradient under fresh noise (+-32 of 255) every
+ * 16 ms: motion and texture above every preset's bitrate target, so each file sits AT its target and the presets'
+ * sizes follow their targets (the box-and-sphere scene sits under every target and gives near-equal files: encoder
+ * noise). Full-amplitude noise is no good either: the encoder cannot get down to any target and overshoots them all
+ * (measured 670k / 1.25M / 1.65M bit/s for 250k / 500k / 1M on Chromium). +-32 measured 277k / 580k / 1.07M
+ * (Chromium) and 259k / 537k / 1.11M (WebKit).
+ * Re-asserted each tick, because the environment may set the background. `on` false puts the old one back.
+ * @param {any} page @param {boolean} on
+ */
+const busy = (page, on) =>
+	page.evaluate((on) => {
+		const w = /** @type {any} */ (window);
+		const S = w.__tp.test.v1;
+		/** @type {any} */ let g;
+		S.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+		let scene = g;
+		while (scene.parent) scene = scene.parent;
+		const B = (w.__mccBusy ??= {});
+		if (!on) {
+			clearInterval(B.timer);
+			if (B.tex) scene.background = B.prev ?? null;
+			B.tex?.dispose();
+			B.tex = null;
+			return true;
+		}
+		const c = document.createElement('canvas');
+		c.width = 320;
+		c.height = 200;
+		const AMP = 32;
+		const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+		const img = ctx.createImageData(c.width, c.height);
+		B.prev = scene.background;
+		B.tex = new S.THREE.CanvasTexture(c);
+		const paint = () => {
+			const d = img.data;
+			for (let i = 0; i < d.length; i += 4) {
+				const x = (i / 4) % c.width;
+				const base = 64 + (128 * x) / c.width;
+				d[i] = (base + (Math.random() * 2 - 1) * AMP) | 0;
+				d[i + 1] = (base + (Math.random() * 2 - 1) * AMP) | 0;
+				d[i + 2] = (192 - base / 2 + (Math.random() * 2 - 1) * AMP) | 0;
+				d[i + 3] = 255;
+			}
+			ctx.putImageData(img, 0, 0);
+			B.tex.needsUpdate = true;
+			if (scene.background !== B.tex) scene.background = B.tex;
+		};
+		paint();
+		B.timer = setInterval(paint, 16);
+		return true;
+	}, on);
 /** start a take with the Play bar button and let it run @param {any} page @param {number} ms */
 async function take(page, ms) {
 	await page.click('#moment-share-record');
@@ -408,6 +462,8 @@ h.run(async () => {
 	// ---------- 6. quality presets ----------
 	await setPlaying(page, true);
 	await page.waitForSelector('#moment-share-record', { timeout: 15000 });
+	// a scene busier than every preset's bitrate target, so the sizes below are the presets' and not the encoder's
+	await busy(page, true);
 	await take(page, 4200);
 	await stop(page);
 	const d6 = await dialog(page);
@@ -463,9 +519,31 @@ h.run(async () => {
 			files.high.bitrate === 1000000,
 		`the bitrate steps: ${files.small.bitrate} < ${files.standard.bitrate} < ${files.high.bitrate} bit/s asked of the encoder`
 	);
+	// the file's OWN header (the MP4's video track, demuxed in node): size and frame rate are the preset's
+	/** @param {any} v */ const hdr = (v) => `${v?.width}x${v?.height}@${v?.fps}`;
 	check(
-		files.small.bytes < files.standard.bytes && files.standard.bytes <= files.high.bytes,
-		`and the files follow: ${files.small.bytes} < ${files.standard.bytes} <= ${files.high.bytes} bytes for the same 3 s`
+		hdr(files.small.v) === '480x300@10' &&
+			hdr(files.standard.v) === '640x400@15' &&
+			hdr(files.high.v) === '640x400@15',
+		`the file headers say so: Small ${hdr(files.small.v)}, Standard ${hdr(files.standard.v)}, High ${hdr(files.high.v)} (High kept to the capture)`
+	);
+	console.log(
+		'TAKE-BUSY ' +
+			['small', 'standard', 'high']
+				.map((q) => `${q} ${files[q].bytes} B = ${Math.round((files[q].bytes * 8) / 3)} bit/s (track ${Math.round(files[q].v?.bitrate ?? 0)})`)
+				.join(' · ')
+	);
+	/** the file's own bit rate over its 3 s @param {any} f */
+	const rate = (f) => (f.bytes * 8) / 3;
+	check(
+		rate(files.small) >= 0.9 * files.small.bitrate &&
+			rate(files.standard) >= 0.9 * files.standard.bitrate &&
+			rate(files.high) >= 0.9 * files.high.bitrate,
+		`(the scene is busier than every target: each file fills its own, ${['small', 'standard', 'high'].map((q) => `${Math.round(rate(files[q]) / 1000)}k of ${files[q].bitrate / 1000}k`).join(' · ')} bit/s)`
+	);
+	check(
+		files.high.bytes > 1.5 * files.standard.bytes && files.small.bytes < 0.75 * files.standard.bytes,
+		`and the files follow their targets on a busy scene: Small ${files.small.bytes} < Standard ${files.standard.bytes} < High ${files.high.bytes} bytes for the same 3 s (targets 1 : 2 : 4)`
 	);
 	const savedQ = await page.evaluate(() => localStorage.getItem('moment:quality'));
 	check(savedQ === 'high', `the choice is remembered on this device (${savedQ})`);
@@ -496,7 +574,16 @@ h.run(async () => {
 		(hiFile?.bytes ?? 0) > files.high.bytes && hiFile?.bitrate === 3456000,
 		`bigger than the limited one (${hiFile?.bytes} > ${files.high.bytes} bytes, ${hiFile?.bitrate} bit/s asked)`
 	);
-	await again(page);
+	// the logo rows compare decoded pixels of one plain take: the noise goes, and a fresh High take of the plain scene
+	await busy(page, false);
+	await page.keyboard.press('Escape');
+	await page.waitForFunction(() => !document.querySelector('#moment-dialog'), null, {
+		timeout: 10000
+	});
+	await take(page, 4200);
+	await stop(page);
+	await setRange(page, 'moment-trim-end', 3);
+	await setRange(page, 'moment-trim-start', 0);
 
 	// ---------- 7. the logo ----------
 	const logoIds = await page.$$eval('#moment-logo button', (els) => els.map((e) => e.id));
@@ -738,6 +825,7 @@ h.run(async () => {
 	);
 	const og = await make(op, 'gif');
 	check(!og.error && og.mime === 'image/gif' && og.bytes > 1000, `and a GIF is still made (${og.error || og.mime + ' ' + og.bytes} bytes)`);
+
 	await h.closePeer(O);
 
 	await h.finish(browser);

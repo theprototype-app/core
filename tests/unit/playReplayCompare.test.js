@@ -36,6 +36,15 @@ describe('play-replay compareTraces', () => {
 		b.samples[0].objects['Can#0'].splice(3, 4, 0, -0.6, 0, -0.8);
 		expect(compareTraces(a, b).equal).toBe(true);
 	});
+	it('a quaternion that is not unit length (f32 from the physics engine) equals itself, and a real turn is still caught', () => {
+		const a = trace();
+		const b = trace();
+		for (const t of [a, b]) t.samples[0].objects['Can#0'].splice(3, 4, 0.1000001, 0.7, 0.1, 0.7000002);
+		expect(compareTraces(a, b).equal).toBe(true);
+		expect(compareTraces(a, b).max.rot).toBe(0);
+		b.samples[0].objects['Can#0'].splice(3, 4, 0.1, 0.7, 0.12, 0.7);
+		expect(compareTraces(a, b).diffs[0].detail).toMatch(/rotated apart/);
+	});
 	it('a score, a state, a screen, a nested var and a trigger count are exact', () => {
 		for (const edit of [(t) => (t.samples[0].vars.score = 101), (t) => (t.samples[0].state = 'over'), (t) => (t.samples[0].screen = 'menu'), (t) => (t.samples[0].vars.def.rows = 4), (t) => (t.end.triggers.counter1 = 2), (t) => (t.end.outcome = 'lose')]) {
 			const b = trace();

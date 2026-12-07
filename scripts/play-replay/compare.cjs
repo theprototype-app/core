@@ -37,9 +37,13 @@ function firstDiff(a, b, tol, at = '') {
  * @returns {{ pos: number, rot: number, vis: boolean }} */
 function rowDelta(a, b) {
 	const pos = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-	// q and -q are the same rotation: 1 - |dot| is 0 for equal rotations
+	// q and -q are the same rotation: 1 - |dot| is 0 for equal rotations. NORMALIZED: the physics
+	// engine's f32 quaternions are ~1e-7 off unit length, so a raw dot(q, q) is not 1 and two equal
+	// traces read as "rotated apart" (the first proof run: 6 false reds, every position gap 0)
 	const dot = a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6];
-	return { pos, rot: Math.abs(1 - Math.abs(dot)), vis: (a[7] ?? 1) !== (b[7] ?? 1) };
+	const len = Math.hypot(a[3], a[4], a[5], a[6]) * Math.hypot(b[3], b[4], b[5], b[6]);
+	const identical = a[3] === b[3] && a[4] === b[4] && a[5] === b[5] && a[6] === b[6];
+	return { pos, rot: identical || !len ? 0 : Math.abs(1 - Math.abs(dot) / len), vis: (a[7] ?? 1) !== (b[7] ?? 1) };
 }
 
 /**

@@ -3,14 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeSequence, normalizeItem } from '../../src/lib/sequenceCore.js';
 import { splitAt } from '../../src/lib/cutCore.js';
-import {
-	stampChanges,
-	mergeSequences,
-	isStamped,
-	sameContent,
-	stripStamps,
-	applyDelta
-} from '../../src/lib/sequenceMerge.js';
+import { stampChanges, isStamped, stripStamps } from '../../src/lib/sequenceMerge.js';
+import { mergeSequences, sameContent, applyDelta } from '../../src/lib/sequenceMergeJoin.js';
 
 /** a local write the way sequences.setSequence makes it */
 const write = (before, after, stamp) =>

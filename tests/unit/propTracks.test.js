@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { PROPS, resolvePath, propType, getProp, setProp, pathsFor, FILM_PATHS, propLabelFor } from '../../src/lib/propTracks.js';
 import { reduceSamples, sampleCurve, normalizeCurve, valueError } from '../../src/lib/curveCore.js';
-import { normalizeSequence, propsAt } from '../../src/lib/sequenceCore.js';
+import { normalizeSequence } from '../../src/lib/sequenceCore.js';
+import { propsAt } from '../../src/lib/sequenceEval.js';
 
 const camera = () => ({
 	position: { x: 0, y: 1, z: 2 },

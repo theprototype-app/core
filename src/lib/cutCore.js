@@ -19,7 +19,8 @@
 //              comes back over the incoming half — no second render needed
 //   fadeOut    the frame fades to black over the item's last seconds (a title: just the title)
 
-import { MIN_ITEM, clamp, newId, shotBlend, isTrackKind, hasCutContent } from './sequenceCore.js';
+import { MIN_ITEM, clamp, newId, isTrackKind, hasCutContent } from './sequenceCore.js';
+import { shotBlend } from './sequenceEval.js';
 import { splitVol, shiftVol } from './cut/mixCore.js';
 
 export { hasCutContent };

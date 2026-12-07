@@ -3,9 +3,7 @@ import {
 	BloomEffect,
 	BrightnessContrastEffect,
 	ChromaticAberrationEffect,
-	DepthOfFieldEffect,
 	DotScreenEffect,
-	Effect,
 	EffectPass,
 	HueSaturationEffect,
 	KernelSize,
@@ -23,17 +21,16 @@ import {
 	VignetteTechnique
 } from 'postprocessing';
 import { registerPostEffect, postEffectDef, planPostStack, postStackFor } from './scenePost';
-import { Uniform } from 'three';
 import { lutAffine } from './xrLookCore.js';
 // 98 P4: lens flare, god rays, volumetric fog (registered by side effect, own passes each)
 import { currentFinishTier } from './post/finishEffects.js';
 import { scaleProEffects } from './post/proPresetsCore.js';
 import { aoTierSettings } from './post/finishCore.js';
 // 77 L1: the film look — the lens on the camera you look through, its focus pull, the matte,
-// and the look params a sequencer property track may pose (lookProps)
-import { dofFromLens, easeFocus, framingAspect, lensOf } from './filmLookCore';
-import { desiredFocus, lookCameraMarker, lookCameraUuid } from './filmLook';
-import { LIVE_LOOK, liveLookActive, liveLookValue, setLookResolver } from './lookProps';
+// and the look params a sequencer property track may pose (lookProps). boot-diet-195: its per-frame
+// code is the lazy filmLookFrame module; only the camera the chain looks through stays here.
+import { lookCameraUuid } from './filmLook';
+import { LENS_DEFAULTS } from './filmLookCore';
 // L5: a LUT is an Explorer ASSET, so it must ride the content-hash push/pull or a
 // peer (and every late joiner) grades with a missing texture — golden rule 9.
 import { itemByHash, itemBlob, explorerItems } from './explorer';
@@ -73,6 +70,40 @@ export function loadN8ao() {
 		}
 	);
 	return n8aoLoading;
+}
+
+// boot-diet-195: the FILM LOOK's per-frame code (the DOF lens and focus pull, the letterbox matte, the posed
+// look params: filmLookFrame + filmLookCore + lookProps) is a lazy module, off the boot of both pages. It loads
+// when any look document holds a dof or letterbox entry (Outline asks), or when a compile meets one.
+// `filmLookState`: 0 not loaded, 1 loaded, -1 the load failed (the chain then builds without those entries).
+/** @type {any} */
+let film = null;
+/** @type {Promise<any>|null} */
+let filmLoading = null;
+export const filmLookState = writable(0);
+/** the post kinds that need the film-look module */
+export const FILM_LOOK_KINDS = ['dof', 'letterbox'];
+/** start (or join) the film-look load; a failure is logged and retried on the next ask */
+export function loadFilmLook() {
+	if (film) return Promise.resolve(film);
+	filmLoading ??= import('./post/filmLookFrame.js').then(
+		(m) => {
+			film = m;
+			filmLookState.set(1);
+			return m;
+		},
+		(error) => {
+			filmLoading = null;
+			filmLookState.set(-1);
+			console.warn('[post] could not load the film look', error);
+			throw error;
+		}
+	);
+	return filmLoading;
+}
+/** does any of these post entries need the film-look module? @param {any[]|null|undefined} entries */
+export function needsFilmLook(entries) {
+	return !!entries?.some((entry) => !!entry && FILM_LOOK_KINDS.includes(entry.kind));
 }
 
 // L1 — the built-in post effects and the COMPILER.
@@ -492,7 +523,6 @@ registerPostEffect('bloom', {
 // a tapped point on one — followed every frame, measured along the view axis) and its PULL
 // TIME (a change of focus eases in diopters instead of cutting). Read per frame in `tick`,
 // never through a rebuild. Off in VR by construction: the composer does not run in XR.
-export { dofFromLens };
 
 registerPostEffect('dof', {
 	label: 'Depth of field',
@@ -504,57 +534,21 @@ registerPostEffect('dof', {
 				{ value: 'manual', label: 'These values' }
 			],
 			hint: 'A camera with a focus target, distance or aperture carries its own; otherwise the values below.' },
-		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: 10 },
-		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: 2.8,
+		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: LENS_DEFAULTS.focus },
+		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: LENS_DEFAULTS.aperture,
 			hint: 'Lower = more blur and a thinner sharp zone.' }
 	],
-	make: (params, ctx) => {
-		const lens = dofFromLens(num(params.focusDistance, 10), num(params.aperture, 2.8));
-		const effect = new DepthOfFieldEffect(ctx.camera, { focusDistance: lens.focusDistance, focusRange: lens.focusRange, bokehScale: lens.bokehScale });
-		/** @type {any} */ (effect).__dofParams = params;
-		/** @type {any} */ (effect).__focusNow = NaN;
-		return effect;
-	},
-	tick: (effect, delta) => {
-		const params = effect.__dofParams ?? {};
-		const marker = params.source === 'manual' ? null : lookCameraMarker();
-		const live = marker ? lensOf(marker.userData?.camera) : null;
-		const wanted = live ? desiredFocus(live, effect.camera) : NaN;
-		const desired = Number.isFinite(wanted) ? wanted : num(params.focusDistance, 10);
-		effect.__focusNow = easeFocus(effect.__focusNow, desired, delta, live?.focusPull ?? 0);
-		const lens = dofFromLens(
-			effect.__focusNow,
-			Number.isFinite(live?.aperture) ? /** @type {number} */ (live?.aperture) : num(params.aperture, 2.8)
-		);
-		effect.cocMaterial.focusDistance = lens.focusDistance;
-		effect.cocMaterial.focusRange = lens.focusRange;
-		if (Math.abs(effect.bokehScale - lens.bokehScale) > 1e-4) effect.bokehScale = lens.bokehScale;
-	}
+	// boot-diet-195: the lens + focus pull run in the lazy film-look module (filmLookFrame); until it lands the
+	// entry builds nothing and Outline holds the chain (filmLookState), so no frame shows the look half-built
+	make: (params, ctx) => (film ? film.makeDof(params, ctx) : (void loadFilmLook().catch(() => {}), null)),
+	tick: (effect, delta) => film?.tickDof(effect, delta)
 });
 
 // 77 L1: the LETTERBOX MATTE, rendered INTO the frame (the 16-P5 framing guide is a DOM mask
 // over the canvas, so a capture or an export never carried it). In a camera's own look it is
 // per camera = per shot, and switching shots switches it. `aspect` and `opacity` are live
 // uniforms, so a property track can open the matte without a chain rebuild.
-const LETTERBOX_GLSL = `
-uniform float matte;
-uniform float framing;
-uniform float matteOpacity;
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-	// the picture = the camera's framing (centred in the canvas) cut to the matte (filmLookCore.matteBars)
-	float canvas = resolution.x / max(resolution.y, 1.0);
-	float f = framing > 0.0 ? framing : canvas;
-	vec2 frame = canvas > f ? vec2(f / canvas, 1.0) : vec2(1.0, canvas / f);
-	vec2 pic = frame * (matte > f ? vec2(1.0, f / matte) : vec2(matte / f, 1.0));
-	vec2 inside = 0.5 * pic;
-	vec2 edge = abs(uv - 0.5);
-	// one-texel soft edge so the matte line does not crawl
-	vec2 px = 1.0 / max(resolution, vec2(1.0));
-	vec2 out2 = smoothstep(inside - px, inside, edge) * step(pic, vec2(0.9999));
-	float cover = matte > 0.0 ? max(out2.x, out2.y) : 0.0;
-	// black in every theme: a matte is part of the picture, not chrome
-	outputColor = vec4(mix(inputColor.rgb, vec3(0.0), cover * matteOpacity), inputColor.a);
-}`;
+// boot-diet-195: the matte's shader rides filmLookFrame (lazy)
 
 registerPostEffect('letterbox', {
 	label: 'Letterbox',
@@ -564,20 +558,8 @@ registerPostEffect('letterbox', {
 			hint: 'The picture inside the bars: 2.39 = scope, 1.85 = flat, 1.33 = 4:3 pillars.' },
 		{ key: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, decimals: 2, default: 1 }
 	],
-	make: (params) =>
-		new Effect('LetterboxEffect', LETTERBOX_GLSL, {
-			uniforms: new Map([
-				['matte', new Uniform(num(params.aspect, 2.39))],
-				['framing', new Uniform(0)],
-				['matteOpacity', new Uniform(num(params.opacity, 1))]
-			])
-		}),
-	// the framing of the camera on screen (16:9, 4:3 …), read per frame like the DOF lens
-	tick: (effect) => {
-		const framing = framingAspect(lookCameraMarker()?.userData?.camera?.aspect ?? '16:9'); // DEFAULT_CAMERA's framing
-		const slot = effect.uniforms.get('framing');
-		if (slot.value !== framing) slot.value = framing;
-	}
+	make: (params) => (film ? film.makeLetterbox(params) : (void loadFilmLook().catch(() => {}), null)),
+	tick: (effect) => film?.tickLetterbox(effect)
 });
 
 registerPostEffect('vignette', {
@@ -767,87 +749,11 @@ registerPostEffect('antialias', {
 	}
 });
 // ---- 77 L1: LIVE look params -------------------------------------------------
-
-// The look params a sequencer property track may pose (`look.<kind>.<param>`, lookProps) and
-// the uniform each one writes — so a posed value reaches the frame with no chain rebuild.
-// Kept beside the registrations rather than inside them, so the built-ins read as they did.
-/** @type {Record<string, Record<string, (effect: any, value: number) => void>>} */
-const LIVE_SETTERS = {
-	vignette: {
-		offset: (effect, v) => (effect.offset = v),
-		darkness: (effect, v) => (effect.darkness = v)
-	},
-	grain: { opacity: (effect, v) => (effect.blendMode.opacity.value = v) },
-	bloom: { intensity: (effect, v) => (effect.intensity = v) },
-	chromaticaberration: {
-		offsetX: (effect, v) => (effect.offset.x = v),
-		offsetY: (effect, v) => (effect.offset.y = v)
-	},
-	huesaturation: {
-		hue: (effect, v) => (effect.hue = v),
-		saturation: (effect, v) => (effect.saturation = v)
-	},
-	brightnesscontrast: {
-		brightness: (effect, v) => (effect.brightness = v),
-		contrast: (effect, v) => (effect.contrast = v)
-	},
-	letterbox: {
-		aspect: (effect, v) => (effect.uniforms.get('matte').value = v),
-		opacity: (effect, v) => (effect.uniforms.get('matteOpacity').value = v)
-	}
-};
-for (const [kind, setters] of Object.entries(LIVE_SETTERS)) {
-	const def = postEffectDef(kind);
-	if (def) def.live = setters;
-}
-
-/** test/debug: which kinds + params can be posed live (the e2e checks it against lookProps) */
-export function liveLookKinds() {
-	return Object.fromEntries(Object.entries(LIVE_SETTERS).map(([kind, setters]) => [kind, Object.keys(setters).sort()]));
-}
-
-/** the first ENABLED entry of `kind` in a camera's own look document @param {string} uuid @param {string} kind */
-function cameraLookEntry(uuid, kind) {
-	return postStackFor(uuid).effects.find((entry) => entry.kind === kind && entry.enabled) ?? null;
-}
-
-// lookProps reads the AUTHORED value through this, so it stays a leaf
-setLookResolver((uuid, kind, param) => {
-	if (!uuid || uuid === 'scene') return null;
-	const entry = cameraLookEntry(uuid, kind);
-	if (!entry || !(param in (LIVE_LOOK[kind] ?? {}))) return null;
-	const n = Number(entry.params?.[param]);
-	return Number.isFinite(n) ? n : null;
-});
-
-/**
- * Per frame (Outline's render task): write every posed look param of the camera on screen onto
- * its built effect, and put a released one back to the authored value. Matches by ENTRY ID, so
- * only the camera's own entry is driven, never the scene look's effect of the same kind.
- * @param {{kind: string, id: string, object: any, params: Record<string, any>, def: any, applied?: Record<string, number>}[]} instances
- */
+// boot-diet-195: the setters, the authored-value resolver and the per-frame write live in filmLookFrame (lazy):
+// a posed param exists only once a camera's look holds an effect, and that look loads the module first.
+/** Per frame (Outline's render task): posed look params reach their uniforms. @param {any[]} instances */
 export function applyLiveLook(instances) {
-	if (!liveLookActive() && !instances.some((instance) => instance.applied && Object.keys(instance.applied).length)) return;
-	const uuid = lookCameraUuid();
-	for (const instance of instances) {
-		const setters = instance.def?.live;
-		if (!setters) continue;
-		const own = uuid ? cameraLookEntry(uuid, instance.kind) : null;
-		const mine = !!own && own.id === instance.id;
-		for (const param of Object.keys(setters)) {
-			const posed = mine ? liveLookValue(uuid, instance.kind, param) : undefined;
-			const applied = instance.applied?.[param];
-			if (posed === undefined && applied === undefined) continue; // the common case: nothing posed
-			const value = posed ?? num(instance.params?.[param], NaN);
-			if (!Number.isFinite(value) || value === applied) continue;
-			try {
-				setters[param](instance.object, value);
-			} catch {}
-			instance.applied ??= {};
-			if (posed === undefined) delete instance.applied[param];
-			else instance.applied[param] = value;
-		}
-	}
+	film?.applyLiveLook(instances);
 }
 
 /** test/debug: the film look as BUILT — the DOF lens, the matte, posed params @param {any[]} instances */

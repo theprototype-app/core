@@ -20,23 +20,14 @@
 // the same moment simOnPlay uses, which is also how an exported game starts
 // (exportRuntime → requestPlay). Leaving Play stops every run started inside it.
 
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { sessionNow } from './sessionClock';
 import { isLocked } from '../stores/sceneStore';
 import { specatorMode } from '../stores/appStore';
 import { sequences } from './sequences';
-import {
-	findSequence,
-	shotAt,
-	crossedStarts,
-	liveItems,
-	playheadAt,
-	propsAt,
-	END_EVENT,
-	clamp,
-	captionsAt
-} from './sequenceCore';
+import { findSequence, END_EVENT, clamp, captionsAt } from './sequenceCore';
+import { shotAt, crossedStarts, liveItems, playheadAt, propsAt } from './sequenceEval';
 // 68: property tracks (the one keyframe model) — posed locally, bases restored + parked
 import { applyProps, releaseProps, skipTargets } from './propPlayback';
 import { findCameraObject, cameraSpec } from './cameraObjects';
@@ -53,6 +44,7 @@ import { fireSequenceEvent } from './flowRuntime';
 import { showCaption, setSubtitles } from './captions';
 // 77: clips, titles and transitions draw through the lazy cut runtime (lib/cut/)
 import { hasCutContent } from './sequenceCore';
+import { seqTransport, previewShots, seqFlash, adoptSequencePlayer } from './sequenceBoot';
 
 /** flow seconds of day — the unit trigger stamps use (flowRuntime / animationPreview) */
 function syncedNow() {
@@ -70,20 +62,11 @@ function syncedNow() {
 /** id -> live run @type {Map<string, Run>} */
 const runs = new Map();
 
-/**
- * What the Timeline editor draws: per sequence, the playhead and whether it runs.
- * `t` of a stopped sequence is the PARKED (scrubbed) position.
- * @type {import('svelte/store').Writable<Record<string, {t: number, playing: boolean, mode: string}>>}
- */
-export const seqTransport = writable({});
-
-/** LOCAL pref: the editor's scrub/preview looks through the shots */
-export const previewShots = writable(true);
+// boot-diet-195: the transport stores live in sequenceBoot (the boot reads them before the player loads)
+export { seqTransport, previewShots, seqFlash };
 
 /** the last fired events, newest last (tests + the editor's flash) @type {{seq: string, name: string, at: number, mode: string}[]} */
 const fired = [];
-/** item ids the preview crossed, with when (the editor's marker flash) */
-export const seqFlash = writable(/** @type {Record<string, number>} */ ({}));
 
 /** The run that currently owns the camera, and the view to give back afterwards. */
 let cameraOwner = /** @type {string|null} */ (null);
@@ -589,10 +572,12 @@ export function releaseScrub() {
 let disposers = [];
 
 /** Install: the camera pose seam, autoplay on entering Play, cleanup on leaving it. Idempotent. */
-export function startSequencePlayer() {
+/** @param {{locked?: boolean}} [opts] boot-diet-195: `locked` = the Play state when the scene's first
+ * sequence arrived (sequenceBoot starts the player then): a change since is acted on now */
+export function startSequencePlayer(opts = {}) {
 	if (disposers.length) return;
 	disposers.push(setPreviewPoseHook(poseHook));
-	let was = get(isLocked) === true;
+	let was = typeof opts.locked === 'boolean' ? opts.locked : get(isLocked) === true;
 	disposers.push(
 		isLocked.subscribe((v) => {
 			const playing = v === true;
@@ -655,3 +640,6 @@ export function sequencePlayerDebug() {
 		subtitleAt: Object.fromEntries(subtitleAt)
 	};
 }
+
+// boot-diet-195: the boot's door (sequenceBoot) ticks the runs through this module once it has run
+adoptSequencePlayer({ tickSequences });

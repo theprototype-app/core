@@ -144,7 +144,7 @@ import { applyGameVarOp } from '$lib/gameState';
 // 60 Q5: shared reference images (a leaf: stores + idb)
 import { applyRemoteUnderlay, applyRemoteUnderlayDelete, sendUnderlays, dropPeerUnderlays } from '$lib/underlays';
 // 48 S2: sequences (Timeline) — scene data, latest-wins per sequence (sequenceSync.js)
-import { applyRemoteSequence, applyRemoteSequenceDelete, applyRemoteSequences, sendSequences } from '$lib/sequenceSync';
+import { applyRemoteSequence, applyRemoteSequenceDelete, applyRemoteSequences, sendSequences } from '$lib/sequenceBoot'; // boot-diet-195: in order behind one load
 // 50 Y1/Y2: shared text in the Code tab (Yjs, loaded lazily with the editor)
 import { applyRemoteYText, applyRemoteYAwareness, answerYText } from '$lib/sharedText';
 // 56 C10/C8: the scene's AI chats (.tpchat) + the pictures kept from them (store-only leaf)

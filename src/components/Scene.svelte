@@ -65,7 +65,7 @@
 	import { startPackBehaviors, tickPackBehaviors } from '$lib/packBehavior';
 	import { startArchParts } from '$lib/arch/archParts.js';
 	import { tickAnimationPreview, captureAutoKey, playheadOf } from '$lib/animationPreview';
-	import { tickSequences } from '$lib/sequencePlayer'; // 48 S2: the Timeline's runs
+	import { tickSequences } from '$lib/sequenceBoot'; // boot-diet-195 (player lazy) / 48 S2: the Timeline's runs
 	import { tickConstraints, holdConstraints, releaseConstraints, updateConstraintHelpers } from '$lib/rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 	import { drawMode, drawTool, strokePointFromRay, endStroke, setDrawScene } from '$lib/drawMode';
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';

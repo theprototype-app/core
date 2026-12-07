@@ -216,7 +216,7 @@ export function stepClear(eye, yaw) {
 	return [res.spot.position[0], eye[1], res.spot.position[2]];
 }
 
-/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number, own: boolean} | null} */
+/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number, own: boolean, seed: string} | null} */
 let last = null;
 /** the last spawn this page chose (playSpawn.lastSpawnPick) */
 export const lastSpawnPick = () => last;

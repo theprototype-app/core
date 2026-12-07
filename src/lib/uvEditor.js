@@ -1241,8 +1241,13 @@ function closeJob(job) {
 	if (job && !job.taken) job.image.then(closeImage);
 }
 
-/** uv-peer-latency: forget a kept surface and give its memory back (canvas pixels + GPU texture) @param {string} key */
-function freeSurface(key) {
+/**
+ * uv-peer-latency: forget a kept surface and give its memory back: the GPU texture now, the canvas pixels now when
+ * `zero` (its object is gone, nobody can still draw on it), else when nothing holds the canvas any more (a mesh
+ * paint stroke still open on it keeps drawing and committing as before).
+ * @param {string} key @param {boolean} [zero]
+ */
+function freeSurface(key, zero = false) {
 	const entry = paintCanvases.get(key);
 	closeJob(seedDecodes.get(key));
 	seedDecodes.delete(key);
@@ -1250,6 +1255,7 @@ function freeSurface(key) {
 	paintCanvases.delete(key);
 	const material = materialAt(get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid), entry.slot);
 	if (material?.map !== entry.texture) entry.texture?.dispose?.();
+	if (!zero) return;
 	entry.canvas.width = 0;
 	entry.canvas.height = 0;
 }
@@ -1258,7 +1264,7 @@ function freeSurface(key) {
 function pruneSurfaces() {
 	const group = get(objectsGroup);
 	for (const [key, entry] of [...paintCanvases])
-		if (!group?.getObjectByProperty('uuid', entry.uuid)) freeSurface(key);
+		if (!group?.getObjectByProperty('uuid', entry.uuid)) freeSurface(key, true);
 }
 
 let pruneQueued = false;
@@ -1276,7 +1282,8 @@ onMapApplied((object, slot, url) => {
 	const key = paintKey(object?.uuid, slot);
 	const entry = paintCanvases.get(key);
 	if (!entry) return; // never painted here: nothing kept to keep current
-	if (url == null) return freeSurface(key); // the map went
+	// the map went: free it, unless our own stroke is open on it (it commits over the cleared slot, as before)
+	if (url == null) return paintStroke && paintKey(paintStroke.uuid, paintStroke.slot) === key ? undefined : freeSurface(key);
 	if (entry.seededFrom === url) return; // our own commit: the canvas already IS this image
 	preseedSurface(key, entry, object, slot, url);
 });

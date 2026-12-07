@@ -292,7 +292,10 @@ function launchArgs(args, extra) {
 async function setupPage(browser, name, options = {}) {
 	// E2E_BLOCK_SW=1: a deployed (PROD) build registers /sw.js, and page.route() never sees a request a service
 	// worker forwards — suites that mock a server by route (vr-ai-panel, vr-ai-voice) need it blocked there (36-int-124)
-	const sw = process.env.E2E_BLOCK_SW === '1' ? { serviceWorkers: /** @type {'block'} */ ('block') } : {};
+	// E2E_BROWSER=webkit: the same, always. Playwright's WebKit does not route a request the page's service worker
+	// re-issues, so a route.fulfill'd cross-origin fetch (cdn.example.test) reaches the real network, fails DNS, and the
+	// page sees "FetchEvent.respondWith received an error: Load failed" (the app reports it as CORS); Chromium routes it (lane webkit-cors-check)
+	const sw = process.env.E2E_BLOCK_SW === '1' || process.env.E2E_BROWSER === 'webkit' ? { serviceWorkers: /** @type {'block'} */ ('block') } : {};
 	const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...sw, ...(options.context ?? {}) });
 	// CI only: the slow-runner allowance (see CI_DEFAULT_TIMEOUT_MS) — an explicit timeout in a suite still wins
 	if (BATTERY_CI) ctx.setDefaultTimeout(CI_DEFAULT_TIMEOUT_MS);

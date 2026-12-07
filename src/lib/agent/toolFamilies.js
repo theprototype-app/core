@@ -88,6 +88,33 @@ export function setCallerListing(l) {
 /** the listing set at connect, or null (full) */
 export const callerListing = () => listing;
 
+/**
+ * relay-hints-profile: run `fn` (a relayed call, on the HOST's page) with a relayed caller's listing in force, so its hints
+ * are said for that caller; the page's own listing comes back after (a person's tab has none). `l` is read through the
+ * wire's cleanListing by the caller. Resolves {value, gap}: gap = a hint said "not in this profile".
+ * @template T @param {{profile: 'basic' | 'compact', tools: string[]} | null} l @param {() => Promise<T>} fn
+ * @returns {Promise<{value: T, gap: boolean}>}
+ */
+export async function withCallerListing(l, fn) {
+	if (!l) return { value: await fn(), gap: false };
+	const was = listing;
+	const wasGaps = gaps;
+	setCallerListing(l);
+	gaps = 0;
+	try {
+		const value = await fn();
+		return { value, gap: gaps > 0 };
+	} finally {
+		listing = was;
+		gaps = wasGaps;
+	}
+}
+
+/** the agent side hears the host's answer said "not in this profile": the call's answer gains notInProfile (agentCore) */
+export function noteProfileGap() {
+	gaps++;
+}
+
 /** a family member said the listing's way (first action naming it), when that family is listed @param {string} tool */
 function familyWording(tool) {
 	if (!listing) return null;

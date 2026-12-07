@@ -21,7 +21,7 @@ import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
-import { setCallerListing } from './toolFamilies.js'; // result-hints-profile
+import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
@@ -496,11 +496,13 @@ async function agentRun(name, args, opts) {
 		if (!prompt) return { error: 'prompt required' };
 		const answer = await requestHostMesh(host, { prompt, name: args?.name, position: args?.position });
 		if (!answer.ok) return { error: 'the host refused: ' + (answer.error ?? 'no reason given') };
+		const [listTool, meshTool] = [sayTool('list_scene'), sayTool('generate_mesh')]; // said for the caller's list
 		return {
 			started: true,
 			onHost: true,
-			note: 'Generating "' + prompt.slice(0, 60) + '" with the host\'s provider. It appears in the scene in ~1-3 minutes (waitForEdit / list_scene). Do not call generate_mesh again for the same request.'
+			note: 'Generating "' + prompt.slice(0, 60) + '" with the provider of the host. It appears in the scene in ~1-3 minutes (waitForEdit / ' + listTool + '). Do not call ' + meshTool + ' again for the same request.'
 		};
+
 	}
 	// 55 (41's physics research): the simulation runs on the HOST — an agent page never steps the world.
 	// 86-fix B2: a person's tab (the connector) is a full-speed page: it runs the tool itself, as its own

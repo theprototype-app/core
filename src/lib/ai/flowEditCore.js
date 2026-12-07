@@ -285,16 +285,34 @@ export function applyGraphEdits(graph, edits, layout, sizeOf) {
 	return { graph: { ...graph, nodes, edges }, errors, disconnected, moved: moved.map((n) => n.id), positions: positionsOf(moved), tidy };
 }
 
-// agent-tool-gaps (2): the two refusals the script-then-wire sequence hit (0 of 32 done) name the fix, not just the rule.
+/** every named object under `group` (not the group itself), scene order @param {any} group @returns {{uuid: string, name: string}[]} */
+export function namedObjectsOf(group) {
+	/** @type {{uuid: string, name: string}[]} */
+	const out = [];
+	group?.traverse?.((/** @type {any} */ o) => { if (o.name && o !== group) out.push({ uuid: o.uuid, name: o.name }); });
+	return out;
+}
+
+// flow-graph-names: models know objects by NAME, so a graph/object target that is not "scene" or a uuid is looked up by name.
 /**
- * `graph` given as an object NAME (or anything that is not "scene" or a uuid).
- * @param {string} raw @param {{uuid: string, name: string}[]} named objects whose name is `raw` (case-insensitive)
+ * Look a graph target up by object name. One exact match (case-sensitive first, else case-insensitive) answers
+ * its uuid; none or several answer a refusal that lists up to 5 candidates (name + uuid) so the next call succeeds.
+ * @param {any} raw the target as given @param {{uuid: string, name: string}[]} all every named object, scene order
+ * @returns {{uuid: string} | {error: string}}
  */
-export function graphNameRefusal(raw, named) {
-	const shown = String(raw).slice(0, 60);
-	if (named.length === 1) return 'graph "' + shown + '" is the object\'s name: pass its uuid, graph: "' + named[0].uuid + '" (an object\'s flow is keyed by uuid)';
-	if (named.length > 1) return 'graph "' + shown + '": ' + named.length + ' objects have that name (' + named.slice(0, 4).map((o) => o.uuid).join(', ') + '); pass one uuid as graph';
-	return 'unknown graph "' + shown + '" — pass "scene" or an existing object uuid';
+export function nameTarget(raw, all) {
+	const want = String(raw ?? '').trim();
+	const low = want.toLowerCase();
+	const shown = want.slice(0, 60);
+	const exact = low ? all.filter((o) => o.name === want) : [];
+	const loose = low ? all.filter((o) => o.name.toLowerCase() === low) : [];
+	const hit = exact.length === 1 ? exact : exact.length ? exact : loose;
+	if (hit.length === 1) return { uuid: hit[0].uuid };
+	const list = (/** @type {{uuid: string, name: string}[]} */ os) => os.slice(0, 5).map((o) => '"' + o.name + '" ' + o.uuid).join('; ');
+	if (hit.length > 1) return { error: 'graph "' + shown + '": ' + hit.length + ' objects have that name (' + list(hit) + '); pass one uuid as graph' };
+	const near = low ? all.filter((o) => o.name.toLowerCase().includes(low) || (o.name.length > 2 && low.includes(o.name.toLowerCase()))) : [];
+	const pick = near.length ? near : all;
+	return { error: 'unknown graph "' + shown + '" — pass "scene", an object name or an existing object uuid. ' + (near.length ? 'Objects like that: ' : 'Objects: ') + (pick.length ? list(pick) : 'none in the scene') };
 }
 
 /**

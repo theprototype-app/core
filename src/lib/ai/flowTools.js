@@ -49,7 +49,7 @@ import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
 // 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
-import { graphNameRefusal, crossGraphEdgeText, dottedEdge, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
+import { nameTarget, namedObjectsOf, crossGraphEdgeText, dottedEdge, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
@@ -273,24 +273,17 @@ function lockedByPeer(uuid) {
 	return get(lockedObjects).some((/** @type {any} */ l) => l[1] === uuid);
 }
 
-/** objects whose name is `raw` (case-insensitive), for the name-as-graph refusal @param {any} raw */
-function objectsNamed(raw) {
-	const want = String(raw ?? '').trim().toLowerCase();
-	/** @type {{uuid: string, name: string}[]} */
-	const out = [];
-	if (want) get(objectsGroup)?.traverse((/** @type {any} */ o) => { if (o.name && o.name.toLowerCase() === want) out.push({ uuid: o.uuid, name: o.name }); });
-	return out;
-}
-
 /**
  * Resolve the `graph` argument: 'scene' (or the literal SCENE_GRAPH id) → the
- * scene graph; an existing object uuid → that object's graph. Null = invalid.
- * @param {any} raw @returns {string|null}
+ * scene graph; an existing object uuid → that object's graph; else an object's exact NAME (one match).
+ * A string is the graph id; an object is the refusal the caller returns. @param {any} raw @returns {string | {error: string}}
  */
 function resolveGraph(raw) {
 	const id = String(raw ?? '').trim();
 	if (!id || id === 'scene' || id === SCENE_GRAPH) return SCENE_GRAPH;
-	return objectOf(id) ? id : null;
+	if (objectOf(id)) return id;
+	const named = nameTarget(id, namedObjectsOf(get(objectsGroup)));
+	return 'uuid' in named ? named.uuid : named;
 }
 
 /** Editor-like grid auto-layout, offset by how many nodes the graph already has.
@@ -423,7 +416,7 @@ export function describeNodeTypesTool(args, opts) {
  */
 export function createFlowNodesTool(args, opts) {
 	const graphId = resolveGraph(args?.graph);
-	if (graphId === null) return { error: graphNameRefusal(args?.graph, objectsNamed(args?.graph)) };
+	if (typeof graphId !== 'string') return graphId;
 	// 34 D5: `text` is the compact graph text (the scene summary's own format) — node lines
 	// describe NEW nodes, their ids are local refs; edge lines may also name existing ids
 	const fromText = textToSpecs(args?.text);
@@ -666,8 +659,7 @@ export function updateFlowNodesTool(args) {
  * @param {null | {layeredLayout: Function, lintSummary: Function}} graphLayout @returns {any} */
 function updateFlowNodes(args, convertNode, graphLayout) {
 	const graphId = resolveGraph(args?.graph);
-	if (graphId === null)
-		return { error: 'unknown graph "' + args?.graph + '" — pass "scene" or an existing object uuid' };
+	if (typeof graphId !== 'string') return graphId;
 	const graph = graphOf(graphId);
 	if (!graph || !graph.nodes.length) return { error: 'that graph has no nodes yet' };
 	/** @type {any} */

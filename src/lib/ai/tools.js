@@ -1,6 +1,7 @@
 import { parentTarget } from './parentTarget.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
+import { nameTarget, namedObjectsOf } from './flowEditCore.js';
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
@@ -1432,7 +1433,16 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 		switch (name) {
 			case 'list_scene':
 				// 55: `{flow, page}` reads one page of a big graph's summary
-				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1, { positions: args.positions === true });
+				if (args && typeof args.flow === 'string' && args.flow) {
+					let target = args.flow === 'scene' ? SCENE_GRAPH : args.flow;
+					// flow-graph-names: an object's exact NAME works as the flow target (one match), else the refusal lists candidates
+					if (target !== SCENE_GRAPH && !get(objectsGroup)?.getObjectByProperty('uuid', target)) {
+						const named = nameTarget(target, namedObjectsOf(get(objectsGroup)));
+						if (!('uuid' in named)) return named;
+						target = named.uuid;
+					}
+					return await graphPage(target, args.page ?? 1, { positions: args.positions === true });
+				}
 				// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
 				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
 				// 107b-small (S1): the scene notes (the notes drawer's list, with replies)
@@ -1859,7 +1869,7 @@ export const AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					flow: { type: 'string', description: 'optional: read one flow graph ("scene" or an object uuid) page by page instead of the scene summary' },
+					flow: { type: 'string', description: 'optional: read one flow graph ("scene", an object uuid or its exact name) page by page instead of the scene summary' },
 					page: { type: 'number', description: 'with flow: which page (1-based)' },
 					positions: { type: 'boolean', description: 'with flow: also each card\'s [x, y] in the Node editor' },
 					brief: { type: 'boolean', description: 'optional: only uuid, name, type, parentUuid per object (cheap on a big scene)' },
@@ -2211,7 +2221,7 @@ function flowToolSchemas(physics) {
 			function: {
 				name: 'create_flow_nodes',
 				description:
-					'Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT\'s graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: ""}.',
+					'Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene", an object uuid or an object name (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT\'s graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: ""}.',
 				parameters: {
 					type: 'object',
 					properties: {
@@ -2273,7 +2283,7 @@ function flowToolSchemas(physics) {
 				parameters: {
 					type: 'object',
 					properties: {
-						graph: { type: 'string', description: '"scene" or an object uuid' },
+						graph: { type: 'string', description: '"scene", an object uuid or its exact name' },
 						updates: {
 							type: 'array',
 							items: {

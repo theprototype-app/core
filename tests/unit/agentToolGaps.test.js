@@ -25,14 +25,33 @@ describe('(1) update_objects refuses physics fields by name', () => {
 	});
 });
 
-import { graphNameRefusal, crossGraphEdgeText } from '../../src/lib/ai/flowEditCore.js';
+import { nameTarget, namedObjectsOf, crossGraphEdgeText } from '../../src/lib/ai/flowEditCore.js';
 import { recipeAnswer } from '../../src/lib/ai/recipes.js';
 
 describe('(2) create_flow_nodes names the fix', () => {
-	it('a name given as the graph answers the uuid to pass', () => {
-		expect(graphNameRefusal('button', [{ uuid: 'U-1', name: 'button' }])).toMatch(/is the object's name: pass its uuid, graph: "U-1"/);
-		expect(graphNameRefusal('crate', [{ uuid: 'a', name: 'crate' }, { uuid: 'b', name: 'Crate' }])).toMatch(/2 objects have that name \(a, b\)/);
-		expect(graphNameRefusal('nope', [])).toMatch(/^unknown graph "nope"/);
+	const all = [{ uuid: 'U-1', name: 'button' }, { uuid: 'a', name: 'crate' }, { uuid: 'b', name: 'Crate' }, { uuid: 'c', name: 'box called button' }];
+	it('a unique object name resolves to its uuid (exact case first, then any case)', () => {
+		expect(nameTarget('button', all)).toEqual({ uuid: 'U-1' });
+		expect(nameTarget('  BUTTON ', all)).toEqual({ uuid: 'U-1' });
+		expect(nameTarget('crate', all)).toEqual({ uuid: 'a' });
+		expect(nameTarget('Crate', all)).toEqual({ uuid: 'b' });
+	});
+	it('an ambiguous name answers up to 5 candidates with uuids', () => {
+		const many = Array.from({ length: 8 }, (_, i) => ({ uuid: 'u' + i, name: 'rock' }));
+		const r = /** @type {any} */ (nameTarget('ROCK', many));
+		expect(r.error).toMatch(/8 objects have that name/);
+		expect(r.error.match(/u\d/g)).toHaveLength(5);
+	});
+	it('no match answers candidate names and uuids, else the first objects', () => {
+		expect(/** @type {any} */ (nameTarget('butt', all)).error).toMatch(/Objects like that: "button" U-1; "box called button" c/);
+		const none = /** @type {any} */ (nameTarget('nope', all)).error;
+		expect(none).toMatch(/^unknown graph "nope" — pass "scene", an object name or an existing object uuid\. Objects: "button" U-1/);
+		expect(/** @type {any} */ (nameTarget('x', [])).error).toMatch(/none in the scene/);
+	});
+	it('namedObjectsOf skips the group and unnamed objects', () => {
+		const objs = [{ uuid: 'g', name: 'G' }, { uuid: 'n', name: '' }, { uuid: 'k', name: 'k' }];
+		const group = { traverse: (/** @type {any} */ f) => { f(group); objs.slice(1).forEach(f); } };
+		expect(namedObjectsOf(group)).toEqual([{ uuid: 'k', name: 'k' }]);
 	});
 	it('a cross-graph edge names the graph holding the other end and both fixes', () => {
 		const t = crossGraphEdgeText('e', 'B1.hit', 'scene', { id: 'B1', graph: 'U-1', owner: 'button' });
@@ -42,9 +61,9 @@ describe('(2) create_flow_nodes names the fix', () => {
 		expect(t).toContain('describe_node_types {recipe: "touch-behaviour"}');
 		expect(recipeAnswer('touch-behaviour').steps.length).toBeGreaterThan(2);
 	});
-	it('flowTools uses both (red without the wiring)', () => {
+	it('flowTools uses the name lookup and the cross-graph text (red without the wiring)', () => {
 		const src = readFileSync(new URL('../../src/lib/ai/flowTools.js', import.meta.url), 'utf8');
-		expect(src).toContain('return { error: graphNameRefusal(args?.graph, objectsNamed(args?.graph)) };');
+		expect(src).toContain('nameTarget(id, namedObjectsOf(get(objectsGroup)))');
 		expect(src).toMatch(/crossGraphEdgeText\(e\?\.from, e\?\.to, graphId, \{ id: otherId, graph: otherGraph/);
 	});
 });

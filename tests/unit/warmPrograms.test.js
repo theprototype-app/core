@@ -6,7 +6,7 @@
 // target each compile saw.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { warmPrograms, nextSceneTarget, warmAvatar, warmLockStand } from '../../src/lib/render/warm.js';
+import { warmPrograms, nextSceneTarget, warmAvatar, warmLockStand, primeTarget, AVATAR_WARM_MS } from '../../src/lib/render/warm.js';
 import { readFileSync } from 'node:fs';
 
 const cam = new THREE.PerspectiveCamera();
@@ -170,5 +170,79 @@ describe('warmPrograms (joiner-avatar-precompile)', () => {
 			expect(src, f).toContain('new THREE.SpriteMaterial(' + flags + ')');
 			expect(src, f).toContain('tex.colorSpace = THREE.SRGBColorSpace');
 		}
+	});
+	// joiner-avatar-delay: on the 4090 a late joiner's avatar stayed hidden 7-15 s behind its warm while a
+	// 500-object scene landed: the warm stepped on timers behind the drainer's yields, and its cap was not wall time
+	describe('joiner-avatar-delay: the warm is bounded by wall time', () => {
+		/** a renderer whose every compile holds the thread `ms` (a busy page, a slow driver) */
+		const slowRenderer = (ms) => {
+			const r = fakeRenderer();
+			const c = r.compile;
+			r.compile = function (o) {
+				const end = performance.now() + ms;
+				while (performance.now() < end);
+				return c.call(this, o);
+			};
+			return r;
+		};
+		const many = (n) => {
+			const g = new THREE.Group();
+			for (let i = 0; i < n; i++) g.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+			return g;
+		};
+
+		it('stops compiling at the budget and says where it was cut; the rest links at first draw', async () => {
+			const scene = new THREE.Scene();
+			const r = slowRenderer(30);
+			const t = performance.now();
+			const p = warmPrograms(r, many(20), cam, scene, { timeoutMs: 150 });
+			frame(scene, null);
+			const out = await p;
+			const took = performance.now() - t;
+			expect(out.cut).toBe('compile');
+			expect(out.ready).toBe(false);
+			expect(out.programs).toBeLessThan(20);
+			expect(took).toBeLessThan(150 + 30 + 50); // the budget, one compile past it, slack
+		});
+
+		it('yields between slices, not between every part: a cheap object is one or two tasks', async () => {
+			const scene = new THREE.Scene();
+			const r = fakeRenderer();
+			const p = warmPrograms(r, many(12), cam, scene, { timeoutMs: 1000 });
+			frame(scene, null);
+			const out = await p;
+			expect(out.programs).toBe(12);
+			expect(out.ready).toBe(true);
+			expect(out.trace.tasks).toBeLessThanOrEqual(4); // compile slice + first-use slice (+ a spare)
+		});
+
+		it('a second warm on the same scene uses the target an earlier frame showed, without waiting for one', async () => {
+			const scene = new THREE.Scene();
+			const main = { name: 'composer-input', addEventListener(_e, f) { this.dispose = f; } };
+			primeTarget(scene);
+			frame(scene, main);
+			await Promise.resolve();
+			const r = fakeRenderer();
+			const out = await warmPrograms(r, stand(), cam, scene, { timeoutMs: 1000 });
+			expect(out.trace.target).toBeLessThan(5);
+			expect(r.log.filter((e) => e[0] === 'compile').map((e) => e[2])).toEqual([main, main]);
+			frame(scene, main); // the refresh the warm started
+			main.dispose(); // a rebuilt composer: forgotten, the next warm waits for a frame again
+			const r2 = fakeRenderer();
+			const p = warmPrograms(r2, stand(), cam, scene, { timeoutMs: 200 });
+			const other = { name: 'new-composer' };
+			setTimeout(() => frame(scene, other), 20);
+			await p;
+			expect(r2.log.filter((e) => e[0] === 'compile').map((e) => e[2])).toEqual([other, other]);
+		});
+
+		it('warmAvatar counts the time since the avatar started waiting against its budget', async () => {
+			const scene = new THREE.Scene();
+			const r = fakeRenderer();
+			const res = await warmAvatar(r, stand(), cam, scene, () => {}, performance.now() - AVATAR_WARM_MS - 1);
+			expect(res.cut).toBe('compile');
+			expect(r.log.filter((e) => e[0] === 'compile').length).toBe(0);
+			expect(AVATAR_WARM_MS).toBeLessThanOrEqual(500); // the brief: within base + 0.5 s
+		});
 	});
 });

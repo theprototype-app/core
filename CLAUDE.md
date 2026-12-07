@@ -4763,8 +4763,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   with the link open, and then no beat and no body move for `SILENT_MS` (5 s) runs `deposeSilentStepper` -> the
   ordinary `armSuccession`. Never judged: a stepper that never beat (an older build), a paused run, by a hidden page or
   one whose own round timer was late. A beat from the watched stepper is NOT a claim (`applySimulate` returns early).
-  (3) THE EPOCH: every start of stepping sends `epoch` = one above the highest this peer has seen (`simEpoch()` rides
-  the handshake pushes too). In `applySimulate` the HIGHER EPOCH KEEPS THE WORLD, over the lower-id verdict, for the
+  (3) THE EPOCH (`startEpoch`): a run that MOVES house (away handoff, succession: `startSimulation({handoff})`) sends
+  `epoch` = one above the highest this peer has seen; a person's own Play sends the highest seen (at least 1), so a
+  forced second Play beside a live run stays EQUAL and the lower-id rule decides (game-football 7.6-7.8 went red when
+  every start bumped it). `simEpoch()` rides the handshake pushes too. In `applySimulate` the HIGHER EPOCH KEEPS THE WORLD, over the lower-id verdict, for the
   two steppers and for a spectator choosing between them; equal or absent epochs leave `simulateVerdict` as it was
   (the simultaneous-start race, older builds). A page back from more than `AWAY_GAP_MS` without a step HOLDS its
   steps `RESUME_HOLD_MS` (`resumeHoldMs`, in `step`), so the successor's claim queued while it slept is read before

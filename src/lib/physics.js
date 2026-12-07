@@ -41,7 +41,7 @@ import { simulateVerdict } from './simAuthority';
 import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
 import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
 // phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
-import { pickAwayTarget, stepperSilent, nextEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
+import { pickAwayTarget, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
@@ -1408,8 +1408,9 @@ async function startSimulation(opts = {}) {
 	simulating.set(true);
 	simPaused.set(false);
 	releaseWalker(true); // mac-play-stop-walls: the world is back — a held player walks again once it has stepped
-	// phone-host-handoff: every start of stepping is one epoch above the highest seen (the higher epoch keeps the world)
-	myEpoch = seenEpoch = nextEpoch(seenEpoch);
+	// phone-host-handoff: a run that moves house (handoff, succession) is one epoch above the highest seen and keeps
+	// the world from the page it left; a person's own Play keeps the epoch, so a race of two presses is the lower-id rule
+	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
 	resumeHoldUntil = 0;
 	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}) });
 	lastStep = performance.now();

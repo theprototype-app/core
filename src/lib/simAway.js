@@ -89,6 +89,16 @@ export function nextEpoch(seen) {
 	return (Number.isFinite(seen) && seen > 0 ? Math.floor(seen) : 0) + 1;
 }
 
+/**
+ * The epoch a start carries. A run that MOVES house (an away handoff, a succession) is one above the highest seen, so
+ * it outranks the page it left. A person's own Play does NOT outrank a run already in the room: it carries the
+ * highest epoch seen (at least 1), so two presses that race stay equal and the lower-id rule decides as before.
+ * @param {number} seen @param {boolean} moved
+ */
+export function startEpoch(seen, moved) {
+	return moved ? nextEpoch(seen) : Math.max(1, nextEpoch(seen) - 1);
+}
+
 /** @param {unknown} e @returns {number | null} a wire epoch, or null (absent: an older build) */
 export function readEpoch(e) {
 	return typeof e === 'number' && Number.isFinite(e) && e > 0 && e < 2 ** 40 ? Math.floor(e) : null;

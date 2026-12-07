@@ -1,6 +1,6 @@
 // phone-host-handoff: the rules for a stepping peer that went away without leaving (src/lib/simAway.js)
 import { describe, it, expect } from 'vitest';
-import { pickAwayTarget, stepperSilent, nextEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, SILENT_MS, AWAY_GAP_MS, RESUME_HOLD_MS, JUDGE_LATE_MS } from '../../src/lib/simAway.js';
+import { pickAwayTarget, stepperSilent, startEpoch, nextEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, SILENT_MS, AWAY_GAP_MS, RESUME_HOLD_MS, JUDGE_LATE_MS } from '../../src/lib/simAway.js';
 import { VOTE_STALE_MS, VOTE_EVERY_MS } from '../../src/lib/simPace.js';
 
 const now = 100000;
@@ -66,6 +66,18 @@ describe('the epoch: one world, ordered claims', () => {
 		expect(nextEpoch(7)).toBe(8);
 		expect(nextEpoch(NaN)).toBe(1);
 		expect(nextEpoch(-3)).toBe(1);
+	});
+	it('a moved run outranks the page it left; a person\'s own Play does not outrank a run in the room', () => {
+		expect(startEpoch(0, false)).toBe(1);
+		expect(startEpoch(0, true)).toBe(1);
+		expect(startEpoch(1, true)).toBe(2);
+		expect(startEpoch(1, false)).toBe(1);
+		expect(startEpoch(5, false)).toBe(5);
+		expect(startEpoch(NaN, false)).toBe(1);
+		// a forced second Play beside a run it has heard: equal epochs, so the lower-id rule decides
+		expect(epochVerdict(startEpoch(1, false), 1)).toBe(null);
+		// a Play after a succession still outranks the page that slept through it
+		expect(epochVerdict(1, startEpoch(2, false))).toBe('theirs');
 	});
 	it('reads a wire epoch, refuses anything else', () => {
 		expect(readEpoch(4)).toBe(4);

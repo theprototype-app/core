@@ -6,7 +6,7 @@
 	// event wired to Set Variant. Runtime: materialVariants.js; data + check: materialVariantsCore.js.
 	// No <style> (build file ceiling): global classes and inline layout only.
 	import Section from '../ui/Section.svelte';
-	import { Plus, X, Check } from '@lucide/svelte';
+	import Icon from '../ui/Icon.svelte';
 	import { sceneRevision, objectsGroup } from '../../stores/sceneStore';
 	import { variantsOf, saveVariant, switchVariant, removeVariant } from '$lib/materialVariants.js';
 	import { meshesUnder, VARIANT_NAME_MAX } from '$lib/materialVariantsCore.js';
@@ -56,9 +56,9 @@
 								class="ui-button-quiet"
 								aria-pressed={variants.active === look.name}
 								title={`Switch to "${look.name}"${meshCount > 1 ? ` (${meshCount} meshes)` : ''}`}
-								onclick={() => pick(look.name)}>{#if variants.active === look.name}<Check size={12} />{/if}{look.name}</button
+								onclick={() => pick(look.name)}>{#if variants.active === look.name}<Icon name="check" size={16} />{/if}{look.name}</button
 							>
-							<button type="button" class="ui-button-quiet" title={`Remove the variant "${look.name}" (the look it wears stays)`} aria-label={`Remove ${look.name}`} onclick={() => drop(look.name)}><X size={12} /></button>
+							<button type="button" class="ui-button-quiet" title={`Remove the variant "${look.name}" (the look it wears stays)`} aria-label={`Remove ${look.name}`} onclick={() => drop(look.name)}><Icon name="x" size={16} /></button>
 						</span>
 					{/each}
 				</div>
@@ -82,7 +82,7 @@
 						}
 					}}
 				/>
-				<button id="variants-save" type="button" class="ui-button-quiet" title="Save the current look as a variant (Enter)" aria-label="Save the current look as a variant" onclick={save}><Plus size={14} /> Save</button>
+				<button id="variants-save" type="button" class="ui-button-quiet" title="Save the current look as a variant (Enter)" aria-label="Save the current look as a variant" onclick={save}><Icon name="plus" size={16} /> Save</button>
 			</div>
 		</div>
 	</Section>

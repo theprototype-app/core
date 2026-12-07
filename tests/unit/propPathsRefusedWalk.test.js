@@ -53,7 +53,7 @@ describe('107b-int-1: the whole props / scene path table never reaches the refus
 	for (const kind of /** @type {const} */ (['object', 'scene', 'joint'])) for (const area of areasOf(kind)) for (const o of F[kind]) walked[kind].push(...pathsOf(area, o).map((r) => ({ ...r, area: area.id })));
 
 	it('the table is exactly the areas the two lanes shipped (a new area must come through this walk)', () => {
-		expect(areasOf('object').map((a) => a.id)).toEqual(['object', 'light', 'physics', 'decal', 'tags', 'layer', 'script', 'camera', 'joints']);
+		expect(areasOf('object').map((a) => a.id)).toEqual(['object', 'light', 'physics', 'decal', 'tags', 'variants', 'layer', 'script', 'camera', 'joints']);
 		expect(areasOf('scene').map((a) => a.id)).toEqual(['world', 'play', 'embed']);
 		expect(areasOf('joint').map((a) => a.id)).toEqual(['joint']);
 	});

@@ -27,6 +27,7 @@
 		"play-viewer-plays": "needs the roles plugin built from the cloud checkout (E2E_LANE_PLUGIN=<cloud>/client-plugin/dist/cloud-plugin.js, else CLOUD_DIR or a sibling ../cloud with a dist build); without one it is a red FAIL SECTION NOT RUN (rc 1), so the int runs it with the plugin built, on a GPU or pc slot",
 		"safari-links": "darwin only: real Safari through safaridriver (tests/e2e/lib/safari.cjs, mac-safari); a Linux or Windows runner has no Safari, and the suite prints SKIP and exits 0 there",
 		"safari-smoke": "darwin only: real Safari through safaridriver (tests/e2e/lib/safari.cjs, mac-safari); a Linux or Windows runner has no Safari, and the suite prints SKIP and exits 0 there",
+		"vr-chunk-fail": "needs the built app (scripts/serve-build.cjs): the VR controls are a lazy chunk only in a build, so it only SKIPs on a dev server",
 		"stale-chunk": "needs the built app (scripts/serve-build.cjs): vite's preload helper is build-only, so it only SKIPs on a dev server",
 		"stale-deploy-swap": "needs the built app: it serves build/ itself through a symlink it swaps (80a-fix4-ui aa); SKIPs without a build",
 		"text-export": "needs the built app (scripts/serve-build.cjs): the exporter reads build/export-manifest.json, so it only SKIPs on a dev server",
@@ -1438,6 +1439,7 @@
 		"vr-settings-36": 155,
 		"vr-settings-immediacy": 8,
 		"vr-settings-panel": 9,
+		"vr-chunk-fail": 60,
 		"vr-sleeve-iwer": 30,
 		"vr-snapturn-mirror": 14,
 		"vr-teleport": 7,
@@ -1482,8 +1484,8 @@
 		"untangle": 146
 	},
 	"desk": {
-		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],
 		"built-also": ["ao-on-demand","chunk-fail","dock-on-demand","face-edit-on-demand","menu-on-demand","sky-cdn"],
+		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export","vr-chunk-fail"],
 		"built-serve": ["stale-deploy-swap"],
 		"compat": {"old-peer-rejoin":{"OLD_APP_URL":"previous"},"nodes-reply-mark-compat":{"OLD_APP_URL":"previous"},"node-file-minor3":{"OLD_APP_URL":"previous","also":true},"shadow-sync-106":{"OLD_APP_URL":"previous","also":true},"connector-faces-107b":{"OLD_APP_URL":"previous","also":true},"connector-props-scene":{"OLD_APP_URL":"previous","also":true},"connector-shaders-108":{"OLD_APP_URL":"previous","BASE_APP_URL":"previous","also":true},"material-slots-link":{"E2E_BASE_URL":"previous","also":true},"material-slots-manage":{"E2E_BASE_URL":"previous","also":true},"shader-slots":{"E2E_BASE_URL":"previous","also":true},"papercuts-102b":{"OLD_URL":"previous","also":true},"slot-save":{"STOCK_URL":"previous","also":true},"sprite2d-compat":{"SPRITE_OTHER_URL":"previous","SPRITE_OTHER_DIR":"previous:dir"},"connector-characters-108":{"OLD_APP_URL":"previous","also":true},"connector-loft-108":{"OLD_APP_URL":"previous","also":true},"connector-uv-108":{"OLD_APP_URL":"previous","also":true},"servo-65":{"OLD_APP_URL":"previous","also":true},"text-extrude-compat":{"OLD_APP_URL":"v1.78.0"},"vector-old-peer":{"OLD_APP_URL":"v1.78.0"},"uv-rotation-184-compat":{"OLD_APP_URL":"v1.84.0"},"menu-on-demand":{"OLD_APP_URL":"v1.84.0","also":true}},
 		"evidence": {"material-slots-manage":{"E2E_BASE_URL":"v1.78.1","EVIDENCE_PREFEATURE":"1","row":"7a off is ignored there","tag":"v1.78.1 = the release before the slots shipped (v1.79.0); 55/0 there 2 Dec"},"shader-slots":{"E2E_BASE_URL":"v1.78.1","EVIDENCE_PREFEATURE":"1","row":"11a/11b an older peer draws the slots' own materials, its save drops them","tag":"v1.78.1 = the release before the slots shipped (v1.79.0); 37/0 there 2 Dec"},"connector-loft-108":{"OLD_APP_URL":"v1.84.0","OLD_LABEL":"1.84","EVIDENCE_PREFEATURE":"1","row":"5 refusal too big for an older version, 6 an older peer's mesh edit"},"vector-old-peer":{"OLD_APP_URL":"v1.78.0","EVIDENCE_REJOIN":"1","row":"4 a v1.78.0 joiner reloads and rejoins (24/4: no open link 90 s after reload); the gate holds the same rejoin against the previous release in old-peer-rejoin"},"servo-65":{"SERVO_OLD_URL":"v1.84.0","SERVO_PART":"old","EVIDENCE_PREFEATURE":"1","row":"the older peer shows the arm at rest"}},
@@ -1969,6 +1971,7 @@
 		"sprite2d-flat": false,
 		"sprite2d-late": false,
 		"stale-chunk": false,
+		"vr-chunk-fail": false,
 		"starter-recipes-78": false,
 		"static-level-play": false,
 		"strip-follow-41b": false,

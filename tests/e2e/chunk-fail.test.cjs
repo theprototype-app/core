@@ -260,5 +260,28 @@ h.run(async () => {
 	const okFile = await exportNow();
 	h.check(!!okFile && okFile.includes('KHR_animation_pointer'), 'G2 the export carries the look animation');
 
+	// ---- Q: the same file on /play (play-reload-card) ----------------------------------------------------------------
+	// Play hides every toast, so a stale-code notice used to be seen only by a screen reader. The page boots with the
+	// sequence-run file refused (flowRuntime primes it at boot: the real deploy-removed-it failure); PlayNotices must
+	// draw the one sticky "A new version is ready - Reload" card, and it must not stack up on a second failure.
+	console.log('\n=== Q. the sequence-run chunk blocked on /play: the Reload card is drawn there ===');
+	const SCENE = path.resolve(ROOT, '../scenes/games/untangle/scene.tpscene');
+	if (!fs.existsSync(SCENE)) return h.fixtureMissing('the untangle scene (../scenes/games/untangle/scene.tpscene)');
+	const ctxQ = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
+	await ctxQ.addInitScript(() => {
+		for (const k of ['debugStores', 'hasSeenDisclaimer', 'hasSeenWelcome']) localStorage.setItem(k, 'true');
+	});
+	await ctxQ.route('**/e2e-scenes/*.tpscene', (route) => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: fs.readFileSync(SCENE) }));
+	const pq = await ctxQ.newPage();
+	const qBlock = await blocker(pq, seqFile);
+	await pq.goto(h.URL + 'play?scene=' + encodeURIComponent('/e2e-scenes/untangle.tpscene'), { waitUntil: 'domcontentloaded', timeout: 120000 });
+	await pq.waitForFunction(() => /** @type {any} */ (window).tpPlay?.timings.loadedMs != null, null, { timeout: 120000 });
+	const qCard = pq.locator('.pn-act', { hasText: 'Reload' });
+	await h.eventually(() => qCard.count(), (n) => n === 1, 'Q1 /play draws the "A new version is ready" card with a Reload button', 15000);
+	h.check(qBlock.refused > 0, `Q0 premise: the sequence file was refused on /play (${qBlock.refused})`);
+	h.check((await pq.locator('.pn-text', { hasText: 'A new version is ready' }).count()) === 1, 'Q2 exactly one card says so (one per session)');
+	h.check((await qCard.count()) === 1 && (await qCard.isVisible()), 'Q3 the Reload button is visible');
+	await ctxQ.close();
+
 	await h.finish(browser);
 });

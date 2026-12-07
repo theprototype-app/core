@@ -399,9 +399,14 @@ export function discardAllCodeTabs() {
  *  by `askCloseCode`; the window answers through `resolve` @type {import('svelte/store').Writable<null | {resolve: (ok: boolean) => void}>} */
 export const codeCloseAsk = writable(null);
 let askHosts = 0;
+/** askers that found the window open but its component not mounted yet (it loads lazily): woken when a host mounts @type {Array<() => void>} */
+let hostWaiters = [];
 /** a mounted Code window can answer `codeCloseAsk`; call on mount, call the result on destroy @returns {() => void} */
 export function hostCodeCloseAsk() {
 	askHosts++;
+	const waiting = hostWaiters;
+	hostWaiters = [];
+	for (const wake of waiting) wake();
 	return () => {
 		askHosts--;
 		// the last window went away mid-question (closed some other way): the asker does not wait for ever
@@ -416,7 +421,16 @@ export function hostCodeCloseAsk() {
  * the question is so a layout does not shut the person's unsaved work away unasked. @returns {Promise<boolean>}
  */
 export function askCloseCode() {
-	if (get(codeWorkspaceClose) || !askHosts || !dirtyTabs().length) return Promise.resolve(true);
+	if (get(codeWorkspaceClose) || !dirtyTabs().length) return Promise.resolve(true);
+	// the store says Code is open but its lazily loaded window has not mounted yet (a cold or slow load): it cannot
+	// answer, and closing now would shut unsaved tabs away unasked. Wait for it (up to 4 s), then ask.
+	if (!askHosts) {
+		return new Promise((resolve) => {
+			const wake = () => { clearTimeout(t); resolve(askCloseCode()); };
+			const t = setTimeout(() => { hostWaiters = hostWaiters.filter((w) => w !== wake); resolve(true); }, 4000);
+			hostWaiters.push(wake);
+		});
+	}
 	get(codeCloseAsk)?.resolve(false);
 	return new Promise((resolve) => {
 		const ask = {

@@ -869,9 +869,10 @@ export function installDebugHooks(opts = {}) {
 	// 102-boot-diet-4: `debugFirstUse` = 'cold' leaves the object menu and the lazy vector modules unloaded (a row answers
 	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
 	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
+	const seqCold = safeStorage.getItem('debugSeqCold') === 'cold'; // chunk-fail-e2e: the sequence file is NOT preloaded (its real first load)
 	/** @param {string} name */
 	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
-	const skipCold = (name) => cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
+	const skipCold = (name) => (seqCold && (name === 'sequenceSync' || name === 'sequencePlayer')) || cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
 		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
 		import('./testFacade.js'),

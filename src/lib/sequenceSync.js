@@ -32,13 +32,13 @@ import { mergeSequences, sameContent, applyDelta } from './sequenceMergeJoin'; /
 
 // ---- outbound -------------------------------------------------------------------
 
-/** @param {string} id @param {any} doc */
-function broadcast(id, doc) {
+/** @param {string} id @param {any} doc @param {number} [at] when a delete was made (default: now) */
+function broadcast(id, doc, at) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
 	if (doc) peer.send({ type: 'seq', id, doc: normalizeSequence(doc) });
-	else peer.send({ type: 'seqdelete', id, changedAt: sessionNow() });
+	else peer.send({ type: 'seqdelete', id, changedAt: at ?? sessionNow() });
 }
 
 /**
@@ -170,10 +170,10 @@ export function startSequenceSync() {
 }
 
 /** a local write -> the peers (sequenceBoot hands over the ones made before this module loaded)
- * @param {string} id @param {any} doc */
-export function localBroadcast(id, doc) {
+ * @param {string} id @param {any} doc @param {number} [at] when the write was made, for one that waited */
+export function localBroadcast(id, doc, at) {
 	if (gestures.has(id)) return; // endSequenceGesture sends the settled doc once
-	broadcast(id, doc);
+	broadcast(id, doc, at);
 }
 
 /** a local write -> one undo step @param {string} id @param {any} before @param {any} after */

@@ -75,12 +75,31 @@ let loaded = false;
  * an empty store (the `loadExplorer` shape) @type {Promise<void> | null} */
 let loading = null;
 
+/** writes in call order: packing a buffered file can take a read, so a later write must not land first */
+let persisting = Promise.resolve();
+
 /** @param {MountedVolume[]} list */
 function persist(list) {
 	if (typeof indexedDB === 'undefined') return Promise.resolve();
 	// the store shape IS the record shape (Blobs included — idb structured-clones them,
-	// which is exactly how a project session carries its files)
-	return idbPut(STORE_KEY, list).catch((error) => console.log('mounts persist failed', error));
+	// which is exactly how a project session carries its files). Where the store refuses a
+	// Blob (Safari Private Browsing) a buffered file is kept as `explorer.storedBytes`
+	// (`packRowBlobs`), read back in `loadMountedVolumes`.
+	persisting = persisting.then(async () => {
+		try {
+			const buffered = list.some((v) => v.items?.some((i) => i.blob));
+			let stored = list;
+			if (buffered) {
+				const { packRowBlobs } = await import('./explorer');
+				stored = [];
+				for (const v of list) stored.push(/** @type {MountedVolume} */ ({ ...v, items: await packRowBlobs(v.items) }));
+			}
+			await idbPut(STORE_KEY, stored);
+		} catch (error) {
+			console.log('mounts persist failed', error);
+		}
+	});
+	return persisting;
 }
 
 /**
@@ -106,6 +125,10 @@ export async function loadMountedVolumes() {
 	loading = (async () => {
 		try {
 			const stored = await idbGet(STORE_KEY);
+			if (Array.isArray(stored) && stored.some((v) => v?.items?.some((/** @type {any} */ i) => i?.blob && !(i.blob instanceof Blob)))) {
+				const { unpackRowBlobs } = await import('./explorer');
+				for (const v of stored) unpackRowBlobs(v?.items);
+			}
 			if (Array.isArray(stored)) mountedVolumes.set(stored.map(normalizeVolume));
 		} catch (error) {
 			console.log('mounts load failed', error);

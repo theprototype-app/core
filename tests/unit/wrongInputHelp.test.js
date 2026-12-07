@@ -148,6 +148,13 @@ describe('the example is built from the caller\'s own values', () => {
 		expect(help?.example.args).toEqual({ objects: [{ type: 'box' }] });
 	});
 
+	it('a vector written as text is read; a field under another spelling keeps its value (colour / color)', () => {
+		const s = { type: 'object', properties: { position: { type: 'array', items: { type: 'number' } }, color: { type: 'string' }, objects: { type: 'array', items: { type: 'string' } } }, required: ['objects'] };
+		const help = wrongInputHelp('set_material', s, { object: 'crate', colour: '#ff0000', position: '1, 2,3' });
+		expect(help?.example.args).toEqual({ objects: ['crate'], color: '#ff0000', position: [1, 2, 3] });
+		expect(wrongInputHelp('t', s, { objects: ['a'], position: [0, 1, 0], bogus: 1 })?.example.args).toEqual({ objects: ['a'], position: [0, 1, 0] });
+	});
+
 	it('a name where a uuid belongs: the placeholder, or the uuid when the name is unique in the scene', () => {
 		const s = { type: 'object', properties: { uuid: { type: 'string' }, uuids: { type: 'array', items: { type: 'string' } } } };
 		expect(shapeErrors(s, { uuid: 'Red Box' })).toEqual(['args.uuid: expected a uuid from list_scene, got a name']);
@@ -163,7 +170,9 @@ describe('the example is built from the caller\'s own values', () => {
 		const s = { type: 'object', properties: { source: { type: 'string' }, points: { type: 'array', items: { type: 'number' } }, n: { type: 'number' } }, required: ['n'] };
 		const help = wrongInputHelp('t', s, { source: 'x'.repeat(5000), points: Array.from({ length: 500 }, (_, i) => i) });
 		expect(help?.example.args.source.length).toBe(80);
-		expect(help?.example.args.points).toEqual([0, 1]);
+		expect(help?.example.args.points.length).toBe(16);
+		const rows = { type: 'object', properties: { rows: { type: 'array', items: { type: 'object' } }, n: { type: 'number' } }, required: ['n'] };
+		expect(wrongInputHelp('t', rows, { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] })?.example.args.rows).toEqual([{ a: 1 }, { a: 2 }]);
 		expect(schemaErrors(s, help?.example.args)).toEqual([]);
 	});
 

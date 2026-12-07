@@ -289,6 +289,8 @@ const SHAPE_KEYS = 8;
 const SHAPE_DEPTH = 4;
 const EXAMPLE_TEXT = 80;
 const EXAMPLE_ITEMS = 2;
+/** a list of plain values (a position, a colour list) is kept whole up to this many */
+const EXAMPLE_SCALARS = 16;
 
 /** @param {any} schema @returns {any[] | null} */
 const altsOf = (schema) => (Array.isArray(schema?.anyOf) ? schema.anyOf : Array.isArray(schema?.oneOf) ? schema.oneOf : null);
@@ -334,6 +336,16 @@ export function shapeOf(schema, key = '', depth = 0) {
 
 /** field names compared loosely: case, _ and -, a plural s @param {string} k */
 const looseKey = (k) => k.toLowerCase().replace(/[_-]/g, '').replace(/s$/, '');
+/** the same field under another spelling: loosely equal, or one letter more or less (colour / color) @param {string} a @param {string} b */
+function sameField(a, b) {
+	const x = looseKey(a);
+	const y = looseKey(b);
+	if (x === y) return true;
+	const [long, short] = x.length >= y.length ? [x, y] : [y, x];
+	if (short.length < 4 || long.length - short.length !== 1) return false;
+	for (let i = 0; i < long.length; i++) if (long.slice(0, i) + long.slice(i + 1) === short) return true;
+	return false;
+}
 
 /** a value the schema takes, made from nothing @param {any} schema @param {string} key @param {number} depth @returns {any} */
 function madeValue(schema, key, depth) {
@@ -413,6 +425,10 @@ function fitted(schema, have, key, depth, uuidOf) {
 	if (wants('array') && !wants(typeOf(have))) {
 		const read = parsed(have);
 		if (Array.isArray(read)) return fitted(schema, read, key, depth, uuidOf);
+		// "1, 2, 3" where a list of numbers belongs
+		const itemType = schema.items && typeof schema.items === 'object' ? schema.items.type : undefined;
+		if (typeof have === 'string' && (itemType === 'number' || itemType === 'integer') && /^\s*-?\d+(\.\d+)?(\s*[,\s]\s*-?\d+(\.\d+)?)+\s*$/.test(have))
+			return fitted(schema, have.trim().split(/\s*[,\s]\s*/).map(Number), key, depth, uuidOf);
 		return fitted(schema, [read !== undefined ? read : have], key, depth, uuidOf);
 	}
 	if (wants('object') && !wants(typeOf(have))) {
@@ -424,7 +440,8 @@ function fitted(schema, have, key, depth, uuidOf) {
 	if (Array.isArray(have) && wants('array')) {
 		const items = schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? schema.items : null;
 		const min = typeof schema.minItems === 'number' ? schema.minItems : 0;
-		const max = Math.min(typeof schema.maxItems === 'number' ? schema.maxItems : Infinity, Math.max(min, min === schema.maxItems ? min : EXAMPLE_ITEMS));
+		const plain = have.every((v) => v === null || typeof v !== 'object');
+		const max = Math.min(typeof schema.maxItems === 'number' ? schema.maxItems : Infinity, Math.max(min, plain ? EXAMPLE_SCALARS : EXAMPLE_ITEMS));
 		const out = have.slice(0, max).map((v) => (items ? fitted(items, v, key.replace(/s$/, ''), depth + 1, uuidOf) : v));
 		while (out.length < min) out.push(madeValue(items, key.replace(/s$/, ''), depth + 1));
 		return out;
@@ -440,7 +457,7 @@ function fitted(schema, have, key, depth, uuidOf) {
 			else if (!known.length) out[k] = have[k];
 			else {
 				// an unknown field: its value moves to the real field it was meant for, when one reads the same
-				const meant = known.find((p) => !(p in have) && !(p in out) && looseKey(p) === looseKey(k));
+				const meant = known.find((p) => !(p in have) && !(p in out) && sameField(p, k));
 				if (meant) out[meant] = fitted(props[meant], have[k], meant, depth + 1, uuidOf);
 			}
 		}

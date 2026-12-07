@@ -115,7 +115,8 @@ export function mySpawn(spawn) {
 		roster: facts.others,
 		arriving: arrivingPeer,
 		seed: playSeed,
-		avatars: avatarPositions(facts.others),
+		// every avatar is stood clear of, an agent's too
+		avatars: avatarPositions(otherPlayerIds()),
 		probe: spawnProbe
 	});
 	const picked = res.spot;
@@ -130,10 +131,12 @@ function startFacts() {
 	const k = kitStarts();
 	/** @type {any} */
 	const id = get(peers)?.peer?.id;
+	const rule = k.rule ?? settings.starts.rule;
 	return {
 		me: typeof id === 'string' ? id : '',
-		others: otherPlayerIds(),
-		rule: k.rule ?? settings.starts.rule,
+		// slots, random and team deal the PEOPLE: a connected AI agent takes no start point and no team
+		others: otherPlayerIds(rule !== 'ring'),
+		rule,
 		teams: k.teams ?? settings.starts.teams,
 		spawnFrom: settings.spawnFrom,
 		kit: k

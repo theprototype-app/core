@@ -154,11 +154,17 @@ export function mySpawn(spawn) {
 /** the last spawn this page chose (the e2e reads it) */
 export const lastSpawnPick = () => pick?.lastSpawnPick() ?? null;
 
-/** fix-play-link: the other players' peer ids (the roster, minus me) @returns {string[]} */
-export function otherPlayerIds() {
+/** fix-play-link: the other players' peer ids (the roster, minus me). `peopleOnly` (roadmap 112) leaves out the
+ * connected AI agents (a roster row whose slot 6 says kind agent, 55's contract): an agent takes no start point
+ * and no place in a team. The ring keeps the whole roster, as it always had.
+ * @param {boolean} [peopleOnly] @returns {string[]} */
+export function otherPlayerIds(peopleOnly = false) {
 	/** @type {any} */
 	const me = get(peers)?.peer?.id;
-	return (/** @type {any[]} */ (get(userdata) ?? [])).map((u) => u?.[0]).filter((id) => typeof id === 'string' && id && id !== me);
+	return (/** @type {any[]} */ (get(userdata) ?? []))
+		.filter((u) => !(peopleOnly && Array.isArray(u) && u[6]?.kind === 'agent'))
+		.map((u) => u?.[0])
+		.filter((id) => typeof id === 'string' && id && id !== me);
 }
 
 /** world positions of these players' avatars (AvatarRig groups, named by peer id); an avatar with

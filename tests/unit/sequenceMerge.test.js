@@ -165,7 +165,26 @@ describe('sequenceMerge', () => {
 		expect(same(peer, b0)).toBe(true);
 		// had the undo put back the OLD stamps, the peer's merge would keep the edit: why it re-stamps
 		expect(same(mergeSequences(after, b0), b0)).toBe(false);
-		console.log('PROBE sameContent(peer, undone)=', sameContent(peer, undone), ' sorted-same=', same(peer, undone));
+	});
+	it('sameContent ignores key ORDER: a remote edit is not sent back (one send, not two)', () => {
+		const b0 = base();
+		const edited = structuredClone(b0);
+		edited.tracks[0].items[1].dur = 4;
+		const incoming = write(b0, edited, 2000);
+		// the merge writes the same fields in another order than the sender did
+		const merged = mergeSequences(b0, incoming);
+		expect(Object.keys(merged).join()).not.toBe(Object.keys(incoming).join());
+		// applyRemoteSequence re-broadcasts only when !sameContent(merged, incoming)
+		expect(sameContent(merged, incoming)).toBe(true);
+		expect(sameContent(mergeSequences(incoming, b0), incoming)).toBe(true);
+		// either order converges, and a real difference still shows
+		expect(JSON.stringify(mergeSequences(b0, incoming))).toBe(JSON.stringify(mergeSequences(incoming, b0)));
+		const reordered = Object.fromEntries(Object.entries(incoming.tracks[0].items[0]).reverse());
+		const flipped = structuredClone(incoming);
+		flipped.tracks[0].items[0] = reordered;
+		expect(sameContent(incoming, flipped)).toBe(true);
+		flipped.tracks[0].items[0].dur = 7;
+		expect(sameContent(incoming, flipped)).toBe(false);
 	});
 	it('sameContent ignores stamps only', () => {
 		const b0 = base();

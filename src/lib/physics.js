@@ -40,6 +40,8 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 import { simulateVerdict } from './simAuthority';
 import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
 import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
+// phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
+import { pickAwayTarget, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
@@ -147,7 +149,7 @@ const runPoses = new Map();
 /** when the stepper we watch last moved a body here, and when its link was last seen open (Date.now ms) */
 let runMoveAt = 0;
 let stepperSeenAt = 0;
-/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any} | null} */
+/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean} | null} */
 let succession = null;
 /** when this peer last took a run over (the successor's hold against an automatic handoff away) */
 let takenOverAt = 0;
@@ -158,6 +160,21 @@ let lastSuccession = null;
 /** @type {{at: number} | null} */
 let orphanedRun = null;
 let orphanYields = 0;
+// phone-host-handoff (simAway.js): ordered claims on the world, the stepper's beat, the away handoff
+/** the highest epoch this peer has seen, the epoch of the run WE step, and of the stepper we watch */
+let seenEpoch = 0;
+let myEpoch = 0;
+/** @type {number | null} */
+let stepperEpoch = null;
+/** the watched stepper's last beat (Date.now ms) and how many it sent (0 = an older build: never judged silent) */
+let stepperBeatAt = 0;
+let stepperBeats = 0;
+let lastRoundAt = 0;
+/** performance.now() until which a page back from away holds its steps (0 = not holding) */
+let resumeHoldUntil = 0;
+let awayListening = false;
+/** @type {{handoffs: number, silent: number, epochYields: number, resumeHolds: number, last: Record<string, any> | null}} */
+const awayStats = { handoffs: 0, silent: 0, epochYields: 0, resumeHolds: 0, last: null };
 /** when our own signalling was last seen down (a pace round samples it while a run is on) */
 let signallingDownAt = 0;
 const ORPHAN_RECHECK_MS = 5000;
@@ -1391,7 +1408,11 @@ async function startSimulation(opts = {}) {
 	simulating.set(true);
 	simPaused.set(false);
 	releaseWalker(true); // mac-play-stop-walls: the world is back — a held player walks again once it has stepped
-	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, ...(opts.handoff ? { handoff: true } : {}) });
+	// phone-host-handoff: a run that moves house (handoff, succession) is one epoch above the highest seen and keeps
+	// the world from the page it left; a person's own Play keeps the epoch, so a race of two presses is the lower-id rule
+	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
+	resumeHoldUntil = 0;
+	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}) });
 	lastStep = performance.now();
 	lastStepEnd = 0;
 	accumulator = 0;
@@ -1402,7 +1423,7 @@ async function startSimulation(opts = {}) {
 	// had not landed when our start did) adopts us from this second start
 	if (opts.handoff && peer)
 		setTimeout(() => {
-			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, handoff: true });
+			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch, handoff: true });
 		}, 1000);
 }
 
@@ -1920,6 +1941,20 @@ function step(now) {
 		const started = performance.now();
 		// mac-play-stop-walls: how long the page was NOT stepping since the last step ended (a stall, a hidden tab)
 		const idle = lastStepEnd ? started - lastStepEnd : 0;
+		// phone-host-handoff: BACK FROM AWAY (hidden, frozen, suspended): the room may have given the run to a successor
+		// while this page slept, and its claim is queued behind this frame. Hold the first steps (and so every move
+		// they would send) until it has been read; the epoch rule then stops this run before it rewinds the game.
+		if (resumeHoldUntil) {
+			if (started < resumeHoldUntil) return;
+			resumeHoldUntil = 0;
+		} else {
+			const hold = resumeHoldMs(idle, hasOpenPeers());
+			if (hold) {
+				resumeHoldUntil = started + hold;
+				awayStats.resumeHolds++;
+				return;
+			}
+		}
 		stepInner(now);
 		const ended = performance.now();
 		lastStepEnd = ended;
@@ -2584,7 +2619,7 @@ export function pauseSimulation(paused) {
 	simPaused.set(next);
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'simulate', running: true, paused: next, peerId: peer.peer.id });
+	if (peer) peer.send({ type: 'simulate', running: true, paused: next, peerId: peer.peer.id, epoch: myEpoch });
 }
 
 /** @param {{reset?: boolean, reason?: string, yielded?: boolean, handoff?: boolean}=} opts reset restores the
@@ -2668,7 +2703,7 @@ export function stopSimulation(opts = {}) {
 	scatterRetry = null;
 	simulating.set(false);
 	simPaused.set(false);
-	if (peer) peer.send({ type: 'simulate', running: false, peerId: peer.peer.id });
+	if (peer) peer.send({ type: 'simulate', running: false, peerId: peer.peer.id, epoch: myEpoch });
 	if (items.length > 0) showToast('Simulation stopped — Ctrl+Z restores the initial layout');
 	pokeScene();
 }
@@ -2766,13 +2801,38 @@ export function applySimulate(data) {
 	/** @type {any} */
 	const peer = get(peers);
 	const theirs = typeof data?.peerId === 'string' ? data.peerId : null;
-	const verdict = simulateVerdict({
+	const theirEpoch = readEpoch(data?.epoch);
+	if (theirEpoch && theirEpoch > seenEpoch) seenEpoch = theirEpoch;
+	const watched = get(remoteSimulating);
+	// phone-host-handoff: the watched stepper's BEAT ("I stepped") is not a claim: note it and change nothing
+	if (data?.beat === true && data?.running && theirs && theirs === watched && !get(simulating)) {
+		stepperBeatAt = Date.now();
+		stepperBeats++;
+		if (theirEpoch) stepperEpoch = theirEpoch;
+		remoteSimPaused.set(!!data?.paused);
+		return;
+	}
+	let verdict = simulateVerdict({
 		running: !!data?.running,
 		mine: peer?.peer?.id ?? null,
 		theirs,
 		simulating: get(simulating) === true,
-		remote: get(remoteSimulating)
+		remote: watched
 	});
+	// phone-host-handoff: TWO CLAIMS ON ONE WORLD — the higher epoch keeps it, whatever the ids (a page that slept
+	// through its own succession wakes still believing it steps; its epoch is the older one). Equal or absent
+	// epochs leave the lower-id verdict above as it was.
+	let byEpoch = false;
+	if (data?.running && theirs && theirs !== (peer?.peer?.id ?? null)) {
+		if (get(simulating)) {
+			const e = epochVerdict(myEpoch, theirEpoch);
+			if (e) verdict = e === 'theirs' ? 'yield' : 'keep';
+			byEpoch = e === 'theirs';
+		} else if (watched && watched !== theirs) {
+			const e = epochVerdict(stepperEpoch, theirEpoch);
+			if (e) verdict = e === 'theirs' ? 'adopt' : 'ignore';
+		}
+	}
 	if (verdict === 'ignore') {
 		// a stop from a peer we were not watching still ends ITS stream, so the holds it
 		// claimed in our world can go now (the race's loser sends exactly this)
@@ -2788,17 +2848,26 @@ export function applySimulate(data) {
 		// on arrival — because nothing else will ever tell it, and it would step a second
 		// world forever. At most ONE of these per race (only the keeper sends, and the
 		// loser answers with a stop we `ignore`), so it cannot storm.
-		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
+		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch });
 		return;
 	}
 	if (verdict === 'yield') {
 		stopSimulation({ yielded: true });
-		showToast(nameOf(data.peerId) + ' is simulating too — handing the physics over (lower id keeps it)');
+		if (byEpoch) {
+			awayStats.epochYields++;
+			console.info('[physics] this page was away: ' + theirs + ' runs the game now (epoch ' + theirEpoch + ' over ' + myEpoch + ')');
+			showToast(nameOf(data.peerId) + ' runs the game now (this tab was in the background)', undefined, PLAY_NOTICE_USERS);
+		} else showToast(nameOf(data.peerId) + ' is simulating too — handing the physics over (lower id keeps it)');
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	const before = get(remoteSimulating);
 	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer);
-	if (!data?.running || theirs !== before) runPoses.clear();
+	if (!data?.running || theirs !== before) {
+		runPoses.clear();
+		stepperBeats = 0;
+		stepperBeatAt = 0;
+	}
+	stepperEpoch = data?.running ? theirEpoch : null;
 	remoteSimulating.set(data?.running ? theirs : null);
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
@@ -2833,6 +2902,7 @@ function resetPace() {
 /** start the vote/handoff round timer (idempotent; it stops itself once no run is on) */
 function ensurePaceTimer() {
 	startFrameMeter();
+	listenForAway();
 	if (paceTimer || typeof setInterval !== 'function') return;
 	paceTimer = setInterval(paceRound, VOTE_EVERY_MS);
 }
@@ -2842,8 +2912,15 @@ function paceRound() {
 	const peer = get(peers);
 	const mine = peer?.peer?.id;
 	if (signallingDown()) signallingDownAt = Date.now(); // mac-play-sim-successor: were WE the one offline?
+	const roundNow = Date.now();
+	const roundLateMs = lastRoundAt ? roundNow - lastRoundAt - VOTE_EVERY_MS : 0;
+	lastRoundAt = roundNow;
 	if (get(simulating)) {
 		maybeHandOff(peer, mine);
+		// phone-host-handoff: the BEAT — "a step ran here just now" (a hidden tab's timers still fire, its frames do
+		// not, so the timer alone proves nothing). A paused run steps nothing and beats anyway (never judged silent).
+		if (get(simulating) && peer && mine && (get(simPaused) || (lastStepEnd && performance.now() - lastStepEnd < BEAT_STEP_MS)))
+			peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: mine, epoch: myEpoch, handoff: true, beat: true });
 		return;
 	}
 	if (get(remoteSimulating)) {
@@ -2852,8 +2929,16 @@ function paceRound() {
 		if (stepper && peer?.connections?.[stepper]?.open) stepperSeenAt = Date.now();
 		// a spectator votes; an agent page and a viewer never take the world, so they never vote
 		if (!peer || !mine || myKind() === 'agent' || isViewer()) return;
+		// phone-host-handoff: a hidden page draws no frames, so its last frame time is stale: it neither votes (so it is
+		// never handed the world) nor judges the stepper
+		const hidden = pageHidden();
+		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, paused: get(remoteSimPaused) === true, selfHidden: hidden, roundLateMs })) {
+			deposeSilentStepper(stepper);
+			return;
+		}
+		if (hidden) return;
 		const frameMs = currentFrameMs();
-		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10 });
+		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10, dev: myDevice() });
 		return;
 	}
 	if (paceTimer) clearInterval(paceTimer);
@@ -2882,6 +2967,13 @@ function maybeHandOff(peer, mine) {
 	const votes = [...simVotes.values()].filter((v) => !open.size || open.has(v.peerId));
 	const due = handoffDue(handoffState, handoffCandidate(currentFrameMs(), votes, now), now);
 	if (!due) return;
+	console.info('[physics] handing the simulation to', due, '(frame', currentFrameMs().toFixed(1), 'ms here, theirs', simVotes.get(due)?.frameMs, 'ms)');
+	handOffTo(peer, mine, due);
+}
+
+/** the F25 handoff itself: every body's velocity + the run's start poses to `to`, then a quiet stop (the target
+ * starts on the stop; one ordered connection) @param {any} peer @param {string} mine @param {string} to */
+function handOffTo(peer, mine, to) {
 	/** @type {Record<string, number[]>} */
 	const velocities = {};
 	bodies.forEach((entry) => {
@@ -2894,9 +2986,70 @@ function maybeHandOff(peer, mine) {
 	const before = {};
 	beforeStates.forEach((row) => (before[row.uuid] = row.before));
 	handoffCount++;
-	console.info('[physics] handing the simulation to', due, '(frame', currentFrameMs().toFixed(1), 'ms here, theirs', simVotes.get(due)?.frameMs, 'ms)');
-	peer.send({ type: 'simhandoff', to: due, from: mine, velocities, before });
+	peer.send({ type: 'simhandoff', to, from: mine, velocities, before });
 	stopSimulation({ handoff: true });
+}
+
+// ---- phone-host-handoff: the stepper's page goes away (simAway.js) -----------------------------------
+
+function pageHidden() {
+	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/** @type {'desktop' | 'phone' | 'vr' | null} */
+let myDeviceKind = null;
+function myDevice() {
+	if (myDeviceKind) return myDeviceKind;
+	let coarse = false;
+	try {
+		coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+	} catch {}
+	return (myDeviceKind = deviceOf({ ua: typeof navigator !== 'undefined' ? navigator.userAgent : '', coarse }));
+}
+
+/** hidden / pagehide / freeze on the page that steps: hand the world to the best visible spectator NOW, in this
+ * handler (the page may be frozen right after it). Unlike the slow-initiator vote this ignores Play, the successor
+ * hold and a carry: a page that is away walks nowhere and holds nothing, and its world would stand still.
+ * @param {string} why */
+function hostAway(why) {
+	if (!get(simulating) || !handoffEnabled || get(simPaused)) return;
+	/** @type {any} */
+	const peer = get(peers);
+	const mine = peer?.peer?.id;
+	if (!peer || !mine) return;
+	const now = Date.now();
+	const to = pickAwayTarget([...simVotes.values()], now, { open: peer.openedPeers ?? [] });
+	awayStats.last = { why, to, at: now, epoch: myEpoch };
+	if (!to) return; // nobody visible voted: the spectators' silence rule is the backstop
+	awayStats.handoffs++;
+	handoffState.lastHandoff = now;
+	console.info('[physics] this page is going away (' + why + '): handing the simulation to', to);
+	handOffTo(peer, mine, to);
+}
+
+function listenForAway() {
+	if (awayListening || typeof document === 'undefined' || typeof window === 'undefined') return;
+	awayListening = true;
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') hostAway('hidden');
+	});
+	window.addEventListener('pagehide', () => hostAway('pagehide'));
+	document.addEventListener('freeze', () => hostAway('freeze'));
+}
+
+/** the stepper we watch has its link up and says nothing (its page is frozen or its frames stopped): to this peer
+ * it is gone, and the ordinary succession decides who runs the game. Its epoch stays behind: when it wakes, the
+ * successor's higher one makes it yield. @param {string} stepper */
+function deposeSilentStepper(stepper) {
+	awayStats.silent++;
+	awayStats.last = { why: 'silent', stepper, at: Date.now(), epoch: stepperEpoch };
+	console.info('[physics] the stepping peer is silent (' + stepper + '): its page is away');
+	if (queryWorld) queryOwnerLeft = true;
+	remoteSimulating.set(null);
+	remoteSimPaused.set(false);
+	stepperBeats = 0;
+	import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
+	armSuccession(stepper, false, true);
 }
 
 /** a spectator's frame time (initiator side) @param {any} data @param {string} fromPeer the connection's peer */
@@ -3041,12 +3194,23 @@ function successionVelocities() {
 
 /** the stepper `gone` left the room: decide (after a breath, so a burst of teardowns settles) who runs the game now
  * @param {string} gone */
-function armSuccession(gone, quiet = false) {
+function armSuccession(gone, quiet = false, away = false) {
 	if (myKind() === 'agent') return; // an agent's page never steps; it adopts whoever does
 	if (succession) clearTimeout(succession.timer);
 	const seenAt = quiet ? Date.now() : Math.max(stepperSeenAt, runMoveAt) || Date.now();
-	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null };
+	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null, away };
 	succession.timer = setTimeout(decideSuccession, SUCCESSION_SETTLE_MS);
+}
+
+function hasOpenPeers() {
+	/** @type {any} */
+	const peer = get(peers);
+	return [...(peer?.openedPeers ?? [])].length > 0;
+}
+
+/** phone-host-handoff: the epoch of the run this peer steps (peerHandler's handshake push carries it) */
+export function simEpoch() {
+	return myEpoch;
 }
 
 /** our own link to the signalling server is down (peerjs `disconnected`, or not open): we are the one offline */
@@ -3150,12 +3314,12 @@ function takeOver(s) {
 			if (!started) return;
 			takenOverAt = Date.now();
 			console.info('[physics] the stepping peer left (' + s.from + '): this peer runs the game now, ' + Object.keys(velocities).length + ' bodies in motion, gap ' + gapMs + ' ms');
-			if (s.from && gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. You now run it.`, undefined, PLAY_NOTICE_USERS);
+			if (s.from && gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${s.away ? 'is away' : 'left'}. You now run it.`, undefined, PLAY_NOTICE_USERS);
 			for (const ms of SUCCESSION_REANNOUNCE_MS)
 				setTimeout(() => {
 					/** @type {any} */
 					const peer = get(peers);
-					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, handoff: true });
+					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch, handoff: true });
 				}, ms);
 		})
 		.catch((error) => console.warn('taking the game over failed', error));
@@ -3166,6 +3330,7 @@ function takeOver(s) {
  * @param {string} theirs @param {string | null} before @param {any} peer */
 function noteSuccessor(theirs, before, peer) {
 	const knewLeft = !!succession;
+	const away = succession?.away === true;
 	const oldGone = !!before && !peer?.connections?.[before]?.open;
 	if (succession) clearTimeout(succession.timer);
 	succession = null;
@@ -3174,7 +3339,7 @@ function noteSuccessor(theirs, before, peer) {
 	if (!knewLeft && !oldGone) return;
 	const gapMs = seenAt ? Date.now() - seenAt : 0;
 	lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, gapMs };
-	if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
+	if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${away ? 'is away' : 'left'}. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
 }
 
 /**
@@ -3195,7 +3360,7 @@ export function maybeTakeOverSimulation() {
 
 /** mac-play-sim-successor: what this peer knows about the last succession (debug / suites) */
 export function successionDebug() {
-	return { pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
+	return { away: { ...awayStats, myEpoch, seenEpoch, stepperEpoch, stepperBeats, stepperBeatAt, resumeHoldUntil, hidden: pageHidden(), device: myDevice() }, pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
 }
 
 /**

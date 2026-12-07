@@ -97,7 +97,7 @@ import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 8
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid, gatedUuids, addressedUuids } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
-import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
+import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, simEpoch, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
 import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
 import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
@@ -2722,7 +2722,7 @@ export class PeerConnection {
 		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
 		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
 		if (!holdContent && get(simulating))
-			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id })
+			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id, epoch: simEpoch() })
 		// module state is the one PER-PEER payload in the get* family (each peer
 		// answers with its OWN states — e.g. campreview presence), so it can't be
 		// deduped down to the host like the shared-scene requests above (B5)
@@ -4036,6 +4036,6 @@ function pushWorldState(peerId) {
 	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
 	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
 	if (get(simulating) && peer.peer?.id)
-		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
+		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: simEpoch() });
 }
 registerWorldStatePush(pushWorldState);

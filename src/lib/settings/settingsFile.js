@@ -194,6 +194,7 @@ export const SECTIONS = [
 
 /** key → why it is NEVER in a file and never written from one (checked on build AND on apply) */
 export const NEVER_EXPORT = {
+	'tp:embedPagesAllowedHere': 'the pages this device allowed to embed the app (a trust answer, 1.96 embed)',
 	'tp:rejoin': 'rejoin ticket for a session (sign-in/session)',
 	'tp:hostrejoin': 'host rejoin ticket (session)',
 	'tp:invites': 'invite links',

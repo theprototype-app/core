@@ -7,12 +7,12 @@ import { findNodeSpec } from '../../src/lib/nodeCatalog';
 const src = { vocabulary: [{ group: 'Logic', types: ['latch'] }], match: (/** @type {string} */ t) => t, doc: () => '' };
 describe('2.0-n3b recipes', () => {
 	it('seven, each with a name, a when and steps', () => {
-		expect(RECIPES).toHaveLength(7);
+		expect(RECIPES).toHaveLength(8);
 		for (const r of RECIPES) expect(r.name && r.when && r.steps.length).toBeTruthy();
 	});
 	it('describe_node_types: no args names them; recipe "" lists them; a name gives steps; unknown says which exist', () => {
 		expect(describeNodeTypes({}, /** @type {any} */ (src)).recipes).toContain('pause-key');
-		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(7);
+		expect(describeNodeTypes({ recipe: '' }, /** @type {any} */ (src)).recipes).toHaveLength(8);
 		expect(describeNodeTypes({ recipe: 'Pickup' }, /** @type {any} */ (src)).steps.join(' ')).toMatch(/kit-pickups-collect/);
 		expect(recipeAnswer('nope').error).toMatch(/pause-key/);
 	});

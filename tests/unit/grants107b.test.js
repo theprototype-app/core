@@ -23,7 +23,7 @@ vi.mock('../../src/stores/appStore.js', () => ({
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));
 vi.mock('$lib/connectionState', () => ({ sessionHost: hostStore }));
-vi.mock('$lib/inviteStore', () => ({ isAgentPeer: () => false }));
+vi.mock('$lib/inviteStore', () => ({ isAgentPeer: () => false, admittedAgent: () => false }));
 vi.mock('$lib/debugHookRegistry.js', () => ({ registerDebugHook: () => {} }));
 vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => false }));
 vi.mock('$lib/connector/connectorStore.js', () => ({ connectorState: writable({ who: 'Claude' }) }));

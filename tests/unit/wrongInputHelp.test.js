@@ -225,7 +225,8 @@ describe('agent page (tpAgent.exec): a failed call of the wrong shape carries ex
 		const { agent, ran } = page(new TypeError('args.objects.map is not a function'));
 		const r = await agent.exec('create_objects', { objects: { type: 'sphere', name: 'Ball' } });
 		expect(ran.length).toBe(1); // nothing new is refused: the tool ran and failed as before
-		expect(r.error).toBe('args.objects.map is not a function');
+		// 1.96 int: #979's guard names the tool and keeps the cause (tool-always-answers)
+		expect(r.error).toMatch(/^create_objects: it stopped on an error.*args\.objects\.map is not a function/);
 		expect(r.expected.objects).toMatch(/^\[\{type: "box"\|"sphere"\|"cylinder"/);
 		expect(r.example).toEqual({ tool: 'create_objects', args: { objects: [{ type: 'sphere', name: 'Ball' }] } });
 		expect(schemaErrors(CREATE, r.example.args)).toEqual([]);

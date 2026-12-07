@@ -324,6 +324,8 @@ export function createAgentCore(deps) {
 	/** the call itself: its batch, its answer, its self-edit window
 	 * @param {string} name @param {any} args @param {AgentCall | undefined} call @param {string} real @param {boolean} readOnly @param {boolean} batched */
 	async function work(name, args, call, real, readOnly, batched) {
+		// tool-always-answers (#979): the same guard as run()'s (two-writers moved the call here)
+		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
 		if (!readOnly) selfEditing++;
 		if (batched) deps.beginBatch();
 		/** @type {any} */

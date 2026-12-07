@@ -36,8 +36,8 @@ export function maxItemBytes(kind) {
 /**
  * A file's bytes as an `explorer:blob:<id>` VALUE that every browser keeps: Safari Private Browsing (a WebKit
  * ephemeral session) refuses a Blob or File in IndexedDB ("Error preparing Blob/File data to be stored"), while an
- * ArrayBuffer is kept everywhere. The type and name ride beside the bytes. Written by `addItemFromBytes(..., {asBytes})`
- * (a moment, a recording); every read goes through `blobFromStored`, which also passes an older stored Blob through.
+ * ArrayBuffer is kept everywhere. The type and name ride beside the bytes. Written by every library write (writeItemNow,
+ * updateItemBytes, replaceItemBytes: a drop, an import, a peer pull, a moment); every read goes through `blobFromStored`, which also passes an older stored Blob through.
  * @param {ArrayBuffer} buffer @param {string | undefined} type @param {string} name
  */
 export function storedBytes(buffer, type, name) {
@@ -46,6 +46,81 @@ export function storedBytes(buffer, type, name) {
 
 /** @param {any} v */
 const isArrayBuffer = (v) => Object.prototype.toString.call(v) === '[object ArrayBuffer]';
+
+/**
+ * Does this browser's IndexedDB keep a Blob? False in Safari Private Browsing (WebKit ephemeral). Asked once per page
+ * with a one-byte Blob under a scratch key, and only by the writers that would otherwise read a whole library into
+ * memory to store it (a saved project's files, a mounted volume's buffered files): where a Blob is kept they keep
+ * storing Blobs, which the browser holds on disk; where it is refused they store `storedBytes`.
+ * @returns {Promise<boolean>}
+ */
+export function blobsKept() {
+	blobProbe ??= (async () => {
+		const key = 'tp:blobprobe';
+		try {
+			await idbPut(key, new Blob([new Uint8Array(1)]));
+		} catch {
+			return false;
+		}
+		await idbDelete(key).catch(() => {});
+		return true;
+	})();
+	return blobProbe;
+}
+/** @type {Promise<boolean> | null} */
+let blobProbe = null;
+/** test seam: forget the answer @param {boolean | null} [to] */
+export function resetBlobProbeForTest(to = null) {
+	blobProbe = to == null ? null : Promise.resolve(to);
+}
+
+/**
+ * Rows that carry a file as `row[field]` (a Blob), ready for `idbPut`: unchanged where the store keeps a Blob, else
+ * copies whose `field` is the `storedBytes` shape. Rows are copied, never written, so the caller's live rows keep their
+ * Blobs. `unpackRowBlobs` is the read half.
+ * @param {any[] | undefined} rows @param {string} [field] @returns {Promise<any[] | undefined>}
+ */
+export async function packRowBlobs(rows, field = 'blob') {
+	if (!Array.isArray(rows) || !rows.some((r) => isBlobValue(r?.[field])) || (await blobsKept())) return rows;
+	const out = [];
+	for (const row of rows) {
+		const b = row?.[field];
+		out.push(isBlobValue(b) ? { ...row, [field]: storedBytes(await b.arrayBuffer(), b.type, row?.name) } : row);
+	}
+	return out;
+}
+
+/** The read half of `packRowBlobs`, in place: every `row[field]` in the `storedBytes` shape becomes a Blob again.
+ * @param {any[] | undefined} rows @param {string} [field] */
+export function unpackRowBlobs(rows, field = 'blob') {
+	if (!Array.isArray(rows)) return rows;
+	for (const row of rows) if (row && isArrayBuffer(row[field]?.bytes)) row[field] = blobFromStored(row[field]);
+	return rows;
+}
+
+/**
+ * Bytes of a value as IndexedDB holds it: every Blob, ArrayBuffer and typed array inside it by size, the rest as its JSON
+ * encoding (an estimate; idb's own overhead is not observable). JSON writes an ArrayBuffer and a Blob as `{}`, so a plain
+ * encode counted a `storedBytes` file as a few bytes. `storageUsage.valueBytes` measures through this.
+ * @param {any} value @returns {number}
+ */
+export function storedValueBytes(value) {
+	if (isBlobValue(value)) return value.size;
+	if (isArrayBuffer(value) || ArrayBuffer.isView(value)) return value.byteLength;
+	let files = 0;
+	const json = JSON.stringify(value, (_k, v) => {
+		if (v && typeof v === 'object') {
+			if (isBlobValue(v)) return (files += v.size), null;
+			if (isArrayBuffer(v)) return (files += v.byteLength), null;
+			if (ArrayBuffer.isView(v)) return (files += v.byteLength), null;
+		}
+		return v;
+	});
+	return files + new TextEncoder().encode(json ?? '').length;
+}
+
+/** @param {any} v */
+const isBlobValue = (v) => typeof Blob !== 'undefined' && v instanceof Blob;
 
 /**
  * Back from the store: a Blob as before, or the `storedBytes` shape made into one. Anything else is null.
@@ -790,8 +865,10 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
 	};
-	// `asBytes`: kept as an ArrayBuffer (storedBytes), which Safari Private Browsing stores and a Blob it refuses
-	await idbPut(BLOB_KEY + item.id, meta.asBytes ? storedBytes(buffer, blob.type, name) : blob);
+	// kept as an ArrayBuffer (storedBytes), which Safari Private Browsing stores and a Blob it refuses. Every library
+	// write lands here (a drop, an import, a peer pull, a copy, a moment); the caller already holds the buffer, so this
+	// costs no extra read (`asBytes` is still accepted and means the same)
+	await idbPut(BLOB_KEY + item.id, storedBytes(buffer, blob.type, name));
 	explorerItems.update((list) => [...list, item]);
 	return item;
 }
@@ -1124,7 +1201,7 @@ export function expandExplorerTo(folderId) {
 export async function updateItemBytes(id, text) {
 	const buffer = new TextEncoder().encode(text).buffer;
 	const hash = await sha256(buffer);
-	await idbPut(BLOB_KEY + id, new Blob([buffer], { type: 'text/plain' }));
+	await idbPut(BLOB_KEY + id, storedBytes(buffer, 'text/plain', itemById(id)?.name));
 	// 81 X2: typed text is not the sanitiser's output, so a record that was an SVG is one no longer
 	const kindNow = itemById(id)?.kind === 'svg' ? { kind: await svgKindOf(buffer) } : {};
 	explorerItems.update((list) =>
@@ -1220,7 +1297,7 @@ export async function replaceItemBytes(id, buffer, opts = {}) {
 		thumbnailFor(blob, record.name, kind),
 		new Promise((resolve) => setTimeout(() => resolve(svg ? null : (record.thumbnail ?? null)), 4000))
 	]);
-	await idbPut(BLOB_KEY + record.id, blob);
+	await idbPut(BLOB_KEY + record.id, storedBytes(buffer, blob.type, record.name));
 	const patch = (/** @type {any[]} */ list) =>
 		list.map((item) => (item.id === record.id ? { ...item, hash, size: buffer.byteLength, thumbnail, kind } : item));
 	explorerItems.update(patch);

@@ -18,6 +18,7 @@
 
 import { writable } from 'svelte/store';
 import { idbGet, idbPut, idbDelete } from '../idb';
+import { storedBytes, blobFromStored } from '../explorer.js';
 
 const LIST = 'imgver:list:';
 const BLOB = 'imgver:blob:';
@@ -58,7 +59,8 @@ export async function recordImageVersion(itemId, blob, meta) {
 		...(blob.type ? { type: blob.type } : {}),
 		thumb: meta.thumb ?? null
 	};
-	await idbPut(BLOB + itemId + ':' + meta.hash, blob);
+	// kept as `explorer.storedBytes` (an ArrayBuffer + type), which Safari Private Browsing stores and a Blob it refuses
+	await idbPut(BLOB + itemId + ':' + meta.hash, storedBytes(await blob.arrayBuffer(), blob.type, ''));
 	const next = [...list, entry];
 	// keep the original, drop the oldest edits beyond the cap
 	while (next.length > MAX_VERSIONS) {
@@ -72,7 +74,10 @@ export async function recordImageVersion(itemId, blob, meta) {
 
 /** @param {string} itemId @param {string} hash @returns {Promise<Blob | null>} */
 export async function imageVersionBlob(itemId, hash) {
-	return (await idbGet(BLOB + itemId + ':' + hash)) ?? null;
+	const stored = await idbGet(BLOB + itemId + ':' + hash);
+	if (stored == null) return null;
+	// an older version is a Blob, a newer one `storedBytes`
+	return blobFromStored(stored);
 }
 
 /** Drop one image's whole history (bytes included). @param {string} itemId */

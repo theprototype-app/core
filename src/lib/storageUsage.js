@@ -48,7 +48,7 @@
 
 import { writable, get } from 'svelte/store';
 import { idbKeys, idbGet, idbDelete } from './idb';
-import { explorerItems, hiddenItems, deleteItem } from './explorer';
+import { explorerItems, hiddenItems, deleteItem, storedValueBytes } from './explorer';
 import { sessions, loadSessions, deleteSession } from './sessions';
 import { projectManifest, keepableHashes } from './projectManifest';
 import { deletedLog, purgeDeletedItem } from './sharedLibrary';
@@ -293,7 +293,9 @@ export function valueBytes(value) {
 		if (value instanceof ArrayBuffer) return value.byteLength;
 		if (typeof value?.byteLength === 'number') return value.byteLength;
 		if (typeof value === 'string') return new TextEncoder().encode(value).length;
-		return new TextEncoder().encode(JSON.stringify(value)).length;
+		// library-bytes-safari: a file kept as bytes (a library file, a project's or a volume's rows) counts by its
+		// byteLength wherever it sits; the plain JSON encode wrote it as `{}`
+		return storedValueBytes(value);
 	} catch {
 		return 0;
 	}

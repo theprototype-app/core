@@ -214,7 +214,7 @@ function renderSceneThumbnail(group) {
 /**
  * R22 round 9: HOW BIG IS THIS ENTRY. Two halves measured differently because they are
  * stored differently — the library's files are real Blobs (idb structured-clones them, so
- * `.size` is the truth) while everything else is JSON, whose size has to be encoded to be
+ * `.size` is the truth; read back through `readPayload`, so a Safari Private Browsing copy is one too) while everything else is JSON, whose size has to be encoded to be
  * known. Reported as one number, because the user is asking about disk and not about our
  * storage layout.
  *
@@ -255,7 +255,7 @@ export async function loadSessions() {
 		const keys = await idbKeys();
 		const list = [];
 		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY))) {
-			const payload = await idbGet(String(key));
+			const payload = await readPayload(String(key));
 			if (payload) list.push(metaOf(payload));
 		}
 		list.sort((a, b) => b.createdAt - a.createdAt);
@@ -525,7 +525,7 @@ async function persistSession(payload, opts = {}) {
 		showToast(TOO_LARGE_TOAST);
 		return null;
 	}
-	await idbPut(KEY + payload.id, payload);
+	await idbPut(KEY + payload.id, await storablePayload(payload));
 	if (opts.listOnly) sessions.update((list) => [metaOf(payload), ...list.filter((m) => m.id !== payload.id)]);
 	else await loadSessions();
 	return payload;
@@ -612,7 +612,31 @@ export async function saveSession(name, opts = {}) {
 
 /** @param {string} id */
 export function getSession(id) {
-	return idbGet(KEY + id);
+	return readPayload(KEY + id);
+}
+
+/**
+ * A payload as it goes into IndexedDB: its library files (`library.items[].blob`) stay Blobs where the store keeps one,
+ * and become the `explorer.storedBytes` shape where it refuses one (Safari Private Browsing), which used to fail the
+ * whole save. The live payload is not written. @param {any} payload
+ */
+async function storablePayload(payload) {
+	const items = payload?.library?.items;
+	if (!Array.isArray(items) || !items.length) return payload;
+	const { packRowBlobs } = await import('./explorer');
+	const packed = await packRowBlobs(items);
+	return packed === items ? payload : { ...payload, library: { ...payload.library, items: packed } };
+}
+
+/** A stored payload with its library files as Blobs again, whichever shape they were kept in. @param {string} key */
+async function readPayload(key) {
+	const payload = await idbGet(key);
+	const items = payload?.library?.items;
+	if (Array.isArray(items) && items.some((r) => r?.blob && !(r.blob instanceof Blob))) {
+		const { unpackRowBlobs } = await import('./explorer');
+		unpackRowBlobs(items);
+	}
+	return payload;
 }
 
 /** @param {string} id */
@@ -650,7 +674,7 @@ export async function writeSessionLibrary(id, library) {
 	const payload = await idbGet(KEY + id);
 	if (!payload) return false;
 	payload.library = { folders: library?.folders ?? [], items: library?.items ?? [] };
-	await idbPut(KEY + id, payload);
+	await idbPut(KEY + id, await storablePayload(payload));
 	await loadSessions();
 	return true;
 }
@@ -880,7 +904,7 @@ async function finishImport(payload) {
 	payload.id = crypto.randomUUID(); // never collide with an existing slot
 	payload.name = payload.name || 'Imported session';
 	payload.createdAt = Date.now();
-	await idbPut(KEY + payload.id, payload);
+	await idbPut(KEY + payload.id, await storablePayload(payload));
 	await loadSessions();
 	return payload;
 }

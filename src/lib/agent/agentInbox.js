@@ -50,13 +50,22 @@ function hostConn() {
 	return conn && conn.open ? conn : null;
 }
 
+/** agentchat-via-host: the host we joined announced the `af` capability on its link (a host that did not is never asked to forward) */
+function hostForwards() {
+	const host = String(get(sessionHost) ?? '').toLowerCase();
+	const caps = /** @type {any} */ (get(peers))?.peerCaps;
+	if (!host || !caps?.entries) return false;
+	for (const [k, v] of caps.entries()) if (String(k).toLowerCase() === host) return !!v?.af;
+	return false;
+}
+
 /**
  * agentchat-via-host: the agents the session lists (not this page, not the host) while the link to the host is
- * open: the host can forward a whole message to them. Lower-case peer ids.
+ * open and the host announced `af`: the host can forward a whole message to them. Lower-case peer ids.
  * @returns {string[]}
  */
 function hostReachableAgents() {
-	if (!hostConn()) return [];
+	if (!hostConn() || !hostForwards()) return [];
 	const me = String(myId() ?? '').toLowerCase();
 	const host = String(get(sessionHost) ?? '').toLowerCase();
 	return (/** @type {any[]} */ (get(userdata)) ?? [])

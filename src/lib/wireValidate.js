@@ -25,6 +25,7 @@
 // the AI tools, so the three cannot disagree about what a material key takes).
 import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform } from './materialParamRules.js';
 import { isPingMessage } from './pingCore.js';
+import { relayShapeOk } from './agentChatRelay.js'; // pure, imports nothing
 // 101 F2: the object schema's receive verdicts (a pure leaf; the cleaning runs in the appliers)
 import { objectJsonVerdict, materialSetVerdict } from './sceneSchema.js';
 import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
@@ -554,9 +555,9 @@ export const VALIDATORS = {
 				// agent-msg-names: the asked agent's report of its owner's answer is one of three words, or absent
 				(d.ownerAnswer === undefined || d.ownerAnswer === 'allowed' || d.ownerAnswer === 'denied' || d.ownerAnswer === 'unasked') &&
 				// agentchat-via-host: `relayTo` (an agent asks the host to forward: a peer id) and `relayed` (the host's
-				// forwarded copy: only ever `true`, and then `from` is a peer id); never both
-				(d.relayTo === undefined || (typeof d.relayTo === 'string' && d.relayTo.length >= 1 && d.relayTo.length <= 64 && d.relayed === undefined)) &&
-				(d.relayed === undefined || (d.relayed === true && typeof d.from === 'string' && d.from.length >= 1 && d.from.length <= 64)) &&
+				// forwarded copy: only ever `true`, and then `from` is a peer id); never both, and such a message is
+				// a whole text with the fields of its hop and nothing else (agentChatRelay.relayShapeOk)
+				((d.relayTo === undefined && d.relayed === undefined) || relayShapeOk(d)) &&
 				(d.images === undefined || (Array.isArray(d.images) && d.images.length <= 4)),
 	// 67: agent panels — one type, `op` discriminates; short string ids, finite revisions. The spec itself is
 	// re-validated by agentPanelCore.normalizeSpec before anything draws it.

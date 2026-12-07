@@ -81,7 +81,10 @@ export function myCaps(opts = {}) {
 	// without it keeps such a clip and does not pose it; Edit as keys says so (clipEdit.olderKeyPeers)
 	// Q10 part 2 `mr`: mesh revision stamps (`meshgeo.rev` / `on`, `object.revs`, `meshnewer`). It gates nothing: a
 	// peer without it applies mesh commits in arrival order and gets one re-send after a crossing it watched
-	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1 };
+	// agentchat-via-host `af` (1.96): this page knows the host's forwarded agent message (`relayTo` / `relayed`). The
+	// host forwards only between two pages that announced it, and an agent page offers the host path only when its
+	// host announced it; a page without it is never sent a forwarded copy
+	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, af: 1 };
 	if (opts.fc) caps.fc = 1;
 	// test seam: `localStorage.debugCapsOff = 'slots2'` dials as a build without that flag (the heal path)
 	try {

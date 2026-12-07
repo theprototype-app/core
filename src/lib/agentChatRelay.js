@@ -7,9 +7,11 @@
 // The rules (they hold whatever a peer sends):
 //   - the sender is the connection: a `from` that is not the connection's id is refused, never rewritten;
 //   - both ends are agents by the host's own admission record, both linked to the host, neither muted;
+//   - both ends announced the `af` capability on their own link to the host: a page that did not is never sent a copy;
 //   - whole text only: nothing but id, chatId, to, text, replyTo and ownerAnswer is copied;
-//   - 30 a minute per sender, 120 a minute per target; over = dropped;
-//   - the receiver believes `relayed` only on its link to the host it joined (acceptRelayed).
+//   - 30 a minute per sender, 120 a minute per target; over = dropped; a window ends with time, not with a link;
+//   - the receiver believes `relayed` only on an agent page, on its link to the host it joined, when that host
+//     announced `af`, and for a sender its session list marks as an agent (acceptRelayed).
 
 /** forwarded messages one sender may ask for in a minute (the inbox's own AGENT_RATE_MAX) */
 export const RELAY_PER_SENDER = 30;
@@ -17,6 +19,8 @@ export const RELAY_PER_SENDER = 30;
 export const RELAY_PER_TARGET = 120;
 /** characters of one forwarded text (agentInboxCore's MAX_TEXT) */
 export const RELAY_TEXT_MAX = 20_000;
+/** peers with a live rate window, per side; a new one over this is refused until a window ends */
+export const RELAY_WINDOWS_MAX = 256;
 
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const ANSWERS = new Set(['allowed', 'denied', 'unasked']);
@@ -38,6 +42,7 @@ const low = (v) => String(v ?? '').toLowerCase();
  * @property {(id: string) => boolean} isAgent by the host's admission record
  * @property {(id: string) => boolean} linked an open link from the host to that peer
  * @property {(id: string) => boolean} muted host Mute in the agent chat, or a muted connector
+ * @property {(id: string) => boolean} announced that peer announced the `af` capability on its link to the host
  */
 
 /**
@@ -85,11 +90,15 @@ export function createChatRelay(facts, now = Date.now) {
 		if (!facts.isAgent(from) || !facts.isAgent(to)) return no('not an agent');
 		if (facts.muted(from) || facts.muted(to)) return no('muted');
 		if (!facts.linked(to)) return no('target not linked');
+		// only between pages that announced it (asked of the host's own record of each link; absent = no)
+		if (facts.announced?.(from) !== true) return no('sender older');
+		if (facts.announced?.(to) !== true) return no('target older');
 		const t = now();
 		const sent = recent(bySender, from, t);
 		if (sent.length >= RELAY_PER_SENDER) return no('sender rate');
 		const got = recent(byTarget, to, t);
 		if (got.length >= RELAY_PER_TARGET) return no('target rate');
+		if ((!bySender.has(from) && !room(bySender, t)) || (!byTarget.has(to) && !room(byTarget, t))) return no('busy');
 		sent.push(t);
 		got.push(t);
 		bySender.set(from, sent);
@@ -102,30 +111,86 @@ export function createChatRelay(facts, now = Date.now) {
 		return { ok: true, to, msg };
 	}
 
-	/** a peer left: its windows go @param {string} peerId */
-	function forget(peerId) {
-		bySender.delete(low(peerId));
-		byTarget.delete(low(peerId));
+	/** drop the windows that have ended; true = there is room for one more peer @param {Map<string, number[]>} map @param {number} t */
+	function room(map, t) {
+		if (map.size < RELAY_WINDOWS_MAX) return true;
+		for (const key of [...map.keys()]) if (!recent(map, key, t).length) map.delete(key);
+		return map.size < RELAY_WINDOWS_MAX;
+	}
+
+	/**
+	 * A peer left. Its windows STAY until they end with time: a peer that comes back inside the minute is still
+	 * counted. Only the ended ones are dropped here.
+	 * @param {string} _peerId
+	 */
+	function forget(_peerId) {
+		const t = now();
+		for (const map of [bySender, byTarget]) for (const key of [...map.keys()]) if (!recent(map, key, t).length) map.delete(key);
 	}
 
 	return { forward, forget, stats: () => ({ forwarded: stats.forwarded, refused: stats.refused, why: { ...stats.why } }) };
 }
 
 /**
- * THE RECEIVER's rule for a hop-2 message: who it is from, or null (drop it). Believed only on the link to the
- * host this page joined, for a sender that is neither that host nor this page.
+ * Whether a page HOSTS its session: it has an id and joined nobody. "No host recorded" alone does not say so: that
+ * is also true on a page whose own join request is still waiting and on one whose host is away. A page that was
+ * approved by anyone, that waits for its host to come back, or that has a request of its own out, is not a host.
+ * @param {{host: string | null, selfId: string | null, approvedBy: number, hostAway: boolean, asking: boolean}} f
+ *   host = the host this page joined; approvedBy = how many peers approved this page; asking = a join request of
+ *   this page's own is waiting on a link
+ * @returns {boolean}
+ */
+export function hostsSession(f) {
+	return !!f && f.host === null && !!f.selfId && f.approvedBy === 0 && f.hostAway === false && f.asking === false;
+}
+
+/**
+ * THE RECEIVER's rule for a hop-2 message: who it is from, or null (drop it). Believed only on an AGENT page, on
+ * the link to the host this page joined, when that host announced `af`, for a sender this page's session list
+ * marks as an agent and that is neither that host nor this page; addressed to this page or to "agents".
  * @param {string} connPeer the CONNECTION's peer id @param {any} data
  * @param {string | null} host the host this page joined (null on the host itself) @param {string | null} selfId
+ * @param {{agentPage: boolean, hostAnnounced: boolean, listed: (id: string) => boolean}} [scope] this page's own facts (absent = drop)
  * @returns {string | null}
  */
-export function acceptRelayed(connPeer, data, host, selfId) {
+export function acceptRelayed(connPeer, data, host, selfId, scope) {
 	if (!data || data.relayed !== true || data.relayTo !== undefined) return null;
+	if (!scope || scope.agentPage !== true || scope.hostAnnounced !== true) return null;
 	const via = low(connPeer);
 	if (!host || via !== low(host)) return null;
 	// whole text only, as the host builds it: nothing else rides a forwarded copy
 	for (const k of Object.keys(data)) if (!HOP2_FIELDS.has(k)) return null;
 	if (!isId(data.from) || !isId(data.id) || !isId(data.chatId) || typeof data.text !== 'string' || !data.text) return null;
+	if (data.text.length > RELAY_TEXT_MAX) return null;
+	if (data.replyTo !== undefined && !isId(data.replyTo)) return null;
+	if (data.ownerAnswer !== undefined && !ANSWERS.has(data.ownerAnswer)) return null;
 	const from = low(data.from);
-	if (from === via || from === low(selfId)) return null;
+	const me = low(selfId);
+	if (!me || from === via || from === me) return null;
+	const to = low(data.to);
+	if (to !== me && to !== 'agents') return null;
+	if (scope.listed(from) !== true) return null;
 	return from;
+}
+
+/**
+ * The WIRE shape of a message that carries `relayTo` or `relayed` (wireValidate asks this before any handler runs):
+ * only the fields of that hop, ids as ids, a whole text within the cap, never both marks.
+ * @param {any} d @returns {boolean}
+ */
+export function relayShapeOk(d) {
+	if (!d || typeof d !== 'object') return false;
+	const hop1 = d.relayTo !== undefined;
+	const hop2 = d.relayed !== undefined;
+	if (hop1 === hop2) return false;
+	const fields = hop1 ? HOP1_FIELDS : HOP2_FIELDS;
+	for (const k of Object.keys(d)) if (!fields.has(k)) return false;
+	if (hop1 ? !isId(d.relayTo) : d.relayed !== true) return false;
+	if (hop1 ? d.from !== undefined && !isId(d.from) : !isId(d.from)) return false;
+	if (!isId(d.id) || !isId(d.chatId) || !isId(d.to)) return false;
+	if (typeof d.text !== 'string' || !d.text || d.text.length > RELAY_TEXT_MAX) return false;
+	if (d.replyTo !== undefined && !isId(d.replyTo)) return false;
+	if (d.ownerAnswer !== undefined && !ANSWERS.has(d.ownerAnswer)) return false;
+	if (hop1 && d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 64)) return false;
+	return true;
 }

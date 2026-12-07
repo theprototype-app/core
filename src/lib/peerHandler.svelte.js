@@ -1975,7 +1975,15 @@ export class PeerConnection {
 					const rows = acceptedRosterRows(data.userdata, this.rosterTrustFor(conn.peer));
 					const before = new Set(/** @type {any[]} */ (get(userdata)).map((u) => u[0]));
 					const taken = this.removedPeers.size ? rows.filter((/** @type {any} */ e) => !this.removedPeers.has(e?.[0])) : rows;
+					// agentchat-via-host: was this peer listed as an agent before its own row said so?
+					const kindBefore = /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind;
 					userData(taken);
+					// agentchat-via-host: THE HOST re-shares the list when a peer's kind first shows (its own row, after the
+					// approval's row went out without it): a peer that joined earlier and has no link to the newcomer hears
+					// of the kind from nobody else, and would not know the newcomer is an agent it can reach through the host
+					if (!get(sessionHost) && kindBefore !== 'agent' && /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind === 'agent') {
+						this.broadcast({ type: 'userdata', userdata: shareableRosterRows(get(userdata), get(waitingForApproval)) });
+					}
 					// 80a R1: roster changes are tied to the connection that made them
 					noteRosterRows(conn.peer, taken, before, this.askingOnly(conn.peer));
 					// a mesh dial that beat this roster left a card; the roster answers it

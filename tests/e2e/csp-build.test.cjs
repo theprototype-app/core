@@ -10,7 +10,7 @@ h.run(async () => {
 		window.__csp = [];
 		document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
 	};
-	// #912 (moment-capture-controls): "Recording the last 10 s" is OFF by default; the sound-tap rows below need that
+	// #912 (moment-capture-controls): the moment buffer's "last 10 s" switch is OFF by default; the sound-tap rows below need that
 	// buffer, so the page turns it on the way a person does in Settings (the same storage key moment-share sets)
 	const A = await h.setupPage(browser, 'A', { init: collect, storage: { 'moment:lastSeconds': '1' } });
 	const page = A.page;

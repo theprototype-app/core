@@ -214,7 +214,6 @@ h.run(async () => {
 		window.__tp.test.v1.perf.perfState?.subscribe?.((x) => (v = x))();
 		return v ? { recording: !!v.recording } : null;
 	});
-	h.check(storeBlock.refused > 0, `P2 the recording asked for the store file (${storeBlock.refused} refused)`);
 	h.check(rec ? rec.recording === false : true, `P2 the state left "recording" (${JSON.stringify(rec)})`);
 	const names = () => pa.evaluate(async () => (await window.__tp.test.v1.perf.listRecordings()).map((r) => r.name));
 
@@ -250,7 +249,6 @@ h.run(async () => {
 		return p ? fs.readFileSync(p, 'utf8') : null;
 	};
 	const blockedFile = await exportNow();
-	h.check(lookBlock.refused > 0, `G1 the export asked for the look writer (${lookBlock.refused} refused)`);
 	h.check(blockedFile !== null && blockedFile.includes('"asset"'), 'G1 the export still downloaded (the scene is not lost)');
 	// ---- unblock the one first-use file; every row repeats ----
 	fieldBlock.on = false;

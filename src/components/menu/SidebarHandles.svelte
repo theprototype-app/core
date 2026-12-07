@@ -37,6 +37,7 @@
 	} from '$lib/sidebarHandles';
 	import { bottomInset } from '$lib/bottomDock.js';
 	import { coarsePointer } from '$lib/deviceClass.js';
+	import { loading as inboundLoading } from '../../stores/appStore';
 	import { bindingOf } from '$lib/shortcuts';
 	import { offerUndo } from '$lib/undoToast';
 
@@ -111,7 +112,11 @@
 	onMount(() => {
 		mounted = true;
 		remeasure();
-		const t = setInterval(remeasure, 1000);
+		// ljs-row1-load: the poll hit-tests ~170 points (80-110 ms a poll at CPU x4 with a long object list): not while a
+		// peer's scene is still arriving, when nothing in the top chrome moves and the main thread is the joiner's
+		const t = setInterval(() => {
+			if (!$inboundLoading.length) remeasure();
+		}, 1000);
 		const onResize = () => {
 			// a spot saved in px only (an older release, a layout): record it as a fraction of the height it was
 			// placed in, before that height changes, so it moves in proportion from now on

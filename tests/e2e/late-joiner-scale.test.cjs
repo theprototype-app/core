@@ -24,6 +24,8 @@ const LONGTASK_MS = Number(process.env.LJ_LONGTASK_MS || 200);
 const REPORT = process.env.REPORT === '1';
 // PROFILE=1: a CPU profile of B over the measured join, top self time by function
 const PROFILE = process.env.PROFILE === '1';
+// LJ_TRACE=1: send / receive / held stamps per object message (the LJ-TRACE line)
+const TRACE = process.env.LJ_TRACE === '1';
 
 /** the profile's top self-time functions @param {any} profile @param {number[][]} [longtaskAt] */
 function printProfile(profile, longtaskAt = []) {
@@ -334,7 +336,7 @@ h.run(async () => {
 					let g;
 					w.__stores.objectsGroup.subscribe((v) => (g = v))();
 					let n = 0;
-					g.traverse((o) => { if (wanted.has(o.uuid)) n++; });
+					g.traverse((o) => { if (wanted.has(o.uuid)) { n++; if (w.__ljG?.has(o.uuid) && !w.__ljSeen[o.uuid]) w.__ljSeen[o.uuid] = Date.now(); } });
 					const t = Math.round(performance.now() - r.t0);
 					if (r.conn < 0) {
 						let p;
@@ -370,6 +372,12 @@ h.run(async () => {
 		await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		await h.approveButton(A.page).waitFor({ timeout: 30000 });
 		await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = true; w.__lj.t0 = performance.now(); w.__lj.sent = 0; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljSend) continue; const send = proto.send; proto.__ljSend = true; proto.send = function (m, ...rest) { if (w.__lj.on && ['object', 'group', 'objectfile'].includes(m?.type)) w.__lj.sent++; return send.call(this, m, ...rest); }; } (function __ljMark0() { const e = performance.now() + 3; while (performance.now() < e); })(); });
+		// LJ_TRACE=1: each object message stamped at A's send and B's receive (epoch ms, both pages share the machine's
+		// clock), and each glTF one when B holds it: says whether a slow object waits on the sender, the wire or the joiner
+		if (TRACE) {
+			await A.page.evaluate(() => { const w = /** @type {any} */ (window); w.__ljS = []; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljTS) continue; proto.__ljTS = true; const send = proto.send; proto.send = function (m, ...rest) { if (m?.type === 'object') w.__ljS.push([Date.now(), m.uuids ? 1 : 0, m.uuids?.[0] ?? m.element?.object?.uuid]); return send.call(this, m, ...rest); }; } });
+			await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__ljR = []; w.__ljG = new Set(); w.__ljSeen = {}; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljTR) continue; proto.__ljTR = true; const emit = proto.emit; proto.emit = function (ev, d, ...rest) { if (ev === 'data' && d?.type === 'object') { const u = d.uuids?.[0] ?? d.element?.object?.uuid; w.__ljR.push([Date.now(), d.uuids ? 1 : 0, u]); if (d.uuids) w.__ljG.add(u); } return emit.call(this, ev, d, ...rest); }; } });
+		}
 		await h.approveButton(A.page).click();
 		const done = await h.eventually(
 			() => B.page.evaluate(() => /** @type {any} */ (window).__lj),
@@ -446,6 +454,14 @@ h.run(async () => {
 			url: h.URL
 		};
 		console.log('LJ-METRIC ' + JSON.stringify(metric));
+		if (TRACE) {
+			const sent = await A.page.evaluate(() => /** @type {any} */ (window).__ljS);
+			const got = await B.page.evaluate(() => { const w = /** @type {any} */ (window); return { r: w.__ljR, seen: w.__ljSeen }; });
+			const t0 = sent.length ? sent[0][0] : 0;
+			const sentAt = Object.fromEntries(sent.map(([t, , u]) => [u, t - t0]));
+			const gl = got.r.filter((x) => x[1]);
+			console.log('LJ-TRACE ' + JSON.stringify({ sent: sent.length, glSent: sent.filter((x) => x[1]).length, recv: got.r.length, glRecv: gl.length, lastJsonRecv: Math.max(...got.r.filter((x) => !x[1]).map((x) => x[0] - t0)), gl: gl.map(([t, , u]) => (sentAt[u] ?? '?') + '>' + (t - t0) + '>' + (got.seen[u] ? got.seen[u] - t0 : '?')).join(' ') }));
+		}
 		// which programs B holds, and what tells its MeshStandardMaterial programs apart (the compile per object hunt)
 		const programs = await B.page.evaluate(() => {
 			let r;

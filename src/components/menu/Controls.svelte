@@ -13,7 +13,7 @@
 	import { sceneMetrics, statsOpen, footerTier, budgetRows } from '$lib/sceneBudget';
 	import { qualityState, pinQuality, releaseQuality, isPhoneDevice } from '$lib/qualityGovernor';
 	import { holdingLabels } from '$lib/qualityGovernorCore';
-	import { showToast as showQualityToast } from '../../stores/appStore';
+	import { showToast as showQualityToast, loading as inboundLoading } from '../../stores/appStore';
 	import { keyOf } from '$lib/keyOf';
 	import { setLastScope } from '$lib/keyScope';
 	import { isHeaderDrag, startWindowDragGuard } from '$lib/windowGrip';
@@ -535,10 +535,20 @@
 		$objectsGroup ? $objectsGroup.children.filter((c: any) => !c.userData?.__localOnly) : []
 	);
 	let growFrame = 0;
+	// ljs-row1-load: …and NOT WHILE A PEER'S SCENE IS STILL ARRIVING (`loading` holds the uuids a peer announced that
+	// have not landed). A late joiner of a 500-object scene mounted 16 rows a frame the whole time it landed, ~200 ms
+	// a chunk at CPU x4, and that is what held the last objects (the textured ones, whose glTF parse waits on a few
+	// ordinary tasks) back for 5-20 s. The scene comes first; the rows follow the moment the batch is in.
+	const inboundLanding = $derived($inboundLoading.length > 0);
 	$effect(() => {
 		const total = plainRows.length;
 		if (total <= rowsMounted) {
 			if (rowsMounted > Math.max(ROWS_FIRST, total)) rowsMounted = Math.max(ROWS_FIRST, total);
+			return;
+		}
+		if (inboundLanding) {
+			if (growFrame) cancelAnimationFrame(growFrame);
+			growFrame = 0;
 			return;
 		}
 		if (growFrame) return;

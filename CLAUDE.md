@@ -3731,6 +3731,36 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   own): the preference LIST's note names it while the flag is on (`prefsTool` ctx `listMore`, showTool
   `ALL_LIST_NOTE`); listing 114,965 -> 114,917 bytes. Suites: vitest `perConnection857`, rows in `play107b`,
   `handover108`, `grants107b`, `allowAll114`; agent `catalog.test` 114 row; e2e section 1 and 3.
+- **settings-map-114 (trust-duration) — TRUST PER AGENT / PER INVITE, WITH A DURATION** (target 1.96; the security design
+  the "allow all" flag waits for; `ai-allow-all` is untouched and stays off). An invited agent's scene-wide question
+  (`agentconfirmreq`) can be answered yes by the HOST'S TAB with no card, for a while. **Levels:** ask (default and
+  fallback) · kind (one look kind: sky, light, post, bake, preset) · all (`TRUST_ALL_TOOLS`: the look tools +
+  `create_shader`, `edit_shader`, `shader_code`, `update_objects`' scene row). **Durations:** task (ends 2 min after
+  the agent's last question, 15 min after the press, on the host's Stop / Stop all, or when it leaves; the agent's own
+  "done" is not read) · hour (wall AND monotonic clock; a wall clock that goes backwards ends it) · session. **Scope:**
+  per agent (the peer id the host's connection gives the message) or per invite (`inviteStore.inviteIdOf(from)`, the
+  host's admission record; no task duration; a dead invite covers nothing). A per-agent grant, while it stands, is the
+  answer for that agent; when it ends (time, Stop, Revoke) the agent is PINNED at ask until it leaves, the host grants
+  it again, or the host grants its invite from that agent's own row. **Never covered:** `undo_last` (undo, plans, mass
+  delete), the relay question, the Chat question, a reference image's picture, any tool outside the table.
+  - **The policy** is `src/lib/agent/trustCore.js` (pure: `createTrust(facts)`, `grantEnded`, `grantCovers`; fail
+    closed on a missing record / invite id / unknown tool, level or duration / non-finite time). **The gate** is
+    `confirmGate.js` `handleConfirmRelay`: `trust.allows(from, data.tool)` after the relay / Chat / reference branches,
+    host's tab only (`sessionHost === null`, `isAgentPeer(from)`). The request carries no trust field and
+    `wireValidate` (strict rows `agentconfirmreq` / `agentconfirmans`) drops one that does; the answer's `grant` is
+    words for the agent's reply only (`allowedFor` "this task" / "1 hour" / "this session"). The book is page memory:
+    a reload of the host's tab is ask for everyone. Expiry runs in `sweep()` on every read and on a 5 s timer.
+  - **What the host sees:** the card for an agent's look question gains This task / 1 hour beside This session (the
+    wide level and the invite scope are never on a card). AI window > Activity (`ChatActivity.svelte`), host only: each
+    agent's row says what stands with the time left, `Allow…` (what / how long / this agent or every agent on its
+    invite), Revoke (at once; also drops the card's This session answers), and a Trust log (cap 50, this page). Stop
+    ends task grants (`agentChat.haltAgent` -> `trustStopped`); Settings > Privacy Revoke all ends all of it. The block
+    is `data-tree-skip`: consent is in the Never tier, no agent reads or presses it.
+  - **Known limit (unchanged model):** the gate applies in the asker's tab after the host's yes; the host decides
+    answers, it does not filter an edit-role peer's scene ops.
+  - Tests: `tests/unit/trustDuration.test.js` (policy: expiry, clocks, revoke, per-agent vs per-invite, pins, fail
+    closed), `tests/unit/trustDurationGate.test.js` (gate + wire rows), `tests/e2e/trust-duration-114.test.cjs` (a real
+    `tools/agent` bridge from an invite link; the clocks are the unit rows', the e2e waits for none).
 - **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
   new tool name, message, history kind or build file; listing -2 B (it may add none).
   · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP

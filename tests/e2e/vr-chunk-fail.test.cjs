@@ -120,10 +120,11 @@ h.run(async () => {
 	// the person is back on the page: it did not reload by itself, the scene is still there, Enter VR is offered again
 	h.check((await page.evaluate(() => /** @type {any} */ (window).tpPlay?.state)) !== 'error', 'A5 the play page is intact (tpPlay is not in error)');
 	h.check(await page.locator('#embed-vr').isVisible().catch(() => false), 'A6 Enter VR is offered again (the person is back on the page)');
-	// EVIDENCE, not a check: /play draws no visible Reload card (showInfoToast carries no `play` option, so PlayNotices
-	// never sees chunkReload's notice); only the screen-reader live region announces it, and not on every run
-	const live = await page.locator('#a11y-live-polite').innerText().catch(() => '');
-	console.log(`note: the stale-code notice on /play: live region ${JSON.stringify(live)}, visible card ${await page.locator('.pn-act', { hasText: 'Reload' }).count()}`);
+	// play-reload-card: the stale-code notice shows on /play too (PlayNotices: showInfoToast carries `play`), with a Reload button
+	const card = page.locator('.pn-act', { hasText: 'Reload' });
+	await h.eventually(() => card.count(), (v) => v === 1, 'A7 the "A new version is ready - Reload" card is visible on /play (one Reload button)', 8000);
+	h.check((await card.count()) === 1 && (await card.isVisible()), 'A7 the Reload card is drawn on the play page (one, visible)');
+	h.check(/new version is ready/i.test(await page.locator('.pn-text').first().innerText().catch(() => '')), 'A8 the card says a new version is ready');
 
 	// the Enter VR press of the /play page (iwer.enter clicks the editor's #play-button)
 	const enterVR = async () => {

@@ -18,6 +18,7 @@ import { dropPeerClock } from '$lib/musicClock'
 import { applyRemoteDevice } from '$lib/audioDevices'
 import { sessionHost, dropPeerJoined, noteSnapshotAnswered } from '$lib/connectionState'
 import { acceptedLockRows, mergeLockRows, sortLockTable, stampRestoredRows } from '$lib/lockTrust'
+import { withObjectRevs, adoptObjectRevs, heldBeforeObject, dropMeshRev } from '$lib/meshGeoApply'; // Q10 part 2: mesh revision stamps ride `object`
 import { lockMessage, myClaim, raceFloor } from '$lib/lockHeld'
 import { sessionNow } from '$lib/sessionClock'
 import { environment, editEnvSky } from '$lib/environment'
@@ -958,6 +959,7 @@ export async function objectParameters(data, from = 'peer') {
 export async function deleteObject(uuid) {
     let object = sceneObjects.getObjectByProperty('uuid', uuid)
     if (!object) return;
+    object.traverse?.((/** @type {any} */ o) => dropMeshRev(o.uuid)); // Q10 part 2: a stamp ends with its mesh
     const keep = keepSet(sceneRoot(), object);
     object.parent?.remove(object);
     if(selected?.uuid == uuid) controls.detach();
@@ -1121,7 +1123,13 @@ async function drainIngest() {
                 try {
                     lookAheadIngest();
                     const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
-                    job.resolve(await applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed));
+                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
+                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
+                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
+                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
+                    const made = await applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
+                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
+                    job.resolve(made);
                     if (Number.isFinite(ingestCap)) ingestCap--;
                 } catch (error) {
                     // a parse that rejects is still an ARRIVAL as far as the progress bar
@@ -1319,13 +1327,13 @@ export function sendObjects(peerId, element, opts = {}) {
     if (peerId === null && isPristinePackRef(element)) {
         // 30c: a placed KIT PIECE reaches every peer as its stub; each refills it from
         // the pack (no GLTF of a 1 MB piece per placement — see packRefs.js)
-        peer.send({ type: 'object', element: stubElementOf(element), groupuuid: element.parent?.uuid, ...(opts.override ? { override: true } : {}) });
+        peer.send(withObjectRevs({ type: 'object', element: stubElementOf(element), groupuuid: element.parent?.uuid, ...(opts.override ? { override: true } : {}) }));
         return;
     }
     if (peerId === null && element?.isMesh && element.userData?.splat) {
         // 102: a placed SPLAT carrier is ONE mesh, not an import root — the root path below sends a
         // 'group' (the record without the mesh) and then only its children, so a peer got an empty node
-        peer.send({ type: 'object', element: element.toJSON(), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) });
+        peer.send(withObjectRevs({ type: 'object', element: element.toJSON(), groupuuid: element.parent?.uuid, pos: element.position.toArray(), rot: element.rotation.toArray(), scale: element.scale.toArray(), ...(opts.override ? { override: true } : {}) }));
         return;
     }
     if (peerId === null) {
@@ -1493,12 +1501,12 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // receiver refills it from its pack — packRefs.js carries the measurement (one
             // wall is 7.9 MB as toJSON). ObjectLoader path: the element's matrix is LOCAL,
             // and the receiver adds it under `groupuuid`.
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: stubElementOf(element),
                 groupuuid: element.parent?.uuid,
                 ...heal
-            });
+            }));
             return;
         }
         if (hasAnimatedImport(element.uuid)) {
@@ -1536,7 +1544,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             element.getWorldPosition(test);
             groupuuid = element.parent.uuid
             // Send each object as a JSON object
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1544,7 +1552,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
         } else if (element.children.length > 0) {
             //send only this object without children
             //then use send objects to send children
@@ -1554,7 +1562,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             let elementClone = element.clone();
             elementClone.uuid = element.uuid;
             elementClone.children = [];
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: objectToJSON(elementClone),
                 groupuuid: groupuuid,
@@ -1562,7 +1570,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
             sendObject(conn, element, element.uuid, opts);
         } else if (element.userData?.textPath || element.userData?.decal || element.userData?.splat) {
             // 102: a SPLAT carrier too — a box proxy + its record; toJSON keeps the proxy's draw-nothing flags
@@ -1570,7 +1578,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // the placeholder (~3 KB). The GLTF branch below exported it in a later callback, after the
             // park was restored: the solid's [face, side] array split into a GROUP of primitives and a
             // late joiner got a Group the text runtime never picks up (measured: type Group, no text)
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1578,11 +1586,11 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
         } else if ((vectorElement = vectorWireElement(element))) {
             // 64-vector: a vector shape is its RECORD — toJSON, without its triangles when they are
             // heavy (the receiver rebuilds them), where the GLTF route ships every vertex as base64
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: vectorElement,
                 groupuuid: groupuuid,
@@ -1590,7 +1598,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
             // 64-extrude: a build without vector shapes cannot rebuild a heavy one — it gets the mesh itself
             if (!vectorElement.geometries?.[0]?.data?.attributes?.position) {
                 const uuid = element.uuid;
@@ -1605,7 +1613,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // ObjectLoader DOES round-trip arrays, geometry.groups and data-URL
             // textures, which is why lights, parent meshes, convert-to-mesh, prefabs
             // and sessions all already use it (see objectActions' note on the rule).
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: serializeMeshWithGroups(element),
                 groupuuid: groupuuid,
@@ -1613,11 +1621,11 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
         } else if (primitiveSyncable(element)) {
             // fix-late-joiners row 1: a pristine primitive as its recipe (see primitiveSyncable); the
             // ObjectLoader path keeps name, visibility, userData and the parametric geometry exactly
-            conn.send({
+            conn.send(withObjectRevs({
                 type: 'object',
                 element: element.toJSON(),
                 groupuuid: groupuuid,
@@ -1625,7 +1633,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 rot: element.rotation.toArray(),
                 scale: element.scale.toArray(),
                 ...heal
-            });
+            }));
         } else {
             // capture the transform NOW (synchronously, while animated objects
             // are parked at their base) — the exporter callback fires later (88)
@@ -1643,7 +1651,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             exporter.parse(
                 element,
                 function (result) {
-                    conn.send({
+                    conn.send(withObjectRevs({
                         type: 'object',
                         element: result,
                         uuids: [element.uuid],
@@ -1654,7 +1662,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                         ...(hidden ? { visible: false } : {}),
                         ...(slots ? { slots } : {}),
                         ...heal
-                    });
+                    }));
                 },
                 function (error) {
                     // an export failure used to be invisible: nothing was sent and

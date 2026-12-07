@@ -36,6 +36,41 @@ export function isUuid(v) {
 	return typeof v === 'string' && v.length > 0 && v.length <= 64;
 }
 
+/** Q10 part 2: the highest mesh revision a peer may name (meshGeoApply.REV_CEIL; a unit row keeps the two equal) */
+export const MESH_REV_CEIL = 2 ** 31;
+/** the most entries one `object.revs` may carry (the object schema's list cap) */
+export const MESH_REVS_MAX = 100_000;
+
+/** a mesh revision number: whole, 1..MESH_REV_CEIL @param {unknown} v */
+export function isMeshRev(v) {
+	return Number.isSafeInteger(v) && /** @type {number} */ (v) >= 1 && /** @type {number} */ (v) <= MESH_REV_CEIL;
+}
+
+/** the author of a mesh revision: a peer id, or '' for none @param {unknown} v */
+export function isMeshRevBy(v) {
+	return typeof v === 'string' && v.length <= 64;
+}
+
+/**
+ * `object.revs`: a plain record `{ uuid: [n, by] }`, own uuid keys only (never a prototype name), each entry exactly
+ * a revision and its author, or `[0, '']` for "no stamp" (a heal names every mesh). Capped.
+ * @param {unknown} v
+ */
+export function isMeshRevs(v) {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+	const proto = Object.getPrototypeOf(v);
+	if (proto !== Object.prototype && proto !== null) return false;
+	const keys = Object.keys(v);
+	if (keys.length > MESH_REVS_MAX) return false;
+	for (const key of keys) {
+		if (!isUuid(key) || key === '__proto__' || key === 'constructor' || key === 'prototype') return false;
+		const entry = /** @type {any} */ (v)[key];
+		if (!Array.isArray(entry) || entry.length !== 2 || !isMeshRevBy(entry[1])) return false;
+		if (!(isMeshRev(entry[0]) || (entry[0] === 0 && entry[1] === ''))) return false;
+	}
+	return true;
+}
+
 /** Every element finite, exactly `n` of them. @param {unknown} v @param {number} n */
 export function isFiniteArray(v, n) {
 	return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
@@ -305,7 +340,7 @@ export const VALIDATORS = {
 	// 101 F2: the ObjectLoader form (no `uuids` list) passes the schema's size and shape verdict here;
 	// the applier cleans it field by field (loadGuard.parseCheckedObject). The other form is checked
 	// by its own rule in the applier.
-	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)),
+	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)) && (d.revs === undefined || isMeshRevs(d.revs)),
 	group: (d) => d.uuid !== undefined,
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
@@ -339,7 +374,16 @@ export const VALIDATORS = {
 	// one vertex move: whole non-negative indices and a finite position (the applier writes it to each index)
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices) && d.indices.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0) && isVec3(d.position),
 	// a whole mesh: whole, finite triangles (a ragged or non-finite soup breaks the bounds and the spatial queries)
-	meshgeo: (d) => isUuid(d.uuid) && isTriangleSoup(d.positions),
+	// Q10 part 2: `rev` (the stamp of this state) and `on` (the author of the one it was built on) are optional
+	meshgeo: (d) =>
+		isUuid(d.uuid) &&
+		isTriangleSoup(d.positions) &&
+		(d.rev === undefined || isMeshRev(d.rev)) &&
+		(d.on === undefined || isMeshRevBy(d.on)) &&
+		// the edge marks: absent (carried), null (cleared) or a record; the applier checks its lists (meshTopology)
+		(d.edges === undefined || d.edges === null || (typeof d.edges === 'object' && !Array.isArray(d.edges))),
+	// Q10 part 2: "I hold a newer one", the answer to a commit that was dropped as stale
+	meshnewer: (d) => isUuid(d.uuid) && isMeshRev(d.rev) && isMeshRevBy(d.by),
 	assetstart: (d) => typeof d.hash === 'string' && Number.isInteger(d.chunks) && d.chunks > 0 && d.chunks <= 4096 && typeof d.size === 'number',
 	assetchunk: (d) => typeof d.hash === 'string' && Number.isInteger(d.seq),
 	assetfile: (d) => typeof d.hash === 'string',
@@ -594,7 +638,7 @@ export const VALIDATORS = {
 		if (d.parameter === 'character') return isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character);
 		// 57 M1: a model's clip-asset refs — a short array of {hash, name} (normalizeClipRefs
 		// trims the rest on apply)
-		// fw-mesh-features: subdivision property, {levels 1..3, uv} or null (off)
+		// fw-mesh-features: subdivision property, {levels 0..3, uv} or null (off)
 		if (d.parameter === 'subdiv')
 			return (
 				isUuid(d.uuid) &&

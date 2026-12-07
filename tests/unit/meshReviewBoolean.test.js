@@ -357,7 +357,7 @@ describe('holds', () => {
 			const r = run(sphere20kPair(), op);
 			console.log('sphere20kPair', op, Math.round(r.ms) + 'ms', JSON.stringify(shape(r)));
 		}
-	});
+	}, 30000); // logged, not asserted: the default 5 s is too short on a loaded host
 	it('wrapper: an empty result is refused with a reason (cube minus itself; disjoint intersect), nothing recorded', async () => {
 		const a = sceneMesh(box());
 		const b = sceneMesh(box());

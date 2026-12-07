@@ -5,7 +5,10 @@
 // session-only step (re-derive the open face session's tris + overlays) is `editHooks.faceSessionSwap`,
 // registered by faceEdit — an open face session implies the module is loaded.
 import * as THREE from 'three';
-import { pokeScene } from '../stores/sceneStore';
+import { get } from 'svelte/store';
+import { pokeScene, objectsGroup } from '../stores/sceneStore';
+import { peers, showToast } from '../stores/appStore';
+import { nameOf, holderNow } from './lockHeld';
 import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
@@ -141,14 +144,263 @@ export function peerMeshEdits(uuid) {
 	const object = lookupEditable(uuid);
 	return object ? (peerEdits.get(object) ?? 0) : 0;
 }
+// Q10 part 2: a revision stamp per mesh, so two commits of one mesh that cross on the wire end the same on every
+// peer. A Lamport pair `{ n, by }`, session-local: by uuid (an arrival heal replaces the object), never in userData,
+// never saved, never exported. Wire: `meshgeo.rev` (n of that state) + `meshgeo.on` (the author of the state it was
+// built on); `object.revs { uuid: [n, by] }` on the handshake and on a heal. The AUTHOR is never a wire field: it is
+// the link the message came on. Every receiver checks for itself, here, behind every gate of the dispatch.
+export const REV_CEIL = 2 ** 31;
+export const REV_AHEAD = 64;
+/** how long the same words / the same notice / the same heal stay quiet for one mesh */
+export const REV_QUIET_MS = 5000;
+/** an author that is told "I hold a newer one" waits this long: a real newer commit still in flight lands meanwhile */
+export const REV_NEWER_GRACE_MS = 2000;
+const NO_REV = Object.freeze({ n: 0, by: '' });
+/** @typedef {{ n: number, by: string }} MeshRev */
+/** @type {Map<string, MeshRev>} */
+let revs = new Map();
+/** @type {Map<string, number>} `<kind>|<peer>|<uuid>` -> when it last went */
+let quiet = new Map();
+/** @param {string} uuid @returns {MeshRev} */
+export const meshRev = (uuid) => revs.get(uuid) ?? NO_REV;
+/** @param {string} uuid @param {number} n @param {string} by */
+export function setMeshRev(uuid, n, by) {
+	if (n > 0) revs.set(uuid, { n: Math.min(n, REV_CEIL), by });
+	else revs.delete(uuid);
+}
+/** the object is gone (`delete`) @param {string} uuid */
+export const dropMeshRev = (uuid) => void revs.delete(uuid);
+/** the session is over */
+export function clearMeshRevs() {
+	revs.clear();
+	quiet.clear();
+}
+/** test seam: another replica's table in the same process @param {Map<string, MeshRev>} [table] @returns {Map<string, MeshRev>} the one it replaced */
+export function swapMeshRevs(table) {
+	const previous = revs;
+	revs = table ?? new Map();
+	return previous;
+}
+/** @param {unknown} n */
+export const validRev = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 1 && /** @type {number} */ (n) <= REV_CEIL;
+/** @param {unknown} by */
+export const validRevBy = (by) => typeof by === 'string' && by.length <= 64;
+/** once per `REV_QUIET_MS` per key @param {string} key @param {number} [now] */
+function quietFor(key, now = Date.now()) {
+	const last = quiet.get(key);
+	if (last !== undefined && now - last < REV_QUIET_MS) return true;
+	if (quiet.size > 4096) quiet.clear(); // bounded whatever a peer sends
+	quiet.set(key, now);
+	return false;
+}
 /**
- * A peer's `meshgeo`: THE receive path (peerHandler). Counts the edit as someone else's, then applies it.
- * @param {Parameters<typeof applyMeshGeo>} args
+ * What only the peer layer can do (peerHandler registers them; absent = nothing is sent):
+ * - `me()`: this peer's id; - `newer(to, uuid, rev)`: tell the author of a dropped commit what we hold;
+ * - `heal(to, uuid)`: the object as it is here, to one peer; - `toOld(msg)`: down the links without the `mr` cap.
+ * - `replaced(uuid, words, name)`: my commit of that mesh was replaced by `name`'s (the agent recorder's log line).
+ * @type {{ me: () => string, newer: ((to: string, uuid: string, rev: MeshRev) => void) | null, heal: ((to: string, uuid: string) => void) | null, toOld: ((msg: any) => void) | null, replaced: ((uuid: string, words: string, name: string) => void) | null, holder: ((uuid: string) => string | null) | null, timer: (fn: () => void, ms: number) => any }}
  */
+export const meshRevHooks = {
+	me: () => /** @type {any} */ (get(peers))?.peer?.id ?? '',
+	newer: null,
+	heal: null,
+	toOld: null,
+	replaced: null,
+	/** who holds the object's lock right now, us included (null = nobody) */
+	holder: (/** @type {string} */ uuid) => holderNow(uuid),
+	timer: (fn, ms) => setTimeout(fn, ms)
+};
+/** the words of a crossing @param {string} from */
+export const meshReplacedWords = (from) => `${nameOf(from)} changed this mesh at the same moment: their edit is kept, yours was replaced`;
+/** @param {string} from */
+export const meshKeptWords = (from) => `${nameOf(from)} edited this mesh at the same moment: your edit is kept`;
+/** the last "yours was replaced", for the caller that made the commit (the AI's result line) @type {{ uuid: string, words: string, at: number } | null} */
+let lastReplaced = null;
+/** @param {string} uuid @param {number} [withinMs] @returns {string | null} */
+export function meshReplacedNote(uuid, withinMs = 30000) {
+	return lastReplaced && lastReplaced.uuid === uuid && Date.now() - lastReplaced.at <= withinMs ? lastReplaced.words : null;
+}
+/** counted, not shown: stale = commits dropped by the check, notices / heals = what the newer-one answer sent */
+const stats = { stale: 0, notices: 0, heals: 0 };
+/** diagnostics (and the suites) @returns {{ stale: number, notices: number, heals: number }} */
+export const meshRevStats = () => ({ ...stats });
+/** my last stamped commit, kept for the one re-send to older builds after a crossing I won @type {{ uuid: string, msg: any } | null} */
+let lastCommit = null;
+
+/**
+ * Stamp MY commit of a mesh (meshCommit's `sendMeshGeo`, the one sender): n + 1 over what I hold, built on its author.
+ * Left unstamped (and the table untouched) past the ceiling: that mesh is then in arrival order, as before the stamp.
+ * @param {any} msg the `meshgeo` about to go out @param {string} me
+ */
+export function stampMeshCommit(msg, me) {
+	const cur = meshRev(msg.uuid);
+	if (!me || cur.n + 1 > REV_CEIL) return;
+	msg.rev = cur.n + 1;
+	msg.on = cur.by;
+	setMeshRev(msg.uuid, cur.n + 1, me);
+	lastCommit = { uuid: msg.uuid, msg };
+	if (lastReplaced?.uuid === msg.uuid) lastReplaced = null; // a new commit of mine: the note was about the one before
+}
+
+/**
+ * A peer's `meshgeo`: THE receive path (peerHandler). Higher n applies; equal n: the lower peer id wins (the lock
+ * race's rule); lower or a repeat is dropped. An unstamped one (an older build), or one too far ahead, applies in
+ * arrival order as before and counts as n + 1 by its sender. An applied one counts as someone else's edit (Q10 part 1).
+ * @param {string} from the link it came on @param {{ rev?: any, on?: any } | null} stamp
+ * @param {Parameters<typeof applyMeshGeo>} args @returns {boolean} applied
+ */
+export function receivePeerMeshGeo(from, stamp, ...args) {
+	const uuid = args[0];
+	const object = lookupEditable(uuid);
+	if (!object) return false; // not here (yet): the object's own `revs` set the stamp when it lands
+	const live = meshRev(uuid);
+	const me = meshRevHooks.me();
+	const rev = stamp?.rev;
+	const take = () => {
+		peerEdits.set(object, (peerEdits.get(object) ?? 0) + 1);
+		applyMeshGeo(...args);
+	};
+	if (!(validRev(rev) && rev <= live.n + REV_AHEAD)) {
+		take();
+		setMeshRev(uuid, live.n + 1, from);
+		return true;
+	}
+	// A crossing while one of the two HOLDS the mesh (an edit claim in "Lock only while editing"): the lock has
+	// already decided it (the holder's gate refuses the other commit and heals its sender), so the stamp follows
+	// the holder. Without that the side about to be healed was told "your edit is kept". Nobody holds it: the lower id.
+	const holder = rev === live.n && from !== live.by ? (meshRevHooks.holder?.(uuid) ?? null) : null;
+	const order = rev - live.n || (from === live.by ? 0 : holder === from ? 1 : holder && holder === live.by ? -1 : from < live.by ? 1 : -1);
+	if (order <= 0) {
+		stats.stale++;
+		if (live.by === me && rev === live.n && from !== me && !quietFor(`kept|${from}|${uuid}`)) {
+			showToast(meshKeptWords(from));
+			// an older build that watched may hold the loser's mesh: my commit once more, down those links only
+			const mine = lastCommit;
+			if (mine && mine.uuid === uuid && mine.msg.rev === live.n) meshRevHooks.timer(() => meshRevHooks.toOld?.(mine.msg), 1000);
+		}
+		// "I hold a newer one": the author heals us if that state never reached it (a real crossing: it has it, nothing happens)
+		if (!(rev === live.n && from === live.by) && !quietFor(`newer|${from}|${uuid}`)) {
+			stats.notices++;
+			meshRevHooks.newer?.(from, uuid, live);
+		}
+		return false;
+	}
+	const lost = live.by === me && from !== me && (rev === live.n || (rev === live.n + 1 && stamp?.on !== me));
+	take();
+	setMeshRev(uuid, rev, from);
+	if (lost) {
+		const words = meshReplacedWords(from);
+		lastReplaced = { uuid, words, at: Date.now() };
+		showToast(words);
+		meshRevHooks.replaced?.(uuid, words, nameOf(from));
+	}
+	return true;
+}
+/** an unstamped peer `meshgeo` (an older build's) @param {Parameters<typeof applyMeshGeo>} args */
 export function applyPeerMeshGeo(...args) {
-	const object = lookupEditable(args[0]);
-	if (object) peerEdits.set(object, (peerEdits.get(object) ?? 0) + 1);
-	applyMeshGeo(...args);
+	return receivePeerMeshGeo('peer', null, ...args);
+}
+
+/**
+ * "I hold a newer one" from a peer that dropped a commit of ours. Only the author of the live state answers, only
+ * when the state the peer names is above ours, and only after a grace: then the peer's copy and stamp are replaced
+ * by ours (an arrival heal, which carries `revs`). A stamp walked up on ONE peer by targeted sends ends here.
+ * @param {string} from @param {{ uuid?: any, rev?: any, by?: any }} data @returns {boolean} a heal is scheduled
+ */
+export function meshNewerNotice(from, data) {
+	const uuid = data?.uuid;
+	if (typeof uuid !== 'string' || !validRev(data.rev) || !validRevBy(data.by)) return false;
+	const me = meshRevHooks.me();
+	/** is the state the peer names above the one I hold, and is mine my own commit? */
+	const behind = () => {
+		const live = meshRev(uuid);
+		return !!me && live.by === me && !!lookupEditable(uuid) && (data.rev - live.n || (data.by === me ? 0 : data.by < me ? 1 : -1)) > 0;
+	};
+	if (!behind() || quietFor(`heal|${from}|${uuid}`)) return false;
+	meshRevHooks.timer(() => {
+		if (!behind()) return;
+		stats.heals++;
+		meshRevHooks.heal?.(from, uuid);
+	}, REV_NEWER_GRACE_MS);
+	return true;
+}
+
+/** the uuids an `object` message carries (the glTF path's list, or the ObjectLoader JSON tree) @param {any} msg @returns {string[]} */
+function objectMessageUuids(msg) {
+	/** @type {string[]} */
+	const out = [];
+	if (Array.isArray(msg?.uuids)) for (const u of msg.uuids) if (typeof u === 'string') out.push(u);
+	/** @param {any} node @param {number} depth */
+	const walk = (node, depth) => {
+		if (!node || typeof node !== 'object' || depth > 64) return;
+		if (typeof node.uuid === 'string') out.push(node.uuid);
+		if (Array.isArray(node.children)) for (const child of node.children) walk(child, depth + 1);
+	};
+	walk(msg?.element?.object, 0);
+	return out;
+}
+/** which of `uuids` are objects of the scene right now: one walk of the scene, whatever the list's length @param {string[]} uuids @returns {Set<string>} */
+function presentOf(uuids) {
+	const want = new Set(uuids);
+	/** @type {Set<string>} */
+	const here = new Set();
+	if (want.size) /** @type {any} */ (get(objectsGroup))?.traverse?.((/** @type {any} */ o) => void (want.has(o.uuid) && here.add(o.uuid)));
+	return here;
+}
+/**
+ * Before a peer's `object` is applied: which of its meshes are here already. A handshake does not replace those, so
+ * `adoptObjectRevs` leaves them without its stamps. Null when there is nothing to look up (a heal replaces every one;
+ * a message without `revs` sets none).
+ * @param {any} msg @param {boolean} override @returns {Set<string> | null}
+ */
+export function heldBeforeObject(msg, override) {
+	if (override || !msg?.revs || typeof msg.revs !== 'object') return null;
+	return presentOf(objectMessageUuids(msg));
+}
+/**
+ * `revs` for an outgoing `object`: the stamps of the meshes in it. A handshake names only n > 0 (none = no field, the
+ * message is byte-identical to before); a heal (`override`) names every one, [0, ''] included, so the receiver's
+ * stamp ends exactly ours.
+ * @param {any} msg @returns {any} the same message
+ */
+export function withObjectRevs(msg) {
+	if (msg?.type !== 'object') return msg;
+	/** @type {Record<string, [number, string]>} */
+	const out = {};
+	let any = false;
+	for (const uuid of objectMessageUuids(msg)) {
+		const r = meshRev(uuid);
+		if (r.n > 0 || msg.override) {
+			out[uuid] = [r.n, r.by];
+			any = true;
+		}
+	}
+	if (any) msg.revs = out;
+	return msg;
+}
+/**
+ * An `object` was created or replaced from a peer's message: its stamps describe the geometry that message put here.
+ * A heal sets them unconditionally (no stamp in it, an older build's: n + 1 by the sender); a handshake only where we
+ * hold none (an object we already had was not replaced).
+ * @param {any} msg @param {boolean} override @param {string} from
+ * @param {Set<string> | null} [had] `heldBeforeObject(msg, override)`, taken before the apply
+ */
+export function adoptObjectRevs(msg, override, from, had = null) {
+	const given = msg?.revs && typeof msg.revs === 'object' && !Array.isArray(msg.revs) ? msg.revs : null;
+	if (!given && !override) return;
+	const uuids = objectMessageUuids(msg);
+	const here = presentOf(uuids);
+	for (const uuid of uuids) {
+		// a stamp is kept only for an object that is here (the table never outgrows the scene, whatever a message
+		// names), and a handshake leaves a mesh that was here before it alone: that mesh was not replaced
+		if (!here.has(uuid) || (!override && had?.has(uuid))) continue;
+		const entry = given && Object.prototype.hasOwnProperty.call(given, uuid) ? given[uuid] : null;
+		const ok = Array.isArray(entry) && validRevBy(entry[1]) && (validRev(entry[0]) || (entry[0] === 0 && entry[1] === ''));
+		if (override) {
+			if (ok) setMeshRev(uuid, entry[0], entry[1]);
+			else setMeshRev(uuid, meshRev(uuid).n + 1, from);
+		} else if (ok && !revs.has(uuid)) setMeshRev(uuid, entry[0], entry[1]);
+	}
 }
 /** the words of a refused step @param {boolean} undoing */
 export const staleMeshStepWords = (undoing) => (undoing ? 'Undo' : 'Redo') + ' skipped: someone else changed this mesh after your step';

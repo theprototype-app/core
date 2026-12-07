@@ -26,6 +26,10 @@
 //   5z1-5z3. (fw-mesh-kernel K9) the branch marks two edges and extrudes (meshgeo carries `edges`): the old peer
 //      ignores the field (same bytes, no channel) and still insets; its edit comes back without marks (known loss)
 //   6. the old peer (the joiner) reloads and rejoins: its mesh comes back equal (two-peer + reload)
+//   T1-T5. (Q10 part 2, a revision stamp per mesh) T1 a branch commit carries `rev` + `on`, the release applies it;
+//      T2 a release commit (no stamp) counts as n + 1 on the branch; T3 the release rejoins (`revs` ignored) and still
+//      edits; T4 the refused stale undo of 4c sends nothing; T5 two branch tabs commit at the same moment while the
+//      release watches: the branch tabs end the same, the release after the one re-send (best effort)
 // Run: OLD_APP_URL=https://theprototype.app:<old port>/ APP_URL=https://theprototype.app:<branch port>/ npm run -s e2e mesh-commit-two-tree
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -85,6 +89,83 @@ const show = (f) =>
 	f
 		? `${f.tris} tris pos ${f.positions} uv ${f.uvs} faces ${f.faces ? f.faces.length + ' chars' : 'none'}`
 		: 'none';
+
+// ---- Q10 part 2 (a revision stamp per mesh): rows T1-T5 ----
+/** Q10_CF=strip: the branch tabs send their commits without the stamp; Q10_CF=noresend: the winner's
+ * re-send to older builds is off. Counterfactual runs only: the T rows named in the PR must turn red. */
+const Q10_CF = process.env.Q10_CF || '';
+/** this page's peer id */
+const idOf = (peer) =>
+	peer.page.evaluate(() => {
+		let p;
+		window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+		return p?.peer?.id ?? '';
+	});
+/** a branch page's revision of the mesh ({ n, by }), its drop count and its last "replaced" words */
+const revOf = (peer, uuid) =>
+	peer.page.evaluate(async (uuid) => {
+		const m = await import('/src/lib/meshGeoApply.js');
+		const r = m.meshRev(uuid);
+		return { n: r.n, by: r.by, stale: m.meshRevStats().stale, replaced: m.meshReplacedNote(uuid) };
+	}, uuid);
+/** a positions-only commit on `peer` (the vertex tools' path, no session): 'lift' moves y > 0 up, 'push' moves z > 0 out */
+const snapshotOp = (peer, uuid, kind) =>
+	peer.page.evaluate(
+		({ uuid, kind }) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			const position = g.getObjectByProperty('uuid', uuid).geometry.attributes.position;
+			const before = Array.from(position.array);
+			const after = before.slice();
+			const axis = kind === 'lift' ? 1 : 2;
+			let moved = 0;
+			for (let i = 0; i < after.length; i += 3)
+				if (after[i + axis] > 1e-4) {
+					after[i + axis] += kind === 'lift' ? 0.13 : 0.17;
+					moved++;
+				}
+			s.faceEdit.commitMeshGeoSnapshot(uuid, before, after);
+			return moved;
+		},
+		{ uuid, kind }
+	);
+/** the wire tap of a branch page: every `meshgeo` it sends is noted (keys + stamp); with `holdTo` the ones for that
+ * peer wait until `window.__q10.release()` (the crossing); Q10_CF=strip takes the stamp off on the way out */
+const tapWire = (peer, holdTo, cf) =>
+	peer.page.evaluate(
+		async ({ holdTo, cf }) => {
+			let p;
+			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+			const q = (window.__q10 ??= { sent: [], held: [], holdTo: null, raw: null });
+			q.holdTo = holdTo;
+			if (cf === 'noresend') (await import('/src/lib/meshGeoApply.js')).meshRevHooks.toOld = null;
+			if (q.raw) return;
+			q.raw = p.sendTo;
+			p.sendTo = function (peerId, conn, payload) {
+				if (payload?.type === 'meshgeo') {
+					if (cf === 'strip') {
+						delete payload.rev;
+						delete payload.on;
+					}
+					q.sent.push({ to: peerId, rev: payload.rev ?? null, on: payload.on ?? null, keys: Object.keys(payload).sort().join(',') });
+					if (q.holdTo && peerId === q.holdTo) {
+						q.held.push([peerId, conn, payload]);
+						return true;
+					}
+				}
+				return q.raw.call(this, peerId, conn, payload);
+			};
+			q.release = () => {
+				q.holdTo = null;
+				const n = q.held.length;
+				for (const a of q.held.splice(0)) q.raw.call(p, ...a);
+				return n;
+			};
+		},
+		{ holdTo: holdTo ?? null, cf }
+	);
+const sentBy = (peer) => peer.page.evaluate(() => window.__q10.sent.splice(0));
 
 /** a face op in a face session on `peer`: pick the face whose normal is `axis`, run `op`, leave */
 const faceOp = (peer, uuid, axis, op) =>
@@ -522,11 +603,18 @@ h.run(async () => {
 	);
 	// Q10: the extrude is older than the release's inset, so its undo would take the inset away: it is refused
 	// with words (the step leaves the stack) and the mesh stays at the bytes before the snapshot, inset kept
+	const t4pre = await revOf(L, uuid);
 	await undo(L, 2); // the snapshot, then the extrude (the release's inset is not on the branch stack)
 	const u2 = await agree('4c. branch undo (snapshot, then the stale extrude) -> both peers agree');
 	h.check(
 		u2.facts.positions === s2.facts.positions && u2.facts.faces === s2.facts.faces,
 		`4c. ...the stale extrude undo is refused: the release's inset stays (${show(u2.facts)} vs ${show(s2.facts)})`
+	);
+	// T4 (Q10 part 2): of those two undos only the snapshot's went out (one stamped commit); the refused one moved nothing
+	const t4 = await revOf(L, uuid);
+	h.check(
+		Q10_CF === 'strip' || (t4.n === t4pre.n + 1 && t4.by === (await idOf(L))),
+		`T4. the refused stale undo sent nothing: the branch revision moved by exactly the snapshot undo (${t4pre.n} -> ${t4.n})`
 	);
 	await redo(L);
 	await agree('4d. branch redo (the snapshot: the refused extrude left the stack) -> both peers agree');
@@ -784,6 +872,32 @@ h.run(async () => {
 	const z3 = await agree('5z3. branch extrude after the loss -> both peers agree');
 	h.check(z3.facts.positions !== z2.facts.positions, '5z3. ...and the branch extrude changed the mesh');
 
+	// T1. a branch commit carries the stamp (`rev`, `on`); the release ignores both and applies it
+	await release(L, uuid);
+	await unlocked(O, uuid);
+	await tapWire(L, null, Q10_CF);
+	const idL = await idOf(L);
+	const idO = await idOf(O);
+	const t1pre = await revOf(L, uuid);
+	const t1moved = await snapshotOp(L, uuid, 'lift');
+	const t1 = await agree('T1. branch commit with a stamp -> the release peer holds the same bytes + partition');
+	h.check(t1moved > 0 && t1.facts.positions !== z3.facts.positions, `T1. ...and the commit changed the mesh (${t1moved} corners)`);
+	const t1sent = (await sentBy(L)).filter((m) => m.to === idO);
+	const t1rev = await revOf(L, uuid);
+	h.check(
+		t1sent.length === 1 && t1sent[0].rev === t1pre.n + 1 && t1sent[0].on === t1pre.by,
+		`T1. ...the message to the release carried rev ${t1pre.n + 1} on the state it was built on (${JSON.stringify(t1sent.map((m) => [m.rev, m.on === t1pre.by]))})`
+	);
+	h.check(t1rev.n === t1pre.n + 1 && t1rev.by === idL, `T1. ...and the branch holds that revision as its own (${t1rev.n})`);
+	// T2. the release commits (no stamp): the branch applies it in arrival order and counts it as n + 1 by the release
+	await edgeOp(O, 'T2', 'inset');
+	const t2 = await agree('T2. release commit without a stamp -> the branch holds the same bytes + partition');
+	h.check(t2.facts.positions !== t1.facts.positions, 'T2. ...and the release commit changed the mesh');
+	const t2rev = await revOf(L, uuid);
+	// (a release face op sends its mesh more than once: each unstamped message is one revision)
+	h.check(t2rev.n > t1rev.n && t2rev.by === idO, `T2. ...the branch counts it as a newer revision by the release peer (${t1rev.n} -> ${t2rev.n}, by the release: ${t2rev.by === idO})`);
+	h.check(t2rev.stale === t1rev.stale && t2rev.replaced === null, 'T2. ...nothing was dropped and nobody was told of a crossing');
+
 	// 6. two-peer + reload: the joiner reloads and rejoins
 	const beforeReload = await facts(L, uuid);
 	// a plain reload with a long boot wait (a third boot in one browser takes 50-90 s headless)
@@ -811,6 +925,80 @@ h.run(async () => {
 		console.log(
 			`[two-tree] reload: branch ${show(beforeReload)} | release ${show(await facts(O, uuid))}`
 		);
+
+	// T3. row 6 with the stamp: the rejoining release got `object` + `revs` and ignored the field; it still edits
+	h.check(same(await facts(O, uuid), beforeReload), 'T3. the release holds the branch mesh after its reload: `revs` on the handshake is ignored');
+	const idO2 = await idOf(O);
+	const t3pre = await revOf(L, uuid);
+	await unlocked(O, uuid);
+	await edgeOp(O, 'T3', 'inset');
+	const t3 = await agree('T3. release commit after the rejoin -> the branch holds the same bytes + partition');
+	h.check(t3.facts.positions !== beforeReload.positions, 'T3. ...and that commit changed the mesh');
+	const t3rev = await revOf(L, uuid);
+	h.check(t3rev.n > t3pre.n && t3rev.by === idO2, `T3. ...counted on the branch as a newer revision by the release peer (${t3pre.n} -> ${t3rev.n})`);
+
+	// T5 (best effort for the release). A SECOND branch tab joins; the two branch tabs commit at the same moment
+	// (each one's commit to the other is held on the wire) while the release watches and gets the LOSER's last.
+	await release(O, uuid);
+	const M = await h.setupPage(browser, 'M');
+	await h.connect(M, L);
+	const idM = await idOf(M);
+	const idL5 = await idOf(L);
+	await h.eventually(
+		() =>
+			M.page.evaluate(() => {
+				let p;
+				window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+				return Object.values(p?.connections ?? {}).filter((c) => c?.open).length;
+			}),
+		(n) => n >= 2,
+		'T5. the second branch tab is linked to both peers (premise)',
+		60000
+	);
+	await h
+		.eventually(() => facts(M, uuid), (f) => same(f, t3.facts), 'T5. the second branch tab holds the mesh (premise)', 60000)
+		.catch(() => false);
+	const t5L = await revOf(L, uuid);
+	const t5M = await revOf(M, uuid);
+	h.check(
+		Q10_CF === 'strip' || (same(await facts(M, uuid), t3.facts) && t5M.n === t5L.n && t5M.by === t5L.by),
+		`T5. the joiner took the revision with the object (${t5M.n} vs ${t5L.n}, same author: ${t5M.by === t5L.by})`
+	);
+	await unlocked(L, uuid);
+	await unlocked(M, uuid);
+	const [W, Z] = idL5 < idM ? [L, M] : [M, L]; // the lower peer id keeps its edit
+	const [idW, idZ] = idL5 < idM ? [idL5, idM] : [idM, idL5];
+	await tapWire(W, idZ, Q10_CF);
+	await tapWire(Z, idW, Q10_CF);
+	await snapshotOp(W, uuid, 'push');
+	const wFacts = await facts(W, uuid);
+	await h.eventually(() => facts(O, uuid), (f) => same(f, wFacts), 'T5. the release got the first commit (premise)', 20000);
+	await snapshotOp(Z, uuid, 'lift');
+	const zFacts = await facts(Z, uuid);
+	h.check(!same(wFacts, zFacts), 'T5. the two commits differ (premise)');
+	await h.eventually(() => facts(O, uuid), (f) => same(f, zFacts), 'T5. the release got the losing commit last: it holds the other mesh (premise)', 20000);
+	const before5 = { W: await revOf(W, uuid), Z: await revOf(Z, uuid) };
+	h.check(before5.W.n === before5.Z.n && before5.W.by === idW && before5.Z.by === idZ, `T5. both commits are revision ${before5.W.n}, each by its own tab (premise)`);
+	const freed = [await W.page.evaluate(() => window.__q10.release()), await Z.page.evaluate(() => window.__q10.release())];
+	h.check(freed[0] === 1 && freed[1] === 1, `T5. one commit was held each way (premise, ${freed})`);
+	await h
+		.eventually(
+			async () => [await facts(W, uuid), await facts(Z, uuid)],
+			([a, b]) => same(a, wFacts) && same(b, wFacts),
+			'T5. branch x branch at the same moment: both branch tabs end on the SAME mesh, the lower peer id\'s commit',
+			20000
+		)
+		.catch(() => false);
+	const after5 = { W: await revOf(W, uuid), Z: await revOf(Z, uuid) };
+	h.check(after5.Z.n === before5.Z.n && after5.Z.by === idW && after5.W.by === idW, 'T5. ...both hold that revision by the tab whose edit was kept');
+	h.check(
+		typeof after5.Z.replaced === 'string' && after5.Z.replaced.endsWith('changed this mesh at the same moment: their edit is kept, yours was replaced'),
+		`T5. ...the tab whose edit was replaced is told so (${after5.Z.replaced})`
+	);
+	h.check(after5.W.replaced === null && after5.W.stale === before5.W.stale + 1, `T5. ...the other tab dropped the late commit and is not told "replaced" (${before5.W.stale} -> ${after5.W.stale})`);
+	await h
+		.eventually(() => facts(O, uuid), (f) => same(f, wFacts), 'T5. (best effort) the watching release ends on the kept mesh too, after the one re-send', 20000)
+		.catch(() => false);
 
 	await h.finish(browser);
 });

@@ -13,7 +13,7 @@ import { applyBurst } from '$lib/particleRuntime';
 import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs } from '$lib/customNodes';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
-import { applyPeerMeshGeo } from '$lib/meshGeoApply';
+import { receivePeerMeshGeo, meshNewerNotice, meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
 import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
@@ -453,6 +453,15 @@ export class PeerConnection {
 
 		/** @type {Record<string, any>} outgoing DataConnections, keyed by peer id */
 		this.connections = {};
+		// Q10 part 2: what the mesh revision check needs from the links (meshGeoApply.meshRevHooks)
+		meshRevHooks.newer = (to, uuid, rev) => {
+			const conn = this.connections[to];
+			if (conn?.open) conn.send({ type: 'meshnewer', uuid, rev: rev.n, by: rev.by });
+		};
+		meshRevHooks.heal = (to, uuid) => this.healLockedEdit(to, uuid, false);
+		meshRevHooks.toOld = (msg) => {
+			for (const [id, conn] of Object.entries(this.connections)) if (/** @type {any} */ (conn)?.open && !this.peerCaps.get(id)?.mr) /** @type {any} */ (conn).send(msg);
+		};
 		/** @type {Set<string>} peers whose conn actually opened — so a conn that
 		 * closes without ever opening (a failed connect) doesn't fire a spurious
 		 * 'disconnected' teardown; the error handler already messaged the user */
@@ -1934,6 +1943,9 @@ export class PeerConnection {
 				} else if(data.type == 'lock') {
 					// 80a K3: stamped rows; a claim of ours this peer took first is let go
 					applyRemoteLock(data, conn.peer);
+				} else if(data.type == 'meshnewer') {
+					// Q10 part 2: a peer dropped a mesh commit of ours as stale and says what it holds
+					meshNewerNotice(conn.peer, data);
 				} else if(data.type == 'lockreject') {
 					// 80a K3: the holder refused an edit of ours (only the holder may say so)
 					applyLockReject(data, conn.peer);
@@ -2291,7 +2303,7 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						applyPeerMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges);
+						receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges);
 					}
 				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
 					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
@@ -3399,6 +3411,7 @@ export class PeerConnection {
 	// KEPT (no peer.destroy()) so our invite id stays valid; remote peers self-heal
 	// via their own onConnClose + checkLocks sweep.
 	leaveSession() {
+		clearMeshRevs(); // Q10 part 2: the stamps are the session's
 		// tell everyone we're leaving ON PURPOSE — otherwise their transient-drop
 		// reconnect redials our still-registered peer id and every attempt lands
 		// here as a fresh approval request

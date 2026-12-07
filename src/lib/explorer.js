@@ -26,6 +26,33 @@ const BLOB_KEY = 'explorer:blob:';
 export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
 
 /**
+ * A file's bytes as an `explorer:blob:<id>` VALUE that every browser keeps: Safari Private Browsing (a WebKit
+ * ephemeral session) refuses a Blob or File in IndexedDB ("Error preparing Blob/File data to be stored"), while an
+ * ArrayBuffer is kept everywhere. The type and name ride beside the bytes. Written by `addItemFromBytes(..., {asBytes})`
+ * (a moment, a recording); every read goes through `blobFromStored`, which also passes an older stored Blob through.
+ * @param {ArrayBuffer} buffer @param {string | undefined} type @param {string} name
+ */
+export function storedBytes(buffer, type, name) {
+	return { bytes: buffer, type: type ?? '', name: String(name ?? '') };
+}
+
+/** @param {any} v */
+const isArrayBuffer = (v) => Object.prototype.toString.call(v) === '[object ArrayBuffer]';
+
+/**
+ * Back from the store: a Blob as before, or the `storedBytes` shape made into one. Anything else is null.
+ * @param {any} v @returns {Blob | null}
+ */
+export function blobFromStored(v) {
+	if (v == null) return null;
+	if (typeof Blob !== 'undefined' && v instanceof Blob) return v;
+	if (isArrayBuffer(v?.bytes)) return new Blob([v.bytes], v.type ? { type: v.type } : undefined);
+	// a Blob from another realm (a test's idb fake) still reads
+	if (typeof v?.arrayBuffer === 'function' && typeof v?.size === 'number') return v;
+	return null;
+}
+
+/**
  * R22-R1 — THE NAMING PASS the plan asked for. Three flags now live on a library
  * record and they answer three DIFFERENT questions, which is exactly why they read as
  * confusable and needed settling once:
@@ -698,7 +725,7 @@ async function writeItem(buffer, name, folderId, meta = {}) {
 
 /** @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
  *  @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null,
- *    id?: string, share?: string, owner?: any, sharedBy?: any}} meta
+ *    id?: string, share?: string, owner?: any, sharedBy?: any, asBytes?: boolean}} meta
  *  `thumbnail` (24-C1): a copy carries its source's, so a duplicate costs no decode.
  *  `id` (24-C2): the record is minted under a GIVEN uuid — a shared row's id is network
  *  identity, so a peer materialising the row must hold it under the same one (the
@@ -755,7 +782,8 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
 	};
-	await idbPut(BLOB_KEY + item.id, blob);
+	// `asBytes`: kept as an ArrayBuffer (storedBytes), which Safari Private Browsing stores and a Blob it refuses
+	await idbPut(BLOB_KEY + item.id, meta.asBytes ? storedBytes(buffer, blob.type, name) : blob);
 	explorerItems.update((list) => [...list, item]);
 	return item;
 }
@@ -814,7 +842,7 @@ async function mintOnce(id, fn) {
 
 /** the body of addItemFromBytes, once any id lock is held
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string, asBytes?: boolean}} opts
  * @param {string} wantId */
 async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 	if (wantId) {
@@ -840,7 +868,8 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 	const thumb = {
 		...(opts.thumbnail !== undefined ? { thumbnail: opts.thumbnail } : {}),
 		...(opts.kind ? { kind: opts.kind } : {}),
-		...(opts.type ? { type: opts.type } : {})
+		...(opts.type ? { type: opts.type } : {}),
+		...(opts.asBytes ? { asBytes: true } : {})
 	};
 	const item =
 		opts.allowDuplicate || wantId
@@ -1098,7 +1127,7 @@ export async function updateItemBytes(id, text) {
 
 /** The stored file bytes @param {string} id @returns {Promise<Blob | null>} */
 export function itemBlob(id) {
-	return idbGet(BLOB_KEY + id).then((blob) => blob ?? null);
+	return idbGet(BLOB_KEY + id).then(blobFromStored);
 }
 
 /**

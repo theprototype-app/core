@@ -555,6 +555,7 @@ async function finish() {
  * The file in the Explorer's Recordings folder, as a `video` item.
  * @param {Uint8Array} bytes @param {string} name @param {string | null} thumbnail @param {string} type
  * @param {string} [kind] the Explorer kind (65: `image` for a GIF / WebP loop)
+ * Kept as an ArrayBuffer (`asBytes`): Safari Private Browsing refuses a Blob in IndexedDB.
  * @returns {Promise<{itemId: string | null, note: string}>}
  */
 export async function saveToExplorer(bytes, name, thumbnail, type, kind = 'video') {
@@ -567,7 +568,7 @@ export async function saveToExplorer(bytes, name, thumbnail, type, kind = 'video
 		const folders = /** @type {any[]} */ (get(explorer.explorerFolders));
 		const folder = folders.find((f) => f.name === RECORDINGS_FOLDER && !f.parentId) ?? explorer.createFolder(RECORDINGS_FOLDER, null);
 		const buffer = /** @type {ArrayBuffer} */ (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-		const item = await explorer.addItemFromBytes(buffer, name, folder?.id ?? null, { kind, type, thumbnail, allowDuplicate: true });
+		const item = await explorer.addItemFromBytes(buffer, name, folder?.id ?? null, { kind, type, thumbnail, allowDuplicate: true, asBytes: true });
 		return { itemId: item?.id ?? null, note: `Saved to Explorer ▸ ${RECORDINGS_FOLDER}.` };
 	} catch (e) {
 		return { itemId: null, note: 'Not kept in the Explorer (' + (e instanceof Error ? e.message : String(e)) + '). Download it instead.' };

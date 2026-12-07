@@ -15,6 +15,7 @@
 //      remembered on the device
 //   8. the last-seconds buffer still works beside it (F8), and a take started over it gives way and comes back
 //   9. a browser with no WebCodecs (iOS before 16.4): MP4 is greyed out and the dialog SAYS why; a GIF is still made
+//  10. where IndexedDB refuses a Blob (WebKit ephemeral = Safari Private Browsing) the file is still kept in the Explorer
 // Counterfactual (base v1.93.0): no record button, no `startTake` — sections 1-2 are red there.
 // Evidence: MOMENT_SHOTS=<dir> writes screenshots and the files there.
 const h = require('./helpers.cjs');
@@ -826,6 +827,44 @@ h.run(async () => {
 	const og = await make(op, 'gif');
 	check(!og.error && og.mime === 'image/gif' && og.bytes > 1000, `and a GIF is still made (${og.error || og.mime + ' ' + og.bytes} bytes)`);
 
+	// ---------- 10. kept in the Explorer where IndexedDB refuses a Blob (Safari Private Browsing) ----------
+	// moment-files-row: a Playwright context from newContext() is EPHEMERAL; on WebKit that is Private Browsing's store,
+	// which refuses a Blob or File and keeps an ArrayBuffer. Before: "Not kept in the Explorer (idb transaction failed)".
+	const engine = browser.browserType().name();
+	const refusesBlob = await op.evaluate(
+		() =>
+			new Promise((resolve) => {
+				const open = indexedDB.open('mcc-blob-probe', 1);
+				open.onupgradeneeded = () => open.result.createObjectStore('s');
+				open.onerror = () => resolve('open failed');
+				open.onsuccess = () => {
+					try {
+						const tx = open.result.transaction('s', 'readwrite');
+						tx.objectStore('s').put(new Blob(['x']), 'k');
+						tx.oncomplete = () => resolve(false);
+						tx.onerror = tx.onabort = () => resolve(true);
+					} catch {
+						resolve(true);
+					}
+				};
+			})
+	);
+	console.log(`TAKE-IDB ${engine}: this context refuses a Blob in IndexedDB: ${refusesBlob}`);
+	if (engine === 'webkit')
+		check(refusesBlob === true, `(WebKit: this context is the ephemeral, Private Browsing store: a Blob is refused, ${refusesBlob})`);
+	const kept = ((await op.textContent('#moment-note').catch(() => '')) || '').trim();
+	const keptBack = await op.evaluate(async () => {
+		const ex = await /** @type {any} */ (window).__tp.test.v1.explorer;
+		/** @type {any[]} */ let items = [];
+		ex.explorerItems.subscribe((/** @type {any[]} */ l) => (items = l))();
+		const item = items.filter((i) => /\.gif$/i.test(i.name)).pop();
+		const blob = item ? await ex.itemBlob(item.id) : null;
+		return { name: item?.name ?? null, size: blob?.size ?? -1, type: blob?.type ?? '' };
+	});
+	check(
+		/Saved to Explorer/.test(kept) && keptBack.name && keptBack.size === og.bytes && keptBack.type === 'image/gif',
+		`the GIF is kept in the Explorer (${kept || 'no note'}) and reads back whole (${keptBack.name}: ${keptBack.size} of ${og.bytes} bytes, ${keptBack.type})`
+	);
 	await h.closePeer(O);
 
 	await h.finish(browser);

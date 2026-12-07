@@ -80,6 +80,7 @@ registerArea({
 const LIST_MAX = EMBED_NAMES_MAX * (EMBED_NAME_MAX + 2);
 /** @param {string} text */
 const splitList = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
+/** @type {readonly import('./sceneFieldsCore.js').FieldSpec[]} */
 export const EMBED_FIELDS = Object.freeze([
 	{ path: 'embed.events', label: 'Public events a web page around an embed may fire (On Page Event) and hear (Send to Page), comma separated', type: 'string', maxLength: LIST_MAX },
 	{ path: 'embed.values', label: 'Public stored values (Store Value keys) a web page may set and hear, comma separated', type: 'string', maxLength: LIST_MAX },

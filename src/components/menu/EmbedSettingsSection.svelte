@@ -4,7 +4,7 @@
 	// values). Saved with the scene (embedSettings.js). No list of pages = the embed only reports,
 	// as it always did. The AI may PREPARE origins (pendingOrigins); only Confirm here applies them.
 	// No <style>: global classes only (the build-file ceiling).
-	import { Plus, X, Check } from '@lucide/svelte';
+	import Icon from '../ui/Icon.svelte';
 	import SettingRow from '../ui/SettingRow.svelte';
 	import {
 		embedSettings,
@@ -46,19 +46,19 @@
 			{#each $embedSettings.origins as o (o)}
 				<div style="display:flex;align-items:center;gap:6px" data-embed-origin={o}>
 					<code>{o}</code>
-					<button type="button" class="ui-button-quiet" title={`Remove ${o}`} aria-label={`Remove ${o}`} onclick={() => removeOrigin(o)}><X size={14} /></button>
+					<button type="button" class="ui-button-quiet" title={`Remove ${o}`} aria-label={`Remove ${o}`} onclick={() => removeOrigin(o)}><Icon name="x" size={16} /></button>
 				</div>
 			{/each}
 			<div style="display:flex;gap:6px">
 				<input id="embed-origin-input" class="tp-field" type="text" placeholder="https://shop.example" title="A page address: https, no path (http only for localhost)" aria-label="Page address to allow" bind:value={originDraft} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOrigin(); } }} />
-				<button id="embed-origin-add" type="button" class="ui-button-quiet" title="Allow this page (Enter)" aria-label="Allow this page" onclick={addOrigin}><Plus size={14} /></button>
+				<button id="embed-origin-add" type="button" class="ui-button-quiet" title="Allow this page (Enter)" aria-label="Allow this page" onclick={addOrigin}><Icon name="plus" size={16} /></button>
 			</div>
 			{#if originError}<p role="alert" id="embed-origin-error">{originError}</p>{/if}
 			{#if $pendingOrigins.length}
 				<div id="embed-pending" role="group" aria-label="Pages your AI prepared">
 					<p>Your AI prepared {$pendingOrigins.length === 1 ? 'this page' : 'these pages'}: {$pendingOrigins.join(', ')}. They can talk to the embed only after you confirm.</p>
-					<button id="embed-pending-confirm" type="button" class="ui-button-quiet" title="Use these pages as the list" onclick={confirmPendingOrigins}><Check size={14} /> Confirm</button>
-					<button id="embed-pending-discard" type="button" class="ui-button-quiet" title="Discard what the AI prepared" onclick={() => pendingOrigins.set([])}><X size={14} /> Discard</button>
+					<button id="embed-pending-confirm" type="button" class="ui-button-quiet" title="Use these pages as the list" onclick={confirmPendingOrigins}><Icon name="check" size={16} /> Confirm</button>
+					<button id="embed-pending-discard" type="button" class="ui-button-quiet" title="Discard what the AI prepared" onclick={() => pendingOrigins.set([])}><Icon name="x" size={16} /> Discard</button>
 				</div>
 			{/if}
 		</div>

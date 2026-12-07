@@ -10,7 +10,9 @@ function installFakeIdb(mode) {
 	const data = new Map();
 	const puts = [];
 	const hasBlob = (v) =>
-		!!v && typeof v === 'object' && !(v instanceof ArrayBuffer) &&
+		!!v &&
+		typeof v === 'object' &&
+		!(v instanceof ArrayBuffer) &&
 		(v instanceof Blob || Object.values(v).some(hasBlob));
 	const db = {
 		transaction() {
@@ -83,7 +85,11 @@ describe('Blob values in a browser that refuses them', () => {
 	it('handles Blobs nested in records and arrays, and keeps plain fields', async () => {
 		const { idbPut, idbGet } = await fresh();
 		const file = new File(['abc'], 'a.txt', { type: 'text/plain', lastModified: 5 });
-		const value = { id: 7, items: [{ blob: new Blob(['x']), n: 1 }, { file }], raw: new Uint8Array([1, 2]) };
+		const value = {
+			id: 7,
+			items: [{ blob: new Blob(['x']), n: 1 }, { file }],
+			raw: new Uint8Array([1, 2])
+		};
 		await idbPut('rec', value);
 		expect(value.items[0].blob).toBeInstanceOf(Blob); // caller's value untouched
 		const back = await idbGet('rec');

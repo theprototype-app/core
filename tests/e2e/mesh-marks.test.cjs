@@ -261,5 +261,103 @@ h.run(async () => {
 	const q2 = await facts(A.page, box);
 	h.check(q2.level === 3, `Q12 back on the default keymap Ctrl+1 changes nothing (level ${q2.level})`);
 
+	// ---------------------------------------------------------------------- THE MARKS FOLLOW A LIVE EDIT
+	// lane mesh-followups: the marks overlay was built once per edit wire, so a held grab and every vertex move left
+	// the coloured lines where the edges had been. Read from the scene: each segment end must sit on a cage vertex.
+	const marksNow = (page, uuid) =>
+		page.evaluate((uuid) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+			const o = g.getObjectByProperty('uuid', uuid);
+			const m = o?.children.find((c) => c.name === 'edit-overlay')?.children.find((c) => c.name === 'edit-marks');
+			if (!m) return { segments: 0, off: -1, maxY: null };
+			const P = o.geometry.attributes.position;
+			const cage = new Set();
+			for (let i = 0; i < P.count; i++) cage.add(`${P.getX(i)},${P.getY(i)},${P.getZ(i)}`);
+			const q = m.geometry.attributes.position;
+			let off = 0;
+			let maxY = -Infinity;
+			for (let i = 0; i < q.count; i++) {
+				if (!cage.has(`${q.getX(i)},${q.getY(i)},${q.getZ(i)}`)) off++;
+				maxY = Math.max(maxY, q.getY(i));
+			}
+			return { segments: q.count / 2, off, maxY };
+		}, uuid);
+	const box2 = await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create Box 1 1 1');
+		await new Promise((r) => setTimeout(r, 300));
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const u = g.children[g.children.length - 1].uuid;
+		s.faceEdit.enterFaceEdit(u);
+		return u;
+	});
+	const n2 = await pickTopLoop(A.page);
+	const rc2 = await call(A.page, 'markSelectedEdges', { crease: 1 });
+	const m0 = await marksNow(A.page, box2);
+	h.check(n2 === 4 && rc2?.changed === 4 && m0.segments === 4 && m0.off === 0 && Math.abs(m0.maxY - 0.5) < 1e-6, `4 creased top edges are drawn on the cage (premise: ${JSON.stringify(m0)})`);
+	// a held face grab: the top face goes up 0.1 per step, written in place
+	const grab = await A.page.evaluate((uuid) => {
+		const s = window.__tp.test.v1;
+		const fe = s.faceEdit;
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', uuid);
+		fe.setFaceSubmode('faces');
+		const P = o.geometry.attributes.position;
+		const ix = o.geometry.index;
+		const vy = (c) => P.getY(ix ? ix.getX(c) : c);
+		const tris = (ix ? ix.count : P.count) / 3;
+		let top = -1;
+		for (let t = 0; t < tris && top < 0; t++) if ([0, 1, 2].every((k) => Math.abs(vy(t * 3 + k) - 0.5) < 1e-6)) top = t;
+		fe.pickFaceUnit(top);
+		const ok = fe.beginFaceGrab(fe.currentTargetFace());
+		const V3 = o.position.constructor;
+		for (let i = 1; i <= 4; i++) fe.applyFaceGrab({ dPos: new V3(0, 0.1 * i, 0) });
+		return { ok: ok !== false, top };
+	}, box2);
+	h.check(grab.ok && grab.top >= 0, `the top face is grabbed and held 0.4 up (premise: ${JSON.stringify(grab)})`);
+	const m1 = await marksNow(A.page, box2);
+	h.check(m1.segments === 4 && m1.off === 0 && Math.abs(m1.maxY - 0.9) < 1e-5, `during the held grab the creased lines sit on the moved edges (y ${m1.maxY?.toFixed(3)}, ${m1.off} ends off the cage; they stayed at y 0.500 before)`);
+	await call(A.page, 'commitFaceGrab');
+	await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+	const m2 = await marksNow(A.page, box2);
+	h.check(m2.segments === 4 && m2.off === 0 && Math.abs(m2.maxY - 0.9) < 1e-5, `and after the grab is committed (${JSON.stringify(m2)})`);
+	// vertex mode: drag one top corner
+	await call(A.page, 'exitFaceEdit');
+	const from2 = await A.page.evaluate((u) => {
+		const me = window.__tp.test.v1.meshEdit;
+		me.enterEditMode(u);
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', u);
+		const P = o.geometry.attributes.position;
+		// the handle at a top corner: try each until one starts at the cage top
+		for (let i = 0; i < P.count; i++) {
+			const at = me.vrBeginHandleDrag(i)?.toArray() ?? null;
+			if (at && Math.abs(at[1] - o.position.y - 0.9) < 1e-4) return at;
+			if (at) me.vrEndHandleDrag();
+			if (!at) break;
+		}
+		return null;
+	}, box2);
+	h.check(Array.isArray(from2), `a top corner handle is held in vertex mode (premise: ${JSON.stringify(from2)})`);
+	const m3 = await marksNow(A.page, box2);
+	h.check(m3.segments === 4 && m3.off === 0, `vertex mode draws the 4 creased edges on the cage (premise: ${JSON.stringify(m3)})`);
+	if (from2) {
+		for (let i = 1; i <= 3; i++) {
+			await A.page.evaluate(({ from, i }) => window.__tp.test.v1.meshEdit.vrDragHandleTo({ x: from[0] + 0.05 * i, y: from[1] + 0.1 * i, z: from[2] }), { from: from2, i });
+			await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+		}
+		const m4 = await marksNow(A.page, box2);
+		h.check(m4.segments === 4 && m4.off === 0 && Math.abs(m4.maxY - 1.2) < 1e-4, `during the vertex drag the creased lines follow the corner (y ${m4.maxY?.toFixed(3)}, ${m4.off} ends off the cage)`);
+		await A.page.evaluate(() => window.__tp.test.v1.meshEdit.vrEndHandleDrag());
+		await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+		const m5 = await marksNow(A.page, box2);
+		h.check(m5.segments === 4 && m5.off === 0 && Math.abs(m5.maxY - 1.2) < 1e-4, `and after the drag ends (${JSON.stringify(m5)})`);
+	}
+	await A.page.evaluate(() => window.__tp.test.v1.meshEdit.exitEditMode());
+
 	await h.finish(browser);
 });

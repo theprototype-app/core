@@ -12,10 +12,11 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene } from '../stores/sceneStore';
-import { fromBufferGeometry, storedPartition } from './meshKernel/geometry.js';
+import { geometryArrays, storedPartition } from './meshKernel/geometry.js';
+import { buildSurfaceArrays, columnsOfPositions, writeCorners, unpackSurface } from './meshKernel/subdivSurface.js';
 import { derivedFacesOf } from './triFrameEdit';
 import { storeFaces } from './meshTopology';
-import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, refinerBytesEstimate } from './meshKernel/subdiv.js';
+import { evaluate, computeNormals, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
@@ -47,7 +48,7 @@ let previewDrop = 0;
 /** @type {ReturnType<typeof createPreviewGovernor> | null} */
 let previewGov = null;
 /** test / bench counters: full refiner builds and incremental refreshes */
-const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0 };
+const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0, workerBuilds: 0, workerDiscards: 0, lastPostMs: 0, lastLandMs: 0 };
 /** @type {any[]} cage geometries emptied for this render, with their counts */
 const hidden = [];
 /** @type {number | null} test / device-row override of the quad budget */
@@ -250,10 +251,8 @@ function drop(uuid) {
 	const e = entries.get(uuid);
 	if (!e) return;
 	entries.delete(uuid);
-	if (e.surface) {
-		e.surface.removeFromParent();
-		e.surface.geometry.dispose();
-	}
+	e.pending = null;
+	dropSurface(e);
 	deps?.subdivDisplay.update((/** @type {any} */ m) => {
 		const { [uuid]: _, ...rest } = m;
 		return rest;
@@ -263,7 +262,8 @@ function drop(uuid) {
 /** the surface geometry a reader that needs it (file export) uses; null = draw / export the cage @param {any} object */
 export function surfaceGeometry(object) {
 	const e = object && entries.get(object.uuid);
-	return e?.surface && e.shown > 0 && e.object === object ? e.surface.geometry : null;
+	// not while a Worker build is pending or a rebuild is owed: a file never gets a surface older than its cage
+	return e?.surface && e.shown > 0 && e.object === object && !e.pending && e.key != null ? e.surface.geometry : null;
 }
 
 /** the drawn surface mesh (outline, tests) @param {string} uuid */
@@ -300,16 +300,7 @@ export function edgesKey(geometry) {
  * @param {any} cageGeometry @param {any} R @param {any} mesh @returns {Int32Array}
  */
 export function columnsOfSource(cageGeometry, R, mesh) {
-	const p = cageGeometry.attributes.position;
-	/** @type {Map<string, number>} */
-	const byKey = new Map();
-	for (let c = 0; c < R.cageVertexIds.length; c++) {
-		const v = R.cageVertexIds[c] * 3;
-		byKey.set(`${Math.fround(mesh.vPos[v])},${Math.fround(mesh.vPos[v + 1])},${Math.fround(mesh.vPos[v + 2])}`, c);
-	}
-	const out = new Int32Array(p.count).fill(-1);
-	for (let i = 0; i < p.count; i++) out[i] = byKey.get(`${p.getX(i)},${p.getY(i)},${p.getZ(i)}`) ?? -1;
-	return out;
+	return columnsOfPositions(cageGeometry.attributes.position.array, R, mesh);
 }
 
 /**
@@ -348,24 +339,46 @@ export function refreshSurface(live, cageGeometry) {
 	const rows = R.affectedRows(moved);
 	evaluate(R, cage, pos, rows);
 	computeNormals(R, pos, nrm);
-	const P = geometry.attributes.position.array;
-	const N = geometry.attributes.normal.array;
-	const quads = R.quads;
-	for (let c = 0; c < quads.length; c++) {
-		const r = quads[c] * 3;
-		const o = c * 3;
-		P[o] = pos[r];
-		P[o + 1] = pos[r + 1];
-		P[o + 2] = pos[r + 2];
-		N[o] = nrm[r];
-		N[o + 1] = nrm[r + 1];
-		N[o + 2] = nrm[r + 2];
-	}
+	writeCorners(R, pos, nrm, geometry.attributes.position.array, geometry.attributes.normal.array);
 	geometry.attributes.position.needsUpdate = true;
 	geometry.attributes.normal.needsUpdate = true;
 	geometry.computeBoundingSphere();
 	geometry.computeBoundingBox();
 	return true;
+}
+
+/**
+ * What a surface build reads of a cage, as plain arrays (the page build and the Worker build take the same input).
+ * The partition is the face editor's (stored, else derived the same way), so the surface equals Apply's result.
+ * @param {any} cageGeometry @returns {import('./meshKernel/arrays.js').MeshArrays}
+ */
+export function surfaceInput(cageGeometry) {
+	const { arrays } = geometryArrays(cageGeometry);
+	const uv = arrays.attributes?.uv;
+	return {
+		positions: arrays.positions,
+		index: arrays.index,
+		attributes: uv ? { uv } : {},
+		groups: arrays.groups ? arrays.groups.map((/** @type {any} */ g) => ({ start: g.start, count: g.count, materialIndex: g.materialIndex })) : null,
+		faces: derivedFacesOf(cageGeometry, storedPartition(cageGeometry)),
+		edges: arrays.edges
+	};
+}
+
+/**
+ * A built surface (`buildSurfaceArrays`, here or back from the Worker) as a BufferGeometry.
+ * @param {{ P: Float32Array, N: Float32Array, U: Float32Array | null, index: Uint32Array, groups: { start: number, count: number, slot: number }[] }} built
+ */
+export function geometryFromSurface(built) {
+	const g = new THREE.BufferGeometry();
+	for (const gr of built.groups) g.addGroup(gr.start, gr.count, gr.slot);
+	g.setAttribute('position', new THREE.BufferAttribute(built.P, 3));
+	g.setAttribute('normal', new THREE.BufferAttribute(built.N, 3));
+	if (built.U) g.setAttribute('uv', new THREE.BufferAttribute(built.U, 2));
+	g.setIndex(new THREE.BufferAttribute(built.index, 1));
+	g.computeBoundingSphere();
+	g.computeBoundingBox();
+	return g;
 }
 
 /**
@@ -375,60 +388,8 @@ export function refreshSurface(live, cageGeometry) {
  * @param {any} cageGeometry @param {number} levels @param {'linear' | 'smooth'} uv @param {boolean} slots
  */
 export function buildSurfaceGeometry(cageGeometry, levels, uv, slots) {
-	// the face editor's partition (stored, else derived the same way), so the surface equals Apply's result
-	const partition = derivedFacesOf(cageGeometry, storedPartition(cageGeometry));
-	const view = Object.create(cageGeometry);
-	view.userData = { ...cageGeometry.userData, __topo: { counts: partition.map((f) => f.length), tris: partition.flat() } };
-	const { mesh } = fromBufferGeometry(view, { weld: 0 });
-	const hasUv = !!mesh.attrs.uv;
-	const R = buildRefiner(mesh, { levels, ...(hasUv ? { uv } : {}) });
-	const pos = new Float32Array(R.vertexCount * 3);
-	evaluate(R, R.cage, pos);
-	const nrm = computeNormals(R, pos, new Float32Array(R.vertexCount * 3));
-	const cuv = hasUv ? evaluateCorners(R, cageCornerValues(R, mesh, 'uv'), 2) : null;
-	const nq = R.quads.length / 4;
-	const P = new Float32Array(nq * 12);
-	const N = new Float32Array(nq * 12);
-	const U = cuv ? new Float32Array(nq * 8) : null;
-	for (let c = 0; c < nq * 4; c++) {
-		const r = R.quads[c];
-		for (let k = 0; k < 3; k++) {
-			P[c * 3 + k] = pos[r * 3 + k];
-			N[c * 3 + k] = nrm[r * 3 + k];
-		}
-		if (U && cuv) {
-			U[c * 2] = cuv[c * 2];
-			U[c * 2 + 1] = cuv[c * 2 + 1];
-		}
-	}
-	const faces = mesh.faceIds();
-	const slotOf = (/** @type {number} */ q) => (slots ? mesh.fMat[faces[R.quadParentFace[q]]] : 0);
-	/** @type {Map<number, number[]>} */
-	const bySlot = new Map();
-	for (let q = 0; q < nq; q++) {
-		const s = slotOf(q);
-		if (!bySlot.has(s)) bySlot.set(s, []);
-		/** @type {number[]} */ (bySlot.get(s)).push(q);
-	}
-	const index = new Uint32Array(nq * 6);
-	const g = new THREE.BufferGeometry();
-	let at = 0;
-	for (const s of [...bySlot.keys()].sort((a, b) => a - b)) {
-		const startAt = at;
-		for (const q of /** @type {number[]} */ (bySlot.get(s))) {
-			const b = q * 4;
-			index.set([b, b + 1, b + 2, b, b + 2, b + 3], at);
-			at += 6;
-		}
-		if (slots) g.addGroup(startAt, at - startAt, s);
-	}
-	g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-	g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-	if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-	g.setIndex(new THREE.BufferAttribute(index, 1));
-	g.computeBoundingSphere();
-	g.computeBoundingBox();
-	return { geometry: g, refiner: R, mesh, quads: nq, pos, nrm };
+	const built = buildSurfaceArrays(surfaceInput(cageGeometry), levels, uv, slots);
+	return { geometry: geometryFromSurface(built), refiner: built.refiner, mesh: built.mesh, quads: built.quads, pos: built.pos, nrm: built.nrm, srcCol: built.srcCol };
 }
 
 /** is this object open in Edit Mesh (either element mode) right now? @param {any} object */
@@ -445,8 +406,10 @@ function rebuild(e) {
 	// and stored). Every peer derives it from the same cage, so all agree; without it a drag that pulls a corner off
 	// its plane re-derives different faces each frame (and on each peer differently from the dragger's session).
 	if (!geo.userData?.__topo) storeFaces(geo, derivedFacesOf(geo, null));
+	// a Worker build is on its way: what is drawn stays drawn until it lands (`landed` checks it is still wanted)
+	if (e.pending) return;
 	const budget = quadBudget();
-	const cageOnly = !!(deps.subdivCageOnly && get(deps.subdivCageOnly) && inEditMesh(object));
+	const cageOnly = cageOnlyFor(object);
 	const topo = topologyKey(geo, sd.levels, sd.uv, budget, previewDrop, cageOnly);
 	const posVersion = geo.attributes.position.version;
 	if (e.key === topo && e.posVersion === posVersion) return;
@@ -479,26 +442,18 @@ function rebuild(e) {
 		why = 'showing the cage while editing: Cage only is on';
 	}
 	e.shown = shown;
-	if (e.surface) {
-		e.surface.removeFromParent();
-		e.surface.geometry.dispose();
-		e.surface = null;
-	}
+	e.why = why;
+	const work = corners * 4 ** Math.max(0, shown - 1);
+	if (shown > 0 && msPerWork * work > workerMs() && postBuild(e, { key: topo, posVersion, work, shown }, geo, sd.uv)) return;
+	dropSurface(e);
 	if (shown > 0) {
 		try {
 			const t0 = performance.now();
-			const built = buildSurfaceGeometry(geo, shown, sd.uv, Array.isArray(object.material));
-			const surface = new THREE.Mesh(built.geometry, object.material);
-			surface.name = 'subdiv-surface';
-			surface.userData.__helper = true;
-			surface.matrixAutoUpdate = false;
-			surface.matrixWorldAutoUpdate = false;
-			surface.raycast = () => {};
-			e.surface = surface;
-			e.quads = built.quads;
-			e.live = { R: built.refiner, pos: built.pos, nrm: built.nrm, geometry: built.geometry, srcCol: columnsOfSource(geo, built.refiner, built.mesh) };
+			const built = buildSurfaceArrays(surfaceInput(geo), shown, sd.uv, Array.isArray(object.material));
+			install(e, built);
 			counts.builds++;
 			counts.lastBuildMs = performance.now() - t0;
+			learnRate(built.ms, work);
 		} catch (err) {
 			console.warn('[subdiv] surface build failed; the cage is drawn', err);
 			e.shown = 0;
@@ -506,6 +461,179 @@ function rebuild(e) {
 		}
 	}
 	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why, quads: e.shown > 0 ? (e.quads ?? 0) : 0 } }));
+}
+
+/** @param {any} object */
+function cageOnlyFor(object) {
+	return !!(deps.subdivCageOnly && get(deps.subdivCageOnly) && inEditMesh(object));
+}
+
+/** @param {any} e */
+function dropSurface(e) {
+	if (!e.surface) return;
+	e.surface.removeFromParent();
+	e.surface.geometry.dispose();
+	e.surface = null;
+}
+
+/** a finished build (page or Worker) becomes the entry's drawn surface @param {any} e @param {any} built */
+function install(e, built) {
+	const geometry = geometryFromSurface(built);
+	const surface = new THREE.Mesh(geometry, e.object.material);
+	surface.name = 'subdiv-surface';
+	surface.userData.__helper = true;
+	surface.matrixAutoUpdate = false;
+	surface.matrixWorldAutoUpdate = false;
+	surface.raycast = () => {};
+	e.surface = surface;
+	e.quads = built.quads;
+	e.live = { R: built.refiner, pos: built.pos, nrm: built.nrm, geometry, srcCol: built.srcCol };
+}
+
+// ---- the Worker path: a build predicted over WORKER_MS leaves the page --------------------------------------------
+// Prediction = ms per unit of work (cage corners x 4^(level-1): the count the level clamp already uses), learned from
+// every finished build. Small cages never pay the round trip; a big one keeps what it draws now until the new
+// surface lands, so a topology edit on a heavy cage costs the page a clone of the cage arrays, not the refiner build.
+
+/** a build predicted to take longer than this on the page goes to the Worker */
+export const WORKER_MS = 100;
+// start value: 2400-quad cage at level 2 = 64.8 ms in node on an M-series Mac (14400 corners x 4)
+let msPerWork = 0.0012;
+/** @type {number | null} */
+let workerMsOverride = null;
+/** @type {any} */
+let worker = null;
+let workerBroken = false;
+let jobSeq = 0;
+/** @type {Map<number, any>} */
+const jobs = new Map();
+/** @type {() => any} */
+let makeWorker = () => new Worker(new URL('./meshSession.worker.js', import.meta.url), { type: 'module' });
+let customWorker = false;
+
+function workerMs() {
+	return workerMsOverride ?? WORKER_MS;
+}
+
+/** @param {number} ms @param {number} work */
+function learnRate(ms, work) {
+	if (work > 0 && ms > 0) msPerWork = msPerWork * 0.7 + (ms / work) * 0.3;
+}
+
+/** test seam: the threshold in ms (0 = every build in the Worker, Infinity = never); null = the default
+ * @param {number | null} ms */
+export function setWorkerThresholdForTest(ms) {
+	workerMsOverride = ms;
+}
+
+/** test seam: the Worker factory (null = the real one); also forgets a broken Worker @param {(() => any) | null} f */
+export function setWorkerFactoryForTest(f) {
+	customWorker = !!f;
+	makeWorker = f ?? (() => new Worker(new URL('./meshSession.worker.js', import.meta.url), { type: 'module' }));
+	worker?.terminate?.();
+	worker = null;
+	workerBroken = false;
+	for (const job of jobs.values()) {
+		job.e.pending = null;
+		job.e.key = null;
+	}
+	jobs.clear();
+}
+
+function workerFailed() {
+	workerBroken = true;
+	try {
+		worker?.terminate?.();
+	} catch {
+		// already gone
+	}
+	worker = null;
+	for (const job of jobs.values()) {
+		job.e.pending = null;
+		job.e.key = null; // the page builds it on the next frame
+	}
+	jobs.clear();
+}
+
+/**
+ * Post a surface build. False = no Worker here (or it broke): the caller builds on the page.
+ * @param {any} e @param {{ key: string, posVersion: number, work: number, shown: number }} job @param {any} geo @param {'linear' | 'smooth'} uv
+ */
+function postBuild(e, job, geo, uv) {
+	if (workerBroken) return false;
+	try {
+		if (!worker) {
+			if (typeof Worker === 'undefined' && !customWorker) return false;
+			worker = makeWorker();
+			worker.onmessage = (/** @type {any} */ ev) => landed(ev.data);
+			worker.onerror = () => workerFailed();
+		}
+		const t0 = performance.now();
+		const id = ++jobSeq;
+		const a = surfaceInput(geo);
+		// the partition as two flat tables: a nested array of small arrays is the slow part of a structured clone
+		const faces = /** @type {number[][]} */ (a.faces);
+		const faceCounts = new Uint32Array(faces.length);
+		let n = 0;
+		for (let f = 0; f < faces.length; f++) n += faceCounts[f] = faces[f].length;
+		const faceTris = new Uint32Array(n);
+		for (let f = 0, at = 0; f < faces.length; f++) for (const t of faces[f]) faceTris[at++] = t;
+		const full = { id, e, ...job };
+		jobs.set(id, full);
+		e.pending = full;
+		worker.postMessage({ type: 'subdivSurface', id, arrays: { ...a, faces: null }, faceCounts, faceTris, levels: job.shown, uv, slots: Array.isArray(e.object.material) }, [faceCounts.buffer, faceTris.buffer]);
+		counts.lastPostMs = performance.now() - t0; // what the page paid to hand the build over
+		return true;
+	} catch (err) {
+		console.warn('[subdiv] the surface Worker could not start; building on the page', err);
+		jobs.delete(jobSeq);
+		e.pending = null;
+		workerFailed();
+		return false;
+	}
+}
+
+/** a Worker answer @param {any} data */
+function landed(data) {
+	const job = jobs.get(data?.id);
+	if (!job) return;
+	jobs.delete(job.id);
+	const e = job.e;
+	if (e.pending !== job) return;
+	e.pending = null;
+	if (entries.get(e.object.uuid) !== e) return;
+	if (data.error || !data.surface) {
+		console.warn('[subdiv] the surface Worker failed; building on the page', data.error);
+		e.key = null;
+		workerFailed();
+		return;
+	}
+	const object = e.object;
+	const geo = object.geometry;
+	const sd = deps?.subdivOf(object);
+	// still the build the cage wants? (an edit, a level change or a mark while it ran = build again next frame)
+	if (!sd || topologyKey(geo, sd.levels, sd.uv, quadBudget(), previewDrop, cageOnlyFor(object)) !== job.key) {
+		e.key = null;
+		counts.workerDiscards++;
+		return;
+	}
+	const t0 = performance.now();
+	const built = unpackSurface(data.surface);
+	dropSurface(e);
+	install(e, built);
+	counts.builds++;
+	counts.workerBuilds++;
+	counts.lastBuildMs = built.ms;
+	learnRate(built.ms, job.work);
+	e.key = job.key;
+	e.posVersion = job.posVersion;
+	// positions that moved while it ran: the in-place path; a weld that split = build again
+	if (geo.attributes.position.version !== job.posVersion) {
+		if (refreshSurface(e.live, geo)) e.posVersion = geo.attributes.position.version;
+		else e.key = null;
+	}
+	counts.lastLandMs = performance.now() - t0; // and to take the result
+	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why: e.why, quads: e.quads ?? 0 } }));
 }
 
 /** is `object` still under objectsGroup, and visible all the way up? @param {any} object @param {any} group */

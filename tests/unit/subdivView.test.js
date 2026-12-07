@@ -196,3 +196,254 @@ describe('the preview lowers itself (stage 2)', () => {
 		expect(noticeText(['water', 'subdiv', 'shadows'])).toBe('Lowered water quality, subdivision preview and shadows to keep it smooth');
 	});
 });
+
+// lane mesh-followups: a build predicted over the threshold runs in the Worker
+describe('heavy builds leave the page (Worker path)', async () => {
+	const { writable } = await import('svelte/store');
+	const view = await import('$lib/subdivView.js');
+	const { globalScene } = await import('../../src/stores/sceneStore');
+	const { subdivOf, isSubdivisible } = await import('$lib/subdivProp.js');
+	// the real worker module, run in this thread: its handler is whatever it assigned to self.onmessage
+	/** @type {any[]} */
+	let outbox = [];
+	/** @type {any} */ (globalThis).self = { postMessage: (/** @type {any} */ m) => outbox.push(structuredClone(m)) };
+	await import('$lib/meshSession.worker.js');
+	const handler = /** @type {any} */ (globalThis).self.onmessage;
+	function fakeWorker() {
+		/** @type {any[]} */
+		const inbox = [];
+		/** @type {any} */
+		const w = {
+			posted: 0,
+			fail: false,
+			postMessage(/** @type {any} */ m) {
+				w.posted++;
+				inbox.push(structuredClone(m));
+			},
+			/** run every queued job and deliver the answers */
+			flush() {
+				for (const m of inbox.splice(0)) {
+					outbox = [];
+					if (w.fail) outbox.push({ id: m.id, error: 'boom' });
+					else handler({ data: m });
+					for (const out of outbox) w.onmessage({ data: out });
+				}
+			},
+			terminate() {}
+		};
+		return w;
+	}
+	const scene = new THREE.Scene();
+	const group = new THREE.Group();
+	scene.add(group);
+	globalScene.set(scene);
+	const subdivDisplay = writable({});
+	view.start({ objectsGroup: writable(group), subdivOf, isSubdivisible, subdivDisplay, subdivLowered: writable(false), setSubdivision: () => {} });
+	view.setPreviewDropForTest(0);
+	const frame = () => {
+		scene.onBeforeRender(/** @type {any} */ (null), scene, /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null));
+		scene.onAfterRender(/** @type {any} */ (null), scene, /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null), /** @type {any} */ (null));
+	};
+	/** @param {number} levels */
+	function cageMesh(levels) {
+		const g = stored(new THREE.BoxGeometry(2, 2, 2, 3, 3, 3));
+		g.addGroup(0, 54, 0);
+		g.addGroup(54, g.index.count - 54, 1);
+		const m = new THREE.Mesh(g, [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()]);
+		m.userData.subdiv = { levels, uv: 'linear' };
+		group.add(m);
+		m.updateMatrixWorld(true);
+		view.sync(m);
+		return m;
+	}
+	/** @param {any} m */
+	function done(m) {
+		group.remove(m);
+		view.reconcile();
+	}
+	/** @param {any} a @param {any} b */
+	const sameGeometry = (a, b) => {
+		for (const k of ['position', 'normal', 'uv']) expect(Array.from(a.attributes[k].array)).toEqual(Array.from(b.attributes[k].array));
+		expect(Array.from(a.index.array)).toEqual(Array.from(b.index.array));
+		expect(a.groups).toEqual(b.groups);
+	};
+
+	it('a Worker build draws exactly what the page build draws; until it lands the cage is drawn and exports build on the page', () => {
+		const w = fakeWorker();
+		view.setWorkerFactoryForTest(() => w);
+		view.setWorkerThresholdForTest(0);
+		const before = view.viewCounts();
+		const m = cageMesh(2);
+		frame();
+		expect(w.posted).toBe(1);
+		expect(view.surfaceOf(m.uuid)).toBe(null);
+		expect(view.surfaceGeometry(m)).toBe(null);
+		expect(m.geometry.drawRange.count).toBe(Infinity); // the cage is what is drawn
+		frame();
+		expect(w.posted).toBe(1); // one job in flight per cage
+		w.flush();
+		const s = view.surfaceOf(m.uuid);
+		expect(s).not.toBe(null);
+		sameGeometry(s.geometry, buildSurfaceGeometry(m.geometry, 2, 'linear', true).geometry);
+		expect(view.surfaceGeometry(m)).toBe(s.geometry);
+		const after = view.viewCounts();
+		expect(after.workerBuilds - before.workerBuilds).toBe(1);
+		expect(after.builds - before.builds).toBe(1);
+		frame();
+		expect(w.posted).toBe(1); // nothing changed: no second build
+		done(m);
+	});
+
+	it('counterfactual: under the threshold the page builds, the Worker is never asked', () => {
+		const w = fakeWorker();
+		view.setWorkerFactoryForTest(() => w);
+		view.setWorkerThresholdForTest(Infinity);
+		const before = view.viewCounts();
+		const m = cageMesh(2);
+		frame();
+		expect(w.posted).toBe(0);
+		expect(view.surfaceOf(m.uuid)).not.toBe(null);
+		expect(view.viewCounts().workerBuilds).toBe(before.workerBuilds);
+		expect(view.viewCounts().builds - before.builds).toBe(1);
+		done(m);
+	});
+
+	it('a result for a cage that changed meanwhile is thrown away; the old surface stays until the right one lands', () => {
+		const w = fakeWorker();
+		view.setWorkerFactoryForTest(() => w);
+		view.setWorkerThresholdForTest(Infinity);
+		const m = cageMesh(1);
+		frame();
+		const old = view.surfaceOf(m.uuid);
+		expect(old).not.toBe(null);
+		view.setWorkerThresholdForTest(0);
+		m.userData.subdiv = { levels: 2, uv: 'linear' };
+		frame();
+		expect(w.posted).toBe(1);
+		expect(view.surfaceOf(m.uuid)).toBe(old); // still drawn
+		expect(view.surfaceGeometry(m)).toBe(null); // but never written to a file
+		m.userData.subdiv = { levels: 3, uv: 'linear' };
+		const before = view.viewCounts();
+		w.flush();
+		expect(view.viewCounts().workerDiscards - before.workerDiscards).toBe(1);
+		expect(view.surfaceOf(m.uuid)).toBe(old);
+		frame();
+		expect(w.posted).toBe(2);
+		w.flush();
+		sameGeometry(view.surfaceOf(m.uuid).geometry, buildSurfaceGeometry(m.geometry, 3, 'linear', true).geometry);
+		done(m);
+	});
+
+	it('a corner moved while the Worker ran: the landed surface is the moved cage\'s', () => {
+		const w = fakeWorker();
+		view.setWorkerFactoryForTest(() => w);
+		view.setWorkerThresholdForTest(0);
+		const m = cageMesh(2);
+		frame();
+		moveWelded(m.geometry, 0, [0.3, 0.2, -0.1]);
+		const before = view.viewCounts();
+		w.flush();
+		expect(view.viewCounts().workerDiscards).toBe(before.workerDiscards);
+		const want = buildSurfaceGeometry(m.geometry, 2, 'linear', true).geometry;
+		const got = view.surfaceOf(m.uuid).geometry;
+		expect(maxDiff(got.attributes.position.array, want.attributes.position.array)).toBeLessThan(1e-6);
+		expect(maxDiff(got.attributes.normal.array, want.attributes.normal.array)).toBeLessThan(1e-5);
+		frame();
+		expect(w.posted).toBe(1);
+		done(m);
+	});
+
+	it('a Worker that fails: the page builds, and keeps building', () => {
+		const w = fakeWorker();
+		w.fail = true;
+		view.setWorkerFactoryForTest(() => w);
+		view.setWorkerThresholdForTest(0);
+		const m = cageMesh(2);
+		frame();
+		w.flush();
+		expect(view.surfaceOf(m.uuid)).toBe(null);
+		frame();
+		expect(view.surfaceOf(m.uuid)).not.toBe(null);
+		m.userData.subdiv = { levels: 1, uv: 'linear' };
+		frame();
+		expect(w.posted).toBe(1);
+		sameGeometry(view.surfaceOf(m.uuid).geometry, buildSurfaceGeometry(m.geometry, 1, 'linear', true).geometry);
+		done(m);
+		view.setWorkerFactoryForTest(null);
+		view.setWorkerThresholdForTest(null);
+	});
+});
+
+// lane mesh-followups: a sharp cage edge keeps a hard line on the subdivided surface
+describe('sharp edges split the surface normals', async () => {
+	const { storeEdges } = await import('$lib/meshTopology');
+	const { buildSurfaceArrays, packSurface, unpackSurface, writeCorners } = await import('$lib/meshKernel/subdivSurface.js');
+	const { surfaceInput } = await import('$lib/subdivView.js');
+	/** a 2 m box whose top loop (y = 1) is marked sharp (val 512), one `__edges` entry per edge */
+	function sharpTop() {
+		const g = stored(cube());
+		const p = g.attributes.position;
+		const ix = g.index;
+		const at = [];
+		const seen = new Set();
+		for (let c = 0; c < ix.count; c++) {
+			const t = Math.floor(c / 3);
+			const a = ix.getX(c);
+			const b = ix.getX(t * 3 + ((c - t * 3 + 1) % 3));
+			if (p.getY(a) !== 1 || p.getY(b) !== 1) continue;
+			if ((p.getX(a) !== p.getX(b)) === (p.getZ(a) !== p.getZ(b))) continue; // a diagonal
+			const key = [`${p.getX(a)},${p.getZ(a)}`, `${p.getX(b)},${p.getZ(b)}`].sort().join('|');
+			if (seen.has(key)) continue;
+			seen.add(key);
+			at.push(c);
+		}
+		expect(at.length).toBe(4);
+		expect(storeEdges(g, { at, val: at.map(() => 512) })).toBe(true);
+		return g;
+	}
+	/** surface points where the corners meeting there do not share one normal */
+	function splitPoints(geometry) {
+		const P = geometry.attributes.position.array;
+		const N = geometry.attributes.normal.array;
+		const at = new Map();
+		for (let i = 0; i < P.length; i += 3) {
+			const k = `${P[i].toFixed(5)},${P[i + 1].toFixed(5)},${P[i + 2].toFixed(5)}`;
+			const n = `${N[i].toFixed(4)},${N[i + 1].toFixed(4)},${N[i + 2].toFixed(4)}`;
+			if (!at.has(k)) at.set(k, new Set());
+			at.get(k).add(n);
+		}
+		return [...at.values()].filter((s) => s.size > 1).length;
+	}
+
+	it('counterfactual: an unmarked cube has one normal at every surface point', () => {
+		expect(splitPoints(buildSurfaceGeometry(stored(cube()), 2, 'linear', false).geometry)).toBe(0);
+	});
+
+	it('the marked loop is a line of split normals: 16 points at level 2, 8 at level 1', () => {
+		expect(splitPoints(buildSurfaceGeometry(sharpTop(), 2, 'linear', false).geometry)).toBe(16);
+		expect(splitPoints(buildSurfaceGeometry(sharpTop(), 1, 'linear', false).geometry)).toBe(8);
+	});
+
+	it('an in-place refresh keeps the split (equal to a fresh build of the moved cage)', () => {
+		const cage = sharpTop();
+		const { live } = liveOf(cage, 2);
+		moveWelded(cage, 0, [0.2, 0.3, 0.1]);
+		expect(refreshSurface(live, cage)).toBe(true);
+		expect(splitPoints(live.geometry)).toBe(16);
+		const fresh = buildSurfaceGeometry(cage, 2, 'linear', false).geometry;
+		expect(maxDiff(live.geometry.attributes.normal.array, fresh.attributes.normal.array)).toBeLessThan(1e-5);
+	});
+
+	it('a build that crossed the Worker boundary keeps the split, and refreshes with it', () => {
+		const cage = sharpTop();
+		const built = buildSurfaceArrays(surfaceInput(cage), 2, 'linear', false);
+		const wantN = Float32Array.from(built.N);
+		const { message, transfer } = packSurface(built);
+		const back = unpackSurface(structuredClone(message, { transfer }));
+		expect(Array.from(back.N)).toEqual(Array.from(wantN));
+		expect(back.refiner.split.fanCount).toBeGreaterThan(0);
+		const N = new Float32Array(back.N.length);
+		writeCorners(back.refiner, back.pos, back.nrm, new Float32Array(back.P.length), N);
+		expect(Array.from(N)).toEqual(Array.from(wantN));
+	});
+});

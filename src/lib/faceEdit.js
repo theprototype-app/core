@@ -879,6 +879,7 @@ export function editMarksLines(geometry) {
 	const n = edges.at.length;
 	const pos = new Float32Array(n * 6);
 	const col = new Float32Array(n * 6);
+	const from = new Int32Array(n * 2); // the cage vertex under each segment end (syncEditMarks follows them)
 	const c = new THREE.Color();
 	const base = new THREE.Color(0x404040);
 	for (let i = 0; i < n; i++) {
@@ -887,6 +888,8 @@ export function editMarksLines(geometry) {
 		const next = t * 3 + ((corner - t * 3 + 1) % 3);
 		const a = index ? index.getX(corner) : corner;
 		const b = index ? index.getX(next) : next;
+		from[i * 2] = a;
+		from[i * 2 + 1] = b;
 		pos.set([position.getX(a), position.getY(a), position.getZ(a), position.getX(b), position.getY(b), position.getZ(b)], i * 6);
 		const v = edges.val[i];
 		if (v & 256) c.setHex(MARK_COLORS.seam);
@@ -902,7 +905,57 @@ export function editMarksLines(geometry) {
 	lines.raycast = () => {};
 	lines.renderOrder = 2;
 	/** @type {any} */ (lines.userData).markCounts = markCountsOfVals(edges.val);
+	/** @type {any} */ (lines.userData).markSource = { geometry, index, from, key: marksKey(edges) };
 	return lines;
+}
+
+/** @param {{ at: ArrayLike<number>, val: ArrayLike<number> } | null} edges */
+function marksKey(edges) {
+	if (!edges) return '0';
+	let h = 2166136261;
+	for (let i = 0; i < edges.at.length; i++) {
+		h = Math.imul(h ^ Number(edges.at[i]), 16777619);
+		h = Math.imul(h ^ Number(edges.val[i]), 16777619);
+	}
+	return `${edges.at.length}.${h >>> 0}`;
+}
+
+/**
+ * Lane mesh-followups: keep the marks overlay on the cage it draws. The overlay was built once per edit wire, so a
+ * live grab (the wire is rewritten in place) and every vertex-mode move (the wire GEOMETRY is replaced, its children
+ * are not) left the crease / sharp / seam lines where the edges had been. Called on the tick of each such write:
+ * the same marks on the same geometry = the segment ends are rewritten from the cage positions; anything else (a
+ * swapped geometry, a changed mark) = the child is rebuilt.
+ * @param {any} overlay the edit wire @param {any} geometry the cage it draws now
+ */
+export function syncEditMarks(overlay, geometry) {
+	if (!overlay) return;
+	const old = overlay.children.find((/** @type {any} */ ch) => ch.name === 'edit-marks');
+	const edges = readStoredEdges(geometry);
+	const src = old?.userData.markSource;
+	const position = geometry?.attributes?.position;
+	if (old && edges && position && src.geometry === geometry && src.index === geometry.index && src.key === marksKey(edges)) {
+		const attr = old.geometry.attributes.position;
+		const out = attr.array;
+		const from = src.from;
+		for (let i = 0; i < from.length; i++) {
+			const v = from[i];
+			out[i * 3] = position.getX(v);
+			out[i * 3 + 1] = position.getY(v);
+			out[i * 3 + 2] = position.getZ(v);
+		}
+		attr.needsUpdate = true;
+		old.geometry.computeBoundingSphere();
+		return;
+	}
+	if (!old && !edges) return;
+	if (old) {
+		overlay.remove(old);
+		old.geometry.dispose();
+		old.material.dispose();
+	}
+	const marks = editMarksLines(geometry);
+	if (marks) overlay.add(marks);
 }
 
 /** @param {ArrayLike<number>} vals */
@@ -955,6 +1008,7 @@ function updateFaceWireframe() {
 	for (let i = 0; i < from.length; i++) for (let a = 0; a < 3; a++) attr.array[i * 3 + a] = P[from[i] * 3 + a];
 	attr.needsUpdate = true;
 	wire.geometry.computeBoundingSphere();
+	syncEditMarks(wire, geometry);
 }
 
 function refreshFaceWireframe() {

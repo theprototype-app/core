@@ -118,7 +118,9 @@ h.run(async () => {
 	const spec0 = await g(page, () => { let v; window.__tp.test.v1.touchSpec.touchSpec.subscribe((x) => (v = x))(); return { stick: v.stick, preset: v.preset, ids: v.actions.map((a) => a.id) }; });
 	h.check(spec0.preset === 'fly' && spec0.ids.join() === 'up,down' && spec0.stick, `a blank scene with Flying allowed flies: stick + Up/Down (${JSON.stringify(spec0)})`);
 	const up = await rectOf(page, '#touch-btn-up');
-	h.check(!!up && up.r <= 390 && up.b <= 844 && up.l >= 0, `the Up button is on screen (${up && [Math.round(up.x), Math.round(up.y)]})`);
+	// the page's own viewport, not the phone constants: a WebKit/iPad run (or a changed PHONE) has another size
+	const vp = await g(page, () => ({ w: window.innerWidth, h: window.innerHeight }));
+	h.check(!!up && up.r <= vp.w && up.b <= vp.h && up.l >= 0 && up.y >= 0, `the Up button is on screen (${up && [Math.round(up.x), Math.round(up.y)]} in ${vp.w}x${vp.h})`);
 	// let the spawn settle, and measure the drift with nothing pressed (the premise)
 	await page.waitForTimeout(1200);
 	const rest0 = await rig(page);

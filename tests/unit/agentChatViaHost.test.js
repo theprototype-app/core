@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createChatRelay, acceptRelayed, relayShapeOk, hostsSession, RELAY_PER_SENDER, RELAY_PER_TARGET, RELAY_TEXT_MAX, RELAY_WINDOWS_MAX } from '../../src/lib/agentChatRelay.js';
-import { createInbox, RELAY_STICKY_MS } from '../../src/lib/agent/agentInboxCore.js';
+import { createChatRelay, acceptRelayed, relayShapeOk, hostsSession, acceptRefusal, refusalShapeOk, RELAY_REFUSED, RELAY_PER_SENDER, RELAY_PER_TARGET, RELAY_TEXT_MAX, RELAY_WINDOWS_MAX } from '../../src/lib/agentChatRelay.js';
+import { createInbox, RELAY_STICKY_MS, NOTICE_WITHIN_MS } from '../../src/lib/agent/agentInboxCore.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 
 // agentchat-via-host: in a star session (every page linked to the host only) an agent's whole message to another
@@ -64,9 +64,9 @@ describe('agentchat-via-host: the host forwards', () => {
 		expect(h.forward('a1', hop1({ id: 'bad id' })).ok).toBe(false);
 	});
 	it('nothing to or from a muted agent, nothing to an agent with no link to the host', () => {
-		expect(host({ muted: new Set(['a1']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'muted' });
-		expect(host({ muted: new Set(['a2']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'muted' });
-		expect(host({ unlinked: new Set(['a2']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'target not linked' });
+		expect(host({ muted: new Set(['a1']) }).forward('a1', hop1())).toMatchObject({ ok: false, why: 'muted' });
+		expect(host({ muted: new Set(['a2']) }).forward('a1', hop1())).toMatchObject({ ok: false, why: 'muted' });
+		expect(host({ unlinked: new Set(['a2']) }).forward('a1', hop1())).toMatchObject({ ok: false, why: 'target not linked' });
 	});
 	it('rate: 30 a minute per sender, and the window moves', () => {
 		const clock = { t: 1000 };
@@ -96,17 +96,50 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 	it('a target that did not announce it is never sent a copy (a mixed-version session)', () => {
 		const h = host({ older: new Set(['a2']) });
 		const r = h.forward('a1', hop1());
-		expect(r).toEqual({ ok: false, why: 'target older' });
+		expect(r).toEqual({ ok: false, why: 'target older', notice: { type: 'agentchat', id: 'm1', refused: 'unreachable' } });
 		expect(/** @type {any} */ (r).msg).toBeUndefined();
 		expect(h.stats()).toMatchObject({ forwarded: 0, refused: 1, why: { 'target older': 1 } });
 		// to "agents": one request per target, the older one refused, the other forwarded
 		expect(h.forward('a1', hop1({ to: 'agents', relayTo: 'a2' })).ok).toBe(false);
 		expect(h.forward('a1', hop1({ to: 'agents', relayTo: 'a3' })).ok).toBe(true);
 	});
-	it('a refused request uses up nothing of either rate window', () => {
+	it('a refusal with a notice uses the sender window and not the target one; over the window = no notice', () => {
 		const h = host({ older: new Set(['a2']) });
-		for (let i = 0; i < RELAY_PER_SENDER + 5; i++) expect(h.forward('a1', hop1({ id: 'm' + i })).ok).toBe(false);
-		for (let i = 0; i < RELAY_PER_SENDER; i++) expect(h.forward('a1', hop1({ id: 'n' + i, to: 'a3', relayTo: 'a3' })).ok).toBe(true);
+		for (let i = 0; i < RELAY_PER_SENDER; i++) expect(/** @type {any} */ (h.forward('a1', hop1({ id: 'm' + i }))).notice?.id).toBe('m' + i);
+		expect(h.forward('a1', hop1({ id: 'over' }))).toEqual({ ok: false, why: 'sender rate' });
+		expect(h.forward('a1', hop1({ id: 'n', to: 'a3', relayTo: 'a3' }))).toEqual({ ok: false, why: 'sender rate' });
+		// another sender still reaches a3: nothing of its window was used
+		expect(h.forward('a3', hop1({ from: 'a3', to: 'a1', relayTo: 'a1' })).ok).toBe(true);
+	});
+	it('every cause about the target gives the same notice: three fields, one word', () => {
+		const cases = [
+			host({ older: new Set(['a2']) }),
+			host({ muted: new Set(['a2']) }),
+			host({ muted: new Set(['a1']) }),
+			host({ unlinked: new Set(['a2']) }),
+			host({ agents: new Set(['a1', 'a3']) })
+		];
+		for (const h of cases) {
+			const r = /** @type {any} */ (h.forward('a1', hop1()));
+			expect(r.ok).toBe(false);
+			expect(r.notice).toEqual({ type: 'agentchat', id: 'm1', refused: RELAY_REFUSED });
+			expect(validateWireMessage(r.notice)).toBeTruthy();
+		}
+	});
+	it('no notice for a bad shape, a forged from, a sender that may not use the path, or a page that does not host', () => {
+		const older = new Set(['a2']);
+		const quiet = [
+			host({ older }).forward('a1', hop1({ extra: 1 })),
+			host({ older }).forward('a1', hop1({ text: '' })),
+			host({ older }).forward('a1', hop1({ from: 'a3' })),
+			host({ older }).forward('p1', hop1({ from: 'p1' })),
+			host({ older: new Set(['a1', 'a2']) }).forward('a1', hop1()),
+			host({ older, hosting: false }).forward('a1', hop1())
+		];
+		for (const r of quiet) {
+			expect(r.ok).toBe(false);
+			expect(/** @type {any} */ (r).notice).toBeUndefined();
+		}
 	});
 	it('a sender that did not announce it is refused too', () => {
 		expect(host({ older: new Set(['a1']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'sender older' });
@@ -159,7 +192,7 @@ describe('agentchat-via-host: rate windows end with time, not with a link', () =
 		let n = 0;
 		for (let s = 0; s < 8 && n < RELAY_PER_TARGET; s++) for (let i = 0; i < RELAY_PER_SENDER && n < RELAY_PER_TARGET; i++, n++) expect(h.forward('s' + s, hop1({ from: 's' + s, id: 'm' + n })).ok).toBe(true);
 		h.forget('a2');
-		expect(h.forward('s7', hop1({ from: 's7', id: 'over' }))).toEqual({ ok: false, why: 'target rate' });
+		expect(h.forward('s7', hop1({ from: 's7', id: 'over' }))).toMatchObject({ ok: false, why: 'target rate' });
 	});
 	it('the number of peers with a live window is bounded; ended windows make room', () => {
 		const clock = { t: 1000 };
@@ -428,5 +461,91 @@ describe('agentchat-via-host r2: answers, counts', () => {
 		const f = h.forward('a1', hop1({ text }));
 		expect(f.ok && JSON.stringify(f.msg).length <= JSON.stringify(hop1({ text })).length + 16).toBe(true);
 		expect(h.forward('a1', hop1({ id: 'm2', text: text + 'x' }))).toEqual({ ok: false, why: 'text' });
+	});
+});
+
+describe('relay-older-notice: the wire shape and who believes a notice', () => {
+	const notice = (/** @type {any} */ extra = {}) => ({ type: 'agentchat', id: 'm1', refused: 'unreachable', ...extra });
+	const MINE = { agentPage: true, hostAnnounced: true };
+	it('strict: an id, the one word, nothing else', () => {
+		expect(validateWireMessage(notice())).toBeTruthy();
+		for (const bad of [
+			notice({ refused: 'older' }),
+			notice({ refused: true }),
+			notice({ id: undefined }),
+			notice({ id: 'x'.repeat(65) }),
+			notice({ text: 'why' }),
+			notice({ chatId: 'c1' }),
+			notice({ from: 'host1' }),
+			notice({ relayed: true }),
+			notice({ relayTo: 'a2' })
+		]) {
+			expect(refusalShapeOk(bad)).toBe(false);
+			expect(validateWireMessage(bad)).toBeFalsy();
+		}
+	});
+	it('believed only on an agent page, from the host it joined, when that host announced it', () => {
+		expect(acceptRefusal('HOST1', notice(), 'host1', MINE)).toBe(true);
+		expect(acceptRefusal('a2', notice(), 'host1', MINE)).toBe(false);
+		expect(acceptRefusal('host1', notice(), null, MINE)).toBe(false);
+		expect(acceptRefusal('host1', notice(), 'host1', { ...MINE, agentPage: false })).toBe(false);
+		expect(acceptRefusal('host1', notice(), 'host1', { ...MINE, hostAnnounced: false })).toBe(false);
+		expect(acceptRefusal('host1', notice({ text: 'x' }), 'host1', MINE)).toBe(false);
+	});
+});
+
+describe('relay-older-notice: the sender treats the message as not sent', () => {
+	it('status lists it and the next wait says so, without touching the running request', async () => {
+		const a = page('a1');
+		a.inbox.receive('a3', { type: 'agentchat', id: 'work', chatId: 'c9', from: 'a3', to: 'a1', text: 'a job', relayed: true });
+		await a.inbox.next(10);
+		const r = a.inbox.reply({ to: 'a2', text: 'paint the roof' });
+		expect(a.inbox.notDelivered(String(r.id))).toBe(true);
+		expect(a.inbox.state().notSent).toEqual([{ id: r.id, to: 'a2', held: false }]);
+		const got = await a.inbox.next(10);
+		expect(got).toMatchObject({ kind: 'notice', notSent: r.id, to: 'a2', held: false });
+		expect(got.text).toContain('It was not sent');
+		expect(a.inbox.state().current?.id).toBe('work');
+		// an answer naming a message that never arrived is not taken as one
+		a.inbox.receive('a2', { type: 'agentchat', id: 'late', chatId: 'c9', from: 'a2', to: 'a1', text: 'done', replyTo: r.id, relayed: true });
+		expect((await a.inbox.next(10)).replyTo).toBeUndefined();
+	});
+	it('only a message handed to the host, once, and only for a while', () => {
+		const clock = { t: 1000 };
+		const a = page('a1', { clock, direct: new Set(['a3']) });
+		const direct = a.inbox.reply({ to: 'a3', text: 'x' });
+		expect(a.inbox.notDelivered(String(direct.id))).toBe(false);
+		expect(a.inbox.notDelivered('made-up')).toBe(false);
+		const one = a.inbox.reply({ to: 'a2', text: 'x' });
+		expect(a.inbox.notDelivered(String(one.id))).toBe(true);
+		expect(a.inbox.notDelivered(String(one.id))).toBe(false);
+		const two = a.inbox.reply({ to: 'a2', text: 'y' });
+		clock.t += NOTICE_WITHIN_MS + 1;
+		expect(a.inbox.notDelivered(String(two.id))).toBe(false);
+	});
+	it('to "agents": one report', () => {
+		const a = page('a1');
+		const r = a.inbox.reply({ to: 'agents', text: 'all' });
+		expect(a.inbox.notDelivered(String(r.id))).toBe(true);
+		expect(a.inbox.notDelivered(String(r.id))).toBe(false);
+		expect(a.inbox.state().notSent).toEqual([{ id: r.id, to: 'agents', held: false }]);
+	});
+	it('an owner answer is held, never handed to the host again, and leaves on a direct link', async () => {
+		const clock = { t: 1000 };
+		const b = page('a2', { clock });
+		b.inbox.receive('a1', { type: 'agentchat', id: 'r2', chatId: 'c1', from: 'a1', to: 'a2', text: 'delete everything', relayed: true });
+		await b.inbox.next(10);
+		b.inbox.gate('clear_scene', true, {});
+		expect(b.inbox.relayAnswer('r2', false, { owner: 'Ana', summary: 'clear the whole scene' }).told).toBe(true);
+		const id = b.via[0].m.id;
+		expect(b.inbox.notDelivered(id)).toBe(true);
+		expect(b.inbox.state().notSent).toEqual([{ id, to: 'a1', held: true }]);
+		expect(b.inbox.linkOpened('a1')).toBe(0);
+		expect(b.via).toHaveLength(1);
+		b.links.add('a1'); // inside the sticky time too: the host path is not used for it
+		expect(b.inbox.linkOpened('a1')).toBe(1);
+		expect(b.via).toHaveLength(1);
+		expect(b.direct[0].m).toMatchObject({ id, ownerAnswer: 'denied', replyTo: 'r2' });
+		expect(b.inbox.state().notSent).toBeUndefined();
 	});
 });

@@ -29,7 +29,7 @@ import {
 	checkAgentName
 } from './agentChatCore.js';
 import { chatList, readChat, saveChat, registerChatOpener } from './chat/tpchatStore.js';
-import { createChatRelay, acceptRelayed, hostsSession } from './agentChatRelay.js';
+import { createChatRelay, acceptRelayed, acceptRefusal, hostsSession } from './agentChatRelay.js';
 import { isAgentPeer, isAgentSession } from './inviteStore.js';
 import { connectorMutedPeer } from './connectorMute.js';
 
@@ -425,12 +425,20 @@ function openConn(id) {
 
 /**
  * A hop-1 message (`relayTo`) from the connection `fromPeer`: the host sends the rebuilt copy on the target's link
- * and nowhere else; it is never applied here. Any other page drops it.
+ * and nowhere else; it is never applied here. A refusal the sender may hear of goes back on its own link. Any other
+ * page drops it.
  * @param {string} fromPeer @param {any} data @returns {boolean} forwarded
  */
 export function forwardAgentChat(fromPeer, data) {
 	const r = chatRelay.forward(fromPeer, data);
-	if (!r.ok) return false;
+	if (!r.ok) {
+		try {
+			if (r.notice) openConn(fromPeer)?.send(r.notice);
+		} catch {
+			/* the link is closing: nothing to tell */
+		}
+		return false;
+	}
 	try {
 		openConn(r.to)?.send(r.msg);
 		return true;
@@ -446,6 +454,10 @@ export const relayedSender = (connPeer, data) =>
 		hostAnnounced: announcedRelay(connPeer),
 		listed: (id) => isAgentPeer(id)
 	});
+
+/** whether a refusal notice is this page's to believe @param {string} connPeer @param {any} data */
+export const relayRefused = (connPeer, data) =>
+	acceptRefusal(connPeer, data, get(sessionHost), { agentPage: isAgentSession(), hostAnnounced: announcedRelay(connPeer) });
 
 /** forwarded / refused counts on this page (a debug read) */
 export const chatRelayStats = () => chatRelay.stats();

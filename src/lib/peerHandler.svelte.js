@@ -37,7 +37,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer, forwardAgentChat, relayedSender, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
+import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer, forwardAgentChat, relayedSender, relayRefused, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
 import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
@@ -2367,8 +2367,11 @@ export class PeerConnection {
 					// agentchat-via-host: `relayTo` = an agent asks the HOST to pass its message to an agent it has no link to
 					// (forwarded on that link only, never applied here; any other page drops it). `relayed` = that copy: believed
 					// only on the link to the host we joined, then handled as a message from the sender the host stamped.
+					// `refused` = the host could not pass one of ours on: the inbox's alone, never the window's
 					if (data.relayTo !== undefined) forwardAgentChat(conn.peer, data);
-					else {
+					else if (data.refused !== undefined) {
+						if (relayRefused(conn.peer, data)) import('$lib/agent/agentInbox.js').then((m) => m.receiveRefusal(data.id)).catch(() => {});
+					} else {
 						const from = data.relayed === undefined ? conn.peer : relayedSender(conn.peer, data);
 						if (from) {
 							applyAgentChatMessage(from, data);

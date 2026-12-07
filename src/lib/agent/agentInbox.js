@@ -174,6 +174,11 @@ export function receiveAgentChat(fromPeer, data) {
 	agentInbox().receive(fromPeer, data);
 }
 
+/** the host could not pass on the message we asked it to (peerHandler checked the notice) @param {string} messageId */
+export function receiveRefusal(messageId) {
+	agentInbox().notDelivered(messageId);
+}
+
 /** 113-consent row 5: a session Chat line (peerHandler's `sent`, an agent page only) @param {string} fromPeer @param {any} data */
 export function receiveChatLine(fromPeer, data) {
 	return agentInbox().receiveChatLine(fromPeer, data);

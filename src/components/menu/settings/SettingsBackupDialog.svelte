@@ -100,13 +100,13 @@
 		fileName = f.name;
 		const v = validateSettingsFile(await f.text(), { appVersion: APP_VERSION });
 		if (!v.ok) {
-			importError = v.error;
+			importError = v.error || 'Could not read the file.';
 			return;
 		}
 		checked = v;
 		preview = previewImport(v.file, safeStorage);
 		ticks = Object.fromEntries(preview.map((p) => [p.id, p.defaultOn]));
-		importKeys = v.encrypted || v.plainKeys;
+		importKeys = !!(v.encrypted || v.plainKeys);
 	}
 
 	const anyTicked = $derived(Object.values(ticks).some(Boolean));

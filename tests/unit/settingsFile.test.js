@@ -255,15 +255,15 @@ describe('settings file: import rules', () => {
 			{ appVersion: APP }
 		);
 		expect(v.ok).toBe(true);
-		expect(v.file.sections.interface).toEqual({ theme: 'light' });
-		expect(v.notes.join(' ')).toMatch(/hologram.*ignored/);
-		expect(v.notes.join(' ')).toMatch(/2 settings this version does not know: ignored/);
+		expect(v.file?.sections.interface).toEqual({ theme: 'light' });
+		expect((v.notes ?? []).join(' ')).toMatch(/hologram.*ignored/);
+		expect((v.notes ?? []).join(' ')).toMatch(/2 settings this version does not know: ignored/);
 	});
 	it('a forged file carrying never-export keys: dropped on validate AND refused on apply', () => {
 		const forged = { format: FORMAT, version: 1, app: APP, sections: { interface: { theme: 'light', cloudPluginUrl: 'https://evil', 'tp:rejoin': 'x' }, connection: { 'errorReports:url': 'https://evil' } } };
 		const v = validateSettingsFile(JSON.stringify(forged), { appVersion: APP });
 		expect(JSON.stringify(v.file)).not.toContain('evil');
-		expect(v.notes.join(' ')).toMatch(/never imported/);
+		expect((v.notes ?? []).join(' ')).toMatch(/never imported/);
 		const b = mem();
 		applyImport(forged, b, { sections: ['interface', 'connection'] }); // even unvalidated
 		expect(b.getItem('cloudPluginUrl')).toBeNull();
@@ -283,7 +283,7 @@ describe('settings file: import rules', () => {
 	it('a newer app version warns and imports; a newer FORMAT is refused', () => {
 		const v = validateSettingsFile(JSON.stringify({ format: FORMAT, version: 1, app: '2.10.0', sections: {} }), { appVersion: APP });
 		expect(v.ok && v.newer).toBe(true);
-		expect(v.notes.join(' ')).toMatch(/newer version/);
+		expect((v.notes ?? []).join(' ')).toMatch(/newer version/);
 		const w = validateSettingsFile(JSON.stringify({ format: FORMAT, version: 2, app: '3.0.0', sections: {} }), { appVersion: APP });
 		expect(w.ok).toBe(false);
 		expect(w.error).toMatch(/newer version.*Update the app/);

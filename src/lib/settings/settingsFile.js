@@ -310,6 +310,7 @@ export function sectionOfKey(key) {
 // ---------- keys (secrets) inside JSON values ----------
 // key name → how its secrets sit: 'list' = an array of {id, apiKey} (managedBy entries dropped whole),
 // 'object' = {apiKey}, 'peer' = {custom: {key, turnCredential}}
+/** @type {Record<string, 'list'|'object'|'peer'>} */
 const SECRET_FIELDS = { aiProviders: 'list', meshProviders: 'list', aiTts: 'object', aiStt: 'object', peerServerConfig: 'peer' };
 const PEER_SECRETS = ['key', 'turnCredential'];
 
@@ -478,7 +479,7 @@ export class WrongPasswordError extends Error {
 /** @param {Crypto} c @param {string} password @param {Uint8Array} salt @param {number} iterations */
 async function deriveKey(c, password, salt, iterations) {
 	const base = await c.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-	return c.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, [
+	return c.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: /** @type {BufferSource} */ (salt), iterations }, base, { name: 'AES-GCM', length: 256 }, false, [
 		'encrypt',
 		'decrypt'
 	]);

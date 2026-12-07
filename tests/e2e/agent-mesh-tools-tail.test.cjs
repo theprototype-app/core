@@ -175,7 +175,7 @@ h.run(async () => {
 		await h.eventually(() => mesh(C.page, box), (m) => m?.triangles === 12, 'premise: the host has the box', 20000);
 
 		const b1 = await ag('edit_mesh', { object: box, select: { normal: 'top' }, ops: [{ op: 'duplicate', distance: 0.25 }, { op: 'move', distance: 0.25 }] });
-		h.check(b1?.updated?.[0]?.ok === true && b1.changed?.counts?.after?.triangles === 14, 'B1. duplicate then move: 14 triangles in the answer (' + short(b1?.error ?? b1?.changed?.counts?.after) + ')');
+		h.check(b1?.updated?.[0]?.ok === true && b1.updated[0].triangles === 14, 'B1. duplicate then move: 14 triangles in the answer (' + short(b1?.error ?? b1?.updated?.[0]?.triangles) + ')');
 		await h.eventually(() => mesh(C.page, box), (m) => m?.triangles === 14 && m.max[1] === 1, 'B1. the host sees the copy 0.5 m above the top (the move took only the copy)', 20000);
 		const u1 = await ag('undo_last', {});
 		h.check(u1?.count === 1, 'B1. undo_last took the call back (' + short(u1?.error ?? u1?.undone) + ')');
@@ -201,7 +201,7 @@ h.run(async () => {
 		const bad = await ag('edit_mesh', { object: slab, ops: [{ op: 'knife', points: [[0, 0, 0], [1, 0, 0]] }] });
 		h.check(/knife: give along/.test(String(bad?.error)), 'B3. a line that does not say its direction is refused, asking for along (' + String(bad?.error).slice(0, 120) + ')');
 		const b3 = await ag('edit_mesh', { object: slab, ops: [{ op: 'knife', points: TOP_LINE }] });
-		const n3 = b3?.changed?.counts?.after?.triangles;
+		const n3 = b3?.updated?.[0]?.triangles;
 		h.check(b3?.updated?.[0]?.ok === true && n3 > 12, 'B3. knife along a line on the top (no select, no along): ' + n3 + ' triangles (' + short(b3?.error ?? b3?.updated?.[0]?.ops?.[0]?.note) + ')');
 		await h.eventually(() => mesh(C.page, slab), (m) => m?.triangles === n3 && m.max[1] === 0.5 && m.min[1] === -0.5, 'B3. the host has the same ' + n3 + ' triangles, the same box', 20000);
 		// mesh-knife-picked: the same line on the same box, limited to the top: fewer triangles than B3's cut through
@@ -210,12 +210,12 @@ h.run(async () => {
 		const lid = mk4.created?.[0]?.uuid;
 		await h.eventually(() => mesh(C.page, lid), (m) => m?.triangles === 12, 'premise: the host has the lid', 20000);
 		const b4 = await ag('edit_mesh', { object: lid, ops: [{ op: 'knife', select: { normal: 'top' }, points: TOP_LINE }] });
-		const n4 = b4?.changed?.counts?.after?.triangles;
+		const n4 = b4?.updated?.[0]?.triangles;
 		const note4 = b4?.updated?.[0]?.ops?.[0]?.note;
 		h.check(b4?.updated?.[0]?.ok === true && /picked faces only/.test(String(note4)) && n4 > 12 && n4 < n3, 'B4. knife with its own select cuts the top alone: ' + n4 + ' triangles, under the ' + n3 + ' of the cut through (' + short(b4?.error ?? note4) + ')');
 		await h.eventually(() => mesh(C.page, lid), (m) => m?.triangles === n4 && m.max[1] === 0.5 && m.min[1] === -0.5, 'B4. the host has the same ' + n4 + ' triangles, the same box', 20000);
 		const b5 = await ag('edit_mesh', { object: lid, ops: [{ op: 'knife', select: { normal: 'bottom' }, only_selected: false, points: [[-0.3, -0.5, -0.8], [0.3, -0.5, 0.8]] }] });
-		const n5 = b5?.changed?.counts?.after?.triangles;
+		const n5 = b5?.updated?.[0]?.triangles;
 		h.check(b5?.updated?.[0]?.ok === true && !/picked faces only/.test(String(b5?.updated?.[0]?.ops?.[0]?.note)) && n5 > n4, 'B5. only_selected: false cuts all the line crosses, select or not: ' + n4 + ' -> ' + n5 + ' triangles (' + short(b5?.error ?? b5?.updated?.[0]?.ops?.[0]?.note) + ')');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);

@@ -10,7 +10,7 @@ describe('the exit-button remark', () => {
 	it('index keeps the owner words: Esc or Back', () => {
 		const row = exitRow();
 		expect(row, 'row present').toBeTruthy();
-		expect(row[2]).toMatch(/Esc or Back also ends Play\./);
+		expect(row?.[2]).toMatch(/Esc or Back also ends Play\./);
 	});
 	it('Android / desktop say Esc or Back; iOS and iPadOS say Esc on a keyboard, no Back', () => {
 		expect(exitPlayRemark({ ios: false })).toBe('Esc or Back also ends Play.');
@@ -21,7 +21,7 @@ describe('the exit-button remark', () => {
 		const src = readFileSync('src/components/menu/TouchControlsSettings.svelte', 'utf8');
 		const m = src.match(/id="row-touch-exit"[^>]*description=\{`([^`]+)`\}/);
 		expect(m, 'row-touch-exit description').toBeTruthy();
-		expect(m[1]).toBe('The X that ends Play on a touch screen. ${exitPlayRemark(feedbackSupport)}');
-		expect(exitRow()[2]).toBe(`The X that ends Play on a touch screen. ${exitPlayRemark({ ios: false })}`);
+		expect(m?.[1]).toBe('The X that ends Play on a touch screen. ${exitPlayRemark(feedbackSupport)}');
+		expect(exitRow()?.[2]).toBe(`The X that ends Play on a touch screen. ${exitPlayRemark({ ios: false })}`);
 	});
 });

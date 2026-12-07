@@ -52,8 +52,8 @@ const THREE_CLASSES = {
 const SHADOW_PROPS = ['bias', 'normalBias', 'radius', 'blurSamples']
 
 /** split on top-level commas (not inside () [] {} or quotes); drops comments */
-function splitTop(src) {
-	const out = []
+function splitTop(/** @type {any} */ src) {
+	/** @type {any[]} */ const out = []
 	let depth = 0, quote = null, cur = ''
 	for (let i = 0; i < src.length; i++) {
 		const c = src[i]
@@ -71,7 +71,7 @@ function splitTop(src) {
 }
 
 /** index of the `}` closing the `{` at `open` */
-function matchBrace(src, open) {
+function matchBrace(/** @type {any} */ src, /** @type {any} */ open) {
 	let depth = 0, quote = null
 	for (let i = open; i < src.length; i++) {
 		const c = src[i]
@@ -84,8 +84,8 @@ function matchBrace(src, open) {
 }
 
 /** prop -> default text, from a Svelte component's source (runes `$props()` or legacy `export let`) */
-function parseDefaults(source) {
-	const props = {}
+function parseDefaults(/** @type {any} */ source) {
+	/** @type {Record<string, any>} */ const props = {}
 	const at = source.indexOf('$props()')
 	if (at >= 0) {
 		const open = source.lastIndexOf('let {', at)
@@ -107,7 +107,7 @@ function parseDefaults(source) {
 	return props
 }
 
-function walk(dir, out = []) {
+function walk(/** @type {any} */ dir, /** @type {any[]} */ out = []) {
 	if (!fs.existsSync(dir)) return out
 	for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
 		const p = path.join(dir, e.name)
@@ -134,8 +134,8 @@ function usedComponents() {
 
 async function snapshot(root = REPO) {
 	const nm = path.join(root, 'node_modules')
-	const versions = {}
-	const files = {}
+	/** @type {Record<string, any>} */ const versions = {}
+	/** @type {Record<string, any>} */ const files = {}
 	for (const pkg of PACKAGES) {
 		const pj = path.join(nm, pkg, 'package.json')
 		if (!fs.existsSync(pj)) continue
@@ -143,20 +143,20 @@ async function snapshot(root = REPO) {
 		for (const f of walk(path.join(nm, pkg, 'dist')))
 			if (f.endsWith('.svelte')) (files[path.basename(f, '.svelte')] ||= []).push([pkg, f])
 	}
-	const components = {}
+	/** @type {Record<string, any>} */ const components = {}
 	for (const name of usedComponents()) {
 		const hit = (files[name] || [])[0]
 		if (!hit) continue
 		components[`${hit[0]} ${name}`] = parseDefaults(fs.readFileSync(hit[1], 'utf8'))
 	}
-	const three = {}
+	/** @type {Record<string, any>} */ const three = {}
 	const threePath = path.join(nm, 'three/build/three.module.js')
 	if (fs.existsSync(threePath)) {
 		const THREE = await import(require('url').pathToFileURL(threePath).href)
 		for (const [cls, props] of Object.entries(THREE_CLASSES)) {
 			if (!THREE[cls]) continue
 			const o = new THREE[cls]()
-			const rec = {}
+			/** @type {Record<string, any>} */ const rec = {}
 			for (const p of props) if (p in o && typeof o[p] !== 'function') rec[p] = String(o[p])
 			if (o.shadow) for (const p of SHADOW_PROPS) if (p in o.shadow) rec[`shadow.${p}`] = String(o.shadow[p])
 			three[cls] = rec
@@ -166,9 +166,9 @@ async function snapshot(root = REPO) {
 }
 
 /** plain lines for every default that differs: `<where>.<prop>: <was> -> <now>` */
-function diff(before, after) {
-	const lines = []
-	const flat = (d) => {
+function diff(/** @type {any} */ before, /** @type {any} */ after) {
+	/** @type {any[]} */ const lines = []
+	const flat = (/** @type {any} */ d) => {
 		const m = new Map()
 		for (const [pkg, group] of Object.entries(d))
 			for (const [who, props] of Object.entries(group))
@@ -184,8 +184,8 @@ function diff(before, after) {
 	return lines.sort()
 }
 
-function versionLines(before, after) {
-	const out = []
+function versionLines(/** @type {any} */ before, /** @type {any} */ after) {
+	/** @type {any[]} */ const out = []
 	for (const p of new Set([...Object.keys(before), ...Object.keys(after)]))
 		if (before[p] !== after[p]) out.push(`${p}: ${before[p] || '(none)'} -> ${after[p] || '(none)'}`)
 	return out
@@ -195,11 +195,11 @@ module.exports = { parseDefaults, snapshot, diff, versionLines, SNAPSHOT }
 
 if (require.main === module) {
 	const argv = process.argv.slice(2)
-	const opt = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : null)
+	const opt = (/** @type {any} */ n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : null)
 	main(argv, opt).catch((e) => { console.error(e); process.exit(2) })
 }
 
-async function main(argv, opt) {
+async function main(/** @type {any} */ argv, /** @type {any} */ opt) {
 	const snap = await snapshot(opt('--root') ? path.resolve(opt('--root')) : REPO)
 	if (argv.includes('--write')) {
 		fs.writeFileSync(SNAPSHOT, JSON.stringify(snap, null, '\t') + '\n')

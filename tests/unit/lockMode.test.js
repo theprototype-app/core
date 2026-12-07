@@ -71,7 +71,7 @@ describe('lock only while editing: a claim that lost', () => {
 	});
 	it('an edit claim that lost outside the selection is announced with an unlock, and its release timer ends', () => {
 		setLockMode('edit');
-		const released = [];
+		const released = /** @type {any[]} */ ([]);
 		const claim = claimForEdit('box', (u) => released.push(u));
 		expect(claim?.type).toBe('lock');
 		expect(get(myLocks).has('box')).toBe(true);

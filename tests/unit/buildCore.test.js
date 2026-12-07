@@ -29,7 +29,7 @@ function fakeApp(/** @type {any} */ opts = {}) {
 	const fail = opts.fail ?? {};
 	const sceneRef = (/** @type {string} */ ref) => ([...scene.values()].includes(ref) ? ref : (scene.get(ref) ?? null));
 	/** tagged: what this call itself recorded, in order (the mark counts these; a rollback takes these and no others) */
-	const own = [];
+	const own = /** @type {any[]} */ ([]);
 	const record = history.push.bind(history);
 	if (opts.tagged)
 		history.push = (/** @type {string[]} */ ...items) => {
@@ -103,7 +103,7 @@ describe('build-one-call: the check (row 1)', () => {
 		const a = LAMP();
 		a.groups[1].members.push('ghost');
 		expect(refuse(a)).toMatchObject({ at: 'groups[1].members[3]' });
-		const b = LAMP();
+		const b = /** @type {any} */ (LAMP());
 		b.rig[0] = { object: 'head', kind: 'look_at', target: 'nowhere' };
 		expect(refuse(b)).toMatchObject({ at: 'rig[0].target' });
 		const c = LAMP();
@@ -255,7 +255,7 @@ describe('build-one-call: the onError matrix (row 3)', () => {
 	});
 	it('a refused rig chunk is tried item by item: stop keeps the ones before the failure', async () => {
 		const app = fakeApp();
-		const a = LAMP();
+		const a = /** @type {any} */ (LAMP());
 		a.rig = [{ object: 'base', kind: 'limit' }, { object: 'arm', kind: 'limit' }, { object: 'head', kind: 'look_at', target: 'base' }];
 		a.rig[2].target = 'arm';
 		app.h.setRig = async (/** @type {any[]} */ list) => (list.some((c) => c.kind === 'look_at') ? { error: 'nothing was changed: #3 refused' } : (app.history.push('rig'), { ok: true, set: list.map((c) => ({ id: c.object })) }));

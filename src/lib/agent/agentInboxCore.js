@@ -189,7 +189,7 @@ export function createInbox(deps) {
 	const queue = [];
 	/** armed waits: token -> resolver @type {Map<string, (m: any) => void>} */
 	const waiters = new Map();
-	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean}} */
+	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean, askerAgent?: boolean}} */
 	let current = null;
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
 	 * on that link when it opens again (linkOpened) @type {Map<string, any[]>} */
@@ -854,6 +854,7 @@ export function createInbox(deps) {
 	 * @param {string} requestId @param {boolean} allow @param {{owner?: string, summary?: string, unasked?: boolean, call?: string}} [o] `call`:
 	 *   the allowed call's key (the gate's `call`): Allow once covers that call alone · `unasked`:
 	 *   the owner never answered (not connected, or no answer in time)
+	 * @returns {{ok: boolean, allowed?: boolean, text?: string, told?: boolean, held?: boolean}}
 	 */
 	function relayAnswer(requestId, allow, o = {}) {
 		if (!current || current.id !== requestId || current.cancelled) return { ok: false };

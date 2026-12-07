@@ -71,7 +71,7 @@ h.run(async () => {
 		const out = {};
 		for (let i = 0; i < localStorage.length; i++) {
 			const k = localStorage.key(i);
-			if (/^tp:scene:.*:jam-(best|last)-bpm$/.test(k)) out[k.split(':').pop()] = JSON.parse(localStorage.getItem(k));
+			if (/^tp:(scene|sid):.*:jam-(best|last)-bpm$/.test(k)) out[k.split(':').pop()] = JSON.parse(localStorage.getItem(k));
 		}
 		return out;
 	});

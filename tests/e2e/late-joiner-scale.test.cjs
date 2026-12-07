@@ -267,63 +267,6 @@ h.run(async () => {
 				};
 				C.prototype.__ljWrapped = true;
 			}
-			// joiner-avatar-precompile: what the FIRST frame that draws the host's avatar (and, later, a lock
-			// highlight) has to link. `fr` counts animation frames; a link or a program's first use (three reads
-			// its info log once, at first use: the sync wait for the link) is stamped with the frame it ran in.
-			w.__ljF = { fr: 0, links: [], uses: [], marks: {} };
-			for (const C of [w.WebGL2RenderingContext, w.WebGLRenderingContext]) {
-				if (!C || C.prototype.__ljFWrapped) continue;
-				const link = C.prototype.linkProgram;
-				C.prototype.linkProgram = function (prog) {
-					w.__ljF.links.push(w.__ljF.fr);
-					return link.call(this, prog);
-				};
-				const info = C.prototype.getProgramInfoLog;
-				C.prototype.getProgramInfoLog = function (prog) {
-					w.__ljF.uses.push(w.__ljF.fr);
-					return info.call(this, prog);
-				};
-				C.prototype.__ljFWrapped = true;
-			}
-			/** stamp the first frame any renderable under `root` draws, as marks[key] */
-			w.__ljHookFirstDraw = (key, root) => {
-				root?.traverse?.((o) => {
-					if (o.__ljHooked || !(o.isMesh || o.isSprite || o.isLine || o.isPoints)) return;
-					o.__ljHooked = true;
-					const prev = o.onBeforeRender;
-					o.onBeforeRender = function (...a) {
-						const F = w.__ljF;
-						if (!F.marks[key]) F.marks[key] = { progCount: F.progNow, fr: F.fr, t: Math.round(performance.now() - (w.__lj?.t0 ?? 0)), by: o.name || o.type, drew: [] };
-						const mk = F.marks[key];
-						if (mk.fr === F.fr && mk.drew.length < 12) mk.drew.push((o.name || o.type) + '|' + (Array.isArray(o.material) ? 'multi' : o.material?.type));
-						return prev.apply(this, a);
-					};
-				});
-			};
-			const frTick = () => {
-				w.__ljF.fr++;
-				let scene;
-				w.__tp?.test?.v1?.globalScene?.subscribe((x) => (scene = x))();
-				if (scene && w.__ljHost && !w.__ljF.marks.avatar) w.__ljHookFirstDraw('avatar', scene.getObjectByName(w.__ljHost + '-avatar'));
-				if (scene && !w.__ljF.marks.lock) w.__ljHookFirstDraw('lock', scene.getObjectByName('lock-highlights'));
-				// the programs that appeared over the frame a mark was set in, and how their keys differ from
-				// the other programs of the same name (which variant a warm missed)
-				let rr;
-				w.__tp?.test?.v1?.globalRenderer?.subscribe((x) => (rr = x))();
-				const progs = rr?.info?.programs ?? [];
-				for (const m of Object.values(w.__ljF.marks)) {
-					if (m.newProgs || m.fr !== w.__ljF.fr - 1) continue;
-					const fresh = progs.slice(m.progCount ?? progs.length);
-					m.newProgs = fresh.map((p) => {
-						const k = String(p.cacheKey).split(',');
-						const diffs = progs.filter((q) => q !== p && q.name === p.name).map((q) => String(q.cacheKey).split(',')).map((o) => k.map((v, i) => (v !== o[i] ? i + '=' + String(v).slice(0, 24) : '')).filter(Boolean).slice(0, 8).join(';'));
-						return (p.name || '?') + ' {' + diffs.slice(0, 3).join(' | ') + '}';
-					});
-				}
-				w.__ljF.progNow = progs.length;
-				requestAnimationFrame(frTick);
-			};
-			requestAnimationFrame(frTick);
 			new PerformanceObserver((l) => {
 				if (w.__lj.on) for (const e of l.getEntries()) { w.__lj.longtasks.push(Math.round(e.duration)); w.__lj.ltAt.push(Math.round(e.startTime - w.__lj.t0) + ":" + Math.round(e.duration)); }
 			}).observe({ type: 'longtask', buffered: false });
@@ -365,7 +308,6 @@ h.run(async () => {
 			await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
 			await cdp.send('Profiler.start');
 		}
-		await B.page.evaluate((id) => { /** @type {any} */ (window).__ljHost = id; }, A.id);
 		await (await h.openDial(B.page)).fill(A.id);
 		await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		await h.approveButton(A.page).waitFor({ timeout: 30000 });
@@ -398,24 +340,6 @@ h.run(async () => {
 			const q = (f) => Math.round(frames[Math.min(frames.length - 1, Math.floor(f * frames.length))] ?? -1);
 			return { frames: frames.length, p50: q(0.5), p95: q(0.95), maxLongtask: longs.length ? Math.max(...longs) : 0 };
 		});
-		// joiner-avatar-precompile: the first frame that draws A's avatar on B, then the first that draws a lock
-		// highlight (A takes an object): how many programs each had to link / first-use in that very frame
-		const firstOf = async (key) => {
-			await h.eventually(() => B.page.evaluate((k) => !!(/** @type {any} */ (window).__ljF.marks[k]), key), (v) => v, `B draws its first ${key} frame`, 20000).catch(() => {});
-			return B.page.evaluate((k) => {
-				const F = /** @type {any} */ (window).__ljF;
-				const m = F.marks[k];
-				if (!m) return { drawn: false };
-				const lt = (/** @type {any} */ (window).__lj?.ltAt ?? []).map((x) => x.split(':').map(Number)).find(([s0, d]) => s0 <= m.t && m.t <= s0 + d);
-				return { drawn: true, t: m.t, lt: lt ? lt[1] : 0, by: m.by, drew: m.drew.join(' '), newProgs: m.newProgs, warmed: (() => { try { return Object.values(window.__tp.test.v1.avatars.avatarsDebug()).map((a) => a?.warmed); } catch { return 'n/a'; } })(), links: F.links.filter((f) => f === m.fr).length, firstUses: F.uses.filter((f) => f === m.fr).length, linksBefore: F.links.filter((f) => f < m.fr).length };
-			}, key);
-		};
-		const avatarFirst = await firstOf('avatar');
-		const lockTarget = built.all.find((o) => o.visible && !o.parent && /^Made /.test(o.name))?.uuid ?? built.all.find((o) => o.visible && !o.parent)?.uuid;
-		await A.page.evaluate((u) => /** @type {any} */ (window).__tp.test.v1.objectActions.selectObject(u), lockTarget);
-		const lockFirst = await firstOf('lock');
-		await A.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.objectActions.deselectObject());
-		console.log('LJ-FIRST ' + JSON.stringify({ avatar: avatarFirst, lock: lockFirst }));
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		const r = await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = false; return w.__lj; });
 		const metric = {

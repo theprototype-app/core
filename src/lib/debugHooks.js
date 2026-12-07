@@ -103,8 +103,7 @@ export const DEBUG_HOOKS = [
 	['humanoidRig', () => import('./humanoid/humanoidRig.js')],
 	['provenance', () => import('./provenance.js')],
 	['characterUi', () => import('./characterUi.js')],
-	// 41 G9: the customise panel's presets / Custom / Surprise me (lookSignature for the e2e)
-	['characterLooks', () => import('./avatars/characterLooks.js')],
+	// (characterLooks -- 41 G9's presets / Custom / Surprise me -- publishes from MenuModals.svelte: editor-boot-room)
 	['perfLiveSource', () => import('./perf/liveSource')],
 	['perfLiveSink', () => import('./perf/liveSink')],
 	['perfLiveWire', () => import('./perf/liveWire')],
@@ -727,7 +726,8 @@ export const DEBUG_HOOKS = [
 	['drawAs', () => import('./drawAs.js')],
 	['drawAsRender', () => import('./drawAsRender.js')],
 	['judgeFor', () => import('./judgeFor.js')],
-	['previewPill', () => import('./previewPill.js')],
+	// (previewPill publishes from Menu.svelte through the registry: an import() of it here split a boot module into
+	// a file of its own -- editor-boot-room)
 	['overloadGuard', () => import('./overloadGuard')],
 	['qualityGovernor', () => import('./qualityGovernor')],
 	['importBudget', () => import('./importBudget')],
@@ -886,7 +886,13 @@ export function installDebugHooks(opts = {}) {
 		// 102-boot-diet-4: the object menu (+ the vector rows riding its chunk) through its loader, so a suite that sets
 		// objectContextMenu and reads the menu at once finds it rendered (`debugFirstUse` = 'cold': the real first use)
 		// (through the registry: an import() of a boot module from here gives it a boot group of its own, a new file)
-		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.()
+		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.(),
+		// editor-boot-room: the Sessions / Templates / Character / Generate windows (Menu.svelte's lazy MenuModals), so a
+		// suite that opens one and acts at once finds it mounted (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.menuModalsLazy?.load?.().catch(() => null),
+		// nodes-panel-lazy: the Node editor's canvas (Flow.svelte's lazy FlowCanvas), so a suite that opens the panel and
+		// reads the graph's DOM at once finds it (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.flowCanvasLazy?.load?.().catch(() => null)
 	]).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};

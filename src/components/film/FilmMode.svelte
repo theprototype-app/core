@@ -51,7 +51,7 @@
 	import { MIN_DURATION, MAX_DURATION } from '$lib/recording/recordingPrefs.js';
 	import { filmShots, shotKind, shotName, renameShot, trimShot, deleteShot, restoreShot, exportPlanFor, exportLabel } from '$lib/film/filmTake';
 	import { sequences, activeSequence } from '$lib/sequences';
-	import { registerDebugHook } from '$lib/debugHooks';
+	import { registerDebugHook } from '$lib/debugHookRegistry.js';
 	import { aspectRatio, listCameraObjects, setCameraFromView } from '$lib/cameraObjects';
 	import { uiHaptic } from '$lib/uiHaptics';
 	import { objectsGroup, selectedObject } from '../../stores/sceneStore';

@@ -25,13 +25,9 @@ import { activeTour, tours } from './index.js';
 import { FAMILY_KEY, VR_TOUR } from './builtin.js';
 import { controllerSvg, litFor, sessionFamily } from './controllerArt.js';
 import { drawTourPanel, hitAtUv, PANEL_PX } from './vrPanelDraw.js';
-import {
-	registerVRFrameHook,
-	registerVRTriggerHooks,
-	registerOverlayPanel,
-	controllerIndexFor,
-	hapticPulse
-} from '../vrControls';
+import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel } from '../vr/hooks.js';
+import { controllerIndexFor } from '../vr/core.js';
+import { hapticPulse } from '../vr/haptics.js';
 import { followYaw } from '../vrGamePanel';
 import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
 import { safeStorage } from '../safeStorage';

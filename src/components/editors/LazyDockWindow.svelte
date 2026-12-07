@@ -6,7 +6,6 @@
 	// a frame at the window's stored rect and size. Once loaded the body is mounted and STAYS mounted, closed
 	// or open, exactly as the static import kept it.
 	import { onDestroy } from 'svelte';
-	import { SvelteFlowProvider } from '@xyflow/svelte';
 	import { lazyPanels, loadPanel, mark } from '$lib/lazyPanels';
 	import { storedPanelLayout } from '$lib/uiLayoutsCore';
 	import { safeStorage } from '$lib/safeStorage';
@@ -37,13 +36,22 @@
 
 	const title = $derived((DOCK_TITLES as Record<string, string>)[key] ?? key);
 	const icon = $derived((DOCK_ICONS as Record<string, string>)[key] ?? 'square');
-	const Body = $derived(($lazyPanels as Record<string, any>)[key] ?? null);
+	const Loaded = $derived(($lazyPanels as Record<string, any>)[key] ?? null);
 	let failed = $state(false);
+	// nodes-panel-lazy: a flow body (the Shader editor) gets its Svelte Flow provider with it, so @xyflow is not in the
+	// editor's boot (the import resolves to the chunk the body already brought)
+	let Provider = $state<any>(null);
+	const Body = $derived(Loaded && (!flow || Provider) ? Loaded : null);
 
 	$effect(() => {
 		if (closed || Body) return;
 		failed = false;
-		loadPanel(key).catch(() => (failed = true));
+		Promise.all([loadPanel(key), flow ? import('@xyflow/svelte') : null]).then(
+			([, xy]) => {
+				if (xy) Provider = xy.SvelteFlowProvider;
+			},
+			() => (failed = true)
+		);
 	});
 
 	// the placeholder's layout: the same keys the window itself reads when it mounts
@@ -77,7 +85,7 @@
 </script>
 
 {#if Body}
-	{#if flow}<SvelteFlowProvider><Body /></SvelteFlowProvider>{:else}<Body />{/if}
+	{#if flow}<Provider><Body /></Provider>{:else}<Body />{/if}
 {:else if placeholder}
 	{#if layout.docked}
 		<div

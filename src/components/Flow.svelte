@@ -6,10 +6,7 @@
 	import { flowGraphClose, mobileUndockAllowed } from '../stores/appStore.js';
 	import { get } from 'svelte/store';
 	import { onMount, untrack } from 'svelte';
-	import { SvelteFlowProvider } from '@xyflow/svelte';
 	import ContextMenu from './ContextMenu.svelte';
-	import Nodes from './editors/Nodes.svelte';
-	import BehaviourView from './editors/behaviours/BehaviourView.svelte';
 	import ModuleSourceWindow from './editors/ModuleSourceWindow.svelte'; // 36 (G1): read-only module code
 	import NodeDesigner from './editors/NodeDesigner.svelte';
 	import DockTabs from './DockTabs.svelte';
@@ -28,6 +25,56 @@
 	import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
 	import { safeStorage } from '$lib/safeStorage';
 	import { readPanelOpen } from '$lib/ui/handheldPanels.js';
+	import { registerDebugHook } from '$lib/debugHookRegistry.js';
+	import { quietly } from '$lib/chunkReload.js';
+
+	// nodes-panel-lazy: the canvas (Nodes.svelte + @xyflow + d3, editors/FlowCanvas.svelte) loads the first time the
+	// panel shows -- at once when a scene starts with it open -- and then stays loaded. This host (dock place, window
+	// chrome, the N shortcut's store) stays in the boot, so opening never jumps; until the canvas is there the body says
+	// "Loading". A failed load says so in the body (the app-wide stale-code card says why) and the next open retries;
+	// the flow data lives in the stores, so nothing is lost. The AI's flow tools never need this file.
+	// (loaded HERE, not through $lib/lazyPanels: /play reaches that registry through the debug hook -- editor-boot-room)
+	let FlowCanvas = $state<any>(null);
+	let canvasFailed = $state(false);
+	let canvasPending: Promise<any> | null = null;
+	function loadFlowCanvas(): Promise<any> {
+		if (FlowCanvas) return Promise.resolve(FlowCanvas);
+		canvasPending ??= import('./editors/FlowCanvas.svelte').then(
+			(m) => (FlowCanvas = m.default),
+			(err) => {
+				canvasPending = null;
+				console.warn('[flow] could not load the Node editor', err);
+				throw err;
+			}
+		);
+		return canvasPending;
+	}
+	// test pages preload it before the hook publishes (debugHooks.js), like the lazy panels
+	registerDebugHook('flowCanvasLazy', { load: loadFlowCanvas, loaded: () => !!FlowCanvas });
+	$effect(() => {
+		if (FlowCanvas || $flowGraphClose) return;
+		canvasFailed = false;
+		loadFlowCanvas().catch(() => {
+			if (!FlowCanvas) canvasFailed = true;
+		});
+	});
+	// closed at start: fetch it once the page is idle (silent on failure; not on Save-Data / 2G, nor when a suite
+	// measures the cold open), so a later first open usually only mounts
+	onMount(() => {
+		if (FlowCanvas || safeStorage.getItem('debugPanelPrefetch') === 'off' || safeStorage.getItem('debugLazyPanels') === 'cold') return;
+		const conn = (navigator as any).connection;
+		if (conn?.saveData === true || /(^|-)2g$/.test(conn?.effectiveType ?? '')) return;
+		let stop = false;
+		const run = () => {
+			if (!stop && !FlowCanvas) quietly(loadFlowCanvas).catch(() => {});
+		};
+		const idle = (window as any).requestIdleCallback;
+		const t = setTimeout(() => (typeof idle === 'function' ? idle(run, { timeout: 5000 }) : run()), 4000);
+		return () => {
+			stop = true;
+			clearTimeout(t);
+		};
+	});
 
 	const clampH = (h: number) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
 	// 18-B: floating-window size limits, shared with the clamp helpers
@@ -214,13 +261,13 @@
 			></div>
 			<DockTabs />
 			<div class="relative" style="height: {$dockHeight - 16}px">
-				<SvelteFlowProvider>
-					<Nodes bind:paletteOpen />
-				</SvelteFlowProvider>
-				<!-- 34 R3 (D2): a behaviour's derived live view covers the graph while open -->
-				<SvelteFlowProvider>
-					<BehaviourView />
-				</SvelteFlowProvider>
+				{#if FlowCanvas}
+					<FlowCanvas bind:paletteOpen />
+				{:else}
+					<div class="flex h-full items-center justify-center text-text-2 text-xs" data-flow-canvas-wait aria-busy={!canvasFailed}>
+						{canvasFailed ? 'The Node editor could not load. Close it and open it again.' : 'Loading the Node editor…'}
+					</div>
+				{/if}
 			</div>
 		</div>
 	{:else}
@@ -259,12 +306,13 @@
 				{/snippet}
 			</WindowChrome>
 			<div class="relative min-h-0 flex-1">
-				<SvelteFlowProvider>
-					<Nodes bind:paletteOpen />
-				</SvelteFlowProvider>
-				<SvelteFlowProvider>
-					<BehaviourView />
-				</SvelteFlowProvider>
+				{#if FlowCanvas}
+					<FlowCanvas bind:paletteOpen />
+				{:else}
+					<div class="flex h-full items-center justify-center text-text-2 text-xs" data-flow-canvas-wait aria-busy={!canvasFailed}>
+						{canvasFailed ? 'The Node editor could not load. Close it and open it again.' : 'Loading the Node editor…'}
+					</div>
+				{/if}
 			</div>
 			<div
 				class="resize-cue absolute bottom-0 right-0 z-10 h-3.5 w-3.5 cursor-se-resize rounded-tl bg-text-faint/40"

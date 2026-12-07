@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Chat from './menu/Chat.svelte';
 	import AiAssistant from './menu/AiAssistant.svelte';
-	import MeshGenWindow from './menu/MeshGenWindow.svelte';
 	import MeshJobsCard from './menu/MeshJobsCard.svelte';
 	import Toasts from './menu/Toasts.svelte';
 	import AllowAllCard from './menu/AllowAllCard.svelte';
@@ -13,6 +12,7 @@
 	import Controls from './menu/Controls.svelte';
 	// 103 H11: the Preview pill (it replaced 46 B1's budget chip and 100 C1's Cinematic switch) and the phone
 	// drawer are LAZY; the boot half is the store + the chrome-button entry
+	import * as previewPill from '$lib/previewPill.js';
 	import { previewDrawerOpen } from '$lib/previewPill.js';
 	import { unfoldedPhone } from '$lib/deviceClass.js';
 	import Inspector from './menu/Inspector.svelte';
@@ -22,14 +22,12 @@
 	import MenuSidebar from './menu/Sidebar.svelte';
 	import TouchTools from './menu/TouchTools.svelte';
 	import MenuSettings from './menu/Settings.svelte';
-	import SessionsManager from './menu/SessionsManager.svelte';
 	// boot-diet-196: the checkpoint timeline (36 B14) loads the first time it opens and then stays mounted (its close
 	// restores the panels); the save dialog and the automatic-checkpoint follower it used to carry stay here, at boot
 	import CheckpointSaveDialog from './menu/checkpoints/CheckpointSaveDialog.svelte';
 	import { startCheckpoints } from '$lib/checkpoints';
-	import { checkpointsOpen } from '../stores/appStore.js';
-	import TemplatesModal from './menu/TemplatesModal.svelte';
-	import CharacterPanel from './menu/CharacterPanel.svelte'; // 36-avatars: the customise side panel
+	import { checkpointsOpen, sessionsOpen, templatesModalOpen, characterModalOpen, meshGenModalOpen } from '../stores/appStore.js';
+	import { registerDebugHook } from '$lib/debugHookRegistry.js';
 	import ViewportMenu from './menu/ViewportMenu.svelte';
 	// 102-boot-diet-3: the mesh toolbox (MeshEditPopup + MeshToolOptions, ~12 KB gz) is a lazy chunk ($lib/lazyPanels),
 	// loaded ONCE -- at idle after the first frame (next to faceEdit's prefetch) or by the first edit session -- and then
@@ -50,6 +48,39 @@
 		loadMeshEditPopup();
 		void quietly(() => import('$lib/panelPrefetch.js')).then((m) => m.prefetchDockPanels(), () => {});
 	};
+	// editor-boot-room: Sessions, Templates, Customize Character and Generate (MenuModals.svelte) load on the first open
+	// of any of them and then stay mounted. A failed load puts the window back to closed (the app-wide stale-code card
+	// says why it did not open), so the next press asks again and nothing waits on a window that never drew.
+	// (loaded HERE, not through $lib/lazyPanels: /play reaches that registry through the debug hook, and a loader there
+	// changes /play's chunk signatures -- +6 build files measured)
+	let MenuModals = $state<any>(null);
+	let menuModalsPending: Promise<any> | null = null;
+	function loadMenuModals(): Promise<any> {
+		if (MenuModals) return Promise.resolve(MenuModals);
+		menuModalsPending ??= import('./menu/MenuModals.svelte').then(
+			(m) => (MenuModals = m.default),
+			(err) => {
+				menuModalsPending = null;
+				console.warn('[menu] could not load the Sessions / Templates / Character / Generate windows', err);
+				throw err;
+			}
+		);
+		return menuModalsPending;
+	}
+	// test pages preload it before the hook publishes (debugHooks.js), like the lazy panels
+	// 103 H11's Preview pill store on the debug hook (editor-boot-room: published here, not as a debugHooks.js import())
+	registerDebugHook('previewPill', previewPill);
+	registerDebugHook('menuModalsLazy', { load: loadMenuModals, loaded: () => !!MenuModals });
+	$effect(() => {
+		if (MenuModals || !($sessionsOpen || $templatesModalOpen || $characterModalOpen || $meshGenModalOpen)) return;
+		loadMenuModals().catch(() => {
+			if (MenuModals) return;
+			sessionsOpen.set(false);
+			templatesModalOpen.set(false);
+			characterModalOpen.set(false);
+			meshGenModalOpen.set(null);
+		});
+	});
 	onMount(() => startCheckpoints());
 	let checkpointsWanted = $state(false);
 	$effect(() => {
@@ -114,7 +145,7 @@
 <FocusModeExit />
 <!-- 43 K5: the 3D view as a picture-in-picture while a docked window fills the whole window -->
 <ViewportPip />
-<MeshGenWindow />
+{#if MenuModals}<MenuModals part="outside" />{/if}
 <MeshJobsCard />
 
 <!-- the editor chrome: hidden while playing, and for good in an embed (29-E) -->
@@ -144,13 +175,11 @@
 <SidebarStrips />
 <SidebarHandles />
 <MenuSettings />
-<SessionsManager />
+{#if MenuModals}<MenuModals part="chrome" />{/if}
 <CheckpointSaveDialog />
 {#if checkpointsWanted}
 	{#await import('./menu/checkpoints/CheckpointTimeline.svelte') then m}<m.default />{/await}
 {/if}
-<TemplatesModal />
-<CharacterPanel />
 <ViewportMenu />
 {#if MeshEditPopup}<MeshEditPopup />{/if}
 <MarqueeOverlay />

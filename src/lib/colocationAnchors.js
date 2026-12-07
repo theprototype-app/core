@@ -52,7 +52,7 @@ import {
 } from './colocation';
 import { calibrating, worldGrabActive } from './colocationCalibrate';
 import { forgetNudge } from './colocationNudge';
-import { registerVRFrameHook } from './vrControls';
+import { registerVRFrameHook } from './vr/hooks.js';
 import { safeStorage } from './safeStorage';
 import {
 	sessionContext,

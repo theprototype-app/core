@@ -2168,7 +2168,7 @@ position={[0, 2, 3]}
 <!-- 94 SP1 (94-routes Q2 F2): the VR AI panel is an editing tool — a lazy chunk in the editor (it still
      mounts at boot: it registers the VR menu's AI entry) and absent from the play entry, whose boot it
      filled with the whole AI stack (providers, speech-to-text) -->
-{#if !playEntry}{#await import('./play/VRAiPanel.svelte') then m}<m.default />{/await}{/if}
+{#if !playEntry && $vrControlsModule}{#await import('./play/VRAiPanel.svelte') then m}<m.default />{/await}{/if}
 {#if $vrEditMenuOpen}{#await import('./play/VREditMenu.svelte') then m}<m.default />{/await}{/if}
 {#if $vrSnapMenuOpen}{#await import('./play/VRSnapMenu.svelte') then m}<m.default />{/await}{/if}
 <!-- 92-dialogue (GC6): an open talk in a headset is a world-locked panel (lazy) -->

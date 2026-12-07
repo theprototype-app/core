@@ -36,7 +36,7 @@ import {
 	peerHandStyle,
 	pokeScene
 } from '../../stores/sceneStore';
-import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems } from '../vrRadialMenu';
+import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef } from '../vrRadialMenu';
 import { registerSettingsRings } from './settingsRings.js';
 import { activateVRSetting, vrSettingsPage, openVRSettingsPage, cycleBinding, vrSettingsCursor, openVRSettingsSearch } from './settingsSchema.js';
 import { perfStatsShown } from '../fpsMeter';
@@ -94,6 +94,7 @@ import { controllerRay } from './pointer.js';
 import { boxSelectEnd, beginStretch, commitStretch } from './tools.js';
 import { handleAiAction } from './aiPanel.js';
 import { closeDollhouse } from './dollhouse.js';
+import * as sculptNs from './sculpt.js';
 import { startVRSculpt } from './sculpt.js';
 import { playEntry } from '../play/playEntry.js';
 import { pointerHand } from './bindings.js'; // 53 (A7): the one controller when one-handed
@@ -827,3 +828,4 @@ function handleSettingsPanelAction(key) {
 // 36: the Settings rings (built from the settings table) — registered here, where the settings' own
 // modules (faceEdit, meshEdit, voiceChat…) are already loaded
 registerSettingsRings();
+primeSculptRef(sculptNs); // vr-editor-chunk: the brush wheels' synchronous reads (vrRadialMenu no longer primes it)

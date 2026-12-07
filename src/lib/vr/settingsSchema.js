@@ -36,9 +36,8 @@ import { customShadersOnQuest, setCustomShadersOnQuest } from '../shaderCodeReac
 import { pivotMode } from '../multiTransform'; // 37 R1: the selection's pivot point
 import { openVRKeyboard } from '../vrKeyboard';
 import { renderer } from './core.js';
-import { applyVRFrameRate } from './input.js';
+import { vrControlsModule } from '../vrControlsLazy.js'; // vr-editor-chunk: the schema is editor boot (Settings), the controls it acts on are not
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
-import { recenterView } from './locomotion.js'; // 53 (A7)
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vrHudPrefs';
 import { vrBindings, resetBindings, mirrorBindings, isLeftHanded, VR_ACTIONS, CONTROLS_FOR, bindingOf, setBinding, actionInfo, controlName } from './bindings.js';
 
@@ -195,7 +194,7 @@ export const VR_SETTINGS = [
 	},
 	{ id: 'heightReset', page: 'body', label: 'Reset height', icon: 'rotate-ccw', kind: 'action', run: () => vrHeightOffset.set(0), desktop: false },
 	// 53 (A7): seated players re-measure where they sit and face forward (the game's spawn, if any)
-	{ id: 'recenter', page: 'body', label: 'Recenter', icon: 'compass', kind: 'action', run: () => recenterView(), desktop: false, keywords: ['recentre', 'reset view', 'seated', 'forward'] },
+	{ id: 'recenter', page: 'body', label: 'Recenter', icon: 'compass', kind: 'action', run: () => get(vrControlsModule)?.recenterView?.(), desktop: false, keywords: ['recentre', 'reset view', 'seated', 'forward'] },
 	// ---- Controls
 	{
 		id: 'menuHand',
@@ -289,7 +288,7 @@ export const VR_SETTINGS = [
 		get: () => get(vrTargetHz),
 		set: (v) => {
 			vrTargetHz.set(String(v));
-			applyVRFrameRate();
+			get(vrControlsModule)?.applyVRFrameRate?.(); // no controls loaded = no headset session to retarget
 		},
 		keywords: ['hz', 'frame rate', '120'],
 		note: '120 Hz needs the headset’s own 120 Hz setting'
@@ -667,3 +666,4 @@ export function neighbourTab(page, dir) {
 	const i = Math.max(0, VR_PANEL_TABS.findIndex((t) => t.id === page));
 	return VR_PANEL_TABS[(i + (dir < 0 ? VR_PANEL_TABS.length - 1 : 1)) % VR_PANEL_TABS.length].id;
 }
+

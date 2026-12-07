@@ -23,7 +23,7 @@ import { skipTargets, applyProps, releaseProps } from '../propPlayback';
 import { objectsGroup, worldRig } from '../../stores/sceneStore';
 import { holdCamera } from '../sequencePlayer';
 import { safeStorage } from '../safeStorage';
-import { registerDebugHook } from '../debugHooks';
+import { registerDebugHook } from '../debugHookRegistry.js';
 import { showToast, peers } from '../../stores/appStore';
 import { postStackFor, addPostEffect, POST_SCENE_KEY } from '../scenePost';
 import {

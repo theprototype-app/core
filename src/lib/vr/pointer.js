@@ -31,7 +31,7 @@ import { peerColor } from '../lockControl';
 import { helpersHidden } from '../helperLayer';
 import { renderer, raycaster, tempMatrix, withRayCamera } from './core.js';
 export { withRayCamera }; // play-diet-195: lives in core.js
-import { panelGroupProviders } from './hooks.js';
+import { panelGroupProviders, overlayPanels } from './hooks.js';
 import { controllerIndexFor } from './input.js';
 import {
 	vrMenuGroup,
@@ -187,24 +187,8 @@ function openPanelGroups() {
 	return list;
 }
 
-/** 31 K2: module-registered VR panels (api.vrPanel) @type {Set<any>} */
-const overlayPanels = new Set();
-/**
- * 31 K2: make a module's object a VR PANEL — drawn over the scene like core's panels, and
- * a beam end. Returns the undo. @param {any} object @returns {() => void}
- */
-export function registerOverlayPanel(object) {
-	if (!object) return () => {};
-	overlayPanels.add(object);
-	overlayPanel(object);
-	return () => {
-		overlayPanels.delete(object);
-	};
-}
-/** 34 R6: the registered module panels (the lifecycle contract checks a module's go with it) */
-export function overlayPanelsDebug() {
-	return [...overlayPanels];
-}
+// vr-editor-chunk: registerOverlayPanel lives in hooks.js (the boot half), re-exported here
+export { registerOverlayPanel, overlayPanelsDebug } from './hooks.js';
 /** @type {any} */ let depthSentinel = null;
 /**
  * 31 K2 (U4): every open panel draws OVER the scene — see vrPanelOverlay.js for why a depth

@@ -268,3 +268,64 @@ export function callUpgraded(def, shape, args) {
 	const fn = def.eval ?? def.run;
 	return fn.call(undefined, bag.inputs, def.params ?? bag.params, bag);
 }
+
+/**
+ * Rename an input: the KEY (the name the code reads) changes, the `id` (the wire handle) stays, and
+ * every read of it in the function is rewritten by position (AST, no text search). Refuses, never
+ * guesses: a computed read (`inputs[k]`), `inputs` passed along, or a nested scope that redeclares it.
+ * @returns {{ ok: true, code: string } | { ok: false, reason: string }}
+ */
+export function renameInput(code, from, to) {
+	if (!IDENT.test(to)) return { ok: false, reason: 'not-an-identifier' };
+	const shape = parseNodeModule(code);
+	if (!shape.ok) return { ok: false, reason: shape.error };
+	if (!shape.inputs.some((s) => s.name === from)) return { ok: false, reason: 'no-such-input' };
+	if (shape.inputs.some((s) => s.name === to)) return { ok: false, reason: 'name-taken' };
+	const ast = parse(code, { ...OPTS, sourceType: 'module' });
+	const obj = ast.body[0].declaration.arguments[0];
+	const edits = [];
+	let reason = '';
+	for (const p of obj.properties) {
+		const k = p.key?.name ?? p.key?.value;
+		if (k === 'inputs') {
+			const sp = p.value.properties.find((q) => (q.key.name ?? q.key.value) === from);
+			const spec = sp.value.type === 'ObjectExpression' ? sp.value : null;
+			const hasId = spec?.properties.some((q) => (q.key.name ?? q.key.value) === 'id');
+			// the id was implicit (= the name): make it explicit BEFORE the name changes, so the wire keeps its handle
+			if (spec && !hasId) edits.push([spec.start + 1, spec.start + 1, ` id: ${JSON.stringify(from)},`]);
+			else if (!spec) edits.push([sp.value.start, sp.value.end, `{ id: ${JSON.stringify(from)}, type: ${code.slice(sp.value.start, sp.value.end)} }`]);
+			edits.push([sp.key.start, sp.key.end, to]);
+		}
+		if (k !== 'eval' && k !== 'run') continue;
+		const fn = p.value;
+		const arg = fn.params[0];
+		if (!arg || arg.type !== 'Identifier') { reason ||= 'inputs-argument-is-a-pattern'; continue; }
+		const name = arg.name;
+		walk(fn.body, (n, parent, key) => {
+			if (n.type === 'VariableDeclarator' || isFn(n)) {
+				const ids = n.type === 'VariableDeclarator' ? [n.id] : n.params;
+				for (const id of ids) walk(id, (x) => { if (x.type === 'Identifier' && x.name === name) reason ||= 'inputs-redeclared'; });
+			}
+			if (n.type !== 'Identifier' || n.name !== name) return;
+			if (parent.type === 'MemberExpression' && key === 'property' && !parent.computed) return;
+			if (parent.type === 'Property' && key === 'key' && !parent.computed && !parent.shorthand) return;
+			if (parent.type === 'MemberExpression' && key === 'object') {
+				if (!parent.computed) { if (parent.property.name === from) edits.push([parent.property.start, parent.property.end, to]); }
+				else { const v = literalOf(parent.property); if (typeof v !== 'string') reason ||= 'dynamic-input-access'; else if (v === from) edits.push([parent.property.start, parent.property.end, JSON.stringify(to)]); }
+			} else if (parent.type === 'VariableDeclarator' && key === 'init' && parent.id.type === 'ObjectPattern') {
+				for (const q of parent.id.properties) {
+					if (q.type === 'RestElement' || q.computed) { reason ||= 'dynamic-input-access'; continue; }
+					if ((q.key.name ?? q.key.value) !== from) continue;
+					// `{ speed }` -> `{ pace: speed }`: the local binding keeps its name, only the read moves
+					edits.push(q.shorthand ? [q.start, q.end, `${to}: ${code.slice(q.value.start, q.value.end)}`] : [q.key.start, q.key.end, to]);
+				}
+			} else reason ||= 'inputs-escapes';
+		});
+	}
+	if (reason) return { ok: false, reason };
+	let out = code;
+	for (const [s, e, t] of edits.sort((a, b) => b[0] - a[0] || b[1] - a[1])) out = out.slice(0, s) + t + out.slice(e);
+	const back = parseNodeModule(out);
+	if (!back.ok || back.problems.length) return { ok: false, reason: 'rename produced a module that does not parse' };
+	return { ok: true, code: out };
+}

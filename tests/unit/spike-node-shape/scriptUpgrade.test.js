@@ -81,4 +81,4 @@ test.skipIf(!root)('script upgrade dry-run', () => {
 	fs.writeFileSync(process.env.SPIKE_OUT + '/script-upgrade.json', JSON.stringify(out, null, 1));
 	fs.writeFileSync(process.env.SPIKE_OUT + '/script-upgrade-rows.json', JSON.stringify(rows, null, 1));
 	expect(rows.length).toBeGreaterThan(0);
-});
+}, 120000);

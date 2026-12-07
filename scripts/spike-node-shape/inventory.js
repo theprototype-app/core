@@ -19,7 +19,9 @@ export function readSession(file) {
 export function graphsOf(p) {
 	const out = [];
 	if (p.graphs && typeof p.graphs === 'object') for (const [k, g] of Object.entries(p.graphs)) out.push({ key: k, nodes: g?.nodes ?? [], edges: g?.edges ?? [] });
-	if (Array.isArray(p.nodes) && p.nodes.length) out.push({ key: '(top)', nodes: p.nodes, edges: p.edges ?? [] });
+	// the top-level nodes / edges are a MIRROR of graphs.scene in today's saves: count them only when they are not
+	const ids = new Set(out.flatMap((g) => g.nodes.map((n) => n.id)));
+	if (Array.isArray(p.nodes) && p.nodes.length && !p.nodes.every((n) => ids.has(n.id))) out.push({ key: '(top)', nodes: p.nodes, edges: p.edges ?? [] });
 	return out;
 }
 export function classify(type) {

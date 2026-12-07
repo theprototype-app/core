@@ -7,10 +7,10 @@
 // The module PUBLISHES ITSELF (vrControls.js sets vrControlsModule in its body), so every path that loads
 // the chunk -- this loader, the AR table entry, a lazy panel that imports it -- arms Scene's handlers.
 // The Enter VR press stays synchronous (the browser needs that): the load starts when the Enter VR / AR choice is
-// shown (playMode), and the play boot also primes it in the background right after boot (sdk/refs.js,
-// gameShellWire.js, gameFeelActions.js), so the chunk is OFF THE BOOT PATH but still fetched by a flat-screen
-// player. A session that begins before it arrived runs input-less until it does (Scene's onsessionstart), and is
-// ended if the chunk cannot be fetched at all.
+// shown (playMode). vr-primes-out (#973): nothing else primes it -- the boot modules that keep a ref (sdk/refs.js,
+// gameShellWire.js, gameFeelActions.js) take it via whenVRControls -- so a flat-screen player never fetches it.
+// A session that begins before it arrived runs input-less until it does (Scene's onsessionstart), and is ended if
+// the chunk cannot be fetched at all.
 // NOT a leaf: vrBootKeep.js below statically imports ~23 modules (prefabs, placeDrag, tours, ...).
 import { writable, get } from 'svelte/store';
 

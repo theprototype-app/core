@@ -248,6 +248,54 @@ describe('classifyBootModules', () => {
 		});
 	});
 
+	describe('vr-bootkeep-shrink: /play loads every player makes right after boot (AFTER_BOOT)', () => {
+		// a and b are small editor boot modules. On /play the VR controls (primed after boot by the SDK's refs.js)
+		// fetch both; la, a player's own lazy load, also fetches a, and lb (when asked) fetches b alone
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const REFS = '/r/src/lib/sdk/refs.js';
+		const VRC = '/r/src/lib/vrControls.js';
+		const mk = ({ bPrimed = true, kit = false } = {}) =>
+			graph(
+				{
+					[N(2)]: [['/r/src/a.js', '/r/src/b.js']],
+					[N(3)]: [[PLAY]],
+					[PLAY]: [[REFS], ['/r/src/la.js', '/r/src/lb.js']],
+					[REFS]: [[], [VRC]],
+					[VRC]: [bPrimed ? ['/r/src/a.js', '/r/src/b.js'] : ['/r/src/a.js']],
+					'/r/src/a.js': [[], [], 10],
+					'/r/src/b.js': [[], [], 10],
+					'/r/src/la.js': [['/r/src/a.js']],
+					'/r/src/lb.js': [bPrimed ? [] : ['/r/src/b.js']],
+					...(kit ? { [N(4)]: [[], ['/r/src/lc.js', '/r/src/ld.js']], '/r/src/lc.js': [['/r/src/a.js']], '/r/src/ld.js': [['/r/src/b.js']] } : {})
+				},
+				kit ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]
+			);
+		const same = (g, opts) => {
+			const { names } = classifyBootModules(g, { mergeBelow: 1000, ...opts });
+			return names.get('/r/src/a.js') === names.get('/r/src/b.js');
+		};
+		it('merges two groups the primed VR controls both fetch, though a player load fetches only one', () => {
+			expect(same(mk())).toBe(true);
+			// named for play-entry's allow list, not after its largest module
+			expect(classifyBootModules(mk(), { mergeBelow: 1000 }).names.get('/r/src/a.js')).toBe('vrBootShare');
+			// TP_BOOT_CHUNKS_VR=0, and the exact rule, keep them apart
+			expect(same(mk(), { afterBoot: null })).toBe(false);
+			expect(same(mk(), { relax: false })).toBe(false);
+		});
+		it('keeps them apart when the primed load fetches only one of them', () => {
+			expect(same(mk({ bPrimed: false }))).toBe(false);
+		});
+		it('a load is primed only through refs.js booting on the page (the same import from elsewhere is not)', () => {
+			const g = mk();
+			g.modules.get(PLAY).imports = [];
+			g.modules.get(PLAY).dynamicImports.push(VRC);
+			expect(same(g)).toBe(false);
+		});
+		it('the growth cap still holds on every other page', () => {
+			expect(same(mk({ kit: true }))).toBe(false);
+		});
+	});
+
 	it('names a group after its largest module, the way rolldown names a chunk', () => {
 		const g = graph({
 			[N(2)]: [['/r/src/addObjects.js', '/r/src/tiny.js']],
@@ -270,7 +318,7 @@ describe('classifyBootModules', () => {
 describe('player primes: one list for the build and play-entry', () => {
 	const fs = require('node:fs');
 	const path = require('node:path');
-	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
+	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
 	/** the names an alternation pattern `(?:a|b|c)` lists, separators normalised to '/' */
 	const alternation = (re) => {
 		const m = /\(\?:([^()]*)\)/.exec(re.source);
@@ -294,11 +342,11 @@ describe('player primes: one list for the build and play-entry', () => {
 		expect(PLAYER_PRIMES.test('/r/src/lib/waterActions.js')).toBe(false);
 	});
 
-	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names', () => {
+	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names + the VR controls\' boot share', () => {
 		const re = runtimePrimesPattern();
-		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS].sort());
+		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS, AFTER_BOOT_CHUNK].sort());
 		expect(PLAYER_PRIME_CHUNKS).toEqual(PLAYER_PRIME_MODULES.map((m) => path.basename(m)));
-		for (const c of PLAYER_PRIME_CHUNKS) {
+		for (const c of [...PLAYER_PRIME_CHUNKS, AFTER_BOOT_CHUNK]) {
 			expect(re.test(c)).toBe(true);
 			expect(re.test(`${c}2`)).toBe(false);
 			expect(re.test(`x${c}`)).toBe(false);

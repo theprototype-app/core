@@ -20,6 +20,41 @@ import { sessionNow } from '../sessionClock.js';
 const NAME = /^[A-Za-z_][\w-]{0,63}$/;
 const MAX_SOURCE = 40_000;
 
+/** the smallest source that loads: what an empty `source` is told to send */
+export const MINIMAL_SOURCE = `export default behaviour({
+  name: 'Counter',
+  state: { n: 0 },
+  inputs: ['hit'],
+  outputs: ['n'],
+  on: { hit() { this.state.n += 1; } }
+});`;
+
+/** rule-by-message fixes: [pattern on the source line, what to write instead] */
+const FIXES = [
+	[/Math\s*\.\s*random/, 'use this.rand() (0..1), this.randInt(a, b) or this.pick(list)'],
+	[/Date\s*\.\s*now|new\s+Date|performance\s*\.\s*now|\bDate\s*\(/, 'use this.now() for the clock'],
+	[/setTimeout|setInterval/, "use this.after(seconds, 'methodName') and put the work in a method of the module"],
+	[/localStorage|sessionStorage|indexedDB/, 'keep it in this.state.<name> (state is shared and saved)'],
+	[/\b(document|window|globalThis)\b/, 'a behaviour has no DOM: read and drive the scene through this.kit / this.find(glob) and emit outputs'],
+	[/\bfetch\b/, 'no network access: pass data in as params or state'],
+	[/\b(eval|new\s+Function|import\s*\()/, 'no run-time code loading: write the logic out in the module']
+];
+
+/**
+ * ONE next call from a refusal: the first issue's line, its text, its rule and a corrected snippet.
+ * @param {string} source @param {{line: number, message: string, rule?: string}[]} issues
+ */
+export function lintHint(source, issues) {
+	const first = issues[0];
+	const lines = source.split('\n');
+	const text = (lines[first.line - 1] ?? '').trim().slice(0, 160);
+	const fix = FIXES.find(([re]) => re.test(text) || re.test(first.message))?.[1];
+	let hint = 'first issue: line ' + first.line + (first.rule ? ' [' + first.rule + ']' : '') + ': ' + first.message + (text ? ' -- `' + text + '`' : '');
+	if (fix) hint += '. Fix: ' + fix;
+	if (!/export\s+default\s+behaviour\s*\(/.test(source)) hint += '. The source must be `export default behaviour({ ... })`, for example:\n' + MINIMAL_SOURCE;
+	return hint;
+}
+
 /** Tool schemas, or [] when behaviours are not in this build. @returns {any[]} */
 export function behaviourToolSchemas() {
 	const host = behaviourHost();
@@ -49,6 +84,7 @@ export function behaviourToolSchemas() {
 					properties: {
 						name: { type: 'string', description: 'a short unique name, letters/digits/_/-' },
 						target: { type: 'string', description: '"scene" (default) or an object uuid the behaviour belongs to' },
+						replace: { type: 'boolean', description: 'true = if a behaviour of this name exists, replace its source (same as edit_behaviour)' },
 						source
 					},
 					required: ['name', 'source']
@@ -95,7 +131,7 @@ function readArgs(args) {
 	const name = String(args?.name ?? '').trim();
 	const source = typeof args?.source === 'string' ? args.source : '';
 	if (!NAME.test(name)) return { error: 'name must be 1-64 letters/digits/_/- starting with a letter, got ' + JSON.stringify(args?.name) };
-	if (!source.trim()) return { error: 'source is empty — pass the whole behaviour module' };
+	if (!source.trim()) return { error: 'source is empty — pass the whole module as `source` in the same call as `name`. The smallest valid one:\n' + MINIMAL_SOURCE + '\nThen add your own state, inputs, outputs and on-handlers to it.' };
 	if (source.length > MAX_SOURCE) return { error: 'source is ' + source.length + ' chars; the limit is ' + MAX_SOURCE };
 	return { name, source };
 }
@@ -133,19 +169,34 @@ export async function behaviourTool(tool, args) {
 	const issues = await lintBehaviour(read.source);
 	if (issues.length)
 		return {
-			error: 'the behaviour was NOT applied: ' + issues.length + ' lint issue(s) — fix them and call ' + tool + ' again',
+			error: 'the behaviour was NOT applied: ' + issues.length + ' lint issue(s) — ' + lintHint(read.source, issues) + '. Fix every line in issues[] and call ' + tool + ' again with the whole source',
 			issues
 		};
 	const since = sessionNow();
 	try {
+		// a name that is taken: say which behaviour it is and how to change it, in one next call
+		let mode = tool;
+		if (tool === 'create_behaviour' && typeof host.read === 'function') {
+			const have = host.read(read.name);
+			if (typeof have === 'string') {
+				if (args?.replace !== true) {
+					const id = typeof host.find === 'function' ? host.find(read.name)?.id : undefined;
+					return {
+						error: 'a behaviour named "' + read.name + '" already exists' + (id ? ' (id ' + id + ')' : '') + ' — call edit_behaviour with name "' + read.name + '" and the whole new source, or call create_behaviour again with replace: true. Its source now starts:\n' + have.split('\n').slice(0, 12).join('\n').slice(0, 600),
+						...(id ? { id } : {})
+					};
+				}
+				mode = 'edit_behaviour';
+			}
+		}
 		const result =
-			tool === 'create_behaviour'
+			mode === 'create_behaviour'
 				? await host.create(read.name, read.source, { target: typeof args?.target === 'string' ? args.target : 'scene' })
 				: await host.edit(read.name, read.source);
 		if (result && typeof result === 'object' && result.error) return { error: String(result.error) };
 		// 55 (41's research): the node id + its sockets (inputs = event sockets in; outputs = state values / emits)
 		const row = { name: read.name, ...(result?.id ? { id: result.id } : {}), ...(result?.target ? { target: result.target } : {}), ...(result?.inputs ? { inputs: result.inputs.map((/** @type {any} */ i) => i.name), outputs: result.outputs } : {}) };
-		const done = { [tool === 'create_behaviour' ? 'created' : 'updated']: [row] };
+		const done = { [mode === 'create_behaviour' ? 'created' : 'updated']: [row] };
 		// 55 (41's gem test): a behaviour that loads and then THROWS (a bare findAll(), a typo in a
 		// handler) used to read as success here and "running" in list_scene. Watch its first moments
 		// (its start/load handlers run then, on whichever peer is the authority) and report what failed.

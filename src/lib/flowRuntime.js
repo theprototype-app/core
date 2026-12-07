@@ -99,17 +99,9 @@ import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedHook.js';
-// 102b-embed row 16: Set Variant's LOCAL switch (showVariantLocal) lives in the LAZY materialVariants
-// chunk: a dynamic import, so neither boot carries it (and the history <-> flowRuntime TDZ family
-// never sees a static edge). A graph holding a Set Variant node primes the load (rebuild, below).
-/** @type {any} */
-let variantsModule = null;
-/** @type {Promise<any> | null} */
-let variantsLoading = null;
-function loadVariantsModule() {
-	variantsLoading ??= import('./materialVariants.js').then((m) => (variantsModule = m));
-	return variantsLoading;
-}
+import { lazyOnce } from './lazyOnce.js';
+// 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
+const withVariants = lazyOnce(() => import('./materialVariants.js'));
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
@@ -563,8 +555,7 @@ function rebuildRuntimeGraph() {
 	addCopyInstances();
 	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
 	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
-	// 102b-embed row 16: the same for Set Variant's lazy chunk
-	if (!variantsModule && nodes.some((n) => n.type === 'setvariant')) void loadVariantsModule();
+	if (nodes.some((n) => n.type === 'setvariant')) withVariants(() => {}); // primes its lazy chunk
 }
 
 /** 92-correct row 2: the copies that run an instance of their template's flow, and the key of that set */
@@ -2447,16 +2438,7 @@ function updateGameNodes(time, ctx) {
 		} else if (type === 'setvariant') {
 			// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
 			const name = String(data.variant ?? '').trim();
-			const targets = Array.isArray(data.object) ? data.object : [data.object];
-			const show = (/** @type {any} */ m) => {
-				if (!name || !sceneObjects) return;
-				for (const uuid of targets) {
-					const object = typeof uuid === 'string' && uuid ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
-					if (object) m.showVariantLocal(object, name);
-				}
-			};
-			if (variantsModule) show(variantsModule);
-			else if (name) void loadVariantsModule().then(show);
+			if (name && sceneObjects) withVariants((m) => m.showVariantNodes(sceneObjects, data.object, name));
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence

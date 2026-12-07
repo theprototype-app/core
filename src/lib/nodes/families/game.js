@@ -10,6 +10,8 @@ import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
 import { pageEventValues, EMBED_NAME_MAX } from '../../embedHook.js';
+/** the name field of the two page nodes (a name Publish > Embed lists as public) @param {string} placeholder @param {string} verb */
+const pageName = (placeholder, verb) => ({ key: 'name', kind: 'text', placeholder, maxLength: EMBED_NAME_MAX, doc: `the event name the web page ${verb}; list it as public in Publish > Embed` });
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 
 /** 102b-hud: the Game Value node's sources (the select's order) */
@@ -311,36 +313,32 @@ export default {
 			type: 'onpageevent',
 			label: 'On Page Event',
 			defaults: { name: 'buy', pulse: 0.3 },
-			params: [{ key: 'name', kind: 'text', placeholder: 'buy', maxLength: EMBED_NAME_MAX, doc: 'the event name the web page sends; it must be listed as public in Publish > Embed' }],
-			note: 'Fires when the web page around an embedded copy of this scene sends this event.',
+			params: [pageName('buy', 'sends')],
+			note: 'Fires when the embedding web page sends this event.',
 			sockets: { out: 'event', outHandles: { value: 'any' } },
 			card: 'AnimationNode',
-			eval(node, ctx, rt) {
-				return { __default: shared.evalPulseWindow(node, ctx, rt), __handles: { value: pageEventValues.get(node.id) ?? 0 } };
-			}
+			eval: (node, ctx, rt) => ({ __default: shared.evalPulseWindow(node, ctx, rt), __handles: { value: pageEventValues.get(node.id) ?? 0 } })
 		},
 		{
 			type: 'sendtopage',
 			label: 'Send to Page',
 			defaults: { name: 'added', value: 0 },
 			inputs: ['trigger', 'value'],
-			inputLabels: { value: 'value — a number or words for the page' },
-			params: [{ key: 'name', kind: 'text', placeholder: 'added', maxLength: EMBED_NAME_MAX, doc: 'the event name the web page hears; it must be listed as public in Publish > Embed' }],
-			note: 'Tells the web page around an embedded copy of this scene. Does nothing in the editor.',
+			inputLabels: { value: 'value' },
+			params: [pageName('added', 'hears')],
+			note: 'Tells the embedding web page. Not in the editor.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
 			card: 'AnimationNode'
 		},
-		// 102b-embed (row 16): SET VARIANT — show one of an object's saved material variants (Inspector >
-		// Material > Variants). LOCAL per peer like Set Active Camera: every peer sees the same trigger, so
-		// nothing is sent and nothing is saved; the editor's own switch (Inspector) is the saved one.
+		// 102b-embed (row 16): Set Variant, LOCAL per peer like Set Active Camera (Inspector > Variants)
 		{
 			type: 'setvariant',
 			label: 'Set Variant',
 			defaults: { variant: '' },
 			inputs: ['trigger', 'object', 'variant'],
-			inputLabels: { object: 'object — the one holding the variants', variant: 'variant — a name (else the field)' },
-			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'the variant name, as listed in Inspector > Variants' }],
-			note: 'Shows a saved material variant on the wired object when triggered.',
+			inputLabels: { object: 'object', variant: 'variant' },
+			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'a name from Inspector > Variants' }],
+			note: 'Shows a saved variant on the wired object.',
 			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
 			card: 'AnimationNode'
 		},

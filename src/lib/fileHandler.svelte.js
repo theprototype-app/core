@@ -182,19 +182,11 @@ function draftsLeftOut(roots) {
 }
 
 /** 102b-embed row 16: KHR_materials_variants lives in the LAZY materialVariants chunk (neither boot
- * carries it). An export whose roots hold saved looks loads it first; once loaded every export
- * registers the plugin (it writes nothing for an object without looks). @type {any} */
+ * carries it); the first export loads it, then every export registers the plugin (it writes nothing
+ * for an object without looks). @type {any} */
 let variantsChunk = null;
-/** @param {any[]} roots @returns {Promise<void> | null} null = nothing to wait for */
-function variantsChunkFor(roots) {
-	if (variantsChunk) return null;
-	let any = false;
-	for (const root of roots)
-		root?.traverse?.((/** @type {any} */ object) => {
-			if (object.userData?.variants) any = true;
-		});
-	return any ? import('$lib/materialVariants.js').then((m) => void (variantsChunk = m)) : null;
-}
+/** @returns {Promise<void> | null} null = loaded already */
+const variantsChunkFor = () => (variantsChunk ? null : import('$lib/materialVariants.js').then((m) => void (variantsChunk = m)));
 /** @template T @param {T} exporter @returns {T} */
 const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(exporter) : exporter);
 
@@ -206,7 +198,7 @@ const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(e
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
-	const waitVariants = variantsChunkFor(Array.isArray(input) ? input : [input]); // 102b-embed row 16
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
 	if (waitVariants) return void waitVariants.then(() => exportGltf(format, input, opts));
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
 	// carries its BASE material (parkAnimatedAtBase parks ours) and the graph is left
@@ -312,7 +304,7 @@ function exportGltf(format, input, opts = {}) {
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
-	const waitVariants = variantsChunkFor((Array.isArray(roots) ? roots : [roots]).filter(Boolean)); // 102b-embed row 16
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
 	if (waitVariants) return waitVariants.then(() => gltfBytesFor(roots, opts));
 	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);

@@ -176,6 +176,25 @@ export function variantsDebug(uuid) {
 /** 102b-embed row 16: what Set Variant last showed on a holder @type {WeakMap<any, {mats: any, material: any}>} */
 const variantShown = new WeakMap();
 
+/** a peer's `variants` message, after wireValidate's shape check: the full check, then the write; true = written
+ * @param {any} root @param {string} uuid @param {any} variants */
+export function setVariantsMessage(root, uuid, variants) {
+	const clean = variants === null ? null : normalizeVariants(variants);
+	const mesh = root.getObjectByProperty('uuid', uuid);
+	if ((variants !== null && !clean) || !mesh) return false;
+	if (clean) mesh.userData.variants = clean;
+	else delete mesh.userData.variants;
+	return true;
+}
+
+/** Set Variant node: show the look on each wired object @param {any} root @param {any} objects @param {string} name */
+export function showVariantNodes(root, objects, name) {
+	for (const uuid of Array.isArray(objects) ? objects : [objects]) {
+		const object = typeof uuid === 'string' && uuid ? root.getObjectByProperty('uuid', uuid) : null;
+		if (object) showVariantLocal(object, name);
+	}
+}
+
 /**
  * 102b-embed row 16: show a saved material variant on THIS device: no undo, no message (every peer
  * runs the same replicated graph and sees the same trigger). Each mesh's payload goes through the

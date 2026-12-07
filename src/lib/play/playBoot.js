@@ -19,7 +19,6 @@
 //
 // `?s=<id>` is loaded by the cloud plugin's deep link (unchanged); `?scene=<url>` (a .tpscene that
 // is not a community record) is loaded here through the editor's own `loadRemoteScene`.
-import { get } from 'svelte/store';
 import { globalRenderer, isLocked } from '../../stores/sceneStore';
 import { sessionHost } from '../connectionState';
 import { embedOpenUrl, embedSceneId } from '../playMode';

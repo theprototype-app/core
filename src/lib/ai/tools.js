@@ -68,7 +68,7 @@ import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool, listReferences
 export { traceForPerson } from './referenceTools.js'; // 110 row 3: the Trace button (Reference images window) runs the AI's trace
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose, radiansOf } from './shapeBatchCore.js';
+import { shapePose, radiansOf, physicsFieldsRefusal } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags, SHADOW_SCHEMA } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
@@ -952,6 +952,8 @@ async function updateOne(spec) {
 	}
 	/** @type {string[]} */
 	const errors = [];
+	const physicsWhy = physicsFieldsRefusal(spec);
+	if (physicsWhy) errors.push(physicsWhy);
 	// 85b S5: where it was, in case the move would put it inside a headset wearer
 	const was = { position: object.position.toArray(), rotation: [object.rotation.x, object.rotation.y, object.rotation.z], scale: object.scale.toArray() };
 	const moves = ['position', 'rotation', 'scale', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);

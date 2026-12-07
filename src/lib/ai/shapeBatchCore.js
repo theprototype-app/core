@@ -108,3 +108,15 @@ export function checkShapes(shapes) {
 	});
 	return errors.length ? { error: errors[0], errors } : { entries };
 }
+
+// agent-tool-gaps (1): physics fields on update_objects were dropped with ok:true (nested `physics: {...}`, dotted
+// `"physics.mass"`, or a bare `mass`). They are refused by name and pointed at set_physics (or set {"physics.<field>"}).
+const UPDATE_PHYSICS_KEYS = ['mass', 'restitution', 'bounciness', 'friction', 'collider', 'sensor', 'float', 'density', 'buoyancy', 'waterDrag', 'gravityScale', 'linearDamping', 'angularDamping', 'freeze', 'ccd'];
+/** @param {Record<string, any>} spec @returns {string | null} */
+export function physicsFieldsRefusal(spec) {
+	const keys = Object.keys(spec ?? {}).filter(
+		(k) => k === 'physics' || k.startsWith('physics.') || UPDATE_PHYSICS_KEYS.includes(k) || (k === 'mode' && ['auto', 'static', 'dynamic', 'kinematic'].includes(String(spec[k]).toLowerCase()))
+	);
+	if (!keys.length) return null;
+	return keys.join(', ') + ': not applied, update_objects does not set physics. Use set_physics {updates: [{uuid, mode: "dynamic", mass: 2, friction: 0.5}]} (or set {"physics.mass": 2} here)';
+}

@@ -1359,7 +1359,7 @@ export function sendObjects(peerId, element, opts = {}) {
     // approvals 400ms apart both counted into it: the second joiner was told to expect
     // the first joiner's objects too and its progress bar read "12/40" forever, while
     // `count` itself was the RUNNING TOTAL rather than this send's.
-    const uuidList = [];
+    const uuidList = /** @type {string[]} */ ([]);
     const count = countObjects(element, uuidList);
     console.log("Sending " + count + " objects to " + peerId);
 
@@ -1392,7 +1392,12 @@ export function sendObjects(peerId, element, opts = {}) {
         // every transform synchronously, so restore right after.
         const restore = parkAnimatedAtBase();
         try {
-            sendObject(conn, element, groupid, opts);
+            // late-joiner-longtask: send what the `loading` line above announced, i.e. what we held when we were
+            // ASKED, not what we hold now. An empty joiner asked by its host used to wait out this timer while the
+            // host's scene landed and then serialise it all straight back (up to ~480 toJSON + msgpack in one task,
+            // 150-250 ms on the joiner at CPU x4, the late-joiner-scale row-1 long task), under a `loading 0` header.
+            // Whatever arrived or was made since travels on its own message.
+            sendObject(conn, element, groupid, { ...opts, onlyUuids: new Set(uuidList) });
         } finally {
             restore();
         }
@@ -1477,13 +1482,17 @@ export function healObjectTo(conn, uuid) {
 
 /**
  * @param {any} conn @param {any} element @param {string|undefined} groupuuid
- * @param {{override?: boolean}} [opts] see `sendObjects` — threaded through EVERY
- *   recursive call, because a subtree of an arrival heal is still an arrival heal.
+ * @param {{override?: boolean, onlyUuids?: Set<string>}} [opts] see `sendObjects` — threaded through EVERY
+ *   recursive call, because a subtree of an arrival heal is still an arrival heal. `onlyUuids`: send only the
+ *   top-level children named (what a handshake reply announced); absent = every child.
  */
 export function sendObject(conn, element, groupuuid, opts = {}) {
     // spread into every outgoing message: present only for an arrival heal, so an
     // ordinary handshake reply stays byte-identical (the `labels`-when-empty precedent)
     const heal = opts.override ? { override: true } : {};
+    // `onlyUuids` picks among the TOP-LEVEL children only: the walk recurses into a mesh's children, which
+    // countObjects never lists, so a filter below the top would drop them
+    const below = opts.onlyUuids ? { ...opts, onlyUuids: undefined } : opts;
     let objects = [];
     let test = new THREE.Vector3();
     if (typeof element !== 'undefined') {
@@ -1496,6 +1505,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
         let vectorElement; // 64-vector: a vector shape's wire element (vectorGate.js)
         // viewer perms: never sync a viewer's local-only objects to a peer
         if (element.userData && element.userData.__localOnly) return;
+        if (opts.onlyUuids && !opts.onlyUuids.has(element.uuid)) return;
         if (isPristinePackRef(element)) {
             // 30c: a pristine KIT PIECE travels as a stub (one small message) and the
             // receiver refills it from its pack — packRefs.js carries the measurement (one
@@ -1537,7 +1547,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // the 4th argument used to be a stray `groupuuid` that the 3-parameter
             // signature silently dropped — it is `opts` now, which is what a recursion
             // into a subtree of an arrival heal has to carry
-            sendObject(conn, element, element.uuid, opts);
+            sendObject(conn, element, element.uuid, below);
         } else if (element.type.endsWith('Light') || element.userData?.measure) {
             // (48 B2: a measurement item is an empty node with its record in userData — toJSON
             // carries it exactly, where the GLTF exporter would hand the receiver a bare node)
@@ -1571,7 +1581,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 scale: element.scale.toArray(),
                 ...heal
             }));
-            sendObject(conn, element, element.uuid, opts);
+            sendObject(conn, element, element.uuid, below);
         } else if (element.userData?.textPath || element.userData?.decal || element.userData?.splat) {
             // 102: a SPLAT carrier too — a box proxy + its record; toJSON keeps the proxy's draw-nothing flags
             // 64 TX1: a TEXT carrier travels as its RECORD — toJSON read NOW, while the park hook holds

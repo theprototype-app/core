@@ -6620,6 +6620,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   else takes normal grouped-monthly Dependabot PRs. A playwright bump needs
   `npx playwright install chromium` or every suite fails at launch. svelte-check
   baselines DRIFT with dep bumps — re-measure on a pristine worktree before gating.
+  **Default drift guard**: a bump can change a component/material DEFAULT with no diff in our
+  code (1.93.0: @threlte/extras 9.23 `<Grid>` stopped writing depth, contact shadows/AO vanished).
+  `npm run deps:defaults` (= `node scripts/ci/deps-defaults.cjs --diff`) prints every changed
+  default of the threlte components the app imports + three materials/cameras/light shadows vs the
+  committed `scripts/ci/deps-defaults.json`; `tests/unit/depsDefaults.test.js` fails while it is
+  stale. The monthly deps lane reads the lines, fixes call sites (pass the old value), then `--write`.
 - **Modal gotcha (flowbite 1.x)**: app modals (Settings/Modules/Sessions/Character/
   profile/Library) are NON-MODAL native dialogs (`modal={false}` → dialog.show()) so
   the z-tier chrome above --z-modal stays CLICKABLE (logo one-click close+menu,

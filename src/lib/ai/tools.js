@@ -17,7 +17,7 @@ import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
 import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen, newHistoryTag, withHistoryTag, taggedCount, rollbackTagged } from '$lib/history';
-import { beginWireBatch, endWireBatch, flushWireBatch } from '$lib/wireBatch.js';
+import { beginWireBatch, endWireBatch, flushWireBatch, wireBatchHeld } from '$lib/wireBatch.js';
 import { sendPacer } from '$lib/peerRateLimit';
 import { isBuildCall, checkBuild, runBuild, buildLabel } from '$lib/agent/buildCore.js'; // build-one-call
 import {
@@ -1413,6 +1413,8 @@ export function buildWindow() {
 
 /** edits kept in hand below every receiver's limit while a build paces (a late arrival, a person's own edit) */
 const PACE_MARGIN = 40;
+/** 195-reds-fix: the most held edits a build keeps before sending them (a few ms of build: far less refill than PACE_MARGIN) */
+const PACE_FLUSH = 64;
 
 /**
  * build-one-call: create_objects {objects, groups, rig, clip, onError} -- the check, then objects, groups, rig, clip
@@ -1456,6 +1458,10 @@ async function runBuildCall(args, opts) {
 			// every receiver drops a sender's edits past its rate limit (Normal: 600 at once, 120 a second), and a
 			// 200-object build sends ~700: send what is held and wait for the refill instead (peerRateLimit.sendPacer)
 			pace: async (edits) => {
+				// 195-reds-fix: the pacer counts an edit when it is MADE; a receiver counts it when it ARRIVES. Held for a
+				// whole build (one 'created' note per batch no longer flushes per object) they arrived as one clump past the
+				// receiver's burst (its full bucket banks no refill): send what is held every PACE_FLUSH edits
+				if (wireBatchHeld() >= PACE_FLUSH) flushWireBatch();
 				const ms = sendPacer.waitMs(edits + PACE_MARGIN);
 				if (!ms) return;
 				flushWireBatch();

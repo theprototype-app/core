@@ -81,6 +81,11 @@ export function createdNote(kinds) {
 	return 'created ' + kinds.length + ' objects: ' + shown.map(([k, n]) => n + ' ' + k).join(', ') + (rest ? ', ' + rest + ' more' : '');
 }
 
+/** How many items are held right now (195-reds-fix: the build's pacer sends them before they pile up). */
+export function wireBatchHeld() {
+	return held.length;
+}
+
 /** Is a batch open right now? */
 export function wireBatchOpen() {
 	return depth > 0;

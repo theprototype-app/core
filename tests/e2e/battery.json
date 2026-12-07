@@ -1354,6 +1354,7 @@
 		"touch-actions": 192,
 		"touch-collect-nodes": 46,
 		"touch-play": 194,
+		"play-hud-options": 150,
 		"touch-tools": 333,
 		"tours": 350,
 		"towers-late-join": 240,

@@ -194,8 +194,8 @@ const RESETS = {
 		nodeEditorOpens.set('left');
 	},
 	touchcontrols() {
-		const { visibility, showInEdit, haptics } = DEFAULT_TOUCH_PREFS;
-		setTouchPrefs({ visibility, showInEdit, haptics });
+		const { visibility, showInEdit, showExit, showDot, haptics } = DEFAULT_TOUCH_PREFS;
+		setTouchPrefs({ visibility, showInEdit, showExit, showDot, haptics });
 		setTouchLookSpeed(1);
 		touchTextures.set({});
 		safeStorage.removeItem('touchControlsTextures');

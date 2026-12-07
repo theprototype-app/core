@@ -2737,7 +2737,7 @@
 						{
 							"kind": "segment",
 							"id": "touch-visibility-auto",
-							"label": "Auto",
+							"label": "Shown",
 							"where": "control",
 							"default": true,
 							"disabled": false,
@@ -2745,18 +2745,17 @@
 						},
 						{
 							"kind": "segment",
-							"id": "touch-visibility-always",
-							"label": "Always",
+							"id": "touch-visibility-autohide",
+							"label": "Auto-hide",
 							"where": "control",
 							"default": false,
 							"disabled": false,
 							"state": true,
 							"effects": {
 								"storage": {
-									"touchControlsPrefs": "{\"visibility\":\"always\",\"showInEdit\":false,\"haptics\":true,\"scope\":\"game\"}"
+									"touchControlsPrefs": "{\"visibility\":\"autohide\",\"showInEdit\":false,\"showExit\":true,\"showDot\":true,\"haptics\":true,\"scope\":\"game\"}"
 								},
 								"stores": {
-									"touchActions.touchControlsVisible": true,
 									"touchActions.touchPrefs": "<object>"
 								},
 								"html": [],
@@ -2768,21 +2767,21 @@
 							"scope": "device",
 							"restored": false,
 							"storageAfterRestore": {
-								"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":false,\"haptics\":true,\"scope\":\"game\"}"
+								"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":false,\"showExit\":true,\"showDot\":true,\"haptics\":true,\"scope\":\"game\"}"
 							},
 							"exercise": "done"
 						},
 						{
 							"kind": "segment",
 							"id": "touch-visibility-never",
-							"label": "Never",
+							"label": "Hidden",
 							"where": "control",
 							"default": false,
 							"disabled": false,
 							"state": true,
 							"effects": {
 								"storage": {
-									"touchControlsPrefs": "{\"visibility\":\"never\",\"showInEdit\":false,\"haptics\":true,\"scope\":\"game\"}"
+									"touchControlsPrefs": "{\"visibility\":\"never\",\"showInEdit\":false,\"showExit\":true,\"showDot\":true,\"haptics\":true,\"scope\":\"game\"}"
 								},
 								"stores": {
 									"touchActions.touchPrefs": "<object>"
@@ -2801,6 +2800,68 @@
 					]
 				},
 				{
+					"name": "Show the exit button",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "touch-show-exit",
+							"label": "Show the exit button",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"state": false,
+							"effects": {
+								"storage": {
+									"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":false,\"showExit\":false,\"showDot\":true,\"haptics\":true,\"scope\":\"game\"}"
+								},
+								"stores": {
+									"touchActions.touchPrefs": "<object>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": true,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Show the centre dot",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "touch-show-dot",
+							"label": "Show the centre dot",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"state": false,
+							"effects": {
+								"storage": {
+									"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":false,\"showExit\":true,\"showDot\":false,\"haptics\":true,\"scope\":\"game\"}"
+								},
+								"stores": {
+									"touchActions.touchPrefs": "<object>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": true,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Show in edit",
 					"controls": [
 						{
@@ -2813,7 +2874,7 @@
 							"state": true,
 							"effects": {
 								"storage": {
-									"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":true,\"haptics\":true,\"scope\":\"game\"}"
+									"touchControlsPrefs": "{\"visibility\":\"auto\",\"showInEdit\":true,\"showExit\":true,\"showDot\":true,\"haptics\":true,\"scope\":\"game\"}"
 								},
 								"stores": {
 									"touchActions.touchPrefs": "<object>"

@@ -158,7 +158,10 @@ const MAP_LINES = /** @type {Record<string, string[]>} */ ({
 	'Touch controls': [
 		'r50 ask Show touch controls', 'r51 ask Show in edit @touch_show_in_edit', 'r52 ask Haptic tick', 'r53 ask Look speed @touch_look_speed',
 		'r54 ask Layout @touch_layout', 'r55 ask Jump @touch_jump', 'r56 ask Fire @touch_fire', 'r57 ask Use @touch_use', 'r58 ask Grab @touch_grab',
-		'r59 ask Crouch @touch_crouch', 'r60 ask Sprint @touch_sprint', 'r61 ask Reload @touch_reload', 'r62 ask Up @touch_up', 'r63 ask Down @touch_down'
+		'r59 ask Crouch @touch_crouch', 'r60 ask Sprint @touch_sprint', 'r61 ask Reload @touch_reload', 'r62 ask Up @touch_up', 'r63 ask Down @touch_down',
+		// play-hud-options (owner, 6 Dec 2026): two new rows of this device's own Play display, the page's tier (ask, not
+		// bound in PREFS: listed and read, never changed by an app today). Ids go on past r181 so no approved id moves.
+		'r182 ask Show the exit button @touch_show_exit', 'r183 ask Show the centre dot @play_centre_dot'
 	],
 	Scene: [
 		'r64 ask Show grid', 'r65 ask Light helper length', 'r66 ask Shadow quality', 'r67 ask Reduce quality when the scene is heavy', 'r68 ask Simplify distant models',

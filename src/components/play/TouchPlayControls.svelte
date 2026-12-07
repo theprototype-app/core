@@ -17,8 +17,10 @@
 	// layout (touchActions), and a press goes down the same seams a keyboard or a mouse
 	// does (pressTouchAction). The stick, the look and any number of buttons are separate
 	// pointers, so a thumb on the stick and two fingers on buttons all work at once.
-	// Visibility is a setting (Auto / Always / Never); in the editor the buttons show only
-	// with "Show in edit", and the stick and look never do.
+	// Visibility is a setting (Shown / Auto-hide / Hidden; the old Always still reads); in the
+	// editor the buttons show only with "Show in edit", and the stick and look never do.
+	// play-hud-options: the X is its OWN setting ("Show the exit button"), not the controls':
+	// Hidden controls used to take the only on-screen way out with them.
 	//
 	// EVERY LISTENER IS DIRECT AND ON THE WINDOW, for two documented reasons: svelte
 	// DELEGATES attribute handlers, so panel chrome swallows them on the way up, and the
@@ -53,6 +55,8 @@
 		touchPrefs,
 		touchSeen,
 		touchWanted,
+		exitButtonWanted,
+		TOUCH_AUTOHIDE_MS,
 		touchControlsVisible,
 		touchLayouts,
 		touchTextures,
@@ -119,6 +123,42 @@
 	const buttonsShown = $derived(
 		wanted && !editing && !$isVRMode && spec.actions.length > 0 && (playing ? !$playPointerFree : $touchPrefs.showInEdit)
 	);
+	// play-hud-options: the X follows its own row, wherever a touch screen is (not the controls' choice)
+	const exitShown = $derived(playing && !editing && exitButtonWanted($touchPrefs, coarse, $touchSeen));
+
+	// play-hud-options: AUTO-HIDE. The controls fade out TOUCH_AUTOHIDE_MS after the last finger lifts and come back
+	// on the next touch anywhere. Only the LOOK fades: the input stays live, so a thumb that remembers where Jump is
+	// still jumps (the same press that brings the buttons back).
+	const autoHide = $derived($touchPrefs.visibility === 'autohide');
+	/** touch pointers down now, by id (a held stick never fades) @type {Set<number>} */
+	const fingers = new Set();
+	let faded = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let fadeTimer;
+	function armFade() {
+		clearTimeout(fadeTimer);
+		if (autoHide && !fingers.size) fadeTimer = setTimeout(() => (faded = autoHide && !fingers.size), TOUCH_AUTOHIDE_MS);
+	}
+	/** a touch down shows them at once; the last one up starts the clock @param {PointerEvent} event @param {boolean} down */
+	function noteTouch(event, down) {
+		if (event.pointerType !== 'touch') return;
+		if (down) {
+			fingers.add(event.pointerId);
+			clearTimeout(fadeTimer);
+			faded = false;
+		} else if (fingers.delete(event.pointerId)) armFade();
+	}
+	// every Play start (and every switch to Auto-hide) shows them first, then the clock runs
+	$effect(() => {
+		const live = (shown || buttonsShown) && autoHide;
+		untrack(() => {
+			faded = false;
+			if (live) armFade();
+			else clearTimeout(fadeTimer);
+		});
+		return () => clearTimeout(fadeTimer);
+	});
+
 	const layout = $derived(effectiveTouchLayout(spec, savedLayoutFor($touchLayouts, $gameId), viewW, viewH, $scenePlay.touch ?? null));
 	const stickItem = $derived(layout.items.stick);
 	const stickRadius = $derived((stickItem?.size ?? TOUCH_STICK_RADIUS * 2) / 2);
@@ -137,6 +177,8 @@
 	}
 
 	function releaseButtons() {
+		fingers.clear(); // a blur loses the fingers' pointerups too: the clock starts again
+		armFade();
 		buttonTouches.clear();
 		pressedIds = [];
 		releaseAllTouchActions({ canvas: canvasEl() });
@@ -215,6 +257,7 @@
 	 */
 	function onPointerDownCapture(event) {
 		if (/** @type {any} */ (event)[TOUCH_ACTION_EVENT]) return;
+		noteTouch(event, true);
 		if (event.pointerType === 'touch' && !$touchSeen) touchSeen.set(true);
 		if (!buttonsShown) return;
 		const id = buttonOf(event.target);
@@ -296,6 +339,7 @@
 	 */
 	function onPointerUp(event) {
 		if (/** @type {any} */ (event)[TOUCH_ACTION_EVENT]) return;
+		noteTouch(event, false);
 		const held = buttonTouches.get(event.pointerId);
 		if (held) {
 			buttonTouches.delete(event.pointerId);
@@ -359,7 +403,7 @@
 {#if shown}
 	<!-- presentation only, and never in the way: the halves catch nothing (the window
 	     listeners above decide), so a HUD button under a thumb still wins. -->
-	<div class="touch-play" aria-hidden="true">
+	<div id="touch-play" class="touch-play" class:faded data-faded={faded} aria-hidden="true">
 		{#if stickLive && stickItem && !stickItem.hidden && !sticks.move}
 			<div
 				class="touch-stick-rest"
@@ -387,6 +431,8 @@
 			</div>
 		{/if}
 	</div>
+{/if}
+{#if exitShown}
 	<button
 		id="play-exit"
 		data-play-chrome
@@ -400,7 +446,7 @@
 {/if}
 
 {#if buttonsShown}
-	<div id="touch-actions" class="touch-actions" class:in-editor={!playing}>
+	<div id="touch-actions" class="touch-actions" class:in-editor={!playing} class:faded>
 		{#each spec.actions as action (action.id)}
 			{@const item = layout.items['btn:' + action.id]}
 			{#if item && !item.hidden}
@@ -504,6 +550,14 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 		border-radius: 9999px;
+	}
+	/* play-hud-options: Auto-hide fades the look only (the input stays live) */
+	.touch-play,
+	.touch-actions {
+		transition: opacity 0.5s;
+	}
+	.faded {
+		opacity: 0;
 	}
 	.play-exit {
 		position: fixed;

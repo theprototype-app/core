@@ -16,16 +16,24 @@ beforeEach(() => {
 });
 
 describe('114: the one tier table', () => {
-	it('182 Settings rows + 6 agent rows, tiers exactly as approved', () => {
+	// play-hud-options (6 Dec): +2 rows on the Touch controls page (r182 Show the exit button, r183 Show the centre dot),
+	// both ask once like every row of that page; the approved 182 keep their ids and tiers
+	it('184 Settings rows + 6 agent rows, tiers exactly as approved', () => {
 		const settings = SETTINGS_MAP.filter((r) => r.id.startsWith('r'));
 		const agent = SETTINGS_MAP.filter((r) => r.id.startsWith('a'));
-		expect(settings.length).toBe(182);
+		expect(settings.length).toBe(184);
 		expect(agent.length).toBe(6);
-		expect(settings.map((r) => r.id)).toEqual(Array.from({ length: 182 }, (_, i) => 'r' + i));
+		expect(settings.map((r) => r.id).sort((a, b) => +a.slice(1) - +b.slice(1))).toEqual(Array.from({ length: 184 }, (_, i) => 'r' + i));
+		// the approved 182 in the page's order; the new rows sit on their own page
+		expect(settings.map((r) => r.id).filter((id) => +id.slice(1) < 182)).toEqual(Array.from({ length: 182 }, (_, i) => 'r' + i));
 		/** @type {Record<string, number>} */
 		const n = {};
 		for (const r of settings) n[r.tier] = (n[r.tier] ?? 0) + 1;
-		expect(n).toEqual({ ask: 117, prepare: 21, never: 37, read: 7 });
+		expect(n).toEqual({ ask: 119, prepare: 21, never: 37, read: 7 });
+		expect(SETTINGS_MAP.filter((r) => r.id === 'r182' || r.id === 'r183').map((r) => [r.section, r.label, r.tier, r.pref ?? ''])).toEqual([
+			['Touch controls', 'Show the exit button', 'ask', ''],
+			['Touch controls', 'Show the centre dot', 'ask', '']
+		]);
 		expect(agent.map((r) => r.id + ':' + r.tier)).toEqual(['a1:ask', 'a2:free', 'a3:free', 'a4:ask', 'a5:never', 'a6:never']);
 		for (const r of SETTINGS_MAP) expect(SETTINGS_TIERS, r.id).toContain(r.tier);
 	});
@@ -99,6 +107,21 @@ describe('114: show {preference} answers by tier', () => {
 		expect(r.error).toMatch(/nothing changed/);
 		const ask = await pref({ name: 'Two-finger pan', value: false });
 		expect(ask.needsConfirm).toBe(true);
+	});
+	// play-hud-options: the person's own Play display choices are listed with their tier; an app cannot change them
+	it('the exit button and centre dot rows are listed, and a change is refused (ask once, not bound)', async () => {
+		const before = personAskDebug().asked;
+		for (const name of ['Show the exit button', 'show_the_centre_dot', 'touch_show_exit', 'play_centre_dot']) {
+			const r = await pref({ name, value: false });
+			expect(r, name).toMatchObject({ refused: true, tier: 'ask' });
+			expect(r.error, name).toMatch(/Settings > Touch controls; nothing changed/);
+		}
+		expect(personAskDebug().asked).toBe(before);
+		const page = await pref({ name: 'Touch controls' });
+		expect(page.items.filter((/** @type {any} */ i) => i.name === 'touch_show_exit' || i.name === 'play_centre_dot')).toEqual([
+			{ name: 'touch_show_exit', label: 'Show the exit button', tier: 'ask' },
+			{ name: 'play_centre_dot', label: 'Show the centre dot', tier: 'ask' }
+		]);
 	});
 	it('a Settings page name lists its rows with their tiers', async () => {
 		const r = await pref({ name: 'Export' });

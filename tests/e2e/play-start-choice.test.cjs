@@ -40,7 +40,7 @@ const world = (page) =>
 async function ordinaryPlay(A, what) {
 	const P = A.page;
 	await P.mouse.move(700, 450);
-	await P.keyboard.press('Control+Enter');
+	await P.keyboard.press('ControlOrMeta+Enter');
 	const ok = await waitLocked(P, true);
 	await P.waitForTimeout(500);
 	const at = await player(P);

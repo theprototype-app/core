@@ -298,7 +298,7 @@ h.run(async () => {
 	const CODE_EDIT_10 = 'object.position.y = 9; // unsaved 141.9904b';
 	// typed into its editor, as a person does (a store write under a mounted editor is overwritten by its buffer)
 	await page.locator(`[data-pane="${codeTab}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(CODE_EDIT_10);
 	await page.waitForTimeout(300);
 	// a window scene A's layout closes: proof the rest of the layout was applied

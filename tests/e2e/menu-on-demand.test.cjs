@@ -223,7 +223,7 @@ h.run(async () => {
 		const C = await coldPage(browser, 'C');
 		await C.page.waitForTimeout(700);
 		await C.page.mouse.click(5, 300); // the keyboard on the page, not a field
-		await C.page.keyboard.press('Control+k');
+		await C.page.keyboard.press('ControlOrMeta+k');
 		await h.eventually(() => C.page.evaluate(() => !!document.querySelector('#command-palette-input')), (v) => v, '3c Ctrl+K opens the palette', 10000);
 		await C.page.keyboard.type('Draw shapes');
 		await C.page.waitForTimeout(300);

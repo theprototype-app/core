@@ -87,10 +87,10 @@ h.run(async () => {
 		h.check(Number(shown) === 8, `§1 the field shows the result: "${shown}"`);
 		const steps = (await undoEntries(page)) - d0;
 		h.check(steps === 1, `§1 the typed maths is ONE undo step (recorded ${steps})`);
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(150);
 		h.check(near(await posX(), before), `§1 one Ctrl+Z puts X back: ${await posX()}`);
-		await page.keyboard.press('Control+y');
+		await page.keyboard.press('ControlOrMeta+y');
 		await page.waitForTimeout(150);
 		h.check(near(await posX(), 8), `§1 and redo brings 8 back: ${await posX()}`);
 	}
@@ -179,7 +179,7 @@ h.run(async () => {
 		h.check(near(a, 2) && near(b, 6), `§4 "*=2" doubles EACH light: 1 -> ${a}, 3 -> ${b}`);
 		const steps = (await undoEntries(page)) - d0;
 		h.check(steps === 1, `§4 both lights in ONE undo step (recorded ${steps})`);
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(200);
 		const [ua, ub] = await intensities();
 		h.check(near(ua, 1) && near(ub, 3), `§4 one Ctrl+Z puts both back: ${ua}, ${ub}`);
@@ -228,7 +228,7 @@ h.run(async () => {
 		await page.waitForTimeout(900);
 		const [ca, cb] = await readBoth('material.roughness');
 		h.check(near(ca, 1) && near(cb, 1), `§4b the result goes through the row's max (1): ${ca}, ${cb}`);
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(200);
 
 		// render order has no per-object path: a relative edit on its MIXED field is refused

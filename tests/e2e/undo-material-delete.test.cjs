@@ -47,7 +47,7 @@ h.run(async () => {
 	const page = A.page;
 	const undoKey = async () => {
 		await page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 	};
 	const depth = () => page.evaluate(() => { let s = []; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.length; });
 

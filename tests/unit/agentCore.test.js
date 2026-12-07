@@ -490,3 +490,38 @@ describe('86 B3: inSession (the Claude connector in a PERSON’s tab)', () => {
 		expect((await agent.exec('create_objects', { objects: [{ kind: 'p' }] })).created).toBeTruthy();
 	});
 });
+
+describe('two-writers: an editing call is one turn beside the tab\'s other writer', () => {
+	it('an edit (and undo_last) runs inside deps.turn with its call and tool; a read takes no turn; a busy turn answers and nothing runs', async () => {
+		/** @type {any[]} */ const turns = [];
+		let busy = false;
+		const app = fakeApp({
+			turn: async (/** @type {any} */ call, /** @type {string} */ tool, /** @type {() => Promise<any>} */ fn) => {
+				turns.push([tool, call?.owner ?? null]);
+				if (busy) return { error: 'busy: the other writer is still in the middle of a step', refused: true, busy: true };
+				app.log.push(['turn in']);
+				try {
+					return await fn();
+				} finally {
+					app.log.push(['turn out']);
+				}
+			},
+			writers: () => (busy ? { writing: 'assistant', waiting: ['app'], note: 'waiting for the other writer' } : null)
+		});
+		const { agent } = createAgentCore(app.deps);
+		expect(agent.status().writers).toBeUndefined();
+		await agent.exec('list_scene', {});
+		expect(turns).toEqual([]);
+		expect((await agent.exec('create_objects', { objects: [{ kind: 'p' }] }, { owner: 'connector:1' })).created).toBeTruthy();
+		expect(turns).toEqual([['create_objects', 'connector:1']]);
+		// the batch opens and closes inside the turn
+		const names = app.log.map((/** @type {any[]} */ r) => r[0]);
+		expect(names.slice(names.indexOf('turn in'))).toEqual(['turn in', 'begin', 'run', 'end', 'turn out']);
+		busy = true;
+		const before = app.log.length;
+		const refused = await agent.exec('create_objects', { objects: [{ kind: 'p' }] });
+		expect(refused).toMatchObject({ refused: true, busy: true });
+		expect(app.log.length).toBe(before);
+		expect(agent.status().writers).toEqual({ writing: 'assistant', waiting: ['app'], note: 'waiting for the other writer' });
+	});
+});

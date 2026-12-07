@@ -30,7 +30,7 @@ import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare
 import { agentInbox, setAgentToolNames, arrivalEvent, viaHostAgents } from './agentInbox.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
-import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
+import { beginHistoryBatch, endHistoryBatch, undoStack, writerTurn, writersNow, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
 import { peerEditLog } from '$lib/peerFacts.js';
 import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount, agentMayAnswer } from '../../stores/appStore.js';
@@ -835,6 +835,17 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 			beginBatch: () => {
 				if (!held()) beginHistoryBatch();
 			},
+			// two-writers: the person's Assistant may be in the middle of a prompt in this tab: one call at a time
+			turn: (call, tool, fn) =>
+				writerTurn(connectorWriter(call), fn, {
+					busy: (other) => ({ error: 'busy: ' + otherWriterWords(other) + ' is still in the middle of a step, so ' + tool + ' was not run and nothing was changed. status.writers says who is writing; call it again in a moment.', refused: true, busy: true })
+				}),
+			writers: () => {
+				const w = writersNow();
+				if (!w.turn && !w.waiting.length) return null;
+				const word = (/** @type {string} */ id) => (id === ASSISTANT_WRITER ? 'assistant' : 'app');
+				return { writing: w.turn ? word(w.turn) : null, waiting: w.waiting.map(word), ...(w.waiting.length ? { note: 'waiting for the other writer' } : {}) };
+			},
 			// the step carries the app of the call it belongs to (its own context), not whichever app called last
 			endBatch: (batch, call) => {
 				// mesh-undo-agents: the step's actor in the shared undo budget is the call's own owner (one per connection)
@@ -844,6 +855,9 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 		}
 	});
 }
+
+/** two-writers: the writer a connector call is (its own connection: two apps are two writers) @param {any} call */
+const connectorWriter = (call) => (typeof call?.owner === 'string' && call.owner) || 'connector:';
 
 /**
  * T7 QUIET MODE: answer the nudges, keep the questions. Returns a stop function.

@@ -112,7 +112,8 @@ export function startAgentRecorder(opts = {}) {
 			const text = summarizeToolCall(tool, args, result, nameOf);
 			if (!text) return;
 			await settled();
-			const mine = get(undoStack).filter((e) => !before.has(e));
+			// two-writers: the Assistant's prompt may commit its lane while this call's line settles: never this line's step
+			const mine = get(undoStack).filter((e) => !before.has(e) && !e?.lane);
 			/** @type {any} */
 			const p = get(peers);
 			const me = String(p?.peer?.id || 'me').toLowerCase();

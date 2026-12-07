@@ -57,6 +57,11 @@
 - describe_node_types answers without the one-line descriptions when the node manual cannot load. <!-- #954 #961 -->
 - A failed first-use load (sequence file, field menu, Profiler store, look writer) says so and loses nothing. <!-- #944 -->
 
+### Fixed
+- An AI build of many objects reaches every person in the session in full (no edits dropped by their rate limit). <!-- #899 -->
+- Files added from bytes in memory are kept with their contents (scene bundles carry them; a music track's length is read). <!-- #929 -->
+- A timeline video export starts at once when its sequence has no captions. <!-- #860 -->
+
 ## 1.94.1 — Session message checks
 
 - Session messages that create or replace objects are checked more strictly.

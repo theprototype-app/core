@@ -1,5 +1,5 @@
 // settings-export-import (1.96) — THE SETTINGS FILE: Settings ▸ Account ▸ Export / Import of every setting.
-// PURE: imports nothing, so the unit layer drives it with a Map and Node's WebCrypto. The Account card
+// PURE: imports only themeTokenValues.js (pure as well), so the unit layer drives it with a Map and Node's WebCrypto. The Account card
 // (SettingsBackupCard.svelte) and its dialog load it lazily on first use, never on the boot path.
 //
 // WHAT IS IN A FILE. An ALLOW-LIST, never a localStorage dump: each SECTION names the exact keys (or key
@@ -19,6 +19,27 @@
 //     + 12-byte IV per file, iterations in the file, clamped on read). The password is never stored.
 //   - A provider a cloud plugin manages (`managedBy`) holds a cloud token: it is never exported or imported.
 //   - Wrong password = decryptKeys throws before anything is written: apply is all-or-nothing.
+//   - customThemes: a theme's values become CSS variables, so the file's list is cleaned on read
+//     (themeTokenValues.js: colours only); what is left out is counted in a preview note.
+
+import { cleanThemeList } from '../themeTokenValues.js';
+
+/**
+ * The file's customThemes string with only values of each token's type. A string that is not a
+ * list stays as it is: the theme loader reads that as "no themes".
+ * @param {string} raw @param {(n: number) => void} count
+ */
+function cleanThemesValue(raw, count) {
+	try {
+		const parsed = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return '[]';
+		const { list, dropped } = cleanThemeList(parsed, null);
+		count(dropped);
+		return JSON.stringify(list);
+	} catch {
+		return '[]';
+	}
+}
 
 export const FORMAT = 'theprototype-settings';
 export const FORMAT_VERSION = 1;
@@ -607,6 +628,7 @@ export function validateSettingsFile(text, { appVersion }) {
 	const src = obj.sections && typeof obj.sections === 'object' ? obj.sections : {};
 	let unknownKeys = 0;
 	let refused = 0;
+	let themeValues = 0;
 	for (const [id, vals] of Object.entries(src)) {
 		const sec = SECTIONS.find((s) => s.id === id);
 		if (!sec) {
@@ -625,11 +647,12 @@ export function validateSettingsFile(text, { appVersion }) {
 				unknownKeys++;
 				continue;
 			}
-			ok[k] = v;
+			ok[k] = k === 'customThemes' ? cleanThemesValue(v, (n) => (themeValues += n)) : v;
 		}
 		sections[id] = ok;
 	}
 	if (unknownKeys) notes.push(`${unknownKeys} setting${unknownKeys === 1 ? '' : 's'} this version does not know: ignored.`);
+	if (themeValues) notes.push(`${themeValues} custom theme value${themeValues === 1 ? ' is' : 's are'} not a colour: left out.`);
 	if (refused) notes.push(`${refused} sign-in, permission or privacy entr${refused === 1 ? 'y' : 'ies'}: never imported.`);
 	const newer = newerThan(String(obj.app || ''), appVersion);
 	if (newer) notes.push(`Made by a newer version (${obj.app}); this version (${appVersion}) imports what it knows.`);

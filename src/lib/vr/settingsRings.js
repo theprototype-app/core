@@ -20,7 +20,18 @@ const SHELL_VR_ROWS = ['vignette', 'stance', 'oneHanded', 'recenter'];
 /** sector order inside the Settings ring: the pages first, then Microphone, All settings, Exit VR */
 const PAGE_ORDER = ['comfort', 'body', 'controls', 'display', 'editing'];
 
+// vr-primes-out: radial.js calls this at its module top and settingsSchema.js (a cycle through input / locomotion / pointer)
+// again in a microtask: whichever graph entry reaches them first, the rings register once, after the schema is built.
+// `var`: hoisted, so a call before this module has run (the cycle) still reads undefined, not a TDZ error.
+var settingsRingsDone;
 export function registerSettingsRings() {
+	if (settingsRingsDone) return;
+	try {
+		if (!VR_SETTING_PAGES) return;
+	} catch {
+		return; // the schema module has not run yet (cycle): its own microtask call comes after
+	}
+	settingsRingsDone = true;
 	PAGE_ORDER.forEach((pageId, order) => {
 		const page = VR_SETTING_PAGES.find((p) => p.id === pageId);
 		if (!page) return;

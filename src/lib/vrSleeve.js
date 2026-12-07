@@ -16,18 +16,18 @@ import { snapEnabled, snapSettings, dropToSurface } from './snapping';
 import { beginHistoryBatch, endHistoryBatch, recordTransform, recordObjectPresence } from './history';
 import { createGeometry } from './geometries.svelte';
 import { customGeometryBuilders } from './customGeometries';
+// vr-primes-out: from the boot halves, never the vrControls barrel (a static edge to it fetched the whole VR chunk on every page)
+import { controllerIndexFor, axesForSlot } from './vr/core.js';
+import { hapticPulse } from './vr/haptics.js';
 import {
-	controllerIndexFor,
-	grabStickAdjust,
-	hapticPulse,
 	registerNavSuppressor,
 	registerPanelGroupProvider,
 	registerVRTriggerHooks,
 	registerGripHooks,
 	registerGripDropHook,
 	registerVRFrameHook
-} from './vrControls';
-import { axesForSlot } from './vr/input.js';
+} from './vr/hooks.js';
+import { vrControlsNow } from './vrControlsLazy.js'; // grabStickAdjust lives in the lazy chunk: a held sleeve item means VR is on
 import { resumeAnimation } from './flowRuntime';
 import { instantiatePrefab } from './prefabs';
 import { idbGet, idbPut } from './idb';
@@ -375,9 +375,11 @@ export function updateHeldPose(handPos, handQuat, frame = {}) {
 	} else {
 		const axes = frame.axes;
 		if (axes && (axes.length ?? 0) > 3) {
-			const adjusted = grabStickAdjust({ length: Math.max(hold.offset, 0.05), scale: hold.userScale, x: axes[2] ?? 0, y: axes[3] ?? 0 });
-			hold.offset = adjusted.length;
-			hold.userScale = adjusted.scale;
+			const adjusted = vrControlsNow()?.grabStickAdjust({ length: Math.max(hold.offset, 0.05), scale: hold.userScale, x: axes[2] ?? 0, y: axes[3] ?? 0 });
+			if (adjusted) {
+				hold.offset = adjusted.length;
+				hold.userScale = adjusted.scale;
+			}
 		}
 	}
 	hold.factor = growthFactor(hold.t, hold.ghostFactor, worldScale * hold.userScale);

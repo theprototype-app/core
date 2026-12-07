@@ -38,6 +38,22 @@ export function loadVRControls() {
 	return pending;
 }
 
+/**
+ * vr-primes-out: hand `cb` the vrControls namespace WHEN it loads (now, if it already has), never causing the load.
+ * The boot modules that keep a ref to it (sdk refs, game shell, game feel) use this instead of a primed import(), so a
+ * page with no WebXR never downloads the chunk; playMode loads it when a headset session can be entered.
+ * @param {(m: any) => void} cb
+ */
+export function whenVRControls(cb) {
+	let done = false;
+	const off = vrControlsModule.subscribe((m) => {
+		if (!m || done) return;
+		done = true;
+		cb(m);
+		queueMicrotask(() => off?.());
+	});
+}
+
 /** The loaded vrControls namespace, or null before VR was first entered. */
 export function vrControlsNow() {
 	return get(vrControlsModule);

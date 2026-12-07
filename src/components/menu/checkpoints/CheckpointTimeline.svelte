@@ -4,9 +4,8 @@
 	// day: restore, rename (double-click the name), edit the note, pin, delete, and COMPARE — tick
 	// two rows (or one, against the scene as it is now) and the pictures sit side by side with a
 	// swipe divider and what changed between them. Rows come from the light index
-	// (`checkpoints`), so opening this never parses a scene. Also mounts the save dialog and
-	// installs the automatic-checkpoint follower (startCheckpoints, once).
-	import { onMount } from 'svelte';
+	// (`checkpoints`), so opening this never parses a scene. boot-diet-196: lazy, mounted by Menu.svelte on the first
+	// open; the save dialog and the automatic-checkpoint follower (startCheckpoints) are mounted there, at boot.
 	// 38 R7: the shared ModalDialog (WindowChrome size="modal"), kit Button / Toggle / Checkbox /
 	// EmptyState, tokens only. "Automatic" is a Toggle (SPEC §2); ids and cp-* hooks kept.
 	import ModalDialog from '../../ui/ModalDialog.svelte';
@@ -19,7 +18,6 @@
 		checkpoints,
 		checkpointBusy,
 		checkpointCapMb,
-		startCheckpoints,
 		restoreCheckpoint,
 		renameCheckpoint,
 		setCheckpointNote,
@@ -31,9 +29,6 @@
 	import { currentLevel } from '$lib/levels';
 	import { viewportThumbnail } from '$lib/sessions';
 	import { showConfirm } from '$lib/confirmDialog';
-	import CheckpointSaveDialog from './CheckpointSaveDialog.svelte';
-
-	onMount(() => startCheckpoints());
 
 	// like Sessions: side panels hide while the timeline is open, come back after
 	let wasOpen = false;
@@ -161,8 +156,6 @@
 	}
 	const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 </script>
-
-<CheckpointSaveDialog />
 
 <ModalDialog
 	title="Checkpoints"

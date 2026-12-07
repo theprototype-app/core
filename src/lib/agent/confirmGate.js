@@ -227,8 +227,9 @@ function waitFor(ask, seconds) {
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1)
  * @param {string} [sub] a second line under the text (1.93: the asking agent's card code)
- * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once') */
-function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow') {
+ * @param {string} [yes] the allowing button (team-demo-fixes: 'Allow once')
+ * @param {string} [holds] who waits on this card (agent-status-rows: the Activity tab's "waiting for you" row) */
+function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow', holds = '') {
 	return showToast(
 		text,
 		[
@@ -236,7 +237,7 @@ function promptHere(text, answer, no = 'Deny', more = [], sub = '', yes = 'Allow
 			...more,
 			{ label: no, action: () => answer(false) }
 		],
-		{ keep: true, sub }
+		{ keep: true, sub, holds }
 	);
 }
 
@@ -309,7 +310,7 @@ export async function gateScenewide(tool, args, change, caller, only) {
 					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); } }] : [])
 				]
 			: [];
-		const entry = promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more);
+		const entry = promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more, '', 'Allow', who.trim() || 'Your AI app');
 		// 1.92.1 (4): the history entry holding its buttons is what keeps it open (no entry = the old 10-minute life)
 		if (typeof entry === 'string' && entry) ask.entry = entry;
 		return pendingResult(ask);
@@ -478,7 +479,7 @@ function inviterChatQuestion(from, id) {
 	showAskToast(cardId, 'Let ' + name + ' ' + TOGETHER3_WORDS.chat + '?' + TOGETHER3_WORDS.chatTail(name), [
 		{ label: 'Allow', action: () => answer(true) },
 		{ label: 'No', action: () => answer(false) }
-	]);
+	], undefined, { holds: name });
 }
 
 /**
@@ -588,7 +589,7 @@ export function handleConfirmRelay(from, data) {
 				done = true;
 				showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 			}, CONFIRM_TTL_MS);
-			promptHere(relayLine(nameOf(from), cleanWho(data.relay.asker), cleanSummary(data.summary)), reply, 'No', [], '', 'Allow once');
+			promptHere(relayLine(nameOf(from), cleanWho(data.relay.asker), cleanSummary(data.summary)), reply, 'No', [], '', 'Allow once', nameOf(from));
 			return;
 		}
 		const refusal = askRefusal({ role, pending: showing.get(from) ?? 0, summary: data.summary });
@@ -635,7 +636,7 @@ export function handleConfirmRelay(from, data) {
 					}
 				]
 			: [];
-		promptHere(cardName(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from));
+		promptHere(cardName(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more, cardCode(from), 'Allow', cardName(from));
 	} catch (e) {
 		console.warn('confirm relay', e);
 	}

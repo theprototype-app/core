@@ -198,7 +198,7 @@ export async function askPerson(tool, args, q) {
 	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
 	const buttons = q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }));
 	if (q.present) ask.drop = q.present(ask.toastId, q.prompt, buttons);
-	else showAskToast(ask.toastId, q.prompt, buttons);
+	else showAskToast(ask.toastId, q.prompt, buttons, undefined, { holds: 'Your AI app' });
 	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	return pending(ask);
 }

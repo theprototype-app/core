@@ -892,6 +892,8 @@ export function showLastingToast(message, actions, opts) {
   const source = /** @type {any} */ (opts)?.[API_SOURCE];
   const base = source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped };
   const row = withOffer(opts?.sub ? { ...base, sub: String(opts.sub) } : base, opts);
+  // agent-status-rows: `holds` = who waits on this card (the Activity tab's "waiting for you" row)
+  if (opts?.holds) /** @type {any} */ (row).holds = String(opts.holds);
   toastStore.update((toast) => capPerSource([...toast, row], source));
   // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
   if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, ...playFrom(opts) });
@@ -911,7 +913,7 @@ export function showLastingToast(message, actions, opts) {
  * (lib/play/playNotices), since every toast lives in #editor-chrome, which Play hides. The toast and the
  * history are unchanged. Editor hints, offers and update notes never pass it.
  * `opts.offer` = the explicit kind an agent page may answer (lib/agent/offerKinds.js); absent = a question for a person.
- * @param {{keep?: boolean, play?: boolean | string, offer?: string, sub?: string}=} opts
+ * @param {{keep?: boolean, play?: boolean | string, offer?: string, sub?: string, holds?: string}=} opts
  * @returns {string | undefined} with `keep`: the history entry that holds the buttons (1.92.1: the confirm gate watches it)
  */
 export function showToast(message, actions, opts) {
@@ -1088,7 +1090,7 @@ export const allowAllCard = writable(null);
  * @param {string} text @param {{label: string, action: () => void}[]} actions
  * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
  * @param {{play?: boolean | string, sub?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's);
- *   `sub` = a muted second line under the text (the asking peer's code)
+ *   `sub` = a muted second line under the text (the asking peer's code); `holds` = who waits on the answer (Activity tab)
  */
 export function showAskToast(id, text, actions, onDismiss, opts) {
   dropAskButtons(id);
@@ -1102,7 +1104,7 @@ export function showAskToast(id, text, actions, onDismiss, opts) {
   }));
   // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
   // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
-  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false, ...(opts?.sub ? { sub: String(opts.sub) } : {}) };
+  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false, ...(opts?.sub ? { sub: String(opts.sub) } : {}), ...(opts?.holds ? { holds: String(opts.holds) } : {}) };
   if (opts?.play) queuePlayNotice({ key: id, text, actions: wrapped, sticky: true, noClose: false, onDismiss, row, icon: playIcon(opts) });
   toastStore.update((list) => {
     const at = list.findIndex((e) => e && e.id === id);

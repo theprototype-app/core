@@ -9,6 +9,7 @@
 	import { sessionPeople } from '$lib/sessionPeople';
 	import { connectorState, connectorLine } from '$lib/connector/connectorStore';
 	import { agentChatState, agentStatusOf, agentRunsOf, stopAgent, muteAgent, canMuteAgents, canStop } from '$lib/agentChat';
+	import { toolsUnavailable } from '$lib/agentChatCore';
 	import { aiAssistantHidden, peerListFocus, peersPanelOpen } from '../../stores/appStore';
 
 	let { anchor = null, onclose }: { anchor?: HTMLElement | null; onclose: () => void } = $props();
@@ -44,6 +45,7 @@
 	const STATUS: Record<string, string> = { listening: 'Listening', working: 'Working', away: 'Away' };
 	function statusOf(id: string) {
 		const st = agentStatusOf($agentChatState, id);
+		if (toolsUnavailable(st)) return 'Stalled: tools unavailable';
 		const word = st?.status ? STATUS[st.status] ?? st.status : 'Connected';
 		return word + (st?.muted ? ' · muted' : '');
 	}

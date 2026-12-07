@@ -353,7 +353,7 @@ export function ownerPictureAsk(q, answer) {
 			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
 		],
 		undefined,
-		{ sub: q.fromCode ?? '' }
+		{ sub: q.fromCode ?? '', holds: asker }
 	);
 	return true;
 }

@@ -86,3 +86,49 @@ if (typeof Promise !== 'undefined' && typeof Promise.withResolvers !== 'function
 		return { promise: promise, resolve: resolve, reject: reject };
 	};
 }
+// stale-tab-500: THE STALE-CODE CARD BEFORE THE APP IS UP. A tab restored or reopened with the previous release's
+// page asks for hashed chunks that are gone. When a route chunk fails, SvelteKit shows its own bare "500 Internal
+// Error"; when an entry chunk fails, the prerendered page stays dead. The app's own notice (src/lib/chunkReload.js)
+// cannot help: it is in the code that did not load. This file has a stable name and loads before every chunk, so it
+// shows the card itself, until chunkReload.js takes over (it sets __tpAppUp). Never an automatic reload.
+// src/routes/+error.svelte calls tpShowReloadCard for anything else that reaches SvelteKit's error page.
+var TP_CHUNK_RE = /dynamically imported module|error loading dynamically|importing a module script failed|unable to preload|not a valid javascript mime type/i;
+var tpStaleSeen = false;
+function tpShowReloadCard() {
+	if (!document.body) return document.addEventListener('DOMContentLoaded', tpShowReloadCard);
+	if (document.getElementById('stale-boot') || document.documentElement.hasAttribute('data-unsupported-browser')) return;
+	var make = function (tag, css, text) {
+		var el = document.createElement(tag);
+		el.style.cssText = css;
+		if (text) el.appendChild(document.createTextNode(text));
+		return el;
+	};
+	var box = make('div', 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:#111827;color:#f3f4f6;font:16px/1.5 system-ui,sans-serif;padding:24px');
+	box.id = 'stale-boot';
+	box.setAttribute('role', 'alert');
+	var card = make('div', 'max-width:24em;background:#1f2937;border:1px solid #374151;border-radius:12px;padding:24px;text-align:center');
+	card.appendChild(make('h1', 'font-size:20px;margin:0 0 8px', tpStaleSeen ? 'A new version is ready' : 'This page did not load'));
+	card.appendChild(make('p', 'margin:0 0 16px;color:#d1d5db', tpStaleSeen ? 'Part of the app could not load. Reload to keep working.' : 'Reload to try again.'));
+	var button = make('button', 'font:inherit;font-weight:600;min-height:44px;padding:8px 24px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer', 'Reload');
+	button.type = 'button';
+	button.onclick = function () {
+		location.reload();
+	};
+	card.appendChild(button);
+	box.appendChild(card);
+	document.body.appendChild(box);
+}
+function tpNoteBootChunkFailure() {
+	tpStaleSeen = true;
+	if (!window.__tpAppUp) tpShowReloadCard();
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+	// vite's preload helper: a lazy import (every route chunk) or its CSS failed
+	window.addEventListener('vite:preloadError', tpNoteBootChunkFailure);
+	// the entry chunks are imported by the page itself, outside that helper
+	window.addEventListener('unhandledrejection', function (event) {
+		var reason = event && event.reason;
+		if (TP_CHUNK_RE.test(String((reason && reason.message) || reason || ''))) tpNoteBootChunkFailure();
+	});
+	window.tpShowReloadCard = tpShowReloadCard;
+}

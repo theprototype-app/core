@@ -1,3 +1,4 @@
+// @ts-nocheck — plain fixtures (fake IndexedDB requests and transactions); the module under test (src/lib/idb.js) is typed
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // WebKit's ephemeral contexts (Safari Private Browsing) refuse Blob/File in IndexedDB: the

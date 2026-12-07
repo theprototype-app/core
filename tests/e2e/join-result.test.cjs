@@ -167,7 +167,13 @@ h.run(async () => {
 	const fullBtn = gcard.locator('.cxreq-full');
 	await fullBtn.waitFor({ timeout: 5000 }).catch(() => {});
 	h.check((await fullBtn.count()) === 1, 'at the cap the card offers "Tell them it\'s full"');
-	h.check(await gcard.locator('button', { hasText: 'Approve' }).isDisabled({ timeout: 3000 }).catch(() => false), 'and Approve stays disabled (27-E)');
+	// the approve buttons: "Approve" on a plain build, "View only" / "Editor access" where the roles plugin is
+	// registered (production); either way every one of them must be disabled at the cap
+	const approveBtns = gcard.locator('button.cxreq-view, button.cxreq-editor');
+	const nApprove = await approveBtns.count();
+	let allOff = nApprove > 0;
+	for (let i = 0; i < nApprove; i++) allOff = allOff && (await approveBtns.nth(i).isDisabled({ timeout: 3000 }).catch(() => false));
+	h.check(allOff, `and every approve button stays disabled (27-E; ${nApprove} on this build)`);
 	await click(fullBtn);
 	await H.page.waitForTimeout(300);
 	const dials9 = await inPage(H, 'return window.__dials.filter((d) => d.id === "gggg1").map((d) => d.opts)');

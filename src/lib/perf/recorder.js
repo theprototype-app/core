@@ -27,11 +27,10 @@ import { XR_FRAMEBUFFER_SCALE } from '../qualityGovernorCore';
 import { sceneLoad } from '../sceneLoader';
 import { globalRenderer, editorMode, isLocked } from '../../stores/sceneStore';
 import { gameId } from '../gameSettings';
-import { idbGet, idbPut, idbDelete } from '../idb';
 import { APP_VERSION, COMMIT_SHA, IS_DEV } from '../version.js';
 import { createTrack } from './perfTrack.js';
 import { onPerfMark, perfContext, registerPerfContext } from './perfMarks.js';
-import { STALL_MS, MOMENT_MS, TPPROF_VERSION, CPU_PHASES, encodeTpprof, decodeTpprof, summarize, windowOf } from './tpprof.js';
+import { STALL_MS, MOMENT_MS, TPPROF_VERSION, CPU_PHASES, windowOf } from './tpprof.js';
 
 /** the light ring: ~32 s at 144 Hz, ~64 s at 72 Hz */
 export const RING_FRAMES = 4608;
@@ -544,7 +543,7 @@ export async function stopRecording() {
 	};
 	if (rec.captures.length) doc.captures = rec.captures;
 	if (rec.notes.length) doc.notes = rec.notes;
-	await saveRecording(rec.id, doc);
+	await (await perfStore()).saveRecording(rec.id, doc);
 	publishState();
 	return rec.id;
 }
@@ -555,181 +554,49 @@ export function recordingInfo() {
 	return { id: active.id, mode: active.mode, startedAt: active.meta.startedAt, frames: active.track.length, quiet: !!active.quiet };
 }
 
-// ---------------------------------------------------------------- storage (IndexedDB, safeStorage-wrapped)
-
-const INDEX_KEY = 'perf:index';
-const REC_PREFIX = 'perf:rec:';
-/** a write that failed lives here for the session (the safeStorage rule) @type {Map<string, any>} */
-const memory = new Map();
-let storeFailures = 0;
-
-/** @param {string} key */
-async function storeGet(key) {
-	if (memory.has(key)) return memory.get(key);
-	try {
-		return (await idbGet(key)) ?? null;
-	} catch {
-		return null;
-	}
-}
-/** @param {string} key @param {any} value */
-async function storePut(key, value) {
-	try {
-		await idbPut(key, value);
-		memory.delete(key);
-		return true;
-	} catch {
-		storeFailures++;
-		memory.set(key, value);
-		return false;
-	}
-}
-/** @param {string} key */
-async function storeDelete(key) {
-	memory.delete(key);
-	try {
-		await idbDelete(key);
-	} catch {
-		/* gone either way for this session */
-	}
-}
-
-/**
- * @typedef {{id: string, name: string, mode: string, kind?: string, startedAt: number, durationMs: number,
- *   pinned: boolean, scene: string | null, game: string | null, xr: boolean, build: string,
- *   frames: number, summary: ReturnType<typeof summarize>}} RecordingRow
- */
-/** @returns {Promise<RecordingRow[]>} */
-async function readIndex() {
-	const idx = await storeGet(INDEX_KEY);
-	return Array.isArray(idx) ? idx : [];
-}
-
-/** @param {string} id @param {import('./tpprof.js').Tpprof} doc @returns {RecordingRow} */
-function rowOf(id, doc) {
-	const m = doc.meta;
-	return {
-		id,
-		name: m.name || 'Recording',
-		mode: m.mode,
-		...(m.kind ? { kind: m.kind } : {}),
-		startedAt: m.startedAt,
-		durationMs: m.durationMs ?? 0,
-		pinned: !!m.pinned,
-		scene: m.scene ?? null,
-		game: m.game ?? null,
-		xr: !!m.xr,
-		build: m.build,
-		frames: doc.frames.length,
-		summary: summarize(doc)
-	};
-}
-
-/** @param {string} id @param {import('./tpprof.js').Tpprof} doc */
-async function saveRecording(id, doc) {
-	await storePut(REC_PREFIX + id, doc);
-	let idx = (await readIndex()).filter((r) => r.id !== id);
-	idx.unshift(rowOf(id, doc));
-	// the oldest UNPINNED recordings go past the cap
-	const unpinned = idx.filter((r) => !r.pinned);
-	if (unpinned.length > MAX_SAVED) {
-		const drop = new Set(unpinned.slice(MAX_SAVED).map((r) => r.id));
-		for (const d of drop) await storeDelete(REC_PREFIX + d);
-		idx = idx.filter((r) => !drop.has(r.id));
-	}
-	await storePut(INDEX_KEY, idx);
-	savedCount = idx.length;
-	return id;
+// ---------------------------------------------------------------- storage (IndexedDB): perfStore.js, lazy
+// boot-diet-196: the saved recordings load the first time one is saved or the list is read; these wrap them.
+/** @type {Promise<typeof import('./perfStore.js')> | null} */
+let storeLoad = null;
+/** @type {typeof import('./perfStore.js') | null} */
+let storeMod = null;
+function perfStore() {
+	return (storeLoad ??= import('./perfStore.js').then(
+		(m) => (storeMod = m),
+		(err) => {
+			storeLoad = null;
+			throw err;
+		}
+	));
 }
 
 let savedCount = 0;
+/** @param {number} n */
+export function setSavedCount(n) {
+	savedCount = n;
+}
 let version = 0;
-function publishState() {
+export function publishState() {
 	version++;
 	perfState.set({ recording: recordingInfo(), saved: savedCount, version });
 }
 
 /** Saved recordings, newest first (rows only — no frames). */
-export async function listRecordings() {
-	const idx = await readIndex();
-	savedCount = idx.length;
-	return idx;
-}
-
+export const listRecordings = async () => (await perfStore()).listRecordings();
 /** One saved recording, whole. @param {string} id @returns {Promise<import('./tpprof.js').Tpprof | null>} */
-export async function getRecording(id) {
-	return /** @type {any} */ (await storeGet(REC_PREFIX + id));
-}
-
+export const getRecording = async (/** @type {string} */ id) => (await perfStore()).getRecording(id);
 /** @param {string} id */
-export async function deleteRecording(id) {
-	await storeDelete(REC_PREFIX + id);
-	const idx = (await readIndex()).filter((r) => r.id !== id);
-	await storePut(INDEX_KEY, idx);
-	savedCount = idx.length;
-	publishState();
-	return true;
-}
-
-/** @param {string} id @param {(doc: import('./tpprof.js').Tpprof) => void} edit */
-async function editRecording(id, edit) {
-	const doc = await getRecording(id);
-	if (!doc) return false;
-	edit(doc);
-	await saveRecording(id, doc);
-	publishState();
-	return true;
-}
-
+export const deleteRecording = async (/** @type {string} */ id) => (await perfStore()).deleteRecording(id);
 /** @param {string} id @param {string} name */
-export function renameRecording(id, name) {
-	return editRecording(id, (doc) => {
-		doc.meta.name = String(name).slice(0, 120) || doc.meta.name;
-	});
-}
-
+export const renameRecording = async (/** @type {string} */ id, /** @type {string} */ name) => (await perfStore()).renameRecording(id, name);
 /** @param {string} id @param {boolean} on */
-export function pinRecording(id, on) {
-	return editRecording(id, (doc) => {
-		doc.meta.pinned = !!on;
-	});
-}
-
+export const pinRecording = async (/** @type {string} */ id, /** @type {boolean} */ on) => (await perfStore()).pinRecording(id, on);
 /** A saved recording as a `.tpprof` Blob (gzip JSON). @param {string} id */
-export async function exportRecording(id) {
-	const doc = await getRecording(id);
-	if (!doc) return null;
-	const bytes = encodeTpprof(doc);
-	return new Blob([/** @type {BlobPart} */ (bytes)], { type: 'application/x-tpprof' });
-}
-
-/**
- * Bring a `.tpprof` (or a plain-JSON T1 document, e.g. a beacon export) in as a saved
- * recording. Throws the decoder's readable message on a bad file.
- * @param {Blob | ArrayBuffer | Uint8Array | string} input @returns {Promise<string>} the new id
- */
-export async function importRecording(input) {
-	let data = input;
-	if (typeof Blob !== 'undefined' && input instanceof Blob) data = new Uint8Array(await input.arrayBuffer());
-	const doc = decodeTpprof(/** @type {any} */ (data));
-	delete doc.summary;
-	const id = makeId();
-	if (!doc.meta.name) doc.meta.name = 'Imported ' + new Date(doc.meta.startedAt).toISOString().slice(0, 19).replace('T', ' ');
-	await saveRecording(id, doc);
-	publishState();
-	return id;
-}
-
-/**
- * Save an already-built document as a recording (a "Report this moment" keeps a local copy).
- * @param {import('./tpprof.js').Tpprof} doc @returns {Promise<string>}
- */
-export async function saveDocument(doc) {
-	const id = makeId();
-	await saveRecording(id, doc);
-	publishState();
-	return id;
-}
+export const exportRecording = async (/** @type {string} */ id) => (await perfStore()).exportRecording(id);
+/** @param {Blob | Uint8Array | ArrayBuffer} input */
+export const importRecording = async (/** @type {any} */ input) => (await perfStore()).importRecording(input);
+/** Save a whole document (a moment, a live session). @param {import('./tpprof.js').Tpprof} doc */
+export const saveDocument = async (/** @type {any} */ doc) => (await perfStore()).saveDocument(doc);
 
 /** A marker in the ring and the running recording, from code that holds the recorder. @param {string} text */
 export function mark(text) {
@@ -752,7 +619,7 @@ export function perfOverhead() {
 
 /** For the suite and the diagnostics bundle. */
 export function recorderDebug() {
-	return { ringFrames: ring.length, ringEvents: ringEvents.length, recording: recordingInfo(), storeFailures, memoryKeys: [...memory.keys()], phases: CPU_PHASES, probe: !!detailedProbe };
+	return { ringFrames: ring.length, ringEvents: ringEvents.length, recording: recordingInfo(), ...(storeMod ? storeMod.storeStats() : { storeFailures: 0, memoryKeys: [] }), phases: CPU_PHASES, probe: !!detailedProbe };
 }
 
 /** The `perf` API as one object (the debug hook, the SDK, the Profiler tab). */

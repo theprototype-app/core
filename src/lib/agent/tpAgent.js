@@ -21,6 +21,7 @@ import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
+import { setCallerListing } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
@@ -1005,6 +1006,8 @@ export function installTpAgent(extra) {
 		// 1.21.0 (roadmap 67): the bridge names its machine for the panel header, and declares local tools (P6)
 		panelIdentity: (/** @type {any} */ o) => panels().then((m) => m.setPanelIdentity(o)),
 		declareTool: (/** @type {any} */ manifest) => panels().then((m) => m.panelHost().declareTool(manifest)),
+		// 1.22.0 (result-hints-profile): the agent package's listed names (--tools basic / compact), once at connect
+		setListing: (/** @type {any} */ l) => setCallerListing(l),
 		status: () => ({ ...core.agent.status(), chat: inbox.state() })
 	});
 	return w.tpAgent;

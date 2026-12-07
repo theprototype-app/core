@@ -1,3 +1,4 @@
+import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 // Roadmap 107 part 2, row R1 (lane 107b-perf) — the pure half of `perf_recording` (the connector's run {record}):
 // which recording a name means, which device's limits a recording is judged by, and a recording (or two) in words.
 // No stores, no recorder, no DOM: the tool (perfRecordTool.js) reads the recorder and hands the documents in.
@@ -81,7 +82,7 @@ export function matchRecording(rows, ref, files = []) {
 	const want = cleanRecName(ref).toLowerCase();
 	if (!want || want === 'latest' || want === 'newest' || want === 'last') {
 		if (rows.length) return { row: rows[0] };
-		return { error: 'no recordings yet: perf_recording {do: "start"} makes one' };
+		return { error: 'no recordings yet: ' + sayCall('perf_recording', ' {do: "start"}') + ' makes one' };
 	}
 	const byId = rows.find((r) => r.id === cleanRecName(ref));
 	if (byId) return { row: byId };

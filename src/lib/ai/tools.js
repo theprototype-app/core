@@ -88,6 +88,7 @@ import { NPC_TOOL_NAMES, NPC_AI_TOOLS, NPC_PROMPT, npcTool } from './npcTools.js
 import { DIALOGUE_TOOL_NAMES, DIALOGUE_AI_TOOLS, DIALOGUE_PROMPT, dialogueTool } from './dialogueTools.js'; // 92-dialogue GC6
 import { WORLD_TOOL_NAMES, WORLD_AI_TOOLS, WORLD_PROMPT, worldTool, resolvePatterns } from './worldTools.js';
 import { RUNTIME_TOOL_NAMES, RUNTIME_AI_TOOLS, RUNTIME_PROMPT, runtimeTool } from './runtimeTools.js';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 import { PROBE_TOOL_NAMES, PROBE_AI_TOOLS, PROBE_PROMPT, probeTool } from './probeTools.js'; // 104 B1
 import { RIG_TOOL_NAMES, RIG_AI_TOOLS, RIG_PROMPT, rigTool } from './rigTools.js'; // 107b K1
 import { BONES_TOOL_NAMES, BONES_AI_TOOLS, BONES_PROMPT, bonesTool } from './bonesTools.js'; // 96 R1: bones for a built object
@@ -305,7 +306,7 @@ function summarizeGraph(graphId, cap = GRAPH_SUMMARY_CHARS) {
 	if (pages.length === 1) return pages[0];
 	// 55 (41's research): a big graph is PAGED, never cut — the rest is one list_scene call away
 	const dropped = pages.slice(1).join('').split('\n').filter(Boolean).length;
-	return pages[0] + '// … ' + dropped + ' more lines: list_scene {"flow": "' + graphId + '", "page": 2}\n';
+	return pages[0] + '// … ' + dropped + ' more lines: ' + sayTool('list_scene') + ' {"flow": "' + graphId + '", "page": 2}\n';
 }
 
 /** pack text blocks into pages of at most `cap` characters (a block bigger than a page gets its own)
@@ -434,7 +435,7 @@ function nearObject(near) {
 	const group = get(objectsGroup);
 	const key = String(near.object ?? '');
 	const self = key ? (group?.getObjectByProperty('uuid', key) ?? group?.getObjectByName(key)) : null;
-	if (!self || self === group) return { error: 'near.object: no object "' + key.slice(0, 60) + '" (a uuid or exact name from list_scene)' };
+	if (!self || self === group) return { error: 'near.object: no object "' + key.slice(0, 60) + '" (a uuid or exact name from ' + sayTool('list_scene') + ')' };
 	const radius = near.radius === undefined ? 0.5 : Number(near.radius);
 	if (!Number.isFinite(radius) || radius < 0) return { error: 'near.radius: metres, 0 or more (with object: the gap; default 0.5)' };
 	group?.updateMatrixWorld(true);
@@ -640,7 +641,7 @@ async function applyAiMaterialParams(uuid, params) {
 export function degreesWarning(rotation) {
 	if (!Array.isArray(rotation) || !rotation.some((v) => typeof v === 'number' && Math.abs(v) > 2 * Math.PI + 1e-3)) return null;
 	const v = rotation.find((n) => typeof n === 'number' && Math.abs(n) > 2 * Math.PI + 1e-3);
-	return 'rotation is in RADIANS here (' + v + ' is more than a full turn; if you meant ' + v + ' degrees, send ' + Math.round(((v * Math.PI) / 180) * 10000) / 10000 + '). key_object, edit_clip and show take degrees';
+	return 'rotation is in RADIANS here (' + v + ' is more than a full turn; if you meant ' + v + ' degrees, send ' + Math.round(((v * Math.PI) / 180) * 10000) / 10000 + '). ' + sayTool('key_object') + ', ' + sayTool('edit_clip') + ' and show take degrees';
 }
 
 /**
@@ -914,10 +915,10 @@ async function boneAnswer(object) {
 	const joint = h?.ok ? (Object.entries(h.map).find(([, n]) => n === object.name)?.[0] ?? null) : null;
 	const who = '"' + (top.name || 'the character') + '"';
 	const how = joint
-		? 'animate_parts {action: "pose", object: ' + who + ', joints: {' + joint + ': "up" | [x, y, z] degrees}}'
+		? sayCall('animate_parts', ' {action: "pose", object: ' + who + ', joints: {' + joint + ': "up" | [x, y, z] degrees}}')
 		: h?.ok
-			? 'animate_parts {action: "pose", object: ' + who + ', joints: {...}} for its humanoid joints (action "joints" lists them), or animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]} for this bone'
-			: 'animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]}, or a rig constraint on part "' + object.name + '"';
+			? sayCall('animate_parts', ' {action: "pose", object: ' + who + ', joints: {...}}') + ' for its humanoid joints (action "joints" lists them), or ' + sayCall('animate_parts', ' {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]}') + ' for this bone'
+			: sayCall('animate_parts', ' {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]}') + ', or a rig constraint on part "' + object.name + '"';
 	return {
 		refused: true,
 		bone: object.name,
@@ -936,7 +937,7 @@ async function updateOne(spec) {
 	// 107b-props (I1): the reserved targets of the path grammar take `set` only
 	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {
 		const other = Object.keys(spec).filter((k) => !['uuid', 'set', 'confirmId', 'wait'].includes(k));
-		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (list_scene {describe: "' + spec.uuid + '"} lists its paths)' };
+		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (' + sayTool('list_scene') + ' {describe: "' + spec.uuid + '"} lists its paths)' };
 		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
 		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
 	}
@@ -1580,7 +1581,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// list-scene-repeat: {since} = only what changed after that read (the plain read's whole rows, no cap)
 			if (args?.since !== undefined) {
 				if (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined)
-					return { error: 'since goes with the plain list_scene only (no filter or page)' };
+					return { error: 'since goes with the plain ' + sayTool('list_scene') + ' only (no filter or page)' };
 				return sinceAnswer(callerKey(opts), String(args.since), summarizeScene(SINCE_CAP));
 			}
 			if (args && (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined))
@@ -1679,7 +1680,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			for (const ref of jointRefs) {
 				const joint = get(sceneJoints).find((j) => j.id === ref.slice(6));
 				const held = joint ? [joint.a, joint.b].map((u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : null)).find(Boolean) : null;
-				if (!joint) why.push(ref + ': no joint with that id (list_scene lists the joints)');
+				if (!joint) why.push(ref + ': no joint with that id (' + sayTool('list_scene') + ' lists the joints)');
 				else if (held) why.push(ref + ': ' + held);
 				else {
 					deleteJoint(joint.id);

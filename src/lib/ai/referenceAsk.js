@@ -30,6 +30,7 @@ import { userdata, showAskToast } from '../../stores/appStore.js';
 import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
 import { registerDebugHook } from '../debugHookRegistry.js';
+import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const REFERENCE_GRANTS_KEY = 'reference:pictureGrants';
 /** how many apps, and how many references an app, the kept answers hold (the oldest go first) */
@@ -216,7 +217,7 @@ function namesOf(rows) {
 export const pictureSummary = (label, rows) => 'show ' + label + ' the reference image' + (rows.length === 1 ? '' : 's') + ' ' + namesOf(rows) + ' (the picture goes to that AI app)';
 
 const noText = (/** @type {string} */ label, /** @type {any} */ u) =>
-	'the person said no to showing ' + label + ' the reference image ' + nameOf(u) + ' in this session: work from its facts (list_scene {references: true}) or ask them to describe it';
+	'the person said no to showing ' + label + ' the reference image ' + nameOf(u) + ' in this session: work from its facts (' + sayCall('list_scene', ' {references: true}') + ') or ask them to describe it';
 
 /**
  * The gate. `rows` are the references whose PICTURE the call would hand over (the rows this page holds, already

@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { graphOf } from '../../stores/flowStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const DIALOGUE_TOOL_NAMES = ['set_dialogue'];
 
@@ -63,9 +64,9 @@ function describe(script, node) {
 async function setDialogueTool(args) {
 	const a = args ?? {};
 	const uuid = typeof a.object === 'string' ? a.object : '';
-	if (!uuid) return { error: 'object: the uuid of the object that talks (the NPC, a sign) — list_scene' };
+	if (!uuid) return { error: 'object: the uuid of the object that talks (the NPC, a sign) — ' + sayTool('list_scene') };
 	const object = objectOf(uuid);
-	if (!object) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (list_scene)' };
+	if (!object) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
 	const S = await import('$lib/dialogue/script.js');
 	const flow = await import('./flowTools.js');
 	const had = dialogueIn(uuid);

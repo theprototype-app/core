@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, globalCamera } from '../../stores/sceneStore';
 import { AGENT_VECTOR_KINDS, vectorArgs } from '../vector/vectorAgentCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 export const VECTOR_TOOL_NAMES = ['create_vector'];
 
@@ -187,7 +188,7 @@ async function createVectorTool(args) {
 		name: mesh.name,
 		kind: r.params.kind,
 		...(onRef ? { on: onRef.facts, changed: (await import('./referenceTools.js')).changedByCreating([mesh.uuid], { points: onRef.facts.traced?.points ?? onRef.rings[0].length, holes: onRef.holes }), check: 'screenshot {reference: {id: "' + onRef.facts.reference + '", overlay: "' + mesh.uuid + '"}} draws it over the picture' } : {}),
-		hint: 'Edit it with set_geometry params (width, height, radius, points, corner, fill, stroke, strokeWidth, depth, …). Booleans (union, subtract, intersect, exclude) are in the object menu under Shape.'
+		hint: 'Edit it with ' + sayTool('set_geometry') + ' params (width, height, radius, points, corner, fill, stroke, strokeWidth, depth, …). Booleans (union, subtract, intersect, exclude) are in the object menu under Shape.'
 	};
 }
 

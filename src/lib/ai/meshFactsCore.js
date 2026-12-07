@@ -10,6 +10,7 @@
 // frame. An EDGE here is an edge of the model (a border of a face), never a triangulation diagonal.
 
 import { narrowAnswer } from '../agent/narrowAnswer.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** past this many triangles only the counts, the size and the directions are worked out */
 export const FACTS_MAX_TRIANGLES = 60000;
@@ -165,7 +166,7 @@ export function meshFacts(tris, partition, info = {}) {
 		});
 	}
 	if (info.shading) summary.shading = info.shading;
-	summary.made = info.primitive ? 'primitive ' + info.primitive + ' (set_geometry still reshapes it)' : 'hand-edited mesh';
+	summary.made = info.primitive ? 'primitive ' + info.primitive + ' (' + sayTool('set_geometry') + ' still reshapes it)' : 'hand-edited mesh';
 
 	const big = tris.length > FACTS_MAX_TRIANGLES;
 	if (big) summary.note = 'over ' + FACTS_MAX_TRIANGLES + ' triangles: loops, borders, sharp edges and symmetry are not worked out';

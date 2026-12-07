@@ -156,6 +156,8 @@ export function createBridgeServer(opts) {
 	const engineReady = () => !!engine && (engine.kind === 'wire' ? !!engine.bridge : engine.state === 'ready');
 
 	/** Re-read the host's tools; tell the client when the list it sees changed. */
+	/** the tool-list signature the page was last told (setListing) */
+	let told = '';
 	async function refreshTools() {
 		if (closed || !engine) return;
 		if (!engineReady()) return;
@@ -176,6 +178,12 @@ export function createBridgeServer(opts) {
 			relist();
 			log('host tool list: ' + hostTools.length + ' tools');
 			notifyChanged();
+		}
+		// result-hints-profile: the page's tool answers name only what this profile lists (tpAgent 1.22.0 setListing,
+		// at connect and when the list changes; an older page has none and answers as before). Full sends nothing.
+		if (profile !== 'full' && typeof engine.call === 'function' && told !== signature) {
+			told = signature;
+			await engine.call('setListing', { profile, tools: listing().map((/** @type {any} */ t) => t.name) }).catch(() => {});
 		}
 		// 67: a person used a panel (or typed) while nobody waits — a notification says so, once per new backlog
 		if (engine.kind === 'browser') await nudgeWaiting().catch(() => {});
@@ -256,6 +264,7 @@ export function createBridgeServer(opts) {
 				if (engine === mine) hub?.then((h) => h?.rearm());
 				// 67: the machine for the panel header, and the declared tools (P6)
 				if (engine === mine && mine.kind === 'browser' && opts.panels) announcePanels(mine, opts.panels, log).catch(() => {});
+				told = '';
 				return refreshTools();
 			})
 			.catch((/** @type {any} */ e) => log('connect failed: ' + e.message));

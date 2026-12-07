@@ -1,3 +1,4 @@
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 // Roadmap 108 U1b (lane 108-marks) — GUIDE MARKS, the pure half (a LEAF: no imports). guideMarks.js draws them.
 //
 // The assistant points at things on the person's OWN screen the way the docs' pictures do: an arrow, a ring, a
@@ -79,7 +80,7 @@ export function normalizeMarks(input, check = {}) {
 		let anchor;
 		if (given[0] === 'object') {
 			const uuid = String(m.object);
-			if (check.objectExists && !check.objectExists(uuid)) return void problems.push(at + '.object: no object "' + uuid.slice(0, 40) + '" in the scene (list_scene gives uuids)');
+			if (check.objectExists && !check.objectExists(uuid)) return void problems.push(at + '.object: no object "' + uuid.slice(0, 40) + '" in the scene (' + sayTool('list_scene') + ' gives uuids)');
 			anchor = { object: uuid };
 		} else if (given[0] === 'at') {
 			if (!isVec(m.at, 3)) return void problems.push(at + '.at: [x, y, z], three numbers');

@@ -52,7 +52,9 @@
 // additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
 // 1.21.0 (67-panels, revived): agent panels on the agent page: open_panel / update_panel / close_panel / list_panels, panel
 // events through wait_for_message (additive: four new agent-page tool names, nothing renamed; the connector lists none)
-export const TP_AGENT_VERSION = '1.21.0';
+// 1.22.0 (result-hints-profile): setListing({profile, tools}) — the agent package says which tools its profile lists;
+// hints inside tool answers then name only those (additive: one new method and the optional answer field notInProfile)
+export const TP_AGENT_VERSION = '1.22.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -77,7 +79,9 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 	// 1.21.0 (roadmap 67): agent panels — the tools are open_panel / update_panel / close_panel / list_panels in
 	// tools(); their events arrive through nextMessage (kind 'panel'). These two are the bridge's
 	'panelIdentity',
-	'declareTool'
+	'declareTool',
+	// 1.22.0 (result-hints-profile)
+	'setListing'
 ]);
 
 /** Camera views `screenshot` renders from (A5). */

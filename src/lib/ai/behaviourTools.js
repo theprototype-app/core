@@ -16,6 +16,7 @@
 import { lintScript } from '../scriptLint.js';
 import { behaviourHost } from './aiExtensions.js';
 import { sessionNow } from '../sessionClock.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 const NAME = /^[A-Za-z_][\w-]{0,63}$/;
 const MAX_SOURCE = 40_000;
@@ -127,7 +128,7 @@ async function settleErrors(host, name, since) {
  */
 export async function behaviourTool(tool, args) {
 	const host = behaviourHost();
-	if (!host) return { error: 'code behaviours are not available in this build — use create_flow_nodes' };
+	if (!host) return { error: 'code behaviours are not available in this build — use ' + sayTool('create_flow_nodes') };
 	const read = readArgs(args);
 	if ('error' in read) return read;
 	const issues = await lintBehaviour(read.source);
@@ -151,7 +152,7 @@ export async function behaviourTool(tool, args) {
 		// (its start/load handlers run then, on whichever peer is the authority) and report what failed.
 		const errors = await settleErrors(host, read.name, since);
 		return errors.length
-			? { ...done, errors, warning: 'the behaviour was applied but its handlers threw (' + errors.length + ') — fix what errors[] names with edit_behaviour' }
+			? { ...done, errors, warning: 'the behaviour was applied but its handlers threw (' + errors.length + ') — fix what errors[] names with ' + sayTool('edit_behaviour') }
 			: done;
 	} catch (error) {
 		return { error: error instanceof Error ? error.message : String(error) };

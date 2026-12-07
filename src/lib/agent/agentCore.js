@@ -13,6 +13,7 @@
 //   · the agent's own exec never wakes its own waitForEdit.
 
 import { TP_AGENT_VERSION } from './contract.js';
+import { takeProfileGap, NOT_IN_PROFILE } from './toolFamilies.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 import { coerceArgs, textProblems, hasText, wrongInputHelp } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
@@ -590,10 +591,12 @@ export function createAgentCore(deps) {
 				const wrong = textProblems(schema, args);
 				if (wrong.length) return Promise.resolve(withShapeHelp({ error: 'Invalid arguments for ' + String(name) + ' — nothing ran. ' + wrong.join('; ') }, name, args));
 			}
+			// result-hints-profile: a hint this call built that names a tool outside the caller's listing says so once
 			const job = queue
-				.then(() => run(name, args, call))
+				.then(() => (takeProfileGap(), run(name, args, call)))
 				.then((r) => withShapeHelp(r, name, args))
-				.then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r));
+				.then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r))
+				.then((r) => (takeProfileGap() && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, notInProfile: NOT_IN_PROFILE } : r));
 			queue = job.catch(() => {});
 			return job;
 		},

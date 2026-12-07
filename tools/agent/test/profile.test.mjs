@@ -85,6 +85,11 @@ class Engine extends EventEmitter {
 	async systemPrompt() {
 		return 'guide';
 	}
+	/** result-hints-profile: tpAgent methods the bridge calls (setListing) */
+	async call(method, ...args) {
+		(this.told ??= []).push([method, ...args]);
+		return method === 'setListing' ? { profile: args[0]?.profile } : { __missing: true };
+	}
 	async exec(name, args) {
 		this.calls.push([name, args]);
 		if (name === 'create_lathe') return Array.isArray(args.profile) && args.profile.length >= 2 ? { uuid: 'l1' } : { error: 'profile: at least 2 points [x, y]' };
@@ -177,6 +182,23 @@ const answers = [JSON.stringify(body(near)), JSON.stringify(body(await catBasic.
 check('basic: the answers to a close hidden name and a made-up one name no unlisted tool', unlisted(answers, shownNames).length === 0);
 await catBasic.b.close?.();
 await fullCat.b.close?.();
+
+// result-hints-profile: the page is told the listed names once at connect (setListing), so the hints inside tool
+// answers name only those; full tells nothing (a page with no listing answers byte-unchanged)
+{
+	await basic.call('status', {});
+	await tick(20);
+	const told = basic.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
+	const names = (await basic.client.listTools()).tools.map((t) => t.name);
+	check('result hints: basic tells the page its listed names once', told.length === 1 && told[0][1].profile === 'basic' && told[0][1].tools.join() === names.join());
+	const fullTold = full.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
+	check('result hints: full tells the page nothing', fullTold.length === 0);
+	const compact = await open({ tools: 'compact' });
+	const cn = (await compact.client.listTools()).tools.map((t) => t.name);
+	const ct = compact.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
+	check('result hints: compact tells the page its listed names (families)', ct.length === 1 && ct[0][1].profile === 'compact' && ct[0][1].tools.join() === cn.join());
+	await compact.b.close?.();
+}
 
 await basic.b.close?.();
 await full.b.close?.();

@@ -1,3 +1,4 @@
+import { sayTool } from './toolFamilies.js'; // result-hints-profile
 // Roadmap 55 A6 — THE FULL TOOL SET FOR AN AGENT, and the words for every gap. Imports nothing.
 //
 //   · physics tools (set_physics, create_joints, control_simulation + the physics node family) are
@@ -42,7 +43,7 @@ export function missingToolsFor(facts) {
 				name,
 				reason: facts.behavioursLoading
 					? BEHAVIOURS_LOADING
-					: 'code behaviours are not available in this build; use flow nodes (create_flow_nodes) for motion and logic'
+					: 'code behaviours are not available in this build; use flow nodes (' + sayTool('create_flow_nodes') + ') for motion and logic'
 			});
 	return out;
 }

@@ -50,6 +50,7 @@ import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
 import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug, controlCheck, setControlResolver } from './guideMarks.js';
 import { normalizeMarks, lifeOf, MARKS_MAX, LIFE_MAX_S } from './guideMarksCore.js';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 export { guideMarksDebug, setControlResolver };
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
@@ -229,7 +230,7 @@ export async function busyCamera() {
 	try {
 		const { lookingThrough } = await import('../connector/throughCamera.js');
 		const kind = lookingThrough()?.kind;
-		if (kind === 'recording') return 'the person is recording a video: wait until the recording stops (where_are_users says when)';
+		if (kind === 'recording') return 'the person is recording a video: wait until the recording stops (' + sayTool('where_are_users') + ' says when)';
 		if (kind === 'phone') return 'the person is filming with their phone (Film): wait until they close Film';
 		if (kind === 'sequence') return 'a sequence is playing its shots: wait until it ends';
 	} catch {}
@@ -714,7 +715,7 @@ async function cameraAction(args, by) {
 	const preview = get(cameraPreview);
 	if (args.through !== undefined) {
 		const uuid = String(args.through ?? '');
-		if (!startCameraPreview(uuid)) return fail('"' + uuid + '" is not a camera in the scene (list_scene type "camera")');
+		if (!startCameraPreview(uuid)) return fail('"' + uuid + '" is not a camera in the scene (' + sayTool('list_scene') + ' type "camera")');
 		lastCameraAt = Date.now();
 		push('looked through a camera', () => {
 			stopCameraPreview();
@@ -804,7 +805,7 @@ async function codeTarget(args) {
 		const { flowGraphs } = await import('../../stores/flowStore');
 		const g = /** @type {any} */ (get(flowGraphs))[String(args.object)];
 		const node = (g?.nodes ?? []).find((/** @type {any} */ n) => n.type === 'behaviour' || n.type === 'script');
-		if (!node) return { error: 'that object has no Script or Behaviour node (list_scene {flow: uuid} shows its graph)' };
+		if (!node) return { error: 'that object has no Script or Behaviour node (' + sayCall('list_scene', ' {flow: uuid}') + ' shows its graph)' };
 		return { request: { source: node.type, ref: { nodeId: node.id, graphId: String(args.object) } }, label: 'the code on ' + nameOf(String(args.object)) };
 	}
 	const { explorerItems, explorerFolders, loadExplorer } = await import('../explorer');

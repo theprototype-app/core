@@ -2,6 +2,7 @@
 // what a texture source may be, how a `materials` payload takes a map or new sampler state, a shader
 // graph checked against the node catalog, a post stack request checked against the effect registry.
 import { isPrivateHost } from './imageToolCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** the texture slots L1 names → three's material key; both spellings are accepted */
 export const MAP_SLOTS = /** @type {Record<string, string>} */ (
@@ -440,7 +441,7 @@ export function planPost(stack, args, defOf, kinds) {
 		const kind = entry?.kind ?? e.kind;
 		const def = defOf(kind);
 		if (!def) return void errors.push(at + ': unknown kind "' + String(kind).slice(0, 40) + '" (one of: ' + kinds.join(', ') + ')');
-		if (kind === 'graph') return void errors.push(at + ': a graph effect is made with create_post_graph');
+		if (kind === 'graph') return void errors.push(at + ': a graph effect is made with ' + sayTool('create_post_graph'));
 		if (entry) named.add(entry.id);
 		if (e.remove === true) {
 			if (entry) ops.push({ op: 'remove', id: entry.id, kind });

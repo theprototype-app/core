@@ -2186,19 +2186,29 @@ position={[0, 2, 3]}
 <XR
 	offerSession={$xrOfferMode}
 	onsessionstart={() => {
-		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) still
-		// loads the VR controls; the Enter buttons await them before requesting the session
-		loadVRControls().catch(() => {});
+		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) may
+		// begin before the VR controls are loaded: the session-start half below then runs when they arrive
+		const vrNow = $vrControlsModule;
+		if (!vrNow) {
+			loadVRControls().then(
+				(vrm) => {
+					if (!renderer.xr.isPresenting) return;
+					vrm.applyVRFrameRate();
+					if (!arTableActive()) vrm.onVRSessionStart();
+				},
+				() => {}
+			);
+		}
 		// passthrough (90): AR sessions blend with the room — drop the local sky
 		const session = renderer.xr.getSession();
 		// (fix-film: through roomLook — Film's walk may keep the scene's own sky over the room)
 		setSessionComposites(sessionCompositesOverRoom(session));
 		// B2.1: request the preferred refresh rate (auto = highest supported) —
 		// without this the Quest stays at its 90Hz default
-		$vrControlsModule?.applyVRFrameRate();
+		vrNow?.applyVRFrameRate();
 		// 30b P4: remember the untouched reference space (the walker's floor), and a
 		// GAME lands in Interact on its spawn — not an AR table, which is placed first (50 R1)
-		if (!arTableActive()) $vrControlsModule?.onVRSessionStart();
+		if (vrNow && !arTableActive()) vrNow.onVRSessionStart();
 	}}
 	onsessionend={() => setSessionComposites(false)}
 >

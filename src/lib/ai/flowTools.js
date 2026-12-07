@@ -387,7 +387,25 @@ function buildNodeData(type, spec, raw, errors) {
  * @param {any} args @param {{physics?: boolean}} [opts] `physics` forces the physics family in (86-fix B1)
  */
 export async function describeNodeTypesTool(args, opts) {
-	const { nodeDoc } = await ensureNodeDocs();
+	// fable-read-958 (#954): a manual that will not load (offline, a chunk a deploy replaced) costs the one-line
+	// descriptions only: the types, sockets and params below come from tables already on the page
+	/** @type {(type: string) => string} */
+	let nodeDoc = () => '';
+	let docsMissing = false;
+	try {
+		({ nodeDoc } = await ensureNodeDocs());
+	} catch {
+		docsMissing = true;
+	}
+	const answer = /** @type {any} */ (describeNodeTypesAnswer(args, opts, nodeDoc));
+	if (docsMissing && answer && typeof answer === 'object' && !answer.error) {
+		answer.docs = 'the one-line descriptions did not load (the tab needs a reload); types, inputs, outputs and params are complete';
+	}
+	return answer;
+}
+
+/** @param {any} args @param {{physics?: boolean} | undefined} opts @param {(type: string) => string} nodeDoc */
+function describeNodeTypesAnswer(args, opts, nodeDoc) {
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),

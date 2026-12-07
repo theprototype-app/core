@@ -545,7 +545,9 @@ describe('110 mesh-words: the tool text', () => {
 		expect(tool.parameters.properties.select.properties.mode.enum).toEqual(['faces', 'vertices', 'edges']);
 		for (const op of ['transform', 'slide', 'fill', 'dissolve']) expect(tool.parameters.properties.ops.items.properties.op.enum).toContain(op);
 		for (const word of ['loop', 'ring', 'border', 'grow', 'shrink', 'invert', 'linked', 'island', 'world', 'like', 'newLoop']) expect(tool.parameters.properties.select.description).toContain(word);
-		expect(tool.description).toMatch(/An edit answers changed/);
+		// terse-changed-readers: the text promises what the short block carries (the row's triangles; numbers only with verbose)
+		expect(tool.description).toMatch(/An edit answers the triangles of each updated row and a short changed \(verbose: true adds/);
+		expect(tool.description).not.toMatch(/answers changed: the faces/);
 		expect(tool.description).not.toMatch(/screenshot after/i);
 	});
 });

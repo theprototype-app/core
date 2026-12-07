@@ -284,4 +284,11 @@ describe('mesh-knife-picked: duplicate in place', () => {
 		expect(flat(alone, 0.5)).toBe(2);
 		expect(flat(alone, 0.8)).toBe(2);
 	});
+	it('the answer keeps its triangle count: updated[0].triangles (the e2e reads it: the dispatcher shortens changed by default, 1.93)', async () => {
+		const o = box('Count');
+		const r = await edit(o, { ops: [{ op: 'duplicate', select: { normal: 'top' }, distance: 0.25 }] });
+		expect(r.updated[0].trianglesBefore).toBe(12);
+		expect(r.updated[0].triangles).toBe(14);
+		expect(r.changed.counts.after.triangles).toBe(14);
+	});
 });

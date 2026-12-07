@@ -685,7 +685,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 <!-- mac-play-notices-3: a toast from a module, the cloud plugin or a scene script (appStore apiToast) names its source
      above the words, wears the kind's icon, and draws every button it passed, plain -->
 {#snippet toastCard(toast: any)}
-<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--compact={!!toast?.compact} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
+<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--compact={!!toast?.compact} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} data-holds={toast?.holds} data-toast-id={toast?.id} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
     {#if toast?.kind === 'undo'}
         <!-- 37 R25: how long the Undo stays on offer, draining (CSS only; the timer lives in undoToast.js) -->
         <span class="tp-toast-ttl" style:animation-duration={`${toast.ttl}ms`} aria-hidden="true"></span>

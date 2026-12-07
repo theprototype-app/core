@@ -342,6 +342,24 @@ const s3 = JSON.parse((await c3.callTool({ name: 'status', arguments: {} })).con
 check('status: joined:true comes with the settled role, never the one from a moment before', s3.joined === true && s3.session?.role === 'editor');
 await settle.shutdown();
 
+// --- agent-status-rows: a page that lost its tools says "stalled: tools unavailable", with the reason ---
+class DeadPageEngine extends FakeEngine {
+	async status() {
+		throw new Error('page closed');
+	}
+}
+const dead = createBridgeServer({ kind: 'browser', createEngine: (link) => new DeadPageEngine(link), pollMs: 30 });
+const [ct4, st4] = InMemoryTransport.createLinkedPair();
+const c4 = new Client({ name: 'claude-code', version: '1' });
+await dead.server.connect(st4);
+await c4.connect(ct4);
+await c4.callTool({ name: 'connect', arguments: { link: 'https://theprototype.app/#F0FD3' } });
+const s4 = JSON.parse((await c4.callTool({ name: 'status', arguments: {} })).content[0].text);
+check('status: a page that stops answering is stalled, reason tools unavailable', s4.agentState === 'stalled' && /^tools unavailable: the page does not answer/.test(s4.reason) && /^stalled: tools unavailable/.test(s4.note));
+const live = JSON.parse((await c3.callTool({ name: 'status', arguments: {} })).content[0].text);
+check('status: a live page is not stalled', live.agentState === undefined && live.reason === undefined);
+await dead.shutdown();
+
 // --- agent-connect-rejoin: connect twice keeps the session ---
 {
 	/** @type {FakeEngine[]} */

@@ -300,6 +300,16 @@ export function createBridgeServer(opts) {
 		else if (out.session && out.session.withHost === false)
 			out.note = 'the host is in another scene (' + JSON.stringify(out.session.hostScene || '') + ')' + (out.session.following ? ' — following them there; edits wait until you arrive.' : ' and edits would not reach them — wait for withHost, or ask the host.');
 		else out.note = 'in the session — the scene tools are live.';
+		// agent-status-rows: a page that has lost its tools (the bridge to it is gone, its tab closed, its tool list empty)
+		// says so in one word and one reason, instead of a note that still claims the tools are live
+		if (engineReady()) {
+			const reason = out.sessionError ? 'the page does not answer (' + String(out.sessionError).slice(0, 120) + ')' : !out.toolCount ? 'its tool list is empty' : '';
+			if (reason) {
+				out.agentState = 'stalled';
+				out.reason = 'tools unavailable: ' + reason;
+				out.note = 'stalled: tools unavailable — ' + reason + '. Call connect again with the session link.';
+			}
+		}
 		return out;
 	}
 

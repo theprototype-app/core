@@ -480,3 +480,29 @@ export function isChatWriter(f) {
 	const lowest = [...f.editors, f.myId].map((x) => x.toLowerCase()).sort()[0];
 	return lowest === f.myId.toLowerCase();
 }
+
+/**
+ * agent-status-rows: what the Activity tab's "waiting for you" rows list. An agent is held on the owner when a card it
+ * asked sits open in this tab (a toast row carrying `holds`: an Allow / Deny, a question, a reference image), or when
+ * the owner stopped it (it picks up again at its next message). Pure: the tab passes the toast rows and its own rows.
+ * @param {any[]} toasts the toast store's rows @param {{id: string, name: string, state: string}[]} rows the Activity rows
+ * @returns {{key: string, who: string, what: string, jump: string}[]} jump = a toast id, or `agent:<id>` for a stopped row
+ */
+export function waitingOnOwner(toasts, rows = []) {
+	/** @type {{key: string, who: string, what: string, jump: string}[]} */
+	const out = [];
+	for (const [i, t] of (toasts ?? []).entries()) {
+		if (!t || typeof t !== 'object' || !t.holds || !t.actions?.length) continue;
+		const what = String(t.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+		out.push({ key: 'card:' + (t.id ?? i), who: String(t.holds), what, jump: typeof t.id === 'string' ? t.id : '' });
+	}
+	for (const r of rows) if (/^Stopped by/.test(r.state)) out.push({ key: 'stop:' + r.id, who: r.name, what: r.state, jump: 'agent:' + r.id });
+	return out;
+}
+
+/**
+ * agent-status-rows: an agent whose page has lost its tools (bridge gone, tool list empty) — it reported a tool list
+ * and the list is empty. `null` tools = not reported (an older agent): never judged.
+ * @param {{tools?: string[] | null} | null | undefined} st an agents-map row @returns {string} '' or the reason
+ */
+export const toolsUnavailable = (st) => (st && Array.isArray(st.tools) && st.tools.length === 0 ? 'tools unavailable' : '');

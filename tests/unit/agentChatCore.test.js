@@ -252,3 +252,29 @@ describe('runningRequest with two requests in flight', () => {
 		expect(runningRequest(s.chats.c1)?.id).toBe('r2');
 	});
 });
+
+// agent-status-rows
+describe('agent-status-rows: waitingOnOwner / toolsUnavailable', () => {
+	it('lists an open card an agent holds, and a stopped agent, never a plain toast', async () => {
+		const { waitingOnOwner } = await import('../../src/lib/agentChatCore.js');
+		const toasts = [
+			'a plain line',
+			{ id: 'c1', text: 'Roofer wants to  change the sky', holds: 'Roofer', actions: [{ label: 'Allow' }] },
+			{ id: 'c2', text: 'no holder', actions: [{ label: 'OK' }] },
+			{ id: 'c3', text: 'no buttons', holds: 'X', actions: [] }
+		];
+		const rows = [{ id: 'a1', name: 'Painter', state: 'Stopped by you' }, { id: 'a2', name: 'Other', state: 'Working' }];
+		const w = waitingOnOwner(toasts, rows);
+		expect(w.map((r) => r.key)).toEqual(['card:c1', 'stop:a1']);
+		expect(w[0]).toMatchObject({ who: 'Roofer', what: 'Roofer wants to change the sky', jump: 'c1' });
+		expect(w[1].jump).toBe('agent:a1');
+		expect(waitingOnOwner([], [])).toEqual([]);
+	});
+	it('toolsUnavailable: only a reported empty list', async () => {
+		const { toolsUnavailable } = await import('../../src/lib/agentChatCore.js');
+		expect(toolsUnavailable({ tools: [] })).toBe('tools unavailable');
+		expect(toolsUnavailable({ tools: null })).toBe('');
+		expect(toolsUnavailable({ tools: ['a'] })).toBe('');
+		expect(toolsUnavailable(undefined)).toBe('');
+	});
+});

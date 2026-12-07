@@ -84,7 +84,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
+ * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], 'no-browser'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult

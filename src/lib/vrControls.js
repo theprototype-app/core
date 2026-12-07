@@ -170,6 +170,7 @@ export {
 	vrLocomotionNow,
 	vrWalkStep,
 	tickVRInteractLocomotion,
+	recenterView,
 	vrJumpHeight,
 	spawnPlayer
 } from './vr/locomotion.js';

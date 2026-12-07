@@ -56,11 +56,25 @@ h.run(async () => {
 	h.check(!(await N.page.evaluate(() => !!navigator.xr)), 'N: navigator.xr is absent');
 	h.check(nUrls.length === 0, `N: a page with no WebXR fetches no vrControls chunk (${nUrls.join(' ') || 'none'})`);
 
+	// E: the editor page (/), flat screen and no navigator.xr (vr-editor-chunk): no controls chunk either
+	const E = await raw();
+	const eUrls = seen(E.page);
+	await boot(E, '');
+	h.check(eUrls.length === 0, `E: a flat-screen editor page fetches no vrControls chunk after boot (${eUrls.join(' ') || 'none'})`);
+	const EN = await raw(`Object.defineProperty(Navigator.prototype, 'xr', { get() { return undefined; }, configurable: true });`);
+	const enUrls = seen(EN.page);
+	await boot(EN, '');
+	h.check(enUrls.length === 0, `E: an editor page with no WebXR fetches no vrControls chunk (${enUrls.join(' ') || 'none'})`);
+
 	// I: emulated headset
 	const I = await raw(iwer.initScript());
 	const iUrls = seen(I.page);
 	await boot(I, 'play');
 	h.check(iUrls.length > 0, `I: an IWER headset fetches the vrControls chunk at boot (${iUrls.length} request)`);
+	const EI = await raw(iwer.initScript());
+	const eiUrls = seen(EI.page);
+	await boot(EI, '');
+	h.check(eiUrls.length > 0, `E: an IWER headset on the editor page fetches the vrControls chunk at boot (${eiUrls.length} request)`);
 	// the session itself (the harness page loads every module for its hooks, so the fetch row above is the raw page's)
 	const S = await h.setupPage(browser, 'S', { init: iwer.initScript(), context: { viewport: { width: 1280, height: 720 } } });
 	const st = await iwer.enter(S.page);

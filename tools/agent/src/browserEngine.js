@@ -21,6 +21,7 @@ import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { withDeadline, EXEC_DEADLINE_MS, READ_DEADLINE_MS } from './callDeadline.js';
 import { parseLink, pageUrl, redactLink, redactText, isLocalOrigin, isLoopbackHost, isProductionHost, checkOrigin } from './link.js';
 
 const BOOT_TIMEOUT = 90000;
@@ -331,6 +332,8 @@ export class BrowserEngine extends EventEmitter {
 		this.insecure = opts.insecure ?? (isLocalOrigin(this.link.origin) ? true : undefined);
 		this.install = opts.install !== false;
 		this.bootTimeout = opts.bootTimeout || BOOT_TIMEOUT;
+		/** how long a tool call waits for the page (above the page's own 155 s); injectable for tests */
+		this.execDeadlineMs = opts.execDeadlineMs ?? EXEC_DEADLINE_MS;
 		this.verbose = !!opts.verbose;
 		this._launch = opts.launch || ((o) => launchChromium(o));
 		/** @type {'idle'|'launching'|'loading'|'ready'|'failed'|'closed'} */
@@ -425,22 +428,22 @@ export class BrowserEngine extends EventEmitter {
 	}
 
 	async tools() {
-		const r = await this.call('tools');
+		const r = await withDeadline('tools', () => this.call('tools'), { ms: READ_DEADLINE_MS });
 		return Array.isArray(r) ? r : [];
 	}
 
 	async systemPrompt() {
-		const r = await this.call('systemPrompt');
+		const r = await withDeadline('systemPrompt', () => this.call('systemPrompt'), { ms: READ_DEADLINE_MS });
 		return typeof r === 'string' ? r : '';
 	}
 
 	/** @param {string} name @param {any} args */
 	exec(name, args) {
-		return this.call('exec', name, args ?? {});
+		return withDeadline(String(name), () => this.call('exec', name, args ?? {}), { ms: this.execDeadlineMs });
 	}
 
 	async status() {
-		const r = await this.call('status');
+		const r = await withDeadline('status', () => this.call('status'), { ms: READ_DEADLINE_MS });
 		return r && !r.__missing ? r : {};
 	}
 

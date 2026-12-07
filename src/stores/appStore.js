@@ -873,7 +873,7 @@ const withOffer = (row, opts) => {
  * notice missed while the toast was up can still be acted on from the bell. Pressing a
  * button in either place answers both (the history entry loses its buttons).
  * @param {string} message @param {{label: string, action: () => void}[]} actions
- * @param {{play?: boolean | string, offer?: string, sub?: string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast);
+ * @param {{play?: boolean | string, offer?: string, sub?: string, holds?: string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast);
  *   `offer` = the explicit kind an agent page may answer (see withOffer)
  * @returns {string} the history entry id
  */
@@ -1089,7 +1089,7 @@ export const allowAllCard = writable(null);
  * @param {string} id the ask's own id (one card per ask)
  * @param {string} text @param {{label: string, action: () => void}[]} actions
  * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
- * @param {{play?: boolean | string, sub?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's);
+ * @param {{play?: boolean | string, sub?: string, holds?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's);
  *   `sub` = a muted second line under the text (the asking peer's code); `holds` = who waits on the answer (Activity tab)
  */
 export function showAskToast(id, text, actions, onDismiss, opts) {

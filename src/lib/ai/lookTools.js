@@ -225,6 +225,20 @@ async function readTexture(url, fetcher, signal) {
 async function resolveImage(source, seen) {
 	const key = source.hash ?? source.url;
 	if (seen.has(key)) return seen.get(key);
+	// a tool must always answer: a decode, a library write (IndexedDB refusing a Blob) or a read that throws comes back as
+	// an error that names the source and the cause, not as a rejected call (lane agent-look-maps)
+	try {
+		return await resolveImageInner(source, seen);
+	} catch (e) {
+		const out = { error: String(source.url ?? source.hash).slice(0, 60) + ': the image could not be stored (' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 120) + ')' };
+		seen.set(key, out);
+		return out;
+	}
+}
+
+/** @param {any} source @param {Map<string, any>} seen @returns {Promise<any>} */
+async function resolveImageInner(source, seen) {
+	const key = source.hash ?? source.url;
 	const ex = await import('$lib/explorer');
 	const mh = await import('$lib/materialsHandler');
 	/** @type {any} */

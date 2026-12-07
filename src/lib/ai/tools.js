@@ -1727,7 +1727,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 				return createFlowNodesTool(args, { physics });
 
 			case 'describe_node_types':
-				return describeNodeTypesTool(args, { physics });
+				return await describeNodeTypesTool(args, { physics });
 
 			case 'update_flow_nodes':
 				return updateFlowNodesTool(args);

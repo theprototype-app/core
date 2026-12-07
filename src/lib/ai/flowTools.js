@@ -38,7 +38,7 @@ import { lockSkip } from './lockNote.js';
 import { activeAiConfig } from './providers.js';
 import { matchNodeType } from './nodeTypeMatch.js';
 import { describeNodeTypes, paramsOf, paramValue } from './nodeTypesCore.js';
-import { nodeDoc } from '$lib/nodeDocs';
+import { ensureNodeDocs } from '$lib/nodeDocsLazy.js'; // the manual loads on first use, not in the boot
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
 import * as THREE from 'three';
@@ -386,7 +386,8 @@ function buildNodeData(type, spec, raw, errors) {
  * assistant may place, from the same tables the editor and D24's edge check read (nodeTypesCore.js).
  * @param {any} args @param {{physics?: boolean}} [opts] `physics` forces the physics family in (86-fix B1)
  */
-export function describeNodeTypesTool(args, opts) {
+export async function describeNodeTypesTool(args, opts) {
+	const { nodeDoc } = await ensureNodeDocs();
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),

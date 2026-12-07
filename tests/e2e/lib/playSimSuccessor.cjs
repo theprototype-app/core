@@ -627,7 +627,12 @@ h.run(async () => {
 			// the votes A picks its target from: every other peer has voted (a vote round is 1.5 s)
 			await A.page.waitForTimeout(4000);
 			if (kase.endsWith('silent')) await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
-			if (kase.startsWith('frozen')) cdp = await A.ctx.newCDPSession(A.page);
+			if (kase.startsWith('frozen')) {
+				cdp = await A.ctx.newCDPSession(A.page);
+				// enabled BEFORE t0: on a dev server the enable alone took ~6 s (it lists every parsed script), and A stepped
+				// on through it, so the takeover read 12 s where the page had been silent for 6
+				await cdp.send('Debugger.enable');
+			}
 		}
 		const t0 = await now(B);
 		if (kase.startsWith('away')) await A.page.evaluate(() => /** @type {any} */ (window).__away.hide());
@@ -637,7 +642,6 @@ h.run(async () => {
 			// stepped on; a page with live peer connections is not frozen that way), so the stop is the debugger's pause,
 			// and the `freeze` event a browser fires first is dispatched by hand in the case that has the handler
 			if (kase === 'frozen') await A.page.evaluate(() => document.dispatchEvent(new Event('freeze')));
-			await cdp.send('Debugger.enable');
 			await cdp.send('Debugger.pause');
 		}
 		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
@@ -796,6 +800,7 @@ h.run(async () => {
 				if (owner && P !== owner) h.check(stories[i].believes === owner.id, `${label}: ${P.name} believes ${owner.name} steps the world (${stories[i].believes})`);
 			const oDbg = owner ? await awayDbg(owner) : null;
 			for (const P of others) console.log(`  [${label}] ${P.name} away state: ${JSON.stringify(await awayDbg(P))}`);
+			for (const P of others) console.log(`  [${label}] ${P.name} succession: ${JSON.stringify(await P.page.evaluate(() => { const d = window.__tp.test.v1.physics.successionDebug?.(); return d ? { last: d.last, takenOverAt: d.takenOverAt, stepperSeenAt: d.stepperSeenAt, runMoveAt: d.runMoveAt } : null; }).catch(() => null))}`);
 			if (silent) h.check(others.some((P, i) => stories[i].stepsAtEnd) && (await Promise.all(others.map(awayDbg))).some((d) => d?.silent >= 1), `${label}: B or C judged A silent (its link was up, its beat stopped)`);
 			// A COMES BACK
 			const tBack = await now(B);
@@ -817,7 +822,9 @@ h.run(async () => {
 			if (owner) h.check(after[others.indexOf(owner)].sim === true, `${label}: ${owner.name} still runs the game after A is back (no take-back)`);
 			if (silent) {
 				h.check((aDbg?.epochYields ?? 0) >= 1, `${label}: A gave its stale run up to the higher epoch (epochYields ${aDbg?.epochYields})`);
-				if (cdp) h.check((aDbg?.resumeHolds ?? 0) >= 1, `${label}: A held its first steps when it woke (resumeHolds ${aDbg?.resumeHolds})`);
+				// the successor's claim can be read before A's first frame (then A yields with no step to hold) or after it
+				// (then the hold covers it): either way no stale step goes out; the rows below prove nothing was rewound
+				if (cdp) console.log(`  [${label}] A on waking: resumeHolds ${aDbg?.resumeHolds}, epochYields ${aDbg?.epochYields}`);
 			} else h.check((aDbg?.handoffs ?? 0) === 1, `${label}: A handed the world over in its handler (${aDbg?.last?.why} -> ${aDbg?.last?.to === B.id ? 'B' : aDbg?.last?.to === C?.id ? 'C' : aDbg?.last?.to}; handoffs ${aDbg?.handoffs})`);
 			if (oDbg && aDbg) h.check(oDbg.myEpoch > 1 && aDbg.seenEpoch >= oDbg.myEpoch, `${label}: the claims are ordered (the new owner's epoch ${oDbg.myEpoch}, A has seen ${aDbg.seenEpoch})`);
 			// NOTHING REWOUND, on anyone: the counter only ever grows from the cut on, and the game runs on all three

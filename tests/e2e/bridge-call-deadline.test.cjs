@@ -29,10 +29,10 @@ h.run(async () => {
 		h.check(ok0 && !ok0.timedOut, 'an exec answers normally before the page is stuck');
 
 		await engine.page.evaluate(() => {
-			const api = window.tpAgent;
-			window.__realExec = api.exec;
+			// tpAgent is frozen: swap the whole object (the bridge reads window.tpAgent on every call)
+			window.__realApi = window.tpAgent;
 			window.__release = null;
-			api.exec = () => new Promise((res) => (window.__release = () => res({ ok: true, late: true })));
+			window.tpAgent = { ...window.__realApi, exec: () => new Promise((res) => (window.__release = () => res({ ok: true, late: true }))) };
 		});
 		const t0 = Date.now();
 		const stuck = await engine.exec('list_scene', {});
@@ -42,7 +42,7 @@ h.run(async () => {
 		h.check(took >= 3500 && took < 15000, 'it answered at the limit (' + took + ' ms), not never');
 
 		await engine.page.evaluate(() => {
-			window.tpAgent.exec = window.__realExec;
+			window.tpAgent = window.__realApi;
 		});
 		const next = await engine.exec('list_scene', {});
 		h.check(next && !next.timedOut && next.late !== true, 'the next call runs and answers for real');

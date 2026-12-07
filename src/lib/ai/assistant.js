@@ -8,7 +8,7 @@ import { describeAiError, AiHttpError } from './aiErrors.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, setTurnPictures } from './tools.js';
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
-import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
+import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
 // survives closing/reopening the window. Runs each prompt inside a single history
@@ -252,7 +252,9 @@ export async function runPrompt(text, images = []) {
 
 	controller = new AbortController();
 	aiStatus.set('');
-	beginHistoryBatch();
+	// two-writers: the prompt's step is a lane of its own, so a connected AI app's call (or the person's own edit)
+	// between two of its tool calls makes its own step and takes nothing of this one
+	openHistoryLane(ASSISTANT_WRITER);
 	/** distinct objects touched + non-object changes (see tallyChanges) */
 	const tally = { uuids: new Set(), other: 0 };
 	const appliedCount = () => tally.uuids.size + tally.other;
@@ -264,7 +266,7 @@ export async function runPrompt(text, images = []) {
 			messages: apiHistory,
 			// 104: the person's own assistant also works their Explorer, interface and scenes
 			tools: getAiTools({ person: true }),
-			executeTool: (name, args) => executeAiTool(name, args, { person: true }),
+			executeTool: (name, args) => assistantCall(name, args),
 			onDelta: (t) => {
 				aiStatus.set('');
 				streamInto(t);
@@ -295,11 +297,36 @@ export async function runPrompt(text, images = []) {
 		push({ role: 'error', content: pictureFailure(error, config) ?? describeAiError(error, config) });
 	} finally {
 		setTurnPictures([]);
-		endHistoryBatch('AI: ' + trimmed.slice(0, 40));
+		// the commit waits for the other writer's running call too (its log line counts the steps made while it ran);
+		// never lost: after the wait it lands anyway
+		await writerTurn(ASSISTANT_WRITER, () => closeHistoryLane(ASSISTANT_WRITER, 'AI: ' + trimmed.slice(0, 40)), { force: true });
 		const applied = appliedCount();
 		if (applied) push({ role: 'summary', content: 'Applied ' + applied + ' action(s) — undo (Ctrl+Z) reverts them together' });
 		aiStatus.set('');
 		aiBusy.set(false);
 		controller = null;
 	}
+}
+
+/** words of the status line while a tool call of the Assistant waits for a connected AI app's call */
+export const WAITING_WRITER = 'Waiting for the other writer…';
+
+/** two-writers: one tool call of the person's Assistant: its turn (a connected AI app's running call ends first),
+ * recorded into the prompt's own lane @param {string} name @param {any} args @returns {Promise<any>} */
+function assistantCall(name, args) {
+	return writerTurn(
+		ASSISTANT_WRITER,
+		async () => {
+			const mine = enterHistoryLane(ASSISTANT_WRITER);
+			try {
+				return await executeAiTool(name, args, { person: true });
+			} finally {
+				if (mine) leaveHistoryLane(ASSISTANT_WRITER);
+			}
+		},
+		{
+			onWait: (waiting) => aiStatus.set(waiting ? WAITING_WRITER : ''),
+			busy: (other) => ({ error: 'busy: ' + otherWriterWords(other) + ' is still in the middle of a step, so ' + name + ' was not run and nothing was changed. Try it again.', busy: true })
+		}
+	);
 }

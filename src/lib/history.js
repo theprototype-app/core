@@ -176,6 +176,8 @@ let batch = null;
 
 /** Open a history batch. Any leftover batch is flushed first (defensive). */
 export function beginHistoryBatch() {
+	// two-writers: inside a writer's lane the lane is the batch (one step per prompt): nothing is flushed, nothing opens
+	if (laneIn) return;
 	if (batch && batch.length) endHistoryBatch('Batch');
 	batch = [];
 }
@@ -186,6 +188,7 @@ export function beginHistoryBatch() {
  * went and how many of its steps are left, so an agent's tool answer can say so.
  * @param {string} [label] @param {string} [actor] @returns {{left: number, dropped: number} | undefined} */
 export function endHistoryBatch(label = 'AI edit', actor) {
+	if (laneIn) return undefined; // two-writers: only closeHistoryLane commits a lane
 	const entries = batch;
 	batch = null;
 	if (!entries || !entries.length) return undefined;
@@ -219,6 +222,173 @@ export function historyApplying() {
 
 export function historyBatchOpen() {
 	return batch !== null;
+}
+
+// ---- two writers in one tab (the person's Assistant and a connected AI app at once) ----
+// LANES: a writer whose step spans many tool calls (the Assistant: one prompt = one step) keeps its entries in a lane
+// of its own instead of the one open batch. The lane collects only while it is ENTERED (one tool call of that writer);
+// between its calls the history is as if no batch were open, so another writer's call and the person's own edit make
+// their own steps and flush nothing. closeHistoryLane commits the lane as ONE step, marked `lane`.
+// TURNS: one writer's tool call at a time. A call of another writer waits for the running call (not for the whole
+// prompt), first come first served, at most WRITER_WAIT_MS; calls of the SAME writer go together (as before). The
+// person's own edits take no turn and never wait.
+/** @type {Map<string, {entries: any[], outer: any[] | null}>} */
+const lanes = new Map();
+/** the lane entered right now @type {string | null} */
+let laneIn = null;
+
+/** start a lane (a leftover one of the same name is committed first) @param {string} id */
+export function openHistoryLane(id) {
+	if (lanes.has(id)) closeHistoryLane(id, 'Batch');
+	lanes.set(id, { entries: [], outer: null });
+}
+/** from here the lane collects what is recorded (one tool call of its writer) @param {string} id @returns {boolean} */
+export function enterHistoryLane(id) {
+	const lane = lanes.get(id);
+	if (!lane || laneIn) return false;
+	lane.outer = batch;
+	batch = lane.entries;
+	laneIn = id;
+	return true;
+}
+/** @param {string} id */
+export function leaveHistoryLane(id) {
+	const lane = lanes.get(id);
+	if (!lane || laneIn !== id) return;
+	batch = lane.outer;
+	lane.outer = null;
+	laneIn = null;
+}
+/** Commit a lane as one step (nothing when it is empty); the answer is endHistoryBatch's.
+ * @param {string} id @param {string} [label] @param {string} [actor] @returns {{left: number, dropped: number} | undefined} */
+export function closeHistoryLane(id, label = 'AI edit', actor) {
+	const lane = lanes.get(id);
+	if (!lane) return undefined;
+	if (laneIn === id) leaveHistoryLane(id);
+	lanes.delete(id);
+	if (!lane.entries.length) return undefined;
+	const entry = { kind: 'aibatch', label, entries: lane.entries, before: 'before', after: 'after', lane: id, ...(actor ? { actor } : {}) };
+	// onto the stack itself, whatever collects right now (another writer's open call is not this step's owner)
+	const open = batch;
+	const inLane = laneIn;
+	batch = null;
+	laneIn = null;
+	try {
+		lastDropped = [];
+		recordEntry(entry);
+		const who = stepActor(entry);
+		const dropped = lastDropped.filter((e) => stepActor(e) === who).length;
+		lastDropped = [];
+		return dropped ? { left: get(undoStack).filter((e) => stepActor(e) === who).length, dropped } : undefined;
+	} finally {
+		batch = open;
+		laneIn = inLane;
+	}
+}
+/** is this lane open (entered or not)? @param {string} id */
+export function historyLaneOpen(id) {
+	return lanes.has(id);
+}
+/** the lanes that are open but not collecting now: their entries are in no batch and not on the stack */
+const idleLanes = () => [...lanes.values()].map((l) => l.entries).filter((list) => list !== batch);
+
+/** the person's own Assistant as a writer (its lane and its turns) */
+export const ASSISTANT_WRITER = 'assistant';
+/** what a waiting or refused call is told the other writer is: never an app's name or id @param {string | null} other */
+export const otherWriterWords = (other) => (other === ASSISTANT_WRITER ? "the other writer (the person's Assistant)" : 'the other writer (a connected AI app)');
+/** how long a call waits for another writer's running call before it is refused "busy" (ms) */
+export const WRITER_WAIT_MS = 15000;
+/** whose call runs now, and how many of its calls @type {{writer: string, n: number} | null} */
+let turn = null;
+/** @type {{writer: string, go: () => void}[]} */
+const turnQueue = [];
+/** @type {Set<() => void>} */
+const turnListeners = new Set();
+const tellTurns = () => {
+	for (const fn of [...turnListeners]) {
+		try {
+			fn();
+		} catch {
+			/* a listener is presentation */
+		}
+	}
+};
+function passTurn() {
+	turn = null;
+	const next = turnQueue.shift();
+	if (next) {
+		turn = { writer: next.writer, n: 1 };
+		const go = [next];
+		// the calls of the same writer that queued behind it go with it
+		for (let i = turnQueue.length - 1; i >= 0; i--) {
+			if (turnQueue[i].writer !== next.writer) continue;
+			go.push(turnQueue[i]);
+			turnQueue.splice(i, 1);
+			turn.n++;
+		}
+		for (const item of go) item.go();
+	}
+	tellTurns();
+}
+/**
+ * Run `fn` as one tool call of `writer`: at once when nobody else's call runs, else after it (in arrival order).
+ * A wait longer than `waitMs`: `busy(other)` is the answer and `fn` never runs, or with `force` it runs anyway
+ * (a commit that must not be lost). `onWait(true | false)` brackets the wait.
+ * @template T
+ * @param {string} writer @param {() => T | Promise<T>} fn
+ * @param {{waitMs?: number, busy?: (other: string | null) => any, force?: boolean, onWait?: (waiting: boolean) => void}} [opts]
+ * @returns {Promise<T>}
+ */
+export async function writerTurn(writer, fn, opts = {}) {
+	if (!turn) turn = { writer, n: 1 };
+	else if (turn.writer === writer) turn.n++;
+	else {
+		const got = await new Promise((resolve) => {
+			/** @type {{writer: string, go: () => void}} */
+			const item = {
+				writer,
+				go: () => {
+					clearTimeout(timer);
+					resolve(true);
+				}
+			};
+			const timer = setTimeout(() => {
+				const at = turnQueue.indexOf(item);
+				if (at >= 0) turnQueue.splice(at, 1);
+				resolve(false);
+			}, opts.waitMs ?? WRITER_WAIT_MS);
+			turnQueue.push(item);
+			try {
+				opts.onWait?.(true);
+			} catch {}
+			tellTurns();
+		});
+		try {
+			opts.onWait?.(false);
+		} catch {}
+		if (!got) {
+			tellTurns();
+			if (!opts.force) return opts.busy ? opts.busy(turn?.writer ?? null) : /** @type {any} */ (undefined);
+			return await fn(); // beside the holder: it takes no turn and gives none back
+		}
+	}
+	tellTurns();
+	const mine = /** @type {{writer: string, n: number}} */ (turn);
+	try {
+		return await fn();
+	} finally {
+		if (--mine.n <= 0 && turn === mine) passTurn();
+		else tellTurns();
+	}
+}
+/** whose call runs and who waits, oldest first (writer names as given to writerTurn) */
+export function writersNow() {
+	return { turn: turn?.writer ?? null, waiting: turnQueue.map((q) => q.writer) };
+}
+/** told when a turn starts, ends or a call starts to wait @param {() => void} fn @returns {() => void} */
+export function onWriterTurns(fn) {
+	turnListeners.add(fn);
+	return () => turnListeners.delete(fn);
 }
 
 // --- build-history-tags: every entry says which call recorded it ------------------------------------------------
@@ -269,6 +439,7 @@ function taggedEntries(call) {
 		}
 	};
 	walk(get(undoStack));
+	for (const list of idleLanes()) walk(list);
 	if (batch) walk(batch);
 	return out;
 }
@@ -313,6 +484,7 @@ export function rollbackTagged(call, keep = 0) {
 	if (!mine.length) return true;
 	const gone = new Set(mine);
 	if (batch) pruneEntries(batch, gone);
+	for (const list of idleLanes()) pruneEntries(list, gone);
 	const stack = get(undoStack);
 	const next = [...stack];
 	if (pruneEntries(next, gone)) {

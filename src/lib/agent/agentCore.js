@@ -108,6 +108,10 @@ export function toolName(tool) {
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
  * @property {() => void} beginBatch
+ * @property {(call: AgentCall | undefined, tool: string, fn: () => Promise<any>) => Promise<any>} [turn] two-writers: run one
+ *   editing call as this caller's turn in a tab another writer also writes to (the person's Assistant); the answer
+ *   is fn's, or a "busy" refusal when the other writer's call did not end in time (fn then never ran)
+ * @property {() => any} [writers] two-writers: status.writers (nothing when no call runs or waits)
  * @property {(label: string, call?: AgentCall) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
  *   (mesh-undo-agents) is set when the commit pushed this caller's own oldest steps off the full undo history
  * @property {() => string|null} peerId
@@ -309,6 +313,14 @@ export function createAgentCore(deps) {
 		// 85 R6: undo_last takes steps back and makes none, and an open batch would keep the line of the
 		// call just before it from settling (agentLogRecorder waits for "no batch open")
 		const batched = !readOnly && real !== 'undo_last';
+		// two-writers: an editing call is one turn (the other writer's call ends first; undo_last too: it moves steps)
+		if (!readOnly && deps.turn) return deps.turn(call, real, () => work(name, args, call, real, readOnly, batched));
+		return work(name, args, call, real, readOnly, batched);
+	}
+
+	/** the call itself: its batch, its answer, its self-edit window
+	 * @param {string} name @param {any} args @param {AgentCall | undefined} call @param {string} real @param {boolean} readOnly @param {boolean} batched */
+	async function work(name, args, call, real, readOnly, batched) {
 		if (!readOnly) selfEditing++;
 		if (batched) deps.beginBatch();
 		/** @type {any} */
@@ -453,6 +465,7 @@ export function createAgentCore(deps) {
 			...recentLogs(),
 			// fw-mcp-enhance M6: is the physics simulation running (here or on the peer that runs it), and who called
 			// tools on this page how long ago (a stalled agent = an old last call)
+			...(deps.writers?.() ? { writers: deps.writers() } : {}),
 			...extraFact('simulating'),
 			...extraFact('agents'),
 			notices: notices.slice()

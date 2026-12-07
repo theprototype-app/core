@@ -228,18 +228,26 @@ h.run(async () => {
 			}
 			return false;
 		});
-		return { ok, stillThere, tris: tris.length };
+		const area = (t) => {
+			const u = [t[1].x - t[0].x, t[1].y - t[0].y, t[1].z - t[0].z];
+			const v = [t[2].x - t[0].x, t[2].y - t[0].y, t[2].z - t[0].z];
+			return 0.5 * Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+		};
+		return { ok, stillThere, tris: tris.length, minArea: Math.min(...tris.map(area)) };
 	});
 	h.check(dissolve.ok === true, 'dissolving the edge between two coplanar quads commits');
 	h.check(
 		!dissolve.stillThere,
 		'THE BUG: the dissolved edge is really GONE from the mesh, not re-triangulated back'
 	);
-	// the merged patch is fan-triangulated over its FULL boundary, which still
-	// carries the two split points where the dissolved edge met it — they are
-	// kept deliberately so a neighbouring face never gets a T-junction, so the
-	// hexagon fans into 4 triangles rather than a bare rectangle's 2
-	h.check(dissolve.tris === 4, '...fanned over the full 6-corner boundary (' + dissolve.tris + ' tris)');
+	// the merged patch keeps its FULL boundary: the two split points where the dissolved edge met it stay
+	// (so a neighbouring face never gets a T-junction), which makes it a 6-corner polygon. Since 110 the
+	// kernel fans it from a corner only when that gives no zero-area triangle and no spoke along the dissolved
+	// edge; here every corner start has one of the two (the split points are collinear with the rectangle's
+	// sides), so it takes a hub at the centroid: one triangle per side, 6 in all, none flat. (The older
+	// expectation of 4 counted a fan with two zero-area triangles.)
+	h.check(dissolve.tris === 6, '...hub-fanned over the full 6-corner boundary (' + dissolve.tris + ' tris)');
+	h.check(dissolve.minArea > 1e-6, '...and no triangle of it is flat (smallest area ' + dissolve.minArea + ')');
 
 	// ---- REPORT: "keep selections when switching modes" --------------------
 	const memory = await A.page.evaluate(async () => {

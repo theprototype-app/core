@@ -1342,6 +1342,9 @@ h.run(async () => {
 	await A.page.waitForTimeout(500);
 	await h.freshReload(A);
 	await A.page.waitForTimeout(1200);
+	// the page autosaved objects, so the reload offers "Restore previous session?" as a true modal: until it is
+	// answered every click lands on its backdrop (section 12's Approve press timed out behind it)
+	await h.answerRestore(A);
 	// a reload gives the page a NEW peer id — re-read it before any connect below
 	A.id = await A.page.evaluate(
 		() => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(p?.peer?.id))())

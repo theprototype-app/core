@@ -2,7 +2,7 @@
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
 import { isVRMode, isLocked, editorMode } from '../../stores/sceneStore';
-import { runtimeSpawn, setRuntimeSpawn } from '../playSettings';
+import { setRuntimeSpawn } from '../playSettings';
 import { spawnDesktopPlayer, currentSpawn, desktopSpawn, spawnEyePose } from '../playSpawn';
 import { get } from 'svelte/store';
 import { pointerRayNow } from './pointer.js';
@@ -56,7 +56,7 @@ export function sdkPlayer(ctx) {
 			if (!spawnDisposeHooked) {
 				spawnDisposeHooked = true;
 				onDispose(() => {
-					if (get(runtimeSpawn)?.owner === moduleId) setRuntimeSpawn(null);
+					setRuntimeSpawn(null, 0, moduleId);
 				}, 'spawn');
 			}
 			if (ok && position && options?.teleport) respawnPlayerNow();

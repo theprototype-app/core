@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, isVRMode, isLocked, editorMode } from '../../stores/sceneStore';
-import { setRuntimeSpawn, runtimeSpawn } from '../playSettings';
+import { setRuntimeSpawn, runtimeStartsNow } from '../playSettings';
 import { spawnDesktopPlayer, desktopSpawn, currentSpawn, spawnEyePose } from '../playSpawn';
 import { vrControlsRef, objectActionsRef } from '../sdk/refs.js';
 
@@ -101,8 +101,7 @@ export function setPlayerSpawn(spawn, opts = {}) {
 
 /** forget this player's level / checkpoint spawn (only ours — a module's own setSpawn is left alone) */
 export function clearPlayerSpawn() {
-	const now = /** @type {any} */ (get(runtimeSpawn));
-	if (now?.owner === LEVELS_SPAWN_OWNER) setRuntimeSpawn(null, 0, LEVELS_SPAWN_OWNER);
+	if (runtimeStartsNow().some((s) => s.owner === LEVELS_SPAWN_OWNER)) setRuntimeSpawn(null, 0, LEVELS_SPAWN_OWNER);
 }
 
 /** land on a named spawn object (false when the scene has no such object) @param {string} key @param {{teleport?: boolean}} [opts] */

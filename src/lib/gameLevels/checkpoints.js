@@ -11,7 +11,7 @@ import { kit } from '../kit/runtime.js';
 import { gameState, commitGameState } from '../gameState';
 import { safeStorage } from '../safeStorage.js';
 import { exportConfig, exportMode } from '../export/exportBoot.js';
-import { runtimeSpawn } from '../playSettings';
+import { runtimeStartsNow } from '../playSettings';
 import { sceneLevelsTable } from './runtime.js';
 import { captureKept, resetOwnKept, withoutKeptVars, withKeptVars } from './keep.js';
 import { spawnOfObject, setPlayerSpawn, clearPlayerSpawn, respawnNow, LEVELS_SPAWN_OWNER } from './spawn.js';
@@ -59,7 +59,8 @@ export async function reachCheckpoint(cp) {
 
 /** came through a portal: where it landed this player counts as a checkpoint @param {any} target */
 export async function notePortalPassed(target) {
-	const spawn = /** @type {any} */ (get(runtimeSpawn));
+	// the level's own landing, whatever a module set after it (roadmap 112: one start per owner)
+	const spawn = /** @type {any} */ (runtimeStartsNow().find((s) => s.owner === LEVELS_SPAWN_OWNER));
 	const scene = await sceneNow();
 	checkpointPoint.set({
 		kind: 'portal',

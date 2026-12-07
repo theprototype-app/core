@@ -6,6 +6,57 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.95.0 — Meshes, cuts and a newer renderer
+
+### Meshes
+- Subdivision: a mesh has a Subdivision level (0 to 3) in the Inspector. The smooth surface shows live while you edit the cage, and exports and Apply write the smooth surface. <!-- #877 #878 -->
+- Edge marks: mark edges as crease (with an amount), sharp or seam, clear them, and select by mark. A sharp edge keeps a hard line on the subdivided surface, and a rebuild keeps marks on the pieces of an edge it splits. <!-- #877 #879 -->
+- Seam unwrap: with seams marked, a mesh can be unwrapped into islands. Unwrap new meshes is a setting under AI. <!-- #877 -->
+- Booleans: the faces a cut opens wear the cutter's material, and six Subtracts in a row stay closed. The knife, extrude, inset, bevel and dissolve now work on polygons with more than four sides. <!-- #876 -->
+- Two people editing one mesh at the same moment end up with the same mesh: the edit of the person holding the edit lock is kept, and the other side is told. A mesh undo that is out of date is refused with words. <!-- #877 -->
+- The marks overlay follows a live edit, and a big subdivision surface is built in the background. <!-- #878 -->
+- The connected AI can set the subdivision level, apply it, mark edges and select by mark with edit_mesh. <!-- #878 #877 -->
+- Mac: Shift+Cmd+click makes a path of mesh elements (Ctrl+click is the browser's secondary click there). <!-- #934 -->
+
+### Video cut, captions and sound
+- The Timeline edits a cut: video and title lanes, Import clip, transitions and titles, with two people editing one cut at once. <!-- #860 -->
+- Captions: caption tracks show subtitles everywhere, import and export .srt and .vtt, and can be burned into an export. Voice chat can be subtitled live, with consent asked first. <!-- #860 -->
+- Sound mix: volume curves, fades and ducking per track, and the cut exports with its sound. <!-- #860 -->
+- Camera, Film look: depth of field with a focus target and a focus pull, a letterbox matte, and tap to focus on a phone. <!-- #860 -->
+- The connected AI reaches the cut, captions and mix through the timeline tool. <!-- #860 -->
+
+### Moments and recordings
+- Moment capture: Start and Stop takes, quality presets, a last-seconds buffer (off by default), and a Big label that carries the scene's share link name.
+- A greyed-out MP4 button says why (no WebCodecs: iOS before 16.4).
+- Moments, recordings, library files and the saved Profiler recordings are kept in Safari Private Browsing as well.
+
+### Play and phones
+- Play HUD options: the exit X has its own row, controls can Auto-hide, and the centre dot can be hidden. The exit remark names Esc or Back for the device in your hand.
+- The first-use share tip no longer sits over the top bar on a touch screen.
+- A tiny dot no longer replaces a small visible part, only an object scaled to nothing.
+- A headset session whose VR controls cannot load ends cleanly instead of leaving you in it.
+- When the page's code is out of date, the Reload card shows in Play too.
+- An Android phone is no longer taken for an iPad by the vibration feedback.
+
+### Looks and rendering
+- three.js moves from 0.186 to 0.187. Saved scenes stay as they were; the Cinematic view no longer drops after a room bake, and the half-resolution ambient occlusion and photo mode work on the new version. <!-- #864 -->
+- Cinematic: shadow maps redraw when something changes, not every frame. <!-- #885 -->
+
+### Working together
+- Undo budget: the history is shared fairly between you and each connected AI app, and the answer says when its own steps were dropped.
+- A build from the AI sends one "created" note per batch, a joining peer receives only what it announced, and a build is paced under the receivers' limit.
+- A published link is forgotten when another scene opens.
+- Layouts: a layout over unsaved Code tabs asks instead of closing them.
+- Undone timeline edits converge between peers.
+
+### The AI
+- create_objects builds a whole set of parts, groups, a rig and an animation in one call, checks it first and takes back only its own steps if a part fails.
+- The owner's answer (Allow once, No, or none) reaches the asking agent as an answer, and held answers expire.
+- An agent reads who sent a message from the session list, never from the message.
+- update_objects points to set_physics for physics fields; create_flow_nodes names the graph and the fix for a link across graphs; the basic tool profile lists key_object and names only listed tools.
+- describe_node_types answers without the one-line descriptions when the node manual cannot load.
+- A failed first-use load (sequence file, field menu, Profiler store, look writer) says so and loses nothing.
+
 ## 1.94.1 — Session message checks
 
 - Session messages that create or replace objects are checked more strictly.

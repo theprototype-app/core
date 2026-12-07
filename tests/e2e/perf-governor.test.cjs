@@ -430,15 +430,12 @@ h.run(async () => {
 		};
 	});
 	console.log('real 3,000 boxes: ' + JSON.stringify(real));
-	const slowHere = real.beforeP95 > 35;
-	h.check(slowHere, `premise: 3,000 real boxes miss 30fps on this GPU (p95 ${real.beforeP95}ms)`);
-	// owed-proofs-196: on a GPU that draws 3,000 boxes at 60 fps (premise red) nothing here is about frames: a level
-	// could still come from the long tasks of building the boxes (reason 'long tasks'), on some runs and not others,
-	// so the row passed or failed by chance. It is judged only where the premise holds, and only a FRAMES step counts.
-	if (slowHere) {
-		h.check(real.state.level >= 1 && real.state.reason === 'frames', `the governor engaged ON ITS OWN from real frames (level ${real.state.level} after ${real.engagedAfterMs}ms, reason ${real.state.reason}: ${real.state.labels.join(', ')})`);
-		h.check(real.afterCalls < real.beforeCalls * 0.75, `…and the measured draw calls fell (${real.beforeCalls} -> ${real.afterCalls})`);
-	} else console.log(`not judged here (premise red): engaged on its own (level ${real.state.level}, reason ${real.state.reason}), draw calls ${real.beforeCalls} -> ${real.afterCalls}`);
+	h.check(real.beforeP95 > 35, `premise: 3,000 real boxes miss 30fps on this GPU (p95 ${real.beforeP95}ms)`);
+	// owed-proofs-196: only a FRAMES step counts. A level can also come from the long tasks of building the boxes
+	// (reason 'long tasks'), on some runs and not others: on a GPU that draws the boxes at 60 fps (premise red) the row
+	// used to pass or fail by chance (Mac: base 48/2, a branch 47/3). Now it is red there every time, like the premise.
+	h.check(real.state.level >= 1 && real.state.reason === 'frames', `the governor engaged ON ITS OWN from real frames (level ${real.state.level} after ${real.engagedAfterMs}ms, reason ${real.state.reason}: ${real.state.labels.join(', ')})`);
+	h.check(real.afterCalls < real.beforeCalls * 0.75, `…and the measured draw calls fell (${real.beforeCalls} -> ${real.afterCalls})`);
 	h.check(real.heavyStill === true, '…while 26-G still judges the scene heavy');
 
 	await A.page.evaluate(() => {

@@ -68,7 +68,7 @@
 		["Input", "Per-game controls", "A scene can bind the pad itself with the Gamepad Button and Gamepad Axis nodes in the node editor (Input gr…"],
 		["Input", "Mouse bindings", "Classic (the default): a left drag on the node editor's canvas pans and Shift+drag draws a selection box."],
 		["Touch controls", "Show touch controls", "Shown, Auto-hide or Hidden: the stick and action buttons in Play on a touch screen (or once you touch the screen). Auto-hide fades them out 4 s after your last touch."],
-		["Touch controls", "Show the exit button", "The X that ends Play on a touch screen. Esc on a keyboard also ends Play."],
+		["Touch controls", "Show the exit button", "The X that ends Play on a touch screen. Esc or Back also ends Play."],
 		["Touch controls", "Show the centre dot", "The dot (crosshair) in the middle of the view in Play, on every device."],
 		["Touch controls", "Show in edit", "Also draw the action buttons while editing (they press keys there too)."],
 		["Touch controls", "Haptic tick", "A short vibration when a button is pressed (phones that support it)"],

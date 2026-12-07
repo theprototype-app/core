@@ -132,7 +132,7 @@ these three rows in this order.
 | # | Section | Current label | Now | Scope | Store → key | New label | New | Notes |
 |---|---|---|---|---|---|---|---|---|
 | 1 | On-screen controls *(badge This device)* | Show touch controls | seg (tp-seg) Shown/Auto-hide/Hidden (play-hud-options; old Auto/Always read as Shown, Never as Hidden) | D | `touchPrefs.visibility` → `touchControlsPrefs` (json) | | seg (Segmented primitive) | |
-| 1b | On-screen controls | Show the exit button | toggle | D | `touchPrefs.showExit` (json) | The X that ends Play on a touch screen. Esc on a keyboard also ends Play. | toggle | play-hud-options |
+| 1b | On-screen controls | Show the exit button | toggle | D | `touchPrefs.showExit` (json) | The X that ends Play on a touch screen. Esc or Back also ends Play. (iPhone / iPad: "Esc on a keyboard also ends Play.", no Back there) | toggle | play-hud-options |
 | 1c | On-screen controls | Show the centre dot | toggle | D | `touchPrefs.showDot` (json) | The dot in the middle of the view in Play, on every device. | toggle | play-hud-options |
 | 2 | On-screen controls | Show in edit | toggle | D | `touchPrefs.showInEdit` (json) | | toggle | |
 | 3 | Touch feedback (103) | Touch feedback | seg Off/Light/Medium/Strong | D | `uiHapticPrefs.level` (`ui:touchFeedback` json; migrates the old Haptic tick: on -> Light, off -> Off) | | seg | replaced Haptic tick |

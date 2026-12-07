@@ -100,6 +100,12 @@ export function uiHapticsSupport() {
 	return { ok: vibrate, vibrate, touch, ios };
 }
 
+/** The exit-button remark, true on the device: iOS / iPadOS have no Back button (Safari's own Back is not an app
+ * control), so they name Esc on a keyboard; Android and desktop browsers end Play with Back (playMode.js marker). @param {{ios?: boolean}} [support] */
+export function exitPlayRemark(support = uiHapticsSupport()) {
+	return support.ios ? 'Esc on a keyboard also ends Play.' : 'Esc or Back also ends Play.';
+}
+
 /** The pref as stored, or null. A first read MIGRATES the old touch-controls "Haptic tick" switch:
  * on -> Light, off -> Off. @returns {Partial<UiHapticPrefs> | null} */
 function readStored() {

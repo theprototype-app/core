@@ -42,7 +42,7 @@
 		openTouchLayoutEditor
 	} from '$lib/touchActions';
 	import { touchSpec } from '$lib/touchSpec';
-	import { uiHapticPrefs, setUiHapticPrefs, uiHapticsSupport } from '$lib/uiHaptics';
+	import { uiHapticPrefs, setUiHapticPrefs, uiHapticsSupport, exitPlayRemark } from '$lib/uiHaptics';
 	import { gameId } from '$lib/gameSettings';
 	// 105 T1: the picker and its leaf are lazy (boot rule) — loaded on the first press
 	/** @param {any} opts */
@@ -243,7 +243,7 @@
 				<SettingRow id="row-touch-visibility" label="Show touch controls" description={`In Play on a touch screen. Auto-hide fades them out ${AUTOHIDE_S} s after your last touch; touch anywhere to bring them back.`}>
 					<Segmented id="touch-visibility" label="Show touch controls" options={VISIBILITY} value={$touchPrefs.visibility === 'always' ? 'auto' : $touchPrefs.visibility} onchange={(v) => setTouchPrefs({ visibility: /** @type {any} */ (v) })} />
 				</SettingRow>
-				<SettingRow id="row-touch-exit" label="Show the exit button" description="The X that ends Play on a touch screen. Esc on a keyboard also ends Play." keywords="close quit leave stop x">
+				<SettingRow id="row-touch-exit" label="Show the exit button" description={`The X that ends Play on a touch screen. ${exitPlayRemark(feedbackSupport)}`} keywords="close quit leave stop x">
 					<Toggle id="touch-show-exit" label="Show the exit button" checked={$touchPrefs.showExit} onchange={(on) => setTouchPrefs({ showExit: on })} />
 				</SettingRow>
 				<SettingRow id="row-play-dot" label="Show the centre dot" description="The dot in the middle of the view in Play, on every device." keywords="crosshair reticle center">

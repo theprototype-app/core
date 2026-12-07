@@ -19,6 +19,10 @@ async function installProbe(page) {
 		const scene = await new Promise((r) => w.globalScene.subscribe(r)());
 		const camera = await new Promise((r) => w.globalCamera.subscribe(r)());
 		const draw = () => {
+			// a shadow map is redrawn only when a caster changed since the app's own last frame (shadowUpdates.js), so
+			// whether this probe frame carried the shadow pass depended on whether a real frame had run since the edit
+			// (the flake: 2x the triangles, or 4403/28). Ask for the pass on EVERY probe frame: colour + shadow, always.
+			renderer.shadowMap.needsUpdate = true;
 			renderer.info.reset();
 			renderer.render(scene, camera);
 			return renderer.info.render.triangles;

@@ -175,3 +175,12 @@ export function withUuidExtras(exporter, root) {
 	}));
 	return exporter;
 }
+
+/**
+ * The id a saved `__uuid` stamp restores, or null when the stamp is not a usable id (not a string,
+ * empty, or too long): the object then keeps the fresh id its loader gave it.
+ * @param {unknown} saved @returns {string | null}
+ */
+export function savedUuid(saved) {
+	return typeof saved === 'string' && saved.length > 0 && saved.length <= 64 ? saved : null;
+}

@@ -94,7 +94,7 @@ import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } f
 import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
 import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
-import { gatedUuid } from '$lib/lockTrust';
+import { gatedUuid, gatedUuids, addressedUuids } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
 import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
@@ -1556,7 +1556,15 @@ export class PeerConnection {
 				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
 				// when we hold it the sender is told and gets the object back as it is (lockControl).
 				// A running world moves things, so `move` passes while a simulation runs or the sender plays.
-				if (data && gatedUuid(data) && !gateLockedEdit(conn.peer, data, {
+				// The objects group is the scene's own container, never an object a message edits, makes or replaces
+				// (the appliers find objects by id from it, itself included): such a message is refused and counted.
+				const ownGroup = get(objectsGroup)?.uuid;
+				if (data && ownGroup && addressedUuids(data).includes(ownGroup)) {
+					noteWireError(conn.peer, 'refused:' + data.type, 'names the objects group');
+					return;
+				}
+				// A message that REPLACES objects (`override`) is an edit of every object it names (gatedUuids).
+				if (data && gatedUuids(data).length && !gateLockedEdit(conn.peer, data, {
 					runtime: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer],
 					replay: () => {
 						if (conn.open === false) return;

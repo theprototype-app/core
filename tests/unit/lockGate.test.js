@@ -7,6 +7,9 @@ import {
 	holderOf,
 	sortLockTable,
 	gatedUuid,
+	gatedUuids,
+	namedUuids,
+	addressedUuids,
 	LOCK_GATED,
 	lockGateVerdict,
 	stampedRows,
@@ -123,6 +126,63 @@ describe('lockGateVerdict', () => {
 	});
 	it('passes every message the gate does not cover', () => {
 		expect(lockGateVerdict({ ...base, table: [[B, 'u', 1]], data: { type: 'camera', uuid: 'u' }, from: A })).toBe('apply');
+	});
+});
+
+describe('a message that replaces objects is an edit of every object it names', () => {
+	const base = { selfId: ME, table: [], mine: null, runtime: false };
+	const verdicts = (/** @type {any} */ ctx) => gatedUuids(ctx.data).map((uuid) => lockGateVerdict({ ...ctx, uuid }));
+	it('names the ids of both `object` forms, `group` and `objectfile`', () => {
+		expect(namedUuids({ type: 'object', element: {}, uuids: ['u', 'v'] })).toEqual(['u', 'v']);
+		expect(namedUuids({ type: 'object', element: { object: { uuid: 'u' } } })).toEqual(['u']);
+		expect(namedUuids({ type: 'group', uuid: 'g' })).toEqual(['g']);
+		expect(namedUuids({ type: 'objectfile', uuid: 'f' })).toEqual(['f']);
+		expect(namedUuids({ type: 'move', uuid: 'u' })).toEqual([]);
+	});
+	it('reads only id strings from a list, and nothing from a value that is not a list', () => {
+		expect(namedUuids({ type: 'object', element: {}, uuids: ['u', 7, null, { a: 1 }, ''] })).toEqual(['u']);
+		expect(namedUuids({ type: 'object', element: {}, uuids: 'uv' })).toEqual([]);
+		expect(namedUuids({ type: 'object', element: {}, uuids: { 0: 'u', length: 1 } })).toEqual([]);
+		expect(namedUuids({ type: 'object', element: null })).toEqual([]);
+	});
+	it('is gated only when it replaces (`override`, or `replace`); a plain create is not an edit', () => {
+		expect(gatedUuids({ type: 'object', element: {}, uuids: ['u'] })).toEqual([]);
+		expect(gatedUuids({ type: 'object', element: {}, uuids: ['u', 'v'], override: true })).toEqual(['u', 'v']);
+		expect(gatedUuids({ type: 'object', element: { object: { uuid: 'u' } }, override: true })).toEqual(['u']);
+		expect(gatedUuids({ type: 'group', uuid: 'g', override: true })).toEqual(['g']);
+		expect(gatedUuids({ type: 'objectfile', uuid: 'f', override: true })).toEqual(['f']);
+		expect(gatedUuids({ type: 'objectfile', uuid: 'f', replace: true })).toEqual(['f']);
+		expect(gatedUuids({ type: 'move', uuid: 'u' })).toEqual(['u']);
+		expect(gatedUuids({ type: 'camera', uuid: 'u', override: true })).toEqual([]);
+	});
+	it('rejects a replacement of an object WE hold, in every form', () => {
+		const mine = { self: ME, at: 5 };
+		for (const data of [
+			{ type: 'object', element: {}, uuids: ['u'], override: true },
+			{ type: 'object', element: { object: { uuid: 'u' } }, override: true },
+			{ type: 'group', uuid: 'u', override: true },
+			{ type: 'objectfile', uuid: 'u', override: true },
+			{ type: 'objectfile', uuid: 'u', replace: true }
+		])
+			expect(verdicts({ ...base, mine, data, from: A }), data.type).toEqual(['reject']);
+	});
+	it('judges each named object: one held by a third peer holds the message back', () => {
+		const data = { type: 'object', element: {}, uuids: ['free', 'u'], override: true };
+		expect(verdicts({ ...base, table: [[B, 'u', 1]], data, from: A })).toEqual(['apply', 'drop']);
+	});
+	it("lets the holder's own replacement through (the heal a refused edit gets back)", () => {
+		const data = { type: 'object', element: {}, uuids: ['u'], override: true };
+		expect(verdicts({ ...base, table: [[A, 'u', 1]], data, from: A })).toEqual(['apply']);
+		expect(verdicts({ ...base, data, from: A })).toEqual(['apply']);
+	});
+	it('addressedUuids lists every id a message addresses, whatever its type', () => {
+		expect(addressedUuids({ type: 'object', element: {}, uuids: ['u', 'v'] })).toEqual(['u', 'v']);
+		expect(addressedUuids({ type: 'delete', uuid: 'g' })).toContain('g');
+		expect(addressedUuids({ type: 'group', uuid: 'g', group: 'g' })).toContain('g');
+		expect(addressedUuids({ type: 'camera', uuid: 'g' })).toEqual(['g']);
+		expect(addressedUuids({ type: 'nodemove', graphId: 'g' })).toEqual(['g']);
+		expect(addressedUuids({ type: 'chat' })).toEqual([]);
+		expect(addressedUuids(null)).toEqual([]);
 	});
 });
 

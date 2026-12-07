@@ -6846,7 +6846,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 - Locks: `lockedObjects` holds REMOTE rows only (`[peerId, uuid, at]`, holder-first); what
   WE hold is `lockHeld.myLocks` (a `lock` carries our whole held set, `unlock` lets go).
   80a: the RECEIVER gates (`gateLockedEdit`: an edit of an object held by someone else is
-  dropped and answered `lockreject`, which heals the sender's copy), a tie on the same object
+  dropped and answered `lockreject`, which heals the sender's copy)
+  (1.94: a message that REPLACES objects is an edit too: `object` / `group` / `objectfile` with
+  `override` (`objectfile`: or `replace`) pass the gate for EVERY object they name,
+  `lockTrust.gatedUuids`; the holder's own override, the heal, passes. A glTF `object`'s `uuids`
+  is one id string per node, 1..64, none twice: `wireValidate.isObjectUuidList`, checked again in
+  the applier, which refuses with a `refused:object` wireErrors row and never throws. No inbound
+  message may name the receiver's objects group as its object, `addressedUuids`. Suite
+  `wire-uuids-shape`: its negative rows are fenced by a valid object sent after them, and every
+  page call has a time limit), a tie on the same object
   goes to the earlier `at` then the lower id, and the handshake carries the whole held set
   (caps flag `lk`, OPEN-CORE.md). A held object is read-only in Properties (`HeldBanner`,
   `heldReadOnly.js`), its flow opens view-only, and the viewport shows the holder's avatar

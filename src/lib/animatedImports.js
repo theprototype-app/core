@@ -1325,6 +1325,8 @@ export function setAnimationState(uuid, next, replicate = true) {
 export async function applyObjectFile(data, opts = {}) {
 	const group = get(objectsGroup);
 	if (!group) return;
+	// the objects group is the container, never the object a file replaces (it would be found by id here)
+	if (data.uuid === group.uuid) return;
 	let held = group.getObjectByProperty('uuid', data.uuid);
 	// 57 M6: a rig fix REPLACES the bytes — drop the held tree and parse the new file in its place
 	// (its transform, config and clip state ride the message like any arrival)

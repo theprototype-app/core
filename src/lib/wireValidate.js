@@ -100,6 +100,21 @@ export function isArray(v) {
 	return Array.isArray(v);
 }
 
+/** the most ids one glTF `object` message may name (every sender names exactly one) */
+export const OBJECT_UUIDS_MAX = 64;
+
+/**
+ * The `uuids` of a glTF `object` message: a real array of 1..OBJECT_UUIDS_MAX id strings, no id twice.
+ * The applier gives node i the id at i, so anything else would put an object with no usable id in the scene.
+ * @param {unknown} v @returns {v is string[]}
+ */
+export function isObjectUuidList(v) {
+	if (!Array.isArray(v) || v.length < 1 || v.length > OBJECT_UUIDS_MAX) return false;
+	// by index, so a hole counts as the undefined it reads as
+	for (let i = 0; i < v.length; i++) if (!isUuid(v[i]) || v.indexOf(v[i]) !== i) return false;
+	return true;
+}
+
 /** Every element a finite number (any length). @param {unknown} v */
 export function isNumberArray(v) {
 	return Array.isArray(v) && v.every((x) => typeof x === 'number' && Number.isFinite(x));
@@ -305,7 +320,8 @@ export const VALIDATORS = {
 	// 101 F2: the ObjectLoader form (no `uuids` list) passes the schema's size and shape verdict here;
 	// the applier cleans it field by field (loadGuard.parseCheckedObject). The other form is checked
 	// by its own rule in the applier.
-	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)),
+	// `uuids` (the glTF form): one id per node of the glTF, by position (isObjectUuidList)
+	object: (d) => d.element !== undefined && (d.uuids == null ? objectJsonVerdict(d.element) : isObjectUuidList(d.uuids)),
 	group: (d) => d.uuid !== undefined,
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging

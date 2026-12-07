@@ -3068,10 +3068,12 @@
 				"Automatic checkpoint every",
 				"Autosave",
 				"Checkpoint storage",
+				"Export settings",
 				"Keep automatic checkpoints"
 			],
 			"sections": [
-				"Scene"
+				"Scene",
+				"Account"
 			]
 		},
 		"recovery": {
@@ -4259,6 +4261,7 @@
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
+				"Export settings",
 				"Fix overlaps and crossings, keeping the layout",
 				"Flip normals (faces); fill the hole (edges)",
 				"Flow code: open it in the Code window",
@@ -4375,7 +4378,8 @@
 			],
 			"sections": [
 				"Shortcuts",
-				"Privacy"
+				"Privacy",
+				"Account"
 			]
 		},
 		"hotkey": {
@@ -4930,6 +4934,7 @@
 			"rows": [
 				"Custom theme",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
+				"Export settings",
 				"Include VR button",
 				"Optimize for",
 				"Project actions",
@@ -4942,7 +4947,8 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
-				"Export"
+				"Export",
+				"Account"
 			]
 		},
 		"theme": {
@@ -5300,6 +5306,7 @@
 				"Texture",
 				"Tidy",
 				"Transform",
+				"Variants",
 				"Water"
 			],
 			"model": [
@@ -5418,7 +5425,9 @@
 				"Shadow",
 				"Texture"
 			],
-			"colour": [],
+			"colour": [
+				"Variants"
+			],
 			"intensity": [],
 			"fog": [],
 			"grid": [

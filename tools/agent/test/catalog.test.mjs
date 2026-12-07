@@ -253,8 +253,10 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const make = listed.find((/** @type {any} */ t) => t.name === 'create_objects')?.inputSchema?.properties?.objects?.items?.properties ?? {};
 		const upd = listed.find((/** @type {any} */ t) => t.name === 'update_objects');
 		const updF = upd?.inputSchema?.properties?.updates?.items?.properties ?? {};
-		check('listing-headroom: update_objects lists the fields create_objects describes bare, and its listing says where they are written', Object.keys(LIKE_FIELDS).join() === 'update_objects' && typeof make.intensity?.description === 'string' && updF.intensity && !('description' in updF.intensity) && /A field listed with no text works as in create_objects\./.test(upd.description));
+		check('listing-headroom: update_objects lists the fields create_objects describes bare, and its listing says where they are written', LIKE_FIELDS.update_objects === 'create_objects' && typeof make.intensity?.description === 'string' && updF.intensity && !('description' in updF.intensity) && /A field listed with no text works as in create_objects\./.test(upd.description));
 		const fineUpd = committed.tools.find((/** @type {any} */ t) => t.name === 'update_objects')?.inputSchema?.properties?.updates?.items?.properties ?? {};
+		const eb = listed.find((/** @type {any} */ t) => t.name === 'edit_behaviour');
+		check('listing-headroom: edit_behaviour lists source bare and still says it is the create_behaviour format', LIKE_FIELDS.edit_behaviour === 'create_behaviour' && eb && !('description' in eb.inputSchema.properties.source) && /Same format as create_behaviour/.test(eb.description));
 		check('listing-headroom: the fine update_objects schema (what_can_you_do) keeps every text', typeof fineUpd.intensity?.description === 'string' && typeof fineUpd.face_user?.description === 'string');
 	}
 

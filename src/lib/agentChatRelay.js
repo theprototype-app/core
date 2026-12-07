@@ -54,7 +54,8 @@ export function createChatRelay(facts, now = Date.now) {
 	const bySender = new Map();
 	/** @type {Map<string, number[]>} */
 	const byTarget = new Map();
-	const stats = { forwarded: 0, refused: 0, /** @type {Record<string, number>} */ why: {} };
+	/** @type {{forwarded: number, refused: number, why: Record<string, number>}} */
+	const stats = { forwarded: 0, refused: 0, why: {} };
 
 	/** @param {string} why @returns {{ok: false, why: string}} */
 	function no(why) {

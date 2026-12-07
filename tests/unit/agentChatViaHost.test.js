@@ -6,20 +6,20 @@ import { validateWireMessage } from '../../src/lib/wireValidate.js';
 // agentchat-via-host: in a star session (every page linked to the host only) an agent's whole message to another
 // agent goes sender -> host (`relayTo`) -> target (`relayed`, `from` stamped by the host from the connection).
 
-/** a host page: agents a1, a2, a3 and a person p1 linked @param {{muted?: Set<string>, unlinked?: Set<string>, clock?: {t: number}, hosting?: boolean, older?: Set<string>, agents?: Set<string>, noAnnounced?: boolean}} [o] */
 /** an agent page whose host announced the capability, with a1..a3 listed as agents */
 const SCOPE = { agentPage: true, hostAnnounced: true, listed: (/** @type {string} */ id) => ['a1', 'a2', 'a3'].includes(id) };
+/** a host page: agents a1, a2, a3 and a person p1 linked @param {{muted?: Set<string>, unlinked?: Set<string>, clock?: {t: number}, hosting?: boolean, older?: Set<string>, agents?: Set<string>, noAnnounced?: boolean}} [o] */
 function host(o = {}) {
 	const agents = o.agents ?? new Set(['a1', 'a2', 'a3']);
 	return createChatRelay(
-		{
+		/** @type {any} */ ({
 			...(o.noAnnounced ? {} : { announced: (/** @type {string} */ id) => !o.older?.has(id) }),
 			hosting: () => o.hosting ?? true,
 			selfId: () => 'host1',
-			isAgent: (id) => agents.has(id),
-			linked: (id) => !o.unlinked?.has(id) && (agents.has(id) || id === 'p1'),
-			muted: (id) => !!o.muted?.has(id)
-		},
+			isAgent: (/** @type {string} */ id) => agents.has(id),
+			linked: (/** @type {string} */ id) => !o.unlinked?.has(id) && (agents.has(id) || id === 'p1'),
+			muted: (/** @type {string} */ id) => !!o.muted?.has(id)
+		}),
 		() => o.clock?.t ?? 1000
 	);
 }

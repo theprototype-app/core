@@ -16,6 +16,8 @@
 //   geometry  __topo            the stored face partition (meshTopology); MUST survive saves and GLTF
 //             __parts           named parts (meshParts, 110): names + a bitmask per triangle; MUST survive saves,
 //                               GLTF and the wire like __topo (1.92 int: the scrubber had stripped them)
+//             __edges           K9 edge marks (meshTopology, fw-mesh-kernel): crease / seam / sharp per marked edge;
+//                               saves + GLTF; peers get them only through meshgeo's `edges` field (like __parts)
 //             __bakeCh          the baked lightmap's UV channel. Its owner strips it before every
 //                               serialiser itself (bakeApply's toJSON guard + park hook); kept here so
 //                               this list never fights that module about its own key
@@ -38,6 +40,7 @@ export const KEPT_DUNDER_KEYS = new Set([
 	'__helper',
 	'__topo',
 	'__parts',
+	'__edges',
 	'__bakeCh',
 	'__jiggleClone'
 ]);
@@ -45,7 +48,7 @@ export const KEPT_DUNDER_KEYS = new Set([
 /** @param {string} key */
 /** kept in saves and exports but NOT sent inside object JSON to peers (1.92 int): named parts reach peers only through
  * #787's reviewed meshgeo partNames / partBits path, so no new wire path opens without a security read */
-export const WIRE_DROPPED_KEYS = new Set(['__parts']);
+export const WIRE_DROPPED_KEYS = new Set(['__parts', '__edges']);
 
 /** @param {string} key */
 export function isDroppedKey(key) {

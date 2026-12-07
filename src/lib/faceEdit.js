@@ -10,6 +10,14 @@ import { session as editSession } from './editSessionState';
 import {
 	frameOfGeometry,
 	frameOfTris,
+	weld,
+	shellsOf,
+	normalPlan,
+	applyNormalPlan,
+	changedCorners,
+	keyOf as frameKeyOf
+} from './triFrame';
+import {
 	EMPTY_FRAME,
 	hasTri,
 	slotOf,
@@ -17,8 +25,6 @@ import {
 	triOf,
 	keyAt,
 	normalOf,
-	weld,
-	shellsOf,
 	componentsOf,
 	groupFacesOf,
 	pairQuadsOf,
@@ -30,12 +36,8 @@ import {
 	edgeIdOf,
 	centroidOf,
 	stateOf,
-	normalPlan,
-	applyNormalPlan,
-	changedCorners,
-	edgeKey,
-	keyOf as frameKeyOf
-} from './triFrame';
+	edgeKey
+} from './triFrameEdit';
 import { peers, showToast } from '../stores/appStore';
 import {
 	registerHistoryKind,
@@ -56,7 +58,11 @@ import {
 	packFaces,
 	composeFaces,
 	appendOrigin,
-	appendedQuads
+	appendedQuads,
+	applyEdges,
+	carryEdges,
+	readStoredEdges,
+	edgesWireFields
 } from './meshTopology';
 // 18-A: LOCAL viewport line colours (store-only module, imports nothing — no cycle)
 import { viewPrefs, editWireOverride } from './viewPrefs';
@@ -144,7 +150,7 @@ import {
 	meshGizmoEnabled,
 	pathGesture
 } from './faceEditState';
-import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs } from './meshGeoApply';
+import { applyMeshGeo, smoothWeldedNormals, meshNormals, smoothShaded, preserveMaterialGroups, preserveUVs, preserveColors } from './meshGeoApply';
 import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
@@ -1586,7 +1592,7 @@ export function commitLoopCut(cuts = 1, position = 0.5) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
@@ -2549,7 +2555,7 @@ export function bevelVertices(uuid, vertexKeys, options = {}) {
 		);
 		return false;
 	}
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, true, pick)) return false;
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	showToast(
@@ -3013,7 +3019,7 @@ export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
 		stampFaces: true,
 		record: 'op',
 		cap: false,
@@ -3248,7 +3254,8 @@ export function knifePolyline(points) {
 			w
 		};
 	};
-	// 99 K4 family 3: on the session's op mesh, IDs carried (the partition is derived by the commit, as before)
+	// 99 K4 family 3: on the session's op mesh, IDs carried; the knife AUTHORS its faces (a cut splits the logical
+	// face it crosses, a cut along a quad's hidden diagonal splits the quad there), so the commit stores them
 	const om = sessionOpMesh();
 	if (!om) {
 		showToast(KERNEL_LOADING);
@@ -3274,7 +3281,7 @@ export function knifePolyline(points) {
 		result = ops.knifeCut(om, points, (/** @type {number[]} */ p) => project(new THREE.Vector3(p[0], p[1], p[2])), only.length ? only : null);
 		if (result) out = ops.opOutput(om, { order: 'appearance' });
 	} finally {
-		editSession.opMesh = null; // edited in place; its faces are not the derived partition, so never re-kept
+		editSession.opMesh = null; // edited in place: re-kept only by the commit
 	}
 	if (!result) {
 		showToast(only.length ? 'Knife: that line did not cross the picked faces' : 'Knife: that line did not cross the mesh');
@@ -3292,12 +3299,14 @@ export function knifePolyline(points) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
+		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
 		cap: false,
 		selectionBefore: pick
 	});
+	keepOpMesh(FS.object.uuid, om, out, FS.quadPartner);
 	showToast(
 		'Knife: cut ' +
 			result.cut +
@@ -4531,7 +4540,7 @@ export function connectVertices(uuid, vertexKeys) {
 		showToast(r.error);
 		return false;
 	}
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, true, pick)) return false;
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	showToast('Connected — the face is split in two');
@@ -5696,22 +5705,24 @@ function heldOpMesh(ops, geometry, partition, partner) {
 	const held = editSession.opMesh;
 	const topo = geometry.userData?.__topo;
 	const parts = geometry.userData?.__parts; // 110-named-parts-2: a rename / forget changes what the folded tags mean
+	const edges = geometry.userData?.__edges; // K9: the op mesh imported these marks
 	if (
 		held &&
 		held.geometry === geometry &&
 		!geometryChanged(held.stamp, geometry) &&
 		held.topo === topo &&
 		held.parts === parts &&
+		held.edges === edges &&
 		(!!topo || held.partner === partner)
 	)
 		return ops.beginOp(held.om);
 	// 110-named-parts-2: the part bits ride the material tag (fMat) through every kernel operator, so a face made from
 	// a part's face (a wall, a ring, a grid cell, a survivor) is in its parts; commitMesh takes them out again
 	const source = parts
-		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry) }
+		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry), userData: { __edges: edges } } // K9: the marks too
 		: geometry;
 	const om = ops.opMeshFromGeometry(source, partition(), knownIds(geometry));
-	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, parts, partner, om };
+	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, parts, edges, partner, om };
 	return ops.beginOp(om);
 }
 
@@ -5752,7 +5763,7 @@ function keepOpMesh(uuid, om, out, partner) {
 		return;
 	}
 	const stamp = captureEntry(geometry);
-	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, parts: geometry.userData?.__parts, partner, om };
+	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, parts: geometry.userData?.__parts, edges: geometry.userData?.__edges, partner, om };
 	if (uuid !== editSession.uuid) return;
 	editSession.kernelMaps = { triFace: out.ids.triFace, cornerVertex: out.ids.cornerVertex, ms: 0, geometry };
 	editSession.kernelStamp = stamp;
@@ -5829,7 +5840,7 @@ function commitKernelFaceOp(op, face, amount) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: 'op',
@@ -5893,7 +5904,7 @@ function sessionKernelCommit(run, beforeSwap, options = {}) {
 	commitMesh({
 		apply: 'session',
 		before,
-		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, ids: out.ids },
+		after: { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, ids: out.ids },
 		faces: out.faces,
 		stampFaces: true,
 		record: options.record ?? 'op',
@@ -6100,15 +6111,17 @@ export function duplicateSelectedFaces() {
  * @param {number[] | null} [uvs] texture coordinates (M1)
  * @param {number[][] | null} [faces] P9: the partition the operator AUTHORED. Omitted
  *   means "derive it here", which this function then STORES — see storeDerivedFaces.
- * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them) */
-function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
+ * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them)
+ * @param {ArrayLike<number> | null} [colors] DESIGN K-attr: the vertex colours the op carried (absent = carry by count)
+ * @param {any} [edges] K9: the edge marks the op kept (undefined = carry by count, null = none) */
+function applyGeometrySnapshot(positions, groups, uvs, faces, parts, colors, edges) {
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-	geometry.computeVertexNormals();
 	geometry.computeBoundingSphere();
 	const previous = FS.object.geometry;
 	preserveMaterialGroups(geometry, previous, FS.object, groups);
 	preserveUVs(geometry, previous, uvs);
+	preserveColors(geometry, previous, colors ?? null);
 	previous?.dispose?.();
 	FS.object.geometry = geometry;
 	FS.object.userData.faceEdited = true;
@@ -6116,6 +6129,8 @@ function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
 	// 110-named-parts: the parts the state says (an operator's unfolded output, an undo side), else kept when the
 	// triangle count is, else said lost
 	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
+	applyEdges(geometry, previous, edges); // K9
+	meshNormals(geometry, smoothShaded(FS.object)); // K10 (BUG-S3): the receiver's routine, after the marks
 	rebuildFaces();
 	refreshFaceOverlay();
 	refreshEdgeHighlight(); // M4: baked in world space, same as the face overlay
@@ -6136,8 +6151,9 @@ function withFaces(state) {
 }
 
 /** @param {string} uuid @param {ArrayLike<number>} positions @param {any[] | null} [groups]
- * @param {ArrayLike<number> | null} [uvs] @param {ArrayLike<number> | null} [colors] */
-function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
+ * @param {ArrayLike<number> | null} [uvs] @param {ArrayLike<number> | null} [colors]
+ * @param {boolean} [edgesCleared] K9: the commit took the last edge marks away (peers drop theirs) */
+function broadcastMeshGeo(uuid, positions, groups, uvs, colors, edgesCleared = false) {
 	// P9: the topology rides as OPTIONAL sibling fields read off the object we just
 	// committed to — that is the partition by construction, so no call site has to
 	// thread it through. An older peer ignores the fields and re-derives, exactly as it
@@ -6149,7 +6165,11 @@ function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
 		uvs,
 		colors,
 		// 110-named-parts: the parts ride the same way (partNames + partBits), read off the object
-		faceFields: { ...(facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry)) ?? {}), ...partWireFields(lookupEditable(uuid)?.geometry) }
+		faceFields: {
+			...(facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry)) ?? {}),
+			...partWireFields(lookupEditable(uuid)?.geometry),
+			...edgesWireFields(lookupEditable(uuid)?.geometry, edgesCleared) // K9
+		}
 	});
 }
 
@@ -6249,9 +6269,15 @@ export function commitMesh(c) {
 	if (liveParts) after = unfoldWith(after, liveParts.names);
 	// both sides of the entry say the parts when this mesh has or had any, so an undo brings them back
 	const partsBefore = partsStateOf(lookupEditable(uuid)?.geometry);
+	const edgesBefore = readStoredEdges(lookupEditable(uuid)?.geometry); // K9: the marks the undo brings back
 	if (partsBefore && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && !('parts' in before))
 		before = { ...before, parts: partsBefore };
 	const bare = Array.isArray(after) || ArrayBuffer.isView(after);
+	// DESIGN K-attr (BUG-S1): an operator that carried the vertex colours says so in `after`; the `before` it built
+	// holds positions / groups / uvs only, so the live colours go in too, or its undo would whiten the mesh
+	const liveColor = !bare && after.colors != null ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
+	if (liveColor && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && before.colors == null)
+		before = { ...before, colors: Array.from(liveColor.array) };
 	const positions = bare ? after : after.positions;
 	if (c.cap !== false && positions.length > MAX_SNAPSHOT) {
 		showToast(tooLargeMessage(positions.length, c.cap || 'edit'));
@@ -6260,7 +6286,7 @@ export function commitMesh(c) {
 	const groups = bare ? undefined : after.groups;
 	const uvs = bare ? undefined : after.uvs;
 	if (c.apply === 'session') {
-		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts);
+		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts, bare ? undefined : after.colors, bare ? undefined : after.edges);
 	} else if (c.apply === 'inplace') {
 		// 99 K5: the session geometry already holds `after` (a live edit wrote it in place).
 		// 99-int: a mesh's FIRST edit stores its partition, exactly as the swap path does (applyGeometrySnapshot ->
@@ -6283,7 +6309,7 @@ export function commitMesh(c) {
 		const had = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (had && before && typeof before === 'object' && before.colors == null && before.positions?.length === had.count * 3) before = { ...before, colors: Array.from(had.array) };
 		const packed = c.faces?.length ? packFaces(c.faces) : null;
-		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors, after.parts);
+		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors, after.parts, after.edges);
 		const now = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (now && after.colors == null) after = { ...after, colors: Array.from(now.array) };
 	}
@@ -6291,8 +6317,9 @@ export function commitMesh(c) {
 	// or an agent tool editing headless — marks the one session edited, so its leave keeps the
 	// live geometry and never re-emits the entry arrays
 	if (uuid === editSession.uuid) editSession.edited = true;
+	const edgesAfter = readStoredEdges((c.apply === 'session' ? FS.object : lookupEditable(uuid))?.geometry);
 	if (c.wireFaces === 'none') sendMeshGeo(uuid, positions, { groups, uvs });
-	else broadcastMeshGeo(uuid, positions, groups, uvs, bare ? undefined : after.colors);
+	else broadcastMeshGeo(uuid, positions, groups, uvs, bare ? undefined : after.colors, !!edgesBefore && !edgesAfter);
 	if (c.stampFaces)
 		after = withFacesOn(c.apply === 'session' ? FS.object : lookupEditable(uuid), {
 			positions,
@@ -6304,6 +6331,12 @@ export function commitMesh(c) {
 	if (!bare && c.after.ids) noteGeometryIds(uuid, c.after.ids);
 	const partsAfter = partsStateOf((c.apply === 'session' ? FS.object : lookupEditable(uuid))?.geometry);
 	if ((partsAfter || partsBefore) && !bare && !('parts' in after)) after = { ...after, parts: partsAfter ?? { names: [], bits: new Int32Array(0) } };
+	// K9: both sides of the entry say the marks when this mesh has or had any (what was APPLIED, so a replay is exact)
+	if ((edgesAfter || edgesBefore) && !bare) {
+		after = { ...after, edges: edgesAfter };
+		if (before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && before.edges === undefined)
+			before = { ...before, edges: edgesBefore };
+	}
 	const entry = meshGeoEntry(uuid, before, after);
 	if (c.selectionBefore) /** @type {any} */ (entry).selection = { before: c.selectionBefore, after: null };
 	if (c.record === 'op') recordOp(entry);
@@ -6469,6 +6502,7 @@ function liveGeometryUpdate(state) {
 	// to carry (this is why a rotated band still lost its quads after the commit path already carried them)
 	carryOrDeriveFaces(geometry, previous);
 	if (!(state.parts && applyPartsState(geometry, state.parts))) carryParts(geometry, previous); // 110-named-parts(-2)
+	carryEdges(geometry, previous); // K9: a preview keeps the marks while the triangle count does
 	if (previous !== editSession.entry?.geometry) previous?.dispose?.();
 	ownGeometry.add(geometry);
 	FS.object.geometry = geometry;
@@ -7500,7 +7534,7 @@ function opResult(om) {
 /** an op mesh's output triangles as a commit state: Float32 positions, the slot runs (null = all slot 0) and the uvs
  * (null = untextured) — trisToPositions / trisToGroups / trisToUVs of its soup, without the soup @param {any} om */
 function opState(om) {
-	const { positions, uv, material, count } = kernelOps().opTriangles(om);
+	const { positions, uv, material, count, edges } = kernelOps().opTriangles(om);
 	/** @type {any[] | null} */
 	let groups = null;
 	let any = false;
@@ -7517,7 +7551,8 @@ function opState(om) {
 			slot = next;
 		}
 	}
-	return { positions: Float32Array.from(positions), groups, uvs: uv ? Float32Array.from(uv) : null };
+	// K9: the op's marks ride the state (null = none: the commit clears); a state without the key carries by count
+	return { positions: Float32Array.from(positions), groups, uvs: uv ? Float32Array.from(uv) : null, edges };
 }
 
 /** an adjust result's commit state (its flat `state`, else its soup's) @param {any} result
@@ -8577,13 +8612,15 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	const sel = entry.selection;
 	const undoing = state === entry.before;
 	if (sel && undoing) sel.after = captureSelection(entry.uuid);
-	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors, state?.positions ? state.parts : undefined);
+	const edges = state?.positions ? state.edges : undefined; // K9: undefined = the step carried them by count
+	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors, state?.positions ? state.parts : undefined, edges);
 	// 99 K4: an undo / redo of a kernel op's step brings its element IDs back with it
 	if (state?.ids) noteGeometryIds(entry.uuid, state.ids);
 	if (sel) restoreCapturedSelection(undoing ? sel.before : sel.after, entry.uuid);
 	// the one meshgeo sender; the topology is the STATE's, never the object's carry-over
 	// 110-named-parts: the replay sends the parts it applied (read off the object), or the peer would mark them lost
-	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: { ...(packed ?? {}), ...partWireFields(lookupEditable(entry.uuid)?.geometry) } });
+	const live = lookupEditable(entry.uuid)?.geometry;
+	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: { ...(packed ?? {}), ...partWireFields(live), ...edgesWireFields(live, edges !== undefined) } });
 	return true;
 });
 
@@ -8734,7 +8771,7 @@ function kernelOpOnObject(uuid, object, op, face, partition, tris, amount) {
 		editSession.opMesh = null; // edited in place: re-kept only by a commit
 	}
 	if (out.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(out.positions.length, 'edit') };
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces: out.faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after)) return { ok: false, error: 'the edit could not be committed' };
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	return { ok: true, triangles: out.positions.length / 9, kept: face.triIndices };
@@ -8779,7 +8816,7 @@ function objectKernelCommit(uuid, object, partition, tris, run, options = {}) {
 	}
 	if (out.positions.length > MAX_SNAPSHOT) return { error: tooLargeMessage(out.positions.length, 'edit') };
 	const faces = options.faces ? options.faces(out.positions.length / 9) : out.faces;
-	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, faces, ids: out.ids };
+	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, !!options.op, pick)) return { error: 'the edit could not be committed' };
 	if (faces === out.faces) keepOpMesh(uuid, om, out, OBJECT_PARTNER);
 	return result;

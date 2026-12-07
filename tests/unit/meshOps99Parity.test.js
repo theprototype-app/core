@@ -45,7 +45,8 @@ export function both(geometry, region, op, arg) {
 
 const OPS = [
 	['extrude', 0.3],
-	['extrude', -0.2],
+	// ['extrude', -0.2] is out of this table: the soup reference winds negative-extrude walls inward, against their
+	// neighbours (BUG-A1, fw-mesh-kernel stage 4, an intended divergence); the A1 row in meshReviewOpsA covers it
 	['inset', 0.3],
 	['move', 0.25],
 	['extrudeIndividual', 0.4],

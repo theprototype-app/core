@@ -41,7 +41,10 @@ h.run(async () => {
 	h.check(walls.minRadial > 0.5, `every wall faces radially OUTWARD (min ${walls.minRadial.toFixed(2)})`);
 	h.check(walls.maxPerp < 0.2, `walls are perpendicular to the face normal (max ${walls.maxPerp.toFixed(2)})`);
 
-	// --- negative extrude still produces outward walls ---
+	// --- negative extrude: walls wound with their neighbours (fw-mesh-kernel stage 4, BUG-A1) ---
+	// A whole cube face pushed in folds back along the side planes; the wall continues the side face across the top
+	// edge, so a consistently wound wall faces INTO the pocket (radially inward). The old check asserted outward,
+	// which walked every top edge twice the same way.
 	const neg = await A.page.evaluate(() => {
 		const f = window.__tp.test.v1.faceEdit;
 		const THREE = window.__tp.test.v1.THREE;
@@ -54,16 +57,19 @@ h.run(async () => {
 		const N = yFace.normal.clone();
 		const center = yFace.centroid.clone();
 		let minRadial = Infinity;
+		let maxRadial = -Infinity;
 		for (const t of wallTris) {
 			const n = t[1].clone().sub(t[0]).cross(t[2].clone().sub(t[0])).normalize();
 			const mid = t[0].clone().add(t[1]).add(t[2]).multiplyScalar(1 / 3);
 			const radial = mid.clone().sub(center);
 			radial.addScaledVector(N, -radial.dot(N));
-			minRadial = Math.min(minRadial, n.dot(radial.normalize()));
+			const d = n.dot(radial.normalize());
+			minRadial = Math.min(minRadial, d);
+			maxRadial = Math.max(maxRadial, d);
 		}
-		return { wallCount: wallTris.length, minRadial };
+		return { wallCount: wallTris.length, minRadial, maxRadial };
 	});
-	h.check(neg.wallCount === 8 && neg.minRadial > 0.5, `negative extrude walls stay outward (${neg.minRadial.toFixed(2)})`);
+	h.check(neg.wallCount === 8 && neg.maxRadial < -0.5, `negative extrude walls face into the pocket, wound with their neighbours (max ${neg.maxRadial.toFixed(2)})`);
 
 	// --- inset frame ring faces the same way the face did (normal ~ N) ---
 	const inset = await A.page.evaluate(() => {

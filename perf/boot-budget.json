@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1772544,
+			"maxJsGzBytes": 1773568,
 			"maxFirstFrameMs": 20000
 		},
 		"editor": {
@@ -388,7 +388,7 @@
 		{
 			"date": "2026-12-07",
 			"lane": "194-release (1.94.0)",
-			"play": "v1.93.0 1729.8 KB -> 1.94 union 1731.0 KB (+1.2: gameShellWire +0.2, the rest small shared pieces of the 1.94 merges) -> line 1731 KB",
+			"play": "v1.93.0 1729.8 KB -> 1.94 union 1731.0 KB (+1.2: gameShellWire +0.2, the rest small shared pieces of the 1.94 merges; the 1.94.0 release commit +0.07 KB: version + What's new) -> 1731.1 KB -> line 1732 KB",
 			"editor": "v1.93.0 2626.4 KB -> 1.94 union 2631.4 KB (+5.0: ~1 KB each ToolboxWindow, ColorPicker, Chat, SheetGrip, ConnectClaude) -> line 2632 KB",
 			"note": "claude:2 ruling 7 Dec: three r187 (#864, +2.2 KB on both) dropped to 1.95; base figures from the 194-union lane; lines = measured on the Deck, rounded up to the next whole KB (no more than +2 KB on either)."
 		}

@@ -34,7 +34,7 @@ setTimeout(() => {
 const DROP_SCRIPT = `
 try { localStorage.setItem('debugStores', 'true'); } catch {}
 (() => {
-	const dropped = new Set();
+	const dropped = new Map();
 	setInterval(() => {
 		const t = window.__tp && window.__tp.test && window.__tp.test.v1;
 		if (!t) return;
@@ -42,11 +42,23 @@ try { localStorage.setItem('debugStores', 'true'); } catch {}
 		try { t.objectsGroup.subscribe((x) => (g = x))(); t.peers.subscribe((x) => (pc = x))(); } catch { return; }
 		const m = ((g && g.children) || []).find((c) => /^relay-drop /.test(c.name || ''));
 		const target = m ? m.name.slice(11).trim().toLowerCase() : null;
+		// agentchat-via-host (1.96): a message whose own link fails goes on through the host (\`relayTo\`), so the
+		// link is down only when that hop fails too: every other link refuses a hop-1 message to the target
 		for (const [k, c] of Object.entries((pc && pc.connections) || {})) {
 			if (!c || typeof c !== 'object') continue;
 			const hit = !!target && k.toLowerCase() === target;
-			if (hit && !dropped.has(c)) { dropped.add(c); c.send = () => { throw new Error('e2e: link down'); }; }
-			if (!hit && dropped.has(c)) { delete c.send; dropped.delete(c); }
+			const want = hit ? 'down' : target ? 'via' : null;
+			if (dropped.get(c) === want) continue;
+			if (dropped.has(c)) { delete c.send; dropped.delete(c); }
+			if (want === 'down') c.send = () => { throw new Error('e2e: link down'); };
+			if (want === 'via') {
+				const own = c.send;
+				c.send = function (m) {
+					if (m && typeof m === 'object' && String(m.relayTo || '').toLowerCase() === target) throw new Error('e2e: link down (host hop)');
+					return own.call(this, m);
+				};
+			}
+			if (want) dropped.set(c, want);
 		}
 	}, 150);
 })();

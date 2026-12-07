@@ -200,6 +200,9 @@ export function resolvePlaySettings(scene) {
 	// that belongs to this scene
 	const runtime = [...runtimeStarts.values()].reverse().find((s) => ownerInScope(s.owner));
 	if (runtime) out.spawn = { position: runtime.position, yaw: runtime.yaw };
+	// roadmap 112: a runtime start (a level's landing, a checkpoint, a module's) is the player's own: the start
+	// rule deals players only onto the scene's starts
+	out.spawnFrom = runtime ? 'runtime' : out.spawn ? 'scene' : null;
 	return out;
 }
 

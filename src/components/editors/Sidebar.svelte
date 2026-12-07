@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { nodeCatalog } from '$lib/nodeCatalog';
 	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs'; // 36 B7: the node manager
-	import { nodeDoc } from '$lib/nodeDocs';
+	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual: a short loading line first
 	import { moduleNodeGroups } from '$lib/moduleSDK';
 	import { customNodeDefs } from '../../stores/flowStore';
 
@@ -118,7 +118,7 @@
 			<div
 				class="touch-pan-y cursor-grab rounded-2xl border border-solid border-border bg-surface-2 hover:border-border-strong"
 				role="listitem"
-				title={nodeDoc(node.type)}
+				title={($nodeDocsReady, nodeDocOrLoading(node.type))}
 				on:dragstart={(event) => onDragStart(event, node.type)}
 				on:pointerdown={(event) => onItemPointerDown(event, node.type, node.label)}
 				on:pointermove={onItemPointerMove}

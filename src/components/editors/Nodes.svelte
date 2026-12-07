@@ -111,7 +111,7 @@
 	import { defDefaults } from '$lib/customNodes';
 	import { findNodeSpec, nodeCatalog } from '$lib/nodeCatalog';
 	import { STARTER_RECIPES, insertStarterRecipe } from '$lib/starterRecipes.js'; // 78 F27
-	import { nodeDoc } from '$lib/nodeDocs';
+	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual (not in the editor boot)
 	import { isValidFlowConnection, typeColor, socketShape, SOCKET_TYPES, replaceableInputEdges, groupSocketType, resolvedInputType } from '$lib/flowSockets';
 	import { lintFlowGraph, type FlowLintFinding } from '$lib/flowLint.js'; // 78 F24
 	import { fittingNodes, wireMenuRows, candidateOutputs, type WireEnd } from '$lib/wireSearch.js'; // 78 F1
@@ -2438,8 +2438,9 @@
 			{:else if shownTab === 'info'}
 				{#if selectedNode}
 					<p class="ui-section-label">{selectedNode.data?.label ?? selectedNode.type}</p>
-					{#if nodeDoc(selectedNode.type)}
-						<p id="flow-node-doc" class="text-[11px] leading-snug text-text-muted">{nodeDoc(selectedNode.type)}</p>
+					{@const nodeDocLine = ($nodeDocsReady, nodeDocOrLoading(selectedNode.type))}
+					{#if nodeDocLine}
+						<p id="flow-node-doc" class="text-[11px] leading-snug text-text-muted">{nodeDocLine}</p>
 					{/if}
 					{@const sheetConv = conversionState(selectedNode, $flowGraphs[activeId])}
 					{#if sheetConv}

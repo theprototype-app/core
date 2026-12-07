@@ -1,0 +1,174 @@
+// @ts-nocheck — plain fixtures; the code under test is typed
+// joiner-avatar-precompile: warmPrograms links an object's programs between frames, against the
+// render target the scene's MAIN pass draws into (a program's key holds tone mapping and output
+// colour space, which three reads off the current target), then runs each program's first use
+// (the sync wait for its link) in a task of its own. Driven with a fake renderer that records what
+// target each compile saw.
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { warmPrograms, nextSceneTarget, warmAvatar, warmLockStand } from '../../src/lib/render/warm.js';
+import { readFileSync } from 'node:fs';
+
+const cam = new THREE.PerspectiveCamera();
+// the lock stand-in's sprite map is a canvas texture (never uploaded here)
+globalThis.document ??= /** @type {any} */ ({ createElement: () => ({ width: 1, height: 1 }) });
+
+/** @param {{ parallel?: boolean, readyAfter?: number }} [o] */
+function fakeRenderer(o = {}) {
+	let current = null;
+	const props = new Map();
+	const log = [];
+	const r = {
+		log,
+		extensions: { get: (n) => (n === 'KHR_parallel_shader_compile' && o.parallel ? {} : null) },
+		getContext: () => ({ isContextLost: () => false }),
+		getRenderTarget: () => current,
+		setRenderTarget: (t) => (current = t),
+		properties: { get: (m) => props.get(m) ?? props.set(m, {}).get(m) },
+		compile(object) {
+			object.traverse((x) => {
+				if (!x.material) return;
+				const p = props.get(x.material) ?? {};
+				if (!p.currentProgram) {
+					let polls = 0;
+					const prog = {
+						uses: 0,
+						isReady: () => (o.readyAfter === undefined ? true : ++polls > o.readyAfter),
+						getUniforms() { this.uses++; log.push(['use', current]); }
+					};
+					p.currentProgram = prog;
+					props.set(x.material, p);
+				}
+			});
+			log.push(['compile', object.name, current]);
+		}
+	};
+	return r;
+}
+
+function stand() {
+	const g = new THREE.Group();
+	const a = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+	a.name = 'body';
+	const b = new THREE.Sprite(new THREE.SpriteMaterial());
+	b.name = 'badge';
+	g.add(a, b);
+	g.visible = false; // hidden until ready, like an avatar
+	return g;
+}
+
+/** three's render() calls scene.onBeforeRender(renderer, scene, camera, target) */
+const frame = (scene, target, override = null) => {
+	scene.overrideMaterial = override;
+	scene.onBeforeRender?.(null, scene, cam, target);
+	scene.overrideMaterial = null;
+};
+
+describe('warmPrograms (joiner-avatar-precompile)', () => {
+	it('compiles each part against the main pass target, between frames, and first-uses each program once', async () => {
+		const scene = new THREE.Scene();
+		const r = fakeRenderer();
+		const main = { name: 'composer-input' };
+		const done = warmPrograms(r, stand(), cam, scene);
+		await Promise.resolve();
+		frame(scene, { name: 'depth' }, new THREE.MeshDepthMaterial()); // an override pass is not the main one
+		expect(r.log).toEqual([]); // nothing runs inside a frame
+		frame(scene, main);
+		expect(r.log).toEqual([]);
+		const out = await done;
+		expect(out).toEqual({ programs: 2, ready: true, how: 'spread' });
+		expect(r.log.filter((e) => e[0] === 'compile').map((e) => e[2])).toEqual([main, main]);
+		expect(r.log.filter((e) => e[0] === 'use').length).toBe(2);
+		expect(r.getRenderTarget()).toBe(null); // the previous target is back
+		expect(Object.prototype.hasOwnProperty.call(scene, 'onBeforeRender')).toBe(false); // hook removed
+	});
+
+	it('with parallel compile, waits for the link and skips a program still linking at the deadline', async () => {
+		const scene = new THREE.Scene();
+		const r = fakeRenderer({ parallel: true, readyAfter: 1e9 });
+		const done = warmPrograms(r, stand(), cam, scene, { timeoutMs: 120 });
+		frame(scene, null);
+		const out = await done;
+		expect(out.how).toBe('parallel');
+		expect(out.ready).toBe(false);
+		expect(r.log.filter((e) => e[0] === 'use').length).toBe(0); // never a blocking first use
+	});
+
+	it('with parallel compile, first-uses once linked', async () => {
+		const scene = new THREE.Scene();
+		const r = fakeRenderer({ parallel: true, readyAfter: 2 });
+		const done = warmPrograms(r, stand(), cam, scene);
+		frame(scene, null);
+		expect(await done).toEqual({ programs: 2, ready: true, how: 'parallel' });
+		expect(r.log.filter((e) => e[0] === 'use').length).toBe(2);
+	});
+
+	it('uses the current target when no frame comes, and keeps a scene hook installed meanwhile', async () => {
+		const scene = new THREE.Scene();
+		const mine = () => 'mine';
+		scene.onBeforeRender = mine;
+		const t = await nextSceneTarget(scene, 20);
+		expect(t).toBe(undefined);
+		expect(scene.onBeforeRender).toBe(mine);
+		const r = fakeRenderer();
+		const out = await warmPrograms(r, stand(), cam, scene, { timeoutMs: 30 });
+		expect(out.programs).toBe(2);
+	});
+
+	it('compiles each variant state too, and no frame sees it', async () => {
+		const scene = new THREE.Scene();
+		const r = fakeRenderer();
+		const seen = [];
+		const c = r.compile;
+		r.compile = function (o) { o.traverse((x) => x.material && seen.push(x.material.transparent)); return c.call(this, o); };
+		const g = stand();
+		const mats = [];
+		g.traverse((x) => x.material && mats.push(x.material));
+		mats.forEach((m) => (m.transparent = false)); // a SpriteMaterial starts transparent
+		const variant = { apply: () => mats.forEach((m) => (m.transparent = true)), undo: () => mats.forEach((m) => (m.transparent = false)) };
+		const done = warmPrograms(r, g, cam, scene, { variants: [variant] });
+		frame(scene, null);
+		let leaked = false;
+		const watch = setInterval(() => { if (mats.some((m) => m.transparent)) leaked = true; }, 0);
+		await done;
+		clearInterval(watch);
+		expect(seen.filter((t) => t).length).toBeGreaterThan(0);
+		expect(seen.filter((t) => !t).length).toBeGreaterThan(0);
+		expect(leaked).toBe(false);
+		expect(mats.every((m) => !m.transparent)).toBe(true);
+	});
+
+	it('does nothing without a renderer that compiles', async () => {
+		expect(await warmPrograms(null, stand(), cam, new THREE.Scene())).toEqual({ programs: 0, ready: false, how: 'none' });
+		expect(await warmPrograms({}, stand(), cam, new THREE.Scene())).toEqual({ programs: 0, ready: false, how: 'none' });
+	});
+	it('warmAvatar compiles the faded state too and undoes the fade it set; leaves a fade it found alone', async () => {
+		const r = fakeRenderer();
+		const scene = new THREE.Scene();
+		const calls = [];
+		const fade = (roots, a) => calls.push(a);
+		setTimeout(() => frame(scene, null), 0);
+		const res = await warmAvatar(r, stand(), cam, scene, fade);
+		expect(calls).toEqual([0.5, 1, 0.5, 1]); // once per part: applied and undone in its task
+		expect(res.programs).toBe(2);
+		const pre = stand();
+		pre.children[0].material.userData.__fadeBase = { opacity: 1 }; // already faded by the app
+		calls.length = 0;
+		setTimeout(() => frame(scene, null), 0);
+		await warmAvatar(r, pre, cam, scene, fade);
+		expect(calls).toEqual([]);
+	});
+	it('warmLockStand compiles a box helper and a sprite with the flags of the holder avatar LockHighlights draws', async () => {
+		const r = fakeRenderer();
+		const scene = new THREE.Scene();
+		setTimeout(() => frame(scene, null), 0);
+		const res = await warmLockStand(r, cam, scene);
+		expect(res.programs).toBe(2);
+		const flags = '{ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }';
+		for (const f of ['src/components/LockHighlights.svelte', 'src/lib/render/warm.js']) {
+			const src = readFileSync(f, 'utf8');
+			expect(src, f).toContain('new THREE.SpriteMaterial(' + flags + ')');
+			expect(src, f).toContain('tex.colorSpace = THREE.SRGBColorSpace');
+		}
+	});
+});

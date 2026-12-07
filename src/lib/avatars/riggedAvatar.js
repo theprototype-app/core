@@ -205,7 +205,7 @@ export function soleVertices(mesh, id) {
 export class RiggedAvatar {
 	/**
 	 * @param {string} peerId @param {AvatarLook} look
-	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void}} [hooks]
+	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void, warm?: (object: THREE.Object3D) => Promise<any>}} [hooks]
 	 */
 	constructor(peerId, look, hooks = {}) {
 		this.peerId = peerId;
@@ -254,6 +254,8 @@ export class RiggedAvatar {
 		/** where the feet were anchored from: the sender's walker ('wire') or the head ('head') */
 		this.anchor = 'head';
 		/** 37 R22: the knocked-off idle (stars, sway, star eyes) — one instanced draw while it shows */
+		/** joiner-avatar-precompile: what the warm before the first frame did (debug) @type {any} */
+		this.warmed = null;
 		this.dizzy = new DizzyFx();
 		this.object.add(this.dizzy.mesh);
 		/** @type {{eyes: THREE.Vector3[], ring: number, lift: number} | null} */
@@ -330,6 +332,14 @@ export class RiggedAvatar {
 			this.actions[slot] = action;
 		}
 		this.buildHead();
+		// joiner-avatar-precompile: link its programs before the first frame shows it (hidden until ready),
+		// so a new peer's avatar does not freeze the frame it appears in. Bounded inside the hook.
+		if (this.hooks.warm) {
+			try {
+				this.warmed = await this.hooks.warm(this.object);
+			} catch {}
+			if (this.disposed || this.characterId !== id || this.inst !== inst) return;
+		}
 		this.ready = true;
 		this.hooks.onReady?.();
 	}
@@ -632,6 +642,7 @@ export class RiggedAvatar {
 		const wristR = this.arms?.right?.wrist?.getWorldPosition(new THREE.Vector3()).toArray();
 		return {
 			ready: this.ready,
+			warmed: this.warmed ?? null,
 			character: this.characterId,
 			head: this.look.head,
 			visible: this.object.visible,

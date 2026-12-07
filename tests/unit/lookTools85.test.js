@@ -349,6 +349,20 @@ describe('set_material', () => {
 		const o = box();
 		expect((await call('set_material', { objects: [o.uuid], maps: { normal: 'abcdef0123456789' } })).error).toMatch(/not an image in the library/);
 	});
+	it('a library read that throws still answers, naming the map and the cause', async () => {
+		const ex = await import('../../src/lib/explorer.js');
+		const hash = 'abcdef0123456789';
+		const byHash = vi.spyOn(ex, 'itemByHash').mockReturnValue({ id: 'i1', kind: 'image', hash, name: 'wood' });
+		const blob = vi.spyOn(ex, 'itemBlob').mockRejectedValue(new Error('DataCloneError: blob refused'));
+		try {
+			const o = box();
+			const r = await call('set_material', { objects: [o.uuid], maps: { normal: hash } });
+			expect(r.error).toMatch(/maps\.normal: .*could not be stored.*DataCloneError/);
+		} finally {
+			byHash.mockRestore();
+			blob.mockRestore();
+		}
+	});
 	it('list_materials and get_material read it back, shader included', async () => {
 		const o = box('Crate');
 		await call('set_material', { objects: [o.uuid], color: '#00ff00', opacity: 0.5 });

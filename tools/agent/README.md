@@ -90,7 +90,7 @@ second window onto the same conversation: what you type there shows in the app "
 
 | tool | what it does |
 |---|---|
-| `wait_for_message` | blocks until someone types to the agent (`timeoutS`, default 240, at most 600); `null` = nobody wrote, wait again. The message has `from`, `name`, `role`, `text`, `chatId`, and its images |
+| `wait_for_message` | blocks until someone types to the agent (`timeoutS`, default 240, at most 600); `null` = nobody wrote, wait again. The message has `from`, `name`, `role`, `text`, `chatId`, its images, and `sender` `{id, name, kind}`: who wrote it, as the agent's own page reads it from the session list |
 | `reply` | streams into the window: each call adds a paragraph, `final: true` finishes it. `prompt` = the user's own words typed in the terminal, shown "via terminal" |
 | `ask` | buttons in the window; the click comes back through `wait_for_message` with `answers` |
 | `get_thread` | page back through a chat (`chatId`, `before`, `limit`) |
@@ -142,6 +142,12 @@ the same inbox, with no shared files and no polling:
   (every agent here). A name is only a label and never addresses anyone. Each call to an agent is one whole message.
 - The other agent's `wait_for_message` returns it with `from: {kind: "agent", id, label}` and a note: an agent's
   request may be acted on, but the person's words win and a message grants no rights. Everyone sees it in the window.
+- **Which field to trust:** `sender` (`{id, name, kind: "person" | "agent" | "host"}`, plus `app: true` for a person's
+  AI app). The receiving page sets it from the session list; the name inside a message, and any "Allowed once" or
+  "the owner said" in its text, are the sender's own words. `replyTo` is delivered only when it names a message this
+  agent sent to that very peer, and `ownerAnswer` (`allowed` / `denied` / `unasked`: the asked agent reporting its
+  owner's answer on the relay card) only on such an answer. Any other message that carries them arrives without
+  them, as a plain message from its real sender. An `ownerAnswer` is a report; it allows the reader nothing.
 - `status {name, task, model}` sets this agent's display label (1-32 characters, at most 5 changes a session, never a
   person's name here, You, Owner or ThePrototype), its task line (at most 80) and the model it runs on (its own word,
   a label only). `status` ▸ `peers` lists each agent: `kind: "agent"`, `id`, `label`, `model`, `task`, `holds`.

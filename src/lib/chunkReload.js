@@ -84,7 +84,8 @@ export function noteStaleCode() {
 	// got to it (gone 4 of 5 runs), or left under the Reload press so the press did nothing. Sticky cards also sit
 	// outside the transient stack's 3-card cap, so later toasts cannot push it out of sight.
 	const text = 'A new version is ready – Reload to keep working.';
-	showInfoToast(STALE_TOAST_ID, text, [{ label: 'Reload', action: () => location.reload() }]);
+	// play-reload-card: Play hides every toast, so the card is mirrored into PlayNotices too (sticky, one per session)
+	showInfoToast(STALE_TOAST_ID, text, [{ label: 'Reload', action: () => location.reload() }], undefined, false, { play: 'refresh-cw' });
 	pushNotification(text, 'info');
 }
 

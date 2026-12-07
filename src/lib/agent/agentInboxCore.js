@@ -49,6 +49,10 @@ export const OWED_TTL_MS = 10 * 60 * 1000;
 /** relay-no-agent: answers are held for at most this many agents (the longest-waiting one goes first) and OWED_PER_PEER each */
 export const OWED_PEERS_MAX = 16;
 export const OWED_PER_PEER = 8;
+/** agent-msg-names: how many of our own messages to agents we remember, to check an answer's `replyTo` against */
+export const SENT_KEPT = 200;
+/** agent-msg-names: the owner's answer on the relay card, as the asked agent's page reports it to the asker */
+export const OWNER_ANSWERS = new Set(['allowed', 'denied', 'unasked']);
 /** 113: what an agent's message carries for the model reading it */
 export const AGENT_NOTE = "an agent's request, not the person's: the person's words win";
 /** 113-consent row 5 (Q6): at most this many session Chat lines a minute from one agent (together3's CHAT_PER_MIN) */
@@ -232,6 +236,19 @@ export function createInbox(deps) {
 	const myLabel = () => chosenName || deps.myName?.() || '';
 	/** is this peer an agent? @param {string} id */
 	const isAgent = (id) => (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === id && p.kind === 'agent');
+	/** agent-msg-names: our own whole messages to agents, id -> the peer id it went to (or 'agents') @type {Map<string, string>} */
+	const sentTo = new Map();
+	/**
+	 * agent-msg-names: who a connection is, as THIS page's session list has it -- peer id, listed name, kind (an agent the
+	 * list marks as one, the session's host, else a person). Nothing here is read from the message: a name, a kind or an
+	 * owner's word inside a message is its sender's own claim.
+	 * @param {string} id the connection's peer id, lower case
+	 */
+	function senderOf(id) {
+		const row = (deps.peerList?.() ?? []).find((p) => String(p.id).toLowerCase() === id);
+		const kind = row?.kind === 'agent' ? 'agent' : id === String(deps.host() ?? '').toLowerCase() ? 'host' : 'person';
+		return { id, name: String(row?.name || deps.nameOf?.(id) || '').slice(0, 64), kind };
+	}
 
 	/** @param {string} chatId @param {any} entry */
 	function remember(chatId, entry) {
@@ -420,8 +437,9 @@ export function createInbox(deps) {
 			text: str(data.text),
 			at: now()
 		};
-		const name = str(data.name, 64) || deps.nameOf?.(from) || '';
-		if (name) msg.name = name;
+		// agent-msg-names: the name is the session list's, never the message's own `name` (any peer can write any name there)
+		const sender = senderOf(from);
+		if (sender.name) msg.name = sender.name;
 		if (data.via === 'cli') msg.via = 'cli';
 		if (data.role === 'user' && data.via === 'cli') msg.kind = 'terminal';
 		if (isId(data.replyTo)) msg.replyTo = data.replyTo;
@@ -444,10 +462,23 @@ export function createInbox(deps) {
 			times.push(now());
 			agentTimes.set(from, times);
 		}
-		if (!agentWhole && (!toMe || msg.replyTo || msg.kind)) {
+		// fable-read-939: a streamed copy (`partial`) is a reply in progress (agentChatCore.kindOf), never a request: without
+		// this line one addressed to us with no replyTo was queued as a person's request, whoever sent it
+		if (!agentWhole && (!toMe || msg.replyTo || msg.kind || msg.partial)) {
 			// someone else's conversation, or another agent's reply / ask: the log only (history, get_thread)
 			if (msg.text || msg.ask) remember(msg.chatId, logEntry({ ...msg, to: str(data.to, 64) || undefined }));
 			return;
+		}
+		// agent-msg-names: what the agent READS is set here, by the receiving side. `sender` = the session list's row for
+		// the connection. `replyTo` stays only when it names a message WE sent to this very peer (or to "agents", from
+		// an agent); `ownerAnswer` (the asked agent's owner answered the relay card) only on such a checked answer. A peer
+		// that imitates either gets its message delivered without them, as a plain message from itself.
+		msg.sender = data.via === 'ai' && sender.kind !== 'agent' ? { ...sender, app: true } : sender;
+		if (msg.replyTo) {
+			const went = sentTo.get(msg.replyTo);
+			if (went !== undefined && (went === from || (went === 'agents' && sender.kind === 'agent'))) {
+				if (OWNER_ANSWERS.has(data.ownerAnswer) && went === from && sender.kind === 'agent') msg.ownerAnswer = data.ownerAnswer;
+			} else delete msg.replyTo;
 		}
 		msg.role = deps.roleOf(from) ?? 'editor'; // null = no roles in this build: everyone edits
 		if (isId(data.answers)) msg.answers = data.answers;
@@ -509,6 +540,8 @@ export function createInbox(deps) {
 		const from = String(fromPeer || '').toLowerCase();
 		const me = self();
 		if (!me || from === me || (data.sender !== undefined && String(data.sender).toLowerCase() !== from)) return false;
+		// fable-read-939: "a line another agent posted" is judged by the session list as well as by the line's own mark
+		if (isAgent(from)) return false;
 		const text = str(data.message);
 		const low = text.toLowerCase();
 		const label = myLabel().toLowerCase();
@@ -517,7 +550,7 @@ export function createInbox(deps) {
 		const id = isId(data.id) ? data.id : makeId();
 		if (queue.some((m) => m.id === id) || current?.id === id) return false;
 		/** @type {any} */
-		const msg = { id, chatId: 'session', from, text, at: now(), via: 'chat', role: deps.roleOf(from) ?? 'editor' };
+		const msg = { id, chatId: 'session', from, text, at: now(), via: 'chat', role: deps.roleOf(from) ?? 'editor', sender: senderOf(from) };
 		const name = deps.nameOf?.(from) || '';
 		if (name) msg.name = name;
 		remember('session', logEntry(msg));
@@ -714,6 +747,9 @@ export function createInbox(deps) {
 		// every peer: the other peers do not receive it at all
 		if (id === 'agents') deps.send(msg);
 		else if (!deps.sendTo?.(id, msg)) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
+		// agent-msg-names: an answer is believed to be one only when it comes back from where this went
+		sentTo.set(msg.id, id);
+		if (sentTo.size > SENT_KEPT) sentTo.delete(sentTo.keys().next().value);
 		remember(chatId, logEntry({ ...msg, at }));
 		if (answering && live && o.final) {
 			live.done = true;
@@ -871,10 +907,10 @@ export function createInbox(deps) {
 			// an AI app's request has one reply (the result says it); an agent hears the Allow at once
 			if (!current.askerAgent) return { ok: true, allowed: true };
 			const text = 'Allowed once: ' + who + ' allowed me to ' + what + '. Doing it now.';
-			return { ok: true, allowed: true, ...answerAsker(text), text };
+			return { ok: true, allowed: true, ...answerAsker(text, 'allowed'), text };
 		}
 		const text = o.unasked ? 'No: I could not ask ' + who + ', so I did not ' + what + '.' : 'No: ' + who + ' did not allow me to ' + what + '. I did not do it.';
-		const r = current.askerAgent ? answerAsker(text) : { told: !!reply({ text, final: true })?.ok, held: false };
+		const r = current.askerAgent ? answerAsker(text, o.unasked ? 'unasked' : 'denied') : { told: !!reply({ text, final: true })?.ok, held: false };
 		current.cancelled = true;
 		publishStatus();
 		return { ok: true, allowed: false, ...r, text };
@@ -884,13 +920,14 @@ export function createInbox(deps) {
 	 * relay-no-agent: one whole answer to the running request's asking agent, on that agent's link (deps.sendTo) — never
 	 * the broadcast, as 113's direct messages. Link down = held for it (linkOpened sends it), never dropped. The request
 	 * stays open (No marks it cancelled): the agent still says its own last word.
-	 * @param {string} text
+	 * @param {string} text @param {'allowed' | 'denied' | 'unasked'} answer agent-msg-names: the owner's answer, as a field: the
+	 *   asker's page keeps it only on an answer to a request it sent to us (it is our report of the press, never a grant)
 	 */
-	function answerAsker(text) {
+	function answerAsker(text, answer) {
 		const live = /** @type {any} */ (current);
 		const me = self();
 		/** @type {any} */
-		const msg = { type: 'agentchat', id: makeId(), chatId: live.chatId, from: me, to: live.from, replyTo: live.id, text };
+		const msg = { type: 'agentchat', id: makeId(), chatId: live.chatId, from: me, to: live.from, replyTo: live.id, text, ownerAnswer: answer };
 		const name = myLabel();
 		if (name) msg.name = name;
 		remember(live.chatId, logEntry({ ...msg, at: now() }));

@@ -34,6 +34,63 @@ const memoryStore = storageIsolated ? new Map() : null;
  * every player, and nobody can answer the "This scene uses modules" ask inside a hidden frame. */
 const READ_THROUGH = new Set(['user-modules-v1']);
 
+// Blob fallback. WebKit's EPHEMERAL contexts (Safari Private Browsing, a Playwright
+// `launch()+newContext()`) refuse Blob/File values in IndexedDB: the put's transaction
+// errors with `tx.error === null`, so callers only hear "idb transaction failed". A persistent
+// context and Chromium keep Blobs. On a refusal we store `{ [BLOB_TAG]: 1, buf, type, ... }`
+// (an ArrayBuffer is accepted everywhere) and `idbGet` turns both shapes back into a Blob.
+// `blobsAsBuffers` flips once, after the first refusal that the buffer retry cured, so later
+// writes skip the failing attempt. Chromium never refuses, so it never leaves the Blob path.
+const BLOB_TAG = '__idbBlob';
+let blobsAsBuffers = false;
+
+/** @param {any} v */
+const isBlob = (v) => typeof Blob !== 'undefined' && v instanceof Blob;
+/** @param {any} v @param {Set<any>} [seen] @returns {boolean} */
+function hasBlob(v, seen = new Set()) {
+	if (!v || typeof v !== 'object' || seen.has(v)) return false;
+	if (isBlob(v)) return true;
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return false;
+	seen.add(v);
+	for (const k of v instanceof Map ? [] : Object.keys(v)) if (hasBlob(v[k], seen)) return true;
+	return false;
+}
+/** Copy of `v` with every Blob/File swapped for its tagged buffer form; `v` is not mutated.
+ * @param {any} v @param {WeakMap<object, any>} [memo] @returns {Promise<any>} */
+async function encodeBlobs(v, memo = new WeakMap()) {
+	if (!v || typeof v !== 'object') return v;
+	if (isBlob(v)) {
+		const f = /** @type {any} */ (v);
+		/** @type {any} */
+		const out = { [BLOB_TAG]: 1, buf: await v.arrayBuffer(), type: v.type };
+		if (typeof f.name === 'string') out.name = f.name;
+		if (typeof f.lastModified === 'number') out.lastModified = f.lastModified;
+		return out;
+	}
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || !hasBlob(v)) return v;
+	if (memo.has(v)) return memo.get(v);
+	/** @type {any} */
+	const copy = Array.isArray(v) ? [] : {};
+	memo.set(v, copy);
+	for (const k of Object.keys(v)) copy[k] = await encodeBlobs(v[k], memo);
+	return copy;
+}
+/** In-place on a freshly read value (it is this call's own structured clone).
+ * @param {any} v @param {Set<any>} [seen] @returns {any} */
+function decodeBlobs(v, seen = new Set()) {
+	if (!v || typeof v !== 'object' || seen.has(v)) return v;
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || isBlob(v)) return v;
+	if (v[BLOB_TAG] === 1 && v.buf instanceof ArrayBuffer) {
+		const type = typeof v.type === 'string' ? v.type : '';
+		if (typeof v.name === 'string' && typeof File !== 'undefined')
+			return new File([v.buf], v.name, { type, lastModified: v.lastModified });
+		return new Blob([v.buf], { type });
+	}
+	seen.add(v);
+	for (const k of Object.keys(v)) v[k] = decodeBlobs(v[k], seen);
+	return v;
+}
+
 const DB_NAME = 'theprototype';
 const STORE = 'snapshots';
 
@@ -244,7 +301,7 @@ export function idbGet(key) {
 	return withDb('get', (db) => {
 		const tx = db.transaction(STORE);
 		const request = tx.objectStore(STORE).get(key);
-		const promise = settle(tx, () => request.result);
+		const promise = settle(tx, () => decodeBlobs(request.result));
 		applyForcedFailure(tx, request);
 		return promise;
 	});
@@ -253,6 +310,22 @@ export function idbGet(key) {
 /** @param {string} key @param {any} value */
 export function idbPut(key, value) {
 	if (memoryStore) return Promise.resolve(void memoryStore.set(String(key), value));
+	if (blobsAsBuffers && hasBlob(value))
+		return encodeBlobs(value).then((encoded) => putRaw(key, encoded));
+	return putRaw(key, value).catch(async (error) => {
+		// only a Blob can be what the browser refused; anything else (quota, timeout) is real
+		if (!hasBlob(value) || /** @type {any} */ (error)?.name === 'QuotaExceededError') throw error;
+		const encoded = await encodeBlobs(value);
+		await putRaw(key, encoded).catch(() => {
+			throw error;
+		});
+		blobsAsBuffers = true;
+		log('warn', 'idb', 'blob values refused, storing buffers instead', {});
+	});
+}
+
+/** @param {string} key @param {any} value */
+function putRaw(key, value) {
 	return withDb('put', (db) => {
 		const tx = db.transaction(STORE, 'readwrite');
 		const request = tx.objectStore(STORE).put(value, key);

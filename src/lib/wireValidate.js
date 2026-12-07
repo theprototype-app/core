@@ -551,6 +551,8 @@ export const VALIDATORS = {
 				(d.text === undefined || typeof d.text === 'string') &&
 				(d.status === undefined || d.status === 'listening' || d.status === 'working' || d.status === 'away') &&
 				(d.mute === undefined || typeof d.mute === 'boolean') &&
+				// agent-msg-names: the asked agent's report of its owner's answer is one of three words, or absent
+				(d.ownerAnswer === undefined || d.ownerAnswer === 'allowed' || d.ownerAnswer === 'denied' || d.ownerAnswer === 'unasked') &&
 				(d.images === undefined || (Array.isArray(d.images) && d.images.length <= 4)),
 	// 67: agent panels — one type, `op` discriminates; short string ids, finite revisions. The spec itself is
 	// re-validated by agentPanelCore.normalizeSpec before anything draws it.

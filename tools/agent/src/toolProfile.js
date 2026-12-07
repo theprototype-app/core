@@ -11,7 +11,11 @@
 //     a list of that word. A string field is never touched.
 import { leanSchema } from './listingDiet.js';
 
-/** the 16 tools of the basic profile (lane local-tool-profile, 1 Dec; the fw-mcp-local-map suite's BASIC) */
+/**
+ * the basic profile: the 16 of lane local-tool-profile (1 Dec; the fw-mcp-local-map suite's BASIC) + key_object
+ * (agent-tool-gaps, 7 Dec: with no animation tool listed, "animate it / make it slower" was 1 of 8 done in basic vs
+ * 8 of 8 in full; the models reached for animate_parts, which needs parts)
+ */
 export const BASIC_TOOLS = Object.freeze([
 	'create_objects',
 	'update_objects',
@@ -26,6 +30,7 @@ export const BASIC_TOOLS = Object.freeze([
 	'set_material',
 	'set_light',
 	'set_sky',
+	'key_object',
 	'undo_last',
 	'save_scene',
 	'what_can_you_do'

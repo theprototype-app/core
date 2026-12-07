@@ -15,7 +15,7 @@
 import { TP_AGENT_VERSION } from './contract.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
-import { coerceArgs, textProblems, hasText } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
+import { coerceArgs, textProblems, hasText, wrongInputHelp } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
 import { answerAlways, TOOL_TIME_LIMIT_MS } from '../ai/toolAnswer.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
@@ -531,6 +531,35 @@ export function createAgentCore(deps) {
 		});
 	}
 
+	/** a unique object name's uuid, for the example of a call that put a name where a uuid belongs @param {string} name */
+	function uuidOfName(name) {
+		const objects = deps.summarize(1000)?.objects;
+		const hits = Array.isArray(objects) ? objects.filter((/** @type {any} */ o) => o?.name === name && typeof o?.uuid === 'string') : [];
+		return hits.length === 1 ? hits[0].uuid : null;
+	}
+
+	/**
+	 * 1.96 (clearer wrong-input answers): a call that FAILED and whose arguments do not have the shape the tool's schema
+	 * asks for is answered with `expected` (the shape of each offending field) and `example` (one call that passes the
+	 * schema, the caller's own values kept where they fit). Nothing new is refused: a call the tool takes as it is runs as
+	 * before. A refusal that is not about the arguments (viewer, not joined, a held confirm) and an answer that already
+	 * carries its own `expected` / `example` are left as they are.
+	 * @param {any} r the answer @param {string} name @param {any} args
+	 */
+	function withShapeHelp(r, name, args) {
+		if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.error !== 'string') return r;
+		if (r.refused || r.needsConfirm || r.confirmId !== undefined || r.expected !== undefined || r.example !== undefined) return r;
+		try {
+			const real = resolved(name, args);
+			const schema = tools().find((t) => toolName(t) === real)?.function?.parameters;
+			if (!schema) return r;
+			const help = wrongInputHelp(real, schema, args ?? {}, { uuidOf: uuidOfName });
+			return help ? { ...r, expected: help.expected, example: help.example } : r;
+		} catch {
+			return r;
+		}
+	}
+
 	const agent = {
 		version: TP_AGENT_VERSION,
 		tools,
@@ -546,9 +575,12 @@ export function createAgentCore(deps) {
 			if (schema) {
 				({ value: args, coerced } = coerceArgs(schema, args));
 				const wrong = textProblems(schema, args);
-				if (wrong.length) return Promise.resolve({ error: 'Invalid arguments for ' + String(name) + ' — nothing ran. ' + wrong.join('; ') });
+				if (wrong.length) return Promise.resolve(withShapeHelp({ error: 'Invalid arguments for ' + String(name) + ' — nothing ran. ' + wrong.join('; ') }, name, args));
 			}
-			const job = queue.then(() => run(name, args, call)).then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r));
+			const job = queue
+				.then(() => run(name, args, call))
+				.then((r) => withShapeHelp(r, name, args))
+				.then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r));
 			queue = job.catch(() => {});
 			return job;
 		},

@@ -324,6 +324,21 @@ describe('dispatcher', () => {
 		expect(x.sent[0].error.message).toMatch(/missing required "kind"/);
 	});
 
+	it('1.96: an invalid_args refusal names the expected shape and one example call that passes the schema', async () => {
+		const x = dispatch();
+		x.d.handle(/** @type {any} */ (call('c1', 'create_objects', { objects: { kind: 'primitive' } })));
+		await flush();
+		expect(x.ran).toEqual([]);
+		const m = x.sent[0].error.message;
+		expect(m).toMatch(/^Invalid arguments for create_objects — nothing ran\. args\.objects: expected array, got object\. Expected objects: \[/);
+		const example = /Example call: create_objects (\{.*?\})\. Every field of it:/.exec(m)?.[1];
+		expect(JSON.parse(example ?? 'null').objects).toEqual([{ kind: 'primitive' }]);
+		// the example is a call the same dispatcher takes
+		x.d.handle(/** @type {any} */ (call('c2', 'create_objects', JSON.parse(example ?? '{}'))));
+		await flush();
+		expect(x.ran).toEqual([['create_objects', { objects: [{ kind: 'primitive' }] }]]);
+	});
+
 	it('unknown and agent-page-only tools are refused; no alias repair', async () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (call('a', 'install_modules')));

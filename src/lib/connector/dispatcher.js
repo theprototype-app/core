@@ -19,7 +19,7 @@
 //     exec. While a run goes the app's own edits are refused "busy", so the run's one undo step never holds half of one.
 
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
-import { validateArgs } from './argsSchema.js';
+import { validateArgs, wrongInputHelp, wrongInputText } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
 import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
 import { INNER_LEFT_OUT } from './handoverCore.js';
@@ -510,7 +510,7 @@ export function createDispatcher(deps) {
 			return plain(fail('unknown_tool', 'Unknown tool "' + tool + '" for a handed-over run.'));
 		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
 		const check = validateArgs(scene.get(tool), a);
-		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ')));
+		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, scene.get(tool), a))));
 		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, check.args)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 		const r = plain(withCoerced(await execAnswer(tool, check.args, connection), check.coerced));
 		// a photo stays in the tab: the Assistant gets the facts, not the picture
@@ -621,9 +621,11 @@ export function createDispatcher(deps) {
 				early(fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
-			const check = validateArgs(bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool), args);
+			const schema = bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool);
+			const check = validateArgs(schema, args);
 			if (!check.ok) {
-				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own)));
+				// 1.96: the refusal carries the expected shape of each offending field and one call that passes the schema
+				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, schema, args)) + helpHint(tool, bridge || own)));
 				return;
 			}
 			// 113 row 1: the call runs with "20" / "true" read as meant, and its answer names what was read

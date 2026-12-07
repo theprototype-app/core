@@ -271,3 +271,279 @@ export function validateArgs(schema, args) {
 	const problems = schemaErrors(s, value);
 	return problems.length ? { ok: false, problems } : { ok: true, args: value, coerced };
 }
+
+// 1.96 (owner, 7 Dec) — CLEARER WRONG-INPUT ANSWERS. A call with wrongly SHAPED arguments (wrong type, an object where a
+// list belongs, a missing or unknown field, a name where a uuid belongs, an enum miss) is answered with (1) the expected
+// shape of each offending field, compact, from the schema, and (2) ONE correct example call, built from the caller's own
+// values where they fit. Generic: one helper for every tool, read from the schema the tool already has, so the listing
+// carries not one byte for it. PURE.
+
+/** a standard uuid (what list_scene hands out) */
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** a field that holds a uuid, by its name (uuid, parentUuid, uuids, memberUuids) */
+const uuidKey = (/** @type {string} */ k) => /uuids?$/i.test(k);
+/** how the example names a uuid it cannot know */
+export const UUID_PLACEHOLDER = '<uuid from list_scene>';
+/** widest object / enum a shape spells out, deepest nesting, longest caller text an example repeats */
+const SHAPE_KEYS = 8;
+const SHAPE_DEPTH = 4;
+const EXAMPLE_TEXT = 80;
+const EXAMPLE_ITEMS = 2;
+/** a list of plain values (a position, a colour list) is kept whole up to this many */
+const EXAMPLE_SCALARS = 16;
+
+/** @param {any} schema @returns {any[] | null} */
+const altsOf = (schema) => (Array.isArray(schema?.anyOf) ? schema.anyOf : Array.isArray(schema?.oneOf) ? schema.oneOf : null);
+
+/**
+ * The compact shape a schema wants: `number 0..1`, `"a"|"b"`, `[number, number, number]`, `[{type: string, size?: number}, ...]`.
+ * @param {any} schema @param {string} [key] the field's name (a uuid field says so) @param {number} [depth] @returns {string}
+ */
+export function shapeOf(schema, key = '', depth = 0) {
+	if (!schema || typeof schema !== 'object') return 'any';
+	const alts = altsOf(schema);
+	if (alts && alts.length) return [...new Set(alts.map((/** @type {any} */ s) => shapeOf(s, key, depth)))].join(' | ');
+	if ('const' in schema) return JSON.stringify(schema.const);
+	if (Array.isArray(schema.enum)) {
+		const shown = schema.enum.slice(0, SHAPE_KEYS).map((/** @type {any} */ e) => JSON.stringify(e));
+		return shown.join('|') + (schema.enum.length > SHAPE_KEYS ? '|... (' + schema.enum.length + ' values)' : '');
+	}
+	const type = Array.isArray(schema.type) ? schema.type[0] : (schema.type ?? (schema.properties ? 'object' : schema.items ? 'array' : 'any'));
+	if (type === 'array') {
+		if (depth >= SHAPE_DEPTH) return 'list';
+		const item = schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? shapeOf(schema.items, key.replace(/s$/, ''), depth + 1) : 'any';
+		const n = schema.minItems;
+		if (typeof n === 'number' && n === schema.maxItems && n >= 1 && n <= 4) return '[' + Array(n).fill(item).join(', ') + ']';
+		return '[' + item + ', ...]' + (typeof schema.maxItems === 'number' ? ' (at most ' + schema.maxItems + ')' : '');
+	}
+	if (type === 'object') {
+		const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+		const keys = Object.keys(props);
+		if (!keys.length || depth >= SHAPE_DEPTH) return 'object';
+		const need = new Set(Array.isArray(schema.required) ? schema.required : []);
+		const order = [...keys.filter((k) => need.has(k)), ...keys.filter((k) => !need.has(k))];
+		const shown = order.slice(0, SHAPE_KEYS).map((k) => k + (need.has(k) ? '' : '?') + ': ' + shapeOf(props[k], k, depth + 1));
+		return '{' + shown.join(', ') + (order.length > SHAPE_KEYS ? ', ... (' + (order.length - SHAPE_KEYS) + ' more)' : '') + '}';
+	}
+	if (type === 'string') return uuidKey(key) ? 'uuid string (from list_scene)' : 'string';
+	if (type === 'number' || type === 'integer') {
+		const lo = typeof schema.minimum === 'number' ? schema.minimum : null;
+		const hi = typeof schema.maximum === 'number' ? schema.maximum : null;
+		return type + (lo !== null && hi !== null ? ' ' + lo + '..' + hi : lo !== null ? ' >= ' + lo : hi !== null ? ' <= ' + hi : '');
+	}
+	return String(type);
+}
+
+/** field names compared loosely: case, _ and -, a plural s @param {string} k */
+const looseKey = (k) => k.toLowerCase().replace(/[_-]/g, '').replace(/s$/, '');
+/** the same field under another spelling: loosely equal, or one letter more or less (colour / color) @param {string} a @param {string} b */
+function sameField(a, b) {
+	const x = looseKey(a);
+	const y = looseKey(b);
+	if (x === y) return true;
+	const [long, short] = x.length >= y.length ? [x, y] : [y, x];
+	if (short.length < 4 || long.length - short.length !== 1) return false;
+	for (let i = 0; i < long.length; i++) if (long.slice(0, i) + long.slice(i + 1) === short) return true;
+	return false;
+}
+
+/** a value the schema takes, made from nothing @param {any} schema @param {string} key @param {number} depth @returns {any} */
+function madeValue(schema, key, depth) {
+	if (!schema || typeof schema !== 'object') return '<' + (key || 'value') + '>';
+	if (schema.default !== undefined && !schemaErrors(schema, schema.default).length) return schema.default;
+	const alts = altsOf(schema);
+	if (alts && alts.length) return madeValue(alts[0], key, depth);
+	if ('const' in schema) return schema.const;
+	if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0];
+	const type = Array.isArray(schema.type) ? schema.type[0] : (schema.type ?? (schema.properties ? 'object' : schema.items ? 'array' : 'string'));
+	switch (type) {
+		case 'object': {
+			/** @type {Record<string, any>} */ const out = {};
+			const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+			if (depth <= MAX_DEPTH) for (const k of Array.isArray(schema.required) ? schema.required : []) out[k] = madeValue(props[k], k, depth + 1);
+			return out;
+		}
+		case 'array': {
+			const n = Math.max(typeof schema.minItems === 'number' ? schema.minItems : 0, schema.maxItems === 0 ? 0 : 1);
+			const items = schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? schema.items : null;
+			return depth > MAX_DEPTH ? [] : Array.from({ length: n }, () => madeValue(items, key.replace(/s$/, ''), depth + 1));
+		}
+		case 'number':
+		case 'integer': {
+			let n = 1;
+			if (typeof schema.exclusiveMinimum === 'number' && n <= schema.exclusiveMinimum) n = schema.exclusiveMinimum + 1;
+			if (typeof schema.minimum === 'number' && n < schema.minimum) n = schema.minimum;
+			if (typeof schema.maximum === 'number' && n > schema.maximum) n = schema.maximum;
+			return type === 'integer' ? Math.round(n) : n;
+		}
+		case 'boolean':
+			return true;
+		case 'null':
+			return null;
+		default: {
+			const text = uuidKey(key) ? UUID_PLACEHOLDER : '<' + (key || 'text') + '>';
+			return typeof schema.maxLength === 'number' ? text.slice(0, schema.maxLength) : text;
+		}
+	}
+}
+
+/** JSON text read, or undefined @param {any} v */
+function parsed(v) {
+	if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) return undefined;
+	try {
+		return JSON.parse(v);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The caller's value kept where the schema takes it, repaired where the repair is plain (a list wrapped or unwrapped,
+ * JSON text read, an enum's nearest value, a number clamped), else made from the schema.
+ * @param {any} schema @param {any} have @param {string} key @param {number} depth
+ * @param {((name: string) => string | null | undefined) | undefined} uuidOf a unique object name's uuid, when the caller can tell
+ * @returns {any}
+ */
+function fitted(schema, have, key, depth, uuidOf) {
+	if (have === undefined || !schema || typeof schema !== 'object' || depth > MAX_DEPTH) return madeValue(schema, key, depth);
+	const alts = altsOf(schema);
+	if (alts && alts.length) {
+		const hit = alts.find((/** @type {any} */ s) => !schemaErrors(s, have).length && !nameForUuid(s, have, key));
+		return fitted(hit ?? alts[0], have, key, depth, uuidOf);
+	}
+	const types = Array.isArray(schema.type) ? schema.type : schema.type !== undefined ? [schema.type] : [schema.properties ? 'object' : schema.items ? 'array' : 'any'];
+	const wants = (/** @type {string} */ t) => types.includes(t);
+	if (typeof have === 'string' && wants('string') && uuidKey(key) && !UUID_TEXT.test(have)) {
+		let found = null;
+		try {
+			found = uuidOf?.(have) ?? null;
+		} catch {
+			found = null;
+		}
+		return typeof found === 'string' && UUID_TEXT.test(found) ? found : UUID_PLACEHOLDER;
+	}
+	if (wants('array') && !wants(typeOf(have))) {
+		const read = parsed(have);
+		if (Array.isArray(read)) return fitted(schema, read, key, depth, uuidOf);
+		// "1, 2, 3" where a list of numbers belongs
+		const itemType = schema.items && typeof schema.items === 'object' ? schema.items.type : undefined;
+		if (typeof have === 'string' && (itemType === 'number' || itemType === 'integer') && /^\s*-?\d+(\.\d+)?(\s*[,\s]\s*-?\d+(\.\d+)?)+\s*$/.test(have))
+			return fitted(schema, have.trim().split(/\s*[,\s]\s*/).map(Number), key, depth, uuidOf);
+		return fitted(schema, [read !== undefined ? read : have], key, depth, uuidOf);
+	}
+	if (wants('object') && !wants(typeOf(have))) {
+		const read = parsed(have);
+		if (typeOf(read) === 'object') return fitted(schema, read, key, depth, uuidOf);
+		if (Array.isArray(have) && have.length === 1 && typeOf(have[0]) === 'object') return fitted(schema, have[0], key, depth, uuidOf);
+		return madeValue(schema, key, depth);
+	}
+	if (Array.isArray(have) && wants('array')) {
+		const items = schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? schema.items : null;
+		const min = typeof schema.minItems === 'number' ? schema.minItems : 0;
+		const plain = have.every((v) => v === null || typeof v !== 'object');
+		const max = Math.min(typeof schema.maxItems === 'number' ? schema.maxItems : Infinity, Math.max(min, plain ? EXAMPLE_SCALARS : EXAMPLE_ITEMS));
+		const out = have.slice(0, max).map((v) => (items ? fitted(items, v, key.replace(/s$/, ''), depth + 1, uuidOf) : v));
+		while (out.length < min) out.push(madeValue(items, key.replace(/s$/, ''), depth + 1));
+		return out;
+	}
+	if (typeOf(have) === 'object' && wants('object')) {
+		const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+		const extra = schema.additionalProperties && typeof schema.additionalProperties === 'object' ? schema.additionalProperties : null;
+		const known = Object.keys(props);
+		/** @type {Record<string, any>} */ const out = {};
+		for (const k of Object.keys(have)) {
+			if (Object.prototype.hasOwnProperty.call(props, k)) out[k] = fitted(props[k], have[k], k, depth + 1, uuidOf);
+			else if (extra) out[k] = fitted(extra, have[k], k, depth + 1, uuidOf);
+			else if (!known.length) out[k] = have[k];
+			else {
+				// an unknown field: its value moves to the real field it was meant for, when one reads the same
+				const meant = known.find((p) => !(p in have) && !(p in out) && sameField(p, k));
+				if (meant) out[meant] = fitted(props[meant], have[k], meant, depth + 1, uuidOf);
+			}
+		}
+		for (const k of Array.isArray(schema.required) ? schema.required : []) if (!(k in out)) out[k] = madeValue(props[k], k, depth + 1);
+		return out;
+	}
+	if (typeof have === 'string' && !wants('string')) {
+		if ((wants('number') || wants('integer')) && Number.isFinite(Number(have)) && have.trim() !== '') return fitted(schema, Number(have), key, depth, uuidOf);
+		if (wants('boolean') && /^(true|false)$/i.test(have.trim())) return have.trim().toLowerCase() === 'true';
+		return madeValue(schema, key, depth);
+	}
+	if (typeof have === 'number' && wants('string') && !wants('number') && !Array.isArray(schema.enum)) return String(have);
+	if (Array.isArray(schema.enum) && !schema.enum.includes(have)) {
+		const text = String(have).toLowerCase();
+		const near = schema.enum.find((/** @type {any} */ e) => String(e).toLowerCase() === text) ?? schema.enum.find((/** @type {any} */ e) => text && (String(e).toLowerCase().startsWith(text) || text.startsWith(String(e).toLowerCase())));
+		return near !== undefined ? near : madeValue(schema, key, depth);
+	}
+	if (typeof have === 'number' && Number.isFinite(have)) {
+		let n = wants('integer') && !wants('number') ? Math.round(have) : have;
+		if (typeof schema.minimum === 'number' && n < schema.minimum) n = schema.minimum;
+		if (typeof schema.maximum === 'number' && n > schema.maximum) n = schema.maximum;
+		return schemaErrors(schema, n).length ? madeValue(schema, key, depth) : n;
+	}
+	if (typeof have === 'string') {
+		const cap = Math.min(typeof schema.maxLength === 'number' ? schema.maxLength : Infinity, EXAMPLE_TEXT);
+		const text = have.length > cap ? have.slice(0, Math.max(0, cap - 3)) + '...'.slice(0, cap) : have;
+		return schemaErrors(schema, text).length ? madeValue(schema, key, depth) : text;
+	}
+	return schemaErrors(schema, have).length ? madeValue(schema, key, depth) : have;
+}
+
+/** is `have` a name (not a uuid) in a field that holds a uuid? @param {any} schema @param {any} have @param {string} key */
+function nameForUuid(schema, have, key) {
+	if (!uuidKey(key)) return false;
+	if (typeof have === 'string') return !UUID_TEXT.test(have) && (!schema || schema.type === undefined || schema.type === 'string' || (Array.isArray(schema.type) && schema.type.includes('string')));
+	return Array.isArray(have) && have.some((v) => typeof v === 'string' && !UUID_TEXT.test(v));
+}
+
+/**
+ * What is wrong with the SHAPE of a call's arguments, beyond what `schemaErrors` refuses: the schema's own problems, plus
+ * (never a refusal, only named) a top-level field the tool does not have and a name where a uuid belongs.
+ * @param {any} schema @param {any} args @returns {string[]}
+ */
+export function shapeErrors(schema, args) {
+	const s = schema && typeof schema === 'object' ? schema : { type: 'object' };
+	const problems = schemaErrors(s, args);
+	if (typeOf(args) !== 'object') return problems;
+	const props = s.properties && typeof s.properties === 'object' ? s.properties : {};
+	const known = Object.keys(props);
+	for (const k of Object.keys(args)) {
+		if (problems.length >= MAX_ERRORS) break;
+		if (!Object.prototype.hasOwnProperty.call(props, k)) {
+			if (known.length && s.additionalProperties === undefined) problems.push('args: unknown field "' + k + '"');
+		} else if (nameForUuid(props[k], args[k], k) && !problems.some((p) => p.startsWith('args.' + k + ':') || p.startsWith('args.' + k + '[')))
+			problems.push('args.' + k + ': expected a uuid from list_scene, got a name');
+	}
+	return problems;
+}
+
+/**
+ * The help a wrongly shaped call is answered with: `expected` = the shape of each offending top-level field, `example` =
+ * one call that passes the tool's schema, the caller's own values kept where they fit. Null = the shape is fine.
+ * @param {string} tool @param {any} schema the tool's `parameters` @param {any} args
+ * @param {{problems?: string[], uuidOf?: (name: string) => string | null | undefined}} [opts] `problems` already found for this call
+ * @returns {{problems: string[], expected: Record<string, string>, example: {tool: string, args: any}} | null}
+ */
+export function wrongInputHelp(tool, schema, args, opts = {}) {
+	const s = schema && typeof schema === 'object' ? schema : { type: 'object' };
+	if (shapeProblem(args)) return null; // a payload past the caps is not walked again
+	const problems = [...new Set([...(opts.problems ?? []), ...shapeErrors(s, args)])];
+	if (!problems.length) return null;
+	const props = s.properties && typeof s.properties === 'object' ? s.properties : {};
+	/** @type {Record<string, string>} */ const expected = {};
+	for (const p of problems) {
+		const field = /^args\.([^.[:\s]+)/.exec(p)?.[1] ?? /^args: missing required "([^"]+)"/.exec(p)?.[1];
+		if (field && Object.prototype.hasOwnProperty.call(props, field)) expected[field] = shapeOf(props[field], field, 1);
+		else if (/^args: unknown field/.test(p)) expected['(fields)'] = Object.keys(props).slice(0, 2 * SHAPE_KEYS).join(', ') + (Object.keys(props).length > 2 * SHAPE_KEYS ? ', ...' : '');
+		else if (!field) expected.args = shapeOf(s, '', 0);
+	}
+	const example = { tool: String(tool), args: fitted(s, typeOf(args) === 'object' ? args : (parsed(args) ?? (Array.isArray(args) && args.length === 1 ? args[0] : {})), '', 0, opts.uuidOf) };
+	return { problems, expected, example };
+}
+
+/** the same help as one line of text, for an answer that is only a message @param {ReturnType<typeof wrongInputHelp>} help */
+export function wrongInputText(help) {
+	if (!help) return '';
+	const shapes = Object.entries(help.expected).map(([k, v]) => k + ': ' + v);
+	return (shapes.length ? ' Expected ' + shapes.join('; ') + '.' : '') + ' Example call: ' + help.example.tool + ' ' + JSON.stringify(help.example.args) + '.';
+}

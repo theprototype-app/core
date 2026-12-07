@@ -147,6 +147,32 @@ describe('sequenceMerge', () => {
 		const marked = write(b0, { ...b0, markers: [{ id: 'm', t: 2 }] }, 2300);
 		expect(applyDelta(marked, marked, b0)).not.toHaveProperty('markers');
 	});
+	it('an undone edit has the pre-edit CONTENT under fresh stamps, and a peer keeps what came back', () => {
+		// the history 'seq' kind: applyDelta onto the current doc, then the single write path stamps it
+		const b0 = base();
+		const edited = structuredClone(b0);
+		edited.loop = true; // a sequence field
+		edited.tracks = edited.tracks.filter((t) => t.id !== 'ti'); // a track removed
+		edited.tracks[0].items[1].dur = 4; // an item changed
+		const after = write(b0, edited, 2000);
+		const undone = write(after, applyDelta(after, after, b0), 3000);
+		// content = minus the stamps and the write clock (sequenceSync's sameDoc)
+		// (keys sorted: a merge writes the fields name-first, a local write id-first)
+		const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+		const same = (x, y) => JSON.stringify(sorted(stripStamps({ ...x, changedAt: 0 }))) === JSON.stringify(sorted(stripStamps({ ...y, changedAt: 0 })));
+		expect(same(undone, b0)).toBe(true);
+		// counterfactual (the old e2e expectation): the pre-edit BYTES never come back
+		expect(JSON.stringify(undone)).not.toBe(JSON.stringify(b0));
+		expect(undone.tracks.find((t) => t.id === 'ti').at).toBe(3000);
+		expect(undone.gone.ti).toBe(2000);
+		// the peer that holds the edit merges the undo and ends byte-same, the track back
+		const peer = mergeSequences(after, undone);
+		expect(JSON.stringify(peer)).toBe(JSON.stringify(mergeSequences(undone, after)));
+		expect(same(peer, b0)).toBe(true);
+		// had the undo put back the OLD stamps, the peer's merge would keep the edit: why it re-stamps
+		expect(same(mergeSequences(after, b0), b0)).toBe(false);
+		console.log('PROBE sameContent(peer, undone)=', sameContent(peer, undone), ' sorted-same=', same(peer, undone));
+	});
 	it('sameContent ignores stamps only', () => {
 		const b0 = base();
 		expect(sameContent(b0, stripStamps(b0))).toBe(true);

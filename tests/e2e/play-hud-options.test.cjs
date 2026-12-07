@@ -189,5 +189,40 @@ h.run(async () => {
 		await page.context().close();
 	}
 
+	// ---- settings-scroll (7 Dec 2026): a Settings page opens at its top, and the first-use "share a moment" tip does not
+	// sit over the top HUD on a touch screen (the n6 foldable, unfolded 884x1036 and folded 390x896) --------------------
+	for (const [label, viewport] of [['unfolded', { width: 884, height: 1036 }], ['folded', { width: 390, height: 896 }]]) {
+		const tag = `${label} ${viewport.width}x${viewport.height}`;
+		const N = await h.setupPage(browser, 'S-' + label, {
+			context: { hasTouch: true, isMobile: true, deviceScaleFactor: 2.6, viewport, userAgent: h.N6_UA },
+			storage: { 'moment:lastSeconds': '1' }
+		});
+		const np = N.page;
+		const mainTop = () => np.evaluate(() => document.getElementById('settings-main')?.scrollTop ?? -1);
+		await openTouchSettings(np);
+		await nap(1500);
+		h.check((await mainTop()) === 0, `${tag}: Settings > Touch controls opens at its top (scrollTop=${await mainTop()})`);
+		await np.evaluate(() => { document.getElementById('settings-main').scrollTop = 400; });
+		h.check((await mainTop()) > 0, `${tag}: the page can scroll (it is longer than the screen)`);
+		await closeSettings(np);
+		await openTouchSettings(np);
+		await nap(1500);
+		h.check((await mainTop()) === 0, `${tag}: a reopen starts at the top again (scrollTop=${await mainTop()})`);
+		await closeSettings(np);
+		await np.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
+		await enterPlay(np, `${tag}: enters Play`);
+		await np.waitForSelector('#moment-share', { timeout: 60000 }).catch(() => {});
+		await nap(1500);
+		const tip = await np.evaluate(() => {
+			const t = document.querySelector('#moment-hint');
+			const b = t?.getBoundingClientRect();
+			return { btn: !!document.querySelector('#moment-share'), pill: !!t && !!b && b.width > 0, pulse: document.querySelector('#moment-share')?.getAttribute('data-hint') };
+		});
+		h.check(tip.btn, `${tag}: the Share a moment button is on the Play bar`);
+		h.check(!tip.pill, `${tag}: no tip pill hangs under the bar over the top HUD on a touch screen`);
+		h.check(tip.pulse === '1', `${tag}: the button itself draws the eye the first time (data-hint=${tip.pulse})`);
+		await np.context().close();
+	}
+
 	await h.finish(browser);
 });

@@ -85,8 +85,8 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
 /**
  * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
  *   exclude?: Record<string, string[]> }} DeskBattery
- * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
- * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
+ * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, noGpu?: boolean, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
+ * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip'|'skip-no-gpu', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
@@ -154,9 +154,28 @@ function skipSaid(log) {
 	return m ? m[0].trim().replace(/^SKIP\b[\s:]*/, '').slice(0, 100) : undefined;
 }
 
-/** a first attempt's status: red, skip (it ran and proved nothing) or pass @param {Attempt} a @returns {'pass'|'skip'|'red'} */
+/** a first attempt's status: skip-no-gpu (a desk.gpu suite that ran no check), red, skip (it ran and proved nothing) or pass @param {Attempt} a @returns {'pass'|'skip'|'red'|'skip-no-gpu'} */
 function statusOf(a) {
-	return !attemptOk(a) ? 'red' : a.skip ? 'skip' : 'pass';
+	return a.noGpu ? 'skip-no-gpu' : !attemptOk(a) ? 'red' : a.skip ? 'skip' : 'pass';
+}
+
+/** the suite printed its own `ran no check` red (rc 2, no PASS, no FAIL row): what a desk.gpu suite does on a slot with no GPU */
+const RAN_NO_CHECK = /the suite ran no check/i;
+
+/**
+ * gpu-slot-routing (claude:9, 6 Dec): a desk.gpu suite that exited 2 having run no check (no PASS row, no FAIL row, its
+ * own `the suite ran no check` line) found no GPU on its slot. That is SKIPPED-no-gpu: not a pass, not a red (it is not
+ * retried and is never NEW in `diff`), counted on its own. A suite not tagged desk.gpu that runs no check stays red. Pure.
+ * @param {DeskBattery} b @param {string} name @param {string} log @param {{rc: number|null, pass: number, fail?: number}} a
+ * @returns {boolean}
+ */
+function noGpuOf(b, name, log, a) {
+	return !!b.desk?.gpu?.includes(name) && a.rc === 2 && a.pass === 0 && !(a.fail ?? 0) && RAN_NO_CHECK.test(log);
+}
+
+/** the line a run's summary and `diff` print for the desk.gpu suites that ran on no GPU @param {{ name: string }[]} list */
+function noGpuLine(list) {
+	return `skipped-no-gpu: ${list.length} desk.gpu suites ran no check on a slot with no GPU (not green, not red, not retried; owed a GPU slot)${list.length ? `: ${list.map((s) => s.name).join(' ')}` : ''}`;
 }
 
 /** the line a run's summary and `diff` print for the suites that skipped @param {{ name: string, why: string }[]} list */
@@ -498,9 +517,10 @@ function attempt(b, name, root, logFile) {
 			const rc = timedOut ? null : code;
 			const c = counts(text);
 			const skip = skipOf(b, name, text, { rc, ...c });
+			const noGpu = noGpuOf(b, name, text, { rc, ...c });
 			// the suite's own words beside the reason: inside the built-app pass `needs a built app` says nothing (builtSkipsRed)
 			const said = skip ? skipSaid(text) : undefined;
-			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, ...(tiers.length ? { tiers } : {}), fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
+			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, ...(tiers.length ? { tiers } : {}), fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(noGpu ? { noGpu: true } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
 		};
 		child.on('exit', done);
 		child.on('error', () => done(127));
@@ -509,7 +529,7 @@ function attempt(b, name, root, logFile) {
 
 /** battery.sh's summary line, so the integrators' greps and `battery.cjs refresh --summary` still read it @param {string} name @param {Attempt} a */
 function line(name, a) {
-	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail}${a.notRun?.length ? ` sections-not-run~${a.notRun.length}` : ''} ${a.secs}s :: ${a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
+	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail}${a.notRun?.length ? ` sections-not-run~${a.notRun.length}` : ''} ${a.secs}s :: ${a.noGpu ? 'SKIPPED-no-gpu (ran no check: no GPU on this slot)' : a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
 }
 
 /** APP_URL with its port replaced (desk.built-serve) @param {string} url @param {string} port */
@@ -774,9 +794,11 @@ function pickAll(b, argv, split) {
  * --dry-run: what a run of this command line would run, and the host-skip line, on stdout; nothing is run or
  * written. @param {string} cmd @param {string[]} names @param {HostSkip[]} skipped @param {string} platform
  * @param {string[]} [leftBuilt] the built suites a --no-built run leaves to the built-app pass
+ * @param {string[]} [gpu] the picked desk.gpu suites (a queue run routes them to GPU workers)
  */
-function dryRun(cmd, names, skipped, platform, leftBuilt = []) {
+function dryRun(cmd, names, skipped, platform, leftBuilt = [], gpu = []) {
 	console.log(`DRY-RUN ${cmd}: ${names.length} suites would run${names.length ? `: ${names.join(' ')}` : ''}`);
+	if (gpu.length) console.log(`gpu-routing: ${gpu.length} desk.gpu suites go only to workers that report a GPU (BATTERY_GPU=0|1, pc/remote slots with E2E_GPU_ALL on, --own slots, E2E_GPU=1), else SKIPPED-no-gpu: ${gpu.join(' ')}`);
 	for (const l of hostLines(platform, skipped, true)) console.log(l);
 	for (const s of skipped) console.log(`    ${s.suite}: ${s.only ? `(only on ${s.only.join(', ')}) ` : ''}${s.why}`);
 	if (leftBuilt.length) console.log(builtLine(leftBuilt));
@@ -852,7 +874,10 @@ async function run(argv) {
 		for (const r of reds) {
 			const a = await attempt(b, r.name, root, path.join(out, 'logs', `${r.name.replace(':', '-')}.retry.log`));
 			r.retry = a;
-			if (attemptOk(a)) {
+			if (a.noGpu) {
+				r.status = 'skip-no-gpu';
+				r.fps = [];
+			} else if (attemptOk(a)) {
 				r.status = a.skip ? 'skip' : 'flaky';
 				r.fps = [];
 			} else {
@@ -882,7 +907,8 @@ async function run(argv) {
 	const nOnly = skipped.filter((s) => s.only).length;
 	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
-	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const noGpu = all.filter((r) => r.status === 'skip-no-gpu');
+	const sk = (skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '') + (noGpu.length ? `, ${noGpu.length} skipped-no-gpu (${noGpu.map((r) => r.name).join(' ')})` : '');
 	const snr = notRunOf(all).length;
 	const gate = sectionsGate(gateRuns(out, rec));
 	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')} · ${gate.line}`;
@@ -890,6 +916,7 @@ async function run(argv) {
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (noGpu.length) say(noGpuLine(noGpu));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(gate.line);
 	say(summary);
@@ -907,8 +934,10 @@ async function run(argv) {
  * @param {Map<string, DeskResult>} [done] green results of an interrupted run
  * @param {boolean} [retry] a red gets its second attempt
  * @param {Set<string>} [here] suites only this machine's own workers may run (desk.local)
+ * @param {Set<string>} [needGpu] desk.gpu suites: only a worker that reported a GPU is given one (the rest are held; `starve`
+ *   settles what no GPU worker is left to run as skip-no-gpu, gpu-slot-routing)
  */
-function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
+function makeQueue(names, done = new Map(), retry = true, here = new Set(), needGpu = new Set()) {
 	const todo = names.filter((n) => !done.has(n));
 	const results = new Map(done);
 	/** @type {Map<string, { name: string, kind: 'first'|'retry', since: number }>} */
@@ -934,11 +963,11 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 		/** @param {string} w */ hello(w) {
 			alive.add(w);
 		},
-		/** @param {string} worker @param {number} [now] @param {boolean} [own] on this machine's own slot @returns {{ name: string, kind: 'first'|'retry' } | { wait: true } | { done: true }} */
-		claim(worker, now = 0, own = false) {
+		/** @param {string} worker @param {number} [now] @param {boolean} [own] on this machine's own slot @param {boolean} [gpu] its slot reports a GPU @returns {{ name: string, kind: 'first'|'retry' } | { wait: true } | { done: true }} */
+		claim(worker, now = 0, own = false, gpu = true) {
 			alive.add(worker);
 			if (own) ownWorkers.add(worker);
-			const mine = (/** @type {string} */ n) => here.has(n) === own;
+			const mine = (/** @type {string} */ n) => here.has(n) === own && (gpu || !needGpu.has(n));
 			// a worker asking again has nothing running: what it held is not coming back
 			if (busy.has(worker)) this.gone(worker);
 			alive.add(worker);
@@ -969,7 +998,10 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			}
 			if (!had || had.retry) return null;
 			had.retry = a;
-			if (attemptOk(a)) {
+			if (a.noGpu) {
+				had.status = 'skip-no-gpu';
+				had.fps = [];
+			} else if (attemptOk(a)) {
 				had.status = a.skip ? 'skip' : 'flaky';
 				had.fps = [];
 			} else {
@@ -999,6 +1031,19 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (b.kind === 'first') todo.unshift(b.name);
 			else again.unshift(b.name);
 			return { name: b.name, requeued: true };
+		},
+		/**
+		 * the run is over and no worker with a GPU is left: the desk.gpu suites still waiting never ran. Each settles as
+		 * skip-no-gpu (a retry still owed keeps its red first result). @param {string} why @returns {string[]} the names
+		 */
+		starve(why = 'held for a GPU slot: no worker reported a GPU') {
+			const held = todo.filter((n) => needGpu.has(n));
+			for (const n of held) {
+				todo.splice(todo.indexOf(n), 1);
+				results.set(n, { name: n, status: 'skip-no-gpu', first: { rc: null, secs: 0, pass: 0, fail: 0, last: why, fps: [], noGpu: true }, fps: [] });
+			}
+			for (let i = again.length - 1; i >= 0; i--) if (needGpu.has(again[i])) again.splice(i, 1);
+			return held;
 		},
 		/** every suite is settled @returns {boolean} */
 		finished() {
@@ -1142,7 +1187,7 @@ async function queueCmd(argv) {
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
 	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
-	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
+	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt, picked.filter((n) => b.desk?.gpu?.includes(n) && !n.startsWith('MOD:')));
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	fs.mkdirSync(path.join(out, 'logs'), { recursive: true });
@@ -1182,7 +1227,7 @@ async function queueCmd(argv) {
 	const ownSuites = new Set(picked.filter((n) => b.desk?.local?.includes(n)));
 	const ownWorkers = slotCmd.trim() ? Number(opt(argv, '--local-workers') ?? (ownSuites.size ? 1 : 0)) : 0;
 	const ownSlot = opt(argv, '--local-slot') ?? process.env.BATTERY_LOCAL_SLOT_CMD ?? DEFAULT_LOCAL_SLOT;
-	const q = makeQueue(longestFirst(b, picked), green, retry, ownWorkers ? ownSuites : new Set());
+	const q = makeQueue(longestFirst(b, picked), green, retry, ownWorkers ? ownSuites : new Set(), new Set(picked.filter((n) => b.desk?.gpu?.includes(n) && !n.startsWith('MOD:'))));
 	const token = require('crypto').randomBytes(12).toString('hex');
 	/** @type {Record<string, string>} worker -> what its slot is */
 	const slots = {};
@@ -1217,11 +1262,11 @@ async function queueCmd(argv) {
 			if (what === 'hello') {
 				q.hello(m.worker);
 				slots[m.worker] = m.slot;
-				say(`[battery] worker ${m.worker} on ${m.slot}${m.tree === tree ? '' : ` — ITS TREE DIFFERS (${m.tree}, this run is ${tree})`}`);
+				say(`[battery] worker ${m.worker} on ${m.slot}${m.gpu === false ? ' (no GPU: desk.gpu suites are held for another slot)' : ''}${m.tree === tree ? '' : ` — ITS TREE DIFFERS (${m.tree}, this run is ${tree})`}`);
 				return send({ tree });
 			}
 			if (what === 'claim') {
-				const c = q.claim(m.worker, Date.now(), !!m.own);
+				const c = q.claim(m.worker, Date.now(), !!m.own, m.gpu !== false);
 				settle();
 				return send(c);
 			}
@@ -1337,6 +1382,11 @@ async function queueCmd(argv) {
 	// a pc slot copies its files back as it ends: the trees go only after that (not forever: a stuck ssh must not hold the summary)
 	for (let i = 0; kids.size && i < 240; i++) await new Promise((res) => setTimeout(res, 500));
 
+	// every worker is gone: a desk.gpu suite no GPU worker took was never run (SKIPPED-no-gpu, not lost)
+	if (!kids.size) {
+		const held = q.starve();
+		if (held.length) say(`[battery] ${held.length} desk.gpu suite(s) held for a GPU slot and never given one: ${held.join(' ')}`);
+	}
 	const ran = longestFirst(b, picked).map((n) => q.results.get(n)).filter((r) => !!r);
 	const complete = q.finished();
 	const builtSkips = argv.includes('--built-only') ? builtSkipsRed(ran) : [];
@@ -1364,7 +1414,8 @@ async function queueCmd(argv) {
 	const nOnly = skipped.filter((s) => s.only).length;
 	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
-	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const noGpu = all.filter((r) => r.status === 'skip-no-gpu');
+	const sk = (skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '') + (noGpu.length ? `, ${noGpu.length} skipped-no-gpu (${noGpu.map((r) => r.name).join(' ')})` : '');
 	const snr = rec.sectionsNotRun ?? 0;
 	const gate = sectionsGate(gateRuns(out, rec));
 	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)} · ${gate.line}`;
@@ -1372,11 +1423,26 @@ async function queueCmd(argv) {
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (noGpu.length) say(noGpuLine(noGpu));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(gate.line);
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(!complete ? 2 : reds.length || gate.red ? 1 : 0);
+}
+
+/**
+ * Does this worker's slot have a GPU a desk.gpu suite can use? BATTERY_GPU=0|1 says so outright. Else: this machine's
+ * own slot (--own) has its own GPU; a pc or remote slot renders on the machine's GPU unless E2E_GPU_ALL is off; a plain
+ * `local` slot (a dev-box browser on software GL, what 1.93's tag battery got) only when E2E_GPU=1 says it has one. Pure.
+ * @param {string} kind pc:N | remote | local | none @param {boolean} own @param {NodeJS.ProcessEnv} env
+ */
+function workerHasGpu(kind, own, env) {
+	if (env.BATTERY_GPU === '0') return false;
+	if (env.BATTERY_GPU === '1') return true;
+	if (own) return true;
+	if (kind.startsWith('pc:') || kind === 'remote') return !/^(0|off|false)$/i.test(env.E2E_GPU_ALL ?? 'on');
+	return env.E2E_GPU === '1';
 }
 
 /** One worker, on its slot: asks for a suite, runs it, sends the result and the log back. @param {string[]} argv */
@@ -1390,6 +1456,7 @@ async function queueWorker(argv) {
 	// the machine as well: a whole-run slot on another host reads as `local` from inside (its own slot lock there)
 	const kind = process.env.E2E_SLOT_PC ? `pc:${process.env.E2E_SLOT_PC}` : process.env.E2E_SLOT_REMOTE ? 'remote' : process.env.E2E_SLOT ? 'local' : 'none';
 	const slot = `${kind}@${os.hostname()}`;
+	const gpu = workerHasGpu(kind, own, process.env);
 	const logs = path.join(root, 'test-results', 'queue-worker');
 	fs.mkdirSync(logs, { recursive: true });
 	for (const sig of /** @type {NodeJS.Signals[]} */ (['SIGTERM', 'SIGINT', 'SIGHUP'])) {
@@ -1412,7 +1479,7 @@ async function queueWorker(argv) {
 			}
 		}
 	};
-	await post('hello', { slot, tree: treeId(root) });
+	await post('hello', { slot, tree: treeId(root), gpu });
 	if (url) await reachable(url); // the first SSR + client graph is the slow load: not on the first suite's clock
 	for (;;) {
 		// BEFORE asking: a dead server is this worker's trouble, and a suite it had claimed would be charged with it
@@ -1420,7 +1487,7 @@ async function queueWorker(argv) {
 			console.error(`[battery] worker ${worker}: dev server unreachable`);
 			process.exit(4);
 		}
-		const c = await post('claim', { own });
+		const c = await post('claim', { own, gpu });
 		if (c.done) process.exit(0);
 		if (c.wait) {
 			await new Promise((res) => setTimeout(res, 5000));
@@ -1491,6 +1558,7 @@ function oneTree(runs) {
 }
 
 /** @param {string} tag @param {string[]} dirs */
+const SKIPPY = new Set(['skip', 'skip-no-gpu']);
 function baselineSave(tag, dirs) {
 	const runs = readRuns(dirs);
 	if (!runs.length) throw new Error(`no desk runs (<name>.json) in ${dirs.join(' ')}`);
@@ -1503,8 +1571,8 @@ function baselineSave(tag, dirs) {
 			// a skip never overwrites what another run of the same set proved (a dev-run skip beside the built
 			// pass's green: mac-built-app-3), whichever run is read last -- but only in a set that may prove a skip
 			// (oneTree); in any other set the skip stands, whichever run is read last (mac-built-app-4)
-			if (s.status === 'skip' && had && had.status !== 'skip' && proves) continue;
-			if (had && had.status === 'skip' && s.status !== 'skip' && !proves) continue;
+			if (SKIPPY.has(s.status) && had && !SKIPPY.has(had.status) && proves) continue;
+			if (had && SKIPPY.has(had.status) && !SKIPPY.has(s.status) && !proves) continue;
 			// a baseline remembers EVERY check it saw red, on either attempt: a flaky check on the tag is
 			// a known one on the union too
 			const fps = [...new Set([...s.first.fps, ...(s.retry?.fps || [])])].sort();
@@ -1517,7 +1585,7 @@ function baselineSave(tag, dirs) {
 	fs.writeFileSync(file, JSON.stringify(bl, null, 1));
 	const by = (/** @type {string} */ s) => Object.values(bl.suites).filter((v) => v.status === s).length;
 	const hs = by('host-skip') ? `, ${by('host-skip')} host-skip` : '';
-	const sk = by('skip') ? `, ${by('skip')} skip` : '';
+	const sk = (by('skip') ? `, ${by('skip')} skip` : '') + (by('skip-no-gpu') ? `, ${by('skip-no-gpu')} skipped-no-gpu` : '');
 	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone${hs}${sk}) -> ${file}`);
 	if (note) console.log(`  NOTE ${note}`);
 	if (!proves && runs.length > 1) console.log(`  no skip proved by another run: ${why}`);
@@ -1538,18 +1606,23 @@ function latestBaseline() {
  * `skip`, so the merged skip count is what the release rule reads (RELEASING.md: 0, or each one named).
  * Only runs of one commit and tree are merged at all (oneTree throws otherwise), and only clean keyed ones prove a
  * skip: in any other set every skip is counted, and `noProof` says why (mac-built-app-4).
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[], only?: boolean }[], skip: { name: string, why: string }[], proved: string[], noProof: string, note: string }}
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[], only?: boolean }[], skip: { name: string, why: string }[], noGpu: string[], proved: string[], noProof: string, note: string }}
  */
 function classify(bl, runs) {
 	const { proves, why, note } = oneTree(runs);
 	/** @type {ReturnType<typeof classify>} */
-	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], proved: [], noProof: proves || runs.length < 2 ? '' : why, note };
+	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], noGpu: [], proved: [], noProof: proves || runs.length < 2 ? '' : why, note };
 	const ranSomewhere = new Set(proves ? runs.flatMap((r) => r.results.filter((x) => x.status === 'pass' || x.status === 'flaky' || x.status === 'red').map((x) => x.name)) : []);
 	for (const r of runs) {
 		for (const s of r.results) {
 			if (s.status === 'pass') out.green.push(s.name);
 			else if (s.status === 'flaky') out.flaky.push(s.name);
 			else if (s.status === 'gone') out.gone.push(s.name);
+			// a desk.gpu suite that ran no check on a slot with no GPU: neither green, red nor NEW, a count of its own
+			else if (s.status === 'skip-no-gpu') {
+				if (ranSomewhere.has(s.name)) out.proved.includes(s.name) || out.proved.push(s.name);
+				else if (!out.noGpu.includes(s.name)) out.noGpu.push(s.name);
+			}
 			// ran and proved nothing: neither green nor NEW, a count of its own (mac-built-app-2)
 			else if (s.status === 'skip') {
 				if (ranSomewhere.has(s.name)) out.proved.includes(s.name) || out.proved.push(s.name);
@@ -1582,9 +1655,10 @@ function diff(argv) {
 	const bl = JSON.parse(fs.readFileSync(file, 'utf8'));
 	const runs = readRuns(dirs);
 	const c = classify(bl, runs);
-	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip`);
+	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip, ${c.noGpu.length} skipped-no-gpu`);
 	if (c.note) console.log(`  NOTE ${c.note}`);
 	if (c.skip.length) console.log(`  ${skipLine(c.skip)}`);
+	if (c.noGpu.length) console.log(`  ${noGpuLine(c.noGpu.map((name) => ({ name })))}`);
 	if (c.proved.length) console.log(`  skip proved by another run: ${c.proved.length} suites skipped in one of these runs and ran in another (counted there, not as a skip): ${c.proved.join(' ')}`);
 	if (c.noProof) console.log(`  no skip proved by another run: ${c.noProof}`);
 	// a --no-built run whose built-app pass is not among these runs: those suites were never run, say so
@@ -2223,4 +2297,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, workerHasGpu, statusOf, skipLine, noGpuOf, noGpuLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

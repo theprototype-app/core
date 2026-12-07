@@ -149,7 +149,7 @@ const runPoses = new Map();
 /** when the stepper we watch last moved a body here, and when its link was last seen open (Date.now ms) */
 let runMoveAt = 0;
 let stepperSeenAt = 0;
-/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean} | null} */
+/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
 /** when this peer last took a run over (the successor's hold against an automatic handoff away) */
 let takenOverAt = 0;
@@ -2919,7 +2919,8 @@ function paceRound() {
 	if (get(simulating)) {
 		maybeHandOff(peer, mine);
 		// phone-host-handoff: the BEAT — "a step ran here just now" (a hidden tab's timers still fire, its frames do
-		// not, so the timer alone proves nothing). A paused run steps nothing and beats anyway (never judged silent).
+		// not, so the timer alone proves nothing). A paused run steps nothing and beats anyway, so a paused page that froze
+		// goes quiet like a running one (host-away-cards).
 		if (get(simulating) && peer && mine && (get(simPaused) || (lastStepEnd && performance.now() - lastStepEnd < BEAT_STEP_MS)))
 			peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: mine, epoch: myEpoch, handoff: true, beat: true });
 		return;
@@ -2933,7 +2934,7 @@ function paceRound() {
 		// phone-host-handoff: a hidden page draws no frames, so its last frame time is stale: it neither votes (so it is
 		// never handed the world) nor judges the stepper
 		const hidden = pageHidden();
-		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, paused: get(remoteSimPaused) === true, selfHidden: hidden, roundLateMs })) {
+		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs })) {
 			deposeSilentStepper(stepper);
 			return;
 		}
@@ -3044,17 +3045,19 @@ function listenForAway() {
 
 /** the stepper we watch has its link up and says nothing (its page is frozen or its frames stopped): to this peer
  * it is gone, and the ordinary succession decides who runs the game. Its epoch stays behind: when it wakes, the
- * successor's higher one makes it yield. @param {string} stepper */
+ * successor's higher one makes it yield. host-away-cards: a PAUSED run is handed over paused (the successor starts it
+paused, as an away handoff does), so the room resumes it without the frozen page. @param {string} stepper */
 function deposeSilentStepper(stepper) {
+	const paused = get(remoteSimPaused) === true;
 	awayStats.silent++;
-	awayStats.last = { why: 'silent', stepper, at: Date.now(), epoch: stepperEpoch };
+	awayStats.last = { why: 'silent', stepper, at: Date.now(), epoch: stepperEpoch, paused };
 	console.info('[physics] the stepping peer is silent (' + stepper + '): its page is away');
 	if (queryWorld) queryOwnerLeft = true;
 	remoteSimulating.set(null);
 	remoteSimPaused.set(false);
 	stepperBeats = 0;
 	import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
-	armSuccession(stepper, false, true);
+	armSuccession(stepper, false, true, paused);
 }
 
 /** a spectator's frame time (initiator side) @param {any} data @param {string} fromPeer the connection's peer */
@@ -3201,11 +3204,11 @@ function successionVelocities() {
 
 /** the stepper `gone` left the room: decide (after a breath, so a burst of teardowns settles) who runs the game now
  * @param {string} gone */
-function armSuccession(gone, quiet = false, away = false) {
+function armSuccession(gone, quiet = false, away = false, paused = false) {
 	if (myKind() === 'agent') return; // an agent's page never steps; it adopts whoever does
 	if (succession) clearTimeout(succession.timer);
 	const seenAt = quiet ? Date.now() : Math.max(stepperSeenAt, runMoveAt) || Date.now();
-	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null, away };
+	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null, away, paused };
 	succession.timer = setTimeout(decideSuccession, SUCCESSION_SETTLE_MS);
 }
 
@@ -3270,8 +3273,18 @@ function successionFacts(gone, skip = []) {
 		playing: (/** @type {string} */ id) => (id === me ? get(isLocked) === true : modes[id] === 'playing'),
 		agents,
 		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
-		selfOffline: signallingDown()
+		selfOffline: signallingDown(),
+		away: awaySuccessors(peer, me, open)
 	};
+}
+
+/** host-away-cards: the pages that are away (their last `linkaway` said hidden or frozen), this one too while it is
+ * hidden: the successor rule passes them over as the frame-time vote does (simSuccessor `away`)
+ * @param {any} peer @param {string | null} me @param {string[]} open @returns {string[]} */
+function awaySuccessors(peer, me, open) {
+	const ids = [...(peer?.awayPeers?.keys?.() ?? [])].map(String).filter((id) => open.includes(id));
+	if (me && pageHidden()) ids.push(me);
+	return ids;
 }
 
 function decideSuccession() {
@@ -3280,7 +3293,7 @@ function decideSuccession() {
 	const facts = successionFacts(s.from, s.skip);
 	const { pick, why } = pickSuccessor(facts);
 	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote: get(remoteSimulating), me: facts.me, pick, why });
-	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now() };
+	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now(), paused: s.paused === true };
 	if (verdict === 'present' || verdict === 'none') {
 		succession = null;
 		return;
@@ -3312,7 +3325,7 @@ function takeOver(s) {
 		.catch(() => {})
 		.then(async () => {
 			if (get(simulating) || get(remoteSimulating)) return false; // somebody got there first: adopt them
-			await startSimulation({ handoff: { from: s.from, velocities, before: {} } });
+			await startSimulation({ handoff: { from: s.from, velocities, before: {}, ...(s.paused ? { paused: true } : {}) } });
 			return get(simulating) === true;
 		})
 		.then((started) => {

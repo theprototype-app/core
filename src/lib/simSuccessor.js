@@ -15,6 +15,10 @@
 //              disagree for a moment (one has not seen a `playmode` yet) and both start, the race rule they then
 //              apply to each other picks the same peer this would have. Not `sessionHost`: it is null ON the host
 //              and the host's id everywhere else, so it would elect two peers by construction.
+//   minus AWAY  (host-away-cards) the pages whose last `linkaway` said hidden or frozen (this peer's own too while it is
+//              hidden), as the frame-time vote does (a hidden page never votes): an away page steps nothing, so a run
+//              handed to it stands still. Every peer hears the same broadcast, so the pick stays the same everywhere.
+//              A room where every player is away keeps them (the run then resumes when one comes back).
 //   and never ME while my own signalling is down (`selfOffline`): a peer that is itself offline does not own the
 //              room's game — in a two-peer room the offline one would otherwise elect itself and then be the one
 //              that has to give the run up when it is back.
@@ -28,7 +32,8 @@
 /**
  * @param {{me?: string | null, peers?: (string | null | undefined)[], gone?: string | null,
  *   playing?: ((id: string) => boolean) | null, agents?: (string | null | undefined)[],
- *   roleOf?: ((id: string) => string | null | undefined) | null, selfOffline?: boolean}} facts
+ *   roleOf?: ((id: string) => string | null | undefined) | null, selfOffline?: boolean,
+ *   away?: (string | null | undefined)[]}} facts
  * @returns {{pick: string | null, eligible: string[], why: 'ok' | 'nobody-playing' | 'viewers-only' | 'no-id'}}
  */
 export function pickSuccessor(facts) {
@@ -45,8 +50,11 @@ export function pickSuccessor(facts) {
 	if (!inPlay.length) return { pick: null, eligible: [], why: 'nobody-playing' };
 	const roleOf = typeof facts?.roleOf === 'function' ? facts.roleOf : null;
 	const role = (/** @type {string} */ id) => (roleOf ? safe(() => roleOf(id) ?? null, null) : null);
-	const eligible = roleOf ? inPlay.filter((id) => role(id) !== 'viewer') : inPlay;
-	if (!eligible.length) return { pick: null, eligible: [], why: 'viewers-only' };
+	const allowed = roleOf ? inPlay.filter((id) => role(id) !== 'viewer') : inPlay;
+	if (!allowed.length) return { pick: null, eligible: [], why: 'viewers-only' };
+	const away = new Set((facts?.away ?? []).filter(Boolean).map(String));
+	const here = allowed.filter((id) => !away.has(id));
+	const eligible = here.length ? here : allowed;
 	eligible.sort();
 	const admins = eligible.filter((id) => role(id) === 'admin');
 	if (admins.length) return { pick: admins[0], eligible, why: 'ok' };

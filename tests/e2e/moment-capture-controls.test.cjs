@@ -727,13 +727,37 @@ h.run(async () => {
 	const asked = requested.filter((n) => !/^(blob|data):/.test(n) && (new URL(n).origin !== new URL(page.url()).origin || /kart|play=1|[?&]s=/i.test(n)));
 	check(asked.length === 0, `making the file asked no server for the name (${requested.length} requests, ${asked.length} off this app or about the link: ${asked.slice(0, 3).join(' ')})`);
 	await again(page);
-	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.set(null));
-	await page.waitForFunction(
-		() => document.querySelector('#moment-logo-big')?.getAttribute('data-label') === 'theprototype.app',
-		null,
-		{ timeout: 10000 }
+	// published-link-scene: the link belongs to the scene it was published from. Open ANOTHER scene through the
+	// ordinary load path (no one clears the link by hand): the Big label is theprototype.app again, never 'Kart Cup'.
+	// Counterfactual (lane/moment-capture-controls fcf84f36e): the label stays 'Kart Cup' and these rows are red.
+	await page.evaluate(async () => {
+		const w = /** @type {any} */ (window).__tp.test.v1;
+		await w.sessions.applySession(w.sessions.emptySessionPayload('Another scene'), { backup: false, workspace: false, quiet: true });
+	});
+	const afterOpen = await page
+		.waitForFunction(
+			() => document.querySelector('#moment-logo-big')?.getAttribute('data-label') === 'theprototype.app',
+			null,
+			{ timeout: 10000 }
+		)
+		.then(() => true, () => false);
+	const linkAfterOpen = await page.evaluate(() => {
+		let v;
+		/** @type {any} */ (window).__tp.test.v1.exportStores.publishedLink.subscribe((/** @type {any} */ x) => (v = x))();
+		return v;
+	});
+	const labelAfterOpen = await page.getAttribute('#moment-logo-big', 'data-label');
+	check(
+		afterOpen && labelAfterOpen === 'theprototype.app' && linkAfterOpen === null,
+		`another scene opened: Big label is theprototype.app, not the previous scene's link (label ${labelAfterOpen} · link ${linkAfterOpen ? linkAfterOpen.title : 'none'})`
 	);
-	check(true, 'the link gone, Big label is theprototype.app again');
+	await page.click('#moment-logo-big');
+	const other = await make(page, 'gif');
+	check(
+		other?.logo === 'big' && other?.logoLabel === 'theprototype.app',
+		`the file made in the other scene writes theprototype.app (file says ${other?.logoLabel})`
+	);
+	await again(page);
 	await page.click('#moment-logo-off');
 	check(
 		((await page.textContent('#moment-logo-off')) || '').trim() === 'Logo removed' &&

@@ -8,7 +8,7 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, withoutDefaults, askFirstSchema, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
+import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
@@ -339,7 +339,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (they are asked on their screen) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -373,7 +373,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
 		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
 		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
@@ -537,8 +537,25 @@ export function connectorView(plain, excluded) {
 		}
 	}
 	// listing-diet (1.95): a nested object's `properties` say it is one (impliedObjects); the root keeps its type
-	const tools = withGuidance(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) })));
+	const tools = withGuidance(withoutRepeats(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) }))));
 	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
+}
+
+/** listing-headroom (1.95): a standalone tool whose fields are the same as another tool's (same name, same text)
+ * lists them bare; its text says where they are written (update_objects: "as in create_objects"; edit_behaviour:
+ * "Same format as create_behaviour") */
+export const LIKE_FIELDS = Object.freeze({ update_objects: 'create_objects', edit_behaviour: 'create_behaviour' });
+
+/** listing-headroom: every listed tool with its repeated field texts listed bare (bareRepeats) @param {any[]} list */
+function withoutRepeats(list) {
+	const byName = new Map(list.map((t) => [t.name, t]));
+	return list.map((t) => {
+		/** @type {Map<string, Set<string>>} */
+		const seen = new Map();
+		const like = byName.get(/** @type {Record<string, string>} */ (LIKE_FIELDS)[t.name]);
+		if (like) bareRepeats(like.inputSchema, seen);
+		return { ...t, inputSchema: bareRepeats(t.inputSchema, seen) };
+	});
 }
 
 /**
@@ -685,7 +702,7 @@ function familyTool(family, f, actions, batch = null) {
 	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =
 		f.summary +
-		'\nCall it as {"action": "' + example + '", "' + example + '": {…}}. An action with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
+		'\nCall it as {"action": "' + example + '", "' + example + '": {…}}. An action with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: its full schema.';
 	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
 		// the batch list keeps its own size limit (maxItems): "up to 50" is the one number a first call needs

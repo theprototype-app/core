@@ -2,9 +2,9 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, LIKE_FIELDS, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
-import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
+import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
 
 let pass = 0;
@@ -240,6 +240,25 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const listed = listedTool(long);
 	check('diet: a long tool with no written brief is cut to its first sentences and names the help call', size(listed.description) < DIET.tool + 80 && listed.description.includes(helpCall('brand_new')));
 	check('diet: a short tool with nothing to shorten is listed as it is', listedTool(annotate({ name: 'tiny', description: 'Does one thing.', inputSchema: { type: 'object', properties: {} } })).description === 'Does one thing.');
+
+	// listing-headroom (1.95): a field whose name and text repeat one met earlier is listed bare; consent text stays whole
+	{
+		const seen = new Map();
+		const a = bareRepeats({ type: 'object', properties: { tint: { description: 'a hex colour' }, wait: { description: 'with confirmId: seconds' }, rows: { type: 'array', items: { properties: { tint: { description: 'a hex colour', enum: ['red'] }, other: { description: 'a hex colour' } } } } } }, seen);
+		check('listing-headroom: a repeated name + text is listed bare, its enum and structure stay; a new name with the same text keeps it', !('description' in a.properties.rows.items.properties.tint) && a.properties.rows.items.properties.tint.enum.join() === 'red' && a.properties.tint.description === 'a hex colour' && a.properties.rows.items.properties.other.description === 'a hex colour' && a.properties.rows.type === 'array');
+		const b = bareRepeats({ properties: { tint: { description: 'a hex colour' }, wait: { description: 'with confirmId: seconds' } } }, seen);
+		const c = bareRepeats({ properties: { wait: { description: 'with confirmId: seconds' } } }, seen);
+		check('listing-headroom: seen carries over between tools; a consent text is never listed bare', !('description' in b.properties.tint) && c.properties.wait.description === 'with confirmId: seconds');
+		const listed = committed.connector.tools;
+		const make = listed.find((/** @type {any} */ t) => t.name === 'create_objects')?.inputSchema?.properties?.objects?.items?.properties ?? {};
+		const upd = listed.find((/** @type {any} */ t) => t.name === 'update_objects');
+		const updF = upd?.inputSchema?.properties?.updates?.items?.properties ?? {};
+		check('listing-headroom: update_objects lists the fields create_objects describes bare, and its listing says where they are written', LIKE_FIELDS.update_objects === 'create_objects' && typeof make.intensity?.description === 'string' && updF.intensity && !('description' in updF.intensity) && /A field listed with no text works as in create_objects\./.test(upd.description));
+		const fineUpd = committed.tools.find((/** @type {any} */ t) => t.name === 'update_objects')?.inputSchema?.properties?.updates?.items?.properties ?? {};
+		const eb = listed.find((/** @type {any} */ t) => t.name === 'edit_behaviour');
+		check('listing-headroom: edit_behaviour lists source bare and still says it is the create_behaviour format', LIKE_FIELDS.edit_behaviour === 'create_behaviour' && eb && !('description' in eb.inputSchema.properties.source) && /Same format as create_behaviour/.test(eb.description));
+		check('listing-headroom: the fine update_objects schema (what_can_you_do) keeps every text', typeof fineUpd.intensity?.description === 'string' && typeof fineUpd.face_user?.description === 'string');
+	}
 
 	// the committed catalog: the budget, and the contract (rule 5: nothing removed or renamed)
 	const v = committed.connector;

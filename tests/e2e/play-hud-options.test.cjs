@@ -82,13 +82,18 @@ const tap = async (cdp, x, y) => {
 	await nap(150);
 };
 
+// exit-remark-device: the remark is device-aware. Chromium gets an Android UA (Back exists), WebKit is iPhone-like (no Back).
+const WEBKIT = process.env.E2E_BROWSER === 'webkit';
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
 h.run(async () => {
 	const browser = await h.launch();
 
 	for (const [i, viewport] of VIEWPORTS.entries()) {
 		const tag = `${viewport.width}x${viewport.height}`;
 		const A = await h.setupPage(browser, 'P' + i, {
-			context: { hasTouch: true, isMobile: true, deviceScaleFactor: 2.6, viewport },
+			context: { hasTouch: true, isMobile: true, deviceScaleFactor: 2.6, viewport, userAgent: WEBKIT ? IPHONE_UA : ANDROID_UA },
 			storage: { touchControlsPrefs: OLD_NEVER }
 		});
 		const page = A.page;
@@ -101,7 +106,7 @@ h.run(async () => {
 		h.check(r0.labels.join('/') === 'Shown/Auto-hide/Hidden', `${tag}: three choices (${r0.labels.join('/')})`);
 		h.check(r0.hidden === 'true' && r0.shown === 'false', `${tag}: the old Never shows as Hidden (hidden=${r0.hidden}, shown=${r0.shown})`);
 		h.check(r0.exit === 'true' && r0.dot === 'true', `${tag}: exit button and centre dot start on (exit=${r0.exit}, dot=${r0.dot})`);
-		h.check(/Esc or Back also ends Play/.test(r0.desc), `${tag}: the exit row says Esc or Back also ends Play`);
+		h.check(WEBKIT ? /Esc on a keyboard also ends Play\./.test(r0.desc) && !/Back/.test(r0.desc) : /Esc or Back also ends Play\./.test(r0.desc), `${tag}: the exit row says ${WEBKIT ? 'Esc on a keyboard (iPhone: no Back)' : 'Esc or Back (Android)'}: ${r0.desc}`);
 		h.check(/4 s after your last touch/.test(r0.visDesc), `${tag}: the row says the Auto-hide delay (4 s)`);
 		h.check((await stored(page))?.visibility === 'never', `${tag}: the stored value is untouched by the read`);
 		await closeSettings(page);

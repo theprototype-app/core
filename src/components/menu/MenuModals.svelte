@@ -1,3 +1,11 @@
+<script lang="ts" module>
+	// 41 G9: the customise panel's presets / Custom / Surprise me on the debug hook, published with the chunk that
+	// carries them (a debugHooks.js import() of them split a shared file of its own -- editor-boot-room)
+	import * as characterLooks from '$lib/avatars/characterLooks';
+	import { registerDebugHook } from '$lib/debugHookRegistry.js';
+	registerDebugHook('characterLooks', characterLooks);
+</script>
+
 <script lang="ts">
 	// editor-boot-room: four windows the editor shows only when asked (Sessions, Templates, Customize Character,
 	// Generate a 3D model) load as ONE lazy chunk on the first open of any of them ($lib/lazyPanels key

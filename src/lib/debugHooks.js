@@ -103,8 +103,7 @@ export const DEBUG_HOOKS = [
 	['humanoidRig', () => import('./humanoid/humanoidRig.js')],
 	['provenance', () => import('./provenance.js')],
 	['characterUi', () => import('./characterUi.js')],
-	// 41 G9: the customise panel's presets / Custom / Surprise me (lookSignature for the e2e)
-	['characterLooks', () => import('./avatars/characterLooks.js')],
+	// (characterLooks -- 41 G9's presets / Custom / Surprise me -- publishes from MenuModals.svelte: editor-boot-room)
 	['perfLiveSource', () => import('./perf/liveSource')],
 	['perfLiveSink', () => import('./perf/liveSink')],
 	['perfLiveWire', () => import('./perf/liveWire')],
@@ -727,7 +726,8 @@ export const DEBUG_HOOKS = [
 	['drawAs', () => import('./drawAs.js')],
 	['drawAsRender', () => import('./drawAsRender.js')],
 	['judgeFor', () => import('./judgeFor.js')],
-	['previewPill', () => import('./previewPill.js')],
+	// (previewPill publishes from Menu.svelte through the registry: an import() of it here split a boot module into
+	// a file of its own -- editor-boot-room)
 	['overloadGuard', () => import('./overloadGuard')],
 	['qualityGovernor', () => import('./qualityGovernor')],
 	['importBudget', () => import('./importBudget')],

@@ -12,6 +12,7 @@
 	import Controls from './menu/Controls.svelte';
 	// 103 H11: the Preview pill (it replaced 46 B1's budget chip and 100 C1's Cinematic switch) and the phone
 	// drawer are LAZY; the boot half is the store + the chrome-button entry
+	import * as previewPill from '$lib/previewPill.js';
 	import { previewDrawerOpen } from '$lib/previewPill.js';
 	import { unfoldedPhone } from '$lib/deviceClass.js';
 	import Inspector from './menu/Inspector.svelte';
@@ -67,6 +68,8 @@
 		return menuModalsPending;
 	}
 	// test pages preload it before the hook publishes (debugHooks.js), like the lazy panels
+	// 103 H11's Preview pill store on the debug hook (editor-boot-room: published here, not as a debugHooks.js import())
+	registerDebugHook('previewPill', previewPill);
 	registerDebugHook('menuModalsLazy', { load: loadMenuModals, loaded: () => !!MenuModals });
 	$effect(() => {
 		if (MenuModals || !($sessionsOpen || $templatesModalOpen || $characterModalOpen || $meshGenModalOpen)) return;

@@ -1398,7 +1398,8 @@ async function meshSummaryTool(object, uuid) {
 	});
 	// mesh-ai-subdiv: the Subdivision property, when the object has one (the counts above are the cage's)
 	const sd = subdivOf(object);
-	return sd && facts && !('error' in facts) ? { ...facts, subdivision: sd } : facts;
+	const mods = modifiersOf(object); // modifier-stack: the stored stack too
+	return (sd || mods) && facts && !('error' in facts) ? { ...facts, ...(sd ? { subdivision: sd } : {}), ...(mods ? { modifiers: mods } : {}) } : facts;
 }
 
 /** @param {any} args */
@@ -1906,7 +1907,7 @@ async function editMeshTool(args, opts) {
 	const faceted = shade === null && now.userData?.shading !== 'smooth' && ROUND_TYPES.includes(now.userData?.geometryParams?.gtype);
 	const playAnswer = play ? { play: 'error' in play ? { state: 'none', note: play.error } : { ...play, ...(opts?.person || opts?.personTab ? {} : { where: 'this tab (the agent page); the person and peers get the end shape' }) } } : {};
 	return {
-		updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length, ...(subdivOf(now) ? { subdivision: subdivOf(now) } : {}), ...partRows }],
+		updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length, ...(subdivOf(now) ? { subdivision: subdivOf(now) } : {}), ...(modifiersOf(now) ? { modifiers: modifiersOf(now) } : {}), ...partRows }],
 		changed,
 		...(replacedBefore ? { replaced: replacedBefore + '. That was the edit before this one; this call worked on the mesh as it is now.' } : {}),
 		...playAnswer,

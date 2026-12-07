@@ -54,6 +54,6 @@ h.run(async () => {
 	} finally {
 		console.warn = origWarn;
 		await engine.close().catch(() => {});
-		await browser.close();
 	}
+	await h.finish(browser);
 });

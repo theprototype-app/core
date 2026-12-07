@@ -10,6 +10,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
+import { normalizeVariants } from '$lib/materialVariantsCore.js' // 102b-embed row 16
 import { recordObjectPresence } from '$lib/history'
 import { voicePeerDisconnected } from '$lib/voiceChat'
 import { physicsPeerDisconnected, physicsShapeChanged } from '$lib/physics'
@@ -863,6 +864,16 @@ export async function objectParameters(data, from = 'peer') {
             const clean = Array.isArray(data.tags) ? data.tags.map((/** @type {any} */ t) => String(t).trim()).filter(Boolean).slice(0, 16) : [];
             if (clean.length) mesh.userData.tags = clean;
             else delete mesh.userData.tags;
+            pokeScene();
+        }
+    } else if (data.parameter == 'variants') {
+        // 102b-embed row 16: an object's material variants (names + looks). null = none. The validator
+        // ran materialVariantsCore.variantsVerdict; normalized again here (a look switch itself rides 'materials')
+        let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (mesh) {
+            const clean = data.variants === null ? null : normalizeVariants(data.variants);
+            if (clean) mesh.userData.variants = clean;
+            else delete mesh.userData.variants;
             pokeScene();
         }
     } else if (data.parameter == 'flowFrom') {

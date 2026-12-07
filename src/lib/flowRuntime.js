@@ -99,6 +99,12 @@ import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
 import { sendToPage, pageEventValues } from './embedSettings.js';
+// 102b-embed row 16: Set Variant's LOCAL switch. Leaves only (loadGuard, slotGroups, slotDraw, the pure
+// variants core): materialVariants.js imports history, and history <-> flowRuntime is the TDZ cycle family
+import { parseCheckedMaterials } from './loadGuard.js';
+import { settleSlotGroups } from './slotGroups.js';
+import { syncSlotDraw } from './slotDraw.js';
+import { normalizeVariants, findLook, nodeAt } from './materialVariantsCore.js';
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
@@ -2037,6 +2043,44 @@ function storeValue(data) {
 	}
 }
 
+/** 102b-embed row 16: what Set Variant last showed on a holder @type {WeakMap<any, {mats: any, material: any}>} */
+const variantShown = new WeakMap();
+
+/**
+ * 102b-embed row 16: show a saved material variant on THIS device: no undo, no message (every peer
+ * runs the same replicated graph and sees the same trigger). Each mesh's payload goes through the
+ * guarded material parser, as a `materials` message does. @param {any} object @param {string} name
+ * @returns {boolean} whether the look was found
+ */
+export function showVariantLocal(object, name) {
+	const look = findLook(normalizeVariants(object?.userData?.variants), name);
+	if (!object || !look) return false;
+	// a repeated trigger costs nothing: same look AND the first mesh still wears what this showed
+	// (an Inspector switch or a peer's look since then changes that material, and this shows again)
+	const first = nodeAt(object, Object.keys(look.mats)[0] ?? '');
+	const last = variantShown.get(object);
+	if (last && last.mats === look.mats && last.material === first?.material) return true;
+	for (const [path, payload] of Object.entries(look.mats)) {
+		const mesh = nodeAt(object, path);
+		if (!mesh?.isMesh) continue;
+		const built = parseCheckedMaterials(payload, 'device', 'materials');
+		const list = built ? payload.materials.map((/** @type {any} */ m) => built[m.uuid]).filter(Boolean) : [];
+		if (!list.length) continue;
+		list.forEach((/** @type {any} */ m, /** @type {number} */ i) => {
+			if (payload.mapDataUrls?.[i]) m.userData.mapDataUrl = payload.mapDataUrls[i];
+		});
+		mesh.material = list.length === 1 ? list[0] : list;
+		if (Array.isArray(payload.groups) && mesh.geometry) {
+			mesh.geometry.clearGroups();
+			for (const g of payload.groups) mesh.geometry.addGroup(g.start, g.count, g.materialIndex);
+		}
+		settleSlotGroups(mesh);
+		syncSlotDraw(mesh);
+	}
+	variantShown.set(object, { mats: look.mats, material: first?.material });
+	return true;
+}
+
 /** 102b-embed: the embed handler's set-value — the page writes a PUBLIC stored value (the
  * handler already checked name, value and the public list), and hears the change back.
  * @param {string} key @param {number | string} value */
@@ -2349,7 +2393,7 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
+		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'setvariant' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
 			continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -2431,6 +2475,15 @@ function updateGameNodes(time, ctx) {
 			// 102b-embed: tell the page around an embed (embedSettings' seam: a no-op unless the
 			// play entry installed the handler, and the handler drops a name that is not public)
 			sendToPage('event', String(data.name ?? '').trim(), data.value);
+		} else if (type === 'setvariant') {
+			// 102b-embed row 16: show a saved material variant, LOCAL per peer (the setcamera rule)
+			const name = String(data.variant ?? '').trim();
+			const targets = Array.isArray(data.object) ? data.object : [data.object];
+			if (name && sceneObjects)
+				for (const uuid of targets) {
+					const object = typeof uuid === 'string' && uuid ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
+					if (object) showVariantLocal(object, name);
+				}
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence

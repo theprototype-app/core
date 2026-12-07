@@ -330,6 +330,20 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
 			card: 'AnimationNode'
 		},
+		// 102b-embed (row 16): SET VARIANT — show one of an object's saved material variants (Inspector >
+		// Material > Variants). LOCAL per peer like Set Active Camera: every peer sees the same trigger, so
+		// nothing is sent and nothing is saved; the editor's own switch (Inspector) is the saved one.
+		{
+			type: 'setvariant',
+			label: 'Set Variant',
+			defaults: { variant: '' },
+			inputs: ['trigger', 'object', 'variant'],
+			inputLabels: { object: 'object — the one holding the variants', variant: 'variant — a name (else the field)' },
+			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'the variant name, as listed in Inspector > Material > Variants' }],
+			note: 'Shows a saved material variant on the wired object when triggered.',
+			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
+			card: 'AnimationNode'
+		},
 		// 102b-hud (row 4): GAME VALUE — one node that reads any game value and writes it as words,
 		// so a HUD needs no `info` node of its own: the score, the round clock, the best, the level,
 		// its stars, lives, a variable, a stored value, or what a module PUBLISHED (api.values).

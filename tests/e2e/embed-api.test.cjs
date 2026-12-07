@@ -10,6 +10,9 @@
 //      the stored value, a name that is not public -> refused, and the one-way tp-play notices still arrive.
 //   3. The same scene with NO origins (every scene published before this): no listener — hello gets no
 //      answer — while tp-play notices arrive exactly as before.
+//   4. (runs at the end of 1, on the same page) the Publish check names a local page in the list and a page
+//      waiting for Confirm (read by the AI through show {publish, state: check}, and on the Publish tab, whose
+//      fix opens Publish > Settings); Clear objects (not a load) empties the lists, its Undo brings them back.
 // Run: APP_URL='https://localhost:8048/' npm run e2e -- embed-api
 const h = require('./helpers.cjs');
 const { zipSync, strToU8 } = require('fflate');
@@ -83,6 +86,59 @@ h.run(async () => {
 	await A.page.locator('#embed-origin-input').fill('https://shop.example/path');
 	await A.page.keyboard.press('Enter');
 	h.check(await A.page.locator('#embed-origin-error').isVisible(), '1. a page address with a path is refused in the dialog (keyboard: Enter)');
+
+	// ---- 4: the Publish check names the list; a Clear takes it, Undo brings it back -------------------
+	console.log('\n=== 4. Publish check rows; Clear resets the lists, Undo restores them ===');
+	const LOCAL = 'http://localhost:5173';
+	const SHOP = 'https://shop.example';
+	await A.page.locator('#embed-origin-input').fill(LOCAL);
+	await A.page.keyboard.press('Enter');
+	await A.page.evaluate((o) => window.__tp.test.v1.embedSettings.then((m) => m.prepareOrigins([o])), SHOP);
+	st = await embedState(A.page);
+	h.check(st.origins.join() === ORIGIN + ',' + LOCAL && st.pending.join() === SHOP, '4. premise: a local page is live, one page waits: ' + short(st));
+	const chk = await call('show', { action: 'publish', state: 'check' });
+	const probs = chk?.check?.problems ?? [];
+	const pLocal = probs.find((p) => p.id === 'scene-embed-local');
+	const pWait = probs.find((p) => p.id === 'scene-embed-waiting');
+	h.check(!!pLocal && pLocal.items?.join() === LOCAL && /local page on the viewer's machine could talk to this embed/.test(pLocal.detail ?? '') && pLocal.fix === 'scene-open-embed', '4. AI: show publish check names the local page: ' + short(pLocal ?? probs.map((p) => p.id)));
+	h.check(!!pWait && pWait.title === 'A page is waiting for your Confirm: ' + SHOP && pWait.items?.join() === SHOP, '4. AI: ... and the page waiting for Confirm: ' + short(pWait ?? chk));
+	// the person's list: the Publish tab (a stand-in plugin mount) shows the same two rows
+	await A.page.evaluate(async () => {
+		const s = await window.__tp.test.v1.exportStores;
+		s.publishSlot.set(() => {});
+		s.publishExportTab.set('publish');
+	});
+	const listText = () => A.page.locator('#publish-check-list').textContent().catch(() => '');
+	await h.eventually(listText, (t) => t.includes('The embed lets a local page talk to it: ' + LOCAL) && t.includes('A page is waiting for your Confirm: ' + SHOP), '4. the Publish tab lists both rows', 30000);
+	await A.page.locator('#publish-check-list').getByRole('button', { name: 'Open the embed settings' }).first().click();
+	await A.page.locator('#embed-pending').waitFor({ timeout: 15000 });
+	h.check((await A.page.locator('#embed-pending').textContent()).includes(SHOP), '4. its fix button opens Publish > Settings on the waiting page');
+	await A.page.evaluate(async () => {
+		const s = await window.__tp.test.v1.exportStores;
+		s.publishExportOpen.set(false);
+		window.__tp.test.v1.undoToast.undoTiming.ms = 60000;
+		window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
+	});
+	const objCount = () =>
+		A.page.evaluate(() => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			return g?.children?.length ?? 0;
+		});
+	await h.eventually(objCount, (n) => n >= 1, '4. premise: a box to clear (so the Clear offers Undo)', 30000);
+	await A.page.evaluate(() => void window.__tp.test.v1.sceneTemplates.confirmClearScene());
+	await A.page.locator('#confirm-dialog-clear').click({ timeout: 30000 });
+	await h.eventually(() => embedState(A.page), (v) => v.origins.length === 0 && v.events.length === 0 && v.values.length === 0 && v.pending.length === 0, '4. Clear objects (not a load): the embed lists and the waiting page are gone', 30000);
+	const pressUndo = () =>
+		A.page.evaluate(() => {
+			const b = [...document.querySelectorAll('.tp-toast--undo:not([inert]) .tp-toast-action')].find((x) => x.textContent.trim() === 'Undo');
+			if (b) b.click();
+			return !!b;
+		});
+	await h.eventually(pressUndo, (v) => v, '4. the Clear offers Undo', 30000);
+	await h.eventually(() => embedState(A.page), (v) => v.origins.join() === ORIGIN + ',' + LOCAL && v.events.join() === 'ping,pong' && v.values.join() === 'colour', '4. Undo of the Clear restores the lists with the rest of the scene', 60000);
+	st = await embedState(A.page);
+	h.check(st.pending.length === 0, '4. ... the page that only waited is not restored (never saved, so not in the snapshot): ' + short(st));
 	await A.ctx.close();
 
 	// ---- 2/3: a framed /play ------------------------------------------------------------------------------

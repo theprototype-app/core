@@ -60,7 +60,7 @@ import {
 	slotOfTri
 } from './meshSelectCore.js';
 // 110-mesh-words: edges mode, selection by words, the transform op, the pick as data
-import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights, namedSetsOn, NAMED_MAX_TRIANGLES } from './meshWordsCore.js';
+import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints, softWeights, namedSetsOn, NAMED_MAX_TRIANGLES, easeSelect, easeOps, opNameHint, objectNameRefusal } from './meshWordsCore.js';
 import { islandsOf } from './uvToolsCore.js';
 import { changedBlock } from '$lib/agent/narrowAnswer.js';
 import { uiStateViews } from './uiStateCore.js';
@@ -1340,14 +1340,73 @@ function theirPick(sel, pick, uuid, where) {
 /** the open played call's batch closer (edit_mesh {play}), for the dispatcher's finally @type {(() => void) | null} */
 let openPlayBatches = null;
 
-/** @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] person = the in-app assistant, personTab = the connector */
+/** every op name edit_mesh has, whatever the mode */
+const ALL_MESH_OPS = [...new Set([...FACE_OPS, ...VERTEX_OPS, ...EDGE_OPS])];
+
+/** the meshes under a group, for the "not a mesh" refusal @param {any} object @returns {string} */
+function childMeshesText(object) {
+	/** @type {string[]} */
+	const out = [];
+	object.traverse?.((/** @type {any} */ o) => {
+		if (o !== object && o.isMesh && o.geometry?.attributes?.position && out.length < 5) out.push(o.uuid + (o.name ? ' "' + String(o.name).slice(0, 30) + '"' : ''));
+	});
+	return out.length ? ': ' + out.slice(0, 4).join(', ') + (out.length > 4 ? ', …' : '') : '';
+}
+
+/**
+ * edit-mesh-hints: the near-miss shapes (meshWordsCore: easeSelect, easeOps) are read or refused with the right shape
+ * BEFORE the edit's own checks; what was read rides on the answer as `read`, so the next call can use the real form.
+ * @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] person = the in-app assistant, personTab = the connector
+ */
 async function editMeshTool(args, opts) {
+	/** @type {string[]} */
+	const read = [];
+	const next = { ...args };
+	// one op at the top level ({object, op: "extrude", distance: 1}) used to answer a preview: "nothing changed"
+	if (next.ops === undefined) {
+		const lone = ['operations', 'operation', 'op'].find((k) => next[k] !== undefined);
+		if (lone) {
+			const { object: _o, uuid: _u, select: _s, [lone]: given, ...rest } = next;
+			const eased = easeOps(lone === 'op' && typeof given === 'string' ? { op: given, ...rest } : given, ALL_MESH_OPS);
+			return { error: 'ops: the edits go in a list named ops, ' + ('error' in eased ? eased.error.replace(/^ops[^:]*: /, '') : 'write ops: ' + JSON.stringify(eased.ops).slice(0, 200)) };
+		}
+	}
+	const eased = easeOps(next.ops, ALL_MESH_OPS);
+	if ('error' in eased) return { error: eased.error };
+	read.push(...eased.read);
+	if (next.ops !== undefined && next.ops !== null) next.ops = eased.ops;
+	if (next.select !== undefined) {
+		const s = easeSelect(next.select, 'select');
+		if ('error' in s) return { error: s.error };
+		if (s.read) read.push(s.read);
+		next.select = s.select;
+	}
+	if (Array.isArray(next.ops))
+		for (let i = 0; i < next.ops.length; i++) {
+			if (next.ops[i]?.select === undefined) continue;
+			const s = easeSelect(next.ops[i].select, 'ops[' + i + '].select');
+			if ('error' in s) return { error: s.error };
+			if (s.read) read.push(s.read);
+			if (s.select !== next.ops[i].select) next.ops[i] = { ...next.ops[i], select: s.select };
+		}
+	const answer = await editMeshRun(next, opts);
+	return read.length && answer && typeof answer === 'object' && !answer.error ? { ...answer, read } : answer;
+}
+
+/** @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] */
+async function editMeshRun(args, opts) {
 	const uuid = String(args?.object ?? args?.uuid ?? '');
 	// Q10 part 2: this caller's last commit of the mesh was replaced by a peer's of the same moment: say so with this answer
 	const replacedBefore = meshReplacedNote(uuid, 120000);
 	const object = objectOf(uuid);
-	if (!object) return { error: 'object: no object with that uuid' };
-	if (!object.isMesh || !object.geometry?.attributes?.position) return { error: 'object: not a mesh (a group or a light has no faces) — pick one of its child meshes' };
+	if (!object) {
+		const want = String(args?.object ?? args?.uuid ?? '').trim().toLowerCase();
+		/** @type {{uuid: string, name: string, mesh: boolean}[]} */
+		const named = [];
+		if (want) get(objectsGroup)?.traverse((/** @type {any} */ o) => { if (o.name && String(o.name).toLowerCase() === want) named.push({ uuid: o.uuid, name: o.name, mesh: !!(o.isMesh && o.geometry?.attributes?.position) }); });
+		return { error: objectNameRefusal(args?.object ?? args?.uuid, named) };
+	}
+	if (!object.isMesh || !object.geometry?.attributes?.position) return { error: 'object: not a mesh (a group or a light has no faces) — pick one of its child meshes' + childMeshesText(object) };
 	// 110-live-edits: a word steers the play on this mesh (it only changes what this tab SHOWS, never the mesh)
 	if (typeof args.play === 'string') {
 		if (!PLAY_WORDS.includes(args.play)) return { error: 'play: ' + PLAY_WORDS.join(', ') + ' (steer the edit playing on this mesh), or {seconds, speed, step} with ops to play them' };
@@ -1528,7 +1587,11 @@ async function editMeshTool(args, opts) {
 		if (mode === 'vertices' && sel?.base && sel.base.slotIndex !== null && sel.base.slotIndex !== undefined)
 			return { error: 'ops[' + i + ']: select.slot picks faces; a vertex op takes indices, normal or box' };
 		const allowed = OPS_OF[mode];
-		if (!allowed.includes(op.op)) return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', ') };
+		if (!allowed.includes(op.op)) {
+			// edit-mesh-hints: a name the tool does not have ("Extrude Faces", "scale") gets what to write instead
+			const hint = ALL_MESH_OPS.includes(op.op) ? '' : opNameHint(op.op, ALL_MESH_OPS);
+			return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op' + (hint ? '; ' + hint + '. ' + mode + ' ops' : ' — ' + mode) + ': ' + allowed.join(', ') };
+		}
 		if (op.op === 'transform') {
 			const t = parseTransform(op);
 			if ('error' in t) return { error: 'ops[' + i + '] ' + t.error };
@@ -2516,7 +2579,8 @@ const SELECT = {
 };
 
 /** fw-mesh-tools T3: edit_mesh's select may be a list of selects (their union) */
-const SELECT_OR_LIST = { ...SELECT, type: ['object', 'array'], items: { type: 'object' } };
+// edit-mesh-hints: a word ("top") and a list of numbers pass the schema too, so the tool reads or refuses them itself
+const SELECT_OR_LIST = { ...SELECT, type: ['object', 'array', 'string'], items: {} };
 
 export const GEOMETRY_AI_TOOLS = [
 	{
@@ -2654,12 +2718,12 @@ export const GEOMETRY_AI_TOOLS = [
 					// 110-live-edits: the ops played over time (said in the description)
 					play: {},
 					ops: {
-						type: 'array',
+						type: ['array', 'object'], // edit-mesh-hints: one op object is read as a list of one
 						maxItems: MAX_OPS,
 						items: {
-							type: 'object',
+							type: ['object', 'string'], // a bare word reaches the tool, whose refusal shows the op object
 							properties: {
-								op: { type: 'string', enum: [...new Set([...FACE_OPS, ...VERTEX_OPS, ...EDGE_OPS])] },
+								op: { type: 'string', enum: ALL_MESH_OPS },
 								select: SELECT_OR_LIST,
 								distance: { type: 'number' },
 								amount: { type: 'number' },

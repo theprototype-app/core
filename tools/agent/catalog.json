@@ -1386,7 +1386,8 @@
 					"select": {
 						"type": [
 							"object",
-							"array"
+							"array",
+							"string"
 						],
 						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\", or the name summary gives: \"loop 2\"), ring (edges: the parallel rungs; \"ring 1\" = summary's ring), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, outer (faces that see out: not a sill or floor inside an opening), largest (the biggest connected piece of the pick), island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). A list of selects [{...}, {...}] picks their union. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 						"properties": {
@@ -1446,9 +1447,7 @@
 								"type": "boolean"
 							}
 						},
-						"items": {
-							"type": "object"
-						}
+						"items": {}
 					},
 					"from": {
 						"type": "integer"
@@ -1496,10 +1495,16 @@
 					},
 					"play": {},
 					"ops": {
-						"type": "array",
+						"type": [
+							"array",
+							"object"
+						],
 						"maxItems": 20,
 						"items": {
-							"type": "object",
+							"type": [
+								"object",
+								"string"
+							],
 							"properties": {
 								"op": {
 									"type": "string",
@@ -1540,7 +1545,8 @@
 								"select": {
 									"type": [
 										"object",
-										"array"
+										"array",
+										"string"
 									],
 									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default), \"vertices\" or \"edges\" (the real edges: a quad's diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); part = the faces of a named part; all: true. Then the select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: \"x\", \"y\", \"z\", or the name summary gives: \"loop 2\"), ring (edges: the parallel rungs; \"ring 1\" = summary's ring), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, outer (faces that see out: not a sill or floor inside an opening), largest (the biggest connected piece of the pick), island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). A list of selects [{...}, {...}] picks their union. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert",
 									"properties": {
@@ -1600,9 +1606,7 @@
 											"type": "boolean"
 										}
 									},
-									"items": {
-										"type": "object"
-									}
+									"items": {}
 								},
 								"distance": {
 									"type": "number"
@@ -8147,7 +8151,7 @@
 					},
 					"recipe": {
 						"type": "string",
-						"description": "a recipe name (\"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"remembered-state\"), or \"\" for the list"
+						"description": "a recipe name (\"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\", \"remembered-state\", \"undo-extrude\" for a mesh), or \"\" for the list"
 					}
 				}
 			},
@@ -11772,7 +11776,8 @@
 								"select": {
 									"type": [
 										"object",
-										"array"
+										"array",
+										"string"
 									],
 									"description": "which part of the mesh, in its OWN (local) space…",
 									"properties": {
@@ -11812,9 +11817,6 @@
 										},
 										"part": {},
 										"all": {}
-									},
-									"items": {
-										"type": "object"
 									}
 								},
 								"from": {},
@@ -11851,9 +11853,15 @@
 								},
 								"play": {},
 								"ops": {
-									"type": "array",
+									"type": [
+										"array",
+										"object"
+									],
 									"items": {
-										"type": "object",
+										"type": [
+											"object",
+											"string"
+										],
 										"properties": {
 											"op": {
 												"enum": [
@@ -11893,7 +11901,8 @@
 											"select": {
 												"type": [
 													"object",
-													"array"
+													"array",
+													"string"
 												],
 												"description": "which part of the mesh, in its OWN (local) space…",
 												"properties": {
@@ -11933,9 +11942,6 @@
 													},
 													"part": {},
 													"all": {}
-												},
-												"items": {
-													"type": "object"
 												}
 											},
 											"distance": {},

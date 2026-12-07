@@ -2321,7 +2321,7 @@ function flowToolSchemas(physics) {
 					properties: {
 						types: { type: 'array', items: { type: 'string' }, description: 'node types to describe, e.g. ["latch","spin","onclick"]' },
 						group: { type: 'string', description: 'a palette group, e.g. "Logic" or "Triggers"' },
-						recipe: { type: 'string', description: 'a recipe name ("pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "remembered-state"), or "" for the list' }
+						recipe: { type: 'string', description: 'a recipe name ("pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "remembered-state", "undo-extrude" for a mesh), or "" for the list' }
 					}
 				}
 			}

@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createTally } from './sessionTally.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { bridgeTools, connectorOnlyTools, mapHostTools, toolSignature, textResult, resultIsError, screenshotRequest, screenshotContent } from './mcpTools.js';
 import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBridged, createPathPolicy } from './chat.js';
@@ -110,6 +111,7 @@ export function createBridgeServer(opts) {
 	/** @type {string[]} */
 	let dropped = [];
 	let signature = '';
+	const tally = createTally();
 	const compact = opts.tools === 'compact';
 	/** what tools/list shows of the host's tools: the fine list, or its compact (family) view @type {any[]} */
 	let listed = [];
@@ -323,6 +325,12 @@ export function createBridgeServer(opts) {
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listing() }));
 
 	server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+		const result = await callTool(req, extra);
+		tally.note(req.params.arguments, result);
+		return result;
+	});
+	/** @param {any} req @param {any} extra */
+	async function callTool(req, extra) {
 		let name = req.params.name;
 		let a = /** @type {any} */ (req.params.arguments || {});
 		try {
@@ -434,7 +442,7 @@ export function createBridgeServer(opts) {
 		} catch (e) {
 			return textResult({ error: redactText(String(/** @type {any} */ (e).message || e).split('\n')[0]) }, true);
 		}
-	});
+	}
 
 	/**
 	 * 56: the chat tools. wait_for_message long-polls the page's inbox; if the client gives up on the call
@@ -488,6 +496,7 @@ export function createBridgeServer(opts) {
 		refreshTools,
 		statusInfo,
 		shutdown,
+		tally,
 		get engine() {
 			return engine;
 		},
@@ -539,6 +548,7 @@ export async function runMcp(args, deps) {
 		if (exiting) return;
 		exiting = true;
 		log('leaving the session (' + why + ')');
+		if (bridge.tally.stats().calls) console.error('[agent] ' + bridge.tally.line(name || deps.kind));
 		await bridge.shutdown();
 		process.exit(0);
 	};

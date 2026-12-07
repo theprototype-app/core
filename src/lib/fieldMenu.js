@@ -45,8 +45,12 @@ let loadingC = null;
  *  @param {boolean} [quiet] a warm-up nobody asked for: a chunk failure stays silent ($lib/chunkReload) */
 export function loadFieldClipboard(quiet = false) {
 	if (C) return Promise.resolve(C);
+	// a person's own ask (a menu, Copy, Paste) that joins a silent warm-up: when the warm-up fails, load again aloud,
+	// or a right-click (its press starts the warm-up first) would show nothing and say nothing, every time
+	if (loadingC) return quiet || !loadingQuiet ? loadingC : loadingC.catch(() => loadFieldClipboard(false));
 	const load = () => import('./fieldClipboard.js');
-	return (loadingC ??= (quiet ? quietly(load) : load()).then(
+	loadingQuiet = quiet;
+	return (loadingC = (quiet ? quietly(load) : load()).then(
 		(m) => (C = m),
 		(err) => {
 			loadingC = null;
@@ -54,6 +58,7 @@ export function loadFieldClipboard(quiet = false) {
 		}
 	));
 }
+let loadingQuiet = false;
 const warmClip = () => void loadFieldClipboard(true).catch(() => {});
 
 export const fieldMenu = writable(/** @type {{x: number, y: number, items: any[]} | null} */ (null));

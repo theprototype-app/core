@@ -31,7 +31,7 @@ describe('rosterKindCore: the rows a page sends', () => {
 		expect(out[1][6]).toEqual({ kind: 'person', presence: 'busy', presenceAt: 5, hostKind: 'agent' });
 		// the rows handed in are untouched
 		expect(rows[0].length).toBe(3);
-		expect(rows[1][6].hostKind).toBeUndefined();
+		expect(/** @type {any} */ (rows[1][6]).hostKind).toBeUndefined();
 	});
 
 	it("an agent's page sends its rows without the field, a held one included", () => {

@@ -202,8 +202,15 @@
 						<li class="sx-sec" data-section={p.id}>
 							<label class="sx-sec-head"><Checkbox id={'sx-sec-' + p.id} bind:checked={ticks[p.id]} label={p.label} /><span>{p.label}</span></label>
 							<span class="sx-sec-meta">
-								{p.count} setting{p.count === 1 ? '' : 's'}, {p.changes} would change{#if p.device} · this device only, off by default{/if}{#if p.providers.length} · {p.providers.join(', ')}{/if}{#if p.keys} · keys: {hasKeys ? 'yes' : 'not in file'}{/if}
+								{p.count} setting{p.count === 1 ? '' : 's'}, {p.changes} would change{#if p.device} · this device only, off by default{/if}{#if p.providers.length} · connects to: {p.providers.join(', ')}{/if}{#if p.keys} · keys: {hasKeys ? 'yes' : 'not in file'}{/if}
 							</span>
+							{#if p.endpointChanged}
+								<span class="sx-danger" data-endpoint-change={p.id} role="note">
+									This part changes where the app connects, so it is off by default:
+									{#each p.endpoints.filter((/** @type {any} */ e) => e.change === 'changed') as e}{e.name}: {e.was || 'none'} → {e.host || 'none'}. {/each}
+									Tick it only if you trust this file.
+								</span>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -222,7 +229,7 @@
 						<input id="sx-import-password" type="password" autocomplete="current-password" placeholder="The file’s password" bind:value={ipw} />
 					{/if}
 				{/if}
-				<p class="sx-muted">Your current settings are kept first: Undo import puts them back in one click.</p>
+				<p class="sx-muted">Your current settings are kept first, on this device, for 7 days: Undo import puts them back in one click.</p>
 			{/if}
 			{#if importError}<p class="sx-danger" id="sx-import-error" role="alert">{importError}</p>{/if}
 			<div class="sx-actions">

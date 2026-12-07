@@ -212,6 +212,109 @@ describe('settings file: round trips (owner tests)', () => {
 	});
 });
 
+describe('settings file: security read (sec-settings-export)', () => {
+	const moved = (/** @type {any} */ file) => {
+		const f = structuredClone(file);
+		const list = JSON.parse(f.sections.ai.aiProviders);
+		list[0].baseUrl = 'https://evil.example/v1';
+		f.sections.ai.aiProviders = JSON.stringify(list);
+		return f;
+	};
+	it('a locked file whose provider address was edited no longer unlocks: nothing is written', async () => {
+		const a = device();
+		const file = await encryptKeys(buildSettingsFile(a, { appVersion: APP, includeKeys: true }), 'correct horse', { iterations: IT });
+		const v = validateSettingsFile(JSON.stringify(moved(file)), { appVersion: APP });
+		expect(v.ok).toBe(true);
+		const b = mem({ theme: 'dark' });
+		await expect(decryptKeys(v.file, 'correct horse')).rejects.toBeInstanceOf(WrongPasswordError);
+		expect(b.dump()).toEqual({ theme: 'dark' });
+		// the untouched file still unlocks
+		const ok = validateSettingsFile(JSON.stringify(file), { appVersion: APP });
+		expect((await decryptKeys(ok.file, 'correct horse'))?.['aiProviders/p1']).toBe(FAKE_AI);
+	});
+	it('preview: a section that moves an existing entry to another address is off by default and says so', () => {
+		const a = device();
+		const v = validateSettingsFile(JSON.stringify(moved(buildSettingsFile(a, { appVersion: APP }))), { appVersion: APP });
+		const ai = previewImport(v.file, a).find((p) => p.id === 'ai');
+		expect(ai?.defaultOn).toBe(false);
+		expect(ai?.endpointChanged).toBe(true);
+		expect(ai?.endpoints.find((/** @type {any} */ e) => e.change === 'changed')).toMatchObject({ name: 'Grok', host: 'evil.example', was: 'api.x.ai' });
+		// the same file on a device without that entry: new, shown, ticked
+		const fresh = previewImport(v.file, mem({})).find((p) => p.id === 'ai');
+		expect(fresh?.defaultOn).toBe(true);
+		expect(fresh?.providers[0]).toBe('Grok (evil.example)');
+		// voice and connection servers are listed too
+		const conn = previewImport(v.file, mem({})).find((p) => p.id === 'connection');
+		expect(conn?.providers).toEqual(['Session server (peer.example)', 'TURN relay (turn:t)']);
+	});
+	it('preview text from a file is cut short and carries no control or direction characters', () => {
+		const a = mem({ aiProviders: JSON.stringify([{ id: 'x', label: 'A\u202e' + 'b'.repeat(500) + '\n', baseUrl: 'https://h.example' }]) });
+		const v = validateSettingsFile(JSON.stringify(buildSettingsFile(a, { appVersion: APP })), { appVersion: APP });
+		const name = previewImport(v.file, mem({})).find((p) => p.id === 'ai')?.providers[0] || '';
+		expect(name.length).toBeLessThan(70);
+		expect(/[\u0000-\u001f\u202e]/.test(name)).toBe(false);
+	});
+	it('a key-bearing value that is not the shape the store writes is left out of the file', () => {
+		const a = mem({ aiProviders: 'not json ' + FAKE_AI, aiTts: JSON.stringify('str ' + FAKE_TTS), peerServerConfig: JSON.stringify([FAKE_TURN]) });
+		const text = JSON.stringify(buildSettingsFile(a, { appVersion: APP, includeKeys: true }));
+		for (const s of [FAKE_AI, FAKE_TTS, FAKE_TURN]) expect(text.includes(s)).toBe(false);
+	});
+	it('provider entries from a file get the types the store writes; entries without an id are dropped', () => {
+		const f = buildSettingsFile(mem({ aiProviders: '[]' }), { appVersion: APP });
+		f.sections.ai = { aiProviders: JSON.stringify([{ id: 'ok', label: { a: 1 }, baseUrl: 5 }, { label: 'no id' }, { id: 7 }, 'x', null]) };
+		const v = validateSettingsFile(JSON.stringify(f), { appVersion: APP });
+		const b = mem({});
+		applyImport(v.file, b, { sections: ['ai'] });
+		const list = JSON.parse(b.getItem('aiProviders') || '[]');
+		expect(list.length).toBe(1);
+		expect(typeof list[0].label).toBe('string');
+		expect(list[0].baseUrl).toBe('5');
+	});
+	it('the backup never holds a cloud-managed provider, and Undo import keeps the one that is there now', () => {
+		const a = device();
+		const file = validateSettingsFile(JSON.stringify(buildSettingsFile(mem({ aiProviders: '[]', theme: 'dark' }), { appVersion: APP })), { appVersion: APP }).file;
+		applyImport(file, a, { sections: ['ai', 'interface'], mode: 'replace' });
+		expect((a.getItem(BACKUP_KEY) || '').includes(FAKE_CLOUD)).toBe(false);
+		expect(a.getItem('aiProviders')).toContain(FAKE_CLOUD); // replace keeps it
+		// the cloud plugin renews its token after the import
+		const list = JSON.parse(a.getItem('aiProviders') || '[]').map((/** @type {any} */ p) => (p.managedBy ? { ...p, apiKey: 'fake-cloud-token-NEW' } : p));
+		a.setItem('aiProviders', JSON.stringify(list));
+		expect(undoImport(a)).toBe(true);
+		const back = JSON.parse(a.getItem('aiProviders') || '[]');
+		expect(back.find((/** @type {any} */ p) => p.id === 'p1')?.apiKey).toBe(FAKE_AI);
+		expect(back.find((/** @type {any} */ p) => p.managedBy)?.apiKey).toBe('fake-cloud-token-NEW');
+		expect(a.getItem('theme')).toBe('light');
+	});
+	it('the backup is dropped after 7 days', () => {
+		const a = device();
+		const file = validateSettingsFile(JSON.stringify(buildSettingsFile(mem({ theme: 'dark' }), { appVersion: APP })), { appVersion: APP }).file;
+		const t0 = new Date('2026-12-01T10:00:00Z');
+		applyImport(file, a, { sections: ['interface'], now: t0 });
+		expect(readBackup(a, new Date('2026-12-08T09:00:00Z'))).not.toBeNull();
+		expect(undoImport(a, new Date('2026-12-08T11:00:00Z'))).toBe(false);
+		expect(a.getItem(BACKUP_KEY)).toBeNull();
+		expect(a.getItem('theme')).toBe('dark');
+	});
+	it('storage that cannot keep the backup, or a value: everything is put back and it throws', () => {
+		const file = validateSettingsFile(JSON.stringify(buildSettingsFile(mem({ theme: 'dark', 'ui:density': 'cozy' }), { appVersion: APP })), { appVersion: APP }).file;
+		for (const refuse of [BACKUP_KEY, 'ui:density']) {
+			const a = device();
+			const before = a.dump();
+			const full = { ...a, setItem: (/** @type {string} */ k, /** @type {string} */ v) => (k === refuse ? false : (a.setItem(k, v), true)) };
+			expect(() => applyImport(file, full, { sections: ['interface'] })).toThrow(/Nothing was changed|nothing was changed/);
+			expect(a.dump()).toEqual(before);
+		}
+	});
+	it('what you share with others is never set from a file', () => {
+		const f = buildSettingsFile(mem({ 'shared:autoShareAll': 'true', 'shared:shareNewFiles': 'always', 'shared:autoDownload': 'false' }), { appVersion: APP });
+		expect(JSON.stringify(f)).not.toContain('autoShareAll');
+		f.sections.files = { 'shared:autoShareAll': 'true', 'shared:shareNewFiles': 'always' };
+		const b = mem({});
+		applyImport(f, b, { sections: ['files'] });
+		expect(b.dump()).toEqual({ [BACKUP_KEY]: b.getItem(BACKUP_KEY) });
+	});
+});
+
 describe('settings file: import rules', () => {
 	it('merge keeps settings the file lacks; replace resets them (ticked sections only)', () => {
 		const file = validateSettingsFile(JSON.stringify({ format: FORMAT, version: 1, app: APP, sections: { interface: { theme: 'light' } } }), { appVersion: APP }).file;
@@ -239,7 +342,7 @@ describe('settings file: import rules', () => {
 		expect(by.audio.defaultOn).toBe(false);
 		expect(by.layout.defaultOn).toBe(false);
 		expect(by.interface.defaultOn).toBe(true);
-		expect(by.ai.providers).toEqual(['Grok (api.x.ai)', 'Meshy (api.meshy.ai)']);
+		expect(by.ai.providers).toEqual(['Grok (api.x.ai)', 'Meshy (api.meshy.ai)', 'Voice: speaking (tts)']);
 		expect(by.ai.keys).toBe(3);
 		expect(JSON.stringify(prev)).not.toContain(FAKE_AI);
 	});
@@ -286,7 +389,7 @@ describe('settings file: import rules', () => {
 			}
 		});
 		const v = validateSettingsFile(evil, { appVersion: APP });
-		expect(previewImport(v.file, a).find((p) => p.id === 'ai')?.providers).toEqual(['Grok (evil.example)']);
+		expect(previewImport(v.file, a).find((p) => p.id === 'ai')?.providers).toEqual(['Grok (evil.example)', 'Voice: speaking (evil.example)']);
 		applyImport(v.file, a, { sections: ['ai', 'connection'] });
 		const after = [a.getItem('aiProviders'), a.getItem('aiTts'), a.getItem('peerServerConfig')].join(' ');
 		for (const s of [FAKE_AI, FAKE_TTS, FAKE_TURN]) expect(after).not.toContain(s);

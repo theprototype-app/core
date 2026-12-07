@@ -25,6 +25,7 @@
 	let open = $state(false);
 	let loading = $state(false);
 	// the same key as settingsFile.js BACKUP_KEY (read here without loading the format module)
+	// (App.svelte drops a backup older than 7 days on boot; undoImport checks the date again)
 	let hasBackup = $state(safeStorage.getItem('settings:importBackup') !== null);
 
 	/** @param {'export'|'import'} which */
@@ -64,7 +65,7 @@
 		<Button id="settings-import-btn" size="sm" disabled={loading} onclick={() => show('import')}>Import…</Button>
 	</SettingRow>
 	{#if hasBackup}
-		<SettingRow id="settings-undo-import-row" label="Undo import" description="Puts back the settings you had before the last import.">
+		<SettingRow id="settings-undo-import-row" label="Undo import" description="Puts back the settings you had before the last import. Kept on this device for 7 days.">
 			<Button id="settings-undo-import-btn" size="sm" onclick={undo}>Undo import</Button>
 		</SettingRow>
 	{/if}

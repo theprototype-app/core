@@ -29,6 +29,8 @@ const MIN_ITERATIONS = 100000;
 const MAX_ITERATIONS = 5000000;
 /** where the pre-import settings are kept for "Undo import" (in no section, never exported) */
 export const BACKUP_KEY = 'settings:importBackup';
+/** the Undo import backup is dropped after this many days (App.svelte and the Account card apply the same rule) */
+export const BACKUP_DAYS = 7;
 
 /**
  * @typedef {{id: string, label: string, device?: boolean, keys: string[], prefixes?: string[], note?: string}} SettingsSection
@@ -96,7 +98,7 @@ export const SECTIONS = [
 		id: 'files',
 		label: 'Explorer and files',
 		keys: [
-			'shared:autoDownload', 'shared:shareNewFiles', 'shared:autoShareAll', 'shared:unshareAuthority', 'shared:keepRecycleBin',
+			'shared:autoDownload', 'shared:unshareAuthority', 'shared:keepRecycleBin',
 			'shared:deleteNoConfirm', 'shared:recycleBin', 'shared:deletedLog', 'connect:mergeOnConnect', 'project:keepVersions',
 			'importDuplicateMode', 'saveNameTemplate', 'explorerSingleClickOpen', 'explorerHideBuiltinPacks', 'explorerHiddenPacks',
 			'explorerBreadcrumb', 'explorer:viewMode', 'explorer:sort', 'explorer:columns', 'explorer:columnOrder',
@@ -200,6 +202,8 @@ export const NEVER_EXPORT = {
 	'hideMyIp': 'privacy setting (asked on each device)',
 	'people:presence': 'privacy: what others see of you',
 	'people:presenceValue': 'privacy: what others see of you',
+	'shared:shareNewFiles': 'privacy: which of your files others get (chosen on each device)',
+	'shared:autoShareAll': 'privacy: which of your files others get (chosen on each device)',
 	'cloudPluginUrl': 'loads code into the app: never from a file',
 	'cloudPluginWaitMs': 'cloud plugin loading',
 	'tp-ai-building-setup-done': 'connected AI apps',
@@ -313,6 +317,8 @@ export function sectionOfKey(key) {
 /** @type {Record<string, 'list'|'object'|'peer'>} */
 const SECRET_FIELDS = { aiProviders: 'list', meshProviders: 'list', aiTts: 'object', aiStt: 'object', peerServerConfig: 'peer' };
 const PEER_SECRETS = ['key', 'turnCredential'];
+/** fields of a provider entry the stores and Settings read as text */
+const TEXT_FIELDS = ['label', 'preset', 'kind', 'baseUrl', 'model', 'mode', 'assetProxy'];
 
 /** @param {string} raw */
 function parseJson(raw) {
@@ -324,7 +330,7 @@ function parseJson(raw) {
 }
 
 /**
- * Takes the keys out of one stored value. → {value: the string with every secret blanked, secrets: {path: secret}}
+ * Takes the keys out of one stored value. → {value: the string with every secret blanked (null = leave the value out), secrets: {path: secret}}
  * @param {string} key @param {string} raw
  */
 export function splitSecrets(key, raw) {
@@ -333,7 +339,8 @@ export function splitSecrets(key, raw) {
 	const secrets = {};
 	if (!kind) return { value: raw, secrets };
 	const v = parseJson(raw);
-	if (v === undefined || v === null) return { value: raw, secrets };
+	// not the shape the store writes: left out of the file (null), never copied as it is
+	if (v === undefined || v === null || typeof v !== 'object') return { value: null, secrets };
 	if (kind === 'list') {
 		if (!Array.isArray(v)) return { value: '[]', secrets };
 		const out = [];
@@ -346,12 +353,13 @@ export function splitSecrets(key, raw) {
 		return { value: JSON.stringify(out), secrets };
 	}
 	if (kind === 'object') {
-		if (typeof v !== 'object') return { value: raw, secrets };
+		if (Array.isArray(v)) return { value: null, secrets };
 		if (typeof v.apiKey === 'string' && v.apiKey) secrets[key] = v.apiKey;
 		return { value: JSON.stringify({ ...v, apiKey: '' }), secrets };
 	}
 	// peer
-	const custom = { ...(v.custom || {}) };
+	if (Array.isArray(v)) return { value: null, secrets };
+	const custom = { ...(v.custom && typeof v.custom === 'object' ? v.custom : {}) };
 	for (const f of PEER_SECRETS) {
 		if (typeof custom[f] === 'string' && custom[f]) secrets[`${key}/${f}`] = custom[f];
 		if (f in custom) custom[f] = '';
@@ -378,8 +386,11 @@ export function joinSecrets(key, raw, secrets, current) {
 		const curList = Array.isArray(cur) ? cur : [];
 		const keep = curList.filter((p) => p && p.managedBy);
 		const list = v
-			.filter((p) => p && typeof p === 'object' && !p.managedBy)
-			.map((p) => {
+			.filter((p) => p && typeof p === 'object' && !Array.isArray(p) && !p.managedBy && typeof p.id === 'string' && p.id)
+			.map((raw) => {
+				const p = { ...raw };
+				delete p.managedBy;
+				for (const f of TEXT_FIELDS) if (f in p && typeof p[f] !== 'string') p[f] = String(p[f] ?? '');
 				const fromFile = s[`${key}/${p.id}`];
 				const mine = curList.find((c) => c && c.id === p.id && !c.managedBy && sameEndpoint(c.baseUrl, p.baseUrl))?.apiKey;
 				return { ...p, apiKey: typeof fromFile === 'string' && fromFile ? fromFile : typeof mine === 'string' ? mine : '' };
@@ -387,12 +398,15 @@ export function joinSecrets(key, raw, secrets, current) {
 		return JSON.stringify([...list, ...keep]);
 	}
 	if (kind === 'object') {
+		if (typeof v !== 'object' || Array.isArray(v)) return raw;
 		const fromFile = s[key];
-		const mine = cur && typeof cur === 'object' && sameEndpoint(cur.baseUrl, v.baseUrl) ? cur.apiKey : '';
-		return JSON.stringify({ ...v, apiKey: fromFile || mine || '' });
+		const same = cur && typeof cur === 'object' && sameEndpoint(cur.baseUrl, v.baseUrl) && String(cur.preset ?? '') === String(v.preset ?? '');
+		const mine = same && typeof cur.apiKey === 'string' ? cur.apiKey : '';
+		return JSON.stringify({ ...v, apiKey: (typeof fromFile === 'string' && fromFile) || mine || '' });
 	}
-	const custom = { ...(v.custom || {}) };
-	const curCustom = (cur && cur.custom) || {};
+	if (typeof v !== 'object' || Array.isArray(v)) return raw;
+	const custom = { ...(v.custom && typeof v.custom === 'object' ? v.custom : {}) };
+	const curCustom = (cur && typeof cur === 'object' && cur.custom) || {};
 	const sameServer = sameEndpoint(curCustom.host, custom.host) && String(curCustom.port ?? '') === String(custom.port ?? '');
 	const sameTurn = sameEndpoint(curCustom.turnUrls, custom.turnUrls) && String(curCustom.turnUsername ?? '') === String(custom.turnUsername ?? '');
 	custom.key = s[`${key}/key`] || (sameServer ? curCustom.key : '') || '';
@@ -444,6 +458,7 @@ export function buildSettingsFile(storage, { appVersion, now = new Date(), inclu
 		const clean = {};
 		for (const [k, v] of Object.entries(vals)) {
 			const split = splitSecrets(k, v);
+			if (split.value === null) continue;
 			clean[k] = split.value;
 			for (const [path, val] of Object.entries(split.secrets)) {
 				hadKeys.push(path);
@@ -477,11 +492,26 @@ function unb64(str) {
 	for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
 	return out;
 }
-const AAD = new TextEncoder().encode(`${FORMAT}/keys`);
+/**
+ * The additional data of the lock: the key-bearing values (provider lists, voice, connection) exactly as
+ * the file carries them. A file whose entries were edited after export no longer unlocks, so a locked key
+ * can only ever land in the entry (and the server address) it was exported with.
+ * @param {any} file
+ */
+function lockData(file) {
+	/** @type {[string, string|null][]} */
+	const rows = [];
+	for (const k of Object.keys(SECRET_FIELDS).sort()) {
+		const sec = file?.sections?.[SECTION_OF.get(k)];
+		const v = sec && Object.prototype.hasOwnProperty.call(sec, k) ? sec[k] : null;
+		rows.push([k, typeof v === 'string' ? v : null]);
+	}
+	return new TextEncoder().encode(`${FORMAT}/keys\n` + JSON.stringify(rows));
+}
 
 export class WrongPasswordError extends Error {
 	constructor() {
-		super('Wrong password: the keys in this file could not be unlocked. Nothing was changed.');
+		super('Wrong password, or the file was changed after it was exported: the keys in this file could not be unlocked. Nothing was changed.');
 		this.name = 'WrongPasswordError';
 	}
 }
@@ -506,7 +536,7 @@ export async function encryptKeys(file, password, { crypto: c = globalThis.crypt
 	const iv = c.getRandomValues(new Uint8Array(12));
 	const key = await deriveKey(c, password, salt, iterations);
 	const data = new Uint8Array(
-		await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, new TextEncoder().encode(JSON.stringify(file.keys.plain)))
+		await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: lockData(file) }, key, new TextEncoder().encode(JSON.stringify(file.keys.plain)))
 	);
 	return {
 		...file,
@@ -528,7 +558,7 @@ export async function decryptKeys(file, password, { crypto: c = globalThis.crypt
 	if (!(iterations >= MIN_ITERATIONS && iterations <= MAX_ITERATIONS)) throw new Error('The keys in this file use a lock this version cannot open.');
 	try {
 		const key = await deriveKey(c, String(password ?? ''), unb64(e.kdf.salt), iterations);
-		const plain = await c.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: AAD }, key, unb64(e.data));
+		const plain = await c.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: lockData(file) }, key, unb64(e.data));
 		const obj = JSON.parse(new TextDecoder().decode(plain));
 		if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('bad');
 		/** @type {Record<string,string>} */
@@ -626,21 +656,56 @@ export function validateSettingsFile(text, { appVersion }) {
 }
 
 // ---------- preview ----------
-/** names of the providers in a list value @param {string} raw */
-function providerNames(raw) {
-	const v = parseJson(raw);
-	if (!Array.isArray(v)) return [];
-	return v
-		.filter((p) => p && !p.managedBy)
-		.map((p) => {
-			let host = '';
-			try {
-				host = p.baseUrl ? new URL(String(p.baseUrl)).host : '';
-			} catch {
-				host = '';
-			}
-			return String(p.label || p.preset || p.kind || p.id || '?') + (host ? ` (${host})` : '');
-		});
+/** text from a file, safe to show: no control or direction characters, cut short @param {any} t @param {number} [max] */
+function shown(t, max = 40) {
+	const c = String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim();
+	return c.length > max ? c.slice(0, max) + '…' : c;
+}
+/** the host of a server address, as shown in the preview @param {any} url */
+function hostOf(url) {
+	const raw = Array.isArray(url) ? url.join(', ') : String(url ?? '').trim();
+	if (!raw) return '';
+	for (const u of [raw, 'https://' + raw]) {
+		try {
+			const h = new URL(u).host;
+			if (h) return shown(h, 80);
+		} catch {
+			/* next form */
+		}
+	}
+	return shown(raw, 80);
+}
+
+/**
+ * The servers a key-bearing value connects to. → [{id, name, url, host}]
+ * @param {string} key @param {string|null} raw
+ */
+function endpointsOf(key, raw) {
+	const kind = SECRET_FIELDS[key];
+	const v = raw ? parseJson(raw) : undefined;
+	/** @type {{id: string, name: string, url: string, host: string}[]} */
+	const out = [];
+	if (!kind || !v || typeof v !== 'object') return out;
+	const add = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ url) => {
+		const u = Array.isArray(url) ? url.join(',') : String(url ?? '').trim();
+		out.push({ id, name, url: u, host: hostOf(url) });
+	};
+	if (kind === 'list') {
+		if (!Array.isArray(v)) return out;
+		for (const p of v) {
+			if (!p || typeof p !== 'object' || p.managedBy || typeof p.id !== 'string') continue;
+			add(p.id, shown(p.label || p.preset || p.kind || p.id || '?'), p.baseUrl);
+			if (p.assetProxy) add(p.id + '/assetProxy', shown(p.label || p.kind || p.id) + ' download proxy', p.assetProxy);
+		}
+	} else if (kind === 'object') {
+		if (!Array.isArray(v) && v.baseUrl) add(key, key === 'aiTts' ? 'Voice: speaking' : 'Voice: listening', v.baseUrl);
+	} else if (!Array.isArray(v)) {
+		const c = v.custom && typeof v.custom === 'object' ? v.custom : {};
+		if (c.host) add('server', 'Session server', String(c.host) + (c.port ? ':' + c.port : ''));
+		if (c.stunUrls) add('stun', 'STUN server', c.stunUrls);
+		if (c.turnUrls) add('turn', 'TURN relay', c.turnUrls);
+	}
+	return out;
 }
 
 /**
@@ -657,21 +722,44 @@ export function previewImport(file, storage) {
 			const mineClean = mine === null ? null : splitSecrets(k, mine).value;
 			if (mineClean !== v) changes++;
 		}
-		/** @type {string[]} */
-		const providers = [];
-		for (const k of ['aiProviders', 'meshProviders']) if (vals[k]) providers.push(...providerNames(vals[k]));
+		// where the file's entries connect: `changed` = this device has the same entry at another address
+		/** @type {{name: string, host: string, change: 'new'|'same'|'changed', was: string}[]} */
+		const endpoints = [];
+		for (const k of Object.keys(SECRET_FIELDS)) {
+			if (typeof vals[k] !== 'string') continue;
+			const mineE = endpointsOf(k, storage.getItem(k));
+			for (const e of endpointsOf(k, vals[k])) {
+				const m = mineE.find((x) => x.id === e.id);
+				endpoints.push({ name: e.name, host: e.host, change: !m ? 'new' : sameEndpoint(m.url, e.url) ? 'same' : 'changed', was: m ? m.host : '' });
+			}
+		}
+		const endpointChanged = endpoints.some((e) => e.change === 'changed');
+		const providers = endpoints.map((e) => e.name + (e.host ? ` (${e.host})` : ''));
 		const keys = [...keysIn].filter((p) => sectionOfKey(p.split('/')[0]) === s.id);
-		return { id: s.id, label: s.label, device: !!s.device, defaultOn: !s.device, count: Object.keys(vals).length, changes, providers, keys: keys.length };
+		return { id: s.id, label: s.label, device: !!s.device, defaultOn: !s.device && !endpointChanged, count: Object.keys(vals).length, changes, providers, endpoints, endpointChanged, keys: keys.length };
 	});
 }
 
 // ---------- apply / backup / undo ----------
-/** this device's values of every registered key (keys included — the backup stays on this device)
+/** the entries of a provider list a cloud plugin owns (they hold a cloud token) @param {string|null} raw @returns {any[]} */
+function managedOf(raw) {
+	const v = raw ? parseJson(raw) : undefined;
+	return Array.isArray(v) ? v.filter((p) => p && typeof p === 'object' && p.managedBy) : [];
+}
+/** a provider list without them @param {string} raw */
+function withoutManaged(raw) {
+	const v = parseJson(raw);
+	return Array.isArray(v) ? JSON.stringify(v.filter((p) => !(p && typeof p === 'object' && p.managedBy))) : raw;
+}
+
+/** this device's values of every registered key (the person's own keys included — the backup stays on this
+ * device, for BACKUP_DAYS at most; cloud-managed provider entries are NOT in it: Undo never writes them)
  * @param {{getItem: (k: string) => string|null, keys: () => string[]}} storage */
 export function snapshotSettings(storage) {
 	/** @type {Record<string, string>} */
 	const values = {};
 	for (const vals of Object.values(collect(storage))) Object.assign(values, vals);
+	for (const k of Object.keys(values)) if (SECRET_FIELDS[k] === 'list') values[k] = withoutManaged(values[k]);
 	return values;
 }
 
@@ -680,7 +768,8 @@ export function snapshotSettings(storage) {
  * merge: keys in the file are written, the rest stay. replace: a ticked section's keys not in the file are
  * removed (back to their defaults). `secrets` = decryptKeys' result, or null (no keys: each provider keeps
  * this device's key for the same id). Call decryptKeys FIRST: a wrong password must throw before this runs.
- * @param {any} file @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => void, removeItem: (k: string) => void, keys: () => string[]}} storage
+ * All or nothing: when the backup or a value does not fit in storage, everything is put back and it throws.
+ * @param {any} file @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => any, removeItem: (k: string) => void, keys: () => string[]}} storage
  * @param {{sections: string[], mode?: 'merge'|'replace', secrets?: Record<string,string>|null, now?: Date, name?: string}} opts
  */
 export function applyImport(file, storage, { sections, mode = 'merge', secrets = null, now = new Date(), name = '' }) {
@@ -696,33 +785,66 @@ export function applyImport(file, storage, { sections, mode = 'merge', secrets =
 			writes.push([k, joinSecrets(k, v, secrets, storage.getItem(k))]);
 		}
 		if (mode === 'replace') {
-			for (const k of Object.keys(collect(storage)[s.id] || {})) if (!(k in vals)) writes.push([k, null]);
+			for (const k of Object.keys(collect(storage)[s.id] || {})) {
+				if (Object.prototype.hasOwnProperty.call(vals, k)) continue;
+				const managed = SECRET_FIELDS[k] === 'list' ? managedOf(storage.getItem(k)) : [];
+				writes.push([k, managed.length ? JSON.stringify(managed) : null]);
+			}
 		}
 	}
-	storage.setItem(BACKUP_KEY, JSON.stringify(backup));
+	// the backup first, and it must really be stored (false = storage is full or blocked): no backup, no import
+	if (storage.setItem(BACKUP_KEY, JSON.stringify(backup)) === false) {
+		storage.removeItem(BACKUP_KEY);
+		throw new Error('There is no room to keep your current settings for Undo import, so nothing was changed.');
+	}
+	let fit = true;
 	for (const [k, v] of writes) {
 		if (v === null) storage.removeItem(k);
-		else storage.setItem(k, v);
+		else if (storage.setItem(k, v) === false) fit = false;
+	}
+	if (!fit) {
+		undoImport(storage, now);
+		throw new Error('The settings in this file do not fit in this browser’s storage. Nothing was changed.');
 	}
 	return { backup, written: writes.length };
 }
 
-/** the stored backup, or null @param {{getItem: (k: string) => string|null}} storage */
-export function readBackup(storage) {
-	const b = parseJson(storage.getItem(BACKUP_KEY) || '');
-	return b && typeof b === 'object' && b.values && typeof b.values === 'object' ? b : null;
+/** the stored backup, or null. A backup older than BACKUP_DAYS (or without a date) is removed here.
+ * @param {{getItem: (k: string) => string|null, removeItem?: (k: string) => void}} storage @param {Date} [now] */
+export function readBackup(storage, now = new Date()) {
+	const raw = storage.getItem(BACKUP_KEY);
+	if (raw === null) return null;
+	const b = parseJson(raw || '');
+	const ok = b && typeof b === 'object' && b.values && typeof b.values === 'object';
+	const age = ok ? now.getTime() - Date.parse(String(b.created)) : NaN;
+	if (!ok || !(age < BACKUP_DAYS * 864e5)) {
+		storage.removeItem?.(BACKUP_KEY);
+		return null;
+	}
+	return b;
 }
 
 /**
  * UNDO IMPORT: every registered key back to the backup (keys the backup lacks are removed), then the backup goes.
- * @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => void, removeItem: (k: string) => void, keys: () => string[]}} storage
+ * Provider entries a cloud plugin manages stay as they are NOW (the backup never held them).
+ * @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => any, removeItem: (k: string) => void, keys: () => string[]}} storage
+ * @param {Date} [now]
  */
-export function undoImport(storage) {
-	const b = readBackup(storage);
+export function undoImport(storage, now = new Date()) {
+	const b = readBackup(storage, now);
 	if (!b) return false;
-	const now = snapshotSettings(storage);
-	for (const k of Object.keys(now)) if (!(k in b.values)) storage.removeItem(k);
-	for (const [k, v] of Object.entries(b.values)) if (typeof v === 'string' && sectionOfKey(k)) storage.setItem(k, v);
+	const has = (/** @type {string} */ k) => Object.prototype.hasOwnProperty.call(b.values, k);
+	/** @param {string} k @param {string|null} v the person's own value from the backup */
+	const put = (k, v) => {
+		const managed = SECRET_FIELDS[k] === 'list' ? managedOf(storage.getItem(k)) : [];
+		if (managed.length) {
+			const own = v === null ? [] : parseJson(withoutManaged(v));
+			storage.setItem(k, JSON.stringify([...(Array.isArray(own) ? own : []), ...managed]));
+		} else if (v === null) storage.removeItem(k);
+		else storage.setItem(k, v);
+	};
+	for (const k of Object.keys(snapshotSettings(storage))) if (!has(k)) put(k, null);
+	for (const [k, v] of Object.entries(b.values)) if (typeof v === 'string' && sectionOfKey(k)) put(k, v);
 	storage.removeItem(BACKUP_KEY);
 	return true;
 }

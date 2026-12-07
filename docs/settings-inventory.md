@@ -517,10 +517,12 @@ The keys of each section are listed in `SECTIONS` in `settingsFile.js` (one plac
 | `hideMyIp` | privacy setting (asked on each device) |
 | `people:presence` | privacy: what others see of you |
 | `people:presenceValue` | privacy: what others see of you |
+| `shared:shareNewFiles` | privacy: which of your files others get (chosen on each device) |
+| `shared:autoShareAll` | privacy: which of your files others get (chosen on each device) |
 | `cloudPluginUrl` | loads code into the app: never from a file |
 | `cloudPluginWaitMs` | cloud plugin loading |
 | `tp-ai-building-setup-done` | connected AI apps |
-| `settings:importBackup` | the import backup itself |
+| `settings:importBackup` | the import backup itself (kept on this device for 7 days at most; cloud-managed providers are not in it) |
 | `session:*` | the whole family (sessions, feature flags, export identities) |
 | `tp:flag:*` | the whole family (sessions, feature flags, export identities) |
 | `tp:export:*` | the whole family (sessions, feature flags, export identities) |

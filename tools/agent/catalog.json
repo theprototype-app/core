@@ -8345,7 +8345,7 @@
 		{
 			"name": "key_object",
 			"title": "Animate an object with keys",
-			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive, and the SHAPE: deform \"squash\" | \"stretch\" | \"bend\" | \"twist\" | \"taper\" | \"skew\" | \"rest\" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form's name, \"rest\" = undeformed); a bouncing ball = position keys with deform \"stretch\" in the air and \"squash\" at each landing, in ONE call; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce or four numbers [x1, y1, x2, y2] (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts. style = how every move between two keys plays (a sheet {\"format\": \"tp-anim-style\"}, all fields optional, wrong values clamped and reported in the answer's style.notes): timing {scale 0.1-10, holdFrames 0-12, fps, stagger s, minMove s}, phases {anticipation {amount 0-1, share 0-0.4, ease}, action {ease}, overshoot {amount, share, ease}, settle {share, bounces 0-4, ease}}, squash {amount 0-0.6, along travel|up|x|y|z, keepVolume}, arc {lift 0-2}, overrides [{match {name glob | tag | uuid}, ...fields}] (first match wins). An ease = a name or four numbers [x1, y1, x2, y2]. Or the path of a .json in the Library (\"Styles/snappy.style.json\"); keys: [] re-plays the clip's own keys in it; style: null takes it off (the keys as keyed come back). Examples to copy, not a list: snappy cartoon {\"timing\": {\"scale\": 0.8}, \"phases\": {\"anticipation\": {\"amount\": 0.2}, \"overshoot\": {\"amount\": 0.12}, \"settle\": {\"share\": 0.2, \"bounces\": 1}}, \"squash\": {\"amount\": 0.25}, \"arc\": {\"lift\": 0.1}} · heavy and slow {\"timing\": {\"scale\": 1.4}, \"phases\": {\"settle\": {\"share\": 0.3, \"bounces\": 1}}, \"squash\": {\"amount\": 0.05}} · stop motion {\"timing\": {\"fps\": 12, \"holdFrames\": 2}, \"phases\": {\"action\": {\"ease\": \"linear\"}}}. list_clips {object, clip, style: true} reads one back (worn, or measured from the keys with confidence).",
+			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive, and the SHAPE: deform \"squash\" | \"stretch\" | \"bend\" | \"twist\" | \"taper\" | \"skew\" | \"rest\" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form's name, \"rest\" = undeformed); a bouncing ball = position keys with deform \"stretch\" in the air and \"squash\" at each landing, in ONE call; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce or four numbers [x1, y1, x2, y2] (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. space: absolute (default) = position keys are where it goes (the object moves to its first key) | relative = offsets from where it stands; the movement then replays from wherever it stands. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts. style = how every move between two keys plays (a sheet {\"format\": \"tp-anim-style\"}, all fields optional, wrong values clamped and reported in the answer's style.notes): timing {scale 0.1-10, holdFrames 0-12, fps, stagger s, minMove s}, phases {anticipation {amount 0-1, share 0-0.4, ease}, action {ease}, overshoot {amount, share, ease}, settle {share, bounces 0-4, ease}}, squash {amount 0-0.6, along travel|up|x|y|z, keepVolume}, arc {lift 0-2}, overrides [{match {name glob | tag | uuid}, ...fields}] (first match wins). An ease = a name or four numbers [x1, y1, x2, y2]. Or the path of a .json in the Library (\"Styles/snappy.style.json\"); keys: [] re-plays the clip's own keys in it; style: null takes it off (the keys as keyed come back). Examples to copy, not a list: snappy cartoon {\"timing\": {\"scale\": 0.8}, \"phases\": {\"anticipation\": {\"amount\": 0.2}, \"overshoot\": {\"amount\": 0.12}, \"settle\": {\"share\": 0.2, \"bounces\": 1}}, \"squash\": {\"amount\": 0.25}, \"arc\": {\"lift\": 0.1}} · heavy and slow {\"timing\": {\"scale\": 1.4}, \"phases\": {\"settle\": {\"share\": 0.3, \"bounces\": 1}}, \"squash\": {\"amount\": 0.05}} · stop motion {\"timing\": {\"fps\": 12, \"holdFrames\": 2}, \"phases\": {\"action\": {\"ease\": \"linear\"}}}. list_clips {object, clip, style: true} reads one back (worn, or measured from the keys with confidence).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8377,6 +8377,9 @@
 					},
 					"style": {
 						"description": "a style sheet, or its Library path; null = off"
+					},
+					"space": {
+						"type": "string"
 					}
 				},
 				"required": [
@@ -14497,25 +14500,12 @@
 							"description": "Change or delete a sequence; shots and style apply again."
 						},
 						"keys": {
-							"properties": {
-								"object": {},
-								"clip": {},
-								"keys": {
-									"items": {
-										"type": "object"
-									}
-								},
-								"ease": {},
-								"loop": {},
-								"clear": {},
-								"play": {},
-								"style": {}
-							},
+							"type": "object",
 							"required": [
 								"object",
 								"keys"
 							],
-							"description": "Keys with easing on a whole object: motion, look, shape (deform / form); style = a sheet for how every move plays."
+							"description": "Keys with easing on a whole object: motion, look, shape (deform / form); space absolute | relative; style = a sheet for how every move plays."
 						},
 						"clips": {
 							"properties": {

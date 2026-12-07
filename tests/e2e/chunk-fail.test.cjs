@@ -279,16 +279,15 @@ h.run(async () => {
 			return v;
 		});
 	const cardsBefore = await staleCard(pa);
-	// the card is sticky (an earlier section may have raised it): count the event that raises it, too
-	await pa.evaluate(() => {
-		window.__mmPreloadErr = 0;
-		window.addEventListener('vite:preloadError', () => window.__mmPreloadErr++);
-	});
+	// the card is once per page and sticky (an earlier section may have raised it): count the failed retries too,
+	// the path that raises it (chunkReload.js retryImport -> noteStaleCode)
+	const failedRetries = () => pa.evaluate(() => window.__tp.test.v1.chunkReload?.chunkReloadDebug?.failed ?? -1);
+	const failedBefore = await failedRetries();
 	const sceneBefore = await posOf();
 	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(true));
 	await h.eventually(() => menuBlock.refused, (n) => n > 0, 'M1 premise: the first open asked for the file and was refused', 10000);
 	await h.eventually(() => staleCard(pa), (n) => n > 0, `M1 the open says it could not load (the stale-code card; ${cardsBefore} before)`, 10000);
-	h.check((await pa.evaluate(() => window.__mmPreloadErr)) > 0, 'M1 ...raised by THIS load failing (vite:preloadError, the card\'s trigger in chunkReload.js)');
+	await h.eventually(failedRetries, (n) => failedBefore >= 0 && n > failedBefore, `M1 ...THIS open failed through the retry seam that raises the card (failed retries from ${failedBefore})`, 10000);
 	await h.eventually(sessionsOpenNow, (v) => v === false, 'M2 the Sessions store went back to closed (the next press asks again)', 10000);
 	h.check(!(await pa.locator('#session-save').isVisible().catch(() => false)), 'M2 no half-drawn Sessions window');
 	h.check(JSON.stringify(await posOf()) === JSON.stringify(sceneBefore), 'M2 nothing changed in the scene');

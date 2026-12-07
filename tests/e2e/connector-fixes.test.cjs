@@ -38,6 +38,14 @@ h.run(async () => {
 		return relay.answer(id, timeout);
 	};
 	const sim = (action) => call('control_simulation', { action });
+	// 102b (#866, roadmap 110 tier): an AI removes at most 10 objects on its own word between two presses of the person,
+	// counted over its calls; this suite's clean-ups pass that, so a delete that asks gets the person's Delete
+	const del = async (uuids) => {
+		const r = await call('delete_objects', { uuids });
+		if (!r?.result?.needsConfirm) return r;
+		await A.page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Delete'));
+		return call('delete_objects', { uuids, confirmId: r.result.confirmId, wait: 10 });
+	};
 	const mk = async (name, primitive, position) => (await call('create_objects', { objects: [{ kind: 'primitive', primitive, name, position }] }))?.result?.created?.[0]?.uuid;
 	const wait = (ms) => A.page.waitForTimeout(ms);
 
@@ -123,7 +131,7 @@ h.run(async () => {
 	await wait(5500);
 	const over = await call('save_scene', { name: 'Connector-Fixes-Save' });
 	h.check(over?.type === 'error' && /different scene is already called/.test(over.error?.message ?? ''), `a save cannot take another scene's name (${JSON.stringify(over).slice(0, 160)})`);
-	await call('delete_objects', { uuids: [toSave] });
+	await del([toSave]);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	const scenario = async (label, { anchor, spin, dynamicFirst }) => {
@@ -152,7 +160,7 @@ h.run(async () => {
 		const dist1 = gap(after, boxAt);
 		console.log('MEASURE ' + JSON.stringify({ label, before, after, boxAt, dist0, dist1, liveIds }));
 		h.check(Math.abs(dist1 - dist0) < 0.3 && after[1] > 1.5, `${label}: the ball held its distance from the box (${dist0.toFixed(2)} → ${dist1.toFixed(2)}, y ${after[1].toFixed(2)})`);
-		await call('delete_objects', { uuids: [box, ball] });
+		await del([box, ball]);
 		await wait(300);
 	};
 	await scenario('static, then dynamic, no anchor', {});
@@ -196,7 +204,7 @@ h.run(async () => {
 	const e0 = (await entries()).find((e) => e.uuid === emitter) ?? null;
 	h.check(e0?.space === 'world' && e0?.aimWorld === 1, `world space through the tool aims with world axes (${JSON.stringify(e0).slice(0, 200)})`);
 
-	await call('delete_objects', { uuids: [emitter] });
+	await del([emitter]);
 
 	// The pixels: a tight bright cone on a Circle turned -90 about Z, so its local up is the world's +X (sideways on any
 	// camera that looks along the ground; turning about X would aim it away from the camera, which perspective shows as up).
@@ -218,7 +226,7 @@ h.run(async () => {
 			}
 			return { n, x: n ? sx / n / img.width : null, y: n ? sy / n / img.height : null };
 		}, shot?.result?.image?.data ?? '');
-		await call('delete_objects', { uuids: [id] });
+		await del([id]);
 		await wait(300);
 		return r;
 	};

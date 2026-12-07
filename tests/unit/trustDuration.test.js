@@ -253,6 +253,30 @@ describe('trust book: per agent and per invite', () => {
 		expect(book.allows('a1', 'set_light')).toBe(null);
 		expect(book.allows('a2', 'set_light')).toMatchObject({ scope: 'invite' });
 	});
+	it('an invite grant pressed on a pinned agent\'s own row lifts that agent\'s pin, and no other agent\'s', () => {
+		const { w, book } = world();
+		book.grant('agent', 'a1', { level: 'kind', kind: 'sky', duration: 'hour' });
+		book.grant('agent', 'a2', { level: 'kind', kind: 'sky', duration: 'hour' });
+		book.revoke('agent', 'a1');
+		book.revoke('agent', 'a2');
+		// pressed with no row (or on another row): both stay at ask
+		book.grant('invite', 'inv1', { level: 'all', duration: 'hour' });
+		expect(book.allows('a1', 'set_light')).toBe(null);
+		expect(book.allows('a2', 'set_light')).toBe(null);
+		// pressed on a1's row: a1 only
+		expect(book.grant('invite', 'inv1', { level: 'all', duration: 'hour' }, 'A1')).toBe(true);
+		expect(book.allows('a1', 'set_light')).toMatchObject({ scope: 'invite' });
+		expect(book.allows('a2', 'set_light')).toBe(null);
+		expect(book.view('a2')).toMatchObject({ pinned: true, text: 'Ask every time' });
+		// a row of another invite (or of no invite) lifts nothing; a refused grant lifts nothing
+		book.revoke('agent', 'a1');
+		expect(book.grant('invite', 'inv1', { level: 'all', duration: 'hour' }, 'a3')).toBe(true);
+		expect(book.allows('a1', 'set_light')).toBe(null);
+		expect(book.grant('invite', 'inv1', { level: 'all', duration: 'task' }, 'a1')).toBe(false);
+		expect(book.grant('invite', 'inv1', { level: 'everything', duration: 'hour' }, 'a1')).toBe(false);
+		expect(book.allows('a1', 'set_light')).toBe(null);
+		void w;
+	});
 	it('when a per-agent grant ends, that agent is pinned at ask: the invite level does not come back for it', () => {
 		const { w, book } = world();
 		book.grant('invite', 'inv1', { level: 'all', duration: 'session' });

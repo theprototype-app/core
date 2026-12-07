@@ -723,7 +723,7 @@ export function trustGrant(peerId, what) {
 	if (!iHost() || !isAgentPeer(peerId)) return false;
 	if (!what?.invite) return trust.grant('agent', peerId, what);
 	const inviteId = inviteIdOf(peerId);
-	return !!inviteId && trust.grant('invite', inviteId, what);
+	return !!inviteId && trust.grant('invite', inviteId, what, peerId);
 }
 /** Revoke, at once: this agent's own grants (the card's "This session" answers too), and with `invite` its invite's
  * @param {string} peerId @param {{invite?: boolean}} [what] */

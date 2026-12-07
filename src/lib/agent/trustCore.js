@@ -156,8 +156,10 @@ export function createTrust(facts) {
 	 * The person's press. Returns false (and grants nothing) for anything it does not know.
 	 * @param {'agent' | 'invite'} scope @param {string} id a peer id / an invite id
 	 * @param {{level: string, kind?: string, duration: string}} what
+	 * @param {string} [fromRow] an invite grant only: the agent whose row the person pressed it on. That one agent's pin
+	 *   is lifted (the press on its own row is the host granting again, for it); no other agent's pin is touched
 	 */
-	function grant(scope, id, what) {
+	function grant(scope, id, what, fromRow) {
 		const key = scope === 'agent' ? lc(id) : typeof id === 'string' ? id : '';
 		if (!key || (scope !== 'agent' && scope !== 'invite')) return false;
 		if (what?.level !== 'kind' && what?.level !== 'all') return false;
@@ -178,6 +180,7 @@ export function createTrust(facts) {
 		// one grant per (level, kind): the new press replaces the old one, it never adds time to it silently
 		book.set(key, [...(book.get(key) ?? []).filter((o) => !(o.level === g.level && o.kind === g.kind)), g]);
 		if (scope === 'agent') pinned.delete(key);
+		else if (typeof fromRow === 'string' && safe(() => facts.isAgent(lc(fromRow))) && safe(() => facts.inviteOf(lc(fromRow))) === key) pinned.delete(lc(fromRow));
 		say(subject(scope, key) + ': allowed ' + trustWhat(g) + ' without asking, for ' + TRUST_WORDS.durations[g.duration]);
 		changed();
 		return true;

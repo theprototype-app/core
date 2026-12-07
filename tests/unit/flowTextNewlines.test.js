@@ -96,3 +96,34 @@ describe('(2) create_behaviour while code behaviours load', () => {
 		expect(nt).toContain('recipeAnswer(args.recipe === true ? \'\' : args.recipe, src?.behaviourGap)');
 	});
 });
+
+import { dottedEdge, crossGraphEdgeText } from '../../src/lib/ai/flowEditCore.js';
+
+// (3) toolmap-recheck: an edge to "<uuid>.hit" (the behaviour node, in another graph) came back "unknown node ref/id",
+// not #925's cross-graph text: the edges-array form never split a handle off the id
+describe('(3) an edge end written "<id>.<handle>"', () => {
+	const U = '0b6c2a9e-4f0e-4a63-9d55-5c1f3b2a7e10';
+	const known = (/** @type {string} */ id) => id === U || id === 'enter' || id === 'a.b';
+	it('splits into the id and the handle when the whole end names no node', () => {
+		expect(dottedEdge({ from: 'enter', to: U + '.hit' }, known)).toEqual({ from: 'enter', to: U, toHandle: 'hit' });
+		expect(dottedEdge({ from: 'enter.out', to: U }, known)).toEqual({ from: 'enter', to: U, fromHandle: 'out' });
+	});
+	it('an explicit toHandle wins, a whole match is never split, an unknown head is left as it was', () => {
+		expect(dottedEdge({ from: 'enter', to: U + '.hit', toHandle: 'pulse' }, known)).toEqual({ from: 'enter', to: U, toHandle: 'pulse' });
+		const whole = { from: 'a.b', to: U };
+		expect(dottedEdge(whole, known)).toBe(whole);
+		const unknown = { from: 'enter', to: 'nope.hit' };
+		expect(dottedEdge(unknown, known)).toBe(unknown);
+	});
+	it('the split end reaches the cross-graph text #925 gives (names the graph and both fixes)', () => {
+		const e = dottedEdge({ from: 'enter', to: U + '.hit' }, known);
+		const t = crossGraphEdgeText(e.from, e.to, 'OBJ-1', { id: U, graph: 'scene', owner: null });
+		expect(t).toContain('"' + U + '"');
+		expect(t).toMatch(/Put the trigger in graph "scene"/);
+	});
+	it('create_flow_nodes runs every edge spec through it before the lookup (red without the wiring)', () => {
+		const src = readFileSync(new URL('../../src/lib/ai/flowTools.js', import.meta.url), 'utf8');
+		expect(src).toMatch(/const e = dottedEdge\(spec, knownEnd\);/);
+		expect(src).toMatch(/const knownEnd = \(id\) => !!refIds\[id\] \|\| inGraph\.has\(id\) \|\| !!findNodeAnyGraph/);
+	});
+});

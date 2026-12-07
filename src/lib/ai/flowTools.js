@@ -49,7 +49,7 @@ import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
 // 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
-import { graphNameRefusal, crossGraphEdgeText, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
+import { graphNameRefusal, crossGraphEdgeText, dottedEdge, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
@@ -502,7 +502,10 @@ export function createFlowNodesTool(args, opts) {
 	if (edgeSpecs.length) {
 		const graphNodes = graphOf(graphId)?.nodes ?? [];
 		const inGraph = new Set(graphNodes.map((/** @type {any} */ n) => n.id));
-		for (const e of edgeSpecs) {
+		/** @param {string} id */
+		const knownEnd = (id) => !!refIds[id] || inGraph.has(id) || !!findNodeAnyGraph((/** @type {any} */ n) => n.id === id);
+		for (const spec of edgeSpecs) {
+			const e = dottedEdge(spec, knownEnd); // flow-text-newlines (3): to: "<id>.hit" = to "<id>", toHandle "hit"
 			const source = refIds[e?.from] ?? (inGraph.has(e?.from) ? e.from : null);
 			const target = refIds[e?.to] ?? (inGraph.has(e?.to) ? e.to : null);
 			if (!source || !target) {

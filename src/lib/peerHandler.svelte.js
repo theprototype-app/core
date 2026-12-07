@@ -1415,13 +1415,7 @@ export class PeerConnection {
 					if (out === null) return;
 					// fix-autosave-stamp: an object element never carries runtime scratch `__` keys
 					// (userDataKeys.js) — the belt under every `element: x.toJSON()` send, broadcast or reply
-					try {
-						return rawSend(scrubOutbound(out), ...rest);
-					} catch (e) {
-						// a message that cannot be encoded is counted and skipped: the caller's loop (a join hand-off sends
-						// every object in turn) goes on to the next one instead of ending at the first that throws
-						noteWireError(conn.peer, 'send:' + String(out?.type ?? 'unknown'), e);
-					}
+					return rawSend(scrubOutbound(out), ...rest);
 				};
 			}
 			// F-3: a peer that died without closing its channel (a killed process, a crashed tab)

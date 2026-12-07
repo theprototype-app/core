@@ -15,6 +15,7 @@
 //   * only the first data channel of a link is used; another one the far side announces is closed
 //   * whatever codec name a dial asks for, the link uses this codec
 // A frame that breaks a rule is dropped and reported through `setFrameRefusalHandler`; the link stays up.
+// A message of ours that cannot be encoded is reported the same way (`send-encode`) and skipped.
 //
 //
 // SENDING writes the same bytes as PeerJS's packer, but walks an array or a map in a LOOP (`FlatPacker`). PeerJS's
@@ -531,8 +532,16 @@ export class SafeBinaryConnection extends BufferedConnection {
 
 	/** @param {any} data @param {boolean} chunked */
 	_send(data, chunked) {
-		const blob = packFrame(data);
-		if (blob instanceof Promise) return this._sendBlob(blob);
+		let blob;
+		try {
+			blob = packFrame(data);
+		} catch {
+			// a message that cannot be encoded is counted and skipped: a throw here would end the caller's loop (a join
+			// hand-off sends every object in turn), and every message after this one would be lost with it
+			this._refuse('send-encode');
+			return;
+		}
+		if (blob instanceof Promise) return this._sendBlob(blob).catch(() => this._refuse('send-encode'));
 		if (!chunked && blob.byteLength > PIECE_BYTES) {
 			this._sendPieces(blob);
 			return;

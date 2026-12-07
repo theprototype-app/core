@@ -95,8 +95,8 @@ const has = (peer, uuid) =>
 const sendErrors = (/** @type {any} */ peer) =>
 	peer.page.evaluate(() =>
 		JSON.stringify(
-			/** @type {any} */ ((window).__tp.test.v1.wireErrors.wireErrors() ?? []).filter(
-				(/** @type {any} */ e) => /send|encode|pack/i.test(e.type)
+			/** @type {any} */ (window.__tp.test.v1.wireErrors.wireErrors() ?? []).filter(
+				(/** @type {any} */ e) => /send|encode|pack|frame/i.test(e.type)
 			)
 		)
 	);

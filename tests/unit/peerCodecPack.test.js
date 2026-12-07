@@ -4,7 +4,14 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { pack, unpack } from 'peerjs-js-binarypack';
-import { packFrame, decodeFrame, createJoiner, PIECE_BYTES } from '../../src/lib/peerCodec.js';
+import {
+	packFrame,
+	decodeFrame,
+	createJoiner,
+	PIECE_BYTES,
+	SafeBinaryConnection,
+	setFrameRefusalHandler
+} from '../../src/lib/peerCodec.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { approxSize, LIMITS } from '../../src/lib/wireBudget.js';
 
@@ -185,5 +192,27 @@ describe('a multi-slot mesh as an `object` message, at the sizes that never left
 		const mesh = fourSlots(140, 103);
 		expect(mesh.geometry.index.count).toBe(85680);
 		expect(() => pack({ type: 'object', element: mesh.toJSON() })).toThrow(/call stack/);
+	});
+});
+
+describe('a message that cannot be encoded', () => {
+	it('is reported as send-encode and skipped: the send does not throw, and the next message still goes', () => {
+		const seen = [];
+		setFrameRefusalHandler((peer, reason) => seen.push(peer + ':' + reason));
+		const sent = [];
+		const link = {
+			peer: 'p1',
+			_refuse: SafeBinaryConnection.prototype._refuse,
+			_bufferedSend: (b) => sent.push(b.byteLength),
+			_sendPieces: () => sent.push('pieces')
+		};
+		expect(() =>
+			SafeBinaryConnection.prototype._send.call(link, { type: 'x', f: () => 1 }, false)
+		).not.toThrow();
+		expect(seen).toEqual(['p1:send-encode']);
+		expect(sent).toEqual([]);
+		SafeBinaryConnection.prototype._send.call(link, { type: 'ok' }, false);
+		expect(sent.length).toBe(1);
+		setFrameRefusalHandler(() => {});
 	});
 });

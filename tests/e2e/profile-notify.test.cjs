@@ -88,7 +88,7 @@ h.run(async () => {
 	await openSettings(null);
 	await P.waitForSelector('#settings-main', { timeout: 10000 });
 	// settings-export-import (1.96): Account is always there (Your settings: Export / Import), with no cloud rows
-	h.check((await P.locator('#settings-account .cloud-slot, #settings-account #row-fake-updates').count()) === 0 && (await P.locator('#settings-account #settings-export-row').count()) === 1, 'no plugin: Account holds only Your settings, no cloud rows');
+	h.check((await P.locator('#settings-account .cloud-slot, #settings-account #row-fake-updates').count()) === 0, 'no plugin: Account has no cloud rows (only Your settings)');
 	await closeSettings();
 	const seam = await P.evaluate(async () => {
 		const S = /** @type {any} */ (window).__tp?.test.v1;

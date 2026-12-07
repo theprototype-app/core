@@ -15,7 +15,7 @@ const SEED = {
 	'ui:density': 'compact',
 	vrSnapAngle: '45',
 	enableShiftAdd: 'true',
-	shadowQuality: 'high', // a device row: unticked on import unless ticked
+	shadowQuality: 'low', // a device row (its default is 'high'): unticked on import unless ticked
 	aiProviders: JSON.stringify([{ id: 'p1', preset: 'custom', label: 'My box', baseUrl: 'https://llm.example/v1', apiKey: FAKE_AI, model: 'm' }]),
 	'tp:rejoin': 'never-exported'
 };
@@ -113,7 +113,7 @@ h.run(async () => {
 	await importAndBoot('import-1');
 	const got1 = await ls([...CHECKED, 'shadowQuality', 'aiProviders', 'tp:rejoin']);
 	h.check(CHECKED.every((k) => got1[k] === SEED[k]), `round trip without keys: the same settings (${JSON.stringify(got1)})`);
-	h.check(got1.shadowQuality !== 'high', `the unticked device row was not imported (shadowQuality ${got1.shadowQuality}: its store writes the default on boot)`);
+	h.check(got1.shadowQuality !== 'low', `the unticked device row was not imported (shadowQuality ${got1.shadowQuality}: its store writes the default 'high' on boot)`);
 	const prov1 = JSON.parse(got1.aiProviders || '[]');
 	h.check(prov1.length === 1 && prov1[0].label === 'My box' && prov1[0].apiKey === '', 'the provider is back, without its key');
 	h.check(got1['tp:rejoin'] === null, 'nothing outside the file was written');

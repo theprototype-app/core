@@ -446,3 +446,152 @@ Exact defaults, encodings and write timing for every key (for example, `showGrid
 **[`settings-storage-keys.md`](settings-storage-keys.md)**. The storage-key test (`tests/unit/settingsInventory`)
 is generated from that table: for every row it writes a non-default value through the new UI's code path and asserts
 the same key and the same string as 1.25.0.
+
+---
+
+## Export / import (settings-export-import, 1.96)
+
+Settings ▸ Account ▸ **Your settings** exports every setting below to one `.json` file and imports it again
+(`src/lib/settings/settingsFile.js`: an allow-list — a key in no section is never exported, and a file's key in no
+section is ignored with a note). `tests/unit/settingsFile.test.js` holds EVERY `safeStorage` key in `src/` to a section,
+the never-export list or the exclusion list below, and every key of the inventory walk (`settingsInventoryShared.cjs`)
+and every section of `tests/e2e/fixtures/lock/settings-inventory.json` to a file section. A new stored key goes red there
+until it is placed.
+
+**Keys** (AI provider, 3D/Meshy, voice TTS/STT, signaling key, TURN password) sit inside `aiProviders`, `meshProviders`,
+`aiTts`, `aiStt` and `peerServerConfig`. They are cut out of those values: not in the file by default (it records only
+which ones existed), or — when the person turns on Include keys — encrypted with a password (PBKDF2-SHA-256 600 000 +
+AES-256-GCM, random salt and IV per file) or, after a red warning, in plain text. A provider a cloud plugin manages
+(`managedBy`) holds a cloud token and is never exported or imported. Importing a file without keys keeps this device's
+key for the same provider id.
+
+| File section | This device only (unticked on import) | Keys |
+|---|---|---|
+| Interface (`interface`): 48 keys |  |  |
+| Accessibility (`accessibility`): 7 keys |  |  |
+| Controls and input (`controls`): 27 keys |  |  |
+| Touch controls (`touch`): 5 keys |  |  |
+| Shortcuts (`shortcuts`): 2 keys |  |  |
+| Scene and editing (`scene`): 72 keys |  |  |
+| Explorer and files (`files`): 27 keys |  |  |
+| Import, export and saving (`importexport`): 20 keys |  |  |
+| VR (`vr`): 30 keys |  |  |
+| AI (`ai`): 14 keys |  | `aiProviders`, `aiTts`, `aiStt`, `meshProviders` |
+| Connection (`connection`): 3 keys |  | `peerServerConfig` |
+| Graphics quality (this device) (`quality`): 20 keys | yes |  |
+| Microphone, headphones and MIDI (this device) (`audio`): 5 keys | yes |  |
+| Window places and sizes (this device) (`layout`): 70 keys + `win:*` `dockWidth:*` `sidebarWidth:*` `sidebar:active:*` `sidebar:mode:*` `sidebar:order:*` | yes |  |
+
+The keys of each section are listed in `SECTIONS` in `settingsFile.js` (one place; not copied here).
+
+### Never exported, never imported (checked on export AND on import)
+
+| Key | Why |
+|---|---|
+| `tp:rejoin` | rejoin ticket for a session (sign-in/session) |
+| `tp:hostrejoin` | host rejoin ticket (session) |
+| `tp:invites` | invite links |
+| `tp:inviteMints` | invite links |
+| `tp:access:last` | player access grant (session) |
+| `session:shareScope` | session state |
+| `tp:export:identities` | signing identities of exported games |
+| `noteAuthorKey` | author identity key of notes |
+| `username` | guest identity (name tied to this browser’s peer) |
+| `usernameCustom` | guest identity |
+| `joinName:e2e` | guest identity (tests) |
+| `agentApi` | turns this page into an AI agent’s page |
+| `agentHostAwayMin` | AI agent session behaviour |
+| `connect:agentsAsGuests` | who may join: connected apps / permissions |
+| `show:grants` | AI app permissions (consent) |
+| `show:marks` | AI app permissions (consent) |
+| `show:all-rows` | AI app permissions (consent) |
+| `flag:ai-allow-all` | AI app permissions (consent) |
+| `reference:pictureGrants` | picture permissions (consent) |
+| `captions:liveConsent` | consent answer |
+| `onboard.funnelConsent` | consent answer |
+| `errorReports:send` | privacy answer (asked on each device) |
+| `errorReports:url` | report endpoint: a file must never redirect reports |
+| `perfReports:send` | privacy answer (asked on each device) |
+| `perfReports:url` | report endpoint: a file must never redirect reports |
+| `perfReports:offered` | privacy question state |
+| `hideMyIp` | privacy setting (asked on each device) |
+| `people:presence` | privacy: what others see of you |
+| `people:presenceValue` | privacy: what others see of you |
+| `cloudPluginUrl` | loads code into the app: never from a file |
+| `cloudPluginWaitMs` | cloud plugin loading |
+| `tp-ai-building-setup-done` | connected AI apps |
+| `settings:importBackup` | the import backup itself |
+| `session:*` | the whole family (sessions, feature flags, export identities) |
+| `tp:flag:*` | the whole family (sessions, feature flags, export identities) |
+| `tp:export:*` | the whole family (sessions, feature flags, export identities) |
+| `flag:*` | the whole family (sessions, feature flags, export identities) |
+
+### Not settings (deliberately excluded)
+
+| Why | Keys |
+|---|---|
+| analytics state | `onboard.funnel` |
+| autosave bookkeeping | `restoreArmed` |
+| browser permission state (window placement) | `windows:screenDetails` |
+| browser permission state | `assetCache:persistAsked` |
+| cache | `packTitles`, `packThumbCache`, `pack:dims-v1`, `gh:stars:core` |
+| data: AR probe | `arprobe-anchor-v1`, `arprobe-findings-v1` |
+| data: checkpoints | `checkpoint:`, `checkpoints:index` |
+| data: clipboard | `nodeClipboard` |
+| data: file index | `explorer:index` |
+| data: files | `explorer:blob:` |
+| data: generation history | `meshGen:history` |
+| data: installed packs (re-installed from the library) | `installedPacks` |
+| data: mounted folders (browser permissions) | `explorer:mounts` |
+| data: open generation form | `meshGen` |
+| data: per-object pivots | `meshPivots` |
+| data: per-scene camera bookmarks | `cameraBookmarks` |
+| data: prefabs | `prefabs-v1`, `prefab-folders-v1` |
+| data: project versions | `tpProjectVersions` |
+| data: project | `project:manifest` |
+| data: recordings | `perf:index` |
+| data: reference underlays | `underlays:v1` |
+| data: room anchors of this headset | `colocation-anchors-v1`, `colocation-nudge-v1` |
+| data: running generation jobs | `meshGen:jobs` |
+| data: saved material presets | `matpreset:` |
+| data: saved music presets | `musicPresets` |
+| data: saved session (IndexedDB) | `latest` |
+| data: saved sky presets | `envpreset:` |
+| data: saved water presets | `water:userPresets` |
+| data: shader code journal | `shaderCodeJournal` |
+| data: shader code | `shaderCodeMine` |
+| data: sync bookkeeping | `shared:appliedDeletes` |
+| data: the notification list | `notifications` |
+| data: the open chat | `aichat:active` |
+| data: the open scene’s sky | `environment` |
+| data: your character (exported with the character, not settings) | `avatar` |
+| data: your character | `avatarConfig` |
+| data: your modules | `user-modules-v1` |
+| debug | `debugCinematicNoWater`, `debugCinematicSoftware`, `debugFirstUse`, `debugLazyPanels`, `debugNoGenPrune`, `debugPanelPrefetch`, `debugSeqCold`, `debugStores`, `debugWireProto`, `tp.flowDebug`, `tp.modulesAnyway` |
+| detected device | `tourControllerFamily` |
+| detected on this device | `deviceClass` |
+| experimental transport switch | `fastChannel` |
+| history | `explorer:recentPicks` |
+| last opened Settings page | `settings:section` |
+| measured on this device (cache) | `cinematicCosts`, `contactShadowsCost`, `fluid:gpuBench` |
+| measured on this device | `budget:judgeFor`, `budget:thisAuto` |
+| network endpoint: never from a file | `cc0Proxy` |
+| onboarding state | `onboard.choice`, `onboard.simple` |
+| one-time answer | `xrOfferDeclined` |
+| one-time hint | `playCarryHintSeen`, `simHudHintSeen`, `wheelHintSeen`, `hint:selectBehind`, `hint:vrSelectScenery`, `cinematic:hintSeen`, `moment:hintSeen`, `tp:chat-hint`, `tp:dialogue-hint`, `tp:menus-hint:title`, `phoneBarMoreHint` |
+| one-time notice | `quality:announced`, `envNoticeDismissed`, `systemNoticeDismissed`, `localPeerNoticeSeen`, `hasSeenDisclaimer`, `hasSeenWelcome`, `lastSeenVersion`, `updateToastShown` |
+| one-time state | `avatarReset` |
+| report bookkeeping | `tp.errorReports.alive`, `tp.errorReports.count`, `tp.errorReports.seen` |
+| safety state of shader code on this device | `shaderCodeBlocked`, `customShadersQuest` |
+| test hook | `chatHint:e2e`, `funnelUnderTest`, `playStatsUnderTest`, `toursUnderTest` |
+| transient state | `characterStudio:inScene`, `tp-play-start-from`, `tp-play-here-from`, `tp-never` |
+| (families) | `checkpoint:*`, `envpreset:*`, `matpreset:*`, `explorer:blob:*`, `tp.errorReports.*` |
+
+Inventory rows that store nothing (buttons: Reset tours, Window positions, Colocation, Diagnostics, Clear saved session,
+Reset all settings, Storage used …) have nothing to export. Node types and Modules export as `disabledNodeTypes` /
+`disabledModules` (Scene and editing). Settings that only this browser keeps outside localStorage (IndexedDB session,
+OPFS asset cache contents) are data, not settings.
+
+**AI: no.** Export and import are settings-tier and never AI-reachable (owner rule, 1 Dec): no tool or connector action
+exists, and the undo notice is a person's question (`actionToastSites`: `person`).
+

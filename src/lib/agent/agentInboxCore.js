@@ -51,6 +51,14 @@ export const OWED_PEERS_MAX = 16;
 export const OWED_PER_PEER = 8;
 /** agent-msg-names: how many of our own messages to agents we remember, to check an answer's `replyTo` against */
 export const SENT_KEPT = 200;
+/** agentchat-via-host: after a forwarded send the host path to that agent is kept this long (a direct copy must not overtake a forwarded one) */
+export const RELAY_STICKY_MS = 3000;
+/** a refusal notice is taken for a message handed to the host this recently */
+export const NOTICE_WITHIN_MS = 60_000;
+/** not-delivered messages status lists */
+export const NOT_SENT_KEPT = 8;
+/** agentchat-via-host: (sender, id) pairs remembered to drop a second copy */
+export const TAKEN_KEPT = 400;
 /** agent-msg-names: the owner's answer on the relay card, as the asked agent's page reports it to the asker */
 export const OWNER_ANSWERS = new Set(['allowed', 'denied', 'unasked']);
 /** 113: what an agent's message carries for the model reading it */
@@ -149,7 +157,10 @@ export function summarizeThread(earlier, selfId) {
  * @property {(fn: () => void, ms: number) => any} [setTimer]
  * @property {(t: any) => void} [clearTimer]
  * @property {() => string} [makeId]
- * @property {() => {id: string, name?: string, kind?: string}[]} [peerList] 113: the other open peers (to: a name / "agents")
+ * @property {() => {id: string, name?: string, kind?: string, via?: string}[]} [peerList] 113: the other open peers (to: a name / "agents");
+ *   agentchat-via-host: also the agents the session lists that this page has no link to (`via: 'host'`)
+ * @property {(id: string, msg: any) => boolean} [sendVia] agentchat-via-host: hand a whole message for that agent to the host
+ *   (the message + `relayTo`), true when it left on the host link
  * @property {(name: any, people: string[]) => {name?: string, error?: string}} [checkName] 113: the agent-name rule (agentChatCore)
  * @property {() => string[]} [toolNames] 113: this agent's tools, for its status row
  * @property {() => boolean} [together3] 113-consent: flag ai-together-3 is on
@@ -202,7 +213,8 @@ export function createInbox(deps) {
 	let current = null;
 	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
 	 * on that link when it opens again (linkOpened). Bounded: OWED_PER_PEER each, OWED_PEERS_MAX agents, OWED_TTL_MS long
-	 * (a link that never comes back holds nothing for ever) @type {Map<string, {msg: any, at: number}[]>} */
+	 * (a link that never comes back holds nothing for ever). `direct` = the host refused it: only its own link will do
+	 * @type {Map<string, {msg: any, at: number, direct?: boolean}[]>} */
 	const owed = new Map();
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
@@ -238,6 +250,37 @@ export function createInbox(deps) {
 	const isAgent = (id) => (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === id && p.kind === 'agent');
 	/** agent-msg-names: our own whole messages to agents, id -> the peer id it went to (or 'agents') @type {Map<string, string>} */
 	const sentTo = new Map();
+	/** agentchat-via-host: target -> when a message to it last left through the host (the path is kept RELAY_STICKY_MS) @type {Map<string, number>} */
+	const viaAt = new Map();
+	/** the messages handed to the host, by id, so a refusal notice can only name one of ours
+	 * @type {Map<string, {msg: any, targets: Set<string>, at: number, reported?: boolean}>} */
+	const viaSent = new Map();
+	/** those the host could not pass on, for status: newest last @type {{id: string, to: string, held: boolean, at: number}[]} */
+	let notSent = [];
+	/** agentchat-via-host: the (sender, id) pairs of the agent messages already taken: a second copy is dropped @type {Set<string>} */
+	const taken = new Set();
+
+	/**
+	 * agentchat-via-host: one whole message to one agent. Its own link when there is one; else the host forwards it
+	 * (deps.sendVia). After a forwarded send the host path is kept for RELAY_STICKY_MS even when a link has opened: a
+	 * direct copy must not overtake a forwarded one.
+	 * @param {string} id @param {any} msg @returns {'direct' | 'host' | null} how it left, null = it did not
+	 */
+	function deliver(id, msg) {
+		const sticky = now() - (viaAt.get(id) ?? -Infinity) < RELAY_STICKY_MS;
+		if (!sticky && deps.sendTo?.(id, msg)) return 'direct';
+		if (deps.sendVia?.(id, msg)) {
+			viaAt.set(id, now());
+			if (viaAt.size > SENT_KEPT) viaAt.delete(viaAt.keys().next().value);
+			const row = viaSent.get(msg.id) ?? { msg, targets: new Set(), at: now() };
+			row.targets.add(id);
+			viaSent.set(msg.id, row);
+			if (viaSent.size > SENT_KEPT) viaSent.delete(/** @type {string} */ (viaSent.keys().next().value));
+			return 'host';
+		}
+		if (sticky && deps.sendTo?.(id, msg)) return 'direct';
+		return null;
+	}
 	/**
 	 * agent-msg-names: who a connection is, as THIS page's session list has it -- peer id, listed name, kind (an agent the
 	 * list marks as one, the session's host, else a person). Nothing here is read from the message: a name, a kind or an
@@ -360,6 +403,8 @@ export function createInbox(deps) {
 	async function prepare(msg) {
 		/** @type {any} */
 		const out = { ...msg };
+		// a not-delivered notice is news, never work: the running request and its chat stay as they are
+		if (msg.kind === 'notice') return out;
 		if (msg.kind === 'panel') {
 			// 67 P2: a panel event is the agent's next piece of work, under its sender's role — no chat to switch
 			current = { id: msg.id, chatId: lastChat ?? 'terminal', from: msg.from, role: msg.role, cancelled: false, done: false, panel: true };
@@ -465,8 +510,15 @@ export function createInbox(deps) {
 		// 113 row 1: another agent (or a person's tab speaking for its AI app: `via: 'ai'` LOWERS trust, so it is
 		// believed) — its whole messages addressed to us are delivered, answers and asks included
 		const fromAgent = isAgent(from) || data.via === 'ai';
+		// agentchat-via-host: the host's forwarded copy is an agent's whole message to us, or it is nothing
+		if (data.relayed !== undefined && !(isAgent(from) && toMe && !msg.kind && !msg.partial)) return;
 		const agentWhole = toMe && fromAgent && !msg.partial && msg.kind !== 'terminal';
 		if (agentWhole) {
+			// agentchat-via-host: one copy of an agent's message is taken (forwarded and direct can both arrive)
+			const key = from + '\n' + msg.id;
+			if (taken.has(key)) return;
+			taken.add(key);
+			if (taken.size > TAKEN_KEPT) taken.delete(taken.values().next().value);
 			msg.fromKind = 'agent';
 			// relay-no-agent: an agent PEER (not a person's tab speaking for its AI app) — judged when its question came in,
 			// so the answer to it does not turn into a person's reply when its link is down at answer time
@@ -647,7 +699,7 @@ export function createInbox(deps) {
 		const { history, summary, olderMessages, ...plain } = msg;
 		queue.unshift(plain);
 		if (current?.id === msg.id) current = null;
-		if (msg.kind !== 'panel') lastChat = null; // the agent never saw it: the switch is still to come
+		if (msg.kind !== 'panel' && msg.kind !== 'notice') lastChat = null; // the agent never saw it: the switch is still to come
 		pump();
 		return true;
 	}
@@ -759,8 +811,12 @@ export function createInbox(deps) {
 		if (name) msg.name = name;
 		// "agents" is for every agent; a message to ONE agent goes to that agent only (its own connection), never to
 		// every peer: the other peers do not receive it at all
-		if (id === 'agents') deps.send(msg);
-		else if (!deps.sendTo?.(id, msg)) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
+		// agentchat-via-host: an agent this page has no link to gets it through the host (to "agents": one copy each)
+		let via = null;
+		if (id === 'agents') {
+			deps.send(msg);
+			for (const p of deps.peerList?.() ?? []) if (p.kind === 'agent' && p.via === 'host') deliver(String(p.id).toLowerCase(), msg);
+		} else if (!(via = deliver(id, msg))) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
 		// agent-msg-names: an answer is believed to be one only when it comes back from where this went
 		sentTo.set(msg.id, id);
 		if (sentTo.size > SENT_KEPT) sentTo.delete(sentTo.keys().next().value);
@@ -770,7 +826,7 @@ export function createInbox(deps) {
 			armAway();
 		}
 		publishStatus();
-		return { ok: true, id: msg.id, chatId, to: id, final: !!o.final };
+		return { ok: true, id: msg.id, chatId, to: id, final: !!o.final, ...(via === 'host' ? { via: 'host' } : {}) };
 	}
 
 	/**
@@ -945,19 +1001,55 @@ export function createInbox(deps) {
 		const name = myLabel();
 		if (name) msg.name = name;
 		remember(live.chatId, logEntry({ ...msg, at: now() }));
-		if (me && deps.sendTo?.(live.from, msg)) return { told: true, held: false };
+		if (me && deliver(live.from, msg)) return { told: true, held: false };
+		hold(live.from, { msg, at: now() });
+		return { told: false, held: true };
+	}
+
+	/** keep an answer for `id` until linkOpened can send it @param {string} id @param {{msg: any, at: number, direct?: boolean}} entry */
+	function hold(id, entry) {
 		dropStaleOwed();
-		const list = owed.get(live.from) ?? [];
-		list.push({ msg, at: now() });
+		const list = [...(owed.get(id) ?? []), entry].sort((a, b) => a.at - b.at);
 		// re-set, so the Map's order is "longest without a new answer first": that one goes when there are too many
-		owed.delete(live.from);
-		owed.set(live.from, list.slice(-OWED_PER_PEER));
+		owed.delete(id);
+		owed.set(id, list.slice(-OWED_PER_PEER));
 		while (owed.size > OWED_PEERS_MAX) {
 			const oldest = owed.keys().next().value;
 			if (oldest === undefined) break;
 			owed.delete(oldest);
 		}
-		return { told: false, held: true };
+	}
+
+	/**
+	 * The host could not pass on a message we handed it (its refusal notice names the id; no reason comes with it).
+	 * That message was NOT sent: no reply to it is believed, an owner answer is held for the agent's own link, and
+	 * both status and the next wait_for_message say so. An id we did not hand the host does nothing.
+	 * @param {string} messageId @returns {boolean} it was one of ours
+	 */
+	function notDelivered(messageId) {
+		const row = viaSent.get(messageId);
+		if (!row || row.reported || now() - row.at > NOTICE_WITHIN_MS) return false;
+		row.reported = true; // to "agents": one report for the message, however many copies were refused
+		const { msg } = row;
+		const everyone = msg.to === 'agents';
+		const to = everyone ? 'agents' : String(msg.to);
+		const held = !everyone && !!msg.ownerAnswer;
+		if (held) hold(to, { msg, at: row.at, direct: true });
+		else if (!everyone) sentTo.delete(msg.id);
+		const logged = logs.get(msg.chatId)?.find((m) => m.id === msg.id);
+		if (logged) logged.notSent = true;
+		notSent = [...notSent, { id: msg.id, to, held, at: now() }].slice(-NOT_SENT_KEPT);
+		if (!muted) {
+			const text = everyone
+				? 'Not delivered: your message ' + msg.id + ' to "agents" did not reach at least one of them.'
+				: 'Not delivered: your message ' + msg.id + ' to ' + to + ' did not reach that agent.' +
+					(held ? ' The answer is held and leaves when you have a direct link to it.' : ' It was not sent.');
+			queue.push({ id: makeId(), kind: 'notice', chatId: msg.chatId, notSent: msg.id, to, held, text, at: now() });
+			if (queue.length > QUEUE_CAP) queue.splice(0, queue.length - QUEUE_CAP);
+			pump();
+		}
+		publishStatus();
+		return true;
 	}
 
 	/** relay-no-agent: held answers older than OWED_TTL_MS are dropped (their agent never came back in time) */
@@ -983,7 +1075,12 @@ export function createInbox(deps) {
 		const list = owed.get(id);
 		if (!list?.length || !isAgent(id)) return 0;
 		let n = 0;
-		while (list.length && deps.sendTo?.(id, { ...list[0].msg, from: self() ?? list[0].msg.from })) {
+		while (list.length) {
+			const { msg, direct } = list[0];
+			const out = { ...msg, from: self() ?? msg.from };
+			// one the host refused is never handed to the host again
+			if (!(direct ? deps.sendTo?.(id, out) : deliver(id, out))) break;
+			if (direct) notSent = notSent.filter((x) => x.id !== msg.id);
 			list.shift();
 			n++;
 		}
@@ -1020,6 +1117,7 @@ export function createInbox(deps) {
 		gate,
 		relayAnswer,
 		linkOpened,
+		notDelivered,
 		setStatus,
 		setIdentity,
 		resolveTo,
@@ -1041,6 +1139,7 @@ export function createInbox(deps) {
 			name: myLabel(),
 			task,
 			renamesLeft: 5 - renames,
+			...(notSent.length ? { notSent: notSent.map(({ id, to, held }) => ({ id, to, held })) } : {}),
 			...ident
 		}),
 		/** @param {() => void} fn */

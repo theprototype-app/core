@@ -12,7 +12,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { notifyOn } from './notifyPrefs';
 import { replySpeech } from './ai/aiState.js'; // fw-voice-replies: a leaf; the speech code itself loads with the AI window
-import { peers, userdata, username, showToast, aiAssistantHidden } from '../stores/appStore';
+import { peers, userdata, username, showToast, aiAssistantHidden, waitingForApproval } from '../stores/appStore';
 import { rolesInfo } from './cloudHooks';
 import { sessionHost } from './connectionState';
 import {
@@ -29,6 +29,9 @@ import {
 	checkAgentName
 } from './agentChatCore.js';
 import { chatList, readChat, saveChat, registerChatOpener } from './chat/tpchatStore.js';
+import { createChatRelay, acceptRelayed, acceptRefusal, hostsSession } from './agentChatRelay.js';
+import { isAgentPeer, isAgentSession } from './inviteStore.js';
+import { connectorMutedPeer } from './connectorMute.js';
 
 /** every chat + every agent's status this peer knows @type {import('svelte/store').Writable<ReturnType<typeof emptyState>>} */
 export const agentChatState = writable(emptyState());
@@ -372,3 +375,91 @@ agentChatState.subscribe((s) => {
 	for (const chat of Object.values(s.chats)) if (lastChats[chat.id] !== chat) scheduleSave(chat);
 	lastChats = s.chats;
 });
+
+// ---------------------------------------------------------------- the host forwards (agentchat-via-host)
+
+/** the host's forwarder (agentChatRelay.js has the rules); the facts are this page's own records */
+const chatRelay = createChatRelay({
+	hosting: hostingNow,
+	selfId: myPeerId,
+	isAgent: (id) => isAgentPeer(id),
+	linked: (id) => !!openConn(id),
+	muted: (id) => agentMutedPeer(id) || connectorMutedPeer(id),
+	announced: announcedRelay
+});
+
+/**
+ * This page hosts the session: it joined nobody. `sessionHost` alone does not say so (it is also null on a page
+ * whose own join request is still waiting, and on one whose host is away), so a page that was approved by anyone,
+ * that waits for its host to come back, or that has a request of its own out on a link, is not a host here.
+ */
+function hostingNow() {
+	const pc = /** @type {any} */ (link());
+	if (!pc) return false;
+	const conns = pc.connections ?? {};
+	return hostsSession({
+		host: get(sessionHost) ?? null,
+		selfId: myPeerId(),
+		approvedBy: pc.approvedBy?.size ?? 0,
+		hostAway: !!pc.hostAway,
+		asking: (/** @type {any[]} */ (get(waitingForApproval)) ?? []).some((w) => Array.isArray(w) && w[1] === 'pending' && !!conns[w[0]])
+	});
+}
+
+/** that peer announced the `af` capability on its own link to this page (wireProto.myCaps) @param {string} id */
+function announcedRelay(id) {
+	const caps = /** @type {any} */ (link())?.peerCaps;
+	if (!caps?.entries) return false;
+	const want = String(id).toLowerCase();
+	for (const [k, v] of caps.entries()) if (String(k).toLowerCase() === want) return !!v?.af && !!openConn(k);
+	return false;
+}
+
+/** this page's open connection to a peer (ids compared without case) @param {string} id */
+function openConn(id) {
+	const conns = link()?.connections ?? {};
+	const key = Object.keys(conns).find((k) => k.toLowerCase() === String(id).toLowerCase());
+	const conn = key ? conns[key] : null;
+	return conn && conn.open ? conn : null;
+}
+
+/**
+ * A hop-1 message (`relayTo`) from the connection `fromPeer`: the host sends the rebuilt copy on the target's link
+ * and nowhere else; it is never applied here. A refusal the sender may hear of goes back on its own link. Any other
+ * page drops it.
+ * @param {string} fromPeer @param {any} data @returns {boolean} forwarded
+ */
+export function forwardAgentChat(fromPeer, data) {
+	const r = chatRelay.forward(fromPeer, data);
+	if (!r.ok) {
+		try {
+			if (r.notice) openConn(fromPeer)?.send(r.notice);
+		} catch {
+			/* the link is closing: nothing to tell */
+		}
+		return false;
+	}
+	try {
+		openConn(r.to)?.send(r.msg);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** who a hop-2 message (`relayed`) is from, or null = drop it @param {string} connPeer @param {any} data */
+export const relayedSender = (connPeer, data) =>
+	acceptRelayed(connPeer, data, get(sessionHost), myPeerId(), {
+		agentPage: isAgentSession(),
+		hostAnnounced: announcedRelay(connPeer),
+		listed: (id) => isAgentPeer(id)
+	});
+
+/** whether a refusal notice is this page's to believe @param {string} connPeer @param {any} data */
+export const relayRefused = (connPeer, data) =>
+	acceptRefusal(connPeer, data, get(sessionHost), { agentPage: isAgentSession(), hostAnnounced: announcedRelay(connPeer) });
+
+/** forwarded / refused counts on this page (a debug read) */
+export const chatRelayStats = () => chatRelay.stats();
+/** a peer left: its rate windows stay until they end with time (a rejoin is still counted) @param {string} peerId */
+export const chatRelayPeerGone = (peerId) => chatRelay.forget(peerId);

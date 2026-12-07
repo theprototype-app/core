@@ -41,6 +41,47 @@ function myId() {
 	return p?.peer?.id ?? p?.myId ?? null;
 }
 
+/** this page's open connection to the host it joined, or null (the host itself has none) */
+function hostConn() {
+	const host = String(get(sessionHost) ?? '').toLowerCase();
+	const conns = /** @type {any} */ (get(peers))?.connections ?? {};
+	const key = host ? Object.keys(conns).find((k) => k.toLowerCase() === host) : undefined;
+	const conn = key ? conns[key] : null;
+	return conn && conn.open ? conn : null;
+}
+
+/** agentchat-via-host: the host we joined announced the `af` capability on its link (a host that did not is never asked to forward) */
+function hostForwards() {
+	const host = String(get(sessionHost) ?? '').toLowerCase();
+	const caps = /** @type {any} */ (get(peers))?.peerCaps;
+	if (!host || !caps?.entries) return false;
+	for (const [k, v] of caps.entries()) if (String(k).toLowerCase() === host) return !!v?.af;
+	return false;
+}
+
+/**
+ * agentchat-via-host: the agents the session lists (not this page, not the host) while the link to the host is
+ * open and the host announced `af`: the host can forward a whole message to them. Lower-case peer ids.
+ * @returns {string[]}
+ */
+function hostReachableAgents() {
+	if (!hostConn() || !hostForwards()) return [];
+	const me = String(myId() ?? '').toLowerCase();
+	const host = String(get(sessionHost) ?? '').toLowerCase();
+	return (/** @type {any[]} */ (get(userdata)) ?? [])
+		.filter((r) => Array.isArray(r) && r[6]?.kind === 'agent')
+		.map((r) => String(r[0]).toLowerCase())
+		.filter((id) => id && id !== me && id !== host);
+}
+
+/** agentchat-via-host: those of them this page has NO open link to (the host path is their only one) @returns {string[]} */
+export function viaHostAgents() {
+	const far = hostReachableAgents();
+	if (!far.length) return far;
+	const open = new Set([.../** @type {any} */ (get(peers))?.openedPeers ?? []].map((id) => String(id).toLowerCase()));
+	return far.filter((id) => !open.has(id));
+}
+
 /** @type {ReturnType<typeof createInbox> | null} */
 let inbox = null;
 /** 113 row 3: this agent's tool names, for its status row (tpAgent sets it) @type {(() => string[]) | null} */
@@ -86,6 +127,18 @@ export function agentInbox() {
 				return false;
 			}
 		},
+		// agentchat-via-host: no link to that agent, but the host we joined lists it: the host forwards (`relayTo`)
+		sendVia: (id, msg) => {
+			const to = String(id).toLowerCase();
+			// any listed agent, linked or not: the inbox picks the path (its own link first, the host path kept a moment)
+			if (!hostReachableAgents().includes(to)) return false;
+			try {
+				hostConn().send({ ...msg, relayTo: to });
+				return true;
+			} catch {
+				return false;
+			}
+		},
 		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
 		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
 		peerList: () => {
@@ -96,7 +149,8 @@ export function agentInbox() {
 			return [...(p?.openedPeers ?? [])]
 				.map((id) => String(id))
 				.filter((id) => id.toLowerCase() !== me)
-				.map((id) => (isAgentPeer(id) ? { id, name: agentNameOf(rows, state, id), kind: 'agent' } : { id, name: nameOf(id), kind: 'person' }));
+				.map((id) => (isAgentPeer(id) ? { id, name: agentNameOf(rows, state, id), kind: 'agent' } : { id, name: nameOf(id), kind: 'person' }))
+				.concat(viaHostAgents().map((id) => ({ id, name: agentNameOf(rows, state, id), kind: 'agent', via: 'host' })));
 		},
 		checkName: checkAgentName,
 		toolNames: () => toolNamesHook?.() ?? []
@@ -105,6 +159,7 @@ export function agentInbox() {
 	// relay-no-agent: an answer held for an asking agent whose link was down leaves when the link is open again
 	const flushOwed = () => {
 		for (const id of /** @type {any} */ (get(peers))?.openedPeers ?? []) /** @type {any} */ (inbox).linkOpened(String(id));
+		for (const id of viaHostAgents()) /** @type {any} */ (inbox).linkOpened(id); // agentchat-via-host: or the host forwards it
 	};
 	peers.subscribe(flushOwed);
 	setInterval(() => {
@@ -117,6 +172,11 @@ export function agentInbox() {
 /** peerHandler's `agentchat` line on an agent page @param {string} fromPeer @param {any} data */
 export function receiveAgentChat(fromPeer, data) {
 	agentInbox().receive(fromPeer, data);
+}
+
+/** the host could not pass on the message we asked it to (peerHandler checked the notice) @param {string} messageId */
+export function receiveRefusal(messageId) {
+	agentInbox().notDelivered(messageId);
 }
 
 /** 113-consent row 5: a session Chat line (peerHandler's `sent`, an agent page only) @param {string} fromPeer @param {any} data */

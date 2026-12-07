@@ -37,7 +37,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
+import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer, forwardAgentChat, relayedSender, relayRefused, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
 import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
@@ -503,6 +503,8 @@ export class PeerConnection {
 		/** F-5: peers the host removed from an automatic admission — their re-dials are
 		 * refused for the rest of this tab's session, guests setting or not @type {Set<string>} */
 		this.removedPeers = new Set();
+		/** agentchat-via-host: the peers whose agent kind this host already re-shared (once per peer) @type {Set<string>} */
+		this.kindReshared = new Set();
 		/** @type {Set<string>} peers we mean to exchange FULL STATE with — the
 		 * host we're joining (requestConnect) or a joiner we approved. Mesh-fill
 		 * dials (the `hosts` flow) don't request state, and an adopted inbound
@@ -1981,7 +1983,18 @@ export class PeerConnection {
 					});
 					const before = new Set(/** @type {any[]} */ (get(userdata)).map((u) => u[0]));
 					const taken = this.removedPeers.size ? rows.filter((/** @type {any} */ e) => !this.removedPeers.has(e?.[0])) : rows;
+					// agentchat-via-host: was this peer listed as an agent before its own row said so?
+					const kindBefore = /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind;
 					userData(taken);
+					// agentchat-via-host: THE HOST re-shares the list when a peer's kind first shows (its own row, after the
+					// approval's row went out without it): a peer that joined earlier and has no link to the newcomer hears
+					// of the kind from nobody else, and would not know the newcomer is an agent it can reach through the host
+					// once per peer: a row that goes back and forth is not re-shared again (bounded, oldest dropped)
+					if (!get(sessionHost) && kindBefore !== 'agent' && !this.kindReshared.has(conn.peer) && /** @type {any[]} */ (get(userdata)).find((u) => u[0] === conn.peer)?.[6]?.kind === 'agent') {
+						this.kindReshared.add(conn.peer);
+						if (this.kindReshared.size > 256) this.kindReshared.delete(this.kindReshared.values().next().value);
+						this.broadcast({ type: 'userdata', userdata: shareableRosterRows(get(userdata), get(waitingForApproval)) });
+					}
 					// 80a R1: roster changes are tied to the connection that made them
 					noteRosterRows(conn.peer, taken, before, this.askingOnly(conn.peer));
 					// a mesh dial that beat this roster left a card; the roster answers it
@@ -2357,9 +2370,20 @@ export class PeerConnection {
 				} else if(data.type == 'agentchat') {
 					// 56: ONE branch for both halves — the window's reducer (56-chat: a request / streamed reply / Stop /
 					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
-					applyAgentChatMessage(conn.peer, data);
-					const from = conn.peer;
-					if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+					// agentchat-via-host: `relayTo` = an agent asks the HOST to pass its message to an agent it has no link to
+					// (forwarded on that link only, never applied here; any other page drops it). `relayed` = that copy: believed
+					// only on the link to the host we joined, then handled as a message from the sender the host stamped.
+					// `refused` = the host could not pass one of ours on: the inbox's alone, never the window's
+					if (data.relayTo !== undefined) forwardAgentChat(conn.peer, data);
+					else if (data.refused !== undefined) {
+						if (relayRefused(conn.peer, data)) import('$lib/agent/agentInbox.js').then((m) => m.receiveRefusal(data.id)).catch(() => {});
+					} else {
+						const from = data.relayed === undefined ? conn.peer : relayedSender(conn.peer, data);
+						if (from) {
+							applyAgentChatMessage(from, data);
+							if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+						}
+					}
 				} else if(data.type == 'agentpanel') {
 					// 67: agent panels — a person's page draws the copies an agent sent it; an AGENT page is the
 					// authority for its own panels (events, Share, reopen). Both halves load on first use.
@@ -3418,6 +3442,7 @@ export class PeerConnection {
 		dropPeerHandModel(peerId);
 		dropAgentView(peerId); // 55 A7
 		agentChatPeerGone(peerId); // 56: an agent that left is away
+		chatRelayPeerGone(peerId);
 		// 67: its panels stay up read-only, "waiting for <agent>" (only loaded once a panel was shown)
 		if (get(agentPanelsLive) > 0) import('$lib/agentPanels.js').then((m) => m.agentPanelPeerGone(peerId)).catch(() => {});
 		dropPeerFacts(peerId); // 55 A9

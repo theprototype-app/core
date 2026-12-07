@@ -451,7 +451,10 @@ and is **1**; a peer that sends no `proto` speaks 1 (every build up to 1.65).
   shaders" while one is connected and the scene holds a slot shader), `ck` (1.89, 108 clip-keys: an authored
   clip on a model root may key its nodes with `@<node>/` channels; a peer without it keeps the clip and does not
   pose it, and Edit as keys tells the person "People on older versions will not see this motion until you save
-  it as a clip file"). Read a flag from `peerCaps`; absent =
+  it as a clip file"), `af` (1.96, agentchat-via-host: the page knows the host's forwarded agent message,
+  `agentchat` with `relayTo` / `relayed`; the host forwards only between two pages that announced it, and an agent
+  page offers the host path only when its host did. A request the host cannot pass on is answered to its sender with
+  `{type: 'agentchat', id, refused: 'unreachable'}`, one word for every cause). Read a flag from `peerCaps`; absent =
   the peer does not have it.
 - **Inbound limits (F4):** each peer has a per-second budget of messages and bytes and an `object`
   size cap ([src/lib/wireBudget.js](src/lib/wireBudget.js) `LIMITS`, set at >= 4x the measured

@@ -62,17 +62,27 @@ export function nextSceneTarget(scene, waitMs) {
  */
 export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 	if (!renderer?.compile || !renderer.properties || !object || !camera || !scene) return { programs: 0, ready: false, how: 'none' };
-	const deadline = performance.now() + (opts.timeoutMs ?? 4000);
+	const t0 = performance.now();
+	const deadline = t0 + (opts.timeoutMs ?? 4000);
+	// joiner-avatar-delay: when each stage ended, how many tasks it took, the longest wait for one (debug)
+	const trace = { t0: Math.round(t0), target: 0, compiled: 0, linked: 0, used: 0, tasks: 0, maxWait: 0 };
+	const step = async (/** @type {() => Promise<any>} */ f) => {
+		const a = performance.now();
+		await f();
+		trace.tasks++;
+		trace.maxWait = Math.max(trace.maxWait, Math.round(performance.now() - a));
+	};
 	const left = () => Math.max(0, deadline - performance.now());
 	const parallel = !!renderer.extensions?.get?.('KHR_parallel_shader_compile');
 	let target = await nextSceneTarget(scene, Math.min(1000, left()));
+	trace.target = Math.round(performance.now() - t0);
 	/** @type {any[]} */
 	const parts = [];
 	object.traverse((/** @type {any} */ o) => {
 		if ((o.isMesh || o.isSprite || o.isLine || o.isPoints) && o.material) parts.push(o);
 	});
 	for (const part of parts) {
-		await nextTask();
+		await step(nextTask);
 		if (renderer.getContext?.().isContextLost?.()) return { programs: 0, ready: false, how: 'lost' };
 		const prev = renderer.getRenderTarget();
 		if (target === undefined) target = prev;
@@ -94,6 +104,7 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 			if (renderer.getRenderTarget() !== prev) renderer.setRenderTarget(prev);
 		}
 	}
+	trace.compiled = Math.round(performance.now() - t0);
 	/** @type {Set<any>} */
 	const programs = new Set();
 	for (const part of parts) {
@@ -104,17 +115,19 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 		}
 	}
 	// wait for the driver's link (parallel compile) without blocking on it
-	while (parallel && left() > 0 && [...programs].some((p) => !p.isReady?.())) await new Promise((r) => setTimeout(r, 16));
+	while (parallel && left() > 0 && [...programs].some((p) => !p.isReady?.())) await step(() => new Promise((r) => setTimeout(r, 16)));
+	trace.linked = Math.round(performance.now() - t0);
 	let ready = true;
 	for (const p of programs) {
 		if (parallel && !p.isReady?.()) {
 			ready = false;
 			continue; // still linking: its first draw waits, as it would have
 		}
-		await nextTask();
+		await step(nextTask);
 		p.getUniforms?.(); // the first use: the info-log read and uniform lookup, out of the frame
 	}
-	return { programs: programs.size, ready, how: parallel ? 'parallel' : 'spread' };
+	trace.used = Math.round(performance.now() - t0);
+	return { programs: programs.size, ready, how: parallel ? 'parallel' : 'spread', parts: parts.length, trace };
 }
 
 /** the lock stand-in, compiled once per page; kept referenced (a disposed material releases its program) @type {any} */

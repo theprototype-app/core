@@ -276,9 +276,12 @@ export class RiggedAvatar {
 	async build(look) {
 		const id = look.character;
 		this.characterId = id;
+		/** joiner-avatar-delay: when each stage of the build ran (performance.now, debug) */
+		const at = { build: Math.round(performance.now()), loaded: 0, warm: 0, ready: 0 };
 		let gltf, clips;
 		try {
 			[gltf, clips] = await Promise.all([loadCharacter(id), loadClips()]);
+			at.loaded = Math.round(performance.now());
 		} catch (err) {
 			console.warn('[avatar] could not load', id, err);
 			return;
@@ -335,11 +338,14 @@ export class RiggedAvatar {
 		// joiner-avatar-precompile: link its programs before the first frame shows it (hidden until ready),
 		// so a new peer's avatar does not freeze the frame it appears in. Bounded inside the hook.
 		if (this.hooks.warm) {
+			at.warm = Math.round(performance.now());
 			try {
 				this.warmed = await this.hooks.warm(this.object);
 			} catch {}
 			if (this.disposed || this.characterId !== id || this.inst !== inst) return;
 		}
+		at.ready = Math.round(performance.now());
+		if (this.warmed) this.warmed.at = at;
 		this.ready = true;
 		this.hooks.onReady?.();
 	}

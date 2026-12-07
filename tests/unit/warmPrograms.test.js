@@ -76,7 +76,7 @@ describe('warmPrograms (joiner-avatar-precompile)', () => {
 		frame(scene, main);
 		expect(r.log).toEqual([]);
 		const out = await done;
-		expect(out).toEqual({ programs: 2, ready: true, how: 'spread' });
+		expect(out).toMatchObject({ programs: 2, ready: true, how: 'spread' });
 		expect(r.log.filter((e) => e[0] === 'compile').map((e) => e[2])).toEqual([main, main]);
 		expect(r.log.filter((e) => e[0] === 'use').length).toBe(2);
 		expect(r.getRenderTarget()).toBe(null); // the previous target is back
@@ -99,7 +99,7 @@ describe('warmPrograms (joiner-avatar-precompile)', () => {
 		const r = fakeRenderer({ parallel: true, readyAfter: 2 });
 		const done = warmPrograms(r, stand(), cam, scene);
 		frame(scene, null);
-		expect(await done).toEqual({ programs: 2, ready: true, how: 'parallel' });
+		expect(await done).toMatchObject({ programs: 2, ready: true, how: 'parallel' });
 		expect(r.log.filter((e) => e[0] === 'use').length).toBe(2);
 	});
 

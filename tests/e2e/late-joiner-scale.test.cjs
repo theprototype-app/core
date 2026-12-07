@@ -407,7 +407,7 @@ h.run(async () => {
 				const m = F.marks[k];
 				if (!m) return { drawn: false };
 				const lt = (/** @type {any} */ (window).__lj?.ltAt ?? []).map((x) => x.split(':').map(Number)).find(([s0, d]) => s0 <= m.t && m.t <= s0 + d);
-				return { drawn: true, t: m.t, lt: lt ? lt[1] : 0, by: m.by, drew: m.drew.join(' '), newProgs: m.newProgs, warmed: (() => { try { return Object.values(window.__tp.test.v1.avatars.avatarsDebug()).map((a) => a?.warmed); } catch { return 'n/a'; } })(), links: F.links.filter((f) => f === m.fr).length, firstUses: F.uses.filter((f) => f === m.fr).length, linksBefore: F.links.filter((f) => f < m.fr).length };
+				return { drawn: true, t0: Math.round((/** @type {any} */ (window).__lj?.t0) ?? 0), t: m.t, lt: lt ? lt[1] : 0, by: m.by, drew: m.drew.join(' '), newProgs: m.newProgs, warmed: (() => { try { return Object.values(window.__tp.test.v1.avatars.avatarsDebug()).map((a) => a?.warmed); } catch { return 'n/a'; } })(), links: F.links.filter((f) => f === m.fr).length, firstUses: F.uses.filter((f) => f === m.fr).length, linksBefore: F.links.filter((f) => f < m.fr).length };
 			}, key);
 		};
 		const avatarFirst = await firstOf('avatar');

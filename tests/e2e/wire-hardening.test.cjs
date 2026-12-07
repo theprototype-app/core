@@ -30,6 +30,17 @@ h.run(async () => {
 		timeout: 30000
 	});
 
+	// A build with the cloud plugin (production) gates every message type from a peer that is not in the session
+	// (cloudHooks.canApply, the capability provider): this suite's stub 'badpeer1' is a stranger there, so its
+	// `move` never applies and an unknown type is dropped at the gate before the wire counters see it. The
+	// validator runs first for the known types, so those rows are unchanged. On a gated build the two rows
+	// that need a message to LAND assert the refusal instead (the same detection as load-check).
+	const gated = await page.evaluate(() => {
+		const c = window.__tp?.test.v1.cloudHooks;
+		return !!c && c.hasCapabilityProvider() && c.canApply('badpeer1', 'move') === false;
+	});
+	if (gated) console.log('NOTE gated build (capability provider refuses a stranger): a stub sender\'s move is refused, an unknown type is dropped before the counters');
+
 	// a real object to aim `move` at
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 	await page.waitForTimeout(700);
@@ -78,8 +89,12 @@ h.run(async () => {
 		return { pos: o.position.toArray(), finite: o.position.toArray().every(Number.isFinite) };
 	}, uuid);
 	h.check(
-		moved.pos[0] === 3 && moved.pos[1] === 4 && moved.pos[2] === 5,
-		`the connection survived every hostile message — the valid move still applied (${moved.pos})`
+		gated
+			? moved.pos.every((n) => n === 0)
+			: moved.pos[0] === 3 && moved.pos[1] === 4 && moved.pos[2] === 5,
+		gated
+			? `a stranger's valid move is refused by the capability gate of this build (${moved.pos})`
+			: `the connection survived every hostile message — the valid move still applied (${moved.pos})`
 	);
 	h.check(moved.finite, 'and the object never holds a non-finite coordinate');
 
@@ -99,8 +114,10 @@ h.run(async () => {
 		`null, a string and a number are all rejected on SHAPE (${JSON.stringify(errs.find((e) => e.type === 'shape'))})`
 	);
 	h.check(
-		kinds.includes('unknown:zzz-not-a-real-type'),
-		`an unknown type is counted rather than falling through (${kinds.filter((k) => k.startsWith('unknown')).join(',')})`
+		gated ? !kinds.some((k) => k.startsWith('unknown')) : kinds.includes('unknown:zzz-not-a-real-type'),
+		(gated
+			? 'an unknown type from a stranger is dropped at the capability gate, not counted ('
+			: 'an unknown type is counted rather than falling through (') + kinds.filter((k) => k.startsWith('unknown')).join(',') + ')'
 	);
 	for (const t of ['invalid:hosts', 'invalid:userdata', 'invalid:locked'])
 		h.check(kinds.includes(t), `a malformed structural message is refused before its applier: ${t}`);

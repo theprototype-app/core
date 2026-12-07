@@ -1,7 +1,8 @@
 // agentchat-via-host, MIXED VERSIONS: forwarding only between pages that announce it (the `af` capability).
 // A page "on an older version" is a page that dials without the flag (localStorage debugCapsOff = 'af').
 // Session X: the host, a person, Voice (current) and Elder (older), a star (no link between the agents).
-//   1  Voice's message for Elder: the host sends Elder NO forwarded copy; Elder takes nothing
+//   1  Voice's message for Elder: the host sends Elder NO forwarded copy; Elder takes nothing. Voice is told it was
+//      not delivered: one notice (an id and one fixed word), in status and in its next wait_for_message
 //   2  Elder's request to forward is refused too; Voice takes nothing
 //   3  control: the same two current pages do pass a message (Voice -> Fresh), so the path is live
 //   4  receiver scope: a forwarded copy on a PERSON's page is dropped (nothing in its agent chat); the same
@@ -104,6 +105,7 @@ const watchHost = (page) =>
 		const w = /** @type {any} */ (window);
 		w.__sentChat = w.__sentChat || [];
 		w.__askedForward = w.__askedForward || [];
+		w.__notices = w.__notices || [];
 		const hook = () => {
 			let pc;
 			window.__tp.test.v1.peers.subscribe((x) => (pc = x))();
@@ -112,6 +114,7 @@ const watchHost = (page) =>
 				c.__watched = true;
 				const send = c.send.bind(c);
 				c.send = (m, ...rest) => {
+					if (m && m.type === 'agentchat' && m.refused !== undefined) w.__notices.push({ to: id.toLowerCase(), msg: { ...m } });
 					if (m && m.type === 'agentchat' && typeof m.text === 'string') w.__sentChat.push({ to: id.toLowerCase(), text: m.text, relayed: m.relayed === true });
 					return send(m, ...rest);
 				};
@@ -125,6 +128,7 @@ const watchHost = (page) =>
 	});
 const sentChat = (page) => page.evaluate(() => /** @type {any} */ (window).__sentChat ?? []);
 const askedForward = (page) => page.evaluate(() => /** @type {any} */ (window).__askedForward ?? []);
+const sentNotices = (page) => page.evaluate(() => /** @type {any} */ (window).__notices ?? []);
 const relayStats = (page) => page.evaluate(() => window.__tp.test.v1.agentChat.chatRelayStats());
 const chatStateText = (page) =>
 	page.evaluate(() => {
@@ -178,12 +182,19 @@ h.run(async () => {
 		console.log('\n=== 1. an older page is never sent a forwarded copy ===');
 		const before1 = await relayStats(A.page);
 		const w1 = takes(Elder.client, 10);
+		const told1 = takes(Voice.client, 30);
 		const sent1 = await say(Voice.client, { to: Elder.id, text: 'for the older page' });
 		const got1 = await w1;
+		const note1 = await told1;
 		await h.eventually(() => relayStats(A.page), (s) => (s.why['target older'] ?? 0) > (before1.why['target older'] ?? 0), '1. the host refused it: the target did not announce the capability', 20000);
 		const out1 = (await sentChat(A.page)).filter((m) => m.to === Elder.id && (m.relayed || /for the older page/.test(m.text)));
 		h.check(out1.length === 0, '1. the host sent Elder no forwarded copy: ' + short(out1));
 		h.check(!got1?.text, '1. Elder took nothing: ' + short(got1) + ' (the send said ' + short(sent1) + ')');
+		h.check(note1?.kind === 'notice' && note1?.notSent === sent1.id && lower(note1?.to) === Elder.id && note1?.held === false && /not delivered/i.test(note1?.text ?? ''), '1. Voice is told by wait_for_message: ' + short(note1));
+		const chat1 = json(await call(Voice.client, 'status')).session?.chat;
+		h.check(chat1?.notSent?.length === 1 && chat1.notSent[0].id === sent1.id, '1. status lists the message as not sent: ' + short(chat1?.notSent));
+		const notices = await sentNotices(A.page);
+		h.check(notices.length === 1 && notices[0].to === Voice.id && JSON.stringify(Object.keys(notices[0].msg).sort()) === '["id","refused","type"]' && notices[0].msg.refused === 'unreachable' && notices[0].msg.id === sent1.id, '1. one notice, to Voice only, an id and the one word: ' + short(notices));
 
 		console.log('\n=== 2. an older page cannot ask for a forward either ===');
 		const before2 = await relayStats(A.page);
@@ -196,6 +207,7 @@ h.run(async () => {
 		h.check(!got2?.text, '2. Voice took nothing: ' + short(got2));
 		const out2 = (await sentChat(A.page)).filter((m) => /from the older page/.test(m.text));
 		h.check(out2.length === 0, '2. the host sent that text to nobody: ' + short(out2));
+		h.check((await sentNotices(A.page)).every((n) => n.to !== Elder.id), '2. the older sender is sent no notice');
 
 		console.log('\n=== 3. control: two current pages still pass a message through the host ===');
 		const w3 = takes(Fresh.client, 30);

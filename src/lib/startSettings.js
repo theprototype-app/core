@@ -1,0 +1,49 @@
+// roadmap 112 'Starts by rule' — the SMALL half of the start rule: what a start mark and the scene's start settings
+// are. A leaf (imports nothing) so the boot modules (scenePhysics, playSettings, playStart) can read it; the rule
+// itself is startRule.js, in the lazy spawn chunk.
+
+/** @typedef {'ring' | 'slots' | 'random' | 'team'} StartRule */
+/** @type {StartRule[]} */
+export const START_RULES = ['ring', 'slots', 'random', 'team'];
+/** the most teams a scene can have */
+export const MAX_TEAMS = 8;
+/** how far below the world a walker falls before it is put back on its start (m; the VR walker's rule since 30b) */
+export const FALL_DEPTH = -50;
+
+/** @param {any} v @returns {v is StartRule} */
+export const isStartRule = (v) => START_RULES.includes(v);
+
+/**
+ * An object's start mark: `true` (before 1.98) or `{team?, order?}`. Null = not a start point.
+ * @param {any} v @returns {{team: number, order: number | null} | null} team 0 = any team
+ */
+export function normalizeStartMark(v) {
+	if (v === true) return { team: 0, order: null };
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+	const team = Math.floor(Number(v.team));
+	const order = v.order == null || v.order === '' ? NaN : Number(v.order);
+	return { team: team >= 1 && team <= MAX_TEAMS ? team : 0, order: Number.isFinite(order) ? order : null };
+}
+
+/** what a mark is saved as: `true` while it says nothing more (so an older build reads it) @param {any} v */
+export function startMarkValue(v) {
+	const m = normalizeStartMark(v);
+	if (!m) return undefined;
+	if (!m.team && m.order == null) return true;
+	return { ...(m.team ? { team: m.team } : {}), ...(m.order != null ? { order: m.order } : {}) };
+}
+
+/**
+ * The scene's start settings (`play.starts`). Absent = `{rule: 'ring', teams: 2, fall: FALL_DEPTH}`: every older scene.
+ * `fall: null` switches the fall respawn off.
+ * @param {any} v @returns {{rule: StartRule, teams: number, fall: number | null}}
+ */
+export function normalizeStarts(v) {
+	const teams = Math.floor(Number(v?.teams));
+	const fall = v?.fall === null || v?.fall === false ? null : Number(v?.fall);
+	return {
+		rule: isStartRule(v?.rule) ? v.rule : 'ring',
+		teams: teams >= 2 && teams <= MAX_TEAMS ? teams : 2,
+		fall: fall === null ? null : Number.isFinite(fall) && fall < 0 ? Math.max(-10000, fall) : FALL_DEPTH
+	};
+}

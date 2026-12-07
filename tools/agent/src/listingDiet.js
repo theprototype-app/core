@@ -287,3 +287,42 @@ export function shareFields(actions) {
 		])
 	};
 }
+
+/**
+ * listing-headroom (1.95): a field text the listing already carries is not sent twice. A field whose NAME and
+ * (shortened) text both repeat a field met earlier in the walk is listed bare: its type, enum, required and
+ * structure stay, only the repeated prose goes. `seen` (name -> texts) carries over between calls, so one tool
+ * can be walked against another first (update_objects after create_objects, LIKE_FIELDS). Consent texts stay
+ * whole wherever they repeat (rule 5). The fine schema keeps every text: what_can_you_do {tool} answers it.
+ * @param {any} schema @param {Map<string, Set<string>>} [seen] filled in as it walks @returns {any}
+ */
+export function bareRepeats(schema, seen = new Map()) {
+	/** @param {any} s @returns {any} */
+	const walk = (s) => {
+		if (Array.isArray(s)) return s.map(walk);
+		if (!s || typeof s !== 'object') return s;
+		/** @type {Record<string, any>} */
+		const out = {};
+		for (const [k, v] of Object.entries(s)) {
+			if (k !== 'properties' || !v || typeof v !== 'object' || Array.isArray(v)) {
+				out[k] = walk(v);
+				continue;
+			}
+			out[k] = Object.fromEntries(
+				Object.entries(v).map(([name, f]) => {
+					const text = f?.description;
+					if (typeof text !== 'string' || CONSENT.test(text)) return [name, walk(f)];
+					const texts = seen.get(name) ?? new Set();
+					if (!texts.has(text)) {
+						seen.set(name, texts.add(text));
+						return [name, walk(f)];
+					}
+					const { description: _d, ...rest } = f;
+					return [name, walk(rest)];
+				})
+			);
+		}
+		return out;
+	};
+	return walk(schema);
+}

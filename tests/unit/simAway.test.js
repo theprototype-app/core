@@ -51,7 +51,9 @@ describe('stepperSilent: a stepper whose link is up but whose page stopped', () 
 	it('not yet at the limit', () => expect(stepperSilent({ ...base, heardAt: now - SILENT_MS })).toBe(false));
 	it('a closed link is the reconnect window\'s business, not this rule\'s', () => expect(stepperSilent({ ...base, linkOpen: false })).toBe(false));
 	it('a stepper that never beat (an older build) is never judged', () => expect(stepperSilent({ ...base, beats: 0 })).toBe(false));
-	it('a paused run is not silence', () => expect(stepperSilent({ ...base, paused: true })).toBe(false));
+	// host-away-cards: was 'a paused run is not silence' (false). A paused stepper beats on its timer every round, so a
+	// paused page frozen before its handler ran goes quiet too and is judged like a running one (hostAwayCards.test.js)
+	it('a paused run is judged like a running one', () => expect(stepperSilent(/** @type {any} */ ({ ...base, paused: true }))).toBe(true));
 	it('a hidden judge does not judge', () => expect(stepperSilent({ ...base, selfHidden: true })).toBe(false));
 	it('a judge whose own timer stalled skips the round', () => {
 		expect(stepperSilent({ ...base, roundLateMs: JUDGE_LATE_MS + 1 })).toBe(false);

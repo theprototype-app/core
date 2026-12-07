@@ -14,7 +14,8 @@
 //      "I stepped" every vote round (`simulate` + `beat`, sent only when a step really ran); a spectator that heard
 //      a beat from this stepper and then nothing for SILENT_MS, with the link still open, treats it as gone and runs
 //      the ordinary succession. Never judged by a peer that is itself hidden or whose own timer just stalled, and
-//      never against a stepper that never beat (an older build).
+//      never against a stepper that never beat (an older build). host-away-cards: a PAUSED stepper is judged too: it
+//      beats every round on its timer, and a page frozen before its handler ran stops those beats like any other.
 //   3. THE EPOCH (`epochVerdict`, `nextEpoch`). Every start of stepping carries a counter one above the highest this
 //      peer has seen. A woken page still believes it steps: the HIGHER epoch keeps the world, whatever the ids, so
 //      the old stepper yields to its successor instead of rewinding the game; equal or absent epochs fall back to
@@ -87,14 +88,15 @@ function rank(v) {
 
 /**
  * Is the stepper we watch silent (its page frozen or its frames stopped) although its link is up?
- * @param {{now: number, heardAt: number, beats: number, linkOpen: boolean, paused?: boolean, selfHidden?: boolean,
+ * @param {{now: number, heardAt: number, beats: number, linkOpen: boolean, selfHidden?: boolean,
  *   roundLateMs?: number}} s `heardAt` = its last beat or body move; `beats` = how many beats it ever sent
  * @returns {boolean}
  */
 export function stepperSilent(s) {
 	if (!s || !s.linkOpen || s.selfHidden === true) return false;
 	if (!(s.beats > 0) || !(s.heardAt > 0)) return false; // an older build never beats: never judged
-	if (s.paused === true) return false; // a paused run steps nothing and its stepper beats on a timer only
+	// host-away-cards: a PAUSED run is judged like a running one. It steps nothing, but its stepper beats every round on
+	// its timer (all beating builds do, paused or not), so a frozen paused page goes quiet the same way.
 	if ((s.roundLateMs ?? 0) > JUDGE_LATE_MS) return false; // we were the one stalled
 	return s.now - s.heardAt > SILENT_MS;
 }

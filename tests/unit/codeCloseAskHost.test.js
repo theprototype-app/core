@@ -74,7 +74,7 @@ describe('askCloseCode waits for the Code window to mount', () => {
 			await vi.advanceTimersByTimeAsync(3900);
 			expect(answered).toBe(null); // still waiting for the window
 			await vi.advanceTimersByTimeAsync(200);
-			expect(answered).toBe(true); // gave up: the layout goes on, no stuck promise
+			expect(answered).toBe('unasked'); // gave up: no stuck promise, and never a yes nobody gave (fable-read-931)
 		} finally {
 			vi.useRealTimers();
 		}

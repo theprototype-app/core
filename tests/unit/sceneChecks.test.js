@@ -118,7 +118,7 @@ describe('sceneChecks: the embed page list (embed-followups)', () => {
 		expect(one).toEqual([expect.objectContaining({ id: 'scene-embed-waiting', severity: 'warn', title: 'A page is waiting for your Confirm: https://shop.example', fix: { name: 'scene-open-embed', label: 'Open the embed settings' } })]);
 		const two = await check({ embed: { live: [], waiting: ['https://a.example', 'http://localhost:3000'] } });
 		expect(two[0].title).toBe('2 pages are waiting for your Confirm');
-		expect(two[0].items.map((i) => i.label)).toEqual(['https://a.example', 'http://localhost:3000']);
+		expect((two[0].items ?? []).map((i) => i.label)).toEqual(['https://a.example', 'http://localhost:3000']);
 		// a waiting local page is not yet live: only the waiting row speaks
 		expect(ids(two)).toEqual(['scene-embed-waiting']);
 		expect(await check({ embed: null })).toEqual([]);

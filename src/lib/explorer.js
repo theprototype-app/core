@@ -38,10 +38,13 @@ export function maxItemBytes(kind) {
  * ephemeral session) refuses a Blob or File in IndexedDB ("Error preparing Blob/File data to be stored"), while an
  * ArrayBuffer is kept everywhere. The type and name ride beside the bytes. Written by every library write (writeItemNow,
  * updateItemBytes, replaceItemBytes: a drop, an import, a peer pull, a moment); every read goes through `blobFromStored`, which also passes an older stored Blob through.
- * @param {ArrayBuffer} buffer @param {string | undefined} type @param {string} name
+ * @param {ArrayBuffer | ArrayBufferView} buffer @param {string | undefined} type @param {string} name
  */
 export function storedBytes(buffer, type, name) {
-	return { bytes: buffer, type: type ?? '', name: String(name ?? '') };
+	// 195-reds-fix: a caller may hold a typed array (addItemFromBytes(Uint8Array)); since #929 every library write lands
+	// here, and a stored VIEW read back as no file (blobFromStored wants an ArrayBuffer): keep exactly its bytes
+	const bytes = ArrayBuffer.isView(buffer) ? buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) : buffer;
+	return { bytes, type: type ?? '', name: String(name ?? '') };
 }
 
 /** @param {any} v */
@@ -130,6 +133,8 @@ export function blobFromStored(v) {
 	if (v == null) return null;
 	if (typeof Blob !== 'undefined' && v instanceof Blob) return v;
 	if (isArrayBuffer(v?.bytes)) return new Blob([v.bytes], v.type ? { type: v.type } : undefined);
+	// a view written before 195-reds-fix normalised it (a 1.95 int build) still reads
+	if (ArrayBuffer.isView(v?.bytes)) return new Blob([v.bytes], v.type ? { type: v.type } : undefined);
 	// a Blob from another realm (a test's idb fake) still reads
 	if (typeof v?.arrayBuffer === 'function' && typeof v?.size === 'number') return v;
 	return null;

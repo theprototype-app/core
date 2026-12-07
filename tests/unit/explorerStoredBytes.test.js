@@ -158,4 +158,13 @@ describe('every library write is kept where IndexedDB refuses a Blob', () => {
 		expect(explorer.storedValueBytes({ a: 1 })).toBe(7);
 		expect(explorer.storedValueBytes(new Uint8Array(300))).toBe(300);
 	});
+	it('14. (195-reds-fix) a typed array is kept as exactly its bytes and reads back as a file (addItemFromBytes(Uint8Array))', async () => {
+		const whole = new Uint8Array([9, 8, 1, 2, 3, 7]);
+		const view = whole.subarray(2, 5);
+		const stored = explorer.storedBytes(view, 'audio/wav', 'tone.wav');
+		expect(Object.prototype.toString.call(stored.bytes)).toBe('[object ArrayBuffer]');
+		expect(await bytesOf(explorer.blobFromStored(stored))).toEqual([1, 2, 3]);
+		// a view stored by a build before the fix still reads
+		expect(await bytesOf(explorer.blobFromStored({ bytes: view, type: 'audio/wav', name: 'tone.wav' }))).toEqual([1, 2, 3]);
+	});
 });

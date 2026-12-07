@@ -30,11 +30,56 @@ if (!proto[KEY]) {
 	proto.toJSON = function (meta) {
 		const data = toJSON.call(this, meta);
 		if (data && 'attenuationDistance' in data && !Number.isFinite(data.attenuationDistance)) delete data.attenuationDistance;
-		// r187 renamed the film thickness pair to ...Minimum / ...Maximum. Builds and peers on r186
-		// read only the old array, so keep writing it beside the new keys (r187 reads either).
-		if (data && data.iridescenceThicknessMinimum !== undefined && data.iridescenceThicknessMaximum !== undefined)
-			data.iridescenceThicknessRange = [data.iridescenceThicknessMinimum, data.iridescenceThicknessMaximum];
+		if (data) asR186Material(data);
 		return data;
+	};
+}
+
+// r187-reds: SAVES STAY BYTE-STABLE ACROSS THE r187 BUMP. r187's toJSON writes fields r186 never
+// wrote: diffuseRoughness on every physical material, the film thickness pair as ...Minimum /
+// ...Maximum (r186 wrote one ...Range array, and r186 builds and peers read only that), a
+// Texture's mipmapsAutoUpdate and a LightShadow's mapType. At their defaults they change nothing a
+// reader shows (a missing key IS that default on r187, and r186 knows no other), so they are left
+// out and a scene saved on r187 is the same bytes as on r186: no false "changed" on a scene
+// signature, no churn in a file diff, an old build reads what it always read. A value someone
+// set (diffuseRoughness 0.4, a float shadow map) is kept.
+/** @param {any} data */
+function asR186Material(data) {
+	if (data.diffuseRoughness === 0 && data.diffuseRoughnessMap === undefined) delete data.diffuseRoughness;
+	const lo = data.iridescenceThicknessMinimum;
+	const hi = data.iridescenceThicknessMaximum;
+	if (lo === undefined || hi === undefined) return;
+	// rebuild in key order, the array where r186 put it (r187 reads ...Range as the deprecated alias)
+	const entries = Object.entries(data);
+	for (const [k] of entries) delete data[k];
+	for (const [k, v] of entries) {
+		if (k === 'iridescenceThicknessMinimum') data.iridescenceThicknessRange = [lo, hi];
+		else if (k !== 'iridescenceThicknessMaximum') data[k] = v;
+	}
+}
+
+const TEX_KEY = '__tpR186Json';
+const texProto = /** @type {any} */ (THREE.Texture.prototype);
+if (!texProto[TEX_KEY]) {
+	texProto[TEX_KEY] = true;
+	const toJSON = texProto.toJSON;
+	/** @this {any} @param {any} meta */
+	texProto.toJSON = function (meta) {
+		const out = toJSON.call(this, meta);
+		if (out && out.mipmapsAutoUpdate === true) delete out.mipmapsAutoUpdate;
+		return out;
+	};
+}
+
+const shadowProto = /** @type {any} */ (THREE.LightShadow.prototype);
+if (!shadowProto[TEX_KEY]) {
+	shadowProto[TEX_KEY] = true;
+	const toJSON = shadowProto.toJSON;
+	/** @this {any} */
+	shadowProto.toJSON = function () {
+		const out = toJSON.call(this);
+		if (out && out.mapType === THREE.UnsignedByteType) delete out.mapType;
+		return out;
 	};
 }
 

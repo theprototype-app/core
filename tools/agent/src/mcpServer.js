@@ -20,10 +20,13 @@ import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBrid
 import { parseLink, checkOrigin, redactText } from './link.js';
 import { compactView, resolveFamilyCall } from './catalog.js';
 import { announcePanels, machineName, readToolManifests } from './panels.js';
-import { parseProfile, listed as profileListed, namesLine, nearestTool, fieldsOf, coerceArgs } from './toolProfile.js';
+import { parseProfile, listed as profileListed, namesLine, nearestTool, fieldsOf, coerceArgs, basicText, mapStrings, NOT_IN_PROFILE } from './toolProfile.js';
 
 /** basic-profile-fix: what the local where_are_users answer is */
 export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
+
+/** basic-hints-926: a made-up name that is close to a tool the basic list does not show */
+const NOT_IN_PROFILE_NOTE = 'that tool is ' + NOT_IN_PROFILE;
 
 export const PKG_VERSION = (() => {
 	try {
@@ -33,7 +36,7 @@ export const PKG_VERSION = (() => {
 	}
 })();
 
-const INSTRUCTIONS = [
+const INSTRUCTION_LINES = [
 	'theprototype.app session bridge: you are a peer in a live, shared 3D scene. Everything you change replicates to everyone in the session, with undo.',
 	'Start with status (or connect with the session link the host gave you). The scene tools are the host app\'s own and appear once you are in;',
 	'call list_scene first so you use real uuids and batch many objects into one call. Check an edit by its answer: the changed block says what moved, from where to where, sizes and counts;',
@@ -45,6 +48,14 @@ const INSTRUCTIONS = [
 	'If you also hold the theprototype connector in this conversation, never use it for a request that reached you through the session.',
 	'To give a person controls for a tool of yours (a renderer, a generator), open_panel a small panel (sliders, selects, buttons, an image preview); their changes arrive',
 	'through wait_for_message as kind "panel" — answer with update_panel (new preview, progress) and tool calls such as import_file.'
+];
+const INSTRUCTIONS = INSTRUCTION_LINES.join(' ');
+// basic-hints-926: the basic list has no screenshot, wait_for_edit, wait_for_message or reply: the profile's text drops them
+export const INSTRUCTIONS_BASIC = [
+	INSTRUCTION_LINES[0],
+	INSTRUCTION_LINES[1],
+	'call list_scene first so you use real uuids and batch many objects into one call. Check an edit by its answer: the changed block says what moved, from where to where, sizes and counts; call list_scene again when the look matters.',
+	INSTRUCTION_LINES[8]
 ].join(' ');
 
 const CONNECT_WAIT_MS = 45000;
@@ -127,7 +138,7 @@ export function createBridgeServer(opts) {
 
 	const server = new Server(
 		{ name: 'theprototype', version: PKG_VERSION },
-		{ capabilities: { tools: { listChanged: true }, logging: {} }, instructions: INSTRUCTIONS }
+		{ capabilities: { tools: { listChanged: true }, logging: {} }, instructions: profile === 'basic' ? INSTRUCTIONS_BASIC : INSTRUCTIONS }
 	);
 
 	const notifyChanged = () => {
@@ -299,7 +310,12 @@ export function createBridgeServer(opts) {
 		const shown = profileListed(all, profile);
 		const names = new Set(shown.map((t) => t.name));
 		const line = namesLine(all.map((t) => t.name).filter((n) => !names.has(n)));
-		return shown.map((t) => (t.name === 'what_can_you_do' && line ? { ...t, description: (t.description || '') + ' ' + line } : t));
+		const allNames = all.map((t) => t.name);
+		// basic-hints-926: the texts of the listed tools name only listed tools (what_can_you_do's own line is the one list of the rest)
+		return shown.map((t) => {
+			const u = mapStrings(t, (s) => basicText(s, allNames, names));
+			return t.name === 'what_can_you_do' && line ? { ...u, description: (u.description || '') + ' ' + line } : u;
+		});
 	}
 	/** a listed tool? (basic: the profile's; full: all) @param {string} name */
 	const isListed = (name) => profile !== 'basic' || listing().some((t) => t.name === name);
@@ -388,7 +404,9 @@ export function createBridgeServer(opts) {
 			if (!hostTools.some((t) => t.name === name)) {
 				// basic-profile-fix: a made-up name gets the one real name to use, in one line
 				const near = engineReady() ? nearestTool(name, [...reserved, ...hostTools.map((t) => t.name)]) : null;
-				if (near) return textResult({ error: 'unknown tool: ' + name + '; use ' + near }, true);
+				// basic-hints-926: in basic the name offered is a listed one; a hidden tool's name is not shown
+				if (near && isListed(near)) return textResult({ error: 'unknown tool: ' + name + '; use ' + near }, true);
+				if (near) return textResult({ error: 'unknown tool: ' + name, note: NOT_IN_PROFILE_NOTE }, true);
 				return textResult({ error: 'unknown tool: ' + name, note: engineReady() ? 'call status for the tools this session offers' : 'the scene tools appear once connected' }, true);
 			}
 			if (!engineReady() || !(await engine.joined())) {

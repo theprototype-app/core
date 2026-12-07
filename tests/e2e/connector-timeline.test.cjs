@@ -132,12 +132,14 @@ h.run(async () => {
 	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
 	const undoDepth = () => pa.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.length; });
 	const animOf = (page, uuid) => page.evaluate((u) => { let m; window.__tp.test.v1.animationPreview.animations.subscribe((v) => (m = v))(); const set = m[u]; return set ? JSON.stringify(Object.values(set.clips).map((c) => [c.name, c.duration, c.loop, c.tracks.map((t) => [t.channel, t.keys.map((k) => [k.t, Math.round(k.v * 1e4) / 1e4])])])) : null; }, uuid);
-	// a sequence document minus the per-item merge stamps (sequenceMerge.stripStamps, mirrored)
+	// a sequence document minus the per-item merge stamps (sequenceMerge.stripStamps, mirrored), keys sorted
 	const plain = (json) => {
 		if (!json) return json;
 		const { metaAt: _m, orderAt: _o, gone: _g, stampedAt: _s, resetAt: _r, ...d } = JSON.parse(json);
 		d.tracks = (d.tracks ?? []).map(({ at: _a, ...t }) => (Array.isArray(t.items) ? { ...t, items: t.items.map(({ at: _b, ...it }) => it) } : t));
-		return JSON.stringify(d);
+		// keys sorted: a merge writes the fields name-first, a local write id-first
+		const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+		return JSON.stringify(sorted(d));
 	};
 	const seqOf = (page, id) => page.evaluate((i) => { let m; window.__tp.test.v1.sequences.sequences.subscribe((v) => (m = v))(); const d = m[i]; return d ? JSON.stringify({ ...d, changedAt: 0 }) : null; }, id);
 

@@ -19,7 +19,9 @@ import { globalScene, globalRenderer, isVRMode } from '../stores/sceneStore';
 import { agentPanels, focusedPanel, changeControl, pressControl, closeAgentPanel, canUse, panelByKey } from './agentPanels.js';
 import { controlById } from './agentPanelCore.js';
 import { drawAgentPanel, pressResult, hitAt, VR_PANEL_PX, VR_PANEL_M } from './agentPanelVRDraw.js';
-import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel, controllerIndexFor, hapticPulse } from './vrControls';
+import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel } from './vr/hooks.js';
+import { controllerIndexFor } from './vr/core.js';
+import { hapticPulse } from './vr/haptics.js';
 import { followYaw } from './vrGamePanel';
 import { actionPressed } from './vr/bindings.js';
 

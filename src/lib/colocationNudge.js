@@ -35,7 +35,7 @@ import {
 	applyRoomAlignment,
 	NUDGE_ZERO
 } from './colocation';
-import { registerVRFrameHook } from './vrControls';
+import { registerVRFrameHook } from './vr/hooks.js';
 import { registerVRMenuEntry } from './vrRadialMenu';
 import { getInput } from './inputRuntime';
 import { calibrating } from './colocationCalibrate';

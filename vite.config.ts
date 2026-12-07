@@ -435,6 +435,9 @@ export default defineConfig({
 						// recordings (the first one saved or listed) and the bake
 						// budget / signatures (a bake runs or a baked scene applies). Small, so ONE lazy file (5 files -> 1).
 						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|recording[\\/]recordingCore|bake[\\/]bakeRecordCore)\.js$/ },
+						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
+						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
+						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

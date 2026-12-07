@@ -10,6 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// the fake trees below run suites with no browser: they pass on a remote-only host too (scripts/ci/battery-host.cjs)
+process.env.BATTERY_REMOTE_ONLY = '0';
+
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
 const { skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, deskEntries, classify } = require(TOOL);
@@ -112,7 +115,7 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 		const root = path.join(d, 'tree');
 		fs.mkdirSync(path.join(root, 'tests/e2e'), { recursive: true });
 		fs.mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
-		for (const f of ['battery-desk.cjs', 'battery.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
+		for (const f of ['battery-desk.cjs', 'battery.cjs', 'battery-host.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
 		const marks = path.join(d, 'marks');
 		fs.mkdirSync(marks);
 		const mark = (/** @type {string} */ n) => `require('fs').appendFileSync(${JSON.stringify(path.join(marks, n))}, (process.env.APP_URL || '-') + '\\n');`;

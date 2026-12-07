@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { remoteOnlyHost, onGpuSlot, REFUSED } = require('./battery-host.cjs');
 const quarantine = require('./quarantine.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -308,6 +309,11 @@ async function run(argv) {
 	const ciOpt = ciOptional(b);
 	const byTag = mine.filter((n) => !(n in b.optional) && n in ciOpt);
 	if (byTag.length) console.log(`[battery] optional on this runner by tag (${byTag.length}): ${byTag.map((n) => `${n} — ${ciOpt[n]}`).join('; ')}`);
+	// a host with no GPU for its own browser starts no browser suite off a GPU slot (battery-host.cjs)
+	if (remoteOnlyHost() && !onGpuSlot() && mine.some((n) => !b.desk?.['no-browser']?.includes(n))) {
+		console.log(REFUSED);
+		process.exit(97);
+	}
 	// the suites' own default is a hosts-file origin: say where the app is
 	const url = (process.env.APP_URL ||= `https://localhost:${port}/`);
 	let server = argv.includes('--serve') && mine.length ? await serve(port, path.join(out, 'logs', 'dev-server.log')) : null;

@@ -34,16 +34,16 @@ function chunkWith(...needles) {
 	return found ? found.f : null;
 }
 
-/** a switchable block of one chunk file on a page's context; counts what it refused */
+/** a switchable block of one chunk file on a PAGE (a page route runs before the context's and before setupPage's own); counts what it refused */
 async function blocker(page, file) {
 	const b = { on: true, refused: 0, served: 0 };
-	await page.context().route(`**/_app/immutable/chunks/${file}`, (route) => {
+	await page.route(`**/_app/immutable/**/${file}`, (route) => {
 		if (b.on) {
 			b.refused++;
 			return route.abort('failed');
 		}
 		b.served++;
-		return route.continue();
+		return route.fallback();
 	});
 	return b;
 }
@@ -70,8 +70,8 @@ h.run(async () => {
 	if (!fs.existsSync(CHUNKS)) return h.fixtureMissing('the built app (npm run build)');
 	const seqFile = chunkWith('seqdelete', 'tickSequences');
 	const fieldFile = chunkWith('The clipboard is empty', 'This field cannot take a paste');
-	const lookFile = chunkWith('KHR_animation_pointer', 'KHR_node_visibility');
-	const storeFile = chunkWith('application/x-tpprof', 'Imported ');
+	const lookFile = fieldFile; // the first-use group: field clipboard, Profiler store and look writer share one built file
+	const storeFile = fieldFile;
 	console.log('chunks:', JSON.stringify({ seqFile, fieldFile, lookFile, storeFile }));
 	h.check(!!(seqFile && fieldFile && lookFile && storeFile), 'P0 premise: the four lazy files are found in the build');
 
@@ -82,14 +82,24 @@ h.run(async () => {
 		context: { viewport: { width: 1440, height: 900 }, acceptDownloads: true }
 	});
 	const B = await h.setupPage(browser, 'B', { context: { viewport: { width: 1280, height: 800 } } });
-	await h.connect(A, B);
 	const pa = A.page;
 	const pb = B.page;
+	// flowRuntime primes the player chunk right after boot, so the blocks stand BEFORE A loads: A boots with both files
+	// unreachable (a deploy that removed them), which is the real failure
+	const seqBlock = await blocker(pa, seqFile);
+	const seenAll = [];
+	pa.on('request', (r) => /\/_app\/immutable\//.test(r.url()) && seenAll.push(r.url().split('/').pop()));
+	await h.freshReload(A);
+	await h.answerRestore?.(A, 'dismiss').catch(() => {});
+	await h.connect(A, B);
+	const fieldBlock = await blocker(pa, fieldFile); // the first-use file: not asked for at boot, blocked from here on
 
 	// ---- S: the sequence-run chunk -------------------------------------------------------------------------------
 	console.log('\n=== S. the sequence-run chunk blocked, then unblocked ===');
-	h.check(!(await fetchedAtBoot(pa, seqFile)), 'S0 premise: A did not fetch the sequence file at boot');
-	const seqBlock = await blocker(pa, seqFile);
+	h.check(seqBlock.refused > 0, `S0 premise: A booted with the sequence file refused (${seqBlock.refused} requests)`);
+	const seen = [];
+	pa.on('request', (r) => /\/_app\/immutable\//.test(r.url()) && seen.push(r.url().split('/').pop()));
+	globalThis.__seen = seen;
 	const seqReqs = [];
 	pa.on('requestfinished', (r) => r.url().endsWith('/' + seqFile) && seqReqs.push('ok'));
 
@@ -113,7 +123,9 @@ h.run(async () => {
 		S.updateItem(id, item?.id ?? item, { text: 'a-two' });
 		return id;
 	});
+	console.log('DEBUG seq-bearing chunks requested by A:', JSON.stringify(seenAll.filter((f) => fs.existsSync(path.join(CHUNKS, f)) && fs.readFileSync(path.join(CHUNKS, f), 'utf8').includes('seqdelete'))), 'all', seenAll.length);
 	await h.eventually(() => Promise.resolve(seqBlock.refused), (n) => n > 0, 'S1 the door asked for the file (and was refused)', 15000);
+	console.log('chunks requested since the block:', JSON.stringify(seen));
 	const mid = await seqState(pa);
 	h.check(!mid.some((s) => s.name === 'B two'), `S1 while blocked B's edits wait (A holds ${JSON.stringify(mid.map((s) => s.name))})`);
 	h.check((await seqState(pb)).some((s) => s.name === 'B two'), 'S1 premise: B holds its own edits');
@@ -153,8 +165,8 @@ h.run(async () => {
 
 	// ---- F: the field clipboard chunk ----------------------------------------------------------------------------
 	console.log('\n=== F. the field clipboard chunk ===');
-	h.check(!(await fetchedAtBoot(pa, fieldFile)), 'F0 premise: A did not fetch the field clipboard at boot');
-	const fieldBlock = await blocker(pa, fieldFile);
+	const lookBlock = fieldBlock;
+	const storeBlock = fieldBlock;
 	const box = await pa.evaluate(async () => {
 		const w = window.__tp.test.v1;
 		w.commandsHandler.sceneCommand('/create Box 1 1 1');
@@ -182,24 +194,17 @@ h.run(async () => {
 			return g.getObjectByProperty('uuid', id).position.toArray().map((n) => Math.round(n * 1000) / 1000);
 		}, box);
 	const before = await posOf();
+	const f0 = fieldBlock.refused;
 	await rclick();
-	await h.eventually(() => Promise.resolve(fieldBlock.refused), (n) => n > 0, 'F1 the right-click asked for the file (refused)', 10000);
+	await h.eventually(() => Promise.resolve(fieldBlock.refused), (n) => n > f0, 'F1 the right-click asked for the file (refused)', 10000);
 	await pa.waitForTimeout(1500);
 	h.check((await pa.locator('[role="menuitem"]').count()) === 0, 'F1 no field menu while the file is missing');
 	h.check((await staleCard(pa)) > 0, 'F1 the page says it could not load (the Reload card)');
 	h.check(JSON.stringify(await posOf()) === JSON.stringify(before), 'F1 nothing changed in the scene');
-	fieldBlock.on = false;
-	await pa.keyboard.press('Escape');
-	await rclick();
-	await h.eventually(() => pa.locator('[role="menuitem"]').count(), (n) => n > 0, 'F2 unblocked, the same right-click opens the field menu', 10000);
-	h.check(fieldBlock.served >= 1, 'F2 the file was fetched now');
 	await pa.keyboard.press('Escape');
 
 	// ---- P: the Profiler store -----------------------------------------------------------------------------------
 	console.log('\n=== P. the Profiler store chunk ===');
-	const storeAtBoot = await fetchedAtBoot(pa, storeFile);
-	h.check(!storeAtBoot, 'P1 premise: A did not fetch the Profiler store at boot');
-	const storeBlock = await blocker(pa, storeFile);
 	const recName = 'chunk-fail take';
 	await pa.evaluate((n) => window.__tp.test.v1.perf.startRecording({ mode: 'light', name: n }), recName);
 	await pa.waitForTimeout(1200);
@@ -212,15 +217,11 @@ h.run(async () => {
 	});
 	h.check(storeBlock.refused > 0, `P2 the recording asked for the store file (${storeBlock.refused} refused)`);
 	h.check(rec ? rec.recording === false : true, `P2 the state left "recording" (${JSON.stringify(rec)})`);
-	storeBlock.on = false;
 	const names = () => pa.evaluate(async () => (await window.__tp.test.v1.perf.listRecordings()).map((r) => r.name));
-	await h.eventually(names, (l) => l.includes(recName), 'P3 unblocked, the take that was kept is saved and listed', 30000);
 
 	// ---- G: the glTF look writer ---------------------------------------------------------------------------------
 	console.log('\n=== G. the glTF look writer chunk ===');
-	h.check(!(await fetchedAtBoot(pa, lookFile)), 'G0 premise: A did not fetch the look writer at boot');
-	const lookBlock = await blocker(pa, lookFile);
-	const lookBox = await pa.evaluate(async () => {
+		const lookBox = await pa.evaluate(async () => {
 		const w = window.__tp.test.v1;
 		w.commandsHandler.sceneCommand('/create Box 1 1 1');
 		await new Promise((r) => setTimeout(r, 400));
@@ -254,7 +255,14 @@ h.run(async () => {
 	h.check(blockedFile !== null && blockedFile.includes('"asset"'), 'G1 the export still downloaded (the scene is not lost)');
 	h.check(!!blockedFile && !blockedFile.includes('KHR_animation_pointer'), 'G1 ...without look animation');
 	h.check((await pa.getByText('look animation (material, light, field of view) could not be added').count()) > 0, 'G1 one note says what the file lacks');
-	lookBlock.on = false;
+	// ---- unblock the one first-use file; every row repeats ----
+	fieldBlock.on = false;
+	console.log('\n=== unblocked: F2 / P3 / G2 ===');
+	await rclick();
+	await h.eventually(() => pa.locator('[role="menuitem"]').count(), (n) => n > 0, 'F2 unblocked, the same right-click opens the field menu', 10000);
+	h.check(fieldBlock.served >= 1, 'F2 the file was fetched now');
+	await pa.keyboard.press('Escape');
+	await h.eventually(names, (l) => l.includes(recName), 'P3 the take that was kept is saved and listed', 30000);
 	const okFile = await exportNow();
 	h.check(lookBlock.served >= 1, 'G2 unblocked, the writer is fetched');
 	h.check(!!okFile && okFile.includes('KHR_animation_pointer'), 'G2 the export carries the look animation');

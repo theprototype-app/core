@@ -1,10 +1,10 @@
 // fix-late-joiners row 3 — THIS PLAYER'S OWN SPAWN: the facts (spawn points, who is arriving, the avatars, a probe
-// into the geometry) fed to the rule in spawnSlots.js. A lazy chunk: playSpawn loads it with the first peer link.
+// into the geometry) fed to the rule in startRule.js. A lazy chunk: playSpawn loads it with the first peer link.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, peerPlayModes } from '../stores/appStore';
-import { spawnCandidates, arrivingSlot, pickSpawn } from './spawnSlots';
+import { spawnCandidates, arrivingSlot, pickSpawn } from './startRule';
 import { currentSpawn, otherPlayerIds, avatarPositions } from './playSpawn';
 
 /** objects marked as spawn points (`userData.spawnPoint`), their world feet and facing, by uuid */
@@ -27,7 +27,7 @@ export function spawnPointMarks() {
 }
 
 /** could that peer be arriving now? Anyone not in play yet: a peer pressing Play this second has told nobody,
- * however long its link has been open (see spawnSlots' header) @param {string} id */
+ * however long its link has been open (see startRule's header) @param {string} id */
 function arrivingPeer(id) {
 	return /** @type {any} */ (get(peerPlayModes))?.[id] !== 'playing';
 }

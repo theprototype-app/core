@@ -87,7 +87,7 @@ export function spawnDesktopPlayer(spawn = desktopSpawn()) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// fix-late-joiners row 3 — THIS PLAYER'S OWN SPAWN: the rule is spawnSlots.js, the facts it reads are spawnPick.js.
+// fix-late-joiners row 3 — THIS PLAYER'S OWN SPAWN: the rule is startRule.js, the facts it reads are spawnPick.js.
 // Both are a LAZY chunk (boot rule): the pick only differs from the bare spawn when other players exist (alone,
 // this player's slot is 0 of 1 and the first candidate IS the spawn), so it loads as the first peer link appears;
 // until it is here the rule is v1.74.0's (the spawn, stepped clear of avatars).

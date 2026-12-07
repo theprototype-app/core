@@ -8,7 +8,7 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, withoutDefaults, askFirstSchema, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
+import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
@@ -537,8 +537,24 @@ export function connectorView(plain, excluded) {
 		}
 	}
 	// listing-diet (1.95): a nested object's `properties` say it is one (impliedObjects); the root keeps its type
-	const tools = withGuidance(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) })));
+	const tools = withGuidance(withoutRepeats(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) }))));
 	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
+}
+
+/** listing-headroom (1.95): a standalone tool whose fields are the same as another tool's (same name, same text)
+ * lists them bare; its brief says where they are written (update_objects: "as in create_objects") */
+export const LIKE_FIELDS = Object.freeze({ update_objects: 'create_objects' });
+
+/** listing-headroom: every listed tool with its repeated field texts listed bare (bareRepeats) @param {any[]} list */
+function withoutRepeats(list) {
+	const byName = new Map(list.map((t) => [t.name, t]));
+	return list.map((t) => {
+		/** @type {Map<string, Set<string>>} */
+		const seen = new Map();
+		const like = byName.get(/** @type {Record<string, string>} */ (LIKE_FIELDS)[t.name]);
+		if (like) bareRepeats(like.inputSchema, seen);
+		return { ...t, inputSchema: bareRepeats(t.inputSchema, seen) };
+	});
 }
 
 /**

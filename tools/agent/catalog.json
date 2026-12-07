@@ -11383,7 +11383,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11396,8 +11396,7 @@
 										"type": "array"
 									},
 									"rotationDeg": {
-										"type": "array",
-										"description": "or degrees"
+										"type": "array"
 									},
 									"rotation": {
 										"type": "array"
@@ -11437,82 +11436,47 @@
 										"type": "object",
 										"description": "meshes: numbers (roughness, metalness, opacity…"
 									},
-									"intensity": {
-										"description": "lights: brightness (point/spot also fall off with distance)"
-									},
-									"distance": {
-										"description": "point/spot: range in metres (0 = unlimited)"
-									},
-									"decay": {
-										"description": "point/spot: falloff (2 = physical)"
-									},
-									"angle": {
-										"description": "spot: cone half-angle in radians (0.02-1.57)"
-									},
-									"penumbra": {
-										"description": "spot: soft edge 0-1"
-									},
-									"width": {
-										"description": "rectarea: width in metres"
-									},
-									"height": {
-										"description": "rectarea: height in metres"
-									},
-									"groundColor": {
-										"description": "hemisphere: the ground colour, hex"
-									},
-									"castShadow": {
-										"description": "meshes and models: cast a shadow (on by default); lights…"
-									},
+									"intensity": {},
+									"distance": {},
+									"decay": {},
+									"angle": {},
+									"penumbra": {},
+									"width": {},
+									"height": {},
+									"groundColor": {},
+									"castShadow": {},
 									"aim": {
-										"type": "array",
-										"description": "directional/spot: a world point [x,y,z] to point at"
+										"type": "array"
 									},
 									"shadowQuality": {
 										"enum": [
 											"low",
 											"medium",
 											"high"
-										],
-										"description": "directional/spot/point: shadow sharpness…"
+										]
 									},
-									"receiveShadow": {
-										"description": "meshes and models: shadows fall on it (on by default)"
-									},
-									"lookAt": {
-										"description": "turn it so its front (local +Z…"
-									},
+									"receiveShadow": {},
+									"lookAt": {},
 									"at": {
-										"description": "build at a spot a person PINGED (Ctrl+Alt+click…",
 										"properties": {
 											"ping": {},
 											"user": {},
-											"ahead": {
-												"description": "metres in front of them (at least 0.6), or a body unit"
-											},
-											"right": {
-												"description": "metres to their right (negative = left), or a body unit"
-											},
-											"up": {
-												"description": "metres above their floor, or a body unit"
-											}
+											"ahead": {},
+											"right": {},
+											"up": {}
 										}
 									},
 									"align": {
 										"enum": [
 											"surface"
-										],
-										"description": "with at: back it onto the pinged surface…"
+										]
 									},
 									"snap": {
 										"enum": [
 											"floor"
-										],
-										"description": "stand it on whatever is straight under it…"
+										]
 									},
-									"face_user": {
-										"description": "turn it (yaw only) so its front faces a person…"
-									},
+									"face_user": {},
 									"front": {
 										"enum": [
 											"+z",
@@ -11521,8 +11485,7 @@
 											"-x",
 											"+y",
 											"-y"
-										],
-										"description": "which local axis is its front for lookAt and face_user…"
+										]
 									},
 									"visible": {},
 									"array": {
@@ -12421,7 +12384,6 @@
 													"object",
 													"array"
 												],
-												"description": "which part of the mesh, in its OWN (local) space…",
 												"properties": {
 													"mode": {
 														"enum": [
@@ -12433,12 +12395,8 @@
 													"indices": {
 														"type": "array"
 													},
-													"normal": {
-														"description": "[x, y, z] or top | bottom | front | back | right | left…"
-													},
-													"angle": {
-														"description": "degrees, default 30"
-													},
+													"normal": {},
+													"angle": {},
 													"box": {
 														"properties": {
 															"min": {
@@ -12453,8 +12411,7 @@
 														"type": [
 															"integer",
 															"string"
-														],
-														"description": "faces of this material slot (index, id or name)"
+														]
 													},
 													"part": {},
 													"all": {}

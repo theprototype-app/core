@@ -41,7 +41,7 @@ for f in .env certs/localhost.crt certs/localhost.key; do
   if [ -f "$here/$f" ]; then mkdir -p "$dir/$(dirname "$f")"; cp "$here/$f" "$dir/$f"; else echo "battery-snapshot: no $f in $here (the run may differ from a lane's)" >&2; fi
 done
 mkdir -p "$dir/scripts/ci" "$dir/tests/e2e"
-cp "$here/scripts/ci/battery-desk.cjs" "$here/scripts/ci/battery.cjs" "$here/scripts/ci/quarantine.cjs" "$dir/scripts/ci/"   # battery.cjs requires quarantine.cjs (test-health-1)
+cp "$here/scripts/ci/battery-desk.cjs" "$here/scripts/ci/battery.cjs" "$here/scripts/ci/battery-host.cjs" "$here/scripts/ci/quarantine.cjs" "$dir/scripts/ci/"   # battery.cjs requires quarantine.cjs (test-health-1)
 cp "$here/tests/e2e/battery.json" "$here/tests/e2e/quarantine.json" "$dir/tests/e2e/"
 # tools/agent has its own lockfile and no slot installs it: without its node_modules every agent-* suite is red
 # for a reason no union shares (2.0-n012, 2026-11-18: 14 fake reds). BATTERY_SNAPSHOT_NO_AGENT=1 skips it.

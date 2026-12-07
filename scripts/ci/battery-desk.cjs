@@ -77,6 +77,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { remoteOnlyHost, onGpuSlot, remoteOnlyPrefix, REFUSED } = require('./battery-host.cjs');
 const { load, assign, counts, ciEnvError } = require('./battery.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -442,7 +443,7 @@ function runTiersOf(b, name, env, home = require('os').homedir()) {
 	// S5 (claude:9 on #814): no pass tier = the dev-server pass, the tier of a section only a dev server can make
 	if (!out.length) out.push('dev');
 	if (b.desk?.gpu?.includes(name) && env.PW_GPU_ALL !== '0') out.push('gpu');
-	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && /^\/home\/deck\b/.test(home)) out.push('deck-local');
+	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && !onGpuSlot(env) && /^\/home\/deck\b/.test(home)) out.push('deck-local');
 	return [...new Set(out)];
 }
 
@@ -792,6 +793,10 @@ async function run(argv) {
 	const tier = opt(argv, '--tier');
 	const { names, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
 	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
+	if (remoteOnlyHost() && !onGpuSlot() && names.some((n) => !b.desk?.['no-browser']?.includes(n))) {
+		console.log(REFUSED);
+		process.exit(97);
+	}
 	// the pass is the run's tier (h.sectionNotRun): a section of THIS tier that cannot run is red here, rc 2
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) process.env.BATTERY_TIER = 'production';
@@ -1130,19 +1135,52 @@ const RESPAWNS = 3;
 const RESPAWN_S = Number(process.env.BATTERY_QUEUE_RESPAWN_S || 30);
 const LEASE_MS = 1700 * 1000; // past the longest suite limit: a worker this quiet is not coming back
 
+/**
+ * Which slot each worker of a queue run books. Pure. On a remote-only host (battery-host.cjs) every browser worker
+ * queues for a GPU slot and a worker on this host's own slot exists only for desk.local suites with no browser.
+ * @param {DeskBattery} b @param {string[]} names @param {string[]} argv @param {NodeJS.ProcessEnv} [env] @param {string} [release]
+ */
+function slotPlan(b, names, argv, env = process.env, release) {
+	const remoteOnly = remoteOnlyHost(env, release);
+	const asked = opt(argv, '--slot') ?? env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
+	const slotCmd = remoteOnly ? remoteOnlyPrefix(asked) : asked;
+	const noBrowser = b.desk?.['no-browser'] ?? [];
+	const ownSuites = new Set(names.filter((n) => b.desk?.local?.includes(n) && (!remoteOnly || noBrowser.includes(n))));
+	const wanted = Number(opt(argv, '--local-workers') ?? (ownSuites.size ? 1 : 0));
+	const ownWorkers = !slotCmd.trim() || (remoteOnly && !ownSuites.size) ? 0 : wanted;
+	const ownSlot = opt(argv, '--local-slot') ?? env.BATTERY_LOCAL_SLOT_CMD ?? DEFAULT_LOCAL_SLOT;
+	return { remoteOnly, slotCmd, ownSuites, ownWorkers, ownSlot, dropped: ownWorkers ? 0 : remoteOnly ? wanted : 0 };
+}
+
+/** one line per worker: what it books @param {ReturnType<typeof slotPlan>} p @param {number} nWorkers @param {number} firstPort */
+function slotLines(p, nWorkers, firstPort) {
+	const lines = [`slots: ${p.remoteOnly ? 'remote-only host: browser workers wait for a remote or pc slot, never a local one' : 'any slot'}`];
+	for (let i = 1; i <= nWorkers + p.ownWorkers; i++) {
+		const own = i > nWorkers;
+		const cmd = (own ? p.ownSlot : p.slotCmd).replace('{dir}', `<tree w${i}>`).replace('{port}', String(firstPort + i - 1));
+		const books = own ? (p.remoteOnly ? 'local (desk.no-browser suites)' : 'local (desk.local suites)') : p.remoteOnly ? 'remote or pc' : /(^|\s)--(local|exclusive)(\s|$)/.test(cmd) ? 'local' : !cmd ? 'none' : 'any';
+		lines.push(`  w${i} books ${books}: ${cmd || '(no booking)'}`);
+	}
+	return lines;
+}
+
 /** @param {string[]} argv */
 async function queueCmd(argv) {
 	const b = /** @type {DeskBattery} */ (load(opt(argv, '--battery')));
 	const root = path.resolve(opt(argv, '--root') || ROOT);
 	const nWorkers = Number(opt(argv, '--workers') || 2);
 	const firstPort = Number(opt(argv, '--port') || 5600);
-	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
 	if (argv.includes('--compat')) throw new Error('--compat is a run, not a queue: the old builds it serves answer on this machine only (run --compat)');
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
 	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
-	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
+	const plan = slotPlan(b, picked, argv);
+	const { remoteOnly, slotCmd, ownSuites, ownWorkers, ownSlot } = plan;
+	if (argv.includes('--dry-run')) {
+		for (const l of slotLines(plan, nWorkers, firstPort)) console.log(l);
+		return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
+	}
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	fs.mkdirSync(path.join(out, 'logs'), { recursive: true });
@@ -1179,9 +1217,7 @@ async function queueCmd(argv) {
 		green.set(n, { name: n, status: 'gone', first: { rc: null, secs: 0, pass: 0, fail: 0, last: 'no such suite in this tree', fps: [] }, fps: [] });
 		say(`${n} rc=gone :: no such suite in this tree`);
 	}
-	const ownSuites = new Set(picked.filter((n) => b.desk?.local?.includes(n)));
-	const ownWorkers = slotCmd.trim() ? Number(opt(argv, '--local-workers') ?? (ownSuites.size ? 1 : 0)) : 0;
-	const ownSlot = opt(argv, '--local-slot') ?? process.env.BATTERY_LOCAL_SLOT_CMD ?? DEFAULT_LOCAL_SLOT;
+	if (remoteOnly) say(`[battery] remote-only host: ${nWorkers} worker(s) wait for a remote or pc slot${plan.dropped ? `; ${plan.dropped} local worker(s) not started` : ''}`);
 	const q = makeQueue(longestFirst(b, picked), green, retry, ownWorkers ? ownSuites : new Set());
 	const token = require('crypto').randomBytes(12).toString('hex');
 	/** @type {Record<string, string>} worker -> what its slot is */
@@ -1264,7 +1300,7 @@ async function queueCmd(argv) {
 		const log = fs.openSync(path.join(out, `${name}.worker-${i}.log`), 'a');
 		const own = i > nWorkers;
 		const prefix = (own ? ownSlot : slotCmd).split(/\s+/).filter(Boolean).map((t) => t.replace('{dir}', dir).replace('{port}', String(port)));
-		const cmd = [...prefix, 'node', path.join(dir, 'scripts', 'ci', 'battery-desk.cjs'), 'queue-worker', '--queue', base, '--id', worker, '--root', dir, ...(own ? ['--own'] : [])];
+		const cmd = [...prefix, 'node', path.join(dir, 'scripts', 'ci', 'battery-desk.cjs'), 'queue-worker', '--queue', base, '--id', worker, '--root', dir, ...(own ? ['--own'] : []), ...(remoteOnly && !own ? ['--remote-only'] : [])];
 		/** @type {NodeJS.ProcessEnv} */
 		const env = { ...process.env, APP_URL: (process.env.APP_URL || '').replace(/:\d+\//, `:${port}/`), BATTERY_COMMIT: commit };
 		if (own) Object.assign(env, { E2E_PC: '', E2E_REMOTE: '' });
@@ -1390,6 +1426,11 @@ async function queueWorker(argv) {
 	// the machine as well: a whole-run slot on another host reads as `local` from inside (its own slot lock there)
 	const kind = process.env.E2E_SLOT_PC ? `pc:${process.env.E2E_SLOT_PC}` : process.env.E2E_SLOT_REMOTE ? 'remote' : process.env.E2E_SLOT ? 'local' : 'none';
 	const slot = `${kind}@${os.hostname()}`;
+	// the queue host's rule, asked again where the browser would start: a wrapper or an old e2e-slot may not keep it
+	if (argv.includes('--remote-only') && !onGpuSlot()) {
+		console.log(`${REFUSED} (worker ${worker} on ${slot})`);
+		process.exit(97);
+	}
 	const logs = path.join(root, 'test-results', 'queue-worker');
 	fs.mkdirSync(logs, { recursive: true });
 	for (const sig of /** @type {NodeJS.Signals[]} */ (['SIGTERM', 'SIGINT', 'SIGHUP'])) {
@@ -2223,4 +2264,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { slotPlan, slotLines, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

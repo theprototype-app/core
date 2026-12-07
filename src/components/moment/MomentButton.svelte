@@ -43,12 +43,13 @@
 {/if}
 {#if shown}
 	<span class="moment-wrap" data-variant={variant}>
-		<button {id} type="button" class="moment-btn" aria-label={label} title={label} onclick={() => openMoment()}>
+		<button {id} type="button" class="moment-btn" data-hint={hint && coarse ? '1' : null} aria-label={label} title={label} onclick={() => openMoment()}>
 			<Icon name="clapperboard" size={16} aria-hidden="true" />
 		</button>
-		{#if hint}
+		{#if hint && !coarse}
+			<!-- on a touch screen the tip would sit over the top HUD (a phone has no room under the bar): the button pulses instead -->
 			<span id="moment-hint" class="moment-hint tp-ui hud-glass" role="status">
-				{coarse ? 'Tap to share the last 10 s' : `Press ${MOMENT_KEY} to share the last 10 s`}
+				{`Press ${MOMENT_KEY} to share the last 10 s`}
 			</span>
 		{/if}
 	</span>
@@ -120,6 +121,20 @@
 		bottom: calc(100% + 8px);
 		left: 0;
 		transform: none;
+	}
+	.moment-btn[data-hint='1'] {
+		animation: moment-pulse 1.2s ease-in-out 5;
+	}
+	@keyframes moment-pulse {
+		50% {
+			box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.moment-btn[data-hint='1'] {
+			animation: none;
+			outline: 2px solid var(--accent);
+		}
 	}
 	@media (pointer: coarse) {
 		.moment-btn {

@@ -40,10 +40,10 @@ const buildLevel = (page) =>
 		// a 30 degree slope through (12, 0, 0) rising toward -z (y = -(z) tan 30), 8 m long
 		const a = Math.PI / 6;
 		add('Slope', new T.BoxGeometry(4, 0.2, 8), [12, -0.1 * Math.cos(a), -0.1 * Math.sin(a)], a);
-		// six 0.18 m steps 0.5 m deep from z 0 toward -z at x -12, then a 3 m landing
+		// six 0.18 m steps 0.5 m deep from z 0 toward -z at x -12, then an 8 m landing
 		for (let i = 1; i <= 6; i++) {
 			const hgt = i * 0.18;
-			const depth = i === 6 ? 3 : 0.5;
+			const depth = i === 6 ? 8 : 0.5;
 			add('Step' + i, new T.BoxGeometry(4, hgt, depth), [-12, hgt / 2, -0.5 * (i - 1) - depth / 2]);
 		}
 		s.objectsGroup.update((v) => v);

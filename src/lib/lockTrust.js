@@ -207,6 +207,45 @@ export function gatedUuid(data) {
 	return isId(v) && !NOT_OBJECT.test(v) ? v : null;
 }
 
+/** messages that can REPLACE an object the receiver has, when they say `override` (`objectfile`: or `replace`) */
+const REPLACING = new Set(['object', 'group', 'objectfile']);
+
+/**
+ * Every id a `object` / `group` / `objectfile` message names as the object it makes or replaces: the
+ * glTF form's `uuids`, the JSON form's `element.object.uuid`, `uuid` for the other two.
+ * @param {any} data @returns {string[]}
+ */
+export function namedUuids(data) {
+	if (!data || !REPLACING.has(data.type)) return [];
+	const raw = data.type !== 'object' ? [data.uuid] : Array.isArray(data.uuids) ? data.uuids.slice(0, 64) : [data.element?.object?.uuid];
+	return raw.filter((/** @type {any} */ v) => isId(v) && !NOT_OBJECT.test(v));
+}
+
+/**
+ * Every object an edit touches. One for the LOCK_GATED edits; for a message that replaces objects
+ * the receiver has (`override`, `replace`) each object it names: replacing is an edit of all of them.
+ * @param {any} data @returns {string[]}
+ */
+export function gatedUuids(data) {
+	const one = gatedUuid(data);
+	if (one) return [one];
+	return data && (data.override || data.replace) ? namedUuids(data) : [];
+}
+
+/**
+ * The ids an inbound message addresses as an object (its `uuid`, a gated edit's field, and the ids of
+ * the three making messages, `override` or not): none of them may be the receiver's own objects group.
+ * @param {any} data @returns {string[]}
+ */
+export function addressedUuids(data) {
+	const out = namedUuids(data);
+	const one = gatedUuid(data);
+	if (one) out.push(one);
+	// whatever the type: a `uuid` is looked up from the objects group, which finds itself
+	if (data && isId(data.uuid)) out.push(data.uuid);
+	return out;
+}
+
 /**
  * What the receiving side does with an edit:
  * - `apply`: nobody else holds the object (or the sender does);
@@ -215,11 +254,11 @@ export function gatedUuid(data) {
  * - `park`: the sender also claims it while another row still wins (a hand-over whose `unlock`
  *   is still on its way): hold it a moment and apply it once the sender holds the object.
  * A running world (simulation, a peer in play) moves things: `move` passes then.
- * @param {{data: any, from: string, selfId: string | null | undefined, table: any[], mine: {self: string, at?: any} | null, runtime: boolean}} ctx
+ * @param {{data: any, from: string, selfId?: string | null | undefined, table: any[], mine: {self: string, at?: any} | null, runtime: boolean, uuid?: string | null}} ctx
+ *   `uuid`: the object to judge when the message names several (gatedUuids)
  * @returns {'apply' | 'reject' | 'drop' | 'park'}
  */
-export function lockGateVerdict({ data, from, table, mine, runtime }) {
-	const uuid = gatedUuid(data);
+export function lockGateVerdict({ data, from, table, mine, runtime, uuid = gatedUuid(data) }) {
 	if (!uuid) return 'apply';
 	if (runtime && data.type === 'move') return 'apply';
 	const holder = holderOf(table, uuid, mine);

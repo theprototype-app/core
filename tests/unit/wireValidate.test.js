@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+	isObjectUuidList,
+	OBJECT_UUIDS_MAX,
 	isUuid,
 	isFiniteArray,
 	isVec3,
@@ -306,5 +308,78 @@ describe('mesh revision fields: meshgeo rev / on / edges, meshnewer, object revs
 			}
 		}
 		expect(passed, 'the fuzz reaches the accepting side too').toBeGreaterThan(50);
+	});
+});
+
+describe('object: the glTF form names one id per node', () => {
+	const U = '6f1c2f0e-8a57-4d55-9a0e-3d0a4a8f6b11';
+	const V = '0b7f6c1a-2f43-4e8e-8d52-9e1c5a7d3c22';
+	const msg = (/** @type {any} */ uuids) => ({ type: 'object', element: { asset: { version: '2.0' } }, uuids });
+
+	it('takes what every sender sends', () => {
+		expect(validateWireMessage(msg([U]))).toBe(true);
+		expect(validateWireMessage(msg([U, V]))).toBe(true);
+		expect(isObjectUuidList(Array.from({ length: OBJECT_UUIDS_MAX }, (_, i) => 'id-' + i))).toBe(true);
+	});
+
+	it('refuses a value that is not a list of id strings', () => {
+		for (const bad of ['abcd', 7, true, {}, { 0: U, length: 1 }, [], [null], [undefined], [7], [{ a: 1 }], [[U]], [''], ['x'.repeat(65)], [U, null]])
+			expect(validateWireMessage(msg(bad)), JSON.stringify(bad)).toBe(false);
+	});
+
+	it('refuses a hole, a repeat and a list past the cap', () => {
+		const holed = [U, V];
+		delete holed[0];
+		expect(validateWireMessage(msg(holed))).toBe(false);
+		expect(validateWireMessage(msg(new Array(3)))).toBe(false);
+		expect(validateWireMessage(msg([U, U]))).toBe(false);
+		expect(validateWireMessage(msg(Array.from({ length: OBJECT_UUIDS_MAX + 1 }, (_, i) => 'id-' + i)))).toBe(false);
+	});
+
+	it('refuses odd keys and array look-alikes', () => {
+		expect(validateWireMessage(msg(JSON.parse('{"__proto__":{"0":"zz"},"length":1}')))).toBe(false);
+		const sub = Object.assign(Object.create(Array.prototype), { 0: U, length: 1 });
+		expect(validateWireMessage(msg(sub))).toBe(false);
+		const extra = Object.assign([U], { length: 1, constructor: null });
+		expect(validateWireMessage(msg(extra))).toBe(true); // a real array of one id is still one id
+	});
+
+	it('no list at all is still the other form, judged by the object schema', () => {
+		expect(validateWireMessage({ type: 'object', element: { object: { type: 'Group', children: [] } } })).toBe(true);
+		expect(validateWireMessage({ type: 'object', element: { object: { type: 'Group', children: [] } }, uuids: null })).toBe(true);
+		expect(validateWireMessage({ type: 'object', uuids: [U] })).toBe(false);
+	});
+
+	it('random shapes: never throws, and a pass is always a list of distinct id strings', () => {
+		let seed = 0x5eed1234;
+		const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+		const atoms = [undefined, null, 0, -1, 1.5, NaN, Infinity, '', 'a', U, V, 'x'.repeat(65), true, false, {}, [], { length: 2 }, { 0: U }, [U], Symbol.iterator.toString()];
+		/** @returns {any} */
+		const gen = (/** @type {number} */ depth) => {
+			const r = rnd();
+			if (depth > 2 || r < 0.45) return atoms[Math.floor(rnd() * atoms.length)];
+			if (r < 0.85) {
+				const a = Array.from({ length: Math.floor(rnd() * 5) }, () => gen(depth + 1));
+				if (rnd() < 0.15) a.length += 2;
+				return a;
+			}
+			const o = /** @type {any} */ ({});
+			for (let i = Math.floor(rnd() * 4); i > 0; i--) o[['0', '1', 'length', 'uuids', 'constructor'][Math.floor(rnd() * 5)]] = gen(depth + 1);
+			return o;
+		};
+		let passed = 0;
+		for (let i = 0; i < 4000; i++) {
+			const uuids = gen(0);
+			let ok = false;
+			expect(() => (ok = validateWireMessage(msg(uuids)))).not.toThrow();
+			if (uuids == null) continue; // the other form
+			if (!ok) continue;
+			passed++;
+			expect(Array.isArray(uuids)).toBe(true);
+			expect(uuids.length).toBeGreaterThan(0);
+			for (let k = 0; k < uuids.length; k++) expect(typeof uuids[k] === 'string' && uuids[k].length > 0 && uuids[k].length <= 64).toBe(true);
+			expect(new Set(uuids).size).toBe(uuids.length);
+		}
+		expect(passed).toBeGreaterThan(20);
 	});
 });

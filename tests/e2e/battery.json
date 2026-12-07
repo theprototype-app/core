@@ -1465,6 +1465,7 @@
 		"wire-flood": 96,
 		"wire-hardening": 9,
 		"wire-proto": 420,
+		"wire-uuids-shape": 75,
 		"workspace-layouts": 116,
 		"workspace-restore": 52,
 		"xr-look": 196,
@@ -2044,6 +2045,7 @@
 		"window-tabs-move": false,
 		"wire-hardening": false,
 		"wire-proto": false,
+		"wire-uuids-shape": false,
 		"workspace-layouts": false,
 		"workspace-restore": false,
 		"z-scale-layering": false

@@ -52,7 +52,7 @@ import { disposeTree, keepSet } from './disposeTree';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
-import { withUuidExtras, withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
+import { withUuidExtras, withoutScratchUserData, savedUuid } from './userDataKeys.js'; // fix-autosave-stamp
 import { exportView } from './exportView.js'; // fix-autosave-stamp-2
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
@@ -736,11 +736,11 @@ async function applyRestore(snapshot, offer = null) {
 			// carries the same uuids to peers
 			stripEditOverlays(container); // a wireframe an older build baked into the snapshot
 			container.traverse((/** @type {any} */ child) => {
-				const saved = child.userData?.__uuid;
-				if (saved) {
-					child.uuid = saved;
-					delete child.userData.__uuid;
-				}
+				if (!child.userData || !('__uuid' in child.userData)) return;
+				// a stamp that is not a usable id is dropped: the object keeps the loader's fresh id
+				const saved = savedUuid(child.userData.__uuid);
+				if (saved) child.uuid = saved;
+				delete child.userData.__uuid;
 			});
 			// mcp-diorama2: the groups as groups again (GLTFLoader made them plain Object3D nodes)
 			regroup(container, snapshot.groups);

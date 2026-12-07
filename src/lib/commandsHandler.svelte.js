@@ -1,4 +1,6 @@
 import { parseCheckedObject, embeddedOnlyManager, checkGltf, refusal } from './loadGuard.js';
+import { isObjectUuidList } from './wireValidate.js';
+import { noteWireError } from './wireErrors.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
 import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
@@ -1186,7 +1188,7 @@ function lookAheadIngest() {
     const n = Math.min(INGEST_LOOKAHEAD, ingestQueue.length, Number.isFinite(ingestCap) ? Math.max(0, ingestCap) : Infinity);
     for (let k = 0; k < n; k++) {
         const job = /** @type {any} */ (ingestQueue[k]);
-        if (job.parsed || job.args[1] == null) continue;
+        if (job.parsed || job.args[1] == null || !isObjectUuidList(job.args[1])) continue;
         job.parsed = parseIncomingGltf(job.args[0], job.args[7] ?? 'peer');
         job.parsed.catch(() => {}); // a rejection is reported when the job is applied, not here
     }
@@ -1201,6 +1203,13 @@ registerMetricSource('ingestBacklog', ingestBacklog);
 // objects come one wire message (one task) at a time, so the parked queue stays short (measured: <= 18 of
 // 500) while the batch is far from done — the ingest draw rule must see the announcement, not only the queue.
 registerMetricSource('loadingLeft', () => /** @type {string[]} */ (get(loading)).length);
+
+/** An `object` the applier will not apply: one wireErrors row, and the refusal the ingest queue resolves.
+ * @param {string} from @param {string} why */
+function refusedObject(from, why) {
+    noteWireError(from || '?', 'refused:object', why);
+    return refusal('object');
+}
 
 /**
  * @param {any} object @param {string[]|null} uuid @param {boolean} [override]
@@ -1219,6 +1228,8 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     // 64-vector: a heavy vector shape travels as its record only; its triangles are rebuilt here
     rebuildVectorFromRecord(mesh);
     clearInboundDraftFlags(mesh);
+    // the objects group itself is never an object to replace or to double
+    if (mesh.uuid === sceneObjects.uuid) throw refusedObject(from, 'names the objects group');
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
     if (existing) {
         // replace IN PLACE, under the same parent. The gizmo has to let go first or it
@@ -1241,8 +1252,13 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
         // console.log("Adding GLTF object " + uuid)
         // a glTF made by the sender's exporter embeds everything it needs: a uri that is not a data
         // URL (or an absurd size) refuses the object, and the loader cannot fetch either way
+        // the id list is checked HERE as well as at the wire check: node i takes uuid[i], so a list that is not
+        // one id string per node (or that names the objects group itself) refuses the object; nothing is added
+        if (!isObjectUuidList(uuid)) throw refusedObject(from, 'id list');
+        if (uuid.includes(sceneObjects.uuid)) throw refusedObject(from, 'names the objects group');
         // fix-late-joiners: parsed ahead by the drainer when it could (parseIncomingGltf), applied here in order
         const result = await (parsed ?? parseIncomingGltf(object, from));
+        if (result.scene.children.length > uuid.length) throw refusedObject(from, 'more nodes than ids');
         // 46: a texture the sender drew from a KTX2 twin arrives with the twin beside its
         // plain image (KHR_texture_basisu + fallback): re-form the twin here
         void attachTwinsFromGltf(result, object.element);

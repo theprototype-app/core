@@ -260,6 +260,11 @@ export function createLight(command, uuid) {
  */
 export function createGroup(command, uuid, groupuuid, name, groupparent, pos, rot, scale, override) {
     let group;
+    // the objects group is the container, never a group a message names (it would be found by id below)
+    if (uuid && uuid === sceneObjects?.uuid) {
+        noteWireError('?', 'refused:group', 'names the objects group');
+        return;
+    }
     if (groupuuid) {
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid);
         let mesh = sceneObjects.getObjectByProperty('uuid', uuid);

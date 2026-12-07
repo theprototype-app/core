@@ -4,7 +4,7 @@ import { peers, showToast, closeSelectionInspector, showAskToast, withdrawAskToa
 import { selectObject, applySelectionSet, deselectObject } from './objectActions';
 import { registerLockModeHooks, clearEditTimers, resetLockMode, lockOnEdit, lockMode, lostClaimsToAnnounce } from './lockMode';
 import { sessionHost } from './connectionState';
-import { createRequestLimiter, holdsLock, isHeld, holderOf, gatedUuid, lockGateVerdict } from './lockTrust';
+import { createRequestLimiter, holdsLock, isHeld, holderOf, gatedUuids, lockGateVerdict } from './lockTrust';
 import { myLocks, myClaim, dropMyLocks, heldByMe, holderNow, nameOf, lockedView, noteLinkHealed, forgetLink, lockMessage } from './lockHeld';
 import { lockGeometry } from './geometries.svelte';
 import { isAgentPinned, agentOfLock, unpinAgentLocks, noteRemoteAgents, forgetRemoteAgents } from './agentLocks.js';
@@ -377,13 +377,20 @@ function subtreeSize(uuid) {
  * @returns {boolean} true = apply it
  */
 export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via }) {
-	const uuid = gatedUuid(data);
-	if (!uuid) return true;
+	const uuids = gatedUuids(data);
+	if (!uuids.length) return true;
 	/** @type {any} */
 	const peer = get(peers);
-	const verdict = lockGateVerdict({ data, from, selfId: peer?.peer?.id, table: get(lockedObjects), mine: myClaim(uuid), runtime });
-	if (verdict === 'apply') return true;
-	if (verdict === 'park') park(from, uuid, replay);
+	const table = get(lockedObjects);
+	// a message that replaces several objects is applied only when every one of them may be edited
+	const verdicts = uuids.map((uuid) => lockGateVerdict({ data, from, selfId: peer?.peer?.id, table, mine: myClaim(uuid), runtime, uuid }));
+	const held = verdicts.filter((v) => v !== 'apply').length;
+	if (!held) return true;
+	for (let i = 0; i < uuids.length; i++) {
+	const uuid = uuids[i];
+	const verdict = verdicts[i];
+	// a hand-over still on its way is waited for only when it is all that holds the message back
+	if (verdict === 'park' && held === 1) park(from, uuid, replay);
 	else if (verdict === 'reject') {
 		const key = from + '\n' + uuid;
 		const now = Date.now();
@@ -418,6 +425,7 @@ export function gateLockedEdit(from, data, { runtime, replay, heal, conn: via })
 				}, delay)
 			);
 		schedule(LOCK_HEAL_MS);
+	}
 	}
 	return false;
 }

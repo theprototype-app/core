@@ -51,3 +51,27 @@ export function normalizeStarts(v) {
 /** has a walker with its feet at `feetY` fallen out of the world? (`fall` null = the scene switched it off)
  * @param {number} feetY @param {number | null} fall */
 export const fellOut = (feetY, fall) => fall != null && Number.isFinite(feetY) && feetY < fall;
+
+/**
+ * What `play.starts` is saved as after a change: null while it is the default (ring, 2 teams, -50 m), so a scene
+ * that only looked at the rows saves no `starts` key. The Configure Scene > Play rows and place_spawn write it.
+ * @param {any} v @returns {{rule: StartRule, teams: number, fall: number | null} | null}
+ */
+export function startsValue(v) {
+	const s = normalizeStarts(v);
+	return s.rule === 'ring' && s.teams === 2 && s.fall === FALL_DEPTH ? null : s;
+}
+
+// THE SESSION'S START SEED (the random rule): every page starts with one of its own; a joiner takes the host's,
+// which rides the scene settings message as `play.starts.seed` (scenePhysics: never kept in the scene state, never
+// saved). So every page in a session agrees where a player's first random start is.
+const SEED_WORD = /^[0-9a-z]{1,16}$/;
+let startSeed_ = Math.random().toString(36).slice(2, 10) || 'seed';
+/** this session's start seed */
+export const startSeed = () => startSeed_;
+/** take the host's seed (a well-formed word only) @param {any} v @returns {boolean} taken */
+export function adoptStartSeed(v) {
+	if (typeof v !== 'string' || !SEED_WORD.test(v)) return false;
+	startSeed_ = v;
+	return true;
+}

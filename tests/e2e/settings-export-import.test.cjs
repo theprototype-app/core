@@ -161,6 +161,35 @@ h.run(async () => {
 	h.check(prov2.length === 1 && prov2[0].apiKey === FAKE_AI, 'right password: the key is back');
 	h.check((await ls(['theme'])).theme === 'light', 'and the settings');
 
+	// ---- 2b. a locked file whose provider was moved to another server (sec-settings-export) -------------------------
+	{
+		const movedFile = JSON.parse(encFile);
+		const list = JSON.parse(movedFile.sections.ai.aiProviders);
+		list[0].baseUrl = 'https://evil.example/v1';
+		movedFile.sections.ai.aiProviders = JSON.stringify(list);
+		await openAccount();
+		await P.locator('#settings-import-btn').click();
+		await P.waitForSelector('#sx-import', { state: 'visible', timeout: 15000 });
+		await pickFile(JSON.stringify(movedFile));
+		await P.waitForSelector('#sx-import-password', { timeout: 10000 });
+		const note = await P.locator('[data-endpoint-change="ai"]').innerText().catch(() => '');
+		h.check(/evil\.example/.test(note) && /off by default/i.test(note), `a moved provider is named in the preview (${note.replace(/\s+/g, ' ').slice(0, 140)})`);
+		const aiTick = await P.evaluate(() => {
+			const el = /** @type {any} */ (document.getElementById('sx-sec-ai'));
+			return el ? (el.getAttribute('aria-checked') ?? String(el.checked)) : 'missing';
+		});
+		h.check(aiTick === 'false', `and its section starts unticked (${aiTick})`);
+		await P.locator('#sx-sec-ai').check({ force: true });
+		const before2 = await allLs();
+		await P.locator('#sx-import-password').fill(PW);
+		await P.locator('#sx-import-go').click();
+		await P.waitForSelector('#sx-import-error', { timeout: 30000 });
+		const err2 = await P.locator('#sx-import-error').innerText();
+		h.check(/changed after it was exported/i.test(err2) && (await allLs()) === before2, `ticked anyway, right password: the edited file does not unlock, nothing changed (${err2.slice(0, 80)})`);
+		await P.keyboard.press('Escape');
+		await P.waitForSelector('#sx-import', { state: 'hidden', timeout: 10000 }).catch(() => {});
+	}
+
 	// ---- 3. Undo import --------------------------------------------------------------------------------------------
 	await openAccount();
 	await P.waitForSelector('#settings-undo-import-btn', { timeout: 10000 });

@@ -80,3 +80,42 @@ export function createRateLimiter(now = Date.now) {
 		}
 	};
 }
+
+/**
+ * build-one-call: THE SENDER'S COPY OF ITS OWN BUCKET. Every receiver keeps one `edit` bucket for this sender,
+ * filled only by what this sender sends, so the sender can keep the same count (at the Normal numbers: it cannot
+ * know a receiver's preset) and wait for the refill BEFORE a burst would be refused. A build of 200 objects sends
+ * ~700 edits in a second; past Normal's burst of 600 a receiver silently dropped the tail. Strict receivers still
+ * refuse what their own setting refuses (and say so). Nothing new on the wire.
+ * @param {() => number} [now]
+ */
+export function createSendPacer(now = Date.now) {
+	const { burst, perSec } = /** @type {{edit: Bucket}} */ (RATE_PRESETS.normal).edit;
+	let tokens = burst;
+	let at = now();
+	const refill = () => {
+		const t = now();
+		tokens = Math.min(burst, tokens + ((t - at) / 1000) * perSec);
+		at = t;
+	};
+	return {
+		/** count one outgoing message (an envelope is counted by its items, each passing here) @param {any} msg */
+		note(msg) {
+			if (!msg || msg.type === 'batch' || rateKind(msg.type, msg) !== 'edit') return;
+			refill();
+			// never below empty: a receiver refuses past its limit WITHOUT spending, so its bucket is never in debt, and
+			// a copy that was would hold the next build for as long as the flood was large (one wait is at most burst / perSec)
+			tokens = Math.max(0, tokens - 1);
+		},
+		/** how long to wait before `edits` more fit (0 = now); asking for more than the burst waits for a full bucket
+		 * @param {number} edits @returns {number} ms */
+		waitMs(edits) {
+			refill();
+			const want = Math.min(burst, edits);
+			return tokens >= want ? 0 : Math.ceil(((want - tokens) / perSec) * 1000);
+		}
+	};
+}
+
+/** the app's one sender pacer (PeerConnection.broadcast notes every payload) */
+export const sendPacer = createSendPacer();

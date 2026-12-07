@@ -21,6 +21,7 @@ import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
 import { admitRate, applyRateNotice } from '$lib/peerRateGate';
+import { sendPacer } from '$lib/peerRateLimit';
 import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
 // 27-B/27-G integration: the RECOVERY story belongs in the copyable bundle, not in a
@@ -3508,6 +3509,8 @@ export class PeerConnection {
 		if (payload === null) return;
 		// 60 Q2: every pose carries its sequence number — batched, fast or reliable alike
 		stampPose(payload);
+		// build-one-call: the sender's copy of every receiver's edit bucket for us (peerRateLimit.sendPacer)
+		sendPacer.note(payload);
 		// 37 R1: inside a multi-object edit, room content is HELD and leaves as one envelope
 		// when the edit closes (wireBatch.js); anything else flushes the held edit first
 		if (holdForWireBatch(payload, ROOM_SCOPED.has(payload?.type), (out) => this.broadcast(out))) return;

@@ -1,6 +1,6 @@
 // 71 TR7: the token buckets.
 import { describe, it, expect } from 'vitest';
-import { createRateLimiter, rateKind, RATE_PRESETS } from '../../src/lib/peerRateLimit.js';
+import { createRateLimiter, createSendPacer, rateKind, RATE_PRESETS } from '../../src/lib/peerRateLimit.js';
 
 const NORMAL = /** @type {NonNullable<typeof RATE_PRESETS.normal>} */ (RATE_PRESETS.normal);
 const STRICT = /** @type {NonNullable<typeof RATE_PRESETS.strict>} */ (RATE_PRESETS.strict);
@@ -71,5 +71,47 @@ describe('peer rate limits', () => {
 		expect(l.take('a', 'sent', 'nonsense')).toBe('ok');
 		for (let i = 0; i < 2000; i++) l.take('p' + i, 'sent', 'normal');
 		expect(l.take('p1999', 'sent', 'normal')).toBe('ok');
+	});
+});
+
+describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
+	it('counts edits only (items, not the envelope), and its wait is what the receiver needs to admit them', () => {
+		let t = 0;
+		const pacer = createSendPacer(() => t);
+		const rx = createRateLimiter(() => t);
+		expect(pacer.waitMs(600)).toBe(0);
+		const send = (/** @type {any} */ m) => { pacer.note(m); return rx.take('agent', m.type, 'normal', m); };
+		for (let i = 0; i < 590; i++) send({ type: 'create', command: '/create Box', uuid: 'u' + i });
+		pacer.note({ type: 'batch', items: [] });
+		pacer.note({ type: 'move', uuid: 'u1' });
+		expect(pacer.waitMs(10)).toBe(0);
+		expect(pacer.waitMs(70)).toBe(500); // 60 short at 120 a second
+		t += 500;
+		const ok = Array.from({ length: 70 }, (_, i) => send({ type: 'name', uuid: 'u' + i, name: 'n' })).filter((r) => r === 'ok').length;
+		expect(ok).toBe(70);
+		expect(pacer.waitMs(1000)).toBe(5000); // more than the burst waits for a full bucket
+	});
+
+	it('build-one-call: the sender copy never goes into debt (a receiver refuses without spending), so one wait is at most burst / perSec', () => {
+		let t = 0;
+		const pacer = createSendPacer(() => t);
+		const rx = createRateLimiter(() => t);
+		// a flood far past the burst (a pasted scene): the receiver drops the tail and sits at empty, and so does the copy
+		for (let i = 0; i < 3000; i++) {
+			const m = { type: 'create', command: '/create Box', uuid: 'f' + i };
+			pacer.note(m);
+			rx.take('agent', m.type, 'normal', m);
+		}
+		expect(pacer.waitMs(44)).toBe(Math.ceil((44 / NORMAL.edit.perSec) * 1000));
+		expect(pacer.waitMs(100000)).toBe((NORMAL.edit.burst / NORMAL.edit.perSec) * 1000);
+		// after that wait the receiver takes exactly what the copy promised
+		t += pacer.waitMs(44);
+		const ok = Array.from({ length: 44 }, (_, i) => rx.take('agent', 'name', 'normal', { type: 'name', uuid: 'f' + i })).filter((r) => r === 'ok').length;
+		expect(ok).toBe(44);
+	});
+	it('counterfactual: the same 660 edits at once lose the tail at the receiver', () => {
+		const rx = createRateLimiter(() => 0);
+		const refused = Array.from({ length: 660 }, (_, i) => rx.take('agent', 'create', 'normal', { uuid: 'u' + i })).filter((r) => r !== 'ok').length;
+		expect(refused).toBe(60);
 	});
 });

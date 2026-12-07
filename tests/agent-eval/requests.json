@@ -2,6 +2,7 @@
 	"$comment": "Roadmap 85 eval set (owner 2026-11-01): ~20 spoken requests, the same scene (scene.json), scored pass / partial / fail by every release that changes connector tools. `pass` = any of these calls is made (tool + action when a family) without a refused call before it; `partial` = it gets there after a refused / wrong call, or makes one of `partial`; anything else = fail. Read-only calls (list_scene, status, screenshot, where_are_users, describe_node_types, what_can_you_do, the family read actions) never count against a request. `first` (108 A1) = the call a row expects before its pass call (a hand-over before its reply: true): it never counts as a wrong first call.",
 	"requests": [
 		{ "id": "campfire", "say": "Build a small campfire next to the table: some logs and a warm light.", "pass": [{ "tool": "create_objects" }] },
+		{ "id": "lamp-nods", "say": "Build a desk lamp that nods.", "pass": [{ "tool": "create_objects", "with": "groups" }], "partial": [{ "tool": "create_objects" }] },
 		{ "id": "night", "say": "Make it night.", "pass": [{ "tool": "set_look", "action": "sky" }, { "tool": "set_look", "action": "light" }, { "tool": "update_objects" }, { "tool": "set_look", "action": "post" }], "partial": [{ "tool": "create_objects" }] },
 		{ "id": "lamp-here", "say": "Put a lamp in front of me.", "pass": [{ "tool": "create_objects", "after": "where_are_users" }], "partial": [{ "tool": "create_objects" }] },
 		{ "id": "spin", "say": "Make the crate spin slowly.", "pass": [{ "tool": "create_flow_nodes" }] },

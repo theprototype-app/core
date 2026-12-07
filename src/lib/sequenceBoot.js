@@ -15,6 +15,7 @@
 import { writable, get } from 'svelte/store';
 import { sequences, registerSequenceBroadcast, registerSequenceHistory } from './sequences';
 import { isLocked } from '../stores/sceneStore';
+import { sessionNow } from './sessionClock';
 
 /**
  * The transport of every sequence that played or was scrubbed (sequencePlayer re-exports it).
@@ -34,9 +35,45 @@ let player = null;
 /** @type {Promise<any> | null} */
 let loading = null;
 
-/** the player module (one load, shared) */
+/** the player module (one load, shared; a load that failed is not kept, the next ask loads again) */
 export function loadSequencePlayer() {
-	return (loading ??= import('./sequencePlayer'));
+	return (loading ??= import('./sequencePlayer').catch((err) => {
+		loading = null;
+		throw err;
+	}));
+}
+
+// A load that failed (offline for a moment, a file gone after a deploy) is asked again on a timer, 5 s then
+// doubling to 60 s, while the scene still needs it; what waited is handed over in order when it lands.
+let retryMs = 0;
+/** @type {any} */
+let retryTimer = null;
+function retryLater() {
+	if (retryTimer) return;
+	retryMs = Math.min(60000, retryMs ? retryMs * 2 : 5000);
+	retryTimer = setTimeout(() => {
+		retryTimer = null;
+		if (wantPlayer && !playerStarted) startPlayerNow();
+		if (!sync && (waiting.length || wantPlayer)) void loadSequenceSync();
+	}, retryMs);
+}
+
+let wantPlayer = false;
+let playerStarted = false;
+/** start the player with the Play state of THIS attempt (a retry long after a Play press starts nothing late) */
+function startPlayerNow() {
+	const lockedThen = get(isLocked) === true;
+	void loadSequencePlayer().then(
+		(m) => {
+			if (playerStarted) return;
+			playerStarted = true;
+			m.startSequencePlayer({ locked: lockedThen });
+		},
+		(err) => {
+			retryLater();
+			throw err; // unhandled on purpose: the page's chunk-failure notice listens for it
+		}
+	);
 }
 
 /** sequencePlayer's module body calls this (the Timeline or flowRuntime may import it first) @param {any} m */
@@ -63,8 +100,8 @@ export function startSequencePlayer() {
 		done = true;
 		// the Play state as the player would have last seen it (its isLocked subscriber ran from boot):
 		// a Play pressed while the module loads is then a change it acts on (autoplay), as before
-		const lockedThen = get(isLocked) === true;
-		void loadSequencePlayer().then((m) => m.startSequencePlayer({ locked: lockedThen }));
+		wantPlayer = true;
+		startPlayerNow();
 		void loadSequenceSync();
 		queueMicrotask(() => stop?.()); // after subscribe() has returned it
 	});
@@ -81,7 +118,11 @@ const waiting = [];
 
 /** load sequenceSync (it adopts itself below when it evaluates, whoever imported it first) */
 export function loadSequenceSync() {
-	return (syncLoading ??= import('./sequenceSync'));
+	return (syncLoading ??= import('./sequenceSync').catch((err) => {
+		syncLoading = null;
+		retryLater();
+		throw err;
+	}));
 }
 
 /** sequenceSync's module body calls this: started (its own hooks replace the door's), then every waiting
@@ -97,7 +138,7 @@ export function adoptSequenceSync(m) {
 function viaSync(call) {
 	if (sync) return call(sync);
 	waiting.push(call);
-	void loadSequenceSync();
+	if (!retryTimer) void loadSequenceSync(); // after a failed load the timer asks again, not every call
 }
 
 let syncWired = false;
@@ -107,7 +148,10 @@ export function startSequenceSync() {
 	if (syncWired) return;
 	syncWired = true;
 	if (sync) return sync.startSequenceSync();
-	registerSequenceBroadcast((id, doc) => viaSync((m) => m.localBroadcast(id, doc)));
+	registerSequenceBroadcast((id, doc) => {
+		const at = sessionNow(); // a delete is stamped when it was MADE, not when the module lands and sends it
+		viaSync((m) => m.localBroadcast(id, doc, at));
+	});
 	registerSequenceHistory((id, before, after) => viaSync((m) => m.localHistory(id, before, after)));
 }
 

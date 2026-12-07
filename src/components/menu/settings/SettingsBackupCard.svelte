@@ -73,3 +73,31 @@
 {#if Dialog && mode}
 	<Dialog bind:open {mode} />
 {/if}
+
+<style>
+	:global(.settings-backup-dialog .sx) { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+	:global(.settings-backup-dialog .sx p) { margin: 0; }
+	:global(.settings-backup-dialog .sx-muted) { opacity: 0.7; font-size: 12px; }
+	:global(.settings-backup-dialog .sx-row) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+	:global(.settings-backup-dialog .sx-label) { font-weight: 600; }
+	:global(.settings-backup-dialog .sx-consent), :global(.settings-backup-dialog .sx-mode) { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+	:global(.settings-backup-dialog .sx-consent legend), :global(.settings-backup-dialog .sx-mode legend) { padding: 0 4px; font-weight: 600; }
+	:global(.settings-backup-dialog .sx-choice) { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+	:global(.settings-backup-dialog .sx-choice input) { margin-top: 3px; }
+	:global(.settings-backup-dialog .sx-pw) { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
+	:global(.settings-backup-dialog .sx input[type='password']) { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-input); background: transparent; color: inherit; font-size: 16px; }
+	:global(.settings-backup-dialog .sx-danger) { color: var(--danger); font-weight: 600; }
+	:global(.settings-backup-dialog .sx-warn) { color: var(--warn-text); }
+	:global(.settings-backup-dialog .sx-notes) { margin: 0; padding-left: 18px; font-size: 12px; opacity: 0.85; }
+	:global(.settings-backup-dialog .sx-sections) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+	:global(.settings-backup-dialog .sx-sec-head) { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+	:global(.settings-backup-dialog .sx-sec) { display: flex; flex-direction: column; gap: 2px; }
+	:global(.settings-backup-dialog .sx-sec-meta) { font-size: 12px; opacity: 0.7; padding-left: 26px; }
+	:global(.settings-backup-dialog .sx-file) { display: flex; flex-direction: column; gap: 4px; }
+	:global(.settings-backup-dialog .sx-actions) { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+	@media (max-width: 640px) {
+		:global(.settings-backup-dialog .sx-actions) { justify-content: stretch; }
+		:global(.settings-backup-dialog .sx-actions button) { flex: 1 1 auto; min-height: 44px; }
+		:global(.settings-backup-dialog .sx-choice) { min-height: 44px; }
+	}
+</style>

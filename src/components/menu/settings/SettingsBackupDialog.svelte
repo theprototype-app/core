@@ -1,4 +1,5 @@
 <script>
+	// (its styles live in SettingsBackupCard.svelte as :global(.settings-backup-dialog …): no CSS file of its own — build file budget)
 	// settings-export-import (1.96) — the Export / Import dialog of Settings ▸ Account ▸ Your settings. Loaded on the
 	// first press of Export… or Import… (SettingsBackupCard), with the file format it drives.
 	// EXPORT: one .json file (app version, date, sections). Keys only when "Include keys" is on, and then the person
@@ -231,31 +232,3 @@
 		</div>
 	{/if}
 </ModalDialog>
-
-<style>
-	.sx { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
-	.sx p { margin: 0; }
-	.sx-muted { opacity: 0.7; font-size: 12px; }
-	.sx-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-	.sx-label { font-weight: 600; }
-	.sx-consent, .sx-mode { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
-	.sx-consent legend, .sx-mode legend { padding: 0 4px; font-weight: 600; }
-	.sx-choice { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
-	.sx-choice input { margin-top: 3px; }
-	.sx-pw { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
-	.sx input[type='password'] { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-input); background: transparent; color: inherit; font-size: 16px; }
-	.sx-danger { color: var(--danger); font-weight: 600; }
-	.sx-warn { color: var(--warn-text); }
-	.sx-notes { margin: 0; padding-left: 18px; font-size: 12px; opacity: 0.85; }
-	.sx-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-	.sx-sec-head { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
-	.sx-sec { display: flex; flex-direction: column; gap: 2px; }
-	.sx-sec-meta { font-size: 12px; opacity: 0.7; padding-left: 26px; }
-	.sx-file { display: flex; flex-direction: column; gap: 4px; }
-	.sx-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-	@media (max-width: 640px) {
-		.sx-actions { justify-content: stretch; }
-		.sx-actions :global(button) { flex: 1 1 auto; min-height: 44px; }
-		.sx-choice { min-height: 44px; }
-	}
-</style>

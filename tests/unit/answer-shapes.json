@@ -1,0 +1,48 @@
+{
+	"recipes:one": {
+		"1": {
+			"recipe": "string",
+			"rule": "string",
+			"steps": [
+				"string"
+			],
+			"when": "string"
+		}
+	},
+	"recipes:all": {
+		"1": {
+			"next": "string",
+			"recipes": [
+				{
+					"name": "string",
+					"when": "string"
+				}
+			],
+			"rule": "string"
+		}
+	},
+	"what_can_you_do:tool": {
+		"1": {
+			"fields": {
+				"properties": {},
+				"type": "string"
+			},
+			"help": "string",
+			"tool": "string"
+		}
+	},
+	"settings:closest": {
+		"1": [
+			{
+				"name": "string",
+				"tier": "string"
+			}
+		]
+	},
+	"settings:find": {
+		"1": {
+			"name": "string",
+			"tier": "string"
+		}
+	}
+}

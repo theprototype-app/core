@@ -289,3 +289,17 @@ in the host's scene; `tests/e2e/agent-chat.test.cjs` — the chat loop (wait →
 Stop, images, history, mute) and REPL mode against a stub endpoint; `tests/e2e/agent-bridge.test.cjs`
 covers the wire protocol. `TP_AGENT_INIT_SCRIPT=<file>` adds an init script to the agent page
 (a test / diagnostic seam).
+
+## Answer shapes
+
+A tool's answer is read by models and by saved prompts, so its **shape** (keys and value types, never the values) is pinned:
+`tests/unit/answerShapePin.test.js` reduces sampled answers (built by the app's own code) to their shape and compares them
+with `tests/unit/answer-shapes.json`. The rule:
+
+- Changing a pinned answer's shape fails the test.
+- To change it on purpose, bump that tool's answer version (`v` in `SAMPLES`) and add the new shape to the pin file under the
+  new version; old versions stay as history. Say the change in the changelog.
+- A new tool adds one sample and its pin in the same change; a pin without a sample fails too.
+
+The session-end line (calls, bytes sent / received, errors) is logged to stderr when the agent leaves, and the catalog test
+prints a per-tool byte table (name, bytes, share) when the connector listing is over its budget.

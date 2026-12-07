@@ -208,3 +208,46 @@ describe('the page list of a loaded scene (editor: asks; play entry: as publishe
 		expect(state(s).live).toEqual([B]);
 	});
 });
+
+describe('a clear takes the embed lists with it (embed-followups)', () => {
+	const A = 'https://shop.example';
+	const fresh = async () => {
+		vi.resetModules();
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		safeStorage.removeItem('tp:embedPagesAllowedHere');
+		return { hook: await import('../../src/lib/embedHook.js'), s: await import('../../src/lib/embedSettings.js') };
+	};
+
+	it('the reset a clear calls (embedRestore(null)) empties the lists and what was waiting; a later load of the same key brings an allowed page back live', async () => {
+		const { hook, s } = await fresh();
+		s.allowOrigins([A]);
+		s.setEmbedSettings({ events: ['buy'], values: ['colour'] });
+		s.prepareOrigins(['https://other.example']);
+		const before = hook.embedSnapshot();
+		hook.embedRestore(null);
+		expect(hook.embedSnapshot()).toBeNull();
+		expect(hook.embedPages()).toEqual({ live: [], waiting: [] });
+		// Undo of a clear re-applies the snapshot taken before it (applySession -> embedRestore)
+		hook.embedRestore(before);
+		expect(hook.embedSnapshot()).toEqual({ origins: [A], events: ['buy'], values: ['colour'] });
+		expect(hook.embedPages()).toEqual({ live: [A], waiting: [] });
+	});
+
+	it('embedPages before the chunk arrives: a loaded list waits in the editor, is live in the play entry', async () => {
+		vi.resetModules();
+		const hook = await import('../../src/lib/embedHook.js');
+		hook.embedRestore({ origins: [A, 7] });
+		expect(hook.embedPages()).toEqual({ live: [], waiting: [A] });
+		hook.trustEmbedFile();
+		expect(hook.embedPages()).toEqual({ live: [A], waiting: [] });
+	});
+
+	it('the two non-load clears call the reset (source pins: clearSceneLocal, and the empty joiner adopting the host scene)', () => {
+		const cmd = readFileSync(new URL('../../src/lib/commandsHandler.svelte.js', import.meta.url), 'utf8');
+		const clear = cmd.slice(cmd.indexOf('export function clearSceneLocal'), cmd.indexOf('export function applyClearScene'));
+		expect(clear).toContain('embedRestore(null);');
+		const ses = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+		const adopt = ses.slice(ses.indexOf('if (fromHost && theirName) {'), ses.indexOf('adoptSceneIdentity(theirName'));
+		expect(adopt).toContain('embedRestore(null);');
+	});
+});

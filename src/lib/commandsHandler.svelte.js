@@ -59,6 +59,7 @@ import { noteSceneLeaving } from './sceneScope';
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
+import { embedRestore } from './embedHook.js'; // embed-followups: a clear takes the scene's embed lists with it
 /** 102b-embed row 16: materialVariants.js (re-exports the core's check), loaded by the first `variants` message @type {any} */
 let variantsCore = null;
 /** @type {Promise<any> | null} */
@@ -327,6 +328,11 @@ export function clearSceneLocal(opts = {}) {
     runSceneClearHandlers({ shared: !!opts.shared }); // modules remove their scene-root content
     annotations.set([]);
     lockedObjects.set([]);
+    // the embed lists (public events / values, allowed pages) belong to the scene being wiped:
+    // without this a Clear, or a peer's clearscene, left them to be saved with the next scene.
+    // A load restores its own key right after this clear; Undo of a Clear re-applies its
+    // snapshot (applySession), which carries the key, so both get theirs back.
+    embedRestore(null);
     // animated-import bytes/mixers are per-object — all gone now
     dropAllAnimatedImports();
     // authored clips were the one registry a wipe used to leak (dropAnimation had

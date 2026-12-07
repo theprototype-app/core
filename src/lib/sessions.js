@@ -2440,6 +2440,9 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		// away from the very host it just joined, and put the token on screen. Measured
 		// exactly that way before the split: the joiner took nothing.
 		if (fromHost && theirName) {
+			// the world arriving is the host's scene: whatever embed lists this device still
+			// held belong to another one (the lists are not on the wire, so none arrive)
+			embedRestore(null);
 			// the hash goes along because the caller has it, and it is what the next
 			// phase's "same scene, same version?" question will be asked with. Adoption
 			// itself deliberately does not store it — a joiner loaded no file.

@@ -73,7 +73,7 @@ export function loadSubdivView() {
 	viewLoad ??= import('./meshOps/index.js').then(
 		(m) => {
 			view = m.subdivView;
-			view.start({ objectsGroup, subdivOf, isSubdivisible, subdivDisplay, subdivLowered, subdivCageOnly, setSubdivision, loadFaceEdit: () => import('./faceEdit') });
+			view.start({ objectsGroup, subdivOf, modifiersOf, isSubdivisible, subdivDisplay, subdivLowered, subdivCageOnly, setSubdivision, setModifiers, loadFaceEdit: () => import('./faceEdit') });
 			return view;
 		},
 		(err) => {
@@ -92,7 +92,7 @@ export function subdivViewNow() {
 
 /** @param {any} object */
 function viewChanged(object) {
-	if (subdivOf(object)) void loadSubdivView().then((v) => v.sync(object));
+	if (subdivOf(object) || modifiersOf(object)) void loadSubdivView().then((v) => v.sync(object));
 	else view?.sync(object);
 }
 
@@ -142,8 +142,69 @@ export function subdivExportPatches(roots) {
 
 /** the words for an operator that works on the cage only (boolean, simplify) @param {any} object @returns {string | null} */
 export function subdivRefusal(object) {
+	if (modifiersOf(object)) return 'Apply the modifiers first: this object shows a modified surface over its own mesh.';
 	return subdivOf(object) ? 'Apply subdivision first: this object shows a subdivided surface over its cage.' : null;
 }
+
+// ---- modifier-stack (1.96): Mirror / Bevel / Solidify as a stored stack ------------------------------------------
+// `object.userData.modifiers = [{ type, ...params }]` (absent = none), evaluated in order on the cage by
+// meshOps/modifiers.js (lazy, with the view); a subdivision, when set, is built over the result. Same contract as
+// `subdiv`: the wire carries the stack only (`objectParameters`, parameter 'modifiers'; an older peer ignores it and
+// draws the cage), saved with userData, ONE 'modifiers' history step per change.
+// AI: edit_mesh ops `modifier` / `apply_modifiers` call these cores; tier Free.
+
+export const MODIFIERS_MAX = 8;
+
+/** the stored stack (entries are normalized where they are evaluated), or null for none @param {any} object @returns {any[] | null} */
+export function modifiersOf(object) {
+	const m = object?.userData?.modifiers;
+	return Array.isArray(m) && m.length ? m : null;
+}
+
+/**
+ * Replace an object's modifier stack (null / [] = none): drawn, ONE undo step, ONE message.
+ * @param {string} uuid @param {any[] | null} value @param {{ record?: boolean, replicate?: boolean }} [opts]
+ * @returns {boolean} changed
+ */
+export function setModifiers(uuid, value, opts = {}) {
+	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+	if (!object || !isSubdivisible(object)) return false;
+	const before = modifiersOf(object);
+	const after = Array.isArray(value) && value.length ? value.slice(0, MODIFIERS_MAX) : null;
+	if (JSON.stringify(before) === JSON.stringify(after)) return false;
+	if (after) object.userData.modifiers = after;
+	else delete object.userData.modifiers;
+	viewChanged(object);
+	if (opts.record !== false) recordEntry({ kind: 'modifiers', uuid, before, after });
+	if (opts.replicate !== false) {
+		/** @type {any} */
+		const peer = get(peers);
+		peer?.send({ type: 'objectParameters', parameter: 'modifiers', uuid, modifiers: after });
+	}
+	pokeScene();
+	return true;
+}
+
+/** peer receiver (commandsHandler) @param {any} data */
+export function receiveModifiers(data) {
+	setModifiers(data.uuid, data.modifiers ?? null, { record: false, replicate: false });
+}
+
+/** Apply entry `index` of the stack (null = every enabled entry) into the mesh: view.applyModifiers
+ * @param {string} uuid @param {number | null} [index]
+ * @returns {Promise<{ ok: true, triangles: number } | { ok: false, error: string }>} */
+export async function applyModifiers(uuid, index = null) {
+	return (await loadSubdivView()).applyModifiers(uuid, index);
+}
+
+registerHistoryKind('modifiers', (entry, state) => {
+	if (!get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid)) {
+		showToast('Cannot undo/redo: the object no longer exists');
+		return false;
+	}
+	setModifiers(entry.uuid, state ?? null, { record: false });
+	return true;
+});
 
 /** peer receiver (commandsHandler) @param {any} data */
 export function receiveSubdiv(data) {
@@ -166,7 +227,7 @@ registerHistoryKind('subdiv', (entry, state) => {
 function hasSubdivDeep(node) {
 	let found = false;
 	node?.traverse?.((/** @type {any} */ n) => {
-		if (!found && subdivOf(n) && isSubdivisible(n)) found = true;
+		if (!found && (subdivOf(n) || modifiersOf(n)) && isSubdivisible(n)) found = true;
 	});
 	return found;
 }

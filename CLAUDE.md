@@ -4757,7 +4757,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   through the F25 path (`hostAway` -> `handOffTo`: `simhandoff`, settling moves, stop, one ordered connection) to
   `pickAwayTarget` of the FRESH votes: a desktop first (`simvote.dev`, `deviceOf`), then the fastest frame, then the
   lowest id. A hidden page does not vote, so a voter is visible by construction. It ignores the in-Play, carry and
-  successor-hold guards of `maybeHandOff` (a page that is away walks nowhere); paused runs stay. (2) THE SILENT
+  successor-hold guards of `maybeHandOff` (a page that is away walks nowhere). A PAUSED run moves too, still paused
+  (host-away-followups): `simhandoff.paused` -> `startSimulation({handoff: {paused}})` starts paused and says so on its
+  `simulate`; only to a voter that sent `simvote.takesPaused` (`awayVotes`: an older build would run it), else it
+  stays. `applySimVote` keeps `dev` (`readDev`; before, it was dropped and "a desktop first" never applied). (2) THE SILENT
   STEPPER: every vote round the stepper sends `simulate` + `beat: true` ONLY IF A STEP RAN in the last `BEAT_STEP_MS`
   (a hidden tab's timers still fire; a timer alone proves nothing). A spectator that has heard a beat from this stepper,
   with the link open, and then no beat and no body move for `SILENT_MS` (5 s) runs `deposeSilentStepper` -> the
@@ -4771,10 +4774,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (the simultaneous-start race, older builds). A page back from more than `AWAY_GAP_MS` without a step HOLDS its
   steps `RESUME_HOLD_MS` (`resumeHoldMs`, in `step`), so the successor's claim queued while it slept is read before
   it sends one stale move; then it yields quietly (the 29-F yield) and adopts. NO TAKE-BACK: the returning host joins
-  the run. Kit and module authority follow the physics stepper, so they move with it; with NO run on, their lowest-id
-  fallback can still be a hidden page (a card). Debug: `successionDebug().away`. Suites: play-sim-successor-away
+  the run. Kit and module authority follow the physics stepper, so they move with it. With NO run on, AN AWAY PAGE
+  STANDS ASIDE as the kit authority (host-away-followups): `pickAuthority` takes `away` (ids whose last `linkaway`
+  said hidden, `peerHandler.awayPeers`, plus this page while hidden; a page also sends `linkaway` hidden on `freeze` and
+  its state on `resume`), dropped from the admin, incumbent and smallest-id tiers (everyone away = the rule as it was;
+  the initiator tier is not judged, the run moves itself). No take-back unless nobody wrote the kit doc meanwhile. A
+  silent PAUSED stepper (frozen before its handler) is still never judged (a card). Debug: `successionDebug().away`. Suites: play-sim-successor-away
   (visibility emulated, frames held) and -frozen (the page's JS stopped by CDP's `Debugger.pause`; `Page.setWebLifecycleState` does not freeze a page
-  with live peer links), each with and without the handler.
+  with live peer links), each with and without the handler, plus the paused (`awaypaused`, `frozenpaused`) and no-run
+  kit authority (`awaykit`, `frozenkit`) cases.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

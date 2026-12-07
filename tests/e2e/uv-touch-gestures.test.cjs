@@ -149,9 +149,10 @@ h.run(async () => {
 		await ev(page, 'pointermove', 0.6 + i * 0.02, 0.3, F1);
 		await wait(page, 40);
 	}
-	await wait(page, 300); // past the 66 ms throttle: B has the live segments
-	const liveOnB = await blueIn(B.page, uuid, 0.55, 0.75, 0.25, 0.35);
-	h.check(liveOnB > 50, `premise: B draws the first finger's live stroke (${liveOnB} blue px)`);
+	await wait(page, 300); // past the 66 ms throttle: the segments are on the wire
+	// B's first live segment after a commit re-decodes the committed map before it can draw (a few hundred ms on
+	// macOS Metal, a fixed 300 ms read saw 0 blue px there): poll for the pixels, a stroke that never draws still fails
+	await h.eventually(() => blueIn(B.page, uuid, 0.55, 0.75, 0.25, 0.35), (n) => n > 50, "premise: B draws the first finger's live stroke", 8000);
 	const v0 = await dbg(page);
 	// the second finger lands; the fingers' centre is the view centre's neighbourhood
 	const c = { x: v0.viewW / 2, y: v0.viewH / 2 };

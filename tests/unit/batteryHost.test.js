@@ -15,7 +15,7 @@ const { slotPlan, slotLines, runTiersOf } = require('../../scripts/ci/battery-de
 const WSL = '6.6.0.0-microsoft-standard-WSL2';
 const LINUX = '6.8.0-generic';
 const DESK = path.resolve(__dirname, '../../scripts/ci/battery-desk.cjs');
-const b = { desk: { local: ['gpu-a', 'node-b'], 'no-browser': ['node-b'] } };
+const b = /** @type {any} */ ({ desk: { local: ['gpu-a', 'node-b'], 'no-browser': ['node-b'] } });
 
 describe('which hosts run browsers on GPU slots only', () => {
 	it('is WSL by itself, and either way when the environment says', () => {
@@ -64,7 +64,7 @@ describe('the queue’s slot plan', () => {
 		expect(slotLines(p, 1, 5600).at(-1)).toMatch(/w2 books local \(desk\.no-browser suites\)/);
 	});
 	it('a remote slot is never the deck-local tier', () => {
-		const t = { desk: { local: ['s'] } };
+		const t = /** @type {any} */ ({ desk: { local: ['s'] } });
 		expect(runTiersOf(t, 's', {}, '/home/deck')).toContain('deck-local');
 		expect(runTiersOf(t, 's', { E2E_SLOT_REMOTE: '192.0.2.10:39001' }, '/home/deck')).not.toContain(
 			'deck-local'

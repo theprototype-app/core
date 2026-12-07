@@ -41,7 +41,7 @@ export const BASIC_BRIDGE = Object.freeze(['connect', 'status']);
 
 export const PROFILES = Object.freeze(['full', 'basic']);
 
-/** @param {any} v @returns {'full' | 'basic'} */
+/** @param {any} v @returns {'full' | 'compact' | 'basic'} */
 export function parseProfile(v) {
 	if (v === undefined || v === null || v === true || v === '' || v === 'full') return 'full';
 	if (v === 'basic') return 'basic';
@@ -85,9 +85,9 @@ function distance(a, b) {
  * of its words. @param {string} name @param {string[]} names the session's tools
  */
 export function nearestTool(name, names) {
-	const key = String(name || '')
+	const key = (String(name || '')
 		.split(/[.:]/)
-		.pop()
+		.pop() ?? '')
 		.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
 		.toLowerCase()
 		.replace(/[\s-]+/g, '_');

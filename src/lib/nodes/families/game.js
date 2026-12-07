@@ -10,7 +10,7 @@ import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
 import { pageEventValues, EMBED_NAME_MAX } from '../../embedHook.js';
-/** the name field of the two page nodes (a name Publish > Embed lists as public) @param {string} placeholder @param {string} verb */
+/** the name field of the two page nodes (a name Publish > Embed lists as public) @param {string} placeholder @param {string} verb @returns {import('../registry.js').NodeParam} */
 const pageName = (placeholder, verb) => ({ key: 'name', kind: 'text', placeholder, maxLength: EMBED_NAME_MAX, doc: `the event name the web page ${verb}; list it as public in Publish > Embed` });
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 

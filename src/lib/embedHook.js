@@ -7,7 +7,8 @@
 /** the Store Value node's key param (families/game.js `maxLength: 60`; embedApi.test locks the pair) */
 export const EMBED_NAME_MAX = 60;
 
-/** @type {{ embedSnapshot: () => any, embedRestore: (payload: any) => void, embedPages: () => {live: string[], waiting: string[]} } | null} embedSettings.js attaches this when it loads */
+/** @typedef {{ embedSnapshot: () => any, embedRestore: (payload: any) => void, embedPages: () => {live: string[], waiting: string[]} }} EmbedBody */
+/** embedSettings.js attaches this when it loads @type {EmbedBody | null} */
 let body = null;
 /** the loaded scene's `embed` key as the file had it; the play entry shows it as its author published it (`trusted`),
  * everywhere else embedSettings.js holds back a page this device never allowed */
@@ -16,7 +17,7 @@ let trusted = false;
 /** @type {((key: any) => void) | null} the play entry's: hears each restored key at once */
 let watcher = null;
 
-/** @param {NonNullable<typeof body>} b */
+/** @param {EmbedBody} b */
 export const attachEmbedBody = (b) => (body = b);
 export const loadedEmbedKey = () => raw;
 export const embedFileTrusted = () => trusted;

@@ -271,7 +271,7 @@ export function createInbox(deps) {
 		if (!sticky && deps.sendTo?.(id, msg)) return 'direct';
 		if (deps.sendVia?.(id, msg)) {
 			viaAt.set(id, now());
-			if (viaAt.size > SENT_KEPT) viaAt.delete(viaAt.keys().next().value);
+			if (viaAt.size > SENT_KEPT) viaAt.delete(/** @type {any} */ (viaAt.keys().next().value));
 			const row = viaSent.get(msg.id) ?? { msg, targets: new Set(), at: now() };
 			row.targets.add(id);
 			viaSent.set(msg.id, row);
@@ -518,7 +518,7 @@ export function createInbox(deps) {
 			const key = from + '\n' + msg.id;
 			if (taken.has(key)) return;
 			taken.add(key);
-			if (taken.size > TAKEN_KEPT) taken.delete(taken.values().next().value);
+			if (taken.size > TAKEN_KEPT) taken.delete(/** @type {any} */ (taken.values().next().value));
 			msg.fromKind = 'agent';
 			// relay-no-agent: an agent PEER (not a person's tab speaking for its AI app) — judged when its question came in,
 			// so the answer to it does not turn into a person's reply when its link is down at answer time
@@ -819,7 +819,7 @@ export function createInbox(deps) {
 		} else if (!(via = deliver(id, msg))) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
 		// agent-msg-names: an answer is believed to be one only when it comes back from where this went
 		sentTo.set(msg.id, id);
-		if (sentTo.size > SENT_KEPT) sentTo.delete(sentTo.keys().next().value);
+		if (sentTo.size > SENT_KEPT) sentTo.delete(/** @type {any} */ (sentTo.keys().next().value));
 		remember(chatId, logEntry({ ...msg, at }));
 		if (answering && live && o.final) {
 			live.done = true;

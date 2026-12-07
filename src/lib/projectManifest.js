@@ -83,7 +83,7 @@ export function autoVersionsOff() {
 }
 
 /**
- * @typedef {{history: string[], pinned: string[], labels?: Record<string, string>}} SceneEntry
+ * @typedef {{history: string[], pinned: string[], labels?: Record<string, string>, id?: string}} SceneEntry
  *   history newest-LAST; the pointer is the last element. `labels` (21-G7) names a
  *   version — absent means every version reads as "Auto", so an older manifest is
  *   byte-unchanged.
@@ -314,7 +314,7 @@ export function withoutLocalOnlyDeleted(doc) {
 }
 
 /** the receive half: `base` (the winning side's log) plus OUR `localOnly` rows it lacks
- * @param {any[]} base @param {any[]} mine @returns {any[]} */
+ * @param {any[]|undefined} base @param {any[]|undefined} mine @returns {any[]} */
 export function keepLocalOnlyDeleted(base, mine) {
 	const ours = (mine ?? []).filter((/** @type {any} */ r) => r?.localOnly);
 	if (!ours.length) return normalizeDeleted(base);

@@ -83,10 +83,10 @@ describe('sayCall / sayTool: per profile, every tool name', () => {
 
 describe('a real hint builder, per profile', () => {
 	it('perf recordings: full verbatim, basic names nothing unlisted', () => {
-		const full = matchRecording([], 'latest').error;
+		const full = /** @type {any} */ (matchRecording([], 'latest')).error;
 		expect(full).toBe('no recordings yet: perf_recording {do: "start"} makes one');
 		setCallerListing({ profile: 'basic', tools: LISTINGS.basic });
-		const basic = matchRecording([], 'latest').error;
+		const basic = /** @type {any} */ (matchRecording([], 'latest')).error;
 		expect(say(basic, LISTINGS.basic)).toEqual([]);
 		expect(basic).toContain(UNLISTED_WORDS);
 	});

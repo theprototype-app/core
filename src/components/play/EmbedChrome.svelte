@@ -22,7 +22,7 @@
 	import { sceneHeart } from '$lib/cloudHooks';
 	import HeartButton from '../ui/HeartButton.svelte';
 	// 95 SM2/SM3: Share a moment — shown only while the buffer records, i.e. the author allowed it
-	import MomentButton from '../moment/MomentButton.svelte';
+	import { momentStatus } from '$lib/moment/momentStores.js'; // the buttons load once the buffer has (never in the boot)
 	// 102b-play: info points — the card is a LAZY chunk, fetched only when the scene has a visitor note
 	import { annotations } from '$lib/annotationsHandler';
 	const hasInfoPoints = $derived($annotations.some((/** @type {any} */ n) => n?.visitors === true));
@@ -69,7 +69,7 @@
 
 {#if $embedMode && !$isVRMode}
 	<div id="embed-chrome" class="embed-chrome" data-play-chrome>
-		<MomentButton id="embed-moment" variant="embed" />
+		{#if $momentStatus.loaded}{#await import('../moment/MomentButton.svelte') then m}<m.default id="embed-moment" variant="embed" />{/await}{/if}
 		{#if hasInfoPoints}{#await import('./InfoPoints.svelte') then m}<m.default />{/await}{/if}
 		{#if canFullscreen}
 			<button

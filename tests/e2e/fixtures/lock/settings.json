@@ -12711,15 +12711,15 @@
 							"id": "moment-recording",
 							"label": "Recording the last 10 s",
 							"where": "control",
-							"default": true,
+							"default": false,
 							"disabled": false,
-							"state": false,
+							"state": true,
 							"effects": {
 								"storage": {
-									"moment:record": "0"
+									"moment:lastSeconds": "1"
 								},
 								"stores": {
-									"momentStores.momentRecording": false
+									"momentStores.momentRecording": true
 								},
 								"html": [],
 								"body": [],

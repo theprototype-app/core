@@ -4210,6 +4210,38 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   shortcut table stands down in Play), pad `GamepadSelect` via inputRuntime.onInput, the Play bar's `#moment-share`
   (PlayBanner) / `#embed-moment` (EmbedChrome). Debug: `momentStores` row + `momentBuffer` registered at runtime
   (`state()` carries the cost numbers). Suites: unit `moment`; e2e `moment-share`.
+- **MOMENT-CAPTURE-CONTROLS (owner, 6 Dec 2026) — START / STOP, ZERO IDLE COST, QUALITY, LOGO.** Four changes on 95.
+  (1) A TAKE: the Play bar's record button (`#moment-share-record` / `#embed-moment-record`, in `MomentButton.svelte`;
+  Shift+F8) starts, the same press stops and opens the preview with ALL of it (`takeMoment()` answers `take: true`;
+  the dialog trims up to the whole take, title "Share a recording"). Limits `momentCore.takeLimits`: 60 s or 160 MB of
+  kept JPEGs, a phone / low-memory device 20 s or 48 MB (the phone export limit), whichever first (`takeFull`; the
+  take stops ITSELF and says why: `takeEndText`); a GIF is refused past 20 s (`MOMENT_GIF_MAX_SECONDS`). A take is a
+  second ring in `momentBuffer.js` (window and byte cap never bite), needs NO always-on buffer (`momentBlocker`
+  reads `taking`; `canTakeMoment`), is exempt from the low-memory and frame-cost blockers (the person asked), drops
+  the last-seconds frames at Start, is NOT given back on close (`returnMoment(frames, true)`; closing an unmade take
+  asks once), and is stopped and KEPT when Play ends under it ('ended'). `momentStatus` carries `canTake`, `taking`,
+  `takeSeconds`, `takeMax`; `momentStores.toggleMomentTake` is the one entry (the buffer registers the handler).
+  `MomentButton.svelte` is LAZY now (PlayBanner / EmbedChrome import it once `momentStatus.loaded`): with the record
+  button in the boot Play was 0.6 KB over its budget; lazy, boot is play -0.1 KB / editor +0.0 KB gz vs v1.93.0.
+  (2) IDLE COST: "Recording the last 10 s" is DEFAULT OFF, under a NEW key `moment:lastSeconds` (1.93 wrote
+  `moment:record` = '1' on every load, so the old key says nothing and is removed). Off = no tap, no worker, no frame
+  until Start. The numbers are in the store's comment (4090 slot: no fps cost at 1x; CPU-throttled 4-6x a small,
+  uneven cost: 0 to -4 fps between runs). A suite about the last seconds seeds `'moment:lastSeconds': '1'`.
+  (3) QUALITY: `momentCore.MOMENT_QUALITY_PRESETS` Small / Standard / High = what is CAPTURED (480 px 10 fps /
+  640 px 15 fps / 960 px 30 fps; a phone keeps its small frame) and what each file is written at (GIF 360/640/720 px
+  at 10/15/20 fps; MP4 at the capture size, bitrate `momentVideoBitrate` = 0.07 / 0.1 / 0.2 bits per pixel per frame with a
+  250 kbit / 500 kbit / 1 Mbit floor, handed to the sink as `SinkOptions.bitrate`). STANDARD IS WHAT
+  1.93 WROTE. `momentOutputPlan` never goes above the capture (`limited` -> the dialog says the preset applies from
+  the next capture). LOCAL `momentStores.momentQuality` (`moment:quality`), set in the preview (`#moment-quality`).
+  (4) LOGO: `momentLogo` (`moment:logo`) small (default) | big | off; `[Small logo] [Big label] [Remove logo]` in
+  that order, Remove the danger button, one advice line (`MOMENT_LOGO_ADVICE`). Drawn into each frame before
+  encoding by `moment/momentLogo.js` (lazy, loaded only when there is one to draw) from `export/badgeLogo.js` — the
+  game export badge's artwork as DATA, which `MadeWithBadge.svelte` now reads too; where it goes is
+  `momentCore.momentLogoLayout` (pure). Big label = the mark + `momentLogoLabel(known)`: the scene's share link name (`publishedLink.title` with a link, else `exportConfig.title`, else a community game opened from its share page while `gameIdentity.pendingFork`), `theprototype.app` when there is none; one clean line, 32 code points; resolved in MomentDialog from stores, no request.
+  AI: NO for all four (never tier): starting or stopping a capture of the person's screen, the always-on switch, the
+  quality and the logo are the person's; `prefsCore.NEVER` refuses the words in two LAST rows, so an older row's reason wins (logo as a whole word | watermark -> sharing and
+  publishing, moment | record | capture -> privacy) and no PREFS row exists (unit row). Suites: unit `moment` (+ rows for
+  takes, presets, logo layout, the stores); e2e `moment-capture-controls` (new), `moment-share`, `scene-sound-102b`.
 - **102b-SOUND — SOUND IN VIDEOS AND MOMENTS; TRIM AND FADE A SOUND.** WHAT IS RECORDED is the engine's non-voice
   buses (music, sfx, instruments), tapped after each bus level by the LAZY `recording/sceneAudio.js` (`tapSceneMix` sums
   `bus(name)` into its own limiter copy, so audioEngine.js is unchanged); the `voice` bus is never connected and the mic

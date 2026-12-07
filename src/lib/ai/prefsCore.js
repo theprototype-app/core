@@ -296,7 +296,12 @@ const NEVER = /** @type {[RegExp, string][]} */ ([
 	[/api_key|key|token|provider|assistant|voice|speech|generation|\bai\b|^ai_|_ai$/, 'AI keys and providers'],
 	[/connected_app|connector|connection|(^|_)connect(_|$)|relay|server|signal|stun|turn_server|peer|invite|join/, 'connection and connected apps'],
 	[/shar(e|ing)|publish|gallery|export/, 'sharing and publishing'],
-	[/pay|billing|subscription|credit|purchase/, 'payment']
+	[/pay|billing|subscription|credit|purchase/, 'payment'],
+	// moment-capture-controls: the logo drawn into a clip, and recording the game view (the last seconds, a Start / Stop
+	// take, its quality), are the person's. LAST, so a name the rows above already answer keeps its own reason; the
+	// surfaces are existing ones, so NEVER_SURFACES is unchanged. `logo` is a whole word ("logout" is not a logo).
+	[/(^|_)logos?(_|$)|watermark/, 'sharing and publishing'],
+	[/moment|record|capture/, 'privacy']
 ]);
 
 /** 114-docs-page: the refused surfaces by name, in this order (scripts/ai-can-do.mjs lists them on the public page) */

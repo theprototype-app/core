@@ -10,7 +10,7 @@ import { exportPlan } from '../recording/videoExportCore.js';
 import { coerceRecordingPrefs } from '../recording/recordingPrefs.js';
 import { sinkHasRoom } from '../recording/frameClock.js';
 import { exportCaps } from '../recording/offlineRender.js';
-import { resampleFrames, momentFileName, momentAudioSlice } from './momentCore.js';
+import { resampleFrames, momentFileName, momentAudioSlice, momentOutputPlan, coerceMomentQuality, coerceMomentLogo, momentLogoLabel } from './momentCore.js';
 
 /** the formats a moment offers, in the order the preview shows them */
 export const MOMENT_FORMATS = Object.freeze(['gif', 'mp4']);
@@ -25,26 +25,34 @@ export function momentFormatBlocker(format, size) {
 	return plan.blocker;
 }
 
-/** @param {string} format @param {number} seconds @param {{w: number, h: number}} size */
-function planFor(format, seconds, size) {
-	const prefs = coerceRecordingPrefs({ format, fps: 15, duration: Math.max(1, seconds), resolution: 'viewport', quality: 'medium' });
+/** @param {string} format @param {number} seconds @param {{w: number, h: number}} size @param {number} [fps] @param {string} [quality] */
+function planFor(format, seconds, size, fps = 15, quality = 'medium') {
+	// the moment's own rates (10, 15, 20, 30) are not all export choices: coerce the rest, keep the rate
+	const prefs = { ...coerceRecordingPrefs({ format, duration: Math.max(1, seconds), resolution: 'viewport', quality }), fps };
 	return exportPlan(prefs, exportCaps(), size);
 }
 
 /**
  * Write the file.
  * @param {{frames: {t: number, data: Blob}[], start: number, end: number, format: string, size: {w: number, h: number},
- *   fps: number, signal?: AbortSignal, onProgress?: (done: number, total: number) => void,
+ *   fps: number, quality?: string, logo?: string, logoLabel?: string, signal?: AbortSignal, onProgress?: (done: number, total: number) => void,
  *   audio?: {sampleRate: number, channels: Float32Array[]} | null}} o
  *   `start`/`end` seconds from the first kept frame; `audio` (102b-sound) the moment's sound, t = 0 at the first kept
- *   frame — an MP4 carries it, a GIF has no sound
+ *   frame — an MP4 carries it, a GIF has no sound. moment-capture-controls: `fps` is the CAPTURE's rate; `quality`
+ *   (small | standard | high) picks the file's size, rate and bitrate, never above the capture; `logo` (small | big |
+ *   off) is drawn bottom-right into every frame (momentLogo.js, loaded only when there is one to draw)
  * @returns {Promise<{blob: Blob, name: string, mime: string, ext: string, frames: number, fps: number, durationMs: number,
- *   width: number, height: number, encoder: string, sound: string | null, soundNote: string}>}
+ *   width: number, height: number, encoder: string, sound: string | null, soundNote: string, quality: string, logo: string, logoLabel: string, bitrate: number}>}
  */
 export async function encodeMoment(o) {
 	const first = o.frames[0]?.t ?? 0;
 	const times = o.frames.map((f) => f.t - first);
-	const plan = planFor(o.format, o.end - o.start, o.size);
+	const quality = coerceMomentQuality(o.quality);
+	const logo = coerceMomentLogo(o.logo);
+	// the Big label's words, as the caller resolved them (momentLogoLabel: nothing is asked of anyone here)
+	const logoLabel = logo === 'big' ? momentLogoLabel({ opened: o.logoLabel }) : '';
+	const want = momentOutputPlan(quality, o.format, { w: o.size.w, h: o.size.h, fps: o.fps });
+	const plan = planFor(o.format, o.end - o.start, want.size, want.fps, want.quality);
 	if (plan.path === 'mediarecorder') throw new Error('This browser cannot write an MP4 frame by frame: make a GIF instead.');
 	if (plan.blocker) throw new Error(plan.blocker);
 	const fps = plan.fps;
@@ -58,7 +66,8 @@ export async function encodeMoment(o) {
 	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false, willReadFrequently: plan.path === 'gif' }));
 	const name = momentFileName(new Date(), plan.ext);
 	const audio = plan.path === 'webcodecs' ? momentAudioSlice(o.audio, o.start, order.length / fps) : null;
-	const sink = await createSink(plan.path, canvas, { format: plan.format, size: plan.size, fps, frames: order.length, quality: 'medium', alpha: false, name, audio });
+	const sink = await createSink(plan.path, canvas, { format: plan.format, size: plan.size, fps, frames: order.length, quality: want.quality, alpha: false, name, audio, bitrate: want.bitrate || undefined });
+	const stamp = logo === 'off' ? null : (await import('./momentLogo.js')).momentLogoStamp(w, h, logo, logoLabel);
 	let drawn = -1;
 	try {
 		for (let i = 0; i < order.length; i++) {
@@ -68,6 +77,7 @@ export async function encodeMoment(o) {
 				const bitmap = await createImageBitmap(o.frames[k].data);
 				ctx.drawImage(bitmap, 0, 0, w, h);
 				bitmap.close?.();
+				stamp?.(ctx);
 				drawn = k;
 			}
 			while (!sinkHasRoom(sink.pending(), sink.limit)) {
@@ -93,7 +103,11 @@ export async function encodeMoment(o) {
 			height: h,
 			encoder: sink.label,
 			sound: out.extra?.sound ?? null,
-			soundNote: out.extra?.soundNote ?? ''
+			soundNote: out.extra?.soundNote ?? '',
+			quality,
+			logo,
+			logoLabel,
+			bitrate: plan.path === 'webcodecs' ? want.bitrate : 0
 		};
 	} catch (e) {
 		sink.cancel();

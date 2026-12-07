@@ -25,6 +25,9 @@ const { Input, BufferSource, ALL_FORMATS } = require('mediabunny');
 const iwer = require('./iwer.cjs');
 
 const { check } = h;
+// moment-capture-controls: "Recording the last 10 s" is OFF by default now (zero cost until Start); this suite is
+// about that buffer, so every page turns it on like a person would in Settings ▸ Privacy
+const LAST_SECONDS_ON = { 'moment:lastSeconds': '1' };
 const SHOTS = process.env.MOMENT_SHOTS || '';
 /** @param {any} page @param {string} name */
 async function shot(page, name) {
@@ -87,7 +90,7 @@ async function make(page, format) {
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
-	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 }, acceptDownloads: true } });
+	const A = await h.setupPage(browser, 'A', { storage: LAST_SECONDS_ON, context: { viewport: { width: 1280, height: 800 }, acceptDownloads: true } });
 	const { page } = A;
 	// something on screen that changes: a box spun by a flow node is overkill — a sphere + a box will do,
 	// the encoders do not care what they encode; the frames must be the GAME VIEW (non-blank JPEGs)
@@ -242,7 +245,7 @@ h.run(async () => {
 	await setPlaying(page, false);
 
 	// ---------- 6. a published game's player ----------
-	const E = await h.setupPage(browser, 'E', { hash: '?embed=1', context: { viewport: { width: 1280, height: 800 } } });
+	const E = await h.setupPage(browser, 'E', { storage: LAST_SECONDS_ON, hash: '?embed=1', context: { viewport: { width: 1280, height: 800 } } });
 	const ep = E.page;
 	await setPlaying(ep, true);
 	await ep.waitForFunction(() => !!(/** @type {any} */ (window).__tp.test.v1.momentBuffer), null, { timeout: 30000 });
@@ -272,10 +275,12 @@ h.run(async () => {
 		['unfolded', UNFOLD],
 		['folded', FOLD]
 	])) {
-		const P = await h.setupPage(browser, 'N6-' + label, { context });
+		const P = await h.setupPage(browser, 'N6-' + label, { storage: LAST_SECONDS_ON, context });
 		const pp = P.page;
-		const cdp = await pp.context().newCDPSession(pp);
-		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+		// the 4x CPU stand-in for a phone is Chromium's (CDP); Playwright WebKit (E2E_BROWSER=webkit, the iOS stand-in) runs
+		// these rows at its own speed, which is already slower than Chromium's here (moment-webkit, 7 Dec)
+		const cdp = process.env.E2E_BROWSER === 'webkit' ? null : await pp.context().newCDPSession(pp);
+		await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 		await pp.evaluate(() => /** @type {any} */ (window).__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
 		await setPlaying(pp, true);
 		await pp.waitForFunction(() => !!(/** @type {any} */ (window).__tp.test.v1.momentBuffer), null, { timeout: 60000 });
@@ -302,12 +307,12 @@ h.run(async () => {
 			await pp.locator('#moment-close').tap();
 			await pp.waitForFunction(() => !document.querySelector('#moment-dialog'), null, { timeout: 10000 });
 		}
-		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+		await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		await pp.context().close();
 	}
 
 	// ---------- 9. IWER: a real (emulated) headset session ----------
-	const V = await h.setupPage(browser, 'VR', { init: iwer.initScript(), context: { viewport: { width: 1280, height: 800 } } });
+	const V = await h.setupPage(browser, 'VR', { storage: LAST_SECONDS_ON, init: iwer.initScript(), context: { viewport: { width: 1280, height: 800 } } });
 	await iwer.enter(V.page);
 	await iwer.frames(V.page, 30);
 	await V.page.waitForTimeout(2500);

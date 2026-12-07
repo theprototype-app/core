@@ -12,7 +12,9 @@
 	// Not in a headset (DOM is invisible there), not on an embed/export (EmbedChrome owns
 	// that player's chrome), not while a HUD menu has the cursor.
 	import Badge from '../ui/Badge.svelte';
-	import MomentButton from '../moment/MomentButton.svelte'; // 95 SM2
+	// 95 SM2: the moment buttons (Share the last seconds, Record) LOAD once the buffer has (the first Play), so neither
+	// they nor their styles ride the boot (moment-capture-controls: the record button would have put Play over budget)
+	import { momentStatus } from '$lib/moment/momentStores.js';
 	import { isLocked, isVRMode, editorMode, playPointerFree } from '../../stores/sceneStore';
 	import { embedMode, exitPlay } from '$lib/playMode';
 	import { scenePlay } from '$lib/scenePhysics';
@@ -39,7 +41,7 @@
 			<!-- 92-input GC3: the pad's own Menu / Options button when the player is on a pad -->
 			<span class="pb-hint">Press {#if $activeInput.kind === 'pad'}{#await import('../ui/InputGlyph.svelte') then G}<G.default code="Escape" />{/await}{:else}<kbd data-glyph="key">Esc</kbd>{/if} {game ? 'for the menu' : 'to stop'}</span>
 		{/if}
-		<MomentButton />
+		{#if $momentStatus.loaded}{#await import('../moment/MomentButton.svelte') then m}<m.default />{/await}{/if}
 		{#if !game && !coarse}
 			<button id="play-banner-stop" type="button" class="pb-stop" title="Stop playing (Esc)" aria-label="Stop playing" onclick={() => exitPlay()}>
 				<Icon name="square" size={16} fill="currentColor" aria-hidden="true" />

@@ -5,6 +5,7 @@ import { peers } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn } from './locomotionPolicy'; // 30b P3/P4
 import { normalizeBounds } from './teleportRules'; // 31 K1
 import { normalizeReach } from './playReach'; // 31-towers P1
+import { normalizeStarts } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
@@ -212,6 +213,8 @@ export function normalizeScenePhysics(raw) {
 				// scene that never used them stays byte-identical
 				...optional('locomotion', normalizeLocomotion(playRaw.locomotion)),
 				...optional('spawn', normalizeSpawn(playRaw.spawn)),
+				// roadmap 112: the start rule {rule, teams, fall} — present only when the scene set one (absent = ring)
+				...optional('starts', playRaw.starts && typeof playRaw.starts === 'object' ? normalizeStarts(playRaw.starts) : null),
 				// 31 K1: the bounded teleport's area, present only when authored
 				...optional('bounds', normalizeBounds(playRaw.bounds)),
 				// 31-towers P1: grab REACH in metres from the player's body — present only when
@@ -231,7 +234,7 @@ export function normalizeScenePhysics(raw) {
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'touch', 'menus']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'touch', 'menus', 'starts']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway

@@ -4724,6 +4724,21 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   fly scenes. A round sets the charController floor probe (`setPlayFloorProbe`) so the built-in walk's pin
   (`pinFloorAt`, with or without a world) and a walk Character Controller stand on the probed mesh floor. Start points
   come only through `playHere.startPoints()` / `playStart.isStartPointObject`.
+- **WHO STARTS WHERE IS ONE RULE: `startRule.startFor(facts)`** (roadmap 112, pure; it was spawnSlots.js). Rules
+  `ring` (the default: around the scene's start, as before) | `slots` | `random` | `team`; start points are objects
+  with `userData.spawnPoint` (`true` or `{team?, order?}`), written only through `objectActions.setStartMark` (undo,
+  replication). The scene's rule is `play.starts {rule, teams, fall}` in the scenePhysics play block: the key exists
+  only when it differs from the default, so an old scene saves byte-identical. `startSettings.js` is the boot leaf
+  (normalizers, `fellOut`); `spawnPick.js` (lazy) gathers the facts and is the ONLY caller that picks a start
+  (`mySpawn`, `stepClear`); never write a second slot rule. Priority: Play here > my kit start > my runtime start >
+  the rule. Runtime starts are PER OWNER (`playSettings.setRuntimeSpawn(spawn, yaw, owner)`; null clears that owner
+  only). `playSpawn.respawnMe(why)` is the one respawn (SDK, levels, kit, the desktop fall: `respawnAfterFall`, only
+  while falling below `starts.fall`, default -50 m, null = off; a walk Character Controller only). Flow nodes and
+  behaviours: kit piece `starts` (`kit/starts.js`: setRule / setTeam / setStart authority, respawn local, event
+  `respawned`); guests are denied `starts.*`. AI: `place_spawn {points, rule, teams, fall}`, read by
+  `get_environment` (`play.starts`, `play.startPoints`). The roster is `otherPlayerIds()` (every linked peer, an agent
+  too), so slots are stable only while nobody joins or leaves; a late joiner is kept clear by the avatar check.
+  e2e: `starts-by-rule`.
 - **A RUN WHOSE STEPPER LEFT IS TAKEN OVER, NOT ABANDONED** (mac-play-sim-successor). Only the initiator steps, so when
   it left (tab closed, reload, lost network) every other peer only cleared `remoteSimulating` and the dynamic bodies
   froze for everyone still playing (measured on #719: close / reload / play link / crash / offline, counter frozen,

@@ -5,7 +5,7 @@
 // someone rather than inside them.
 //
 // LOCAL: it moves this screen's camera, and the ordinary camera stream tells everyone. Play mode is
-// NOT handled here — its spawn already clears avatars (playSpawn.clearOfAvatars, the 98-int F4 fix) —
+// NOT handled here — its spawn already clears avatars (startRule.startFor, the one start rule) —
 // and neither are VR or spectating (flyTo refuses both). The fly is handed in, so this module stays
 // clear of objectActions (history family).
 import * as THREE from 'three';

@@ -8,8 +8,12 @@
 // a publisher's userData.play.spawn, else the scene's play.spawn.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { playerCam } from '../stores/sceneStore';
+import { playerCam, isLocked, isVRMode, editorMode } from '../stores/sceneStore';
+import { kit, kitStarts } from './kit/runtime.js';
+import { vrControlsRef, objectActionsRef } from './sdk/refs.js';
 import { resolvePlaySettings } from './playSettings';
+import { scenePlay } from './scenePhysics';
+import { fellOut } from './startSettings';
 import { globalScene } from '../stores/sceneStore';
 import { peers, userdata } from '../stores/appStore';
 // 60 Q1: the Play here rule (pure, three only) lives in its own leaf so the unit layer can run it
@@ -69,11 +73,15 @@ export function spawnEyePose(spawn) {
 export function spawnDesktopPlayer(spawn = desktopSpawn()) {
 	/** @type {any} */
 	const cam = get(playerCam);
-	if (!spawn || !cam?.isObject3D) return false;
-	// fix-play-link: every spawn path (entering play, the game shell's restart, a module's
-	// respawnPlayer) lands clear of a player already standing on the spawn
-	// fix-late-joiners row 3: …and on THIS player's own spot (spawn points, then the ring, never in geometry)
+	if (!cam?.isObject3D) return false;
+	// the rule's chunk is not here yet (the first Play of a page beside a peer, or in a scene with a start rule):
+	// take the bare start now and this player's own spot when it lands, unless the player has moved meanwhile
+	if (!pick && (otherPlayerIds().length || hasStartRule())) retryWhenPicked(cam, () => spawnDesktopPlayer(spawn));
+	pick?.nextStartSeed();
+	// roadmap 112: every start (entering play, the game shell's restart, a module's respawnPlayer, a fall) is THIS
+	// player's own spot by the scene's start rule: clear of the other players, never in geometry
 	const mine = mySpawn(spawn) ?? spawn;
+	if (!mine) return false;
 	const eye = spawnEyePose(mine).eye;
 	const target = new THREE.Vector3(eye[0], eye[1], eye[2]);
 	if (cam.parent) {
@@ -87,24 +95,47 @@ export function spawnDesktopPlayer(spawn = desktopSpawn()) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// fix-late-joiners row 3 — THIS PLAYER'S OWN SPAWN: the rule is spawnSlots.js, the facts it reads are spawnPick.js.
+// fix-late-joiners row 3 — THIS PLAYER'S OWN SPAWN: the rule is startRule.js, the facts it reads are spawnPick.js.
 // Both are a LAZY chunk (boot rule): the pick only differs from the bare spawn when other players exist (alone,
 // this player's slot is 0 of 1 and the first candidate IS the spawn), so it loads as the first peer link appears;
-// until it is here the rule is v1.74.0's (the spawn, stepped clear of avatars).
+// until it is here a start is the bare one, and the player is moved to their own spot when it lands.
 /** @type {any} */
 let pick = null;
-let picking = false;
+/** @type {Promise<any> | null} */
+let picking = null;
 function loadPick() {
-	if (pick || picking) return;
-	picking = true;
-	import('./spawnPick.js').then(
+	if (pick) return Promise.resolve(pick);
+	picking ??= import('./spawnPick.js').then(
 		(m) => (pick = m),
-		() => (picking = false)
+		() => (picking = null)
 	);
+	return picking;
 }
 peers.subscribe((/** @type {any} */ p) => {
 	if (!pick && p?.connections && Object.keys(p.connections).length) loadPick();
 });
+/** does the scene name a start rule of its own? (then one player alone needs the rule too) */
+const hasStartRule = () => {
+	if (/** @type {any} */ (get(scenePlay))?.starts) return true;
+	const k = kitStarts();
+	return !!k.rule || Object.keys(k.start).length > 0;
+};
+// a scene with a start rule loads the rule with the scene, not at the first Play
+scenePlay.subscribe((/** @type {any} */ p) => {
+	if (!pick && p?.starts) loadPick();
+});
+
+/** once the rule is here, run `again` if Play is still on and the camera stands where this call leaves it
+ * @param {any} cam @param {() => void} again */
+function retryWhenPicked(cam, again) {
+	const at = new THREE.Vector3();
+	queueMicrotask(() => cam.getWorldPosition(at));
+	loadPick().then((m) => {
+		if (!m || get(isLocked) !== true) return;
+		if (cam.getWorldPosition(new THREE.Vector3()).distanceTo(at) > 0.05) return;
+		again();
+	});
+}
 
 /**
  * Where THIS player spawns (spawnPick.mySpawn): `spawn` (default the one in force), this player's slot among the
@@ -116,21 +147,24 @@ peers.subscribe((/** @type {any} */ p) => {
 export function mySpawn(spawn) {
 	if (pick) return pick.mySpawn(spawn);
 	loadPick();
-	// not loaded yet: v1.74.0's rule (fix-play-link: clear of the avatars standing there)
+	// not loaded yet: the bare start (spawnDesktopPlayer comes back for this player's own spot)
 	const s = spawn === undefined ? currentSpawn() : spawn;
-	if (!s) return null;
-	const ids = otherPlayerIds();
-	const eye = clearOfAvatars(spawnEyePose(s).eye, avatarPositions(ids), s.yaw, AVATAR_CLEARANCE, mySlot(ids));
-	return { position: [eye[0], eye[1] - SPAWN_EYE, eye[2]], yaw: s.yaw };
+	return s ? { position: [s.position[0], s.position[1], s.position[2]], yaw: s.yaw } : null;
 }
 /** the last spawn this page chose (the e2e reads it) */
 export const lastSpawnPick = () => pick?.lastSpawnPick() ?? null;
 
-/** fix-play-link: the other players' peer ids (the roster, minus me) @returns {string[]} */
-export function otherPlayerIds() {
+/** fix-play-link: the other players' peer ids (the roster, minus me). `peopleOnly` (roadmap 112) leaves out the
+ * connected AI agents (a roster row whose slot 6 says kind agent, 55's contract): an agent takes no start point
+ * and no place in a team. The ring keeps the whole roster, as it always had.
+ * @param {boolean} [peopleOnly] @returns {string[]} */
+export function otherPlayerIds(peopleOnly = false) {
 	/** @type {any} */
 	const me = get(peers)?.peer?.id;
-	return (/** @type {any[]} */ (get(userdata) ?? [])).map((u) => u?.[0]).filter((id) => typeof id === 'string' && id && id !== me);
+	return (/** @type {any[]} */ (get(userdata) ?? []))
+		.filter((u) => !(peopleOnly && Array.isArray(u) && u[6]?.kind === 'agent'))
+		.map((u) => u?.[0])
+		.filter((id) => typeof id === 'string' && id && id !== me);
 }
 
 /** world positions of these players' avatars (AvatarRig groups, named by peer id); an avatar with
@@ -152,100 +186,93 @@ export function avatarPositions(peerIds) {
 }
 
 /**
- * 98-int F4 (device-lab: two joiners by play link both spawned at the bare spawn, inside each other's
- * head): the step above clears only avatars this page can SEE, and two players arriving together have
- * no pose of each other yet. Every such player computes the same set — itself plus the other players
- * whose avatars it cannot see — and takes its rank in it by peer id. A lone joiner (everyone else
- * visible) is {rank: 0, of: 1}: exactly the old behaviour. Pure.
- * @param {string} me @param {string[]} unseen the other players with no visible avatar
- * @returns {{rank: number, of: number}}
+ * No start at all (a dungeon room, the saved camera): step desktop Play's camera clear of the other players (the
+ * one start rule, around the eye: spawnPick.stepClear). A joiner started inside the host's avatar head
+ * (fix-play-link); two arriving together took the same spot (98-int F4). Call after the spawn landed.
+ * @returns {boolean} whether the camera moved now (false too while the rule is still loading: it steps then)
  */
-export function arrivalSlot(me, unseen) {
-	const set = [...new Set([me, ...unseen.filter((id) => typeof id === 'string' && id)])].sort();
-	return { rank: Math.max(0, set.indexOf(me)), of: set.length };
-}
-
-/** the other players whose avatars this page cannot see yet @param {string[]} peerIds */
-export function unseenPlayers(peerIds) {
-	/** @type {any} */
-	const scene = get(globalScene);
-	const v = new THREE.Vector3();
-	return peerIds.filter((id) => {
-		const rig = scene?.getObjectByName?.(id);
-		if (!rig?.isObject3D || !rig.visible) return true;
-		rig.getWorldPosition(v);
-		return v.y > 500;
-	});
-}
-
-/** this page's arrival slot right now (see `arrivalSlot`) @param {string[]} peerIds the OTHER players */
-function mySlot(peerIds) {
-	/** @type {any} */
-	const me = get(peers)?.peer?.id;
-	return typeof me === 'string' && me ? arrivalSlot(me, unseenPlayers(peerIds)) : { rank: 0, of: 1 };
-}
-
-/** fix-play-link: how far a joining eye keeps from another player's avatar root (its head) */
-export const AVATAR_CLEARANCE = 1.0;
-
-/**
- * fix-play-link — WHERE AN EYE STANDS CLEAR OF THE OTHER PLAYERS. Pure. Everyone who presses Play
- * lands on the same spawn (or the same saved camera), so a player joining a game already under way
- * started INSIDE the first player's avatar head (folded N6; a flat beige view for 25 s on the
- * HONOR). Returns `eye` itself when it is already clear; else the nearest spot on rings around it
- * (1.4 m, 2.4 m, 3.6 m; eight bearings, the first one straight BEHIND the facing so the
- * other player is in view) that is clear of every avatar; else `eye`.
- * Heights are kept: a spawn's floor is the author's, the ring only moves sideways.
- * @param {number[]} eye [x, y, z] @param {number[][]} others avatar roots [x, y, z]
- * @param {number} [yaw] the facing (three's rotation.y; 0 faces -Z) @param {number} [clearance]
- * @param {{rank: number, of: number}} [slot] 98-int F4: this player's place among the players arriving
- *   together (see `arrivalSlot`); the default {0, 1} is the behaviour above, unchanged
- * @returns {number[]}
- */
-export function clearOfAvatars(eye, others, yaw = 0, clearance = AVATAR_CLEARANCE, slot = { rank: 0, of: 1 }) {
-	const clear = (/** @type {number[]} */ p) =>
-		others.every((o) => Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]) >= clearance);
-	/** @type {number[][]} */
-	const spots = [eye];
-	// 98-int F4: the inner ring is 1.4 m (was 1.2): eight bearings 45° apart on 1.2 m are only 0.92 m from each other,
-	// under the clearance, once two arriving players take neighbouring spots
-	for (const radius of [1.4, 2.4, 3.6]) {
-		for (let i = 0; i < 8; i++) {
-			// i = 0 is behind the facing (+Z rotated by yaw), then alternately either side of it
-			const turn = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 4);
-			const a = yaw + turn;
-			spots.push([eye[0] + Math.sin(a) * radius, eye[1], eye[2] + Math.cos(a) * radius]);
-		}
-	}
-	// 98-int F4: players arriving TOGETHER cannot see each other yet, so each one takes only its own
-	// residue class of the spots (rank r of n: r, r + n, r + 2n …) — two classes never share a spot
-	const of = Math.max(1, Math.floor(slot?.of ?? 1));
-	const rank = Math.min(of - 1, Math.max(0, Math.floor(slot?.rank ?? 0)));
-	for (let k = rank; k < spots.length; k += of) if (clear(spots[k])) return spots[k];
-	for (const spot of spots) if (clear(spot)) return spot;
-	return eye;
-}
-
-/**
- * Step desktop Play's camera clear of the other players' avatars (see `clearOfAvatars`). The
- * avatars are the scene's groups named by peer id (AvatarRig). Call after the spawn landed.
- * @param {string[]} peerIds the OTHER players @returns {boolean} whether the camera moved
- */
-export function stepClearOfAvatars(peerIds = otherPlayerIds()) {
+export function stepClearOfAvatars() {
 	/** @type {any} */
 	const cam = get(playerCam);
-	if (!cam?.isObject3D) return false;
-	const others = avatarPositions(peerIds);
-	const slot = mySlot(peerIds);
-	if (!others.length && slot.of === 1) return false;
+	if (!cam?.isObject3D || !otherPlayerIds().length) return false;
+	if (!pick) {
+		retryWhenPicked(cam, stepClearOfAvatars);
+		return false;
+	}
 	cam.updateWorldMatrix(true, false);
 	const eye = cam.getWorldPosition(new THREE.Vector3());
 	const yaw = new THREE.Euler().setFromQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y;
-	const spot = clearOfAvatars([eye.x, eye.y, eye.z], others, yaw, AVATAR_CLEARANCE, slot);
-	if (spot[0] === eye.x && spot[2] === eye.z) return false;
+	const spot = pick.stepClear([eye.x, eye.y, eye.z], yaw);
+	if (!spot) return false;
 	const target = new THREE.Vector3(spot[0], spot[1], spot[2]);
 	if (cam.parent) cam.parent.worldToLocal(target);
 	cam.position.copy(target);
 	cam.updateMatrixWorld(true);
+	return true;
+}
+
+/**
+ * roadmap 112 — RESPAWN: put this player back on their start now (the one rule every caller shares: a module's
+ * respawnPlayer, the levels' checkpoints, the kit's Respawn, a fall). VR moves the rig, desktop Play the play
+ * camera, desktop Interact flies the editor view; Edit is never moved. A VR-only start leaves a desktop view alone.
+ * @param {string} [why] what the kit's `respawned` event says ('respawn' | 'fall' | …) @returns {boolean} moved
+ */
+export function respawnMe(why = 'respawn') {
+	let moved = false;
+	if (get(isVRMode)) {
+		if (get(editorMode) === 'interact') moved = !!vrControlsRef?.spawnPlayer?.();
+	} else if (get(isLocked) === true) moved = spawnDesktopPlayer();
+	else if (get(editorMode) === 'interact') {
+		const desk = desktopSpawn();
+		if (desk && objectActionsRef) {
+			const { eye, lookAt } = spawnEyePose(desk);
+			objectActionsRef.flyTo?.(eye, lookAt);
+			moved = true;
+		}
+	}
+	if (moved) kit.impls.starts?.extra?.noteRespawned?.(why);
+	return moved;
+}
+
+// the kit's Respawn and "My team" reach the app here (kit/starts.js is a pure piece)
+kit.impls.starts?.extra?.attach?.({ respawn: () => respawnMe('respawn'), team: () => pick?.myTeam() });
+
+// roadmap 112 — THE DESKTOP FALL RESPAWN. The VR walker has gone back to the start below -50 m since 30b; the
+// desktop walker fell for ever (a scene with the ground plane off, a hole, a ledge). Below the scene's fall depth
+// (`play.starts.fall`, default -50 m; null = off) and still FALLING (a walker standing on geometry down there is
+// left alone), the player goes back to their start; with no start, to where this Play began.
+/** @type {{position: any, quaternion: any} | null} where the play camera stood when this Play began (world) */
+let playBegan = null;
+
+/** this Play has begun and the player stands on their start (PointerLockControls) */
+export function notePlayBegan() {
+	/** @type {any} */
+	const cam = get(playerCam);
+	if (!cam?.isObject3D) return;
+	cam.updateWorldMatrix(true, false);
+	playBegan = { position: cam.getWorldPosition(new THREE.Vector3()), quaternion: cam.getWorldQuaternion(new THREE.Quaternion()) };
+}
+
+/**
+ * @param {{ground: number, grounded: boolean, vy: number}} walker the walker's state after this frame (feet height)
+ * @returns {boolean} whether the player was put back
+ */
+export function respawnAfterFall(walker) {
+	if (!(walker.ground < 0) || walker.grounded || !(walker.vy < 0)) return false;
+	if (!fellOut(walker.ground, resolvePlaySettings(get(globalScene)).starts.fall)) return false;
+	if (respawnMe('fall')) return true;
+	/** @type {any} */
+	const cam = get(playerCam);
+	if (!playBegan || !cam?.isObject3D) return false;
+	const target = playBegan.position.clone();
+	if (cam.parent) {
+		cam.parent.updateWorldMatrix(true, false);
+		cam.parent.worldToLocal(target);
+	}
+	cam.position.copy(target);
+	// level, facing the way this Play began
+	cam.quaternion.setFromEuler(new THREE.Euler(0, new THREE.Euler().setFromQuaternion(playBegan.quaternion, 'YXZ').y, 0, 'YXZ'));
+	cam.updateMatrixWorld(true);
+	kit.impls.starts?.extra?.noteRespawned?.('fall');
 	return true;
 }

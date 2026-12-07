@@ -42,7 +42,8 @@ export function environmentNow() {
 /** the play fields an agent sets: spawn + opening view */
 export function scenePlayNow() {
 	const s = get(scenePhysicsState_);
-	return JSON.parse(JSON.stringify({ spawn: s.play?.spawn ?? null, startView: s.startView ?? null }));
+	// roadmap 112: the start rule rides the same step (an entry from before it has no `starts` and leaves it alone)
+	return JSON.parse(JSON.stringify({ spawn: s.play?.spawn ?? null, startView: s.startView ?? null, starts: /** @type {any} */ (s.play)?.starts ?? null }));
 }
 
 registerHistoryKind('environment', (/** @type {any} */ entry, /** @type {any} */ state) => {
@@ -52,7 +53,7 @@ registerHistoryKind('environment', (/** @type {any} */ entry, /** @type {any} */
 
 registerHistoryKind('sceneplay', (/** @type {any} */ entry, /** @type {any} */ state) => {
 	const v = state === entry.before ? entry.before : entry.after;
-	setScenePhysics({ play: { spawn: v?.spawn ?? null }, startView: v?.startView ?? null });
+	setScenePhysics({ play: { spawn: v?.spawn ?? null, ...(v && 'starts' in v ? { starts: v.starts } : {}) }, startView: v?.startView ?? null });
 	return true;
 });
 

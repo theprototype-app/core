@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { isStartPointObject } from './playStart';
+import { normalizeStartMark } from './startSettings';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
 import { mutedFlowObjects, graphOf } from '../stores/flowStore';
 import { renamingObject } from '../stores/appStore';
@@ -13,7 +14,8 @@ import {
 	convertToMesh,
 	selectObject,
 	applySelectionSet,
-	selectionUuids
+	selectionUuids,
+	setStartMark
 } from './objectActions';
 import { requestControl, nameOf, letGoOf } from './lockControl';
 import { heldByMe, touchMyLock } from './lockHeld'; // 80a K6
@@ -1049,6 +1051,8 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 		{ label: 'Transform', icon: 'move-3d', children: transform },
 		...(mesh.length ? [{ label: 'Mesh', icon: 'box', children: mesh }] : []),
 		{ label: 'Physics & effects', icon: 'atom', children: behaviour },
+		// roadmap 112: a start point is made here (players start on it by the scene's start rule) and given a team
+		...(!multi ? [{ label: 'Start point', icon: 'flag', children: startPointRows(object, locked) }] : []),
 		// 37 R4 (1.26): a placed prefab copy's "Prefab: <name> ▸" sits beside Save as… ▸
 		...(multi ? [] : prefabInstanceMenu(object, group)),
 		// 57 M9: a model that rides its bytes (a rig, an animated import) downloads WITH its clips
@@ -1145,4 +1149,32 @@ function flowFamilySize(object, uuid) {
 		if (o !== group && (o.uuid === root || o.userData?.flowFrom === root)) n++;
 	});
 	return n;
+}
+
+/** how many teams the object menu offers (the start rule itself allows 8: the AI's game_setup spawn, a behaviour) */
+const MENU_TEAMS = 4;
+
+/**
+ * roadmap 112: the "Start point" rows of one object: make it one / remove it, and whose start it is.
+ * @param {any} object @param {boolean} locked @returns {any[]}
+ */
+export function startPointRows(object, locked) {
+	const mark = normalizeStartMark(object?.userData?.spawnPoint);
+	/** @param {any} next */
+	const write = (next) => () => void setStartMark(object.uuid, next);
+	const why = locked ? 'Someone else holds this object' : undefined;
+	if (!mark)
+		return [{ label: 'Make start point', icon: 'flag', disabled: locked, tooltip: why ?? 'Players start here in Play. With several start points the scene\'s start rule deals them out.', action: write(true) }];
+	const order = mark.order != null ? { order: mark.order } : {};
+	return [
+		{ label: 'Any team', checked: !mark.team, disabled: locked, tooltip: why, action: write({ ...order }) },
+		...Array.from({ length: MENU_TEAMS }, (_, i) => ({
+			label: 'Team ' + (i + 1),
+			checked: mark.team === i + 1,
+			disabled: locked,
+			tooltip: why ?? 'Under the team start rule only team ' + (i + 1) + ' starts here',
+			action: write({ team: i + 1, ...order })
+		})),
+		{ label: 'Remove start point', icon: 'x', disabled: locked, tooltip: why, action: write(null) }
+	];
 }

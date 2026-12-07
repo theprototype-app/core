@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { scenePlay } from './scenePhysics';
+import { normalizeStarts } from './startSettings';
 import { showToast } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn, flyDecision } from './locomotionPolicy';
 // 37 R24: a Character Controller in fly mode is a game designed to fly (a leaf store)
@@ -22,15 +23,33 @@ import { moduleGroupOf } from './moduleContent';
  */
 export const runtimeSpawn = writable(null);
 
-/** @param {any} position @param {any} [yaw] @param {string} [owner] @returns {boolean} */
+// roadmap 112: ONE START PER OWNER. `runtimeSpawn` was one value every owner overwrote (a module's setSpawn wiped
+// the level's landing, and clearing either cleared both). Each owner (a module id, 'levels', '' = unnamed) now
+// keeps its own; the store reads the one set LAST, and clearing an owner gives the start back to the one before.
+/** @type {Map<string, {position: [number, number, number], yaw: number, owner?: string}>} in the order they were set */
+const runtimeStarts = new Map();
+const lastRuntimeStart = () => [...runtimeStarts.values()].pop() ?? null;
+
+/** every owner's runtime start, oldest first (debug / tests) */
+export const runtimeStartsNow = () => [...runtimeStarts.values()];
+
+/**
+ * Set `owner`'s runtime start, or clear it with a null position (no owner = clear every owner's).
+ * @param {any} position @param {any} [yaw] @param {string} [owner] @returns {boolean}
+ */
 export function setRuntimeSpawn(position, yaw, owner) {
+	const key = owner || '';
 	if (position == null) {
-		runtimeSpawn.set(null);
+		if (owner) runtimeStarts.delete(key);
+		else runtimeStarts.clear();
+		runtimeSpawn.set(lastRuntimeStart());
 		return true;
 	}
 	const spawn = normalizeSpawn(position, yaw);
 	if (!spawn) return false;
-	runtimeSpawn.set(owner ? { ...spawn, owner } : spawn);
+	runtimeStarts.delete(key);
+	runtimeStarts.set(key, owner ? { ...spawn, owner } : spawn);
+	runtimeSpawn.set(lastRuntimeStart());
 	return true;
 }
 
@@ -93,7 +112,8 @@ export function playPublishers(scene) {
  * is its consequence (true unless flying is allowed).
  * @returns {{interaction: 'grab'|'click'|'off', grounded: boolean, fly: string, eyeHeight: number, cursor: 'free'|'locked',
  *   locomotion: {teleport: boolean, fly: boolean, worldGrab: boolean}, spawn: {position: [number, number, number], yaw: number} | null,
- *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null}}
+ *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null,
+ *   starts: {rule: import('./startSettings').StartRule, teams: number, fall: number | null}, spawnFrom: 'runtime' | 'scene' | null}}
  * 31 K1: `locomotion.worldGrab` and `bounds` (`play.bounds {min, max}`, the bounded teleport's
  * area) — a publisher's bounds are in its own LOCAL frame, which `boundsOwner` names (null =
  * the scene's, in objectsGroup's frame).
@@ -108,6 +128,8 @@ export function resolvePlaySettings(scene) {
 		cursor: base.cursor === 'free' ? 'free' : 'locked',
 		locomotion: { teleport: false, fly: false, worldGrab: false },
 		spawn: normalizeSpawn(base.spawn),
+		// roadmap 112: the scene's start rule (absent = ring, two teams, fall respawn at -50 m: every older scene)
+		starts: normalizeStarts(base.starts),
 		// 31 K1: the teleport play area (scene frame), or a publisher's in ITS local frame
 		bounds: normalizeBounds(base.bounds),
 		boundsOwner: null,
@@ -175,9 +197,13 @@ export function resolvePlaySettings(scene) {
 	delete out.locomotion.noFly;
 	out.fly = decision.reason;
 	out.grounded = !decision.fly;
-	const runtime = get(runtimeSpawn);
-	// 33 (L4): Waves' spawn at its crystal must not put the Towers player there
-	if (runtime && ownerInScope(runtime.owner)) out.spawn = { position: runtime.position, yaw: runtime.yaw };
+	// 33 (L4): Waves' spawn at its crystal must not put the Towers player there: the last one set by an owner
+	// that belongs to this scene
+	const runtime = [...runtimeStarts.values()].reverse().find((s) => ownerInScope(s.owner));
+	if (runtime) out.spawn = { position: runtime.position, yaw: runtime.yaw };
+	// roadmap 112: a runtime start (a level's landing, a checkpoint, a module's) is the player's own: the start
+	// rule deals players only onto the scene's starts
+	out.spawnFrom = runtime ? 'runtime' : out.spawn ? 'scene' : null;
 	return out;
 }
 

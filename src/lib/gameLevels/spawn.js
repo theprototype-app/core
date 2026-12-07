@@ -5,10 +5,10 @@
 // out of bounds and the pause menu's Restart bring them back to the same spot.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { objectsGroup, isVRMode, isLocked, editorMode } from '../../stores/sceneStore';
-import { setRuntimeSpawn, runtimeSpawn } from '../playSettings';
-import { spawnDesktopPlayer, desktopSpawn, currentSpawn, spawnEyePose } from '../playSpawn';
-import { vrControlsRef, objectActionsRef } from '../sdk/refs.js';
+import { objectsGroup } from '../../stores/sceneStore';
+import { setRuntimeSpawn, runtimeStartsNow } from '../playSettings';
+import { respawnMe } from '../playSpawn';
+
 
 /** the runtime-spawn owner tag this module writes (so it clears only its own) */
 export const LEVELS_SPAWN_OWNER = 'levels';
@@ -71,21 +71,7 @@ const round = (n) => Math.round(n * 1000) / 1000;
  * play camera, desktop Interact flies the editor view. Edit is never moved. @returns {boolean}
  */
 export function respawnNow() {
-	const spawn = currentSpawn();
-	if (!spawn) return false;
-	if (get(isVRMode)) {
-		if (get(editorMode) !== 'interact') return false;
-		return !!vrControlsRef?.spawnPlayer?.();
-	}
-	const desk = desktopSpawn();
-	if (!desk) return false;
-	if (get(isLocked) === true) return spawnDesktopPlayer(desk);
-	if (get(editorMode) === 'interact') {
-		const { eye, lookAt } = spawnEyePose(desk);
-		objectActionsRef?.flyTo?.(eye, lookAt);
-		return !!objectActionsRef;
-	}
-	return false;
+	return respawnMe();
 }
 
 /** make a spawn this player's own and (optionally) put them there now
@@ -101,8 +87,7 @@ export function setPlayerSpawn(spawn, opts = {}) {
 
 /** forget this player's level / checkpoint spawn (only ours — a module's own setSpawn is left alone) */
 export function clearPlayerSpawn() {
-	const now = /** @type {any} */ (get(runtimeSpawn));
-	if (now?.owner === LEVELS_SPAWN_OWNER) setRuntimeSpawn(null, 0, LEVELS_SPAWN_OWNER);
+	if (runtimeStartsNow().some((s) => s.owner === LEVELS_SPAWN_OWNER)) setRuntimeSpawn(null, 0, LEVELS_SPAWN_OWNER);
 }
 
 /** land on a named spawn object (false when the scene has no such object) @param {string} key @param {{teleport?: boolean}} [opts] */

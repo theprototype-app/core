@@ -6,6 +6,7 @@ import { get } from 'svelte/store';
 import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
 import { dropToSurface } from './snapping';
+import { startMarkValue } from './startSettings';
 import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
@@ -1109,6 +1110,12 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.fluidInteraction;
 		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluidInteraction', uuid: entry.uuid, fluidInteraction: state.fluidInteraction ?? null });
 	}
+	if ('spawnPoint' in state) {
+		// roadmap 112: the start mark (setStartMark is the write path)
+		if (state.spawnPoint) object.userData.spawnPoint = state.spawnPoint;
+		else delete object.userData.spawnPoint;
+		if (peer) peer.send({ type: 'objectParameters', parameter: 'spawnPoint', uuid: entry.uuid, spawnPoint: state.spawnPoint ?? null });
+	}
 	if ('origin' in state) {
 		// 17-D: the per-object transform origin (pivot offset) is scene data, so
 		// moving it is undoable and replicated like any other userData write
@@ -1854,4 +1861,28 @@ export function clearIsolation() {
 	isolationHidden.clear();
 	pokeScene();
 	return true;
+}
+
+/**
+ * roadmap 112 — THE ONE WRITE PATH OF A START MARK (`userData.spawnPoint`): props history + replication + a poke,
+ * the setOriginFor shape. `mark`: true | {team?: 1..8, order?: number} makes the object a start point (saved as
+ * `true` while it says nothing more, which every older build reads); null / false removes the mark.
+ * @param {string} uuid @param {any} mark @returns {true | {team?: number, order?: number} | null | undefined} what
+ *   the object carries now (undefined = no such object)
+ */
+export function setStartMark(uuid, mark) {
+	/** @type {any} */
+	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+	if (!object) return undefined;
+	const before = object.userData.spawnPoint ?? null;
+	const next = startMarkValue(mark) ?? null;
+	if (sameJson(before, next)) return next;
+	if (next) object.userData.spawnPoint = next;
+	else delete object.userData.spawnPoint;
+	recordEntry({ kind: 'props', uuid, before: { spawnPoint: before }, after: { spawnPoint: next } });
+	/** @type {any} */
+	const peer = get(peers);
+	peer?.send({ type: 'objectParameters', parameter: 'spawnPoint', uuid, spawnPoint: next });
+	pokeScene();
+	return next;
 }

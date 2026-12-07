@@ -1,12 +1,12 @@
 // Module SDK — the spawn point and the pointer ray.
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
-import { isVRMode, isLocked, editorMode } from '../../stores/sceneStore';
-import { runtimeSpawn, setRuntimeSpawn } from '../playSettings';
-import { spawnDesktopPlayer, currentSpawn, desktopSpawn, spawnEyePose } from '../playSpawn';
+
+import { setRuntimeSpawn } from '../playSettings';
+import { respawnMe } from '../playSpawn';
 import { get } from 'svelte/store';
 import { pointerRayNow } from './pointer.js';
-import { vrControlsRef, objectActionsRef } from './refs.js';
+
 
 /**
  * 30b P4: move the player to the spawn in force — VR moves the rig (vrControls), desktop
@@ -14,22 +14,7 @@ import { vrControlsRef, objectActionsRef } from './refs.js';
  * @returns {boolean}
  */
 function respawnPlayerNow() {
-	const spawn = currentSpawn();
-	if (!spawn) return false;
-	if (get(isVRMode)) {
-		if (get(editorMode) !== 'interact') return false;
-		return !!vrControlsRef?.spawnPlayer?.();
-	}
-	// 30b (core-games): a VR-only spawn leaves the desktop view where it is
-	const desk = desktopSpawn();
-	if (!desk) return false;
-	if (get(isLocked) === true) return spawnDesktopPlayer(desk);
-	if (get(editorMode) === 'interact') {
-		const { eye, lookAt } = spawnEyePose(desk);
-		objectActionsRef?.flyTo?.(eye, lookAt);
-		return !!objectActionsRef;
-	}
-	return false;
+	return respawnMe();
 }
 
 /** @param {import('./context.js').SdkContext} ctx */
@@ -56,7 +41,7 @@ export function sdkPlayer(ctx) {
 			if (!spawnDisposeHooked) {
 				spawnDisposeHooked = true;
 				onDispose(() => {
-					if (get(runtimeSpawn)?.owner === moduleId) setRuntimeSpawn(null);
+					setRuntimeSpawn(null, 0, moduleId);
 				}, 'spawn');
 			}
 			if (ok && position && options?.teleport) respawnPlayerNow();

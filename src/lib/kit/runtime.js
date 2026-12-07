@@ -257,6 +257,11 @@ export function kitPlayRules() {
 	return kit.impls.rules?.extra?.current?.() ?? { reach: null, jump: null, bounds: null };
 }
 
+/** roadmap 112: the kit's start slice `{rule, teams, team, start}` (spawnPick reads it over the scene's play.starts) */
+export function kitStarts() {
+	return kit.impls.starts?.extra?.current?.() ?? { rule: null, teams: null, team: {}, start: {} };
+}
+
 /** the entities runtime of THE kit (null until an entity piece is made) — the lifecycle contract */
 export function kitEntitiesRuntime() {
 	return entitiesOfKit(kit);

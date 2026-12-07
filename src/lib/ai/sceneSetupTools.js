@@ -18,7 +18,8 @@ import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
-import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
+import { normalizeStartMark, normalizeStarts } from '$lib/startSettings';
+import { planSky, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 export const SCENE_SETUP_READ_TOOLS = ['get_environment'];
@@ -168,7 +169,7 @@ function getEnvironmentTool(args) {
 	return {
 		...describeEnvironment(),
 		sceneLights,
-		play: { spawn: phys.play?.spawn ?? null, openingView: phys.startView ?? null },
+		play: { spawn: phys.play?.spawn ?? null, openingView: phys.startView ?? null, starts: normalizeStarts(/** @type {any} */ (phys.play)?.starts), startPoints: startPointRows() },
 		...(args?.names === false
 			? {}
 			: {
@@ -198,29 +199,70 @@ function sceneBounds() {
 	return { center: sphere.center.toArray(), radius: sphere.radius };
 }
 
+/** the objects marked as start points, as the tools report them */
+function startPointRows() {
+	/** @type {any[]} */
+	const out = [];
+	get(objectsGroup)?.traverse((/** @type {any} */ o) => {
+		const mark = normalizeStartMark(o.userData?.spawnPoint);
+		if (mark && out.length < 64) out.push({ uuid: o.uuid, name: o.name, ...(mark.team ? { team: mark.team } : {}), ...(mark.order != null ? { order: mark.order } : {}) });
+	});
+	return out;
+}
+
 /** @param {any} args */
 async function placeSpawnTool(args) {
 	const a = { ...(args ?? {}) };
-	if (typeof a.object === 'string') {
-		const object = objectOf(a.object);
-		if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (list_scene)' };
-		a.position = topOf(object);
+	// roadmap 112: the start rule half (points, rule, teams, fall); with only those the spawn itself is left alone
+	const phys = /** @type {any} */ (get(scenePhysicsState_));
+	const startsNow = normalizeStarts(phys.play?.starts);
+	const rulePlan = planStarts(a, startsNow);
+	if ('error' in rulePlan) return { error: rulePlan.error };
+	for (const row of rulePlan.points) if (!objectOf(row.object)) return { error: 'points: no object ' + row.object.slice(0, 40) + ' (list_scene)' };
+	const ruleOnly = (rulePlan.points.length > 0 || rulePlan.starts !== undefined) && a.position === undefined && a.object === undefined && a.clear !== true;
+	/** @type {any} */
+	let plan = null;
+	if (!ruleOnly) {
+		if (typeof a.object === 'string') {
+			const object = objectOf(a.object);
+			if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (list_scene)' };
+			a.position = topOf(object);
+		}
+		if (typeof a.facing === 'string') {
+			const target = objectOf(a.facing);
+			if (!target) return { error: 'facing: no object ' + a.facing.slice(0, 40) };
+			a.facing = target.getWorldPosition(new THREE.Vector3()).toArray();
+		}
+		plan = planSpawn(a);
+		if ('error' in plan) return { error: plan.error };
 	}
-	if (typeof a.facing === 'string') {
-		const target = objectOf(a.facing);
-		if (!target) return { error: 'facing: no object ' + a.facing.slice(0, 40) };
-		a.facing = target.getWorldPosition(new THREE.Vector3()).toArray();
-	}
-	const plan = planSpawn(a);
-	if ('error' in plan) return { error: plan.error };
 	const h = await import('./sceneSetupHistory.js');
 	const { setScenePhysics } = await import('$lib/scenePhysics');
-	const before = h.scenePlayNow();
-	setScenePhysics({ play: { spawn: plan.spawn } });
-	h.recordScenePlay(before);
+	const setStartMark = rulePlan.points.length ? (await import('$lib/objectActions')).setStartMark : null;
+	const { beginHistoryBatch, endHistoryBatch, historyBatchOpen } = await import('$lib/history');
+	// one undo step: the spawn, the rule and every mark (an agent's call already runs inside its own batch)
+	const ownBatch = rulePlan.points.length > 0 && !historyBatchOpen();
+	if (ownBatch) beginHistoryBatch();
+	try {
+		const before = h.scenePlayNow();
+		if (plan) setScenePhysics({ play: { spawn: plan.spawn } });
+		if (rulePlan.starts) {
+			const d = normalizeStarts(null);
+			const s = normalizeStarts(rulePlan.starts);
+			// the default writes no key (an older scene stays byte-unchanged)
+			setScenePhysics({ play: { starts: s.rule === d.rule && s.teams === d.teams && s.fall === d.fall ? null : s } });
+		}
+		h.recordScenePlay(before);
+		for (const row of rulePlan.points) setStartMark?.(objectOf(row.object).uuid, row.mark);
+	} finally {
+		if (ownBatch) endHistoryBatch('Starts');
+	}
+	const startsAfter = normalizeStarts(/** @type {any} */ (get(scenePhysicsState_)).play?.starts);
+	const rule = rulePlan.points.length || rulePlan.starts ? { starts: startsAfter, startPoints: startPointRows() } : {};
+	if (ruleOnly) return { updated: [{ starts: true, ok: true }], ...rule, note: 'Start rule ' + startsAfter.rule + ': ' + rule.startPoints.length + ' start point(s).' + (startsAfter.rule === 'ring' ? ' Under ring, players start around the spawn; slots / random / team deal them onto the start points.' : '') };
 	return plan.spawn
-		? { updated: [{ spawn: true, ok: true }], spawn: plan.spawn, note: 'Play starts here, facing yaw ' + plan.spawn.yaw + ' rad (0 faces -Z).' }
-		: { updated: [{ spawn: true, ok: true }], spawn: null, note: 'No spawn: Play starts where the editor camera is.' };
+		? { updated: [{ spawn: true, ok: true }], spawn: plan.spawn, ...rule, note: 'Play starts here, facing yaw ' + plan.spawn.yaw + ' rad (0 faces -Z).' }
+		: { updated: [{ spawn: true, ok: true }], spawn: null, ...rule, note: 'No spawn: Play starts where the editor camera is.' };
 }
 
 /** @param {any} args */
@@ -412,7 +454,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 		function: {
 			name: 'place_spawn',
 			description:
-				'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. One undo step.',
+				'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. Several players: points marks objects as start points and rule deals players onto them (ring = around the spawn, the default; slots = one each in order; random; team = their team\'s points). fall: the height below which a fallen player goes back to their start (default -50, null = never). One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -420,7 +462,11 @@ export const SCENE_SETUP_AI_TOOLS = [
 					object: { type: 'string' },
 					facing: { type: ['array', 'string'], items: { type: 'number' } },
 					yaw: { type: 'number' },
-					clear: { type: 'boolean' }
+					clear: { type: 'boolean' },
+					points: { type: 'array', items: { type: 'object', properties: { object: { type: 'string' }, team: { type: 'integer' }, order: { type: 'number' }, remove: { type: 'boolean' } }, required: ['object'] } },
+					rule: { type: 'string', enum: ['ring', 'slots', 'random', 'team'] },
+					teams: { type: 'integer' },
+					fall: { type: ['number', 'null'] }
 				}
 			}
 		}

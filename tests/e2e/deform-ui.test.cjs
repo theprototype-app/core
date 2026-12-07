@@ -628,8 +628,8 @@ h.run(async () => {
 		}
 		for (const [w, hh] of [[353, 681], [718, 587], [770, 837]]) {
 			const tag = `t.${w}x${hh}`;
-			// the gizmo style is the app's own default here (auto: the touch puck C on a finger), not the suites' A
-			const P = await h.setupPage(browser, 'T' + w, { context: { viewport: { width: w, height: hh }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }, storage: { gizmoStyle: 'auto' } });
+			// the touch puck (C) is a Settings choice in 1.95 (the default is all in one, B, on every device): chosen here, not the suites' A
+			const P = await h.setupPage(browser, 'T' + w, { context: { viewport: { width: w, height: hh }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }, storage: { gizmoStyle: 'C' } });
 			const page = P.page;
 			watchConsole(page, bad);
 			await quiet(page, true);
@@ -720,8 +720,7 @@ h.run(async () => {
 			await h.eventually(() => editing(page), (e) => e?.index === pick, `${tag}.tap a finger 16 px beside dot ${pick} picks that point`, 8000).catch(() => {});
 			await h.eventually(() => gizmo(page), (g) => g.onPoint && g.handles.length > 0, `${tag}.tap premise: the gizmo stands on the point`, 15000).catch(() => {});
 			const g = await gizmo(page);
-			const kind = await page.evaluate(async () => window.__lx.read((await window.__tp.test.v1.gizmoPrefs).pointerKind));
-			h.check(g.face === 'C' && kind === 'touch' && g.handles.length > 0 && g.handles.every((x) => x.mode === 'translate'), `${tag}.face on a finger the point wears the all-in-one face (C), move handles only: ${g.handles.map((x) => x.kind + ' ' + x.axis).join(', ')}`);
+			h.check(g.face === 'C' && g.handles.length > 0 && g.handles.every((x) => x.mode === 'translate'), `${tag}.face on a finger the point wears the puck face (C, chosen in Settings: 1.95 has no automatic style), move handles only: ${g.handles.map((x) => x.kind + ' ' + x.axis).join(', ')}`);
 
 			// --- a row per handle: its hit region for a finger, across and up-and-down
 			const spans = await handleSpans(page);
@@ -749,6 +748,9 @@ h.run(async () => {
 			await h.eventually(() => state(page, ball), (s) => !!s && s.block.p[pick * 3 + 1] - p0[1] > 0.05, `${tag}.drag premise: the point went up`, 8000).catch(() => {});
 			const st = await state(page, ball);
 			const p1 = st.block.p.slice(pick * 3, pick * 3 + 3);
+			// 1.95: the gizmo knows the pointer kind from its own presses (no app-wide store), so it is read after the drag
+			const kind = await page.evaluate(() => window.__lx.read(window.__tp.test.v1.TControls).pointerKind);
+			h.check(kind === 'touch', `${tag}.drag the gizmo took that press as a finger's (${kind})`);
 			const e = await editing(page);
 			h.check(p1[1] - p0[1] > 0.05 && Math.abs(p1[0] - p0[0]) < 0.02 && Math.abs(p1[2] - p0[2]) < 0.02 && e?.index === pick && (await since(page)) === 1, `${tag}.drag a finger dragging up from beside the lift lifts point ${pick} (${short(p0)} -> ${short(p1)}): still that point, one undo step (${await since(page)})`);
 			// the same disc on the OBJECT keeps the gizmo's own reach (counted in the disc's plane): seen this low it is

@@ -5283,6 +5283,7 @@
 			"": [
 				"Array",
 				"Constraints",
+				"Deform",
 				"Emission",
 				"Geometry",
 				"LOD",
@@ -5317,6 +5318,7 @@
 			"object": [
 				"Array",
 				"Constraints",
+				"Deform",
 				"LOD",
 				"Object",
 				"Physics",

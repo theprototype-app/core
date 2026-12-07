@@ -75,7 +75,9 @@ h.run(async () => {
 		'godrays:camera',
 		'volumetricfog:camera',
 		// 98 P3: the ONE anti-aliasing setting (TRAA | SMAA); 'smaa' above stays for saved scenes
-		'antialias:aa'
+		'antialias:aa',
+		// 77 L1 (#860 video desk): the letterbox matte is a camera effect of the chain now (per camera = per shot)
+		'letterbox:camera'
 	];
 	for (const want of expected)
 		h.check(kinds.includes(want), '1.x ' + want + ' is registered in the right group');

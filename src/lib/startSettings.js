@@ -47,3 +47,7 @@ export function normalizeStarts(v) {
 		fall: fall === null ? null : Number.isFinite(fall) && fall < 0 ? Math.max(-10000, fall) : FALL_DEPTH
 	};
 }
+
+/** has a walker with its feet at `feetY` fallen out of the world? (`fall` null = the scene switched it off)
+ * @param {number} feetY @param {number | null} fall */
+export const fellOut = (feetY, fall) => fall != null && Number.isFinite(feetY) && feetY < fall;

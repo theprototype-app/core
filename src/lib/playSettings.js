@@ -112,7 +112,8 @@ export function playPublishers(scene) {
  * is its consequence (true unless flying is allowed).
  * @returns {{interaction: 'grab'|'click'|'off', grounded: boolean, fly: string, eyeHeight: number, cursor: 'free'|'locked',
  *   locomotion: {teleport: boolean, fly: boolean, worldGrab: boolean}, spawn: {position: [number, number, number], yaw: number} | null,
- *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null}}
+ *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null,
+ *   starts: {rule: import('./startSettings').StartRule, teams: number, fall: number | null}, spawnFrom: 'runtime' | 'scene' | null}}
  * 31 K1: `locomotion.worldGrab` and `bounds` (`play.bounds {min, max}`, the bounded teleport's
  * area) — a publisher's bounds are in its own LOCAL frame, which `boundsOwner` names (null =
  * the scene's, in objectsGroup's frame).

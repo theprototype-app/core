@@ -443,7 +443,8 @@ describe('R1: Settings ▸ Privacy lists the kept picture answers per app, with 
 			}
 		};
 		walk(root);
-		expect(users.sort()).toEqual(['components/menu/settings/AssistantViewSettings.svelte', 'lib/ai/referenceAsk.js']);
+		// settings-export-import (1.96): settingsFile.js names the key only on its NEVER_EXPORT list (never exported, never imported)
+		expect(users.sort()).toEqual(['components/menu/settings/AssistantViewSettings.svelte', 'lib/ai/referenceAsk.js', 'lib/settings/settingsFile.js']);
 		// nor the agent package (the connector's tool list)
 		const agent = path.resolve(__dirname, '../../tools/agent/src');
 		for (const f of fs.readdirSync(agent)) if (f.endsWith('.js')) expect(fs.readFileSync(path.join(agent, f), 'utf8')).not.toMatch(/referenceGrants|pictureGrants/);

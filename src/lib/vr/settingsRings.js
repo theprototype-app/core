@@ -23,6 +23,7 @@ const PAGE_ORDER = ['comfort', 'body', 'controls', 'display', 'editing'];
 // vr-primes-out: radial.js calls this at its module top and settingsSchema.js (a cycle through input / locomotion / pointer)
 // again in a microtask: whichever graph entry reaches them first, the rings register once, after the schema is built.
 // `var`: hoisted, so a call before this module has run (the cycle) still reads undefined, not a TDZ error.
+/** @type {boolean | undefined} */
 var settingsRingsDone;
 export function registerSettingsRings() {
 	if (settingsRingsDone) return;

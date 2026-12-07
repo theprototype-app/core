@@ -95,7 +95,9 @@ const GROWTH_CAP = 0;
  * the VR controls publish themselves (`$vrControlsModule`). Code their static closures hold is fetched by every
  * player anyway, so pass 2 may merge two groups that such a load fetches (primedMerge). A conditional import() added
  * to refs.js would be counted too: keep that file's imports unconditional, or move a conditional one out of it.
- * TP_BOOT_CHUNKS_VR=0 builds without the rule. */
+ * TP_BOOT_CHUNKS_VR=0 builds without the rule.
+ * artable-play-entry (1.96): since vr-primes-out (#973) refs.js primes no VR controls, so the VRPanels clause is inert
+ * and src/lib/vrBootKeep.js keeps the VR controls' editor-boot share on /play's boot again (files: see there). */
 const AFTER_BOOT = Object.freeze({
 	priming: /[\\/]src[\\/]lib[\\/]sdk[\\/]refs\.js$/,
 	mounted: /[\\/]src[\\/]components[\\/]play[\\/]VRPanels\.svelte$/,

@@ -4594,11 +4594,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `components/play/VRPanels.svelte` (Scene mounts it once the primed VR controls publish). A player fetches both
   anyway, so a session fetches the same code, and a rarer trigger of one (an agent's panel message, a VR panel) gets
   the other a little sooner. The merged group is named `vrBootShare` (not after its largest module) and play-entry
-  allows it beside the runtime primes. It replaced `vrBootKeep.js` (#958's 23 static imports that kept the VR
-  controls' editor-boot share on BOTH boots for the file count): /play -30.6 KB gz initial JS, editor +1.9, 890 files
-  as before. Keep refs.js's imports unconditional (a conditional one would count as primed). If the vrControls primes
-  go (1.95 follow-up a), VRPanels stops counting by itself (`mountedBy`), and the group splits again: measure files.
-  `TP_BOOT_CHUNKS_VR=0` builds without the rule.
+  allows it beside the runtime primes. Keep refs.js's imports unconditional (a conditional one would count as
+  primed). `TP_BOOT_CHUNKS_VR=0` builds without the rule.
+  · **artable-play-entry (1.96)**: with vr-primes-out (#973) refs.js no longer primes the VR controls, so VRPanels
+  stops counting (`mountedBy`) and `vrBootShare` is only refs.js's own primes (addObjects, waterActions, ...).
+  #977 had deleted `vrBootKeep.js` (#958's 23 static imports that keep the VR controls' editor-boot share on BOTH
+  boots, for the file count); without the prime those ~23 modules split into ~25 groups again: 915 files, over the
+  900 ceiling. A headset-only merge (vrControls + VRPanels + the VR panels as an "every headset player" load) is no
+  way out: the modules are also reached by loads a flat player starts (agent panels, onboarding funnel, play stats,
+  locomotion), which would each fetch ~250 KB more. So `vrBootKeep.js` is back (files over bytes, ~30 KB gz on
+  /play). Measure a replacement offline: `TP_BOOT_CHUNKS_DUMP=f TP_BOOT_CHUNKS_GRAPH=1 npm run build`, then
+  `classifyBootModules` on the dumped graph.
 - **UI THAT LOADS ON FIRST USE MUST ANSWER WHEN ITS CHUNK IS HELD OR FAILS** (boot-diet-190 + fix, #809). Now an
   `import()` at first use: the gizmo orientation chip + `orientationActions` (`gizmo/orientationLazy.js`, on the first
   selection; the editor keeps GizmoControls STATIC via `gizmo/gizmoComponent.js`, so the first gizmo press never waits),

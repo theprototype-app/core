@@ -96,7 +96,7 @@ export function uiHapticsSupport() {
 	const nav = typeof navigator !== 'undefined' ? /** @type {any} */ (navigator) : null;
 	const vibrate = !!nav && typeof nav.vibrate === 'function';
 	const touch = !!nav && Number(nav.maxTouchPoints ?? 0) > 0;
-	const ios = !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent ?? '') || (nav.platform === 'MacIntel' && touch));
+	const ios = !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent ?? '') || (nav.platform === 'MacIntel' && touch && !/Android/.test(nav.userAgent ?? '')));
 	return { ok: vibrate, vibrate, touch, ios };
 }
 

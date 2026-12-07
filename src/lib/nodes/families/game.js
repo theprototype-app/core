@@ -9,6 +9,9 @@ import { HAPTIC_PATTERN_NAMES } from '../../hapticPatterns';
 import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
+import { pageEventValues, EMBED_NAME_MAX } from '../../embedHook.js';
+/** the name field of the two page nodes (a name Publish > Embed lists as public) @param {string} placeholder @param {string} verb */
+const pageName = (placeholder, verb) => ({ key: 'name', kind: 'text', placeholder, maxLength: EMBED_NAME_MAX, doc: `the event name the web page ${verb}; list it as public in Publish > Embed` });
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 
 /** 102b-hud: the Game Value node's sources (the select's order) */
@@ -301,6 +304,43 @@ export default {
 				}
 				return held === undefined ? rt.num(d.fallback ?? 0) : rt.num(held);
 			}
+		},
+		// 102b-embed (row 11): THE PAGE AROUND AN EMBED. On Page Event pulses when the web page that
+		// frames this scene fires a PUBLIC event (Publish > Embed lists them); Send to Page tells that
+		// page. Both are LOCAL to the embedded tab (a page talks to its own frame) and inert in the
+		// editor. The handler that admits a page's message: src/lib/play/embedApi.js.
+		{
+			type: 'onpageevent',
+			label: 'On Page Event',
+			defaults: { name: 'buy', pulse: 0.3 },
+			params: [pageName('buy', 'sends')],
+			note: 'Fires when the embedding web page sends this event.',
+			sockets: { out: 'event', outHandles: { value: 'any' } },
+			card: 'AnimationNode',
+			eval: (node, ctx, rt) => ({ __default: shared.evalPulseWindow(node, ctx, rt), __handles: { value: pageEventValues.get(node.id) ?? 0 } })
+		},
+		{
+			type: 'sendtopage',
+			label: 'Send to Page',
+			defaults: { name: 'added', value: 0 },
+			inputs: ['trigger', 'value'],
+			inputLabels: { value: 'value' },
+			params: [pageName('added', 'hears')],
+			note: 'Tells the embedding web page. Not in the editor.',
+			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
+			card: 'AnimationNode'
+		},
+		// 102b-embed (row 16): Set Variant, LOCAL per peer like Set Active Camera (Inspector > Variants)
+		{
+			type: 'setvariant',
+			label: 'Set Variant',
+			defaults: { variant: '' },
+			inputs: ['trigger', 'object', 'variant'],
+			inputLabels: { object: 'object', variant: 'variant' },
+			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'a name from Inspector > Variants' }],
+			note: 'Shows a saved variant on the wired object.',
+			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
+			card: 'AnimationNode'
 		},
 		// 102b-hud (row 4): GAME VALUE — one node that reads any game value and writes it as words,
 		// so a HUD needs no `info` node of its own: the score, the round clock, the best, the level,

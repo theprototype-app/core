@@ -198,6 +198,15 @@ function draftsLeftOut(roots, keepLocal = false) {
 	return { roots: roots.map((root) => exportView(root, { skip, patch })), excluded: skip.length };
 }
 
+/** 102b-embed row 16: KHR_materials_variants lives in the LAZY materialVariants chunk (neither boot
+ * carries it); the first export loads it, then every export registers the plugin (it writes nothing
+ * for an object without looks). @type {any} */
+let variantsChunk = null;
+/** @returns {Promise<void> | null} null = loaded already */
+const variantsChunkFor = () => (variantsChunk ? null : import('$lib/materialVariants.js').then((m) => void (variantsChunk = m)));
+/** @template T @param {T} exporter @returns {T} */
+const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(exporter) : exporter);
+
 /** Run the GLTFExporter over a root (or array of roots) and download it.
  * @param {string} format @param {any} input
  * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
@@ -210,6 +219,8 @@ function exportGltf(format, input, opts = {}) {
 }
 /** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
 function exportGltfNow(format, input, opts = {}) {
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
+	if (waitVariants) return void waitVariants.then(() => exportGltfNow(format, input, opts));
 	// the look writer could not load (offline, a file gone after an update): say what the file may lack
 	if (!lookExport) showToast('Note: look animation (material, light, field of view) could not be added to this file. Reload the app and export again to keep it.');
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
@@ -249,7 +260,7 @@ function exportGltfNow(format, input, opts = {}) {
 	if (animations) parseOptions.animations = animations;
 	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -320,6 +331,8 @@ export function gltfBytesFor(roots, opts = {}) {
 }
 /** @param {any} roots @param {any} [opts] @returns {Promise<ArrayBuffer|null>} */
 function gltfBytesNow(roots, opts = {}) {
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
+	if (waitVariants) return waitVariants.then(() => gltfBytesNow(roots, opts));
 	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
@@ -345,7 +358,7 @@ function gltfBytesNow(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withoutScratchUserData(withTwins(new GLTFExporter()));
+			const exporter = withVariants(withoutScratchUserData(withTwins(new GLTFExporter()))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));
@@ -883,6 +896,8 @@ export async function parseModelFile(file, extension, extras) {
 	}
 	const result = await parseGltfSceneSafe(buffer);
 	stampGltfPrimitives(result); // 57 M6: a weight edit writes back into the right primitive
+	// 102b-embed row 16: KHR_materials_variants -> userData.variants (the lazy chunk, only for a file that has it)
+	if (result?.parser?.json?.extensions?.KHR_materials_variants) await (await import('$lib/materialVariants.js')).readGltfVariants(result);
 	// animated rigs keep their own pipeline (raw-bytes sync) — unplaced. 57 M1/M2: so does a rig
 	// without clips (a VRM, a Meshy / UniRig character): clips get assigned / applied to it later
 	const animated = result.animations?.length > 0 || hasSkin(result.scene) ? { result, buffer, kind: 'gltf' } : null;

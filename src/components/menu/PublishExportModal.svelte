@@ -16,6 +16,7 @@
 	import CloudSlot from '../CloudSlot.svelte';
 	import ExportPanel from './ExportPanel.svelte';
 	import ExportSettingsSection from './ExportSettingsSection.svelte';
+	import EmbedSettingsSection from './EmbedSettingsSection.svelte';
 	import GallerySubmitPanel from './GallerySubmitPanel.svelte';
 	import LicenceWarnings from './LicenceWarnings.svelte';
 	import PublishCheck from './PublishCheck.svelte';
@@ -158,7 +159,7 @@
 		{:else if $publishExportTab === 'gallery'}
 			<div role="tabpanel" aria-labelledby="publish-export-tab-gallery"><LicenceWarnings where="publish" id="licence-warnings-gallery" /><GallerySubmitPanel /></div>
 		{:else}
-			<div role="tabpanel" aria-labelledby="publish-export-tab-settings"><ExportSettingsSection /></div>
+			<div role="tabpanel" aria-labelledby="publish-export-tab-settings"><ExportSettingsSection /><EmbedSettingsSection /></div>
 		{/if}
 	{/if}
 </ModalDialog>

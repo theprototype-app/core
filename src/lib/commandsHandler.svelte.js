@@ -61,6 +61,10 @@ import { noteSceneLeaving } from './sceneScope';
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
+import { embedRestore } from './embedHook.js'; // embed-followups: a clear takes the scene's embed lists with it
+import { lazyOnce } from './lazyOnce.js';
+/** 102b-embed row 16: materialVariants.js (re-exports the core's check), loaded by the first `variants` message */
+const withVariantsCore = lazyOnce(() => import('$lib/materialVariants.js'));
 
 //Access scene Store
 let scene = $state();
@@ -325,6 +329,11 @@ export function clearSceneLocal(opts = {}) {
     runSceneClearHandlers({ shared: !!opts.shared }); // modules remove their scene-root content
     annotations.set([]);
     lockedObjects.set([]);
+    // the embed lists (public events / values, allowed pages) belong to the scene being wiped:
+    // without this a Clear, or a peer's clearscene, left them to be saved with the next scene.
+    // A load restores its own key right after this clear; Undo of a Clear re-applies its
+    // snapshot (applySession), which carries the key, so both get theirs back.
+    embedRestore(null);
     // animated-import bytes/mixers are per-object — all gone now
     dropAllAnimatedImports();
     // authored clips were the one registry a wipe used to leak (dropAnimation had
@@ -872,6 +881,13 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.tags;
             pokeScene();
         }
+    } else if (data.parameter == 'variants') {
+        // 102b-embed row 16: an object's material variants (names + looks). null = none. wireValidate
+        // checked the shape; THE check (materialVariantsCore.normalizeVariants: names, caps, every
+        // payload through materialVariantsCore's check) runs here before anything is written, a list it
+        // refuses is dropped. It comes with the lazy materialVariants chunk (off both boots); messages keep
+        // their order (one promise).
+        withVariantsCore((core) => core.setVariantsMessage(sceneObjects, data.uuid, data.variants) && pokeScene());
     } else if (data.parameter == 'flowFrom') {
         // 102b-flows: which object's flow this one received a copy of (the "update all" family). null = none.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);

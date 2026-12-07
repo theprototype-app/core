@@ -5042,6 +5042,7 @@
 				</Section>
 			{/if}
 
+			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}{#await import('./MaterialVariantsSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102b-embed row 16 -->
 			{#if $selectedObject.userData?.fluid}<FluidTankSection object={$selectedObject} />{/if}<!-- 36-sim U2b -->
 			{#if $selectedObject.userData?.fluidEmitter}<FluidEmitterSection object={$selectedObject} />{/if}<!-- 36-fb F23 -->
 			{#if $selectedObject.userData?.flowPath}<FlowPathSection object={$selectedObject} />{/if}<!-- 36-fb F24 -->

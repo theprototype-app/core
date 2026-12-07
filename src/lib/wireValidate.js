@@ -648,6 +648,11 @@ export const VALIDATORS = {
 		// 102b-flows: an object's tags — a short list of short strings, or null (cleaned again on apply)
 		if (d.parameter === 'tags')
 			return isUuid(d.uuid) && (d.tags === null || (isArray(d.tags) && d.tags.length <= 64 && d.tags.every((/** @type {any} */ t) => typeof t === 'string' && t.length <= 200)));
+		// 102b-embed row 16: material variants — null, or an object with 1..16 looks. The full check
+		// (materialVariantsCore.normalizeVariants: names, <= 64 meshes a look, every payload through
+		// materialSetVerdict, <= 4 MB) runs in commandsHandler before the write (a lazy chunk, off the boots)
+		if (d.parameter === 'variants')
+			return isUuid(d.uuid) && (d.variants === null || (!!d.variants && typeof d.variants === 'object' && isArray(d.variants.looks) && d.variants.looks.length >= 1 && d.variants.looks.length <= 16));
 		// 102b-flows: the object a flow copy came from (a uuid), or null
 		if (d.parameter === 'flowFrom') return isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom));
 		if (d.parameter === 'lod') return isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels)));

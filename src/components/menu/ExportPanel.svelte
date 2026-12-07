@@ -93,9 +93,9 @@
 		checking = true;
 		const { runFix } = await import('$lib/export/checkFixes.js');
 		const next = await runFix(row, checkCtx);
-		if (next === 'leave') {
+		if (next === 'leave' || next === 'stay') {
 			checking = false;
-			publishExportOpen.set(false);
+			if (next === 'leave') publishExportOpen.set(false);
 			return;
 		}
 		refused = null;

@@ -28,6 +28,12 @@
 //                                          reading Math.random / Date.now / storage
 //  scene-layer-helper    warn    all       scene-lint's layer-helper + layer-one-eye: an object
 //                                          invisible in play, or drawn in one eye in a headset
+//  scene-embed-local     warn    all       the embed's page list names a page on the viewer's own
+//                                          machine (localhost, 127.x, ::1): any local web server on
+//                                          that port could talk to the published embed
+//  scene-embed-waiting   warn    all       pages wait for the person's Confirm (a loaded file's
+//                                          list, or the AI's prepared one): not allowed, not saved,
+//                                          so the published embed does not answer them
 //
 // Severity words are scene-lint's. Publish NEVER blocks on any of them (checkCore.summarize).
 // scene-lint.cjs keeps its own copy of the three lint rules for the author kit (it is a sync
@@ -50,7 +56,8 @@
  *   modules?: {id: string, name?: string, user: boolean, inGallery: boolean | null}[],
  *   touch?: {uncovered: string[]} | null,
  *   scripts?: {id: string, code: string, graph?: string}[],
- *   layers?: {uuid: string, name: string, mask: number}[]
+ *   layers?: {uuid: string, name: string, mask: number}[],
+ *   embed?: {live: string[], waiting: string[]} | null
  * }} SceneFacts
  */
 
@@ -251,8 +258,60 @@ export const SCENE_RULES = [
 				}
 			];
 		}
+	},
+	{
+		id: 'scene-embed-local',
+		owner: 'scene',
+		run(ctx) {
+			const local = (factsOf(ctx).embed?.live || []).filter(isLocalPage);
+			if (!local.length) return [];
+			return [
+				{
+					id: 'scene-embed-local',
+					owner: 'scene',
+					severity: 'warn',
+					title: local.length === 1 ? `The embed lets a local page talk to it: ${local[0]}` : `The embed lets ${local.length} local pages talk to it`,
+					detail: "A local page on the viewer's machine could talk to this embed. Remove it in Publish > Settings > Embed unless you mean it.",
+					items: local.map((o) => ({ label: o })),
+					fix: { name: 'scene-open-embed', label: 'Open the embed settings' }
+				}
+			];
+		}
+	},
+	{
+		id: 'scene-embed-waiting',
+		owner: 'scene',
+		run(ctx) {
+			const waiting = factsOf(ctx).embed?.waiting || [];
+			if (!waiting.length) return [];
+			return [
+				{
+					id: 'scene-embed-waiting',
+					owner: 'scene',
+					severity: 'warn',
+					title: waiting.length === 1 ? `A page is waiting for your Confirm: ${waiting[0]}` : `${waiting.length} pages are waiting for your Confirm`,
+					detail: 'Until you confirm them in Publish > Settings > Embed they cannot talk to the embed and are not published with the scene.',
+					items: waiting.map((o) => ({ label: o })),
+					fix: { name: 'scene-open-embed', label: 'Open the embed settings' }
+				}
+			];
+		}
 	}
 ];
+
+/**
+ * A page on the viewer's own machine: localhost (and *.localhost), 127.0.0.0/8, [::1], 0.0.0.0.
+ * @param {string} origin an allowed page (embedSettings.cleanEmbedOrigin's shape)
+ */
+export function isLocalPage(origin) {
+	let host = '';
+	try {
+		host = new URL(String(origin)).hostname.toLowerCase();
+	} catch {
+		return false;
+	}
+	return host === 'localhost' || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '[::1]' || host === '0.0.0.0';
+}
 
 /**
  * scene-lint's two layer rules as one question. @param {number} mask a three Layers mask

@@ -24,6 +24,8 @@ import { sessionHost } from '../connectionState';
 import { embedOpenUrl, embedSceneId } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
+import { watchEmbedKey, trustEmbedFile } from '../embedHook.js';
+import { setPageValue, firePageEvent } from '../flowRuntime.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
 
@@ -136,6 +138,8 @@ export function startPlayEntry() {
 		queueMicrotask(() => offHost());
 	});
 
+	installEmbedApi();
+
 	import('../sceneTemplates').then(({ templateLoaded, loadRemoteScene }) => {
 		// fix-play-link: NO first-value skip. The store starts null on this page (nothing loads a
 		// scene before this entry), and when the plugin's `?s=` load landed before this import
@@ -154,5 +158,31 @@ export function startPlayEntry() {
 			// nothing to load (a join-only invite link, or a bare /play): the page is ready as it is
 			markLoaded(true);
 		}
+	});
+}
+
+/** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene's file lists a
+ * parent page (Publish > Embed). With none (every scene published before this) nothing is fetched and
+ * no listener exists: today's one-way `tp-play` notices, unchanged. The installer, the settings and
+ * the handler (src/lib/play/embedApi.js, the four guards) are one LAZY chunk; until it is here, a
+ * message from the parent (the page's `hello` on the `loaded` notice) waits, at most 8, and then goes
+ * through the handler's guards like any other. */
+function installEmbedApi() {
+	trustEmbedFile(); // a played scene keeps the page list its author published
+	if (window.parent === window) return;
+	/** @type {MessageEvent[] | null} */
+	let early = null;
+	watchEmbedKey((key) => {
+		if (early || !Array.isArray(key?.origins) || !key.origins.length) return;
+		/** @type {MessageEvent[]} */
+		const queue = (early = []);
+		const hold = (/** @type {MessageEvent} */ ev) => {
+			if (ev.source === window.parent && queue.length < 8) queue.push(ev);
+		};
+		window.addEventListener('message', hold);
+		import('./embedApi.js').then((m) => {
+			window.removeEventListener('message', hold);
+			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: firePageEvent });
+		});
 	});
 }

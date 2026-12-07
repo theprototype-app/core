@@ -626,7 +626,7 @@ export function createTpAgent(extra = {}) {
 				return { needsConfirm: true, pending: true, note: 'Waiting for ' + ans.ownerName + ' to answer on their screen (Allow once / No) before you ' + held.summary + '. Call the same tool again to keep waiting; do not do it another way.' };
 			const told = inbox.relayAnswer(held.requestId, false, { owner: ans.ownerName, summary: held.summary, unasked: ans.status !== 'denied' });
 			const why = ans.status === 'nobody' ? ans.ownerName + ' is not connected, so nobody can allow it' : ans.status === 'denied' ? ans.ownerName + ' said no' : 'nobody answered in time';
-			return { error: 'refused: ' + why + ' — it was not done. ' + held.asker + ' has been told: "' + (told.text ?? '') + '" Do not do it another way.', refused: true, denied: true };
+			return { error: 'refused: ' + why + ' — it was not done. ' + held.asker + (told.told ? ' has been told: "' : told.held ? ' will be told as soon as its link is back: "' : ' could not be told: "') + (told.text ?? '') + '" Do not do it another way.', told: !!told.told, refused: true, denied: true };
 		},
 		getTools: () => agentTools(toolOpts),
 		runTool: (name, args, call) => agentRun(name, args, optsFor(call)),

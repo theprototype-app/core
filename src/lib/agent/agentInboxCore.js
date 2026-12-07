@@ -191,6 +191,9 @@ export function createInbox(deps) {
 	const waiters = new Map();
 	/** the request the agent is working on (67: or a panel event) @type {null | {id: string, chatId: string, from: string, role: string|null, via?: string, cancelled: boolean, done: boolean, fromKind?: string, name?: string, allowed?: Set<string>, panel?: boolean}} */
 	let current = null;
+	/** relay-no-agent: answers to an asking agent whose link was down when they were given: peer id -> messages, sent
+	 * on that link when it opens again (linkOpened) @type {Map<string, any[]>} */
+	const owed = new Map();
 	/** the chat the agent last saw a message in */
 	let lastChat = /** @type {string|null} */ (null);
 	let muted = false;
@@ -329,7 +332,7 @@ export function createInbox(deps) {
 		const switched = msg.chatId !== lastChat;
 		// the request is current at once (before the history read), so pump's status says `working`
 		lastChat = msg.chatId;
-		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}) };
+		current = { id: msg.id, chatId: msg.chatId, from: msg.from, role: msg.role, cancelled: false, done: false, ...(msg.fromKind ? { fromKind: msg.fromKind, name: msg.name ?? '' } : {}), ...(msg.askerAgent ? { askerAgent: true } : {}) };
 		if (msg.fromKind !== 'agent') halted = null; // fable-read-870: a person says go, never another agent
 		lastActive = now();
 		if (switched) {
@@ -427,6 +430,9 @@ export function createInbox(deps) {
 		const agentWhole = toMe && fromAgent && !msg.partial && msg.kind !== 'terminal';
 		if (agentWhole) {
 			msg.fromKind = 'agent';
+			// relay-no-agent: an agent PEER (not a person's tab speaking for its AI app) — judged when its question came in,
+			// so the answer to it does not turn into a person's reply when its link is down at answer time
+			if (isAgent(from)) msg.askerAgent = true;
 			const times = (agentTimes.get(from) ?? []).filter((x) => now() - x < 60_000);
 			if (times.length >= AGENT_RATE_MAX) return;
 			times.push(now());
@@ -841,26 +847,65 @@ export function createInbox(deps) {
 	}
 
 	/**
-	 * team-demo-fixes: the owner's answer to a `relayConfirm`. Allow once = the rest of THIS request; No = the request
-	 * ends and the asker hears it plainly (an agent as a message, an AI app as the reply to its request).
+	 * team-demo-fixes: the owner's answer to a `relayConfirm`. Allow once = THIS call; No = the request ends. The asker
+	 * hears every answer (relay-no-agent): an agent as an ANSWER to its request (`replyTo`) on its own link — the link
+	 * its question came in on — held and sent when that link opens again if it is down now; an AI app as the reply to
+	 * its request. `told` says whether it left now, `held` that it waits for the link.
 	 * @param {string} requestId @param {boolean} allow @param {{owner?: string, summary?: string, unasked?: boolean, call?: string}} [o] `call`:
 	 *   the allowed call's key (the gate's `call`): Allow once covers that call alone · `unasked`:
- *   the owner never answered (not connected, or no answer in time)
+	 *   the owner never answered (not connected, or no answer in time)
 	 */
 	function relayAnswer(requestId, allow, o = {}) {
 		if (!current || current.id !== requestId || current.cancelled) return { ok: false };
-		if (allow) {
-			if (typeof o.call === 'string' && o.call) (current.allowed ??= new Set()).add(o.call);
-			return { ok: true, allowed: true };
-		}
 		const who = o.owner || 'the person';
 		const what = o.summary || 'do that';
+		if (allow) {
+			if (typeof o.call === 'string' && o.call) (current.allowed ??= new Set()).add(o.call);
+			// an AI app's request has one reply (the result says it); an agent hears the Allow at once
+			if (!current.askerAgent) return { ok: true, allowed: true };
+			const text = 'Allowed once: ' + who + ' allowed me to ' + what + '. Doing it now.';
+			return { ok: true, allowed: true, ...answerAsker(text), text };
+		}
 		const text = o.unasked ? 'No: I could not ask ' + who + ', so I did not ' + what + '.' : 'No: ' + who + ' did not allow me to ' + what + '. I did not do it.';
-		const asker = current.from;
-		const r = isAgent(asker) ? reply({ to: asker, text }) : reply({ text, final: true });
+		const r = current.askerAgent ? answerAsker(text) : { told: !!reply({ text, final: true })?.ok, held: false };
 		current.cancelled = true;
 		publishStatus();
-		return { ok: true, allowed: false, told: !!r?.ok, text };
+		return { ok: true, allowed: false, ...r, text };
+	}
+
+	/**
+	 * relay-no-agent: one whole answer to the running request's asking agent, on that agent's link (deps.sendTo) — never
+	 * the broadcast, as 113's direct messages. Link down = held for it (linkOpened sends it), never dropped. The request
+	 * stays open (No marks it cancelled): the agent still says its own last word.
+	 * @param {string} text
+	 */
+	function answerAsker(text) {
+		const live = /** @type {any} */ (current);
+		const me = self();
+		/** @type {any} */
+		const msg = { type: 'agentchat', id: makeId(), chatId: live.chatId, from: me, to: live.from, replyTo: live.id, text };
+		const name = myLabel();
+		if (name) msg.name = name;
+		remember(live.chatId, logEntry({ ...msg, at: now() }));
+		if (me && deps.sendTo?.(live.from, msg)) return { told: true, held: false };
+		const list = owed.get(live.from) ?? [];
+		list.push(msg);
+		owed.set(live.from, list.slice(-8));
+		return { told: false, held: true };
+	}
+
+	/** relay-no-agent: a link to `peerId` is open (again): the answers held for it leave on it, oldest first @param {string} peerId */
+	function linkOpened(peerId) {
+		const id = String(peerId || '').toLowerCase();
+		const list = owed.get(id);
+		if (!list?.length) return 0;
+		let n = 0;
+		while (list.length && deps.sendTo?.(id, { ...list[0], from: self() ?? list[0].from })) {
+			list.shift();
+			n++;
+		}
+		if (!list.length) owed.delete(id);
+		return n;
 	}
 
 	/**
@@ -891,6 +936,7 @@ export function createInbox(deps) {
 		thread,
 		gate,
 		relayAnswer,
+		linkOpened,
 		setStatus,
 		setIdentity,
 		resolveTo,

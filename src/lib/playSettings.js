@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { scenePlay } from './scenePhysics';
+import { normalizeStarts } from './startSettings';
 import { showToast } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn, flyDecision } from './locomotionPolicy';
 // 37 R24: a Character Controller in fly mode is a game designed to fly (a leaf store)
@@ -108,6 +109,8 @@ export function resolvePlaySettings(scene) {
 		cursor: base.cursor === 'free' ? 'free' : 'locked',
 		locomotion: { teleport: false, fly: false, worldGrab: false },
 		spawn: normalizeSpawn(base.spawn),
+		// roadmap 112: the scene's start rule (absent = ring, two teams, fall respawn at -50 m: every older scene)
+		starts: normalizeStarts(base.starts),
 		// 31 K1: the teleport play area (scene frame), or a publisher's in ITS local frame
 		bounds: normalizeBounds(base.bounds),
 		boundsOwner: null,

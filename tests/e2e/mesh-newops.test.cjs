@@ -266,16 +266,37 @@ h.run(async () => {
 		window.__step = 'ctrl-click faces';
 		return { from, a: k.screen(-0.75, 1, 0.75), b: k.screen(0.75, 1, -0.75) };
 	});
-	// literal Control on every platform: the path gesture is Ctrl ALONE by design (faceEditState pathGesture, 99 K8:
-	// Shift / Cmd keep the plain add; a Mac user without Ctrl-click has the Path toggle, checked below)
-	await A.page.keyboard.down('Control');
+	// the platform's path gesture (faceEditState pathGesture, 99 K8 + mac-path-gesture): Ctrl ALONE, and on a Mac
+	// Shift+Cmd, because macOS browsers turn Ctrl+click into a secondary click that never reaches the page as a
+	// click. Meta / Shift are named literally: the Mac preload only remaps a key NAMED Control.
+	const mac = await A.page.evaluate(() => /mac|iphone|ipad|ipod/i.test(String(navigator.userAgentData?.platform || navigator.platform || '')));
+	const pathKeys = mac ? ['Meta', 'Shift'] : ['Control'];
+	const pathWords = mac ? 'Shift+Cmd+click' : 'Ctrl+click';
+	await A.page.evaluate(() => {
+		window.__ctxMenus = 0;
+		window.addEventListener('contextmenu', () => window.__ctxMenus++, true);
+	});
+	for (const key of pathKeys) await A.page.keyboard.down(key);
 	await A.page.mouse.click(pts.b[0], pts.b[1]);
-	await A.page.keyboard.up('Control');
+	for (const key of [...pathKeys].reverse()) await A.page.keyboard.up(key);
 	const facePath = await A.page.evaluate(() => window.__k8.pick().faces.length);
 	// corner to corner across a 4x4 top: 7 quads by steps (the length path is the same staircase or the diagonal)
-	h.check(facePath >= 2 * 4 && facePath <= 2 * 7, `faces: Ctrl+click adds the path of quads (${facePath / 2} quads)`);
+	h.check(facePath >= 2 * 4 && facePath <= 2 * 7, `faces: ${pathWords} adds the path of quads (${facePath / 2} quads)`);
+	const ctxMenus = await A.page.evaluate(() => window.__ctxMenus);
+	h.check(ctxMenus === 0, `faces: the path press opened no context menu (${ctxMenus} contextmenu events)`);
 	await A.page.evaluate(() => ((window.__step = 'undo pick'), window.__k8.s.history.undo()));
 	h.check((await A.page.evaluate(() => window.__k8.pick().faces.length)) === 2, 'faces: Ctrl+Z puts the one-quad pick back (selection history)');
+	if (mac) {
+		// the Mac's plain add is untouched: Cmd alone adds the one quad, no path
+		// (after the path rows, under a 'plain click' step name: an ordinary pick's sends stay out of the path's send log)
+		await A.page.evaluate(() => (window.__step = 'plain click, Cmd alone (Mac)'));
+		await A.page.keyboard.down('Meta');
+		await A.page.mouse.click(pts.b[0], pts.b[1]);
+		await A.page.keyboard.up('Meta');
+		const cmdAdd = await A.page.evaluate(() => window.__k8.pick().faces.length);
+		h.check(cmdAdd === 2 * 2, `faces (Mac): Cmd+click alone stays the plain add (${cmdAdd / 2} quads)`);
+		await A.page.evaluate(() => window.__k8.s.faceEdit.pickFaceUnit(window.__fromTri));
+	}
 	// the Path toggle: a plain click does it too
 	// the control: the SAME plain click with Path off (an ordinary pick), then the pick put back
 	const plainSent = await A.page.evaluate(() => ((window.__step = 'plain click, Path off'), window.__sent));
@@ -296,6 +317,15 @@ h.run(async () => {
 	h.check(toggled === facePath, `faces: with the Path toggle a plain click adds the same path (${toggled / 2} quads)`);
 	await A.page.evaluate(() => (window.__step = 'path toggle off'));
 	await A.page.click('#mesh-path-select');
+	// the gesture is taught in this platform's words: the Path toggle's tooltip and the cheat sheet
+	const pathTitle = await A.page.getAttribute('#mesh-path-select', 'title');
+	h.check(String(pathTitle).includes(`(${pathWords} does it without this`), `the Path toggle's tooltip names ${pathWords} (${String(pathTitle).slice(0, 120)})`);
+	await A.page.evaluate(() => document.querySelector('#mesh-keys-help').click());
+	await A.page.waitForTimeout(400);
+	const sheetText = await A.page.evaluate(() => document.querySelector('#mesh-keys-popover')?.textContent ?? '');
+	h.check(sheetText.includes(pathWords) && /shortest path/.test(sheetText), `the cheat sheet lists ${pathWords} for the shortest path`);
+	await A.page.evaluate(() => document.querySelector('#mesh-keys-help').click());
+	await A.page.waitForTimeout(200);
 	// edges: two edges on the top's border
 	const edgePath = await A.page.evaluate(() => {
 		const fe = window.__k8.s.faceEdit;

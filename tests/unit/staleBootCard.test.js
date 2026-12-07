@@ -1,3 +1,4 @@
+// @ts-nocheck: a fake page run in a vm context
 // stale-tab-500: the reload card static/boot-prefs.js shows when a chunk fails before the app is up.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

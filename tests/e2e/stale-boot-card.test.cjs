@@ -4,7 +4,8 @@
 //
 //   1  a normal boot never shows the card
 //   2  the route chunks answer 404 (editor `/`, player `/play`): the card with Reload, never "500 Internal Error"
-//   3  the route chunks 404 but SvelteKit's error-page chunk is cached: its error page shows the same card
+//   3  only the PAGE chunk 404 (the small layout and error chunks keep their names across releases): the case that
+//      showed SvelteKit's bare "500 Internal Error"; its error page shows the same card
 //   4  the entry chunks 404: the card, not a dead prerendered page
 //   5  Reload once the files are served again: the app boots, no card
 //
@@ -83,7 +84,8 @@ h.run(async () => {
 		const cases = [
 			['2 route chunks gone', '/', /\/_app\/immutable\/nodes\//],
 			['2 route chunks gone', '/play', /\/_app\/immutable\/nodes\//],
-			['3 route chunks gone, error page cached', '/', /\/_app\/immutable\/nodes\/(?!1\.)/],
+			['3 page chunk gone', '/', /\/_app\/immutable\/nodes\/(?![01]\.)/],
+			['3 page chunk gone', '/play', /\/_app\/immutable\/nodes\/(?![01]\.)/],
 			['4 entry chunks gone', '/', /\/_app\/immutable\/entry\//]
 		];
 		let last;
@@ -92,7 +94,7 @@ h.run(async () => {
 			const s = await settled(tab.page);
 			h.check(tab.missed() > 0, `${name} (${route}): premise, ${tab.missed()} requests answered 404`);
 			h.check(s.cards === 1 && /Reload/.test(s.text), `${name} (${route}): one card with Reload (cards ${s.cards}: "${s.text}")`);
-			h.check(s.onTop && !/Internal Error/.test(s.text), `${name} (${route}): the card is on top, its button takes the press (page text: ${JSON.stringify(s.seen.slice(0, 80))})`);
+			h.check(s.onTop && !/Internal Error/.test(s.seen), `${name} (${route}): the card is on top, its button takes the press (page text: ${JSON.stringify(s.seen.slice(0, 80))})`);
 			if (last) await last.context.close();
 			last = tab;
 		}

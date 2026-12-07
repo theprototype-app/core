@@ -89,7 +89,7 @@ describe('the real battery.json: the six SKIP-on-dev suites', () => {
 	const serve = battery.desk['built-serve'];
 	it('the five APP_URL suites (and the four export suites) are desk.built; stale-deploy-swap is desk.built-serve only', () => {
 		for (const n of [...FIVE, ...FOUR]) expect(built, n).toContain(n);
-		expect(serve).toEqual(['stale-deploy-swap']);
+		expect(serve).toEqual(['stale-boot-card', 'stale-deploy-swap']);
 		expect(built).not.toContain('stale-deploy-swap');
 		const known = new Set(deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n));
 		for (const n of serve) expect(known.has(n), n).toBe(true);

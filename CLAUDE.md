@@ -4588,6 +4588,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   editor surface; PLAYER_PRIMES mirrors play-entry's RUNTIME_PRIMES. The growth cap is 0, so every load a person can
   start fetches the same code. 900 -> 852 files. `TP_BOOT_CHUNKS_RELAX=0` rebuilds the old split (A/B a post-union red
   with it first). The build prints its headroom and warns from 890 files.
+  · **vr-bootkeep-shrink (1.96)**: pass 2 also merges two editor-boot groups when a load EVERY player makes right
+  after boot fetches both on /play (`AFTER_BOOT`, `primedMerge`): every `import()` of `src/lib/sdk/refs.js` (it runs
+  them all in its module body: vrControls, addObjects, waterActions, physics, flowRuntime, ...) and
+  `components/play/VRPanels.svelte` (Scene mounts it once the primed VR controls publish). A player fetches both
+  anyway, so a session fetches the same code, and a rarer trigger of one (an agent's panel message, a VR panel) gets
+  the other a little sooner. The merged group is named `vrBootShare` (not after its largest module) and play-entry
+  allows it beside the runtime primes. It replaced `vrBootKeep.js` (#958's 23 static imports that kept the VR
+  controls' editor-boot share on BOTH boots for the file count): /play -30.6 KB gz initial JS, editor +1.9, 890 files
+  as before. Keep refs.js's imports unconditional (a conditional one would count as primed). If the vrControls primes
+  go (1.95 follow-up a), VRPanels stops counting by itself (`mountedBy`), and the group splits again: measure files.
+  `TP_BOOT_CHUNKS_VR=0` builds without the rule.
 - **UI THAT LOADS ON FIRST USE MUST ANSWER WHEN ITS CHUNK IS HELD OR FAILS** (boot-diet-190 + fix, #809). Now an
   `import()` at first use: the gizmo orientation chip + `orientationActions` (`gizmo/orientationLazy.js`, on the first
   selection; the editor keeps GizmoControls STATIC via `gizmo/gizmoComponent.js`, so the first gizmo press never waits),

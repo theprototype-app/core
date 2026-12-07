@@ -8,7 +8,7 @@
   // deps, only lazy loaders): the install must start synchronously in onMount, before the first
   // frames' blocking shader links. A dynamic import here queued it behind them (a third e2e page
   // took 34 s instead of 8 s to publish __stores).
-  import { installDebugHooks } from '$lib/debugHooks'
+  // editor-boot-room: the debug hook table (~300 lazy loaders, ~20 KB gz) loads only when a test page asks for it (PlayApp's shape)
   import { prefetchFaceEdit } from '$lib/faceEditLazy'
   // 102-boot-diet-2: the file preview window (+ the Image editor face it hosts) is a lazy chunk, loaded once
   /** @type {any} */
@@ -473,7 +473,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // store access for automated tests, opt-in via localStorage
     if (safeStorage.getItem('debugStores')) {
       // 34 R4 (A2): one row per hook in $lib/debugHooks.js (no positional tails here any more)
-      installDebugHooks()
+      import('$lib/debugHooks').then((m) => m.installDebugHooks(), (e) => console.error('[debugStores] the debug hook could not load', e))
     }
   })
 

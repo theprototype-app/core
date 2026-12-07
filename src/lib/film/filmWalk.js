@@ -24,7 +24,7 @@ import { globalRenderer, isVRMode, roomLook } from '../../stores/sceneStore';
 import { filmCameraMount } from './filmState';
 import { showToast } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
-import { registerDebugHook } from '../debugHooks';
+import { registerDebugHook } from '../debugHookRegistry.js';
 import { walkFrame, setWalking, walkNudge, startHeading } from './filmMode';
 import { clampWalkScale, walkPosition, yawOf, quatAxisAngle, quatMul, quatRotate, passthroughLook, trackingVerdict, PASSTHROUGH } from './filmCore';
 

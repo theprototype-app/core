@@ -64,4 +64,19 @@ describe('askCloseCode waits for the Code window to mount', () => {
 		cw.codeTabs.set([]);
 		expect(await Promise.race([cw.askCloseCode(), new Promise((r) => setTimeout(() => r('hung'), 200))])).not.toBe('hung');
 	});
+	it('the window never mounts (its chunk failed to load): the asker gives up after 4 s, it does not hang', async () => {
+		vi.useFakeTimers();
+		try {
+			codeWorkspaceClose.set(false);
+			cw.codeTabs.set([{ id: 't2', kind: 'file', title: 'b.js', code: 'unsaved', saved: 'saved' }]);
+			let answered = null;
+			cw.askCloseCode().then((v) => (answered = v));
+			await vi.advanceTimersByTimeAsync(3900);
+			expect(answered).toBe(null); // still waiting for the window
+			await vi.advanceTimersByTimeAsync(200);
+			expect(answered).toBe(true); // gave up: the layout goes on, no stuck promise
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

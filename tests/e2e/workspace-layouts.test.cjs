@@ -294,7 +294,8 @@ h.run(async () => {
 	h.check((await dirtyCode()).includes(CODE_EDIT_10), 'premise (10): the Code tab holds unsaved text');
 	await page.waitForTimeout(300);
 	await setScene('Layouts 10 A');
-	await page.waitForTimeout(1500);
+	// the layout applies after the Code ask resolves: wait for its outcome (toast + Explorer) up to 10 s, not a fixed 1.5 s (slow hosts)
+	{ const t0 = Date.now(); while (Date.now() - t0 < 10000 && ((await keptToasts()).length === 0 || (await v1('explorerClose')) !== true)) await page.waitForTimeout(150); }
 	h.check((await page.locator('#code-ws-confirm-all').count()) === 0, 'opening a scene asks nothing (no Save all / Don\'t save / Cancel)');
 	h.check((await codeOpen()) === true, "the scene's layout leaves the Code window open over its unsaved tab");
 	h.check((await dirtyCode()).includes(CODE_EDIT_10), '...with the unsaved text still in its tab');

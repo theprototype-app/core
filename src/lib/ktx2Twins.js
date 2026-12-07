@@ -95,7 +95,6 @@ export function noteUpload(twin, now = frameNo) {
 export function forceKeyMismatch(on) {
 	forceMiss = on;
 	stats.keyWarned = 0;
-	frameNo = 0;
 }
 
 /** The parameters a twin lends its texture for a render. */

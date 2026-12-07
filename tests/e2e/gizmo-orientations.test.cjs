@@ -228,6 +228,11 @@ h.run(async () => {
 	// boot-diet-190 (claude:9's row): the chip and the orientation actions are not in the editor boot; they
 	// load with the first selection. A press on the chip right after it shows works, in this order:
 	// selected -> chip shown -> the press's choice lands. No timing is asserted, only the order.
+	// 1.92 C7: styles with axis handles show no chips by default (addendum 3); these rows use the compact pill's chip
+	await A.page.evaluate(async () => {
+		const p = await window.__tp.test.v1.gizmoPrefs;
+		for (const s of ['A', 'B', 'C', 'D']) p.setGizmoChips('compact', s);
+	});
 	const b0 = await A.page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		const chipAtBoot = !!document.querySelector('#gizmo-orient-chip');

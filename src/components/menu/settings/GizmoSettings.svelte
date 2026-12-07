@@ -7,14 +7,19 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
-	import { gizmoStyle, gizmoSize, activeGizmoStyle } from '$lib/gizmo/gizmoPrefs';
+	import { gizmoStyle, gizmoSize, activeGizmoStyle, gizmoChips, setGizmoChips } from '$lib/gizmo/gizmoPrefs';
 	import { gizmoHide, setKindShown, STYLE_KINDS } from '$lib/gizmo/gizmoHide';
 
 	const STYLES = [
 		{ value: 'B', label: 'All in one', title: 'Arrows, plane squares, rings, resize cubes and a centre knob together (default)' },
-		{ value: 'C', label: 'Puck', title: 'A ground disc to slide, a lift arrow, a turn ring and a resize knob; tap the disc for the per-axis handles' },
+		{ value: 'C', label: 'Puck', title: 'A ground disc to slide, a lift arrow, a turn ring and a resize knob; pick an axis on the pill under it' },
 		{ value: 'A', label: 'Separate', title: 'One tool at a time: Move, Rotate or Resize (the classic gizmo)' },
 		{ value: 'D', label: 'Box', title: 'A box at the object’s size: corners resize, face arrows push one side, an arc turns it' }
+	];
+	const CHIPS = [
+		{ value: 'off', label: 'Off' },
+		{ value: 'compact', label: 'Compact' },
+		{ value: 'open', label: 'Always open' }
 	];
 	const SIZES = [
 		{ value: 'S', label: 'Small' },
@@ -43,11 +48,15 @@
 </script>
 
 <Section variant="card" label="Gizmo" badge="This device">
-	<SettingRow id="row-gizmo-style" label="Gizmo style" description="The handles you drag to move, turn and resize. All in one shows every handle together; the Puck is a thumb-sized set for one hand (tap its disc for the per-axis handles). Repeat a tool's key or its toolbar button to step that tool's handles, all in one, hidden." wide>
+	<SettingRow id="row-gizmo-style" label="Gizmo style" description="The handles you drag to move, turn and resize. All in one shows every handle together; the Puck is a thumb-sized set for one hand (pick an axis on the pill under it). Repeat a tool's key or its toolbar button to step that tool's handles, all in one, hidden." wide>
 		<ThemedSelect id="gizmo-style" items={STYLES.map((o) => ({ value: o.value, name: o.label, title: o.title }))} bind:value={$gizmoStyle} />
 	</SettingRow>
 	<SettingRow id="row-gizmo-size" label="Handle size" description="How big the gizmo draws on screen.">
 		<Segmented id="gizmo-size" label="Handle size" options={SIZES} value={$gizmoSize} onchange={(v) => gizmoSize.set(String(v))} />
+	</SettingRow>
+	<!-- 1.92 C7 (owner 2-3 Dec): the chips under the gizmo, per style and kept for this device -->
+	<SettingRow id="row-gizmo-chips" label={'Show axis and orientation chips (' + (/** @type {any} */ (NAMES)[listed] ?? listed) + ')'} description="Compact: one pill that shows the orientation and the axis lock; tap it for the full row. Styles with axis handles start Off (the handles are the locks); the Puck starts Compact." wide>
+		<Segmented id="gizmo-chips" label="Show axis and orientation chips" options={CHIPS} value={$gizmoChips} onchange={(v) => setGizmoChips(String(v), listed)} />
 	</SettingRow>
 	{#if kinds.length}
 		<SettingRow id="row-gizmo-show" label={'Show (' + (/** @type {any} */ (NAMES)[listed] ?? listed) + ')'} description="Switch off the handle kinds you never use. The toolbar buttons still filter by tool." wide>

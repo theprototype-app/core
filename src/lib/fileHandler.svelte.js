@@ -210,6 +210,8 @@ function exportGltf(format, input, opts = {}) {
 }
 /** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
 function exportGltfNow(format, input, opts = {}) {
+	// the look writer could not load (offline, a file gone after an update): say what the file may lack
+	if (!lookExport) showToast('Note: look animation (material, light, field of view) could not be added to this file. Reload the app and export again to keep it.');
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
 	// carries its BASE material (parkAnimatedAtBase parks ours) and the graph is left
 	// behind. Say so rather than letting the file look complete — the same honesty as

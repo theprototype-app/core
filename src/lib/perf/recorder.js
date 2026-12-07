@@ -421,6 +421,7 @@ let stopTimer = null;
 export function startRecording(opts = {}) {
 	startPerfRecorder();
 	if (active) return active.id;
+	void perfStore().catch(() => {}); // the store is a lazy file: fetched while recording, so the stop finds it
 	const mode = opts.mode === 'detailed' ? 'detailed' : 'light';
 	let gpuTimer = false;
 	if (mode === 'detailed' && detailedProbe) {
@@ -543,7 +544,16 @@ export async function stopRecording() {
 	};
 	if (rec.captures.length) doc.captures = rec.captures;
 	if (rec.notes.length) doc.notes = rec.notes;
-	await (await perfStore()).saveRecording(rec.id, doc);
+	let store;
+	try {
+		store = await perfStore();
+	} catch (err) {
+		// the store file could not load: the recording is kept and saved the next time it does
+		unsaved.push({ id: rec.id, doc });
+		publishState();
+		throw err;
+	}
+	await store.saveRecording(rec.id, doc);
 	publishState();
 	return rec.id;
 }
@@ -560,9 +570,15 @@ export function recordingInfo() {
 let storeLoad = null;
 /** @type {typeof import('./perfStore.js') | null} */
 let storeMod = null;
+/** recordings stopped while the store file could not load @type {{id: string, doc: any}[]} */
+const unsaved = [];
 function perfStore() {
 	return (storeLoad ??= import('./perfStore.js').then(
-		(m) => (storeMod = m),
+		(m) => {
+			storeMod = m;
+			for (const u of unsaved.splice(0)) void m.saveRecording(u.id, u.doc).catch(() => {});
+			return m;
+		},
 		(err) => {
 			storeLoad = null;
 			throw err;

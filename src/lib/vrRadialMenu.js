@@ -684,11 +684,13 @@ function registerBuiltins() {
 /** @type {any} */ let sculptRef = null;
 let vrScatterToolNow = 'paint';
 let vrSourceNow = '';
-if (typeof window !== 'undefined')
-	import('./vr/sculpt.js').then((m) => {
-		sculptRef = m;
-		refreshBrushReadouts();
-	});
+// vr-editor-chunk: no import() here (it fetched the whole VR controls chunk with the editor's boot): vr/radial.js, which
+// is in that chunk and imports sculpt.js, hands the namespace in when the controls load.
+/** @param {any} m the vr/sculpt.js namespace */
+export function primeSculptRef(m) {
+	sculptRef = m;
+	refreshBrushReadouts();
+}
 /** @returns {{value: string, label: string}[]} */
 function vrSourceSlotsNow() {
 	return sculptRef ? sculptRef.vrSourceSlots() : [];

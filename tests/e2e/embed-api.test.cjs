@@ -93,14 +93,16 @@ h.run(async () => {
 	const SHOP = 'https://shop.example';
 	await A.page.locator('#embed-origin-input').fill(LOCAL);
 	await A.page.keyboard.press('Enter');
-	await A.page.evaluate((o) => window.__tp.test.v1.embedSettings.then((m) => m.prepareOrigins([o])), SHOP);
+	await A.page.evaluate(async (o) => (await window.__tp.test.v1.embedSettings).prepareOrigins([o]), SHOP);
 	st = await embedState(A.page);
 	h.check(st.origins.join() === ORIGIN + ',' + LOCAL && st.pending.join() === SHOP, '4. premise: a local page is live, one page waits: ' + short(st));
 	const chk = await call('show', { action: 'publish', state: 'check' });
 	const probs = chk?.check?.problems ?? [];
 	const pLocal = probs.find((p) => p.id === 'scene-embed-local');
 	const pWait = probs.find((p) => p.id === 'scene-embed-waiting');
-	h.check(!!pLocal && pLocal.items?.join() === LOCAL && /local page on the viewer's machine could talk to this embed/.test(pLocal.detail ?? '') && pLocal.fix === 'scene-open-embed', '4. AI: show publish check names the local page: ' + short(pLocal ?? probs.map((p) => p.id)));
+	// the suite's own page (ORIGIN) is a local page too when the app runs on localhost
+	const expLocal = [ORIGIN, LOCAL].filter((o) => /^https?:\/\/(localhost|127\.)/.test(o));
+	h.check(!!pLocal && pLocal.items?.join() === expLocal.join() && /local page on the viewer's machine could talk to this embed/.test(pLocal.detail ?? '') && pLocal.fix === 'scene-open-embed', '4. AI: show publish check names the local page: ' + short(pLocal ?? probs.map((p) => p.id)));
 	h.check(!!pWait && pWait.title === 'A page is waiting for your Confirm: ' + SHOP && pWait.items?.join() === SHOP, '4. AI: ... and the page waiting for Confirm: ' + short(pWait ?? chk));
 	// the person's list: the Publish tab (a stand-in plugin mount) shows the same two rows
 	await A.page.evaluate(async () => {
@@ -109,24 +111,24 @@ h.run(async () => {
 		s.publishExportTab.set('publish');
 	});
 	const listText = () => A.page.locator('#publish-check-list').textContent().catch(() => '');
-	await h.eventually(listText, (t) => t.includes('The embed lets a local page talk to it: ' + LOCAL) && t.includes('A page is waiting for your Confirm: ' + SHOP), '4. the Publish tab lists both rows', 30000);
+	await h.eventually(listText, (t) => !!pLocal && t.includes(pLocal.title) && t.includes(LOCAL) && t.includes('A page is waiting for your Confirm: ' + SHOP), '4. the Publish tab lists both rows', 30000);
 	await A.page.locator('#publish-check-list').getByRole('button', { name: 'Open the embed settings' }).first().click();
 	await A.page.locator('#embed-pending').waitFor({ timeout: 15000 });
 	h.check((await A.page.locator('#embed-pending').textContent()).includes(SHOP), '4. its fix button opens Publish > Settings on the waiting page');
 	await A.page.evaluate(async () => {
 		const s = await window.__tp.test.v1.exportStores;
 		s.publishExportOpen.set(false);
-		window.__tp.test.v1.undoToast.undoTiming.ms = 60000;
-		window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
+		(await window.__tp.test.v1.undoToast).undoTiming.ms = 60000;
+		(await window.__tp.test.v1.commandsHandler).sceneCommand('/create box');
 	});
 	const objCount = () =>
-		A.page.evaluate(() => {
+		A.page.evaluate(async () => {
 			let g;
-			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			window.__tp.test.v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
 			return g?.children?.length ?? 0;
 		});
 	await h.eventually(objCount, (n) => n >= 1, '4. premise: a box to clear (so the Clear offers Undo)', 30000);
-	await A.page.evaluate(() => void window.__tp.test.v1.sceneTemplates.confirmClearScene());
+	await A.page.evaluate(async () => void (await window.__tp.test.v1.sceneTemplates).confirmClearScene());
 	await A.page.locator('#confirm-dialog-clear').click({ timeout: 30000 });
 	await h.eventually(() => embedState(A.page), (v) => v.origins.length === 0 && v.events.length === 0 && v.values.length === 0 && v.pending.length === 0, '4. Clear objects (not a load): the embed lists and the waiting page are gone', 30000);
 	const pressUndo = () =>

@@ -43,9 +43,9 @@
 		busy = true;
 		const { runFix } = await import('$lib/export/checkFixes.js');
 		const next = await runFix(row, ctx);
-		if (next === 'leave') {
+		if (next === 'leave' || next === 'stay') {
 			busy = false;
-			publishExportOpen.set(false);
+			if (next === 'leave') publishExportOpen.set(false);
 			return;
 		}
 		await check();

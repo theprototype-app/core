@@ -4,6 +4,7 @@
 //   'rerun' — it changed the scene here; run the checks again and stay on the list
 //   'leave' — it opened another tool (the node editor, Modules, the touch layout); the
 //             Publish / Export dialog closes so that tool is not under it
+//   'stay'  — it moved within the dialog (another of its tabs): nothing changed, nothing closes
 // Every scene fix goes through the ordinary edit path (replicated, one undo entry), so a fix
 // pressed by mistake is one Ctrl+Z away, like any other edit.
 import { get } from 'svelte/store';
@@ -11,7 +12,7 @@ import { showToast } from '../../stores/appStore';
 import { TEXTURE_MAX_PX } from './sceneChecks.js';
 
 /** @typedef {import('./checkCore.js').CheckRow} CheckRow */
-/** @typedef {(row: CheckRow, ctx?: any) => Promise<'rerun' | 'leave'>} CheckFix */
+/** @typedef {(row: CheckRow, ctx?: any) => Promise<'rerun' | 'leave' | 'stay'>} CheckFix */
 
 /** @type {Record<string, CheckFix>} */
 export const CHECK_FIXES = {
@@ -72,14 +73,14 @@ export const CHECK_FIXES = {
 		const { publishExportTab, publishExportOpen } = await import('./exportStores.js');
 		publishExportTab.set('settings');
 		publishExportOpen.set(true);
-		return 'leave';
+		return 'stay';
 	}
 	// ------------------------------------------------------------- export-* (63-export)
 };
 
 /**
  * Run a row's fix. An unknown name (a row from a newer build) says so instead of failing.
- * @param {CheckRow} row @param {any} [ctx] @returns {Promise<'rerun' | 'leave'>}
+ * @param {CheckRow} row @param {any} [ctx] @returns {Promise<'rerun' | 'leave' | 'stay'>}
  */
 export async function runFix(row, ctx) {
 	const fn = row.fix ? CHECK_FIXES[row.fix.name] : null;

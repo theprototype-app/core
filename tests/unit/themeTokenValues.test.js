@@ -160,16 +160,16 @@ describe('theme token values', () => {
 	it('settings file: a theme value that is not a colour is left out, with a note', () => {
 		const themes = [{ id: 'custom-9', name: 'From a file', tokens: { '--surface': '#101010', '--text': 'url(https://example.test/t.png)', '--accent': '#ff0' } }];
 		const text = JSON.stringify({ format: FORMAT, version: 1, app: '1.96.0', sections: { interface: { customThemes: JSON.stringify(themes), theme: 'custom-9' } } });
-		const r = validateSettingsFile(text, { appVersion: '1.96.0' });
+		const r = /** @type {any} */ (validateSettingsFile(text, { appVersion: '1.96.0' }));
 		expect(r.ok).toBe(true);
 		const sec = Object.values(r.file.sections).find((/** @type {any} */ s) => 'customThemes' in s);
 		expect(JSON.parse(sec.customThemes)).toEqual([{ id: 'custom-9', name: 'From a file', tokens: { '--surface': '#101010', '--accent': '#ff0' } }]);
 		expect(JSON.stringify(r.file)).not.toContain('example.test');
 		expect(r.notes.join('\n')).toMatch(/1 custom theme value is not a colour: left out\./);
 		// a clean file: no note; a value that is not a list: no themes
-		const clean = validateSettingsFile(text.replace('url(https://example.test/t.png)', '#eee'), { appVersion: '1.96.0' });
+		const clean = /** @type {any} */ (validateSettingsFile(text.replace('url(https://example.test/t.png)', '#eee'), { appVersion: '1.96.0' }));
 		expect(clean.notes.join('\n')).not.toMatch(/custom theme/);
-		const junk = validateSettingsFile(JSON.stringify({ format: FORMAT, version: 1, app: '1.96.0', sections: { interface: { customThemes: '{"a":1}' } } }), { appVersion: '1.96.0' });
+		const junk = /** @type {any} */ (validateSettingsFile(JSON.stringify({ format: FORMAT, version: 1, app: '1.96.0', sections: { interface: { customThemes: '{"a":1}' } } }), { appVersion: '1.96.0' }));
 		expect(Object.values(junk.file.sections).find((/** @type {any} */ s) => 'customThemes' in s).customThemes).toBe('[]');
 	});
 });

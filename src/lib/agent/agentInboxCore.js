@@ -901,7 +901,11 @@ export function createInbox(deps) {
 		// re-set, so the Map's order is "longest without a new answer first": that one goes when there are too many
 		owed.delete(live.from);
 		owed.set(live.from, list.slice(-OWED_PER_PEER));
-		while (owed.size > OWED_PEERS_MAX) owed.delete(owed.keys().next().value);
+		while (owed.size > OWED_PEERS_MAX) {
+			const oldest = owed.keys().next().value;
+			if (oldest === undefined) break;
+			owed.delete(oldest);
+		}
 		return { told: false, held: true };
 	}
 

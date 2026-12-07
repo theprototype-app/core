@@ -2,6 +2,8 @@
 	import { nodeCatalog } from '$lib/nodeCatalog';
 	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs'; // 36 B7: the node manager
 	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual: a short loading line first
+	// the ready flag is an argument so the title re-reads when the manual arrives (a comma expression here breaks svelte-check)
+	const nodeDocTitle = (_ready: unknown, type: string) => nodeDocOrLoading(type);
 	import { moduleNodeGroups } from '$lib/moduleSDK';
 	import { customNodeDefs } from '../../stores/flowStore';
 
@@ -118,7 +120,7 @@
 			<div
 				class="touch-pan-y cursor-grab rounded-2xl border border-solid border-border bg-surface-2 hover:border-border-strong"
 				role="listitem"
-				title={($nodeDocsReady, nodeDocOrLoading(node.type))}
+				title={nodeDocTitle($nodeDocsReady, node.type)}
 				on:dragstart={(event) => onDragStart(event, node.type)}
 				on:pointerdown={(event) => onItemPointerDown(event, node.type, node.label)}
 				on:pointermove={onItemPointerMove}

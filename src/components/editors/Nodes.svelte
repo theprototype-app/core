@@ -112,6 +112,8 @@
 	import { findNodeSpec, nodeCatalog } from '$lib/nodeCatalog';
 	import { STARTER_RECIPES, insertStarterRecipe } from '$lib/starterRecipes.js'; // 78 F27
 	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual (not in the editor boot)
+	// the ready flag is an argument so the line re-reads when the manual arrives (a comma expression here breaks svelte-check)
+	const nodeDocTitle = (_ready: unknown, type: string) => nodeDocOrLoading(type);
 	import { isValidFlowConnection, typeColor, socketShape, SOCKET_TYPES, replaceableInputEdges, groupSocketType, resolvedInputType } from '$lib/flowSockets';
 	import { lintFlowGraph, type FlowLintFinding } from '$lib/flowLint.js'; // 78 F24
 	import { fittingNodes, wireMenuRows, candidateOutputs, type WireEnd } from '$lib/wireSearch.js'; // 78 F1
@@ -2438,7 +2440,7 @@
 			{:else if shownTab === 'info'}
 				{#if selectedNode}
 					<p class="ui-section-label">{selectedNode.data?.label ?? selectedNode.type}</p>
-					{@const nodeDocLine = ($nodeDocsReady, nodeDocOrLoading(selectedNode.type))}
+					{@const nodeDocLine = nodeDocTitle($nodeDocsReady, selectedNode.type)}
 					{#if nodeDocLine}
 						<p id="flow-node-doc" class="text-[11px] leading-snug text-text-muted">{nodeDocLine}</p>
 					{/if}

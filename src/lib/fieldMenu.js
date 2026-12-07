@@ -42,7 +42,8 @@ let C = null;
 /** @type {Promise<typeof import('./fieldClipboard.js')> | null} */
 let loadingC = null;
 /** the clipboard text forms, loaded once (a failed load retries on the next use)
- *  @param {boolean} [quiet] a warm-up nobody asked for: a chunk failure stays silent ($lib/chunkReload) */
+ *  @param {boolean} [quiet] a warm-up nobody asked for: a chunk failure stays silent ($lib/chunkReload)
+ *  @returns {Promise<typeof import('./fieldClipboard.js')>} */
 export function loadFieldClipboard(quiet = false) {
 	if (C) return Promise.resolve(C);
 	// a person's own ask (a menu, Copy, Paste) that joins a silent warm-up: when the warm-up fails, load again aloud,

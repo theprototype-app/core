@@ -10,6 +10,8 @@
 //    kept; unblocked, it is saved and listed.
 // G  the glTF look writer chunk blocked: an export with look animation still downloads, with one note; unblocked, the
 //    next export carries the look animation (KHR_animation_pointer) and no note.
+// M  the menu windows chunk (Sessions / Templates / Character / Generate, editor-boot-room) blocked: the first open says
+//    it could not load, the store goes back to closed, the scene is untouched; unblocked, the same open shows the window.
 //
 // Run (after `npm run build`):
 //   LANE_DEV_CMD='node scripts/serve-build.cjs --port $PORT' e2e-slot --local --dev <tree> <port> -- \
@@ -260,5 +262,35 @@ h.run(async () => {
 	const okFile = await exportNow();
 	h.check(!!okFile && okFile.includes('KHR_animation_pointer'), 'G2 the export carries the look animation');
 
+
+	// ---- M: the menu windows (editor-boot-room) -------------------------------------------------------------------
+	// Sessions / Templates / Customize Character / Generate load as ONE lazy file on the first open of any of them
+	// (Menu.svelte's MenuModals). A booted with debugLazyPanels=cold, so nothing preloaded it: the press below is the
+	// real first open. Blocked, the window says it could not load (the stale-code card), the store goes back to closed
+	// (no window waits on code that never came) and nothing in the scene changes; unblocked, the same press opens it.
+	console.log('\n=== M. the menu windows chunk ===');
+	const menuFile = chunkWith('session-save-confirm');
+	h.check(!!menuFile && !(await fetchedAtBoot(pa, menuFile)), `M0 premise: the menu windows file (${menuFile}) is not fetched at boot`);
+	const menuBlock = await blocker(pa, menuFile);
+	const sessionsOpenNow = () =>
+		pa.evaluate(() => {
+			let v;
+			window.__tp.test.v1.sessionsOpen.subscribe((x) => (v = x))();
+			return v;
+		});
+	const cardsBefore = await staleCard(pa);
+	const sceneBefore = await posOf();
+	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(true));
+	await h.eventually(() => menuBlock.refused, (n) => n > 0, 'M1 premise: the first open asked for the file and was refused', 10000);
+	await h.eventually(() => staleCard(pa), (n) => n > 0, `M1 the open says it could not load (the stale-code card; ${cardsBefore} before)`, 10000);
+	await h.eventually(sessionsOpenNow, (v) => v === false, 'M2 the Sessions store went back to closed (the next press asks again)', 10000);
+	h.check(!(await pa.locator('#session-save').isVisible().catch(() => false)), 'M2 no half-drawn Sessions window');
+	h.check(JSON.stringify(await posOf()) === JSON.stringify(sceneBefore), 'M2 nothing changed in the scene');
+	menuBlock.on = false;
+	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(true));
+	await h.eventually(() => pa.locator('#session-save').isVisible().catch(() => false), (v) => v === true, 'M3 unblocked, the same press opens the Sessions window', 15000);
+	h.check(menuBlock.served >= 1, `M3 the file loaded once unblocked (${menuBlock.served} served)`);
+	h.check((await sessionsOpenNow()) === true, 'M3 the Sessions store is open');
+	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(false));
 	await h.finish(browser);
 });

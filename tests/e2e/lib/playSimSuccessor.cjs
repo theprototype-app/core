@@ -786,6 +786,9 @@ h.run(async () => {
 				h.check(st.countEnd > st.countBefore, `${label}: the flow counter keeps counting on ${P.name} while A is away (${st.countBefore} -> ${st.countEnd})`);
 				if (!silent) h.check(st.frozen == null || (st.resumed != null && st.resumed - st.frozen <= 2500), `${label}: no standstill on ${P.name} (stopped ${sec(st.frozen)} s, moving ${sec(st.resumed)} s)`);
 			}
+			// the bodies can read "moving" from the last eased moves: the real end of the standstill is the new owner's first step
+			const took = Math.min(...stories.map((x) => x.stepsFrom ?? Infinity));
+			h.check(took - t0 <= bound, `${label}: a peer steps the world within ${bound / 1000} s of A going away (${Number.isFinite(took) ? ((took - t0) / 1000).toFixed(1) : '-'} s)`);
 			const steppers = stories.filter((x) => x.stepsAtEnd).length;
 			h.check(steppers === 1, `${label}: exactly one of B and C steps the world while A is away (${steppers})`);
 			const owner = others.find((P, i) => stories[i].stepsAtEnd) ?? null;

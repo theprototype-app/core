@@ -159,7 +159,7 @@
 		<div id="recording-dialog" class="rec-wrap" data-mode={p.mode}>
 			{#if st.status === 'done' && st.result}
 				{@const r = st.result}
-				<div id="recording-result" class="rec-result" data-bytes={r.bytes} data-duration-ms={r.durationMs} data-item={r.itemId ?? ''} data-format={r.format ?? 'webm'} data-frames={r.frames ?? ''} data-mime={r.mime} data-sound={r.sound ?? ''}>
+				<div id="recording-result" class="rec-result" data-bytes={r.bytes} data-duration-ms={r.durationMs} data-item={r.itemId ?? ''} data-format={r.format ?? 'webm'} data-frames={r.frames ?? ''} data-mime={r.mime} data-sound={r.sound ?? ''} data-written={r.written ?? ''} data-held={r.held ?? ''}>
 					{#if r.mime.startsWith('video/')}
 						<!-- svelte-ignore a11y_media_has_caption -->
 						<video id="recording-video" class="rec-video" src={r.url} controls loop muted playsinline></video>
@@ -176,6 +176,9 @@
 					{/if}
 					<div class="rec-actions">
 						<button id="recording-download" type="button" class="rec-go" onclick={downloadRecording}>Download{r.mime === 'application/zip' ? ' .zip' : ''}</button>
+						{#if r.vtt}
+							<a id="recording-vtt" class="rec-ghost" href={r.vtt.url} download={r.vtt.name} data-cues={r.vtt.cues}>Captions .vtt ({r.vtt.cues})</a>
+						{/if}
 						{#if r.itemId}
 							<button id="recording-reveal" type="button" class="rec-ghost" onclick={reveal}>Show in Explorer</button>
 						{/if}
@@ -268,6 +271,11 @@
 					><input id="recording-sound" class="tp-check" type="checkbox" disabled={!soundOk} checked={p.sound && soundOk} onchange={(e) => setRecordingPrefs({ sound: /** @type {any} */ (e.currentTarget).checked })} /> Scene sound (music and sound effects){soundOk ? '' : ' — MP4 and WebM only'}</label
 				>
 				<label class="rec-check"><input id="recording-captions" class="tp-check" type="checkbox" checked={p.captions} onchange={(e) => setRecordingPrefs({ captions: /** @type {any} */ (e.currentTarget).checked })} /> Burn in captions (the subtitles and caption lines on screen while it records)</label>
+				{#if p.mode === 'timeline'}
+					<label class="rec-check" title="A .vtt subtitle file beside the video, timed to the file (players and sites show it as closed captions)"
+						><input id="recording-captions-file" class="tp-check" type="checkbox" checked={p.captionsFile} onchange={(e) => setRecordingPrefs({ captionsFile: /** @type {any} */ (e.currentTarget).checked })} /> Captions file (.vtt) beside the video</label
+					>
+				{/if}
 				<div id="recording-estimate" class="rec-dim" data-frames={plan.frames} data-path={plan.path}>
 					{plan.size.w} × {plan.size.h} · {plan.frames} frames at {plan.fps} fps · about {fmt(estimate)} as .{plan.ext}{live ? ' (live recording)' : ''}
 				</div>

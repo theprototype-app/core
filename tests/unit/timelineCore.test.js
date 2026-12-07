@@ -284,3 +284,38 @@ describe('the cut and captions in words (77)', () => {
 		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, trans: 'spin' }] }] }, {}, mctx)))).error).toMatch(/crossfade/);
 	});
 });
+
+describe('77 K4: the timeline tool mixes sound (vol curve, fades, dialogue, ducking)', () => {
+	const mixed = {
+		name: 'Mix',
+		duration: 10,
+		tracks: [
+			{ kind: 'audio', name: 'Music', duck: 0.2, items: [{ t: 0, dur: 10, sound: 'music.mp3', trans: 'fade', fadeOut: 2, vol: [{ t: 0, v: 1 }, { t: 8, v: 0.5 }] }] },
+			{ kind: 'audio', name: 'Voice', voice: true, items: [{ t: 3, dur: 2, sound: 'music.mp3' }] }
+		]
+	};
+	it('builds: duck / voice on the tracks, the curve and fades on the sound, and describes them back', () => {
+		const { doc } = buildSequence(mixed, {}, ctx);
+		const [music, voice] = doc.tracks;
+		expect(music.duck).toBe(0.2);
+		expect(voice.voice).toBe(true);
+		expect(music.items[0].vol.map((/** @type {any} */ k) => [k.t, k.v])).toEqual([[0, 1], [8, 0.5]]);
+		expect(music.items[0].fadeOut).toBe(2);
+		expect(music.items[0].trans.kind).toBe('fade');
+		const d = /** @type {any} */ (describeSequence(doc, ctx.nameOf, { full: true }));
+		const md = d.tracks.find((/** @type {any} */ t) => t.name === 'Music');
+		expect(md.duck).toBe(0.2);
+		expect(md.items[0].vol).toEqual([{ t: 0, v: 1 }, { t: 8, v: 0.5 }]);
+		expect(d.tracks.find((/** @type {any} */ t) => t.name === 'Voice').voice).toBe(true);
+	});
+	it('edits: duck off, vol null takes the curve off, a bad vol is refused', () => {
+		const { id, doc } = buildSequence(mixed, {}, ctx);
+		const music = doc.tracks[0];
+		const r = /** @type {any} */ (editSequenceDoc(doc, { change: [{ id: music.id, duck: false }, { id: music.items[0].id, vol: null }] }, { [id]: doc }, ctx));
+		const next = r.doc.tracks[0];
+		expect(next.duck).toBe(false);
+		expect('vol' in next.items[0]).toBe(false);
+		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: music.items[0].id, vol: 3 }] }, { [id]: doc }, ctx))).toEqual({ error: expect.stringContaining('vol') });
+		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: doc.tracks[0].id, voice: true }] }, { [id]: doc }, ctx))).not.toHaveProperty('error');
+	});
+});

@@ -610,6 +610,8 @@ export function resetRecording() {
 	const st = get(recordingState);
 	if (session || frameHooksNow()) return;
 	if (st.result?.url) setTimeout(() => URL.revokeObjectURL(/** @type {string} */ (st.result?.url)), 60000);
+	const vtt = st.result?.vtt?.url; // 77 K6: the captions file beside it
+	if (vtt) setTimeout(() => URL.revokeObjectURL(vtt), 60000);
 	recordingState.set({ ...IDLE_RECORDING });
 }
 

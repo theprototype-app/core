@@ -20,6 +20,7 @@
 //   fadeOut    the frame fades to black over the item's last seconds (a title: just the title)
 
 import { MIN_ITEM, clamp, newId, shotBlend, isTrackKind, hasCutContent } from './sequenceCore.js';
+import { splitVol, shiftVol } from './cut/mixCore.js';
 
 export { hasCutContent };
 
@@ -81,6 +82,8 @@ export function splitItem(kind, item, t, rightId) {
 		left.len = left.dur;
 		right.len = right.dur;
 	}
+	// 77 K4: a volume curve is in item seconds: both halves keep the level at the cut
+	if (Array.isArray(item.vol) && item.vol.length) [left.vol, right.vol] = splitVol(item.vol, leftDur);
 	return [left, right];
 }
 
@@ -170,6 +173,8 @@ export function trimItem(kind, item, edge, at) {
 		patch.dur = cap;
 		patch.t = end - cap;
 	}
+	// 77 K4: the volume curve stays on the same moments of the sound
+	if (Array.isArray(item.vol) && item.vol.length) patch.vol = shiftVol(item.vol, patch.t - item.t);
 	return patch;
 }
 

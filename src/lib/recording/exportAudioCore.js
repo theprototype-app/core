@@ -13,9 +13,13 @@
 // that runs on its own clock is not frame-exact either, the export's own rule); the live recorder and
 // moments carry those.
 
+import { needsMix, gainEnvelope, voiceSpans } from '../cut/mixCore.js';
+
 /**
- * @typedef {{sound: string, gain: number, at: number, offset: number, dur: number}} PlacedSound
- *   `at` seconds into the file, `offset` seconds into the sound, `dur` seconds played
+ * @typedef {{sound: string, gain: number, at: number, offset: number, dur: number, env?: number[][]}} PlacedSound
+ *   `at` seconds into the file, `offset` seconds into the sound, `dur` seconds played; `env` (77 K4) =
+ *   the level as [file seconds, gain] breakpoints when the item has fades, a volume curve or ducking
+ *   (then `gain` is 1 and the envelope holds it)
  * @typedef {{at: number, len: number, tl: number}} Segment  file [at, at+len) shows timeline [tl, tl+len)
  */
 
@@ -69,19 +73,35 @@ export function timelineSegments(seq, seconds, ranges) {
 export function planTimelineAudio(seq, seconds, ranges) {
 	/** @type {PlacedSound[]} */
 	const out = [];
+	/** @type {{track: any, item: any, sound: string}[]} */
 	const items = [];
 	for (const track of seq?.tracks ?? []) {
-		if (track?.kind !== 'audio' || track.muted) continue;
-		for (const item of track.items ?? []) if (item?.sound && Number(item.dur) > 0) items.push(item);
+		if (track?.muted) continue;
+		if (track?.kind === 'audio') {
+			for (const item of track.items ?? []) if (item?.sound && Number(item.dur) > 0) items.push({ track, item, sound: item.sound });
+		} else if (track?.kind === 'video') {
+			// 77 K4: a video clip's own sound (the live player's startClipAudio), stills and silenced clips aside
+			for (const item of track.items ?? [])
+				if (item?.src && item.media !== 'image' && Number(item.dur) > 0 && !(Number(item.gain) <= 0)) items.push({ track, item, sound: item.src });
+		}
 	}
 	if (!items.length) return out;
+	const spans = voiceSpans(seq);
 	for (const seg of timelineSegments(seq, seconds, ranges)) {
 		const end = seg.tl + seg.len;
-		for (const item of items) {
+		for (const { track, item, sound } of items) {
 			const a = Math.max(item.t, seg.tl);
 			const b = Math.min(item.t + item.dur, end);
 			if (b - a <= 1e-6) continue;
-			out.push({ sound: item.sound, gain: Number.isFinite(Number(item.gain)) ? Number(item.gain) : 1, at: seg.at + (a - seg.tl), offset: a - item.t, dur: b - a });
+			const at = seg.at + (a - seg.tl);
+			// 77: `in` = where the source starts (a split's right half, a trimmed clip), as the live player plays it
+			/** @type {PlacedSound} */
+			const p = { sound, gain: Number.isFinite(Number(item.gain)) ? Number(item.gain) : 1, at, offset: a - item.t + (Number(item.in) || 0), dur: b - a };
+			if (needsMix(track, item)) {
+				p.gain = 1;
+				p.env = gainEnvelope(seq, track, item, a, b, spans).map(([t, g]) => [at + (t - a), g]);
+			}
+			out.push(p);
 		}
 	}
 	return out.sort((x, y) => x.at - y.at);

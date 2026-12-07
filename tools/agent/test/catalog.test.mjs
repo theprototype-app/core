@@ -248,6 +248,12 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const list = v.tools.filter((/** @type {any} */ t) => !out.has(t.name));
 	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');
+	// agent-tooling-l2 (a): over budget, say which tools carry the bytes (name, bytes, share), largest first
+	if (total > LISTING_BUDGET) {
+		const rows = list.map((/** @type {any} */ t) => ({ name: t.name, bytes: size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })) })).sort((a, b) => b.bytes - a.bytes);
+		console.log('     listing over budget by ' + (total - LISTING_BUDGET) + ' bytes; per tool, largest first:');
+		for (const r of rows) console.log('       ' + r.name.padEnd(28) + String(r.bytes).padStart(7) + ' B  ' + ((100 * r.bytes) / total).toFixed(1).padStart(5) + '%');
+	}
 	// ai-window-wording (claude:9, 2 Dec): the AI window has an AI building switch now, no Connect AI button: the AI says so
 	const words = JSON.stringify(committed);
 	check('ai-window-wording: the instructions say turn on AI building, never press Connect AI', words.includes('turn on AI building') && !/press Connect AI/i.test(words));

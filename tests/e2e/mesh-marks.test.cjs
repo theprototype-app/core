@@ -37,7 +37,7 @@ const facts = (page, uuid) =>
 			const p = surf.attributes.position.array;
 			for (let i = 1; i < p.length; i += 3) maxY = Math.max(maxY, p[i]);
 		}
-		return { creased, sharp, seams, maxY, subdiv: o.userData.subdiv ?? null };
+		return { creased, sharp, seams, maxY, subdiv: o.userData.subdiv ?? null, level: o.userData.subdiv?.levels ?? 0 };
 	}, uuid);
 
 /** select the box's top loop (axis-aligned edges with both ends at y = top) in edges mode @returns {number} */
@@ -209,6 +209,57 @@ h.run(async () => {
 	await undo(A.page);
 	const back = await A.page.evaluate(() => window.__tp.test.v1.faceEdit.measureHealth());
 	h.check(back && !back.clean, `undo brings the problems back (${JSON.stringify(back)})`);
+
+	// ---------------------------------------------------------------------- Q12: BLENDER-ONLY KEYS
+	// Ctrl+0-3 (Subdivision level) and Shift+E (crease the picked edges) exist in the Blender preset only: the default
+	// keymap has no such rows and the presses do nothing (the counterfactual), the preset binds them, leaving it drops them
+	const rows = () =>
+		A.page.evaluate(() =>
+			window.__tp.test.v1.shortcutsRegistry.shortcuts
+				.filter((s) => /^subdiv\.level-[0-3]$|^mesh\.crease$/.test(s.id))
+				.map((s) => s.id + '=' + s.keys)
+				.sort()
+				.join(' ')
+		);
+	const preset = (id) => A.page.evaluate((id) => window.__tp.test.v1.shortcutsRegistry.setKeymapPreset(id), id);
+	const press = async (combo) => {
+		await A.page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
+		await A.page.keyboard.press(combo);
+		await A.page.waitForTimeout(400);
+	};
+	await call(A.page, 'exitFaceEdit');
+	await A.page.evaluate((u) => window.__tp.test.v1.faceEdit.enterFaceEdit(u), box);
+	h.check((await pickTopLoop(A.page)) === 4, 'Q12 premise: the first box is open in Edit Mesh, its top loop picked');
+	await call(A.page, 'markSelectedEdges', { crease: 0 });
+	const q0 = await facts(A.page, box);
+	h.check(q0.creased === 0 && q0.level === 2, `Q12 premise: no crease, Subdivision level 2 (${q0.creased}, ${q0.level})`);
+	h.check((await rows()) === '', `Q12 default keymap: no Subdivision level or crease rows ("${await rows()}")`);
+	await press('Shift+E');
+	await press('Control+1');
+	const q1 = await facts(A.page, box);
+	h.check(q1.creased === 0 && q1.level === 2, `Q12 default keymap: Shift+E and Ctrl+1 change nothing (counterfactual: ${q1.creased} creased, level ${q1.level})`);
+	await preset('blender');
+	h.check((await rows()) === 'mesh.crease=Shift+E subdiv.level-0=Ctrl+0 subdiv.level-1=Ctrl+1 subdiv.level-2=Ctrl+2 subdiv.level-3=Ctrl+3', `Q12 Blender preset: the five rows are bound ("${await rows()}")`);
+	await press('Shift+E');
+	await h.eventually(() => facts(A.page, box), (f) => f?.creased === 4, 'Q12 Blender preset: Shift+E creases the 4 picked edges', 8000);
+	await h.eventually(() => facts(B.page, box), (f) => f?.creased === 4, 'Q12 B carries the 4 creased edges', 15000);
+	await press('Control+1');
+	await h.eventually(() => facts(A.page, box), (f) => f?.level === 1, 'Q12 Blender preset: Ctrl+1 sets Subdivision level 1 (in Edit Mesh, on the open mesh)', 8000);
+	await h.eventually(() => facts(B.page, box), (f) => f?.level === 1, 'Q12 B has level 1', 15000);
+	await call(A.page, 'exitFaceEdit');
+	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), box);
+	await A.page.waitForTimeout(250);
+	await press('Control+3');
+	await h.eventually(() => facts(A.page, box), (f) => f?.level === 3, 'Q12 Blender preset: Ctrl+3 sets level 3 on the selected object', 8000);
+	await press('Control+0');
+	await h.eventually(() => facts(A.page, box), (f) => f?.level === 0, 'Q12 Blender preset: Ctrl+0 turns Subdivision off', 8000);
+	await undo(A.page);
+	await h.eventually(() => facts(A.page, box), (f) => f?.level === 3, 'Q12 one undo brings level 3 back', 8000);
+	await preset('theprototype');
+	h.check((await rows()) === '', `Q12 back on the default keymap the rows are gone ("${await rows()}")`);
+	await press('Control+1');
+	const q2 = await facts(A.page, box);
+	h.check(q2.level === 3, `Q12 back on the default keymap Ctrl+1 changes nothing (level ${q2.level})`);
 
 	await h.finish(browser);
 });

@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-06T22:30:03.760Z",
+	"recordedAt": "2026-12-07T10:48:30.424Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -2182,11 +2182,13 @@
 		},
 		"Turning": {
 			"rows": [
+				"Let others caption my voice",
 				"Show my status",
 				"Turning"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"VR"
 			]
 		},
@@ -3278,20 +3280,24 @@
 			"rows": [
 				"Error reports",
 				"Hide my IP",
+				"Transcribe for the session",
 				"Usage counts"
 			],
 			"sections": [
+				"Accessibility",
 				"Privacy"
 			]
 		},
 		"nat": {
 			"rows": [
 				"Redo (alternative)",
-				"Reverse trackpad pan"
+				"Reverse trackpad pan",
+				"Unwrap new meshes"
 			],
 			"sections": [
 				"Controls",
-				"Shortcuts"
+				"Shortcuts",
+				"AI"
 			]
 		},
 		"release": {
@@ -3351,6 +3357,7 @@
 				"Meshes guests may generate, per session",
 				"Pace",
 				"Rigging and animation services",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -3413,11 +3420,14 @@
 				"Preview triangle budget",
 				"Rigging and animation services",
 				"Simplify distant models",
+				"Transcribe for the session",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
 			"sections": [
+				"Accessibility",
 				"Controls",
 				"Scene",
 				"Import",
@@ -3534,6 +3544,7 @@
 				"Announce new versions",
 				"Auto quality",
 				"Button hints",
+				"Caption engine",
 				"Chat badge",
 				"Custom theme",
 				"Customize buttons",
@@ -3966,10 +3977,12 @@
 				"Show others as classic heads",
 				"Sky image quality",
 				"Start and stop Play for me",
+				"Transcribe for the session",
 				"Water quality"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Scene",
 				"Export",
 				"VR",
@@ -4045,6 +4058,7 @@
 				"Rigging and animation services",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -4090,6 +4104,7 @@
 		"server": {
 			"rows": [
 				"Apply changes",
+				"Caption engine",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4097,9 +4112,11 @@
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
-				"Signaling server"
+				"Signaling server",
+				"Spoken language"
 			],
 			"sections": [
+				"Accessibility",
 				"Connection",
 				"Privacy"
 			]
@@ -4158,6 +4175,7 @@
 				"Guide marks from Claude",
 				"Hide my IP",
 				"Let AI agents join as guests",
+				"Let others caption my voice",
 				"Limit floods from peers",
 				"Locks",
 				"Meshes guests may generate, per session",
@@ -4174,12 +4192,14 @@
 				"Show where AI agents look",
 				"Signaling server",
 				"Start and stop Play for me",
+				"Transcribe for the session",
 				"When several libraries are open",
 				"When you add files during a session",
 				"Who can unshare a file"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Explorer",
 				"Save options",
 				"AI",
@@ -4730,6 +4750,7 @@
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Hide my IP",
+				"Let others caption my voice",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -4742,6 +4763,7 @@
 				"Usage counts"
 			],
 			"sections": [
+				"Accessibility",
 				"Privacy"
 			]
 		},
@@ -5013,6 +5035,7 @@
 				"Shader editor: show / bring to front / hide",
 				"Show viewport sidebar handles",
 				"Spatial voice",
+				"Spoken language",
 				"Start and stop Play for me",
 				"Timeline: show / bring to front / hide",
 				"Toggle AI prompt bar",
@@ -5218,6 +5241,7 @@
 				"See the controls in my open panels",
 				"Show everything",
 				"Show my status",
+				"Show the centre dot",
 				"Show where AI agents look",
 				"Stance",
 				"Start and stop Play for me",
@@ -5227,6 +5251,7 @@
 				"Texture threshold",
 				"Toggle AI prompt bar",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"When several libraries are open",
 				"Your own GPU box"
@@ -5234,6 +5259,7 @@
 			"sections": [
 				"Interface",
 				"Controls",
+				"Touch controls",
 				"Shortcuts",
 				"Scene",
 				"Explorer",
@@ -5268,6 +5294,7 @@
 				"Physics",
 				"Scatter",
 				"Shadow",
+				"Subdivision",
 				"Tags",
 				"Texture",
 				"Tidy",
@@ -5317,6 +5344,9 @@
 			],
 			"geometry": [
 				"Geometry"
+			],
+			"subdivision": [
+				"Subdivision"
 			],
 			"tags": [
 				"Tags"

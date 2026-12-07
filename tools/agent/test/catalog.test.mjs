@@ -526,6 +526,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],
 		['create_mesh: name in materials', 'object name vs a material slot\'s'],
+		['place_spawn: object in points', 'top = the object the ONE spawn stands on; in points = an object to mark as a start point (roadmap 112)'],
 		['create_loft: closed in path', 'top = loft ring back to the first section; in path = a closed sweep path'],
 		['set_material: roughness in maps', 'a value vs a texture map'],
 		['set_material: metalness in maps', 'a value vs a texture map'],

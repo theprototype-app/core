@@ -379,6 +379,65 @@ export function planSpawn(args) {
 	return { spawn: { position: pos.map(r3), yaw: r3(yaw) } };
 }
 
+/** the start rules (startSettings.START_RULES; restated: this file imports nothing, the unit layer holds them equal) */
+export const START_RULE_WORDS = ['ring', 'slots', 'random', 'team'];
+/** the most start points one place_spawn call marks */
+export const MAX_START_POINT_ROWS = 64;
+
+/**
+ * roadmap 112: plan the START RULE half of a place_spawn call: `points` (objects to mark as start points, or to
+ * unmark) and `rule` / `teams` / `fall` (the scene's play.starts). Absent keys plan nothing.
+ * @param {any} args {points?: [{object, team?, order?, remove?}], rule?, teams?, fall?}
+ * @param {{rule: string, teams: number, fall: number | null}} now the scene's start settings as they are
+ * @returns {{points: {object: string, mark: true | {team?: number, order?: number} | null}[],
+ *   starts: {rule: string, teams: number, fall: number | null} | undefined} | {error: string}}
+ */
+export function planStarts(args, now) {
+	const a = args ?? {};
+	/** @type {{object: string, mark: any}[]} */
+	const points = [];
+	if (a.points !== undefined) {
+		if (!Array.isArray(a.points) || a.points.length > MAX_START_POINT_ROWS) return { error: 'points: a list of up to ' + MAX_START_POINT_ROWS + ' {object: uuid, team?: 1-8, order?: number, remove?: true}' };
+		for (const row of a.points) {
+			const object = typeof row === 'string' ? row : row?.object;
+			if (typeof object !== 'string' || !object) return { error: 'points: each row needs object (a uuid from list_scene)' };
+			if (row?.remove === true) {
+				points.push({ object, mark: null });
+				continue;
+			}
+			/** @type {any} */
+			const mark = {};
+			if (row?.team !== undefined && row.team !== 0 && row.team !== null) {
+				if (!Number.isInteger(row.team) || row.team < 1 || row.team > 8) return { error: 'points: team is 1 to 8 (0 or absent = any team)' };
+				mark.team = row.team;
+			}
+			if (row?.order !== undefined && row.order !== null) {
+				if (!finite(row.order)) return { error: 'points: order is a number (lowest first)' };
+				mark.order = row.order;
+			}
+			points.push({ object, mark: Object.keys(mark).length ? mark : true });
+		}
+	}
+	/** @type {any} */
+	let starts;
+	if (a.rule !== undefined || a.teams !== undefined || a.fall !== undefined) {
+		starts = { ...now };
+		if (a.rule !== undefined) {
+			if (!START_RULE_WORDS.includes(a.rule)) return { error: 'rule: ' + START_RULE_WORDS.join(' | ') };
+			starts.rule = a.rule;
+		}
+		if (a.teams !== undefined) {
+			if (!Number.isInteger(a.teams) || a.teams < 2 || a.teams > 8) return { error: 'teams: 2 to 8' };
+			starts.teams = a.teams;
+		}
+		if (a.fall !== undefined) {
+			if (a.fall !== null && !(finite(a.fall) && a.fall < 0 && a.fall >= -10000)) return { error: 'fall: a height below 0 (metres; the default is -50), or null for no fall respawn' };
+			starts.fall = a.fall;
+		}
+	}
+	return { points, starts };
+}
+
 /** the eye height above a spawn's feet (playSpawn.SPAWN_EYE) */
 export const SPAWN_EYE = 1.7;
 

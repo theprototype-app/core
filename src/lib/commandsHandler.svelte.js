@@ -46,6 +46,7 @@ import { get, writable } from 'svelte/store'
 import { addMessage, loading, loadingcount, showToast, fixLight, specatorMode } from '../stores/appStore';
 import { dropWireErrors } from './wireErrors';
 import { peers, userdata } from '../stores/appStore';
+import { startMarkValue } from './startSettings';
 import { mergeRowMeta } from '$lib/peoplePresence' // uir-people: the optional status on roster slot 6
 // 27-G (audit H6): removing an object frees NOTHING on the GPU. These free what only
 // the departing object was using, and never what the rest of the scene still holds.
@@ -894,6 +895,15 @@ export async function objectParameters(data, from = 'peer') {
             const next = normalizeLodGroup(data.lod);
             if (next) mesh.userData.lod = next;
             else delete mesh.userData.lod;
+            pokeScene();
+        }
+    } else if (data.parameter == 'spawnPoint') {
+        // roadmap 112: the start mark (true | {team, order}; null = not a start point), normalized here
+        let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (mesh) {
+            const next = startMarkValue(data.spawnPoint);
+            if (next) mesh.userData.spawnPoint = next;
+            else delete mesh.userData.spawnPoint;
             pokeScene();
         }
     } else if (data.parameter == 'origin') {

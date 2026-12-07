@@ -5,7 +5,7 @@ import { peers } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn } from './locomotionPolicy'; // 30b P3/P4
 import { normalizeBounds } from './teleportRules'; // 31 K1
 import { normalizeReach } from './playReach'; // 31-towers P1
-import { normalizeStarts } from './startSettings'; // roadmap 112 (a leaf)
+import { normalizeStarts, adoptStartSeed, startSeed } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
@@ -373,14 +373,25 @@ export function resetSceneGravity() {
 /** Remote/handshake apply: newest change wins (env pattern). A STRICTLY older
  * document is refused — an ordered DataConnection means an equal stamp arrived
  * later, so it is the newer intent. @param {any} data */
-export function applyRemoteScenePhysics(data) {
+export function applyRemoteScenePhysics(data, fromHost = false) {
+	// roadmap 112: the session's start seed rides play.starts (the host's is taken; it is never kept in the state)
+	const starts = data?.play?.starts;
+	if (starts && typeof starts === 'object' && 'seed' in starts) {
+		if (fromHost) adoptStartSeed(starts.seed);
+		const { seed: _seed, ...rest } = starts;
+		data = { ...data, play: { ...data.play, starts: Object.keys(rest).length ? rest : undefined } };
+	}
 	if ((data?.changedAt ?? 0) < (get(scenePhysicsState_).changedAt ?? 0)) return;
 	scenePhysicsState_.set(normalizeScenePhysics(data));
 }
 
-/** Handshake payload (singleton push, like environmentState/musicState). */
+/** Handshake payload (singleton push, like environmentState/musicState). roadmap 112: carries this session's start
+ * seed as `play.starts.seed` (alone when the scene has no start rule: the receiver drops it from the state). */
 export function scenePhysicsState() {
-	return { type: 'scenephysics', ...get(scenePhysicsState_) };
+	const state = get(scenePhysicsState_);
+	/** @type {any} */
+	const play = state.play ?? {};
+	return { type: 'scenephysics', ...state, play: { ...play, starts: { ...(play.starts ?? {}), seed: startSeed() } } };
 }
 
 /** Save payload — null when the scene is at defaults, so a default scene writes

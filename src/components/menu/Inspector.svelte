@@ -20,6 +20,7 @@
 	import { fly } from 'svelte/transition';
 	import { reducedMotion } from '$lib/motion';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
+	import { normalizeStarts, startsValue, MAX_TEAMS, FALL_DEPTH } from '$lib/startSettings'; // roadmap 112 (a leaf)
 	import InspectorHead from './inspector/InspectorHead.svelte';
 	import Section from '../ui/Section.svelte';
 	import CameraHoldSetting from './scene/CameraHoldSetting.svelte';
@@ -2056,6 +2057,18 @@
 		{ value: 'allowed', label: 'Allowed', title: 'Players may fly: Q / E on desktop, Up / Down on touch, the VR stick along the aim' },
 		{ value: 'removed', label: 'Removed', title: 'Nobody flies in this scene, even if a game module asks' }
 	];
+	// roadmap 112 (1.98): the scene's start rule, Configure Scene > Play (place_spawn rule / teams / fall is the AI's way)
+	const START_RULE_CHOICES = [
+		{ value: 'ring', label: 'Ring', title: 'Players start around the scene\'s start (the default)' },
+		{ value: 'slots', label: 'Slots', title: 'One start point each, in order' },
+		{ value: 'random', label: 'Random', title: 'Any start point (the same for everyone in this session)' },
+		{ value: 'team', label: 'Team', title: 'The start points of the player\'s team' }
+	];
+	const TEAM_COUNT_CHOICES = Array.from({ length: MAX_TEAMS - 1 }, (_, i) => ({ value: String(i + 2), name: i + 2 + ' teams' }));
+	/** one write of play.starts (the default writes no key) @param {Record<string, any>} change */
+	function setStarts(change) {
+		setScenePhysics({ play: { starts: startsValue({ ...normalizeStarts($scenePlay.starts), ...change }) } });
+	}
 	/** @param {any} play */
 	function flyChoiceOf(play) {
 		return play?.locomotion?.noFly ? 'removed' : play?.locomotion?.fly ? 'allowed' : 'off';
@@ -2631,6 +2644,41 @@
 						<UiButton id="physics-spawn-clear" variant="ghost" size="sm" onclick={() => setScenePhysics({ play: { spawn: null } })}>Clear</UiButton>
 					{/if}
 				</div>
+				<!-- roadmap 112 (1.98): the scene's START RULE (play.starts): how players are dealt onto the start points
+				     (an object's right-click > Start point). One undo step a change; peers get it with the scene settings. -->
+				<PropRow label="Start rule" valueBox={false} id="physics-play-starts-rule-row"
+					clip={{ kind: 'enum', options: START_RULE_CHOICES, get: () => normalizeStarts($scenePlay.starts).rule, set: (/** @type {any} */ v) => setStarts({ rule: v }), reset: 'ring' }}>
+					{#snippet control()}
+						<Segmented
+							id="physics-play-starts-rule"
+							label="Start rule"
+							full
+							options={START_RULE_CHOICES}
+							value={normalizeStarts($scenePlay.starts).rule}
+							onchange={(/** @type {any} */ v) => setStarts({ rule: v })}
+						/>
+					{/snippet}
+				</PropRow>
+				{#if normalizeStarts($scenePlay.starts).rule === 'team'}
+					<PropRow label="Teams" valueBox={false}>
+						{#snippet control()}
+						<ThemedSelect
+							id="physics-play-starts-teams"
+							class="flex-1"
+							value={String(normalizeStarts($scenePlay.starts).teams)}
+							items={TEAM_COUNT_CHOICES}
+							onchange={(/** @type {any} */ v) => setStarts({ teams: Number(v) })}
+						/>
+						{/snippet}
+					</PropRow>
+				{/if}
+				<InsToggle
+					id="physics-play-starts-fall"
+					checked={normalizeStarts($scenePlay.starts).fall != null}
+					onchange={(e) => setStarts({ fall: e.currentTarget.checked ? FALL_DEPTH : null })}
+				>
+					A player who falls out of the world goes back to their start
+				</InsToggle>
 			</Section>
 
 			<!-- 102b-arrange row 2: the scene's layers (a lazy chunk) -->

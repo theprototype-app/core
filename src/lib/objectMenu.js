@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { isStartPointObject } from './playStart';
-import { normalizeStartMark } from './startSettings';
+import { normalizeStartMark, MAX_TEAMS } from './startSettings';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
 import { mutedFlowObjects, graphOf } from '../stores/flowStore';
 import { renamingObject } from '../stores/appStore';
@@ -1151,11 +1151,9 @@ function flowFamilySize(object, uuid) {
 	return n;
 }
 
-/** how many teams the object menu offers (the start rule itself allows 8: the AI's game_setup spawn, a behaviour) */
-const MENU_TEAMS = 4;
-
 /**
- * roadmap 112: the "Start point" rows of one object: make it one / remove it, and whose start it is.
+ * roadmap 112: the "Start point" rows of one object: make it one / remove it, and whose start it is. Three rows
+ * however many teams: Any team, Team (a submenu of all MAX_TEAMS, the current one noted beside it), Remove.
  * @param {any} object @param {boolean} locked @returns {any[]}
  */
 export function startPointRows(object, locked) {
@@ -1168,13 +1166,20 @@ export function startPointRows(object, locked) {
 	const order = mark.order != null ? { order: mark.order } : {};
 	return [
 		{ label: 'Any team', checked: !mark.team, disabled: locked, tooltip: why, action: write({ ...order }) },
-		...Array.from({ length: MENU_TEAMS }, (_, i) => ({
-			label: 'Team ' + (i + 1),
-			checked: mark.team === i + 1,
-			disabled: locked,
-			tooltip: why ?? 'Under the team start rule only team ' + (i + 1) + ' starts here',
-			action: write({ team: i + 1, ...order })
-		})),
+		{
+			label: 'Team',
+			icon: 'users',
+			checked: !!mark.team,
+			note: mark.team ? String(mark.team) : undefined,
+			tooltip: why ?? 'Under the team start rule only this team starts here',
+			children: Array.from({ length: MAX_TEAMS }, (_, i) => ({
+				label: 'Team ' + (i + 1),
+				checked: mark.team === i + 1,
+				disabled: locked,
+				tooltip: why ?? 'Under the team start rule only team ' + (i + 1) + ' starts here',
+				action: write({ team: i + 1, ...order })
+			}))
+		},
 		{ label: 'Remove start point', icon: 'x', disabled: locked, tooltip: why, action: write(null) }
 	];
 }

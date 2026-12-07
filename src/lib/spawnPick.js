@@ -6,6 +6,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { peers, peerPlayModes } from '../stores/appStore';
 import { globalScene, playerCam } from '../stores/sceneStore';
 import { startFor, normalizeStartMark, autoTeam } from './startRule';
+import { startSeed } from './startSettings';
 import { kitStarts } from './kit/runtime.js';
 import { resolvePlaySettings } from './playSettings';
 import { currentSpawn, playHereSpawn, otherPlayerIds, avatarPositions, SPAWN_EYE } from './playSpawn';
@@ -104,6 +105,8 @@ export function mySpawn(spawn) {
 	// the rule deals players only onto the scene's starts
 	if (mine || playHereSpawn() || facts.spawnFrom === 'runtime') rule = 'ring';
 	if (mine) points = [];
+	// the session's seed (the host's): every page agrees on a player's random Play start; a respawn moves on
+	const seed = respawning ? startSeed() + ':' + respawns : startSeed();
 	const res = startFor({
 		rule,
 		teams: facts.teams,
@@ -114,14 +117,14 @@ export function mySpawn(spawn) {
 		me: facts.me,
 		roster: facts.others,
 		arriving: arrivingPeer,
-		seed: playSeed,
+		seed,
 		// every avatar is stood clear of, an agent's too
 		avatars: avatarPositions(otherPlayerIds()),
 		probe: spawnProbe
 	});
 	const picked = res.spot;
 	if (!picked) return null;
-	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team, own: !!mine };
+	last = { slot: res.slot, at: picked.position.slice(), candidates: res.candidates, rule: res.rule, team: res.team, own: !!mine, seed };
 	return { position: [picked.position[0], picked.position[1], picked.position[2]], yaw: picked.yaw };
 }
 
@@ -166,10 +169,16 @@ function startRefSpot(ref) {
 	return { position: [v.x, v.y, v.z], yaw: new THREE.Euler().setFromQuaternion(q, 'YXZ').y };
 }
 
-/** the `random` rule's seed: changes with every start this page takes (a respawn lands somewhere else) */
-let playSeed = 0;
-/** count one more start (playSpawn: each spawn of the desktop player or the VR one) */
-export const nextStartSeed = () => ++playSeed;
+/** this player's respawns (respawnMe: a fall, the kit's Respawn, a module's respawnPlayer, a checkpoint) and whether
+ * the pick being made now is one: a Play start takes the session's seed alone (so every page agrees where a player
+ * starts under random), a respawn moves on with the count (it lands somewhere else) */
+let respawns = 0;
+let respawning = false;
+/** playSpawn.respawnMe brackets its spawn with this @param {boolean} on */
+export function respawnScope(on) {
+	if (on) respawns++;
+	respawning = on;
+}
 
 /**
  * No start at all (a dungeon room, the saved camera): where an EYE standing at `eye` steps clear of the other
@@ -207,7 +216,7 @@ export function stepClear(eye, yaw) {
 	return [res.spot.position[0], eye[1], res.spot.position[2]];
 }
 
-/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number, own: boolean} | null} */
+/** @type {{slot: {rank: number, of: number}, at: number[], candidates: number, rule: string, team: number, own: boolean, seed: string} | null} */
 let last = null;
 /** the last spawn this page chose (playSpawn.lastSpawnPick) */
 export const lastSpawnPick = () => last;

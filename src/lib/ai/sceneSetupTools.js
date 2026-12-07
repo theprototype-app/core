@@ -18,7 +18,7 @@ import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
-import { normalizeStartMark, normalizeStarts } from '$lib/startSettings';
+import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
 import { planSky, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
@@ -246,12 +246,8 @@ async function placeSpawnTool(args) {
 	try {
 		const before = h.scenePlayNow();
 		if (plan) setScenePhysics({ play: { spawn: plan.spawn } });
-		if (rulePlan.starts) {
-			const d = normalizeStarts(null);
-			const s = normalizeStarts(rulePlan.starts);
-			// the default writes no key (an older scene stays byte-unchanged)
-			setScenePhysics({ play: { starts: s.rule === d.rule && s.teams === d.teams && s.fall === d.fall ? null : s } });
-		}
+		// the default writes no key (an older scene stays byte-unchanged): the Configure Scene rows' rule too
+		if (rulePlan.starts) setScenePhysics({ play: { starts: startsValue(rulePlan.starts) } });
 		h.recordScenePlay(before);
 		for (const row of rulePlan.points) setStartMark?.(objectOf(row.object).uuid, row.mark);
 	} finally {

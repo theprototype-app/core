@@ -44,6 +44,8 @@ export const NODE_DOCS = {
 	allplayers: "A group gate: every player in Play answers its condition for themselves, and it fires once when all of them say yes - travel together, start when everyone is ready.",
 	setvariable: "Stores a named value in the replicated scene variables when a pulse arrives - shared state without an object.",
 	getvariable: "Reads a named scene variable as a value - the read side of Set Variable, live on every peer.",
+	onpageevent: 'Pulses when the web page around an embedded copy of this scene fires this event (it must be public in Publish > Embed); the value output carries what the page sent. Only in that tab, never in the editor.',
+	sendtopage: 'Tells the web page around an embedded copy of this scene: sends this event name and the value when a pulse arrives (the name must be public in Publish > Embed). Does nothing in the editor.',
 	storevalue: "Saves a value on THIS device when a pulse arrives (set, keep the max or min, or add) - a best score or a level reached that survives a reload; never sent to other players.",
 	storedvalue: "Reads what Store Value saved on this device, as a number or text - the read side of a best score; each player sees their own.",
 	ongrab: "Fires a pulse when a player picks the object up - a carry in Play or Interact, or a VR grip in Interact; editor moves never fire it.",

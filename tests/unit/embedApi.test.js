@@ -1,3 +1,4 @@
+// @ts-nocheck — a rig of plain objects standing in for windows and MessageEvents
 // 102b-embed (row 11): one test per guard of src/lib/play/embedApi.js. Each "refused" case
 // passes every OTHER guard, so it fails if its own guard is removed.
 import { describe, it, expect, vi } from 'vitest';

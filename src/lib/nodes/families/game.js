@@ -9,6 +9,7 @@ import { HAPTIC_PATTERN_NAMES } from '../../hapticPatterns';
 import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
+import { pageEventValues, EMBED_NAME_MAX } from '../../embedSettings.js';
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 
 /** 102b-hud: the Game Value node's sources (the select's order) */
@@ -301,6 +302,33 @@ export default {
 				}
 				return held === undefined ? rt.num(d.fallback ?? 0) : rt.num(held);
 			}
+		},
+		// 102b-embed (row 11): THE PAGE AROUND AN EMBED. On Page Event pulses when the web page that
+		// frames this scene fires a PUBLIC event (Publish > Embed lists them); Send to Page tells that
+		// page. Both are LOCAL to the embedded tab (a page talks to its own frame) and inert in the
+		// editor. The handler that admits a page's message: src/lib/play/embedApi.js.
+		{
+			type: 'onpageevent',
+			label: 'On Page Event',
+			defaults: { name: 'buy', pulse: 0.3 },
+			params: [{ key: 'name', kind: 'text', placeholder: 'buy', maxLength: EMBED_NAME_MAX, doc: 'the event name the web page sends; it must be listed as public in Publish > Embed' }],
+			note: 'Fires when the web page around an embedded copy of this scene sends this event.',
+			sockets: { out: 'event', outHandles: { value: 'any' } },
+			card: 'AnimationNode',
+			eval(node, ctx, rt) {
+				return { __default: shared.evalPulseWindow(node, ctx, rt), __handles: { value: pageEventValues.get(node.id) ?? 0 } };
+			}
+		},
+		{
+			type: 'sendtopage',
+			label: 'Send to Page',
+			defaults: { name: 'added', value: 0 },
+			inputs: ['trigger', 'value'],
+			inputLabels: { value: 'value — a number or words for the page' },
+			params: [{ key: 'name', kind: 'text', placeholder: 'added', maxLength: EMBED_NAME_MAX, doc: 'the event name the web page hears; it must be listed as public in Publish > Embed' }],
+			note: 'Tells the web page around an embedded copy of this scene. Does nothing in the editor.',
+			sockets: { out: 'effect', in: { trigger: 'event', value: 'any' } },
+			card: 'AnimationNode'
 		},
 		// 102b-hud (row 4): GAME VALUE — one node that reads any game value and writes it as words,
 		// so a HUD needs no `info` node of its own: the score, the round clock, the best, the level,

@@ -19,11 +19,15 @@
 //
 // `?s=<id>` is loaded by the cloud plugin's deep link (unchanged); `?scene=<url>` (a .tpscene that
 // is not a community record) is loaded here through the editor's own `loadRemoteScene`.
+import { get } from 'svelte/store';
 import { globalRenderer, isLocked } from '../../stores/sceneStore';
 import { sessionHost } from '../connectionState';
 import { embedOpenUrl, embedSceneId } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
+import { embedSettings, setPageSender } from '../embedSettings.js';
+import { createEmbedHandler } from './embedApi.js';
+import { setPageValue, firePageEvent } from '../flowRuntime.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
 
@@ -136,6 +140,8 @@ export function startPlayEntry() {
 		queueMicrotask(() => offHost());
 	});
 
+	installEmbedApi();
+
 	import('../sceneTemplates').then(({ templateLoaded, loadRemoteScene }) => {
 		// fix-play-link: NO first-value skip. The store starts null on this page (nothing loads a
 		// scene before this entry), and when the plugin's `?s=` load landed before this import
@@ -153,6 +159,35 @@ export function startPlayEntry() {
 		} else if (!embedSceneId) {
 			// nothing to load (a join-only invite link, or a bare /play): the page is ready as it is
 			markLoaded(true);
+		}
+	});
+}
+
+/** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene names at
+ * least one allowed parent origin (Publish > Embed). With none — every scene published before
+ * this — no listener exists: today's one-way `tp-play` notices, unchanged. A scene loaded later
+ * (a join, a travel) re-decides through the store. The guards live in embedApi.js. */
+function installEmbedApi() {
+	if (window.parent === window) return;
+	const settings = () => get(embedSettings);
+	const handler = createEmbedHandler({
+		settings,
+		parent: () => window.parent,
+		setValue: (/** @type {string} */ name, /** @type {number | string} */ value) => setPageValue(name, value),
+		fireEvent: (/** @type {string} */ name, /** @type {any} */ value) => firePageEvent(name, value)
+	});
+	const onMessage = (/** @type {MessageEvent} */ ev) => handler.onMessage(ev);
+	let on = false;
+	embedSettings.subscribe((s) => {
+		const want = s.origins.length > 0;
+		if (want === on) return;
+		on = want;
+		if (on) {
+			window.addEventListener('message', onMessage);
+			setPageSender(handler.notify);
+		} else {
+			window.removeEventListener('message', onMessage);
+			setPageSender(null);
 		}
 	});
 }

@@ -72,6 +72,7 @@ import { sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 // changedAt because a restore is an authoritative local write.
 import { environmentSnapshot, environmentRestore } from './environment';
 import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_ } from './scenePhysics';
+import { embedSnapshot, embedRestore } from './embedSettings.js';
 import { musicSnapshot, musicRestore } from './sceneMusic';
 import { soundEditsSnapshot, soundEditsRestore } from './soundEdits'; // 102b-sound
 // 23-A2: the musical transport, on the same terms as physics/music — null at the
@@ -288,6 +289,7 @@ export function buildSessionPayload(name, opts = {}) {
 	const track = musicSnapshot();
 	const cuts = soundEditsSnapshot(); // 102b-sound: null when no sound is trimmed → no field
 	const baked = sceneBakeSnapshot(); // 98 P1: null when unbaked → no field
+	const embed = embedSnapshot(); // 102b-embed: null when nothing is public → no field
 	const clock = transportSnapshot();
 	const seqs = sequencesSnapshot(); // 48 S2
 	const talk = chatsSnapshot('all'); // 56 C10
@@ -354,6 +356,7 @@ export function buildSessionPayload(name, opts = {}) {
 			...(track ? { music: track } : {}),
 			...(cuts ? { soundEdits: cuts } : {}),
 			...(baked ? { bake: baked } : {}),
+			...(embed ? { embed } : {}),
 			...(clock ? { transport: clock } : {}),
 			...(routing ? { patch: routing } : {}),
 			// A6.2: {id, version} — the handshake's shape, so there is one shape for
@@ -1803,6 +1806,7 @@ async function applySessionNow(payload, opts, job) {
 	// Each is a no-op when the field is absent (= the scene wants the defaults).
 	// (the environment was restored before the objects — see the build loop)
 	scenePhysicsRestore(payload.physics, replicate);
+	embedRestore(payload.embed); // 102b-embed: absent = nothing public (no listener in an embed)
 	musicRestore(payload.music, replicate);
 	soundEditsRestore(payload.soundEdits, replicate); // 102b-sound: absent = no sound is trimmed
 	// 23-A2: and the transport — absent means the default (stopped, 120), and a saved

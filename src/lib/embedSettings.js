@@ -114,9 +114,10 @@ export function confirmPendingOrigins() {
 
 // ── the outbound seam: the flow runtime's Send to Page and Store Value reach the page through
 // whatever the play entry's handler registered; in the editor nothing is registered (no-op)
-/** @type {((op: 'event' | 'value', name: string, value: any) => void) | null} */
+/** @typedef {((op: 'event' | 'value', name: string, value: any) => void) | null} PageSender */
+/** @type {PageSender} */
 let pageSender = null;
-/** @param {typeof pageSender} fn */
+/** @param {PageSender} fn */
 export function setPageSender(fn) {
 	pageSender = fn;
 }
@@ -124,3 +125,7 @@ export function setPageSender(fn) {
 export function sendToPage(op, name, value) {
 	if (pageSender) pageSender(op, name, value);
 }
+
+/** the value the page sent with the last fire-event, per On Page Event node id (local, never
+ * sent: the pulse itself is local too — only THIS tab's page fired it) */
+export const pageEventValues = new Map();

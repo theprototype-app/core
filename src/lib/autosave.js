@@ -32,6 +32,7 @@ import { scenePost, scenePostSnapshot, scenePostRestore } from './scenePost';
 import { bakeRecord, sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 import { environment, environmentSnapshot, environmentRestore } from './environment';
 import { scenePhysicsState_, scenePhysicsSnapshot, scenePhysicsRestore } from './scenePhysics';
+import { embedSnapshot, embedRestore } from './embedSettings.js';
 import { transport, transportSnapshot, transportRestore } from './musicClock';
 import { patch, patchSnapshot, patchRestore } from './audioPatch';
 import { hudDocs, hudDocsSnapshot, hudDocsRestore } from './hudDocs';
@@ -376,6 +377,7 @@ async function writeSnapshot() {
 		// the module itself documents the shared track as not persisted.
 		environment: environmentSnapshot(),
 		physics: scenePhysicsSnapshot(),
+		embed: embedSnapshot(), // 102b-embed: null when nothing is public
 		// 23-A2: the transport's SETTINGS ride too (tempo, swing, loop length are
 		// authored data with nowhere else to live). Whether it was PLAYING does not
 		// survive the reload — see the restore below and the MUSIC note above.
@@ -822,6 +824,7 @@ async function applyRestore(snapshot, offer = null) {
 		// is what an older snapshot without these fields means)
 		// (the environment was restored before the objects — see the build loop)
 		scenePhysicsRestore(snapshot.physics, true);
+		embedRestore(snapshot.embed);
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
 		transportRestore(snapshot.transport, true, { resume: false });

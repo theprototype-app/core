@@ -98,6 +98,7 @@ import { outputHandleType, outputType } from './flowSockets';
 import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
+import { sendToPage, pageEventValues } from './embedSettings.js';
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
 import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
@@ -2017,7 +2018,9 @@ function storeValue(data) {
 	const full = storedKey(key);
 	const mode = data.mode ?? 'set';
 	if (mode === 'set') {
-		writeStored(full, typeof data.value === 'string' ? data.value : num(data.value ?? 0));
+		const v = typeof data.value === 'string' ? data.value : num(data.value ?? 0);
+		writeStored(full, v);
+		sendToPage('value', key, v); // 102b-embed: a PUBLIC value is heard by the embedding page (no-op elsewhere)
 		return;
 	}
 	const value = num(data.value ?? 0);
@@ -2028,7 +2031,32 @@ function storeValue(data) {
 		: mode === 'min' ? (has ? Math.min(held, value) : value)
 		: mode === 'add' ? (has ? held : 0) + value
 		: value;
-	if (!has || next !== held) writeStored(full, next);
+	if (!has || next !== held) {
+		writeStored(full, next);
+		sendToPage('value', key, next);
+	}
+}
+
+/** 102b-embed: the embed handler's set-value — the page writes a PUBLIC stored value (the
+ * handler already checked name, value and the public list), and hears the change back.
+ * @param {string} key @param {number | string} value */
+export function setPageValue(key, value) {
+	writeStored(storedKey(key), value);
+	sendToPage('value', key, value);
+}
+
+/** 102b-embed: the embed handler's fire-event — pulse every On Page Event node with this name,
+ * LOCALLY (only this tab's page fired it). @param {string} name @param {any} value
+ * @returns {number} how many nodes pulsed */
+export function firePageEvent(name, value) {
+	let fired = 0;
+	for (const node of nodes) {
+		if (node.type !== 'onpageevent' || String(node.data?.name ?? '').trim() !== name) continue;
+		pageEventValues.set(node.id, value ?? 0);
+		applyNodeTrigger(node.id, syncedNow(), false);
+		fired++;
+	}
+	return fired;
 }
 
 /** The element behind an id, across every HUD document. An input's OPTIONS and its
@@ -2321,7 +2349,7 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
+		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
 			continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -2399,6 +2427,10 @@ function updateGameNodes(time, ctx) {
 			// sends NOTHING: every peer that sees the trigger acts for its own device, which
 			// is the whole semantics of "saved on this device".
 			storeValue(data);
+		} else if (type === 'sendtopage') {
+			// 102b-embed: tell the page around an embed (embedSettings' seam: a no-op unless the
+			// play entry installed the handler, and the handler drops a name that is not public)
+			sendToPage('event', String(data.name ?? '').trim(), data.value);
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence

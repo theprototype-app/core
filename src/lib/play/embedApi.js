@@ -39,9 +39,10 @@ export function cleanEmbedValue(v) {
 }
 
 /**
+ * `parent` is the window that may talk (window.parent).
  * @param {{
  *   settings: () => { origins: string[], events: string[], values: string[] },
- *   parent: () => any,                               the window that may talk (window.parent)
+ *   parent: () => any,
  *   setValue: (name: string, value: number | string) => void,
  *   fireEvent: (name: string, value: number | string | undefined) => void,
  *   now?: () => number

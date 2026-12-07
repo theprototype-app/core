@@ -86,6 +86,7 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	// everything else is "run a flow by id": no fact in this peer's world can vouch for it
 	ongamestate: 'deny',
 	onplaystart: 'deny',
+	onpageevent: 'deny', // 102b-embed: only this tab's own page fires it, never a peer
 	onplaystop: 'deny',
 	allplayers: 'deny',
 	onclap: 'deny',

@@ -42,8 +42,12 @@
 			return
 		}
 		if (!avatar) {
-			// joiner-avatar-precompile: link its programs (plain + faded) before its first frame; warm.js is lazy
-			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides), warm: (o) => import('$lib/render/warm.js').then((w) => w.warmAvatar(renderer, o, camera.current, scene, fadeAvatar)) })
+			// joiner-avatar-precompile: link its programs (plain + faded) before its first frame; warm.js is lazy.
+			// joiner-avatar-delay: loaded now, and it notes the main pass's target while the avatar loads, so the
+			// warm need not wait for a frame; the warm is capped at AVATAR_WARM_MS of wall time from `since`
+			const W = import('$lib/render/warm.js')
+			W.then((w) => w.primeTarget(scene), () => {})
+			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides), warm: (o, since) => W.then((w) => w.warmAvatar(renderer, o, camera.current, scene, fadeAvatar, since)) })
 			avatarInstances.set(user[0], avatar)
 		} else avatar.setLook(l)
 	}

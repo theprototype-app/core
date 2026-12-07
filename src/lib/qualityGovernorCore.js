@@ -362,6 +362,24 @@ export function createGovernor(opts = {}) {
 			longTasks.push(now);
 			trim(now);
 		},
+		/**
+		 * late-joiner-big-scene-meshes-slow: THE FRAME'S COST WHEN FRAMES ARE TOO SLOW FOR A p95. A window is judged
+		 * on eight frames or more, so a device that draws under four frames a second (measured: software GL, 300-700 ms
+		 * a frame) never had a reading, and the ingest rule, written for exactly that device, never engaged on it.
+		 * When the window is covered by FEWER than eight frames, they are each slow by construction (1.5 s of frames,
+		 * seven at most): their median is the reading. Null otherwise; with eight or more it is the p95 the window gives.
+		 * For the ingest draw gap only: the level ladder keeps its full-window rule.
+		 * @param {number} now @returns {number|null}
+		 */
+		slowFrameMs(now) {
+			const windowMs = timing.triggerWindowMs;
+			const from = now - windowMs;
+			const inWindow = frames.filter((f) => f.at >= from);
+			if (inWindow.length >= 8) return p95Over(now, windowMs);
+			if (inWindow.length < 2) return null;
+			if (inWindow[0].at - inWindow[0].ms > from + windowMs * (1 - timing.coverage)) return null;
+			return percentile(inWindow.map((f) => f.ms).sort((x, y) => x - y), 0.5);
+		},
 		/** Throw the evidence away — a hidden tab, a pause, a resume. The next decision waits
 		 * for a full window of frames that describe the present. */
 		forget() {

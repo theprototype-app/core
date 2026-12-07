@@ -270,7 +270,7 @@ h.run(async () => {
 	const after4 = await sceneState(page, null);
 	h.check(after4.top === 0, '4.3 nothing trickles in after the cancel (' + after4.top + ' objects 3.5 s later)');
 	const toast = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => t.textContent ?? '').join(' | '));
-	h.check(/Stopped loading/.test(toast), '4.4 a toast says the load was stopped');
+	h.check(/Stopped loading/.test(toast), '4.4 a toast says the load was stopped (toasts: ' + (toast.slice(0, 160) || 'none') + ')');
 
 	// ---- 5. AUTOSAVE writes pristine pieces as stubs --------------------------------------
 	await open(castleUrl);

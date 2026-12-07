@@ -252,9 +252,12 @@ export function decideNow(t = now()) {
 	// fix-late-joiners: an announced batch still arriving is a drain too (its objects come a message at a time,
 	// so the parked queue alone stays under the threshold for a whole 500-object join)
 	const left = Number(ctx.metrics?.loadingLeft) || 0;
-	const draining = sceneBatchOpen() || left > 0;
-	const backlog = Math.max(Number(ctx.metrics?.ingestBacklog) || 0, left);
-	const gap = enabled ? drawGapFor({ engaged: drawGapEngaged, engagedGap: drawGapMsEngaged, draining, backlog, p95: d.p95, profile: ctx.profile }) : 0;
+	// late-joiner-big-scene-meshes-slow: …and so are kit pieces being refilled from pack files this page already
+	// holds (packRefs.refillBacklog): the same main-thread work, whether the stubs came from a peer or a saved scene
+	const refill = Number(ctx.metrics?.refillLeft) || 0;
+	const draining = sceneBatchOpen() || left > 0 || refill > 0;
+	const backlog = Math.max(Number(ctx.metrics?.ingestBacklog) || 0, left, refill);
+	const gap = enabled ? drawGapFor({ engaged: drawGapEngaged, engagedGap: drawGapMsEngaged, draining, backlog, p95: d.p95 ?? governor.slowFrameMs(t), profile: ctx.profile }) : 0;
 	drawGapEngaged = gap > 0;
 	drawGapMsEngaged = gap;
 	if (get(ingestDrawGap) !== gap) ingestDrawGap.set(gap);

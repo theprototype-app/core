@@ -7,6 +7,7 @@ import { objectsGroup, pokeScene, globalRenderer, globalCamera, globalScene } fr
 import { PACKS_BASE } from './packs';
 import { hashBytes } from './explorer';
 import { schedule } from './sceneLoader';
+import { registerMetricSource } from './sceneBudget';
 import {
 	noteAttempt,
 	noteBytes,
@@ -277,6 +278,7 @@ async function fetchWithProgress(url, control) {
 		return held;
 	}
 	arm();
+	onNetwork.add(url);
 	try {
 		const res = await fetch(url, { signal: controller.signal });
 		if (!res.ok) throw new HttpError(res.status);
@@ -312,22 +314,47 @@ async function fetchWithProgress(url, control) {
 		if (abandoned) throw new StallError(stallMs());
 		throw error;
 	} finally {
+		onNetwork.delete(url);
 		clearTimeout(watchdog);
 		control.abort = null;
 	}
 }
 
+// late-joiner-big-scene-meshes-slow: THE REFILL IS A DRAIN TOO. A joiner of the Tavern gets its 354 kit pieces as
+// stubs in one burst and then refills them from 60 pack files: a cache read, a hash, a parse, texture uploads,
+// program warms and a copy per piece, all short tasks on the main thread. On a device whose frame is slow (measured:
+// software GL, ~350 ms a frame) a frame ran between every two of those tasks, so the refill had a few percent of
+// the thread and took 45-65 s; with drawing held back it takes ~10 s. The governor's ingest draw gap already
+// answers this for objects that arrive from a peer; this is its reading for kit pieces: the pieces whose file is in
+// THIS PAGE's hands. A file on the network (or waiting to retry) is not counted: drawing costs a download nothing,
+// and an offline device must not drop to one frame a second while it waits.
+/** the pack files being downloaded or waiting for another attempt @type {Set<string>} */
+const onNetwork = new Set();
+/** pack file url -> the stubs waiting on it @type {Map<string, number>} */
+const fillsByUrl = new Map();
+
+/** kit pieces being refilled whose pack file is not waiting on the network */
+export function refillBacklog() {
+	let n = 0;
+	for (const [url, count] of fillsByUrl) if (!onNetwork.has(url)) n += count;
+	return n;
+}
+registerMetricSource('refillLeft', refillBacklog);
+
 /** url -> the live attempt's handles: abort the fetch / cut a backoff wait short
  * @type {Map<string, {abort: ((reason?: any) => void) | null, wake: (() => void) | null, manual: boolean}>} */
 const controls = new Map();
 
-/** the wait between two attempts, cut short by a manual Retry @param {number} ms @param {{wake: (() => void) | null}} control */
-function backoff(ms, control) {
+/** the wait between two attempts, cut short by a manual Retry @param {number} ms @param {{wake: (() => void) | null}} control
+ * @param {string} [url] the pack file that waits (not counted as refill work meanwhile) */
+function backoff(ms, control, url) {
 	return new Promise((resolve) => {
 		const timer = setTimeout(done, ms);
+		if (url) onNetwork.add(url);
 		function done() {
 			clearTimeout(timer);
 			control.wake = null;
+			if (url) onNetwork.delete(url);
 			resolve(true);
 		}
 		control.wake = done;
@@ -386,7 +413,7 @@ export function loadPackTemplate(url) {
 					}
 					if (info.retryable && attempt < RETRY_DELAYS.length) {
 						noteRetryWait(url, info, RETRY_DELAYS[attempt]);
-						await backoff(RETRY_DELAYS[attempt], control);
+						await backoff(RETRY_DELAYS[attempt], control, url);
 						if (control.manual) {
 							control.manual = false;
 							attempt = -1;
@@ -973,6 +1000,7 @@ export function fillPackRef(root) {
 	if (inflight) return inflight;
 	const url = packRefUrl(ref);
 	packRefsPending.update((n) => n + 1);
+	fillsByUrl.set(url, (fillsByUrl.get(url) ?? 0) + 1);
 	const job = (async () => {
 		try {
 			const { hash, scene } = await loadPackTemplate(url);
@@ -990,6 +1018,9 @@ export function fillPackRef(root) {
 			return false;
 		} finally {
 			filling.delete(root.uuid);
+			const left = (fillsByUrl.get(url) ?? 1) - 1;
+			if (left > 0) fillsByUrl.set(url, left);
+			else fillsByUrl.delete(url);
 			packRefsPending.update((n) => n - 1);
 		}
 	})();

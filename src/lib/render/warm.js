@@ -3,8 +3,61 @@
 // (AvatarRig), so a page that never joins a session carries none of it at boot.
 import * as THREE from 'three';
 
-/** a fresh task, so each step of a warm runs between frames and never inside one */
-const nextTask = () => new Promise((r) => setTimeout(r, 0));
+import { yieldToEventLoop } from '$lib/sceneLoader';
+
+// joiner-avatar-delay: every step of a warm yields with the drainer's own yield (scheduler.yield /
+// a MessageChannel task), not setTimeout. While a late joiner's scene lands, the drainer yields
+// that way every slice and its continuations go first, so a warm stepping on timers waited behind
+// the whole landing (7-15 s on the 4090, the avatar hidden all that time).
+const nextTask = yieldToEventLoop;
+
+/** how long one step of a warm may hold the thread before it yields (the drainer's slice) */
+const STEP_MS = 8;
+
+/** `ms` of wall time, spent yielding (not on a timer: see above) */
+async function pause(/** @type {number} */ ms) {
+	const end = performance.now() + ms;
+	do await nextTask();
+	while (performance.now() < end);
+}
+
+/**
+ * joiner-avatar-delay: the main pass's target, last seen. A warm uses it at once instead of waiting
+ * for a frame (a landing page draws about one a second); forgotten when it is disposed (a quality
+ * change rebuilds the composer), so a warm never re-binds a dead target.
+ * @type {{ scene: any, target: any } | null}
+ */
+let seen = null;
+/** @type {Promise<any> | null} */
+let watching = null;
+
+/** @param {any} scene @param {any} target */
+function remember(scene, target) {
+	if (target === undefined) return;
+	if (seen?.target === target && seen?.scene === scene) return;
+	seen = { scene, target };
+	target?.addEventListener?.('dispose', () => {
+		if (seen?.target === target) seen = null;
+	});
+}
+
+/**
+ * Note the scene's main-pass target off its next frame, so a warm started later has it without
+ * waiting (AvatarRig calls this as a peer's avatar starts loading). Once at a time.
+ * @param {any} scene
+ */
+export function primeTarget(scene) {
+	if (seen?.scene !== scene) watchTarget(scene);
+}
+
+/** refresh `seen` off the scene's next frame (a warm that used it checks it still holds) @param {any} scene */
+function watchTarget(scene) {
+	if (watching) return;
+	watching = nextSceneTarget(scene, 10000).then((t) => {
+		watching = null;
+		remember(scene, t);
+	});
+}
 
 /**
  * The render target the scene's main pass draws into, read off the scene's next real render (no
@@ -44,35 +97,66 @@ export function nextSceneTarget(scene, waitMs) {
  * joiner-avatar-precompile: link the programs `object` needs BEFORE its first draw, so the frame
  * that first shows it (a joining peer's avatar, a lock highlight) links nothing. Three links a
  * program on first draw and, at its first use, waits for the link (`getProgramInfoLog`): 60-230 ms
- * of one frame for a new peer's avatar at CPU x4. Here each renderable is compiled in a task of
- * its own, against the main pass's render target and the scene's lights, then each program's first
- * use runs in a task of its own once the driver says it is linked (KHR_parallel_shader_compile:
- * the link runs off the main thread meanwhile; without it the wait is still one program per task,
- * between frames). `object` need not be in the scene, and need not be visible.
+ * of one frame for a new peer's avatar at CPU x4. Here the renderables are compiled between frames,
+ * a slice of at most STEP_MS per task, against the main pass's render target and the scene's
+ * lights, then each program's first use runs once the driver says it is linked
+ * (KHR_parallel_shader_compile: the link runs off the main thread meanwhile). `object` need not be
+ * in the scene, and need not be visible.
+ *
+ * joiner-avatar-delay: `timeoutMs` is WALL time, checked after every wait, so a busy page (a
+ * late joiner's scene landing) cuts the warm short instead of stretching it: whatever is not done
+ * by then is linked at first draw, as it was before the warm. Never more than that is waited.
  * @param {any} renderer a WebGLRenderer (anything without `compile` resolves at once)
  * @param {any} object
  * @param {any} camera
- * @param {any} scene the scene it will be drawn in (lights, fog, environment; and its next frame
- *   says which target the main pass draws into)
+ * @param {any} scene the scene it will be drawn in (lights, fog, environment; and its frames say
+ *   which target the main pass draws into)
  * @param {{ timeoutMs?: number, variants?: Array<{ apply: () => void, undo: () => void }> }} [opts]
- *   `timeoutMs`: the whole warm gives up after this (default 4000). `variants`: other states the
+ *   `timeoutMs`: the wall time the whole warm may take (default 1000). `variants`: other states the
  *   object is drawn in (a near avatar fades: transparent, a program of its own); each is applied,
  *   compiled and undone inside one task, so no frame ever sees it
- * @returns {Promise<{ programs: number, ready: boolean, how: string }>}
+ * @returns {Promise<{ programs: number, ready: boolean, how: string, parts?: number, cut?: string, trace?: any }>}
  */
 export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 	if (!renderer?.compile || !renderer.properties || !object || !camera || !scene) return { programs: 0, ready: false, how: 'none' };
-	const deadline = performance.now() + (opts.timeoutMs ?? 4000);
-	const left = () => Math.max(0, deadline - performance.now());
+	const t0 = performance.now();
+	const deadline = t0 + (opts.timeoutMs ?? 1000);
+	const left = () => deadline - performance.now();
+	// when each stage ended (ms after the start), how many tasks it took, the longest wait for one (debug)
+	const trace = { t0: Math.round(t0), target: 0, compiled: 0, linked: 0, used: 0, tasks: 0, maxWait: 0 };
+	const step = async (/** @type {() => Promise<any>} */ f) => {
+		const a = performance.now();
+		await f();
+		trace.tasks++;
+		trace.maxWait = Math.max(trace.maxWait, Math.round(performance.now() - a));
+	};
 	const parallel = !!renderer.extensions?.get?.('KHR_parallel_shader_compile');
-	let target = await nextSceneTarget(scene, Math.min(1000, left()));
+	const how = parallel ? 'parallel' : 'spread';
+	/** @type {string | undefined} */
+	let cut;
+	// the main pass's target: known from an earlier frame, else the next one (within the budget)
+	let target = seen?.scene === scene ? seen?.target : undefined;
+	if (target !== undefined) watchTarget(scene);
+	else {
+		target = await nextSceneTarget(scene, Math.max(0, Math.min(1000, left() / 2))); // half: the rest compiles
+		remember(scene, target);
+	}
+	trace.target = Math.round(performance.now() - t0);
 	/** @type {any[]} */
 	const parts = [];
 	object.traverse((/** @type {any} */ o) => {
 		if ((o.isMesh || o.isSprite || o.isLine || o.isPoints) && o.material) parts.push(o);
 	});
+	let sliceEnd = 0;
 	for (const part of parts) {
-		await nextTask();
+		if (performance.now() >= sliceEnd) {
+			await step(nextTask);
+			if (left() <= 0) {
+				cut = 'compile';
+				break;
+			}
+			sliceEnd = performance.now() + STEP_MS;
+		}
 		if (renderer.getContext?.().isContextLost?.()) return { programs: 0, ready: false, how: 'lost' };
 		const prev = renderer.getRenderTarget();
 		if (target === undefined) target = prev;
@@ -94,6 +178,7 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 			if (renderer.getRenderTarget() !== prev) renderer.setRenderTarget(prev);
 		}
 	}
+	trace.compiled = Math.round(performance.now() - t0);
 	/** @type {Set<any>} */
 	const programs = new Set();
 	for (const part of parts) {
@@ -104,18 +189,36 @@ export async function warmPrograms(renderer, object, camera, scene, opts = {}) {
 		}
 	}
 	// wait for the driver's link (parallel compile) without blocking on it
-	while (parallel && left() > 0 && [...programs].some((p) => !p.isReady?.())) await new Promise((r) => setTimeout(r, 16));
-	let ready = true;
+	while (!cut && parallel && left() > 0 && [...programs].some((p) => !p.isReady?.())) await step(() => pause(Math.min(16, Math.max(0, left()))));
+	trace.linked = Math.round(performance.now() - t0);
+	let ready = !cut;
+	sliceEnd = 0;
 	for (const p of programs) {
 		if (parallel && !p.isReady?.()) {
 			ready = false;
 			continue; // still linking: its first draw waits, as it would have
 		}
-		await nextTask();
+		if (performance.now() >= sliceEnd) {
+			await step(nextTask);
+			if (left() <= 0) {
+				cut ??= 'use';
+				ready = false;
+				break;
+			}
+			sliceEnd = performance.now() + STEP_MS;
+		}
 		p.getUniforms?.(); // the first use: the info-log read and uniform lookup, out of the frame
 	}
-	return { programs: programs.size, ready, how: parallel ? 'parallel' : 'spread' };
+	trace.used = Math.round(performance.now() - t0);
+	return { programs: programs.size, ready, how, parts: parts.length, ...(cut ? { cut } : {}), trace };
 }
+
+/**
+ * joiner-avatar-delay: how long a peer's avatar may stay hidden for its warm (wall time). The 4090
+ * late-joiner run drew the avatar 1.9-2.2 s after approval without a warm; this keeps it within
+ * half a second of that however busy the page is.
+ */
+export const AVATAR_WARM_MS = 400;
 
 /** the lock stand-in, compiled once per page; kept referenced (a disposed material releases its program) @type {any} */
 let lockStand = null;
@@ -127,8 +230,10 @@ let lockStand = null;
  * warm (a peer who can draw an avatar can take an object).
  * @param {any} renderer @param {any} object @param {any} camera @param {any} scene
  * @param {(roots: any[], alpha: number) => void} fade the app's avatar fade (nearAvatars.fadeAvatar)
+ * @param {number} [since] when the avatar started waiting (performance.now): the module's own load
+ *   counts against AVATAR_WARM_MS too
  */
-export async function warmAvatar(renderer, object, camera, scene, fade) {
+export async function warmAvatar(renderer, object, camera, scene, fade, since = performance.now()) {
 	let mine = false;
 	const faded = {
 		apply() {
@@ -142,7 +247,7 @@ export async function warmAvatar(renderer, object, camera, scene, fade) {
 			if (mine) fade([object], 1);
 		}
 	};
-	const res = await warmPrograms(renderer, object, camera, scene, { timeoutMs: 3000, variants: [faded] });
+	const res = await warmPrograms(renderer, object, camera, scene, { timeoutMs: Math.max(0, AVATAR_WARM_MS - (performance.now() - since)), variants: [faded] });
 	if (!lockStand) warmLockStand(renderer, camera, scene).catch(() => {});
 	return res;
 }

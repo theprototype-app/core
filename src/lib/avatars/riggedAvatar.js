@@ -205,7 +205,7 @@ export function soleVertices(mesh, id) {
 export class RiggedAvatar {
 	/**
 	 * @param {string} peerId @param {AvatarLook} look
-	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void, warm?: (object: THREE.Object3D) => Promise<any>}} [hooks]
+	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void, warm?: (object: THREE.Object3D, since: number) => Promise<any>}} [hooks]
 	 */
 	constructor(peerId, look, hooks = {}) {
 		this.peerId = peerId;
@@ -276,9 +276,12 @@ export class RiggedAvatar {
 	async build(look) {
 		const id = look.character;
 		this.characterId = id;
+		/** joiner-avatar-delay: when each stage of the build ran (performance.now, debug) */
+		const at = { build: Math.round(performance.now()), loaded: 0, warm: 0, ready: 0 };
 		let gltf, clips;
 		try {
 			[gltf, clips] = await Promise.all([loadCharacter(id), loadClips()]);
+			at.loaded = Math.round(performance.now());
 		} catch (err) {
 			console.warn('[avatar] could not load', id, err);
 			return;
@@ -333,13 +336,17 @@ export class RiggedAvatar {
 		}
 		this.buildHead();
 		// joiner-avatar-precompile: link its programs before the first frame shows it (hidden until ready),
-		// so a new peer's avatar does not freeze the frame it appears in. Bounded inside the hook.
+		// so a new peer's avatar does not freeze the frame it appears in. Bounded inside the hook: joiner-avatar-delay,
+		// at most AVATAR_WARM_MS (warm.js) of wall time however busy the page is, then it shows regardless.
 		if (this.hooks.warm) {
+			at.warm = Math.round(performance.now());
 			try {
-				this.warmed = await this.hooks.warm(this.object);
+				this.warmed = await this.hooks.warm(this.object, at.warm);
 			} catch {}
 			if (this.disposed || this.characterId !== id || this.inst !== inst) return;
 		}
+		at.ready = Math.round(performance.now());
+		if (this.warmed) this.warmed.at = at;
 		this.ready = true;
 		this.hooks.onReady?.();
 	}

@@ -886,7 +886,10 @@ export function installDebugHooks(opts = {}) {
 		// 102-boot-diet-4: the object menu (+ the vector rows riding its chunk) through its loader, so a suite that sets
 		// objectContextMenu and reads the menu at once finds it rendered (`debugFirstUse` = 'cold': the real first use)
 		// (through the registry: an import() of a boot module from here gives it a boot group of its own, a new file)
-		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.()
+		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.(),
+		// editor-boot-room: the Sessions / Templates / Character / Generate windows (Menu.svelte's lazy MenuModals), so a
+		// suite that opens one and acts at once finds it mounted (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.menuModalsLazy?.load?.().catch(() => null)
 	]).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};

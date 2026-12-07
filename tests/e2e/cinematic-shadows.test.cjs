@@ -219,7 +219,8 @@ h.run(async () => {
 	};
 	await sleep(1500);
 	const still = await counted(3000);
-	console.log(`MEASURE static 3 s: frames ${still.frames} maps drawn ${still.drawn} skipped ${still.skipped} check ${(still.checkMs / Math.max(1, still.checks)).toFixed(3)} ms ${JSON.stringify(still.why)}`);
+	const leftOut = still.skipped; // shadow maps not redrawn (a MEASURE count, not a section of the test)
+	console.log(`MEASURE static 3 s: frames ${still.frames} maps drawn ${still.drawn} left out ${leftOut} check ${(still.checkMs / Math.max(1, still.checks)).toFixed(3)} ms ${JSON.stringify(still.why)}`);
 	h.check(still.frames >= 30, `3d the view ran its shadow check every frame (${still.frames} frames in 3 s)`);
 	h.check(still.drawn === 0, `3e nothing moved: no shadow map was drawn (${still.drawn} in ${still.frames} frames)`);
 	const moved = await counted(3000, () => move(page, post, [POST_HOME[0] + 0.5, POST_HOME[1], POST_HOME[2]]));

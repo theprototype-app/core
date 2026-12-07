@@ -32,7 +32,7 @@ vi.mock('$lib/ai/meshProviders.js', () => ({ meshGenReady: () => true, peerMeshL
 vi.mock('$lib/ai/meshJobs', () => ({ generateMesh: (/** @type {any} */ o) => (jobs.push(o), Promise.resolve()) }));
 
 import { createJoinGate, INVITE_LIMITS as L } from '../../src/lib/inviteLimits.js';
-import { createInvite, tokenOf, verifyInviteDial, isAgentPeer, resetInviteJoinGate, inviteJoinsPaused } from '../../src/lib/inviteStore.js';
+import { createInvite, tokenOf, verifyInviteDial, isAgentPeer, resetInviteJoinGate, inviteJoinsPaused, admittedAgent, admittedInviteOf, noteAdmittedLeft, inviteIdOf } from '../../src/lib/inviteStore.js';
 import { dialInvite } from '../../src/lib/inviteCore.js';
 import { handleMeshRelay, refuseReason, requestHostMesh, ACK_TIMEOUT_MS, ALLOW_WAIT_MS } from '../../src/lib/agent/meshRelay.js';
 const { clampPeerMeshLimit, PEER_MESH_LIMIT_DEFAULT } = /** @type {typeof import('../../src/lib/ai/meshProviders.js')} */ (
@@ -111,6 +111,26 @@ describe('verifyInviteDial', () => {
 		expect(isAgentPeer('person0001')).toBe(false);
 		expect(verifyInviteDial('claimant01', inv.dial('claimant01'), HOST, { kind: 'agent' }).ok).toBe(true);
 		expect(isAgentPeer('claimant01')).toBe(true);
+	});
+
+	it('settings-map-114: admittedAgent is the invite record\'s kind, never the dial\'s word, and only while that connection lasts', () => {
+		const person = mint('person');
+		expect(verifyInviteDial('claimant02', person.dial('claimant02'), HOST, { kind: 'agent' }).ok).toBe(true);
+		expect(isAgentPeer('claimant02')).toBe(true);
+		expect(admittedAgent('claimant02')).toBe(false);
+		expect(admittedInviteOf('claimant02')).toBe(null);
+		expect(admittedAgent('nobody00001')).toBe(false);
+		const agent = mint('agent');
+		expect(verifyInviteDial('quietagent2', agent.dial('quietagent2'), HOST, {}).ok).toBe(true);
+		expect(admittedAgent('QuietAgent2')).toBe(true);
+		expect(admittedInviteOf('quietagent2')).toBe(agent.record.id);
+		noteAdmittedLeft('quietagent2');
+		expect(admittedAgent('quietagent2')).toBe(false);
+		expect(admittedInviteOf('quietagent2')).toBe(null);
+		expect(inviteIdOf('quietagent2')).toBe(agent.record.id); // the Users row and the roles check keep theirs
+		// a new checked dial is a new row
+		expect(verifyInviteDial('quietagent2', agent.dial('quietagent2'), HOST, {}).ok).toBe(true);
+		expect(admittedAgent('quietagent2')).toBe(true);
 	});
 });
 

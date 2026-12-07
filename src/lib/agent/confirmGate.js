@@ -14,7 +14,7 @@ import { get } from 'svelte/store';
 import { peers, userdata, showToast, notificationActions, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
-import { isAgentPeer, inviteIdOf, invites } from '$lib/inviteStore';
+import { isAgentPeer, inviteIdOf, invites, admittedAgent, admittedInviteOf, noteAdmittedLeft } from '$lib/inviteStore';
 import { writable } from 'svelte/store';
 import { createTrust, TRUST_WORDS, TRUST_DURATIONS } from './trustCore.js';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
@@ -609,7 +609,7 @@ export function handleConfirmRelay(from, data) {
 		// settings-map-114: THE TRUST GATE. This tab's own book (trustCore), read with the peer id this tab's connection
 		// table gives and the tool's name against this tab's tables: a yes with no card while a grant of the host's
 		// stands. Nothing in `data` is read as trust. (The relay, Chat and reference questions returned above.)
-		const trusted = get(sessionHost) === null && isAgentPeer(from) ? trust.allows(from, data.tool) : null;
+		const trusted = get(sessionHost) === null && admittedAgent(from) ? trust.allows(from, data.tool) : null;
 		if (trusted) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: trusted.duration, ...(trusted.leftS !== undefined ? { until: trusted.leftS } : {}) });
 			return;
@@ -630,7 +630,7 @@ export function handleConfirmRelay(from, data) {
 		// settings-map-114: an invited agent's look question, in the host's own tab, can be allowed for a while: This
 		// task / 1 hour (the trust book; each ends in asking again). The wide level and the invite scope are set only
 		// in the AI window's Activity tab, never from a card an agent can make appear
-		const timed = kind && get(sessionHost) === null && isAgentPeer(from);
+		const timed = kind && get(sessionHost) === null && admittedAgent(from);
 		const forA = (/** @type {'task' | 'hour'} */ duration) => ({
 			label: duration === 'task' ? 'This task' : '1 hour',
 			action: () => {
@@ -682,8 +682,9 @@ function inviteLive(inviteId) {
 const trust = createTrust({
 	now: () => Date.now(),
 	mono: () => performance.now(),
-	isAgent: (id) => isAgentPeer(id),
-	inviteOf: (id) => inviteIdOf(id),
+	// who is an agent, and by which invite: this tab's own admission row for the peer's current connection
+	isAgent: (id) => admittedAgent(id),
+	inviteOf: (id) => admittedInviteOf(id),
 	inviteLive,
 	connected: (id) => !!(/** @type {any} */ (get(peers))?.connections?.[id]?.open),
 	nameOf: (id) => nameOf(id),
@@ -720,9 +721,9 @@ const iHost = () => get(sessionHost) === null && !agentRequested();
  * @returns {boolean} false = nothing was granted
  */
 export function trustGrant(peerId, what) {
-	if (!iHost() || !isAgentPeer(peerId)) return false;
+	if (!iHost() || !admittedAgent(peerId)) return false;
 	if (!what?.invite) return trust.grant('agent', peerId, what);
-	const inviteId = inviteIdOf(peerId);
+	const inviteId = admittedInviteOf(peerId);
 	return !!inviteId && trust.grant('invite', inviteId, what, peerId);
 }
 /** Revoke, at once: this agent's own grants (the card's "This session" answers too), and with `invite` its invite's
@@ -738,6 +739,18 @@ export function trustRevoke(peerId, what) {
 	return true;
 }
 /** Settings ▸ Privacy ▸ Revoke all */
+/**
+ * A peer's teardown ran (commandsHandler.handleDisconnected): its own grants and its pin go now, not at the book's
+ * next look, and its admission row stops counting. That teardown also runs for a relayed 'disconnected' message, so
+ * a peer whose connection this tab still holds open is left as it is.
+ * @param {string} peerId
+ */
+export function trustPeerLeft(peerId) {
+	const id = String(peerId || '').toLowerCase();
+	if (!id || /** @type {any} */ (get(peers))?.connections?.[id]?.open) return;
+	trust.peerLeft(id);
+	noteAdmittedLeft(id);
+}
 export function trustRevokeAll() {
 	trust.revokeAll();
 }
@@ -751,7 +764,7 @@ export function trustView(peerId) {
 	// the card's own "This session" answers (showGrants' guest rows) stand beside the book's
 	const session = grants.showGrants().filter((g) => g.guest === peerId).map((g) => String(g.what));
 	const text = session.length ? (v.agent.length || !v.invite.length ? (v.agent.length ? v.text + '; ' : 'Without asking: ') + session.map((w) => w + ', this session').join('; ') : v.text) : v.text;
-	return { ...v, session, text, standing: v.agent.length + session.length > 0, host: iHost() };
+	return { ...v, session, text, standing: v.agent.length + session.length > 0, host: iHost(), eligible: admittedAgent(peerId) };
 }
 /** the log, newest first */
 export const trustLog = () => trust.log();

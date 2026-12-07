@@ -24,13 +24,21 @@ vi.mock('../../src/stores/appStore.js', () => ({
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));
 vi.mock('$lib/connectionState', () => ({ sessionHost: hostStore }));
-vi.mock('$lib/inviteStore', () => ({ isAgentPeer: (id) => world.agents.has(id), inviteIdOf: (id) => world.inviteOf[id] ?? null, invites: invitesStore }));
+// isAgentPeer = what a peer says of itself (world.claims); admittedAgent = the host's own admission row (world.agents)
+vi.mock('$lib/inviteStore', () => ({
+	isAgentPeer: (id) => world.agents.has(id) || !!world.claims?.has(id),
+	inviteIdOf: (id) => world.inviteOf[id] ?? null,
+	invites: invitesStore,
+	admittedAgent: (id) => world.agents.has(id) && !world.left?.has(id),
+	admittedInviteOf: (id) => (world.agents.has(id) && !world.left?.has(id) ? (world.inviteOf[id] ?? null) : null),
+	noteAdmittedLeft: (id) => world.left?.add(id)
+}));
 vi.mock('$lib/debugHookRegistry.js', () => ({ registerDebugHook: () => {} }));
 vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => world.agentPage }));
 vi.mock('$lib/connector/connectorStore.js', () => ({ connectorState: writable({ who: 'Claude' }) }));
 
 import * as grants from '../../src/lib/ai/showGrants.js';
-import { handleConfirmRelay, trustGrant, trustRevoke, trustRevokeAll, trustStopped, trustView, trustLog, resetTrustForTest } from '../../src/lib/agent/confirmGate.js';
+import { handleConfirmRelay, trustGrant, trustRevoke, trustRevokeAll, trustStopped, trustView, trustLog, trustPeerLeft, resetTrustForTest } from '../../src/lib/agent/confirmGate.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 import { HOUR_MS, TASK_IDLE_MS } from '../../src/lib/agent/trustCore.js';
 
@@ -56,6 +64,8 @@ beforeEach(() => {
 	sent = { bot1: [], bot2: [], ana: [] };
 	world.agents = new Set(['bot1', 'bot2']);
 	world.inviteOf = { bot1: 'inv1', bot2: 'inv1' };
+	world.claims = new Set();
+	world.left = new Set();
 	world.agentPage = false;
 	hostStore.set(null);
 	invitesStore.set([{ id: 'inv1', label: 'Build crew', revoked: false, expiresAt: Date.now() + 24 * HOUR_MS, createdAt: Date.now(), uses: [], maxUses: 5 }]);
@@ -208,6 +218,44 @@ describe('per invite, revoke, leaving', () => {
 		peersStore.set({ peer: { id: 'host' }, connections: all });
 		expect(ask('bot1', 'set_sky', { kind: 'sky' })).toBe(undefined);
 		expect(trustLog().map((l) => l.text)).toContain('Builder: back to asking (it left)');
+	});
+	it('an agent whose connection closed and opened again before the book looked: its grant is gone at once', () => {
+		trustGrant('bot1', { level: 'all', duration: 'session' });
+		const all = { ...peersStoreValue().connections };
+		const { bot1, ...rest } = all;
+		peersStore.set({ peer: { id: 'host' }, connections: rest });
+		trustPeerLeft('bot1');
+		peersStore.set({ peer: { id: 'host' }, connections: all }); // no timer ran in between
+		world.left.delete('bot1'); // it proved its invite again
+		expect(ask('bot1', 'set_sky', { kind: 'sky' })).toBe(undefined);
+		expect(trustLog().map((l) => l.text)).toContain('Builder: back to asking (it left)');
+	});
+	it('a relayed leave for a peer this tab still holds open changes nothing', () => {
+		trustGrant('bot1', { level: 'all', duration: 'session' });
+		trustPeerLeft('bot1');
+		expect(ask('bot1', 'set_sky', { kind: 'sky' })?.allow).toBe(true);
+	});
+	it('a peer that only SAYS it is an agent gets the plain card and no grant, alone or by an invite', () => {
+		world.claims.add('ana');
+		world.inviteOf.ana = 'inv1';
+		trustGrant('bot1', { level: 'all', duration: 'session', invite: true });
+		expect(ask('bot2', 'set_sky', { kind: 'sky' })?.allow).toBe(true);
+		expect(ask('ana', 'set_sky', { kind: 'sky' })).toBe(undefined);
+		expect(labels()).not.toContain('This task');
+		expect(labels()).not.toContain('1 hour');
+		expect(trustGrant('ana', { level: 'all', duration: 'session' })).toBe(false);
+		expect(trustGrant('ana', { level: 'all', duration: 'session', invite: true })).toBe(false);
+		expect(trustView('ana').eligible).toBe(false);
+	});
+	it('an admission row from before the peer left does not count for the invite when the same id is back another way', () => {
+		trustGrant('bot1', { level: 'all', duration: 'session', invite: true });
+		const all = { ...peersStoreValue().connections };
+		const { bot2, ...rest } = all;
+		peersStore.set({ peer: { id: 'host' }, connections: rest });
+		trustPeerLeft('bot2');
+		peersStore.set({ peer: { id: 'host' }, connections: all }); // back, with no new admission row
+		expect(ask('bot2', 'set_sky', { kind: 'sky' })).toBe(undefined);
+		expect(ask('bot1', 'set_sky', { kind: 'sky' })?.allow).toBe(true);
 	});
 });
 function peersStoreValue() {

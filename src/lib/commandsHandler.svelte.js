@@ -380,6 +380,8 @@ export function handleDisconnected(peerId) {
     users = users.filter(u => u[0] !== peerId);
     // 107b G1: what the host let this guest's assistant do for the session goes with them
     import('$lib/ai/showGrants.js').then((m) => m.dropGuest(peerId)).catch(() => {});
+    // settings-map-114: so does what the host's trust book holds for it
+    import('$lib/agent/confirmGate.js').then((m) => m.trustPeerLeft(peerId)).catch(() => {});
     userdata.set(users);
     userdata.update((value) => value);
     // release every remote lock this peer held, keyed by peer id (the checkLocks

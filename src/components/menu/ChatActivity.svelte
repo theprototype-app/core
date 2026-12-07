@@ -109,7 +109,9 @@
 							{#if t.standing || t.invite.length}
 								<Button data-trust-revoke={r.id} variant="outline" size="sm" aria-label={'Revoke what ' + r.name + ' may do without asking'} onclick={() => G?.trustRevoke(r.id)}>Revoke</Button>
 							{/if}
-							<Button data-trust-open={r.id} variant="ghost" size="sm" aria-expanded={openFor === r.id} onclick={() => (openFor = openFor === r.id ? '' : r.id)}>Allow…</Button>
+							{#if t.eligible}
+								<Button data-trust-open={r.id} variant="ghost" size="sm" aria-expanded={openFor === r.id} onclick={() => (openFor = openFor === r.id ? '' : r.id)}>Allow…</Button>
+							{/if}
 						</div>
 						{#if openFor === r.id}
 							<div class="flex flex-wrap items-center gap-1 text-xs">

@@ -219,7 +219,7 @@ export function listInvites(list = get(invites), now = Date.now()) {
 
 // ---------------------------------------------------------------- host: checking dials
 
-/** @typedef {{ inviteId: string, role: 'view'|'edit', kind: string, meta: any, at: number }} InviteGrant */
+/** @typedef {{ inviteId: string, role: 'view'|'edit', kind: string, meta: any, at: number, byAgentInvite?: boolean, left?: boolean }} InviteGrant */
 /** peers admitted by invite this session @type {Map<string, InviteGrant>} */
 const grants = new Map();
 /** how each peer got in: 'invite' | 'approval' | 'guest' (55-people's profile card) @type {Map<string, string>} */
@@ -273,7 +273,7 @@ export function verifyInviteDial(peerId, meta, hostId, who = {}) {
 	const kind = record.kind === 'agent' || who.kind === 'agent' ? 'agent' : 'person';
 	if (kind === 'agent') dialKinds.set(id, 'agent');
 	if (!again) updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { name: who.name, kind }) : r)));
-	grants.set(id, { inviteId: record.id, role: record.role, kind, meta, at: Date.now() });
+	grants.set(id, { inviteId: record.id, role: record.role, kind, meta, at: Date.now(), byAgentInvite: record.kind === 'agent' });
 	noteJoinedVia(id, 'invite');
 	if (again) notify();
 	return { ok: true, role: record.role, kind: record.kind, again, inviteId: record.id };
@@ -306,7 +306,7 @@ export function grantFromReview(peerId, hostId) {
 	const kind = record.kind === 'agent' || dial.kind === 'agent' ? 'agent' : 'person';
 	if (kind === 'agent') dialKinds.set(id, 'agent');
 	updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { kind, review: true }) : r)));
-	grants.set(id, { inviteId: record.id, role, kind, meta: dial.meta, at: dial.at });
+	grants.set(id, { inviteId: record.id, role, kind, meta: dial.meta, at: dial.at, byAgentInvite: record.kind === 'agent' });
 	noteJoinedVia(id, 'invite');
 	return role;
 }
@@ -364,6 +364,30 @@ export function inviteGrantFor(peerId) {
 /** a peer left: its grant goes (a re-dial proves again) — the use stays spent @param {string} peerId */
 export function dropInviteGrant(peerId) {
 	grants.delete(String(peerId || '').toLowerCase());
+}
+
+/**
+ * settings-map-114: did THIS host let this peer in by an AGENT invite, on its current connection? Reads only the
+ * admission row this tab wrote when the proof checked out (the invite record's own kind): no roster row, no kind a
+ * dial declares. A row whose peer has left since (`noteAdmittedLeft`) is no longer current; the next checked dial
+ * writes a new one. The trust book (agent/confirmGate) asks this, nothing else does.
+ * @param {string} peerId
+ */
+export function admittedAgent(peerId) {
+	const g = grants.get(String(peerId || '').toLowerCase());
+	return !!g && g.byAgentInvite === true && !g.left;
+}
+
+/** the agent invite of `admittedAgent`, or null @param {string} peerId @returns {string | null} */
+export function admittedInviteOf(peerId) {
+	return admittedAgent(peerId) ? (grants.get(String(peerId || '').toLowerCase())?.inviteId ?? null) : null;
+}
+
+/** this peer's connection ended: its admission row stops counting for `admittedAgent` (the row itself stays, for the
+ * roles check and the Users row) @param {string} peerId */
+export function noteAdmittedLeft(peerId) {
+	const g = grants.get(String(peerId || '').toLowerCase());
+	if (g) g.left = true;
 }
 
 /** the invite a peer came in by (for Users: "Revoke invite" on its row) @param {string} peerId */

@@ -27,7 +27,7 @@
 				"properties": {
 					"flow": {
 						"type": "string",
-						"description": "optional: read one flow graph (\"scene\" or an object uuid) page by page instead of the scene summary"
+						"description": "optional: read one flow graph (\"scene\", an object uuid or its exact name) page by page instead of the scene summary"
 					},
 					"page": {
 						"type": "number",
@@ -7893,7 +7893,7 @@
 		{
 			"name": "create_flow_nodes",
 			"title": "Add behaviour (flow) nodes",
-			"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\", an object uuid or an object name (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7974,7 +7974,7 @@
 				"properties": {
 					"graph": {
 						"type": "string",
-						"description": "\"scene\" or an object uuid"
+						"description": "\"scene\", an object uuid or its exact name"
 					},
 					"updates": {
 						"type": "array",
@@ -10446,7 +10446,7 @@
 					"type": "object",
 					"properties": {
 						"flow": {
-							"description": "optional: read one flow graph (\"scene\" or an object uuid) page by page instead of the scene summary"
+							"description": "optional: read one flow graph (\"scene\", an object uuid or its exact name) page by page instead of…"
 						},
 						"page": {
 							"description": "with flow: which page (1-based)"
@@ -14263,7 +14263,7 @@
 			{
 				"name": "create_flow_nodes",
 				"title": "Add behaviour (flow) nodes",
-				"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) belong in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. All of it: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\", an object uuid or an object name (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) belong in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. All of it: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14331,7 +14331,7 @@
 					"type": "object",
 					"properties": {
 						"graph": {
-							"description": "\"scene\" or an object uuid"
+							"description": "\"scene\", an object uuid or its exact name"
 						},
 						"updates": {
 							"type": "array",

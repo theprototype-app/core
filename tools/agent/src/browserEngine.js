@@ -334,6 +334,7 @@ export class BrowserEngine extends EventEmitter {
 		this.bootTimeout = opts.bootTimeout || BOOT_TIMEOUT;
 		/** how long a tool call waits for the page (above the page's own 155 s); injectable for tests */
 		this.execDeadlineMs = opts.execDeadlineMs ?? EXEC_DEADLINE_MS;
+		this.toolsLoadMs = opts.toolsLoadMs; // flow-text-newlines: the wait for tools a module adds late (default 10 s)
 		this.verbose = !!opts.verbose;
 		this._launch = opts.launch || ((o) => launchChromium(o));
 		/** @type {'idle'|'launching'|'loading'|'ready'|'failed'|'closed'} */
@@ -401,6 +402,7 @@ export class BrowserEngine extends EventEmitter {
 			const files = await this.page.evaluate(agentFilesSetting).catch(() => null);
 			const filesNote = filesSettingNote(files);
 			if (filesNote) console.error('[agent] ' + filesNote);
+			await this._waitToolsLoaded();
 			this.state = 'ready';
 			this.log('agent API ' + this.apiVersion + ' ready');
 			this.emit('ready');
@@ -409,6 +411,26 @@ export class BrowserEngine extends EventEmitter {
 			this.error = firstLine(e);
 			await this._closeBrowser();
 			throw new Error(this.error); // the first line, token redacted: a navigation error names the URL
+		}
+	}
+
+	/**
+	 * flow-text-newlines: the page adds some tools once a module loads (create_behaviour / edit_behaviour); a client
+	 * that reads tools/list once (claude.ai, a lab runner) would never see them. Wait while the page's status names a
+	 * missing tool whose reason starts with "loading", at most `toolsLoadMs` (default 10 s); then go on either way.
+	 */
+	async _waitToolsLoaded() {
+		const until = Date.now() + (Number(this.toolsLoadMs) || 10000);
+		for (;;) {
+			const loading = await this.page
+				.evaluate(async () => {
+					const s = await /** @type {any} */ (window).tpAgent.status?.();
+					return (s?.missingTools ?? []).filter((/** @type {any} */ m) => /^loading\b/.test(String(m?.reason ?? ''))).map((/** @type {any} */ m) => m.name);
+				})
+				.catch(() => []);
+			if (!loading.length) return;
+			if (Date.now() >= until) return this.log('still loading after the wait: ' + loading.join(', ') + ' (the tool list grows when they are in)');
+			await new Promise((r) => setTimeout(r, 200));
 		}
 	}
 

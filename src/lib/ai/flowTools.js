@@ -31,7 +31,7 @@ import { createJoint } from '$lib/joints';
 import { bodyTuningPatch, jointKindOf } from '$lib/physicsTuning.js'; // 102b
 import { scriptNodeWarnings } from './scriptNotes.js';
 import { isGroupId, normalizeCollidesWith } from '$lib/collisionGroups'; // 36 X5
-import { parseGraphText } from '$lib/graphText';
+import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
 import { scriptInputs, scriptOutputs } from '$lib/scriptIO';
 import { edgeHandleProblems, edgeTypeProblem, knownInputs, knownMapOutputs } from './edgeHandles.js';
 import { lockSkip } from './lockNote.js';
@@ -39,6 +39,9 @@ import { activeAiConfig } from './providers.js';
 import { matchNodeType } from './nodeTypeMatch.js';
 import { describeNodeTypes, paramsOf, paramValue } from './nodeTypesCore.js';
 import { ensureNodeDocs } from '$lib/nodeDocsLazy.js'; // the manual loads on first use, not in the boot
+import { behaviourHost } from './aiExtensions.js'; // flow-text-newlines: recipes say when create_behaviour is not here
+import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
+import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
 import * as THREE from 'three';
@@ -46,7 +49,7 @@ import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
 // 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
-import { graphNameRefusal, crossGraphEdgeText, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
+import { graphNameRefusal, crossGraphEdgeText, dottedEdge, MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
@@ -408,6 +411,7 @@ export async function describeNodeTypesTool(args, opts) {
 function describeNodeTypesAnswer(args, opts, nodeDoc) {
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
+		...(behaviourHost() ? {} : { behaviourGap: behavioursLoading() ? BEHAVIOURS_LOADING : 'code behaviours did not load in this page' }),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),
 		doc: (t) => nodeDoc(t),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;
@@ -517,7 +521,10 @@ export function createFlowNodesTool(args, opts) {
 	if (edgeSpecs.length) {
 		const graphNodes = graphOf(graphId)?.nodes ?? [];
 		const inGraph = new Set(graphNodes.map((/** @type {any} */ n) => n.id));
-		for (const e of edgeSpecs) {
+		/** @param {string} id */
+		const knownEnd = (id) => !!refIds[id] || inGraph.has(id) || !!findNodeAnyGraph((/** @type {any} */ n) => n.id === id);
+		for (const spec of edgeSpecs) {
+			const e = dottedEdge(spec, knownEnd); // flow-text-newlines (3): to: "<id>.hit" = to "<id>", toHandle "hit"
 			const source = refIds[e?.from] ?? (inGraph.has(e?.from) ? e.from : null);
 			const target = refIds[e?.to] ?? (inGraph.has(e?.to) ? e.to : null);
 			if (!source || !target) {
@@ -590,6 +597,7 @@ export function createFlowNodesTool(args, opts) {
 			scriptNodeWarnings(n.data, { unwired: graphId === SCENE_GRAPH && !graphOf(graphId)?.edges.some((/** @type {any} */ e) => e.source === n.id) })
 		);
 	scriptNotes.push(...edgeNotes); // 2.0-n3b: a latch / counter into an event input fires on every change
+	if ('note' in fromText && fromText.note) scriptNotes.unshift(fromText.note); // flow-text-newlines
 	return {
 		graph: graphId,
 		created,
@@ -617,15 +625,27 @@ export function createFlowNodesTool(args, opts) {
  * its label + params its data (buildNodeData then lays the catalog defaults under them, so a
  * line need only say what differs); an edge line becomes {from, to, fromHandle, toHandle}.
  * Positions and classes in the text are ignored — the tool lays new nodes out itself.
+ * flow-text-newlines: a one-line text with literal `\n` (backslash, n) between its lines is read as
+ * those lines (unescapeLineBreaks says why that is unambiguous) and the answer says so in `note`.
  * @param {any} text
- * @returns {{nodes: any[], edges: any[]} | {error: string}}
+ * @returns {{nodes: any[], edges: any[], note?: string} | {error: string}}
  */
 function textToSpecs(text) {
 	if (text === undefined || text === null || text === '') return { nodes: [], edges: [] };
 	if (typeof text !== 'string') return { error: 'text must be a string of graph lines' };
-	const { graphs, order, errors } = parseGraphText(text);
+	const fixed = unescapeLineBreaks(text);
+	const note = fixed.unescaped
+		? 'text had no line breaks, only the two characters \\n: read those ' + fixed.unescaped + ' as line breaks (send real line breaks next time)'
+		: '';
+	const { graphs, order, errors } = parseGraphText(fixed.text);
 	if (errors.length)
-		return { error: 'could not read the graph text: ' + errors.slice(0, 5).map((e) => e.message).join('; ') };
+		return {
+			error:
+				'could not read the graph text: ' +
+				errors.slice(0, 5).map((e) => e.message).join('; ') +
+				// flow-text-newlines: a text with real line breaks AND a literal \n is not rewritten (which one was meant is unknowable)
+				(!fixed.unescaped && /[\r\n]/.test(text) && /^[^"]*\\n/m.test(text) ? ' (the text has the two characters \\n outside a "string": end each line with a real line break instead)' : '')
+		};
 	const nodes = [];
 	const edges = [];
 	for (const key of order) {
@@ -643,7 +663,7 @@ function textToSpecs(text) {
 			});
 		}
 	}
-	return { nodes, edges };
+	return { nodes, edges, ...(note ? { note } : {}) };
 }
 
 /**

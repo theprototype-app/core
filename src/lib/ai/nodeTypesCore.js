@@ -20,7 +20,8 @@ export const MAX_TYPES = 12;
  *   output: (type: string) => string,
  *   namedOutputs: (type: string) => {name: string, type: string}[],
  *   match: (raw: any) => string | null,
- *   codeView?: boolean
+ *   codeView?: boolean,
+ *   behaviourGap?: string
  * }} NodeTypeSource
  */
 
@@ -132,7 +133,7 @@ export function codeShape(type, params, inputs, output) {
  */
 export function describeNodeTypes(args, src) {
 	// 2.0-n3b step 3: the six recipes (behaviour vs nodes) — `recipe: true` lists them, a name gives its steps
-	if (args?.recipe !== undefined && args?.recipe !== false && args?.recipe !== null) return recipeAnswer(args.recipe === true ? '' : args.recipe);
+	if (args?.recipe !== undefined && args?.recipe !== false && args?.recipe !== null) return recipeAnswer(args.recipe === true ? '' : args.recipe, src?.behaviourGap);
 	const groupOf = new Map();
 	for (const g of src.vocabulary) for (const t of g.types) groupOf.set(t, g.group);
 	const raw = Array.isArray(args?.types) ? args.types : typeof args?.types === 'string' ? [args.types] : [];

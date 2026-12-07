@@ -41,6 +41,27 @@ function splitEnd(v) {
 	return at < 0 ? [s, null] : [s.slice(0, at), s.slice(at + 1) || null];
 }
 
+/**
+ * flow-text-newlines (3): create_flow_nodes' edges [{from, to}] with a handle written into the id, `to: "<id>.hit"` (the
+ * text form's `a.out -> b.in`, which small models carry over). An end that names no node as a whole but whose part
+ * before its FIRST dot does is split into the id and the handle; an explicit fromHandle / toHandle wins, and an end that
+ * matches as a whole is never split (a ref may hold a dot). Node ids are uuids, which hold no dot.
+ * @param {any} e the edge spec @param {(id: string) => boolean} known a ref or a node id, in any graph
+ * @returns {any} the spec, split where that names a node (the same object when nothing changes)
+ */
+export function dottedEdge(e, known) {
+	if (!e || typeof e !== 'object') return e;
+	/** @type {any} */ let out = e;
+	for (const [end, hk] of /** @type {const} */ ([['from', 'fromHandle'], ['to', 'toHandle']])) {
+		const v = e[end];
+		if (typeof v !== 'string' || !v.includes('.') || known(v)) continue;
+		const [id, handle] = splitEnd(v);
+		if (!id || !known(id)) continue;
+		out = { ...out, [end]: id, ...(handle && !str(e[hk]) ? { [hk]: handle } : {}) };
+	}
+	return out;
+}
+
 /** @param {any} v @returns {string | null} */
 const str = (v) => (typeof v === 'string' && v ? v : null);
 

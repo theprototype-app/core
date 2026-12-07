@@ -6,7 +6,7 @@
 // and QUIET MODE (T7) — an agent page is nobody's screen, so the prompts a person would answer are
 // either answered "not now" (nudges) or kept as offers the agent can read and press (questions).
 
-import { loadBehaviours } from '../behaviours/load.js'; // 102-boot-diet (a leaf)
+import { loadBehaviours, behavioursLoading } from '../behaviours/load.js'; // 102-boot-diet (a leaf)
 import { get } from 'svelte/store';
 import { createAgentCore, missingModulesFrom, viewerRefusal } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
@@ -713,6 +713,7 @@ export function createTpAgent(extra = {}) {
 				meshHost: hostMeshReady(),
 				hostKnown: !!get(sessionHost),
 				behaviours: !!behaviourHost(),
+				behavioursLoading: !behaviourHost() && behavioursLoading(),
 				personTab: !!extra.connector
 			}),
 		missingModules: () => missingModulesFrom(get(peerModuleVersions), openPeerIds(), moduleVersions()),

@@ -95,12 +95,26 @@ export const RECIPES = [
 
 /**
  * describe_node_types {recipe}: '' / true = the list (name + when), a name = that recipe's steps.
- * @param {any} which @returns {any}
+ * @param {any} which @param {string} [gap] flow-text-newlines: why create_behaviour is not in the caller's tools (none = it is) @returns {any}
  */
-export function recipeAnswer(which) {
+export function recipeAnswer(which, gap) {
 	const name = typeof which === 'string' ? which.trim().toLowerCase() : '';
-	if (!name) return { rule: RECIPE_RULE, recipes: RECIPES.map((r) => ({ name: r.name, when: r.when })), next: 'pass recipe:"<name>" for its steps' };
+	const note = gap ? behaviourGapNote(gap) : null;
+	if (!name)
+		return { rule: RECIPE_RULE, recipes: RECIPES.map((r) => ({ name: r.name, when: r.when })), next: 'pass recipe:"<name>" for its steps', ...(note ? { note } : {}) };
 	const r = RECIPES.find((x) => x.name === name);
 	if (!r) return { error: 'no recipe "' + String(which).slice(0, 40) + '". Recipes: ' + RECIPES.map((x) => x.name).join(', ') };
-	return { recipe: r.name, when: r.when, steps: r.steps, ...(r.rule === false ? {} : { rule: RECIPE_RULE }) };
+	const names = note && r.steps.some((s) => /\bcreate_behaviour\b/.test(s));
+	return { recipe: r.name, when: r.when, steps: r.steps, ...(r.rule === false ? {} : { rule: RECIPE_RULE }), ...(names ? { note } : {}) };
+}
+
+/**
+ * flow-text-newlines: a recipe answer to a caller whose tools lack create_behaviour says so, instead of sending it to a
+ * tool it does not have ("unknown tool create_behaviour" in the tool-map runs).
+ * @param {string} gap the missingTools reason for create_behaviour
+ */
+export function behaviourGapNote(gap) {
+	return /^loading\b/.test(gap)
+		? 'create_behaviour is not in your tools yet (code behaviours are still loading in this page): list the tools again in a moment, then follow the steps'
+		: 'create_behaviour is not in your tools here (' + gap + '): do the rule part with a script node (create_flow_nodes) instead, and wire it the same way';
 }

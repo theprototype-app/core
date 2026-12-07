@@ -568,6 +568,7 @@
 		"agent-chat-window": 480,
 		"agent-coerce-113": 60,
 		"agent-tool-gaps": 60,
+		"flow-text-newlines": 60,
 		"agent-conformance": 200,
 		"agent-context-110": 18,
 		"agent-data-eyes-110": 25,

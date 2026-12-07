@@ -419,6 +419,8 @@ export function createBridgeServer(opts) {
 				name = r.tool;
 				a = r.args;
 			}
+			// flow-text-newlines: a tool the page added since the last read (a module that loaded late) is not unknown
+			if (!hostTools.some((t) => t.name === name)) await refreshTools();
 			if (!hostTools.some((t) => t.name === name)) {
 				// basic-profile-fix: a made-up name gets the one real name to use, in one line
 				const near = engineReady() ? nearestTool(name, [...reserved, ...hostTools.map((t) => t.name)]) : null;

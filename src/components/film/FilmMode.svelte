@@ -48,7 +48,7 @@
 	import { openTimeline } from '$lib/timelineOpen';
 	import { recordingOpen, setRecordingPrefs, exportJob } from '$lib/recording/recordingStores.js';
 	import { tipShown, dismissTip, TIP_FILM } from '$lib/tips.js';
-	import { MIN_DURATION, MAX_DURATION } from '$lib/recording/recordingCore.js';
+	import { MIN_DURATION, MAX_DURATION } from '$lib/recording/recordingPrefs.js';
 	import { filmShots, shotKind, shotName, renameShot, trimShot, deleteShot, restoreShot, exportPlanFor, exportLabel } from '$lib/film/filmTake';
 	import { sequences, activeSequence } from '$lib/sequences';
 	import { registerDebugHook } from '$lib/debugHooks';

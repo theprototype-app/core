@@ -7,7 +7,7 @@
 // trimmed length at the game's own speed.
 import { createSink } from '../recording/exportSinks.js';
 import { exportPlan } from '../recording/videoExportCore.js';
-import { coerceRecordingPrefs } from '../recording/recordingCore.js';
+import { coerceRecordingPrefs } from '../recording/recordingPrefs.js';
 import { sinkHasRoom } from '../recording/frameClock.js';
 import { exportCaps } from '../recording/offlineRender.js';
 import { resampleFrames, momentFileName, momentAudioSlice } from './momentCore.js';

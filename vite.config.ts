@@ -429,6 +429,11 @@ export default defineConfig({
 						// sync (a peer's document merged, undo as a delta) left both boots (sequenceBoot is their door); they load together with the scene's first
 						// sequence (flowRuntime primes the player after boot for the Play Sequence node). ONE lazy file. Plain JS only.
 						{ name: 'sequence-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](sequencePlayer|sequenceSync|sequenceMergeJoin|sequenceEval)\.js$/ },
+						// boot-diet-196 (files: group, never add): plain-JS halves that left both boots and load on first use -- the field
+						// clipboard's text forms (a field's first hover / press / menu), the glTF look-animation writer (the first glTF
+						// export), the recorder's sizes / camera paths / container (a recording or video export starts) and the bake
+						// budget / signatures (a bake runs or a baked scene applies). Small, so ONE lazy file (4 files -> 1).
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|gltfLookExport|gltfLookPointers|recording[\\/]recordingCore|bake[\\/]bakeRecordCore)\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

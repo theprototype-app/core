@@ -4,7 +4,7 @@
 // graph.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
-import { coerceRecordingPrefs } from './recordingCore.js';
+import { coerceRecordingPrefs } from './recordingPrefs.js'; // boot-diet-196: the boot half
 
 /** the Recording dialog is open @type {import('svelte/store').Writable<boolean>} */
 export const recordingOpen = writable(false);

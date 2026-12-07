@@ -39,7 +39,7 @@
 	import { importSettings } from '$lib/importSettings';
 	// 78-int PL1: a bake moves only texture memory, so the Frame block names it ("none" unbaked)
 	import { bakeRecord, bakeShown } from '$lib/sceneBake';
-	import { bakedLightLine } from '$lib/bake/bakeRecordCore.js';
+	import { bakedLightLine } from '$lib/bake/bakeRecord.js'; // boot-diet-196: the boot half
 
 	// 78 PL11: a phone reads frames against its own limits (the footer dot's rule)
 	const phoneNow = isPhoneDevice();

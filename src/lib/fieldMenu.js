@@ -41,10 +41,12 @@ import { keyLabel, keyText } from './keyLabel.js'; // mac-shortcut-labels: the o
 let C = null;
 /** @type {Promise<typeof import('./fieldClipboard.js')> | null} */
 let loadingC = null;
-/** the clipboard text forms, loaded once (a failed load retries on the next use) */
-export function loadFieldClipboard() {
+/** the clipboard text forms, loaded once (a failed load retries on the next use)
+ *  @param {boolean} [quiet] a warm-up nobody asked for: a chunk failure stays silent ($lib/chunkReload) */
+export function loadFieldClipboard(quiet = false) {
 	if (C) return Promise.resolve(C);
-	return (loadingC ??= quietly(() => import('./fieldClipboard.js')).then(
+	const load = () => import('./fieldClipboard.js');
+	return (loadingC ??= (quiet ? quietly(load) : load()).then(
 		(m) => (C = m),
 		(err) => {
 			loadingC = null;
@@ -52,7 +54,7 @@ export function loadFieldClipboard() {
 		}
 	));
 }
-const warmClip = () => void loadFieldClipboard().catch(() => {});
+const warmClip = () => void loadFieldClipboard(true).catch(() => {});
 
 export const fieldMenu = writable(/** @type {{x: number, y: number, items: any[]} | null} */ (null));
 

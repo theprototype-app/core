@@ -76,6 +76,8 @@ describe('retryImport', () => {
 		expect(id).toBe(chunk.STALE_TOAST_ID);
 		expect(message).toMatch(/^A new version is ready – Reload/);
 		expect(actions.map((a) => a.label)).toEqual(['Reload']);
+		// play-reload-card: Play hides every toast, so the same card is queued for PlayNotices (opts.play) -- once
+		expect(toasts[0][5]).toEqual({ play: 'refresh-cw' });
 		expect(history.map((a) => a[0])).toEqual([message]);
 		// 80a-fix4-ui aa: one deploy, ONE reload prompt — the notice takes the update card's place, and a later
 		// update check sees the prompt is up

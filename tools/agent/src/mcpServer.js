@@ -285,6 +285,8 @@ export function createBridgeServer(opts) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
 			}
+			// flow-text-newlines: a tool the page added since the last read (a module that loaded late) is not unknown
+			if (!hostTools.some((t) => t.name === name)) await refreshTools();
 			if (!hostTools.some((t) => t.name === name)) {
 				return textResult({ error: 'unknown tool: ' + name, note: engineReady() ? 'call status for the tools this session offers' : 'the scene tools appear once connected' }, true);
 			}

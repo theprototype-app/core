@@ -61,3 +61,38 @@ describe('create_flow_nodes uses it', () => {
 		expect(src).toMatch(/if \('note' in fromText && fromText\.note\) scriptNotes\.unshift\(fromText\.note\);/);
 	});
 });
+
+import { missingToolsFor, BEHAVIOURS_LOADING } from '../../src/lib/agent/toolPolicy.js';
+import { recipeAnswer, behaviourGapNote } from '../../src/lib/ai/recipes.js';
+
+// (2) "unknown tool create_behaviour" in one run, create_behaviour working in the next on the same profile: the page lists
+// the behaviour tools only once code behaviours have loaded, and a client that read the list before that never saw them
+describe('(2) create_behaviour while code behaviours load', () => {
+	const facts = { meshLocal: true, meshHost: false, hostKnown: false, physics: true, behaviours: false };
+	it('status says "loading" while they load, not "not in this build" (the bridge waits on that word)', () => {
+		const loading = missingToolsFor({ ...facts, behavioursLoading: true }).filter((m) => m.name.endsWith('_behaviour'));
+		expect(loading.map((m) => m.name)).toEqual(['create_behaviour', 'edit_behaviour']);
+		expect(loading[0].reason).toBe(BEHAVIOURS_LOADING);
+		expect(loading[0].reason).toMatch(/^loading\b/);
+		expect(missingToolsFor(facts).find((m) => m.name === 'create_behaviour')?.reason).toMatch(/not available in this build/);
+		expect(missingToolsFor({ ...facts, behaviours: true, behavioursLoading: true }).some((m) => m.name === 'create_behaviour')).toBe(false);
+	});
+	it('a recipe whose steps name create_behaviour says so when the caller lacks it; one without it does not', () => {
+		const withTool = recipeAnswer('touch-behaviour');
+		expect(withTool.note).toBeUndefined();
+		const loading = recipeAnswer('touch-behaviour', BEHAVIOURS_LOADING);
+		expect(loading.steps.join(' ')).toMatch(/create_behaviour/);
+		expect(loading.note).toMatch(/not in your tools yet .*still loading/);
+		expect(recipeAnswer('touch-behaviour', 'code behaviours did not load in this page').note).toMatch(/script node \(create_flow_nodes\)/);
+		expect(behaviourGapNote('x')).not.toMatch(/still loading/);
+		expect(recipeAnswer('', BEHAVIOURS_LOADING).note).toMatch(/not in your tools yet/); // the list too
+	});
+	it('the page and describe_node_types are wired to it (red without the wiring)', () => {
+		const tp = readFileSync(new URL('../../src/lib/agent/tpAgent.js', import.meta.url), 'utf8');
+		expect(tp).toContain('behavioursLoading: !behaviourHost() && behavioursLoading(),');
+		const ft = readFileSync(new URL('../../src/lib/ai/flowTools.js', import.meta.url), 'utf8');
+		expect(ft).toMatch(/behaviourHost\(\) \? \{\} : \{ behaviourGap: behavioursLoading\(\) \? BEHAVIOURS_LOADING/);
+		const nt = readFileSync(new URL('../../src/lib/ai/nodeTypesCore.js', import.meta.url), 'utf8');
+		expect(nt).toContain('recipeAnswer(args.recipe === true ? \'\' : args.recipe, src?.behaviourGap)');
+	});
+});

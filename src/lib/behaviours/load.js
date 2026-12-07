@@ -82,6 +82,12 @@ export function loadBehaviours() {
 		}));
 }
 
+/** flow-text-newlines: is app.js on its way in (asked for, not in yet)? The agent's status says "loading" then, not
+ * "not in this build", and the bridge waits for it before its first tool list @returns {boolean} */
+export function behavioursLoading() {
+	return !!loading && !mod;
+}
+
 /** does a list of flow nodes hold a behaviour? (flowRuntime's graph watch) @param {Iterable<any>} nodes */
 export function hasBehaviourNode(nodes) {
 	for (const n of nodes) if (n?.type === 'behaviour') return true;

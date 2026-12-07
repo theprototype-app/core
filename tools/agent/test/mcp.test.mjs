@@ -234,6 +234,27 @@ const errCall = await call('create_objects', { objects: [] });
 check('a tool-level {error} becomes isError', errCall.isError === true);
 check('unknown tool refused', (await call('no_such_tool')).isError === true);
 
+// flow-text-newlines: a tool the page adds late (create_behaviour once code behaviours load) is called before the
+// bridge's next read of the list: it is re-read once, never answered "unknown tool" (red without the re-read)
+const LATE = { type: 'function', function: { name: 'late_tool', description: 'added late', parameters: { type: 'object', properties: {} } } };
+engines[0].toolList = [...engines[0].toolList, LATE];
+const late = await call('late_tool');
+check('a tool the page added since the last list read is called, not unknown', !late.isError && engines[0].calls.some((c) => c[0] === 'late_tool'));
+check('a name the page never lists is still unknown after the re-read', /unknown tool: never_listed/.test(json(await call('never_listed')).error));
+
+// flow-text-newlines: the browser engine waits (bounded) while the page says a tool is still loading
+{
+	const fakePage = (answers) => ({ n: 0, evaluate() { return Promise.resolve(answers[Math.min(this.n++, answers.length - 1)]); } });
+	const e1 = Object.assign(Object.create(BrowserEngine.prototype), { page: fakePage([['create_behaviour'], ['create_behaviour'], []]), log: () => {} });
+	await e1._waitToolsLoaded();
+	check('engine waits until the page no longer names a loading tool (3 reads)', e1.page.n === 3);
+	const logged = [];
+	const e2 = Object.assign(Object.create(BrowserEngine.prototype), { page: fakePage([['create_behaviour']]), toolsLoadMs: 300, log: (m) => logged.push(m) });
+	const t = Date.now();
+	await e2._waitToolsLoaded();
+	check('engine gives up after toolsLoadMs and says which tools still load', Date.now() - t < 2000 && /create_behaviour/.test(logged.join()));
+}
+
 // --- 56: the chat tools ---
 await tick(10);
 check('connect labels the agent "via MCP" on the page', (engines[0].chatCalls || []).some((c) => c[0] === 'chatStatus' && c[2]?.mode === 'mcp'));

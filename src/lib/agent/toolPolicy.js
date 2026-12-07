@@ -9,11 +9,15 @@
 //     never brings keys into the page.
 //   · status().missingTools says why anything else is absent.
 
+/** the reason while code behaviours load (the bridge waits while a missingTools reason starts with "loading") */
+export const BEHAVIOURS_LOADING = 'loading: code behaviours are still loading in this page; list the tools again in a moment';
+
 /** Tools an agent session may lack, in the order status() lists them. */
 export const GATED_TOOLS = /** @type {const} */ (['generate_mesh', 'create_behaviour', 'edit_behaviour']);
 
 /**
- * @param {{meshLocal: boolean, meshHost: boolean, hostKnown: boolean, behaviours: boolean, physics: boolean, personTab?: boolean}} facts
+ * @param {{meshLocal: boolean, meshHost: boolean, hostKnown: boolean, behaviours: boolean, physics: boolean, personTab?: boolean, behavioursLoading?: boolean}} facts
+ *   `behavioursLoading` = the behaviours module is still loading (flow-text-newlines): the tools come, so the reason says so
  *   `personTab` = a person's own tab (the connector): no host means it hosts its own session, so "not joined" would be wrong
  * @returns {{name: string, reason: string}[]}
  */
@@ -34,6 +38,11 @@ export function missingToolsFor(facts) {
 		});
 	if (!facts.behaviours)
 		for (const name of ['create_behaviour', 'edit_behaviour'])
-			out.push({ name, reason: 'code behaviours are not available in this build; use flow nodes (create_flow_nodes) for motion and logic' });
+			out.push({
+				name,
+				reason: facts.behavioursLoading
+					? BEHAVIOURS_LOADING
+					: 'code behaviours are not available in this build; use flow nodes (create_flow_nodes) for motion and logic'
+			});
 	return out;
 }

@@ -38,6 +38,9 @@ import { lockSkip } from './lockNote.js';
 import { activeAiConfig } from './providers.js';
 import { matchNodeType } from './nodeTypeMatch.js';
 import { describeNodeTypes, paramsOf, paramValue } from './nodeTypesCore.js';
+import { behaviourHost } from './aiExtensions.js'; // flow-text-newlines: recipes say when create_behaviour is not here
+import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
+import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { nodeDoc } from '$lib/nodeDocs';
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
@@ -389,6 +392,7 @@ function buildNodeData(type, spec, raw, errors) {
 export function describeNodeTypesTool(args, opts) {
 	return describeNodeTypes(args, {
 		vocabulary: aiNodeVocabulary(!!opts?.physics || physicsToolsEnabled()),
+		...(behaviourHost() ? {} : { behaviourGap: behavioursLoading() ? BEHAVIOURS_LOADING : 'code behaviours did not load in this page' }),
 		spec: (t) => withDirectTarget(t, findNodeSpec(t)),
 		doc: (t) => nodeDoc(t),
 		// D24's own lists (edgeHandles.js), so what this tool says is exactly what an edge is checked against;

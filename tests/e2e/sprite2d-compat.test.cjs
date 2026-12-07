@@ -77,6 +77,9 @@ const signature = async (page) => {
 		// default 0 (= the r186 look); a release without it reads the same scene, so the default is not a difference
 		.replace(/"diffuseRoughness":0,/g, '')
 		.replace(/,"diffuseRoughness":0(?=[}\]])/g, '')
+		// ...and its other new defaults: LightShadow.mapType (UnsignedByteType) and Texture.mipmapsAutoUpdate
+		.replace(/"mapType":1009,/g, '')
+		.replace(/"mipmapsAutoUpdate":true,/g, '')
 		// r187 renamed iridescenceThicknessRange to ...Minimum / ...Maximum; #864's threeFixes writes the old array too, appended
 		// as the material's LAST key (r186 peers read only it). Both spellings become one token at the pair's place.
 		.replace(/"iridescenceThicknessMinimum":([-\d.e]+),"iridescenceThicknessMaximum":([-\d.e]+)/g, '"iridescenceThickness":[$1,$2]')

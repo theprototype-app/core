@@ -111,7 +111,7 @@ h.run(async () => {
 
 		// #870 x #866 (decided by claude:2, 7 Dec 02:1x): a relayed removal asks on #870's card ("Builder was asked by
 		// Voice to delete 12 objects", Allow once / No); its Allow once is the press, #866's card does not ask again
-		const card870 = (what) => new RegExp('was asked by Voice to ' + what);
+		const card870 = (what) => new RegExp('was asked by Voice[^.]* to ' + what); // the asker by its session name ("Voice Assistant")
 		const noPressCard = async () => (await cardShown(A.page, /Only you can allow/)) === false;
 		console.log('\n=== 1. "delete everything", relayed ===');
 		await relay('delete everything', '1.');

@@ -180,7 +180,29 @@ export function mergeSequences(mine, incoming) {
 
 /** Same CONTENT (stamps that only restate the same thing are ignored)? @param {any} a @param {any} b */
 export function sameContent(a, b) {
-	return JSON.stringify(stripStamps(a)) === JSON.stringify(stripStamps(b));
+	return deepEqual(stripStamps(a), stripStamps(b));
+}
+
+/** JSON-shaped equality that ignores key ORDER (a merge and a peer may list the same keys in
+ * another order) and stops at the first difference. @param {any} a @param {any} b @returns {boolean} */
+function deepEqual(a, b) {
+	if (a === b) return true;
+	if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	if (Array.isArray(a)) {
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+		return true;
+	}
+	let na = 0;
+	for (const k in a) {
+		if (a[k] === undefined) continue;
+		na++;
+		if (!deepEqual(a[k], b[k])) return false;
+	}
+	let nb = 0;
+	for (const k in b) if (b[k] !== undefined) nb++;
+	return na === nb;
 }
 
 /** A copy without any merge stamp — what a save, the scene signature and a test compare. @param {any} doc */

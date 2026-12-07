@@ -27,7 +27,7 @@ import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
-import { agentInbox, setAgentToolNames, arrivalEvent } from './agentInbox.js';
+import { agentInbox, setAgentToolNames, arrivalEvent, viaHostAgents } from './agentInbox.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
@@ -686,12 +686,15 @@ export function createTpAgent(extra = {}) {
 			const rows = /** @type {any[]} */ (get(userdata)) ?? [];
 			const chat = get(agentChatState);
 			const locks = /** @type {any[]} */ (get(lockedObjects)) ?? [];
-			return openPeerIds().map((id) => {
-				if (!isAgentPeer(id)) return { id, name: nameOf(id), ...ctx(id) };
+			// agentchat-via-host: an agent the session lists that this page has no link to is reachable through the host
+			const far = viaHostAgents();
+			return [...openPeerIds(), ...far].map((id) => {
+				if (!far.includes(id) && !isAgentPeer(id)) return { id, name: nameOf(id), ...ctx(id) };
 				const st = /** @type {any} */ (Object.entries(chat.agents).find(([k]) => k.toLowerCase() === id.toLowerCase())?.[1]);
 				/** @type {any} */
 				// owner rule (4 Dec): the id is the address and the identity; the label is display only
 				const row = { id, kind: 'agent', label: agentNameOf(rows, chat, id) };
+				if (far.includes(id)) row.via = 'host';
 				if (st?.model) row.model = st.model; // self-reported (owner add 4 Dec): a label, never a right
 				if (st?.task) row.task = st.task;
 				if (st?.status) row.status = st.status;

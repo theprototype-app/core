@@ -29,6 +29,9 @@ import {
 	checkAgentName
 } from './agentChatCore.js';
 import { chatList, readChat, saveChat, registerChatOpener } from './chat/tpchatStore.js';
+import { createChatRelay, acceptRelayed } from './agentChatRelay.js';
+import { isAgentPeer } from './inviteStore.js';
+import { connectorMutedPeer } from './connectorMute.js';
 
 /** every chat + every agent's status this peer knows @type {import('svelte/store').Writable<ReturnType<typeof emptyState>>} */
 export const agentChatState = writable(emptyState());
@@ -372,3 +375,46 @@ agentChatState.subscribe((s) => {
 	for (const chat of Object.values(s.chats)) if (lastChats[chat.id] !== chat) scheduleSave(chat);
 	lastChats = s.chats;
 });
+
+// ---------------------------------------------------------------- the host forwards (agentchat-via-host)
+
+/** the host's forwarder (agentChatRelay.js has the rules); the facts are this page's own records */
+const chatRelay = createChatRelay({
+	hosting: () => get(sessionHost) === null && !!myPeerId(),
+	selfId: myPeerId,
+	isAgent: (id) => isAgentPeer(id),
+	linked: (id) => !!openConn(id),
+	muted: (id) => agentMutedPeer(id) || connectorMutedPeer(id)
+});
+
+/** this page's open connection to a peer (ids compared without case) @param {string} id */
+function openConn(id) {
+	const conns = link()?.connections ?? {};
+	const key = Object.keys(conns).find((k) => k.toLowerCase() === String(id).toLowerCase());
+	const conn = key ? conns[key] : null;
+	return conn && conn.open ? conn : null;
+}
+
+/**
+ * A hop-1 message (`relayTo`) from the connection `fromPeer`: the host sends the rebuilt copy on the target's link
+ * and nowhere else; it is never applied here. Any other page drops it.
+ * @param {string} fromPeer @param {any} data @returns {boolean} forwarded
+ */
+export function forwardAgentChat(fromPeer, data) {
+	const r = chatRelay.forward(fromPeer, data);
+	if (!r.ok) return false;
+	try {
+		openConn(r.to)?.send(r.msg);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** who a hop-2 message (`relayed`) is from, or null = drop it @param {string} connPeer @param {any} data */
+export const relayedSender = (connPeer, data) => acceptRelayed(connPeer, data, get(sessionHost), myPeerId());
+
+/** forwarded / refused counts on this page (a debug read) */
+export const chatRelayStats = () => chatRelay.stats();
+/** a peer left: its rate windows go @param {string} peerId */
+export const chatRelayPeerGone = (peerId) => chatRelay.forget(peerId);

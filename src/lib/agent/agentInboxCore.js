@@ -51,6 +51,10 @@ export const OWED_PEERS_MAX = 16;
 export const OWED_PER_PEER = 8;
 /** agent-msg-names: how many of our own messages to agents we remember, to check an answer's `replyTo` against */
 export const SENT_KEPT = 200;
+/** agentchat-via-host: after a forwarded send the host path to that agent is kept this long (a direct copy must not overtake a forwarded one) */
+export const RELAY_STICKY_MS = 3000;
+/** agentchat-via-host: (sender, id) pairs remembered to drop a second copy */
+export const TAKEN_KEPT = 400;
 /** agent-msg-names: the owner's answer on the relay card, as the asked agent's page reports it to the asker */
 export const OWNER_ANSWERS = new Set(['allowed', 'denied', 'unasked']);
 /** 113: what an agent's message carries for the model reading it */
@@ -149,7 +153,10 @@ export function summarizeThread(earlier, selfId) {
  * @property {(fn: () => void, ms: number) => any} [setTimer]
  * @property {(t: any) => void} [clearTimer]
  * @property {() => string} [makeId]
- * @property {() => {id: string, name?: string, kind?: string}[]} [peerList] 113: the other open peers (to: a name / "agents")
+ * @property {() => {id: string, name?: string, kind?: string, via?: string}[]} [peerList] 113: the other open peers (to: a name / "agents");
+ *   agentchat-via-host: also the agents the session lists that this page has no link to (`via: 'host'`)
+ * @property {(id: string, msg: any) => boolean} [sendVia] agentchat-via-host: hand a whole message for that agent to the host
+ *   (the message + `relayTo`), true when it left on the host link
  * @property {(name: any, people: string[]) => {name?: string, error?: string}} [checkName] 113: the agent-name rule (agentChatCore)
  * @property {() => string[]} [toolNames] 113: this agent's tools, for its status row
  * @property {() => boolean} [together3] 113-consent: flag ai-together-3 is on
@@ -238,6 +245,28 @@ export function createInbox(deps) {
 	const isAgent = (id) => (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === id && p.kind === 'agent');
 	/** agent-msg-names: our own whole messages to agents, id -> the peer id it went to (or 'agents') @type {Map<string, string>} */
 	const sentTo = new Map();
+	/** agentchat-via-host: target -> when a message to it last left through the host (the path is kept RELAY_STICKY_MS) @type {Map<string, number>} */
+	const viaAt = new Map();
+	/** agentchat-via-host: the (sender, id) pairs of the agent messages already taken: a second copy is dropped @type {Set<string>} */
+	const taken = new Set();
+
+	/**
+	 * agentchat-via-host: one whole message to one agent. Its own link when there is one; else the host forwards it
+	 * (deps.sendVia). After a forwarded send the host path is kept for RELAY_STICKY_MS even when a link has opened: a
+	 * direct copy must not overtake a forwarded one.
+	 * @param {string} id @param {any} msg @returns {'direct' | 'host' | null} how it left, null = it did not
+	 */
+	function deliver(id, msg) {
+		const sticky = now() - (viaAt.get(id) ?? -Infinity) < RELAY_STICKY_MS;
+		if (!sticky && deps.sendTo?.(id, msg)) return 'direct';
+		if (deps.sendVia?.(id, msg)) {
+			viaAt.set(id, now());
+			if (viaAt.size > SENT_KEPT) viaAt.delete(viaAt.keys().next().value);
+			return 'host';
+		}
+		if (sticky && deps.sendTo?.(id, msg)) return 'direct';
+		return null;
+	}
 	/**
 	 * agent-msg-names: who a connection is, as THIS page's session list has it -- peer id, listed name, kind (an agent the
 	 * list marks as one, the session's host, else a person). Nothing here is read from the message: a name, a kind or an
@@ -451,8 +480,15 @@ export function createInbox(deps) {
 		// 113 row 1: another agent (or a person's tab speaking for its AI app: `via: 'ai'` LOWERS trust, so it is
 		// believed) — its whole messages addressed to us are delivered, answers and asks included
 		const fromAgent = isAgent(from) || data.via === 'ai';
+		// agentchat-via-host: the host's forwarded copy is an agent's whole message to us, or it is nothing
+		if (data.relayed !== undefined && !(isAgent(from) && toMe && !msg.kind && !msg.partial)) return;
 		const agentWhole = toMe && fromAgent && !msg.partial && msg.kind !== 'terminal';
 		if (agentWhole) {
+			// agentchat-via-host: one copy of an agent's message is taken (forwarded and direct can both arrive)
+			const key = from + '\n' + msg.id;
+			if (taken.has(key)) return;
+			taken.add(key);
+			if (taken.size > TAKEN_KEPT) taken.delete(taken.values().next().value);
 			msg.fromKind = 'agent';
 			// relay-no-agent: an agent PEER (not a person's tab speaking for its AI app) — judged when its question came in,
 			// so the answer to it does not turn into a person's reply when its link is down at answer time
@@ -745,8 +781,12 @@ export function createInbox(deps) {
 		if (name) msg.name = name;
 		// "agents" is for every agent; a message to ONE agent goes to that agent only (its own connection), never to
 		// every peer: the other peers do not receive it at all
-		if (id === 'agents') deps.send(msg);
-		else if (!deps.sendTo?.(id, msg)) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
+		// agentchat-via-host: an agent this page has no link to gets it through the host (to "agents": one copy each)
+		let via = null;
+		if (id === 'agents') {
+			deps.send(msg);
+			for (const p of deps.peerList?.() ?? []) if (p.kind === 'agent' && p.via === 'host') deliver(String(p.id).toLowerCase(), msg);
+		} else if (!(via = deliver(id, msg))) return { ok: false, error: 'that agent is not connected to this page right now: nothing was sent' };
 		// agent-msg-names: an answer is believed to be one only when it comes back from where this went
 		sentTo.set(msg.id, id);
 		if (sentTo.size > SENT_KEPT) sentTo.delete(sentTo.keys().next().value);
@@ -756,7 +796,7 @@ export function createInbox(deps) {
 			armAway();
 		}
 		publishStatus();
-		return { ok: true, id: msg.id, chatId, to: id, final: !!o.final };
+		return { ok: true, id: msg.id, chatId, to: id, final: !!o.final, ...(via === 'host' ? { via: 'host' } : {}) };
 	}
 
 	/**
@@ -931,7 +971,7 @@ export function createInbox(deps) {
 		const name = myLabel();
 		if (name) msg.name = name;
 		remember(live.chatId, logEntry({ ...msg, at: now() }));
-		if (me && deps.sendTo?.(live.from, msg)) return { told: true, held: false };
+		if (me && deliver(live.from, msg)) return { told: true, held: false };
 		dropStaleOwed();
 		const list = owed.get(live.from) ?? [];
 		list.push({ msg, at: now() });
@@ -969,7 +1009,7 @@ export function createInbox(deps) {
 		const list = owed.get(id);
 		if (!list?.length || !isAgent(id)) return 0;
 		let n = 0;
-		while (list.length && deps.sendTo?.(id, { ...list[0].msg, from: self() ?? list[0].msg.from })) {
+		while (list.length && deliver(id, { ...list[0].msg, from: self() ?? list[0].msg.from })) {
 			list.shift();
 			n++;
 		}

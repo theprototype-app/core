@@ -37,7 +37,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
+import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer, forwardAgentChat, relayedSender, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
 import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.js'; // 113-final Q6b
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
@@ -2351,9 +2351,17 @@ export class PeerConnection {
 				} else if(data.type == 'agentchat') {
 					// 56: ONE branch for both halves — the window's reducer (56-chat: a request / streamed reply / Stop /
 					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
-					applyAgentChatMessage(conn.peer, data);
-					const from = conn.peer;
-					if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+					// agentchat-via-host: `relayTo` = an agent asks the HOST to pass its message to an agent it has no link to
+					// (forwarded on that link only, never applied here; any other page drops it). `relayed` = that copy: believed
+					// only on the link to the host we joined, then handled as a message from the sender the host stamped.
+					if (data.relayTo !== undefined) forwardAgentChat(conn.peer, data);
+					else {
+						const from = data.relayed === undefined ? conn.peer : relayedSender(conn.peer, data);
+						if (from) {
+							applyAgentChatMessage(from, data);
+							if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
+						}
+					}
 				} else if(data.type == 'agentpanel') {
 					// 67: agent panels — a person's page draws the copies an agent sent it; an AGENT page is the
 					// authority for its own panels (events, Share, reopen). Both halves load on first use.
@@ -3412,6 +3420,7 @@ export class PeerConnection {
 		dropPeerHandModel(peerId);
 		dropAgentView(peerId); // 55 A7
 		agentChatPeerGone(peerId); // 56: an agent that left is away
+		chatRelayPeerGone(peerId);
 		// 67: its panels stay up read-only, "waiting for <agent>" (only loaded once a panel was shown)
 		if (get(agentPanelsLive) > 0) import('$lib/agentPanels.js').then((m) => m.agentPanelPeerGone(peerId)).catch(() => {});
 		dropPeerFacts(peerId); // 55 A9

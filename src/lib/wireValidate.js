@@ -553,6 +553,10 @@ export const VALIDATORS = {
 				(d.mute === undefined || typeof d.mute === 'boolean') &&
 				// agent-msg-names: the asked agent's report of its owner's answer is one of three words, or absent
 				(d.ownerAnswer === undefined || d.ownerAnswer === 'allowed' || d.ownerAnswer === 'denied' || d.ownerAnswer === 'unasked') &&
+				// agentchat-via-host: `relayTo` (an agent asks the host to forward: a peer id) and `relayed` (the host's
+				// forwarded copy: only ever `true`, and then `from` is a peer id); never both
+				(d.relayTo === undefined || (typeof d.relayTo === 'string' && d.relayTo.length >= 1 && d.relayTo.length <= 64 && d.relayed === undefined)) &&
+				(d.relayed === undefined || (d.relayed === true && typeof d.from === 'string' && d.from.length >= 1 && d.from.length <= 64)) &&
 				(d.images === undefined || (Array.isArray(d.images) && d.images.length <= 4)),
 	// 67: agent panels — one type, `op` discriminates; short string ids, finite revisions. The spec itself is
 	// re-validated by agentPanelCore.normalizeSpec before anything draws it.

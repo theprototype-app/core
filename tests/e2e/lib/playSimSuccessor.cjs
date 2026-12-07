@@ -31,7 +31,38 @@ const fs = require('fs');
 const path = require('path');
 const h = require('../helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent'];
+// phone-host-handoff: THE HOST'S PAGE GOES AWAY WITHOUT LEAVING (a phone switching apps), three peers each:
+//   away         A's tab is hidden (visibility emulated: the state, the event, and its frames held, as a hidden tab's
+//                are; its timers run on) -> A hands the world over in its handler; A comes back and joins the run
+//   awaysilent   the same with A's handoff switched off (a page that never got to run its handler): its frames stop,
+//                so it stops beating; B and C notice the silence and one takes over; A yields to the higher epoch
+//   frozen       A's page is FROZEN (CDP Page.setWebLifecycleState): the freeze event hands the world over
+//   frozensilent frozen with the handoff off: silence -> a successor; A thawed -> holds, yields, nothing rewinds
+const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent'];
+/** how long the others may take to have the bodies moving again: a handoff made in the handler / after the silence
+ * rule (SILENT_MS 5 s + up to two 1.5 s rounds + the succession's settle + the recorder on a loaded page) */
+const AWAY_HANDOFF_MS = 4000;
+const AWAY_SILENT_MS = 16000;
+/** emulates a hidden tab on the page: visibilityState / hidden, the visibilitychange event, and frames that do not
+ * run while hidden (queued, released on show); timers keep running, as in a real hidden tab */
+function awayShim() {
+	const D = (window.__away = { hidden: false, queue: /** @type {any[]} */ ([]) });
+	const raf = window.requestAnimationFrame.bind(window);
+	window.requestAnimationFrame = (cb) => (D.hidden ? (D.queue.push(cb), 0) : raf(cb));
+	Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (D.hidden ? 'hidden' : 'visible') });
+	Object.defineProperty(document, 'hidden', { configurable: true, get: () => D.hidden });
+	D.hide = () => {
+		D.hidden = true;
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+	D.show = () => {
+		D.hidden = false;
+		for (const cb of D.queue.splice(0)) raf(cb);
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+}
+const awayDbg = (P) => P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.away ?? null).catch(() => null);
 const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
 // mac-play-sim-successor-3: 30 s, was 20. This is the case's OWN outage, and the moment it judges "while A is away"
 // (A comes back then), not a product window: B notices through the product's own link silence (LINK_SILENT_MS 7 s)
@@ -513,7 +544,7 @@ h.run(async () => {
 		if (kase === 'starter' && !STARTER) h.fixtureMissing('starter: the physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
 		const label = kase;
 		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
-		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : view);
+		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : kase.startsWith('away') ? { ...view, init: awayShim } : view);
 		A.name = 'A';
 		let ids;
 		if (kase === 'starter') {
@@ -534,7 +565,7 @@ h.run(async () => {
 		const B = await h.setupPage(browser, 'B', view);
 		B.name = 'B';
 		await h.connect(B, A);
-		const C = kase === 'three' ? await h.setupPage(browser, 'C', view) : null;
+		const C = kase === 'three' || AWAY_CASES.includes(kase) ? await h.setupPage(browser, 'C', view) : null;
 		if (C) {
 			C.name = 'C';
 			await h.connect(C, A);
@@ -591,7 +622,16 @@ h.run(async () => {
 						}
 					}, { capture: true });
 			}, process.env.SS_LOSE_GOODBYE === 'all');
+		/** @type {any} */ let cdp = null;
+		if (AWAY_CASES.includes(kase)) {
+			// the votes A picks its target from: every other peer has voted (a vote round is 1.5 s)
+			await A.page.waitForTimeout(4000);
+			if (kase.endsWith('silent')) await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+			if (kase.startsWith('frozen')) cdp = await A.ctx.newCDPSession(A.page);
+		}
 		const t0 = await now(B);
+		if (kase.startsWith('away')) await A.page.evaluate(() => /** @type {any} */ (window).__away.hide());
+		else if (cdp) await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
 		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
 		else if (kase === 'crash') await A.ctx.close();
 		else if (kase === 'offline') await A.page.evaluate(() => /** @type {any} */ (window).__off.cut());
@@ -717,6 +757,75 @@ h.run(async () => {
 					`${label}: after A is back the game runs on ${P.name} (moving ${movingAt(rs, last?.t ?? 0)}, counter ${c0[P.name]} -> ${last?.count})`
 				);
 			}
+		} else if (AWAY_CASES.includes(kase)) {
+			const silent = kase.endsWith('silent');
+			const bound = silent ? AWAY_SILENT_MS : AWAY_HANDOFF_MS;
+			const AWAY_FOR = silent ? 18000 : 12000; // past the link-silence watch (7 s) for a frozen page, on purpose
+			await B.page.waitForTimeout(AWAY_FOR);
+			const stories = [];
+			for (const P of others) {
+				const st = story(await rows(P), t0, aId);
+				stories.push(st);
+				matrix[`${label} ${P.name}`] = st.text;
+				console.log(`  [${label}] ${P.name} while A is away: ${st.text}`);
+				const back = st.frozen == null ? st.notice : (st.resumed ?? null);
+				const sec = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1));
+				TIMES.push({ label, peer: P.name, notice: sec(st.notice), resume: sec(back), steps: sec(st.stepsFrom), ok: back != null && back - t0 <= bound });
+				h.check(st.notice != null && back != null && back - t0 <= bound, `${label}: while A is away the bodies move again on ${P.name} within ${bound / 1000} s (noticed ${sec(st.notice)} s, moving ${sec(back)} s)`);
+				h.check(st.movingAtEnd === true, `${label}: the game runs on ${P.name} while A is away`);
+				h.check(st.countEnd > st.countBefore, `${label}: the flow counter keeps counting on ${P.name} while A is away (${st.countBefore} -> ${st.countEnd})`);
+				if (!silent) h.check(st.frozen == null || (st.resumed != null && st.resumed - st.frozen <= 2500), `${label}: no standstill on ${P.name} (stopped ${sec(st.frozen)} s, moving ${sec(st.resumed)} s)`);
+			}
+			const steppers = stories.filter((x) => x.stepsAtEnd).length;
+			h.check(steppers === 1, `${label}: exactly one of B and C steps the world while A is away (${steppers})`);
+			const owner = others.find((P, i) => stories[i].stepsAtEnd) ?? null;
+			for (const [i, P] of others.entries())
+				if (owner && P !== owner) h.check(stories[i].believes === owner.id, `${label}: ${P.name} believes ${owner.name} steps the world (${stories[i].believes})`);
+			const oDbg = owner ? await awayDbg(owner) : null;
+			for (const P of others) console.log(`  [${label}] ${P.name} away state: ${JSON.stringify(await awayDbg(P))}`);
+			if (silent) h.check(others.some((P, i) => stories[i].stepsAtEnd) && (await Promise.all(others.map(awayDbg))).some((d) => d?.silent >= 1), `${label}: B or C judged A silent (its link was up, its beat stopped)`);
+			// A COMES BACK
+			const tBack = await now(B);
+			const cBack = Object.fromEntries(await Promise.all(others.map(async (P) => [P.name, (await rows(P)).pop()?.count ?? 0])));
+			if (cdp) await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+			else await A.page.evaluate(() => /** @type {any} */ (window).__away.show());
+			await B.page.waitForTimeout(10000);
+			const a = await state(A);
+			const aDbg = await awayDbg(A);
+			const after = await Promise.all(others.map((P) => state(P)));
+			console.log(`  [${label}] A back 10 s: ${JSON.stringify(a)}; away state ${JSON.stringify(aDbg)}`);
+			for (const [i, P] of others.entries()) console.log(`  [${label}] ${P.name} after A is back: ${JSON.stringify(after[i])}`);
+			matrix[`${label} A after it is back`] = `steps ${a.sim}, believes ${a.remote ? (a.remote === owner?.id ? owner.name : a.remote.slice(0, 6)) : 'nobody'}, links ${a.open?.length ?? '?'}, away ${JSON.stringify(aDbg)}`;
+			h.check(a.sim === false, `${label}: A back from away does not step a second world`);
+			h.check([a, ...after].filter((r) => r.sim).length === 1, `${label}: one world in the room after A is back (${[a, ...after].filter((r) => r.sim).length})`);
+			if (owner) h.check(after[others.indexOf(owner)].sim === true, `${label}: ${owner.name} still runs the game after A is back (no take-back)`);
+			if (silent) {
+				h.check((aDbg?.epochYields ?? 0) >= 1, `${label}: A gave its stale run up to the higher epoch (epochYields ${aDbg?.epochYields})`);
+				if (cdp) h.check((aDbg?.resumeHolds ?? 0) >= 1, `${label}: A held its first steps when it woke (resumeHolds ${aDbg?.resumeHolds})`);
+			} else h.check((aDbg?.handoffs ?? 0) === 1, `${label}: A handed the world over in its handler (${aDbg?.last?.why} -> ${aDbg?.last?.to === B.id ? 'B' : aDbg?.last?.to === C?.id ? 'C' : aDbg?.last?.to}; handoffs ${aDbg?.handoffs})`);
+			if (oDbg && aDbg) h.check(oDbg.myEpoch > 1 && aDbg.seenEpoch >= oDbg.myEpoch, `${label}: the claims are ordered (the new owner's epoch ${oDbg.myEpoch}, A has seen ${aDbg.seenEpoch})`);
+			// NOTHING REWOUND, on anyone: the counter only ever grows from the cut on, and the game runs on all three
+			for (const P of others) {
+				const rs = (await rows(P)).filter((r) => r.t >= t0);
+				let dips = 0;
+				for (let i = 1; i < rs.length; i++) if (rs[i].count < rs[i - 1].count) dips++;
+				const last = rs[rs.length - 1];
+				h.check(dips === 0, `${label}: the counter never went back on ${P.name} (${dips} dips over ${rs.length} samples)`);
+				h.check(movingAt(rs, last?.t ?? 0) === true && last?.count > cBack[P.name], `${label}: after A is back the game runs on ${P.name} (counter ${cBack[P.name]} -> ${last?.count})`);
+			}
+			const linkedBack = owner ? (a.open ?? []).includes(owner.id) : false;
+			if (linkedBack) {
+				const rs = await rows(A);
+				const last = rs[rs.length - 1];
+				h.check(a.remote === owner.id, `${label}: A watches ${owner.name}'s run (${a.remote})`);
+				h.check(movingAt(rs, last?.t ?? 0) === true, `${label}: after A is back the game runs on A too`);
+			} else {
+				// a page frozen past the link-silence watch lost its links: coming back is the ordinary reconnect (the
+				// offline case's path), not this lane's; what must hold is above (no second world reaches the room)
+				console.log(`  INFO [${label}] A is not linked to the owner 10 s after it woke (its links ran out while frozen: ${JSON.stringify(a.open)})`);
+				matrix[`${label} A relink`] = 'not relinked 10 s after waking (links ran out while frozen)';
+			}
+			void tBack;
 		} else if (kase === 'reload') {
 			await A.page
 				.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 })

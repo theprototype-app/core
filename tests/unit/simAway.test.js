@@ -4,6 +4,7 @@ import { pickAwayTarget, stepperSilent, nextEpoch, readEpoch, epochVerdict, resu
 import { VOTE_STALE_MS, VOTE_EVERY_MS } from '../../src/lib/simPace.js';
 
 const now = 100000;
+/** @param {string} peerId @param {number} frameMs @param {string} [dev] @param {number} [age] */
 const v = (peerId, frameMs, dev, age = 100) => ({ peerId, frameMs, at: now - age, ...(dev ? { dev } : {}) });
 
 describe('pickAwayTarget: who takes the world from a page that is going away', () => {

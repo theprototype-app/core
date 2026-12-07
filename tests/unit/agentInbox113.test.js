@@ -222,7 +222,8 @@ describe('113 row 2: watch inbox | file (the page half)', () => {
 		b.inbox.onArrive((/** @type {any} */ m) => lines.push(arrivalEvent(m)));
 		b.inbox.receive('agent1', { type: 'agentchat', id: 'x1', chatId: 'c1', from: 'agent1', to: 'agent2', text: 'roof is done', name: 'Roofer' });
 		b.inbox.receive('host1', { type: 'agentchat', id: 'x2', chatId: 'c1', from: 'host1', to: 'agent2', text: 'thanks' });
-		expect(lines[0]).toMatchObject({ event: 'message', id: 'x1', from: { kind: 'agent', id: 'agent1', label: 'Roofer' }, text: 'roof is done', take: 'wait_for_message' });
+		// agent-msg-names: the label is the session list's ("Claude"), not the message's own name ("Roofer")
+		expect(lines[0]).toMatchObject({ event: 'message', id: 'x1', from: { kind: 'agent', id: 'agent1', label: 'Claude' }, text: 'roof is done', take: 'wait_for_message' });
 		expect(lines[1]).toMatchObject({ event: 'message', id: 'x2', from: { kind: 'person', id: 'host1' } });
 		expect(b.inbox.state().queued).toBe(2);
 		expect((await b.inbox.next(10))?.id).toBe('x1');

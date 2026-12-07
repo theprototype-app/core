@@ -132,6 +132,13 @@ h.run(async () => {
 	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
 	const undoDepth = () => pa.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.length; });
 	const animOf = (page, uuid) => page.evaluate((u) => { let m; window.__tp.test.v1.animationPreview.animations.subscribe((v) => (m = v))(); const set = m[u]; return set ? JSON.stringify(Object.values(set.clips).map((c) => [c.name, c.duration, c.loop, c.tracks.map((t) => [t.channel, t.keys.map((k) => [k.t, Math.round(k.v * 1e4) / 1e4])])])) : null; }, uuid);
+	// a sequence document minus the per-item merge stamps (sequenceMerge.stripStamps, mirrored)
+	const plain = (json) => {
+		if (!json) return json;
+		const { metaAt: _m, orderAt: _o, gone: _g, stampedAt: _s, resetAt: _r, ...d } = JSON.parse(json);
+		d.tracks = (d.tracks ?? []).map(({ at: _a, ...t }) => (Array.isArray(t.items) ? { ...t, items: t.items.map(({ at: _b, ...it }) => it) } : t));
+		return JSON.stringify(d);
+	};
 	const seqOf = (page, id) => page.evaluate((i) => { let m; window.__tp.test.v1.sequences.sequences.subscribe((v) => (m = v))(); const d = m[i]; return d ? JSON.stringify({ ...d, changedAt: 0 }) : null; }, id);
 
 	// ---- 1. key_object ------------------------------------------------------------------------------------------
@@ -187,7 +194,12 @@ h.run(async () => {
 	const editedA = await seqOf(pa, sid);
 	await h.eventually(() => seqOf(B.page, sid), (b) => b === editedA, 'B holds the edited sequence', 15000);
 	await pa.evaluate(() => window.__tp.test.v1.history.undo());
-	await h.eventually(() => seqOf(B.page, sid), (b) => b === docA, 'one undo on A takes the whole edit back, on B too', 15000);
+	// Where sequences merge per item (77), undo is a DELTA written with fresh stamps (`at`, `metaAt`,
+	// `orderAt`, `gone`, `stampedAt`): the undone document has the old CONTENT, never the old bytes.
+	// So: content as before the edit (stamps stripped, as a save and the scene signature see it),
+	// and A and B byte-same (they converged on one document, stamps included).
+	const undoneA = await seqOf(pa, sid);
+	await h.eventually(async () => { const b = await seqOf(B.page, sid); return { b, same: b === (await seqOf(pa, sid)) }; }, (r) => r.same && plain(r.b) === plain(docA) && plain(undoneA) === plain(docA), 'one undo on A takes the whole edit back, on B too', 15000);
 	await pa.evaluate(() => window.__tp.test.v1.history.redo());
 
 	// ---- 4. read scope ------------------------------------------------------------------------------------------

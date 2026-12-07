@@ -536,7 +536,7 @@
 			</ToolsHub>
 			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
 			<Section variant="card" label="Meshes the assistant builds" badge="This device">
-				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh the app's assistant builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped. AI apps connected from outside unwrap too, unless they ask not to.">
+				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh the app's assistant builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped. An AI app working from outside the app unwraps too, unless it asks not to.">
 					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
 				</SettingRow>
 			</Section>

@@ -77,7 +77,7 @@
 		vertexSlide
 	} from '$lib/meshEdit';
 	import { undo, redo, canUndo, canRedo } from '$lib/history';
-	import { faceEditObject, faceEditHighlight, faceEditHoverTri, faceEditAmount, faceEditOp, faceAutoApply, faceEditGranularity, faceEditSelectedTris, faceGizmoSpace, meshGizmoEnabled, meshEditWireframe, meshEditHotkeys, meshEditOutline, meshEditTriWire, faceEditSubmode, edgeEditSelected, opAdjustState } from '$lib/faceEditState';
+	import { pathGestureKeys, faceEditObject, faceEditHighlight, faceEditHoverTri, faceEditAmount, faceEditOp, faceAutoApply, faceEditGranularity, faceEditSelectedTris, faceGizmoSpace, meshGizmoEnabled, meshEditWireframe, meshEditHotkeys, meshEditOutline, meshEditTriWire, faceEditSubmode, edgeEditSelected, opAdjustState } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit } from '$lib/faceEditLazy';
 	/** 102-boot-diet-2: an op adjust only opens inside a session (faceEdit loaded); false = refused, as before
 	 * @param {Parameters<typeof import('$lib/faceEdit').beginOpAdjust>} args @returns {boolean} */
@@ -808,6 +808,8 @@
 								: []),
 							[k('mesh.select-all', 'Ctrl+A'), 'Select all'],
 							[k('mesh.select-invert', 'Ctrl+I'), 'Invert the selection'],
+							// mac-path-gesture: the one click gesture the sheet has to teach (its Mac spelling differs)
+							[pathGestureKeys(), 'Add the shortest path from the last pick'],
 							['Esc', 'Done — leave the session']
 						]
 					},
@@ -1320,7 +1322,7 @@
 			onRevert={() => faceEditNow()?.cancelOpAdjust()}
 		/>
 
-		<!-- 99 K8: shortest-path select. Ctrl+click does it on desktop; the toggle is the touch way in (a tap then
+		<!-- 99 K8: shortest-path select. Ctrl+click (Shift+Cmd+click on a Mac: pathGestureKeys) does it on desktop; the toggle is the touch way in (a tap then
 		     adds the path from the last pick). Steps = count steps instead of length. It sits UNDER the tool options,
 		     not in the Select rows above the grid: a row there pushed the grid and the options pane down (the knife's
 		     touch Cut button moved 23 px down onto a spot something covers: mesh-knife went 3/3 red against 1/2 on base). -->
@@ -1329,7 +1331,7 @@
 				id="mesh-path-select"
 				class="tbx-cmd {$meshPathSelect ? 'tbx-on bg-accent-fill text-on-accent' : ''}"
 				aria-pressed={$meshPathSelect}
-				title={`Path — a click adds the shortest path from the last pick to the one you click (Ctrl+click does it without this${hintOf({ key: 'mesh.path-toggle' }) ? '; ' + hintOf({ key: 'mesh.path-toggle' }) : ''})`}
+				title={`Path — a click adds the shortest path from the last pick to the one you click (${pathGestureKeys()} does it without this${hintOf({ key: 'mesh.path-toggle' }) ? '; ' + hintOf({ key: 'mesh.path-toggle' }) : ''})`}
 				onclick={() => meshPathSelect.update((on) => !on)}>Path</button
 			>
 			<label class="flex items-center gap-1" title="Count steps (faces, edges or vertices crossed) instead of length">

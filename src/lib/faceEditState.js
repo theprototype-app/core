@@ -19,6 +19,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, settingsOpen, settingsSection } from '../stores/appStore';
 import { viewPrefs } from './viewPrefs';
 import { meshPathSelect } from './meshToolParams';
+import { isMacKeys } from './keyLabel.js';
 
 const hasLS = typeof localStorage !== 'undefined';
 
@@ -226,8 +227,20 @@ meshGizmoEnabled.subscribe((value) => {
 });
 
 /** 99 K8: the clicked element is a path target: Ctrl alone (Shift / Cmd keep the plain add), or any click under the
- * Path toggle. Here (not in faceEdit.js) so the viewport's click handler asks it without the lazy chunk
- * @param {{ ctrlKey?: boolean, shiftKey?: boolean, metaKey?: boolean }} event */
+ * Path toggle. Here (not in faceEdit.js) so the viewport's click handler asks it without the lazy chunk.
+ * mac-path-gesture: macOS browsers turn Ctrl+click into a secondary (context-menu) click, so the page never gets
+ * that press as a click. On a Mac the gesture is Shift+Cmd+click as well. Not Cmd alone: Cmd+click is the Mac's
+ * plain add (every "Ctrl+click adds" hint reads "Cmd+click adds" there) and Option+click is the pick through the
+ * gizmo; Shift+Cmd was only a second spelling of the add. Off a Mac nothing changes (Shift+Meta stays the add).
+ * @param {{ ctrlKey?: boolean, shiftKey?: boolean, metaKey?: boolean, altKey?: boolean }} event */
 export function pathGesture(event) {
-	return get(meshPathSelect) || (!!event.ctrlKey && !event.shiftKey && !event.metaKey);
+	if (get(meshPathSelect)) return true;
+	if (event.ctrlKey) return !event.shiftKey && !event.metaKey;
+	return isMacKeys() && !!event.metaKey && !!event.shiftKey && !event.altKey;
+}
+
+/** mac-path-gesture: the path gesture in words for a tooltip or the cheat sheet. Never through keyText / keyLabel:
+ * they would turn the other platforms' real Ctrl into Cmd. @returns {string} */
+export function pathGestureKeys() {
+	return isMacKeys() ? 'Shift+Cmd+click' : 'Ctrl+click';
 }

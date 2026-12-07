@@ -975,7 +975,7 @@ export const shortcuts = [
 		['mesh.loop', 'L', 'Loop select (faces: again = perpendicular; edges: the chain)'],
 		['mesh.weld', 'W', 'Weld the selected vertices (vertices)'],
 		['mesh.connect', 'J', 'Connect two corners of a face (vertices)'],
-		// 99 K8: unbound (Settings ▸ Shortcuts can give them a key); Ctrl+click already does a path pick
+		// 99 K8: unbound (Settings ▸ Shortcuts can give them a key); Ctrl+click (Shift+Cmd+click on a Mac) already does a path pick
 		['mesh.path-toggle', '', 'Path select on / off (a click adds the shortest path from the last pick)'],
 		['mesh.bisect', '', 'Arm Bisect (faces): two clicks draw the plane, Enter cuts'],
 		// 103 H4 row 5: start at once on the picked vertices / edges / faces (no key by default; the

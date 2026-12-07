@@ -41,7 +41,7 @@ export async function buildPipeline(o) {
 	const step = QUALITY[o.quality] ?? QUALITY.standard;
 	/** what draws: the plan's passes, else the step's (the pre-106 rule) */
 	const q = o.lighting ?? { gi: step.gi, ssr: step.ssr, scale: step.scale };
-	const { pass, mrt, output, normalView, velocity, diffuseColor, directionToColor, colorToDirection, sample, vec3, vec4, max, metalness, roughness, convertToTexture, uniform } = T;
+	const { pass, mrt, output, normalView, velocity, diffuseColor, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, max, metalness, roughness, convertToTexture, uniform } = T;
 	const [{ ao }, { traa }, { bloom }, { outline }] = await Promise.all([
 		import('three/examples/jsm/tsl/display/GTAONode.js'),
 		import('three/examples/jsm/tsl/display/TRAANode.js'),
@@ -52,7 +52,7 @@ export async function buildPipeline(o) {
 	const scenePass = pass(scene, camera);
 	const gi = q.gi || q.ssr;
 	/** @type {Record<string, any>} */
-	const outs = { output, normal: vec4(directionToColor(normalView), roughness), velocity };
+	const outs = { output, normal: vec4(packNormalToRGB(normalView), roughness), velocity };
 	if (gi) outs.diffuseColor = vec4(diffuseColor.rgb, metalness);
 	scenePass.setMRT(mrt(outs));
 	scenePass.getTexture('normal').type = W.UnsignedByteType;
@@ -69,7 +69,7 @@ export async function buildPipeline(o) {
 	const baked = o.baked ? T.step(0.5, vel.z) : null;
 	/** an AO factor that leaves baked pixels alone @param {any} a */
 	const aoOf = (a) => (baked ? T.mix(a, T.float(1), baked) : a);
-	const sceneNormal = sample((/** @type {any} */ uv) => colorToDirection(normalTex.sample(uv).rgb));
+	const sceneNormal = sample((/** @type {any} */ uv) => unpackRGBToNormal(normalTex.sample(uv).rgb));
 	/** @type {Record<string, any>} */
 	const nodes = { scenePass };
 	/** @type {any} */
@@ -312,8 +312,14 @@ export async function buildPipeline(o) {
 /**
  * 106: the per-material MRT override that flags a baked object's pixels (velocity.z = 1; every other object
  * writes 0 there: three pads the vec2 velocity as (x, y, 0, 1)). One node, shared by every baked material.
+ * The colour rides along under `output` (a pass's own target) and '' (the renderer's unnamed frame-buffer
+ * target): three also builds this MRT ALONE into any target drawn or compiled without an MRT (the view's
+ * warm-up compileAsync, a layer pass), keeps only the members whose names match the target's textures, and
+ * r187 turns "none matched" into an empty WGSL output struct, which fails the module and drops the view.
+ * Merged into the scene pass's MRT the two colour keys change nothing ('output' is the same node, '' matches
+ * no named texture).
  * @param {any} T three/tsl
  */
 export function bakedMrt(T) {
-	return T.mrt({ velocity: T.vec4(T.velocity, T.float(1), T.float(1)) });
+	return T.mrt({ output: T.output, '': T.output, velocity: T.vec4(T.velocity, T.float(1), T.float(1)) });
 }

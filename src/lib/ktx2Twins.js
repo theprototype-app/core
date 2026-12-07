@@ -82,8 +82,8 @@ const SWAP_KEYS = [
 
 /** three r186 WebGLTextures.getTextureCacheKey, verbatim: the key under which a Texture's GL
  * texture lives. Used to tell whether the GL texture bound now is the compressed one. @param {any} t */
-function cacheKeyOf(t) {
-	return [
+export function cacheKeyOf(t) {
+	const key = [
 		t.wrapS,
 		t.wrapT,
 		t.wrapR || 0,
@@ -98,7 +98,11 @@ function cacheKeyOf(t) {
 		t.flipY,
 		t.unpackAlignment,
 		t.colorSpace
-	].join();
+	];
+	// three r187 put mipmapsAutoUpdate in its key, after generateMipmaps. Without it here the key
+	// never matched and every twin went up to the GPU again on every frame (r186 has no field).
+	if (t.mipmapsAutoUpdate !== undefined) key.splice(10, 0, t.mipmapsAutoUpdate);
+	return key.join();
 }
 
 /** @param {Uint8Array} bytes @returns {Promise<any>} */
@@ -281,7 +285,8 @@ export function twinState(texture) {
 			'minFilter',
 			'anisotropy',
 			'unpackAlignment',
-			'colorSpace'
+			'colorSpace',
+			'mipmapsAutoUpdate'
 		])
 			probe[k] = texture[k];
 		Object.assign(probe, {

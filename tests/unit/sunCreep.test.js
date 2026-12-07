@@ -4,7 +4,6 @@
 //   · 46-media: the budgeted directional shadow (fitShadowAround, src/lib/shadowBudget.js), snapped since 46
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-// @ts-expect-error — @types/three has no declaration for the r186 SunLightShadow addon yet
 import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
 import { snapCascades, CASCADE_DEPTH_STEP } from '../../src/lib/shadows/shadowLevels.js';
 import { fitShadowAround } from '../../src/lib/shadowBudget.js';

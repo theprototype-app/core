@@ -72,6 +72,9 @@ h.run(async () => {
 	const states = await page.evaluate((uuid) => window.__k2.textures(uuid).map(({ slot, t }) => ({ slot, ...window.__tp.test.v1.ktx2Twins.twinState(t), plainGpu: t.image.width * t.image.height * 4 * 4 / 3 })), uuid);
 	h.check(states.every((s) => s.uploadedCompressed), '1.5 THE PROPERTY: the GL texture three holds for each is the COMPRESSED one: ' + JSON.stringify(states.map((s) => ({ slot: s.slot, format: s.format, mips: s.mips, up: s.uploadedCompressed }))));
 	h.check(states.every((s) => s.gpuBytes < s.plainGpu / 3), '1.6 GPU bytes per texture: ' + states.map((s) => s.slot + ' ' + s.gpuBytes + ' vs ' + Math.round(s.plainGpu) + ' as RGBA8').join(', '));
+	// r187-reds: r187 keyed uploads on mipmapsAutoUpdate too; a stale key copy re-uploaded every twin on every frame.
+	const reup = await page.evaluate(() => { const k = window.__tp.test.v1.ktx2Twins; const u0 = k.twinStats().uploads; window.__k2.render(10); return k.twinStats().uploads - u0; });
+	h.check(reup === 0, '1.5b a twin goes up ONCE: ten more frames upload nothing again (' + reup + ' uploads)');
 	const after = await page.evaluate((uuid) => window.__k2.textures(uuid).map(({ t }) => ({ compressed: !!t.isCompressedTexture, format: t.format, mips: t.mipmaps?.length ?? 0 })), uuid);
 	h.check(after.every((t) => !t.compressed && t.format === 1023 && t.mips === 0), '1.7 outside the render the texture is plain again (RGBA, no mipmaps array): ' + JSON.stringify(after));
 	const clip = await h.centeredClip(A, [0, 1, 0], 300);

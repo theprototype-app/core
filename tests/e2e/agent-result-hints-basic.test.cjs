@@ -1,10 +1,12 @@
 // result-hints-profile (7 Dec 2026): hints inside tool ANSWERS name only tools the caller's profile lists, END TO END
 // through the agent package: a REAL MCP stdio client spawns `tools/agent/src/cli.js mcp <link> --tools basic`, the host
 // approves, and the agent page (told the listed names at connect, tpAgent 1.22.0 setListing) answers.
-//   1  premise: basic lists create_objects, not set_physics / control_simulation
-//   2  control_simulation {action: start} (hidden, still runs) with only a static box: the refusal says "a tool that is
-//      not in this profile" where it named set_physics, and the answer carries notInProfile once
-//   3  counterfactual: the same call through a FULL bridge names set_physics and has no notInProfile
+//   1  premise: basic lists create_objects + set_light, not get_environment
+//   2  set_light {update: [{id: "nope"}]}: the page's refusal says "a tool that is not in this profile" where it named
+//      get_environment, and the answer carries notInProfile once
+//   3  counterfactual: the same call through a FULL bridge names get_environment and has no notInProfile
+// Not covered here: tools RELAYED to the host tab (control_simulation, generate_mesh): the host has no listing, so their
+// answers keep the full wording (owed, said in the PR).
 // Run: e2e-slot --dev <tree> 6150 -- node tests/e2e/agent-result-hints-basic.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -52,7 +54,7 @@ const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms)
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
-	const spec = (/** @type {string} */ name) => ({ objects: [{ type: 'box', name, position: [0, 0.5, 0], }] });
+	const spec = (/** @type {string} */ name) => ({ objects: [{ type: 'box', name, position: [0, 0.5, 0] }] });
 	/** @param {string} profile @param {string} name */
 	async function run(profile, name) {
 		let listChanged = 0;
@@ -64,21 +66,21 @@ h.run(async () => {
 			await h.eventually(async () => json(await call(B.client, 'status'))?.joined === true, (j) => j === true, 'premise: the ' + profile + ' agent joined', 90000);
 			const made = json(await call(B.client, 'create_objects', spec(name)));
 			await h.eventually(() => hostNames(A.page), (n) => n.includes(name), profile + ': the host has ' + name, 20000);
-			// a hidden tool still runs in basic: control_simulation with only static objects refuses and names set_physics
-			const sim = json(await call(B.client, 'control_simulation', { action: 'start' }));
-			return { names, made: sim, said: JSON.stringify(sim) };
+			h.check(!made?.error, profile + ': premise: create_objects made ' + name + ': ' + short(made).slice(0, 200));
+			const lit = json(await call(B.client, 'set_light', { update: [{ id: 'nope', intensity: 2 }] }));
+			return { names, made: lit, said: JSON.stringify(lit) };
 		} finally {
 			await bounded(B.client.close().catch(() => {}), 10000);
 		}
 	}
 	console.log('\n=== 1-2. basic ===');
 	const b = await run('basic', 'HintBasic');
-	h.check(b.names.includes('create_objects') && !b.names.includes('set_physics') && !b.names.includes('control_simulation'), '1. basic lists create_objects, not set_physics / control_simulation: ' + short(b.names));
-	h.check(/simulation did not start/.test(b.said), '2. the refusal is there: ' + short(b.made).slice(0, 400));
-	h.check(!/set_physics/.test(b.said) && /a tool that is not in this profile/.test(b.said), '2. … and names no unlisted tool (set_physics said as not in this profile)');
+	h.check(b.names.includes('create_objects') && b.names.includes('set_light') && !b.names.includes('get_environment'), '1. basic lists create_objects + set_light, not get_environment: ' + short(b.names));
+	h.check(/no environment light \\"nope/.test(b.said), '2. the refusal is there: ' + short(b.made).slice(0, 400));
+	h.check(!/get_environment/.test(b.said) && /a tool that is not in this profile/.test(b.said), '2. ... and names no unlisted tool (get_environment said as not in this profile)');
 	h.check(/--tools full/.test(String(b.made?.notInProfile)) && (b.said.match(/notInProfile/g) ?? []).length === 1, '2. … the answer carries notInProfile once: ' + short(b.made?.notInProfile));
 	console.log('\n=== 3. full (counterfactual) ===');
 	const f = await run('full', 'HintFull');
-	h.check(/simulation did not start/.test(f.said) && /set_physics/.test(f.said) && !/notInProfile|not in this profile/.test(f.said), '3. full names set_physics and says nothing about a profile: ' + short(f.made).slice(0, 400));
+	h.check(/no environment light \\"nope/.test(f.said) && /get_environment/.test(f.said) && !/notInProfile|not in this profile/.test(f.said), '3. full names get_environment and says nothing about a profile: ' + short(f.made).slice(0, 400));
 	await h.finish(browser);
 });

@@ -2392,7 +2392,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 - Docs (2026-07-24 split): SDK authoring docs live on the PUBLIC docs site
   (theprototype-docs: module-sdk.md + module-package.md); `MODULES.md` committed here.
   ALL planning docs live in the PRIVATE cloud repo (`theprototype-app/cloud` →
-  `plans/core/`, local `/home/deck/.code/theprototype-app/cloud`). This repo's `/docs` is
+  `plans/core/`, local `../cloud`, beside this checkout). This repo's `/docs` is
   gitignored scratch space (pointer READMEs inside).
 
 - `src/lib/knock.js` + `knockMath.js` (24-A) — A HAND KNOCKS A BODY. `knockMath` is the pure
@@ -7297,7 +7297,7 @@ override for e2e — never share 5173 (the user's main-checkout server).
 
 - One commit per phase/feature; message style: `[feat]/[fix] lowercase summary` + body
   bullets + `Co-Authored-By: Claude ... <noreply@anthropic.com>`.
-- Plan documents live in the PRIVATE cloud repo: `cloud/plans/core/` (local `/home/deck/.code/theprototype-app/cloud/plans/core/`)
+- Plan documents live in the PRIVATE cloud repo: `cloud/plans/core/` (local `../cloud/plans/core/`, beside this checkout)
   (versioned there — moved 2026-07-24; **never commit plans into THIS repo**).
   `/plans/` in this repo is GITIGNORED local drafting space; a finished roadmap's
   plan files move to cloud `plans/core/done/` (roadmap 24's did, 2026-09-12).

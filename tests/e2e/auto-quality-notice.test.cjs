@@ -164,7 +164,12 @@ h.run(async () => {
 	await A.page.waitForTimeout(2500);
 	await A.page.evaluate(() => {
 		const w = /** @type {any} */ (window);
-		w.__tp.test.v1.qualityGovernor.governorForTest.setLevel(w.__f12P - 1, w.__f12.t);
+		const G = w.__tp.test.v1.qualityGovernor.governorForTest;
+		// the section-1 setup walked the level down on this same synthetic clock, so the governor
+		// still remembers a recent walk down (steps up now count as flaps: recovery hold 10 s -> 40 s).
+		// Start the scenario from a clean history, as a new scene does.
+		G.reset();
+		G.setLevel(w.__f12P - 1, w.__f12.t);
 		w.__f12.t += 1000;
 	});
 	await h.eventually(() => state(A.page), (s) => s.water === 'medium', `2.0 (premise) level ${POST - 1}: Aquarium refracts on the half-res screen-space tier`, 8000);

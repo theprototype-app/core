@@ -180,7 +180,7 @@ function installEmbedApi() {
 			if (ev.source === window.parent && queue.length < 8) queue.push(ev);
 		};
 		window.addEventListener('message', hold);
-		import('../embedSettings.js').then((m) => {
+		import('./embedApi.js').then((m) => {
 			window.removeEventListener('message', hold);
 			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: firePageEvent });
 		});

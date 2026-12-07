@@ -1,7 +1,7 @@
 // 102b-embed (row 11) — THE SCENE'S EMBED SETTINGS: who may talk to an embedded copy of this
 // scene, and what they may touch. A LAZY chunk (svelte/store + embedHook.js): the load, the save
 // and the flow runtime reach it through embedHook.js (the boot half); the editor's Publish > Embed,
-// the AI's scene area, the play entry and its handler (src/lib/play/embedApi.js) read it here.
+// the AI's scene area and the play entry's handler (src/lib/play/embedApi.js) read it here.
 //
 // Saved in the scene file as an ADDITIVE `embed` key, and only when something is set:
 //   embed: { origins: string[], events: string[], values: string[] }
@@ -16,8 +16,7 @@
 // only": the AI writes `pendingOrigins` (never saved, never live) and the PERSON presses Confirm in
 // the publish dialog, which is the only caller of confirmPendingOrigins().
 import { writable, get } from 'svelte/store';
-import { EMBED_NAME_MAX, attachEmbedBody, loadedEmbedKey, setPageSender } from './embedHook.js';
-import { createEmbedHandler } from './play/embedApi.js';
+import { EMBED_NAME_MAX, attachEmbedBody, loadedEmbedKey } from './embedHook.js';
 
 export { EMBED_NAME_MAX };
 /** the Set Variable node's text param (`maxLength: 200`): the longest words a page may store */
@@ -117,30 +116,3 @@ export function confirmPendingOrigins() {
 // the boot half (embedHook.js) routes the load and the save here from now on
 attachEmbedBody({ embedSnapshot, embedRestore });
 
-let installed = false;
-/**
- * The play entry's half (playBoot.installEmbedApi loads this chunk only for a framed scene whose file
- * lists a page): the handler (play/embedApi.js, the four guards) listens while the CHECKED list names
- * an allowed origin; none = no listener. Then the messages that waited for this chunk go through it.
- * @param {MessageEvent[]} early @param {{ setValue: (name: string, value: number | string) => void, fireEvent: (name: string, value: any) => void }} deps
- */
-export function installEmbedPage(early, deps) {
-	if (installed) return;
-	installed = true;
-	const handler = createEmbedHandler({ settings: () => get(embedSettings), parent: () => window.parent, ...deps });
-	const onMessage = (/** @type {MessageEvent} */ ev) => handler.onMessage(ev);
-	let on = false;
-	embedSettings.subscribe((s) => {
-		const want = s.origins.length > 0;
-		if (want === on) return;
-		on = want;
-		if (on) {
-			window.addEventListener('message', onMessage);
-			setPageSender(handler.notify);
-		} else {
-			window.removeEventListener('message', onMessage);
-			setPageSender(null);
-		}
-	});
-	for (const ev of early.splice(0)) handler.onMessage(ev);
-}

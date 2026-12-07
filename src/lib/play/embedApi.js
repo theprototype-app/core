@@ -22,7 +22,9 @@
 //   GUARD 3 SCHEMA     the shape above, exactly: version, op, a clean name, a finite number or text
 //                      within the Store Value / Set Variable limits (embedSettings.js)
 //   GUARD 4 PUBLIC     the name is one the scene DECLARES public (embedSettings.events / .values)
-import { EMBED_TEXT_MAX, cleanEmbedName } from '../embedSettings.js';
+import { get } from 'svelte/store';
+import { EMBED_TEXT_MAX, cleanEmbedName, embedSettings } from '../embedSettings.js';
+import { setPageSender } from '../embedHook.js';
 
 export const EMBED_TYPE = 'tp-embed';
 export const EMBED_VERSION = 1;
@@ -147,4 +149,34 @@ export function createEmbedHandler(deps) {
 	}
 
 	return { onMessage, notify };
+}
+
+// ── the play entry's wiring (not a guard): kept here so the settings module the AI's area
+// imports carries no window listener
+let installed = false;
+/**
+ * The play entry's half (playBoot.installEmbedApi loads this file only for a framed scene whose file
+ * lists a page): the handler above (the four guards) listens while the CHECKED list names
+ * an allowed origin; none = no listener. Then the messages that waited for this chunk go through it.
+ * @param {MessageEvent[]} early @param {{ setValue: (name: string, value: number | string) => void, fireEvent: (name: string, value: any) => void }} deps
+ */
+export function installEmbedPage(early, deps) {
+	if (installed) return;
+	installed = true;
+	const handler = createEmbedHandler({ settings: () => get(embedSettings), parent: () => window.parent, ...deps });
+	const onMessage = (/** @type {MessageEvent} */ ev) => handler.onMessage(ev);
+	let on = false;
+	embedSettings.subscribe((s) => {
+		const want = s.origins.length > 0;
+		if (want === on) return;
+		on = want;
+		if (on) {
+			window.addEventListener('message', onMessage);
+			setPageSender(handler.notify);
+		} else {
+			window.removeEventListener('message', onMessage);
+			setPageSender(null);
+		}
+	});
+	for (const ev of early.splice(0)) handler.onMessage(ev);
 }

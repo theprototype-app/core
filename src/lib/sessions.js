@@ -71,7 +71,7 @@ import { sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 // follows scenePost exactly: null when default, and restore stamps a fresh
 // changedAt because a restore is an authoritative local write.
 import { environmentSnapshot, environmentRestore } from './environment';
-import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_ } from './scenePhysics';
+import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_, NEW_SCENE_PHYSICS } from './scenePhysics';
 import { musicSnapshot, musicRestore } from './sceneMusic';
 import { soundEditsSnapshot, soundEditsRestore } from './soundEdits'; // 102b-sound
 // 23-A2: the musical transport, on the same terms as physics/music — null at the
@@ -506,7 +506,9 @@ export function emptySessionPayload(name) {
 		hud: null,
 		game: null,
 		sequences: null,
-		camera: null
+		camera: null,
+		// walker-feet-above-ground: a new scene walks with the default walker (an older file without it keeps the pin)
+		physics: { play: { ...NEW_SCENE_PHYSICS.play } }
 	};
 }
 

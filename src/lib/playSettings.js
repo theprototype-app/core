@@ -93,7 +93,7 @@ export function playPublishers(scene) {
  * is its consequence (true unless flying is allowed).
  * @returns {{interaction: 'grab'|'click'|'off', grounded: boolean, fly: string, eyeHeight: number, cursor: 'free'|'locked',
  *   locomotion: {teleport: boolean, fly: boolean, worldGrab: boolean}, spawn: {position: [number, number, number], yaw: number} | null,
- *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null}}
+ *   bounds: {min: [number, number, number], max: [number, number, number]} | null, boundsOwner: any, reach: number | null, walker: boolean}}
  * 31 K1: `locomotion.worldGrab` and `bounds` (`play.bounds {min, max}`, the bounded teleport's
  * area) — a publisher's bounds are in its own LOCAL frame, which `boundsOwner` names (null =
  * the scene's, in objectsGroup's frame).
@@ -111,7 +111,9 @@ export function resolvePlaySettings(scene) {
 		// 31 K1: the teleport play area (scene frame), or a publisher's in ITS local frame
 		bounds: normalizeBounds(base.bounds),
 		boundsOwner: null,
-		reach: normalizeReach(base.reach)
+		reach: normalizeReach(base.reach),
+		// walker-feet-above-ground: the scene walks with the default walker when no Character Controller says otherwise
+		walker: base.walker === true
 	};
 	const baseLoco = normalizeLocomotion(base.locomotion);
 	if (baseLoco) Object.assign(out.locomotion, baseLoco);

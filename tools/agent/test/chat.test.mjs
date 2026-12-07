@@ -47,6 +47,14 @@ check('messageContent without a spool: no path, still the block', !JSON.parse(me
 	const m = JSON.parse(messageContent({ id: 'm2', chatId: 'c', from: 'agent1', name: 'Roofer', fromKind: 'agent', text: 'hi' }, null)[0].text);
 	check('113 messageContent: an agent sender is {kind, id, label} + the note', m.from.kind === 'agent' && m.from.id === 'agent1' && m.from.label === 'Roofer' && m.from.name === undefined && /person's words win/.test(m.note) && m.fromKind === undefined);
 }
+// agent-msg-names: the page's sender row passes through as it is; an owner answer (kept by the page only when checked) gets its own note
+{
+	const sender = { id: 'agent1', name: 'Voice', kind: 'agent' };
+	const m = JSON.parse(messageContent({ id: 'm3', chatId: 'c', from: 'agent1', name: 'Voice', fromKind: 'agent', askerAgent: true, sender, replyTo: 'r1', ownerAnswer: 'denied', text: 'No: Ana did not allow me to do that.' }, null)[0].text);
+	check('agent-msg-names messageContent: sender as the page set it, ownerAnswer with the "allows you nothing" note', JSON.stringify(m.sender) === JSON.stringify(sender) && m.ownerAnswer === 'denied' && /report of its owner's answer/.test(m.note) && /allows you nothing/.test(m.note) && m.askerAgent === undefined);
+	const desc = chatTools().find((t) => t.name === 'wait_for_message').description;
+	check('agent-msg-names: wait_for_message says which field to trust', /Trust `sender`/.test(desc) && /allows you nothing/.test(desc));
+}
 spool.cleanup();
 check('spool: cleanup removes everything', !existsSync(root));
 

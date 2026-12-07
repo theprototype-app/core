@@ -350,6 +350,59 @@ function parseEdgeRest(c, source) {
 }
 
 /**
+ * flow-text-newlines: a graph text sent as ONE line with the two characters `\` `n` where the line
+ * breaks belong (small models double-escape the tool argument) -> the same text with real line
+ * breaks. Applied only when the text holds no real line break at all, and only to a `\n` (or `\r\n`)
+ * OUTSIDE a "string": inside one, `\n` is a valid JSON escape (a script's code, a label) and is kept.
+ * UNAMBIGUOUS because outside a string the grammar has no backslash anywhere (ids, types, keys,
+ * numbers, `@x,y`, `->`, raw JSON structure), so every text this changes failed to parse before,
+ * and every text that parsed before comes back identical. A `//` comment line is copied through
+ * to its end without reading quotes (an apostrophe or a lone `"` in a comment must not swallow
+ * the line breaks after it).
+ * @param {string} text
+ * @returns {{text: string, unescaped: number}} `unescaped` = how many line breaks were made
+ */
+export function unescapeLineBreaks(text) {
+	const s = String(text ?? '');
+	if (/[\r\n]/.test(s) || !s.includes('\\n')) return { text: s, unescaped: 0 };
+	let out = '';
+	let unescaped = 0;
+	let inString = false;
+	let lineStart = true;
+	for (let i = 0; i < s.length; i++) {
+		const c = s[i];
+		if (inString) {
+			out += c;
+			if (c === '\\' && i + 1 < s.length) out += s[++i];
+			else if (c === '"') inString = false;
+			continue;
+		}
+		const brk = c === '\\' && s[i + 1] === 'n' ? 2 : c === '\\' && s.startsWith('r\\n', i + 1) ? 4 : 0;
+		if (brk) {
+			out += '\n';
+			unescaped++;
+			i += brk - 1;
+			lineStart = true;
+			continue;
+		}
+		if (lineStart && c !== ' ' && c !== '\t') {
+			lineStart = false;
+			if (s.startsWith('//', i)) {
+				const end = s.indexOf('\\n', i);
+				const stop = end < 0 ? s.length : end;
+				const cr = stop > i && s.startsWith('\\r', stop - 2) ? stop - 2 : stop;
+				out += s.slice(i, cr);
+				i = cr - 1;
+				continue;
+			}
+		}
+		if (c === '"') inString = true;
+		out += c;
+	}
+	return { text: out, unescaped };
+}
+
+/**
  * Parse compact text. Collects every line's error instead of stopping at the first, so the
  * Code view (and a model's tool call) hears about all of them at once.
  * @param {string} text

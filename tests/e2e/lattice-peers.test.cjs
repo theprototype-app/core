@@ -129,7 +129,7 @@ h.run(async () => {
 		let differs = 0;
 		for (let i = 0; i < now.length; i++) if (Math.abs(now[i] - carried[i]) > 1e-4) differs++;
 		// put the carried normals back, so the rows below see B as A left it
-		fe.applyMeshGeo(u, kept.buffer.slice(0), null, null, null, null, null, carried.buffer.slice(0));
+		fe.applyMeshGeo(u, kept.buffer.slice(0), null, null, null, null, null, undefined, undefined, carried.buffer.slice(0));
 		const restored = Array.from(mesh.geometry.attributes.normal.array).every((v, i) => v === carried[i]);
 		return { differs, of: now.length, reference, restored, shading: mesh.userData.shading ?? null };
 	}, ball);

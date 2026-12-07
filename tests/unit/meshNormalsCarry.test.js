@@ -78,12 +78,12 @@ describe('2. the applier keeps sent normals; absent recomputes as today', () => 
 	}
 	it('present (an ArrayBuffer off the wire): the geometry holds exactly those normals', () => {
 		const mesh = placed();
-		applyMeshGeo(mesh.uuid, new Float32Array(positions).buffer, null, null, null, null, null, smoothish.buffer.slice(0));
+		applyMeshGeo(mesh.uuid, new Float32Array(positions).buffer, null, null, null, null, null, undefined, undefined, smoothish.buffer.slice(0));
 		expect(Array.from(mesh.geometry.attributes.normal.array)).toEqual(Array.from(smoothish));
 	});
 	it('present (a plain array, a history replay): the same', () => {
 		const mesh = placed();
-		applyMeshGeo(mesh.uuid, positions, null, null, null, null, null, Array.from(smoothish));
+		applyMeshGeo(mesh.uuid, positions, null, null, null, null, null, undefined, undefined, Array.from(smoothish));
 		expect(Array.from(mesh.geometry.attributes.normal.array)).toEqual(Array.from(smoothish));
 	});
 	it('absent: recomputed, the same bytes as a build without the field', () => {
@@ -98,9 +98,9 @@ describe('2. the applier keeps sent normals; absent recomputes as today', () => 
 	});
 	it('not one per vertex (a short or malformed field): ignored, recomputed', () => {
 		const a = placed();
-		applyMeshGeo(a.uuid, positions, null, null, null, null, null, smoothish.slice(3));
+		applyMeshGeo(a.uuid, positions, null, null, null, null, null, undefined, undefined, smoothish.slice(3));
 		const b = placed();
-		applyMeshGeo(b.uuid, positions, null, null, null, null, null, 'x');
+		applyMeshGeo(b.uuid, positions, null, null, null, null, null, undefined, undefined, 'x');
 		const c = placed();
 		applyMeshGeo(c.uuid, positions);
 		expect(Array.from(a.geometry.attributes.normal.array)).toEqual(Array.from(c.geometry.attributes.normal.array));

@@ -1,4 +1,4 @@
-import { loadVRControls } from './vrControlsLazy.js'; // play-diet-195 (a leaf)
+import { loadVRControls } from './vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
@@ -77,7 +77,7 @@ export const willEnterXR = derived(
 
 // play-diet-195: the VR controls are a lazy chunk (vrControlsLazy). They load the moment this device can enter a
 // headset session -- the Enter VR / AR choice is shown -- so the press, which must stay synchronous for the
-// browser to grant the session, finds them loaded and no XR frame runs without them. A flat screen never loads them.
+// browser to grant the session, normally finds them loaded (a late or failed load: Scene's onsessionstart).
 willEnterXR.subscribe((xr) => {
 	if (xr) loadVRControls().catch(() => {});
 });

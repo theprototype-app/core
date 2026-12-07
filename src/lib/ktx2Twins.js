@@ -80,29 +80,32 @@ const SWAP_KEYS = [
 	'premultiplyAlpha'
 ];
 
-/** three r186 WebGLTextures.getTextureCacheKey, verbatim: the key under which a Texture's GL
- * texture lives. Used to tell whether the GL texture bound now is the compressed one. @param {any} t */
+/** The fields of three's WebGLTextures.getTextureCacheKey, in three's order (r187: mipmapsAutoUpdate
+ * joined after generateMipmaps). The ONE list here: cacheKeyOf and twinState's probe both read it,
+ * and tests/unit/ktx2CacheKey.test.js compares it with three's own source, so a three bump that
+ * changes the key is a red unit row, not a twin uploaded again on every frame. */
+export const CACHE_KEY_FIELDS = [
+	'wrapS',
+	'wrapT',
+	'wrapR',
+	'magFilter',
+	'minFilter',
+	'anisotropy',
+	'internalFormat',
+	'format',
+	'type',
+	'generateMipmaps',
+	'mipmapsAutoUpdate',
+	'premultiplyAlpha',
+	'flipY',
+	'unpackAlignment',
+	'colorSpace'
+];
+
+/** three's WebGLTextures.getTextureCacheKey: the key under which a Texture's GL texture lives.
+ * Used to tell whether the GL texture bound now is the compressed one. @param {any} t */
 export function cacheKeyOf(t) {
-	const key = [
-		t.wrapS,
-		t.wrapT,
-		t.wrapR || 0,
-		t.magFilter,
-		t.minFilter,
-		t.anisotropy,
-		t.internalFormat,
-		t.format,
-		t.type,
-		t.generateMipmaps,
-		t.premultiplyAlpha,
-		t.flipY,
-		t.unpackAlignment,
-		t.colorSpace
-	];
-	// three r187 put mipmapsAutoUpdate in its key, after generateMipmaps. Without it here the key
-	// never matched and every twin went up to the GPU again on every frame (r186 has no field).
-	if (t.mipmapsAutoUpdate !== undefined) key.splice(10, 0, t.mipmapsAutoUpdate);
-	return key.join();
+	return CACHE_KEY_FIELDS.map((f) => (f === 'wrapR' ? t.wrapR || 0 : t[f])).join();
 }
 
 /** @param {Uint8Array} bytes @returns {Promise<any>} */
@@ -277,18 +280,8 @@ export function twinState(texture) {
 	if (c) {
 		/** @type {any} */
 		const probe = {};
-		for (const k of [
-			'wrapS',
-			'wrapT',
-			'wrapR',
-			'magFilter',
-			'minFilter',
-			'anisotropy',
-			'unpackAlignment',
-			'colorSpace',
-			'mipmapsAutoUpdate'
-		])
-			probe[k] = texture[k];
+		// every key field as the texture has it, then what the twin pass swaps in
+		for (const k of CACHE_KEY_FIELDS) probe[k] = texture[k];
 		Object.assign(probe, {
 			internalFormat: null,
 			format: c.format,

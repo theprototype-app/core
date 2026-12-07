@@ -83,5 +83,21 @@ if (!shadowProto[TEX_KEY]) {
 	};
 }
 
+// A Sprite's anchor: r187 writes `center` on every sprite (r186 wrote none and read none). The
+// middle, [0.5, 0.5], is what a missing key means on every reader, so it is left out; a moved
+// anchor is kept (r187 reads it back; sceneSchema knows the field).
+const spriteProto = /** @type {any} */ (THREE.Sprite.prototype);
+if (!spriteProto[TEX_KEY]) {
+	spriteProto[TEX_KEY] = true;
+	const toJSON = spriteProto.toJSON;
+	/** @this {any} @param {any} meta */
+	spriteProto.toJSON = function (meta) {
+		const out = toJSON.call(this, meta);
+		const c = out?.object?.center;
+		if (Array.isArray(c) && c[0] === 0.5 && c[1] === 0.5) delete out.object.center;
+		return out;
+	};
+}
+
 /** for tests: is the fix installed */
 export const threeFixesInstalled = true;

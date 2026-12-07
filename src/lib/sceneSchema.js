@@ -176,7 +176,7 @@ export const OBJECT_FIELDS = /** @type {Record<string, Record<string, Rule>>} */
 	LineLoop: { ...OBJECT_BASE, ...DRAWABLE },
 	LineSegments: { ...OBJECT_BASE, ...DRAWABLE },
 	Points: { ...OBJECT_BASE, ...DRAWABLE },
-	Sprite: { ...OBJECT_BASE, material: uuid },
+	Sprite: { ...OBJECT_BASE, material: uuid, center: nums(2) },
 	LOD: { ...OBJECT_BASE, levels: lodLevels, autoUpdate: bool },
 	PerspectiveCamera: { ...OBJECT_BASE, ...PERSPECTIVE },
 	OrthographicCamera: { ...OBJECT_BASE, ...ORTHOGRAPHIC },
@@ -225,7 +225,7 @@ const MATERIAL_FIELDS = /** @type {Record<string, Rule>} */ ({
 const TEXTURE_FIELDS = /** @type {Record<string, Rule>} */ ({
 	uuid, name: str, image: uuid, userData: () => true, metadata: plain, mapping: int, channel: nonNegInt, repeat: nums(2), offset: nums(2), center: nums(2), rotation: num,
 	wrap: nums(2), format: int, internalFormat: (/** @type {any} */ v) => v === null || str(v), type: int, colorSpace: str, minFilter: int, magFilter: int,
-	anisotropy: num, flipY: bool, generateMipmaps: bool, premultiplyAlpha: bool, unpackAlignment: int, compareFunction: (/** @type {any} */ v) => v === null || int(v),
+	anisotropy: num, flipY: bool, generateMipmaps: bool, mipmapsAutoUpdate: bool, premultiplyAlpha: bool, unpackAlignment: int, compareFunction: (/** @type {any} */ v) => v === null || int(v),
 	normalized: bool
 });
 

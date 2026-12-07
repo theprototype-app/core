@@ -16,6 +16,7 @@ import { TP_AGENT_VERSION } from './contract.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 import { coerceArgs, textProblems, hasText } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
+import { answerAlways, TOOL_TIME_LIMIT_MS } from '../ai/toolAnswer.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
 export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
@@ -33,6 +34,9 @@ export const NOTICE_COUNT = 10;
 /** 55 (agent-mcp): a host tool called while the scene is still arriving waits for it this long, at most — an
  * agent that acts right after joining (a joint on the host's object) otherwise runs on an empty scene */
 export const LOAD_WAIT_MS = 15 * 1000;
+/** tool-always-answers: a call's tool answers within this long or the call answers "took too long" (the in-tab
+ * executeAiTool's own limit, plus a margin so its answer, which names the tool, is the one that comes back) */
+export const CALL_LIMIT_MS = TOOL_TIME_LIMIT_MS + 5000;
 
 /** The words an agent reads when its edit is refused. @param {string|null} peerId */
 export function viewerRefusal(peerId) {
@@ -146,6 +150,7 @@ export function toolName(tool) {
  * @property {() => number} [now]
  * @property {(fn: () => void, ms: number) => any} [setTimer]
  * @property {(t: any) => void} [clearTimer]
+ * @property {number} [callLimitMs] tool-always-answers: how long one call's tool may run (default CALL_LIMIT_MS)
  */
 
 /**
@@ -286,13 +291,10 @@ export function createAgentCore(deps) {
 		// team-demo-fixes: the gate may wait (a destructive call in another agent's request asks this agent's owner)
 		const held = await deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real), args);
 		if (held) return held;
-		if (extra[real]) {
-			try {
-				return await extra[real].run(args ?? {}, call);
-			} catch (e) {
-				return { error: e instanceof Error ? e.message : String(e) };
-			}
-		}
+		// tool-always-answers: a throw, an error with no words or a tool that never settles still answers (and the queue
+		// behind this call moves on); the gate above may wait for a person and is not timed
+		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
+		if (extra[real]) return guard(() => extra[real].run(args ?? {}, call));
 		if (!READ_ONLY_TOOLS.has(real) && !canEdit()) return { error: viewerRefusal(deps.peerId()), refused: true, role: 'viewer' };
 		const away = deps.hostAway?.() ?? null;
 		if (!READ_ONLY_TOOLS.has(real) && away) return { error: hostAwayRefusal(away), refused: true, hostAway: away };
@@ -311,9 +313,7 @@ export function createAgentCore(deps) {
 		if (!readOnly) selfEditing++;
 		if (batched) deps.beginBatch();
 		try {
-			return await deps.runTool(String(name ?? ''), args ?? {}, call);
-		} catch (e) {
-			return { error: e instanceof Error ? e.message : String(e) };
+			return await guard(() => deps.runTool(String(name ?? ''), args ?? {}, call));
 		} finally {
 			if (!readOnly) {
 				if (batched) {

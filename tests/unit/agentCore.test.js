@@ -125,7 +125,8 @@ describe('exec()', () => {
 		const app = fakeApp();
 		const { agent } = createAgentCore(app.deps);
 		const res = await agent.exec('boom', {});
-		expect(res.error).toBe('kaput');
+		// tool-always-answers: the answer names the tool and keeps the cause
+		expect(res).toMatchObject({ ok: false, error: 'boom: it stopped on an error (kaput)' });
 		expect(app.log.at(-1)[0]).toBe('end');
 	});
 	it('runs agent-only tools locally, unbatched, even for a viewer', async () => {

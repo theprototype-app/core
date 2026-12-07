@@ -100,94 +100,9 @@ export function menuPoseFromController(THREE_NS, controllerPos, controllerQuat) 
 	};
 }
 
-/** 36 (R11): the last activated sector + when — VRMenu flashes it @type {import('svelte/store').Writable<{id: string, at: number}>} */
-export const vrMenuPressed = writable({ id: '', at: 0 });
-
-/** the ring currently shown: 'root' or a sub-ring group name */
-export const activeRing = writable('root');
-/** bumps whenever the registry changes so the menu re-derives */
-export const ringVersion = writable(0);
-
-// navigation STACK (109): rings can nest (System ▸ Mic ▸) — Back pops one
-// level instead of teleporting to root
-let ringStack = ['root'];
-/** @param {string} ring */
-export function pushRing(ring) {
-	ringStack.push(ring);
-	activeRing.set(ring);
-}
-export function popRing() {
-	if (ringStack.length > 1) ringStack.pop();
-	activeRing.set(ringStack[ringStack.length - 1]);
-}
-export function resetRings() {
-	ringStack = ['root'];
-	activeRing.set('root');
-}
-
-/** @type {Map<string, any[]>} group -> entries */
-const registry = new Map();
-
-/** 36: the old System ring became Settings — an entry a module still files under 'system' lands there */
-const GROUP_ALIASES = /** @type {Record<string, string>} */ ({ system: 'settings' });
-
-/**
- * Register (or replace, by id) a radial menu entry.
- * @param {{id: string, group?: string, label: string | (() => string), order?: number,
- *   ring?: string, action?: () => void, active?: () => boolean,
- *   color?: string, closes?: boolean, visible?: () => boolean,
- *   disabled?: () => boolean, icon?: string | (() => string), value?: () => string}} entry
- * `ring` makes it a navigation sector into that sub-ring; `color` renders the
- * sector as a swatch; `closes` closes the menu after the action runs;
- * `disabled` greys the sector out and blocks activation (D4). 36: `icon` = a lucide name (the
- * desktop menu's icon for the same command, drawn above the label); `value` = a second, smaller
- * line (a setting's current value).
- */
-export function registerVRMenuEntry(entry) {
-	const group = GROUP_ALIASES[entry.group ?? 'root'] ?? entry.group ?? 'root';
-	let list = registry.get(group);
-	if (!list) {
-		list = [];
-		registry.set(group, list);
-	}
-	const existing = list.findIndex((e) => e.id === entry.id);
-	if (existing >= 0) list[existing] = entry;
-	else list.push(entry);
-	ringVersion.update((v) => v + 1);
-}
-
-/**
- * Remove a registered entry (A2: module teardown for the dev-mode reload).
- * @param {string} id the FULL id as registered (module entries carry the
- * `moduleId:` prefix the SDK adds) @param {string=} group
- */
-export function unregisterVRMenuEntry(id, group = 'root') {
-	const list = registry.get(GROUP_ALIASES[group] ?? group);
-	if (!list) return;
-	const index = list.findIndex((e) => e.id === id);
-	if (index < 0) return;
-	list.splice(index, 1);
-	ringVersion.update((v) => v + 1);
-}
-
-/**
- * Entries of a ring, in order, minus any whose `visible()` predicate is false.
- * @param {string} group
- */
-export function ringEntries(group) {
-	return [...(registry.get(group) ?? [])]
-		.filter((e) => (e.visible ? e.visible() : true))
-		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
-
-/** Find an entry by id across all rings @param {string} id */
-export function findMenuEntry(id) {
-	for (const list of registry.values()) {
-		const entry = list.find((e) => e.id === id);
-		if (entry) return entry;
-	}
-	return null;
-}
+// play-diet-195: the registry + ring navigation live in a boot leaf; re-exported so every importer is unchanged
+import { registry, vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';
+export { vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';
 
 /** The stats card rides the hand OPPOSITE the menu hand (102) @param {string} menuHand */
 export function statsHand(menuHand) {

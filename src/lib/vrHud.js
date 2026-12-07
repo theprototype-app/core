@@ -29,7 +29,7 @@ import { PANEL_ORDER } from './vrPanelOverlay';
 import { MODULE_WORLD_ROOT } from './moduleWorld';
 import { touchSpec } from './touchSpec';
 import { bindingOf, controlName } from './vr/bindings.js';
-import { vrJumpHeight } from './vrControls';
+import { vrJumpHeightNow as vrJumpHeight } from './vr/hooks.js'; // play-diet-195: vrControls is the VR chunk
 import { vrHudPlacement, vrHudSize, vrHudHints, vrHudShownNow } from './vrHudPrefs';
 import { accessValues } from './playerAccess'; // 53 (A6): a HUD text size change redraws the band
 import {

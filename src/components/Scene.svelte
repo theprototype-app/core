@@ -90,10 +90,14 @@
 	import { peerScenes } from '$lib/peerScenes';
 	// 37 R23/R22: presence extras on the camera stream (a walker's feet, the knocked-off idle)
 	import { localFeet, localKnockedOut, tickIdle } from '$lib/avatars/avatarState';
-	import { initVRControls, updateVRControls, raycastMenu, radialStickSelection, raycastPanel, raycastPalette, raycastProps, raycastPrefabs, raycastKeyboard, raycastChat, raycastEdit, raycastSnap, raycastSettings, raycastApprove, placePrefabGhost, vrFaceTrigger, vrVertexTrigger, vrVertexGrabStart, vrVertexGrabEnd, beginStretchSliderDrag, endStretchSliderDrag, executeVRMenuAction, resetWorldRig, onInputSourcesChange, worldToContentPose, boxSelectStart, boxSelectEnd, boxSelectActive, applyVRFrameRate, shouldSendHands, onHandPinchStart, onHandPinchEnd, pinchMenuToggledAt, firePingIfArmed, vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed, handSnapshot, vrGrabbedUuids, hapticKnock, hapticPulse, onVRSessionStart } from '$lib/vrControls';
+	// play-diet-195: vrControls is the VR chunk (vrControlsLazy); its boot halves are static
+	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
+	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
+	import { hapticKnock } from '$lib/vr/haptics.js';
+	import { vrControlsModule, loadVRControls } from '$lib/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
 	import { startVrGameInput, stopVrGameInput } from '$lib/vrGameInput';
-	import { tickArTable } from '$lib/arTable'; // 50 R1: phone AR table placement
+	// (tickArTable: through the loaded VR controls namespace, play-diet-195)
 	import { arTableActive, tickPhoneAr } from '$lib/arTableState.js';
 	import { vrUiHidden } from '$lib/vrUiGate.js';
 	import { gameFeelActive } from '$lib/gameFeel';
@@ -119,17 +123,11 @@
 	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
-	import VRMenu from './play/VRMenu.svelte';
-	import VRStats from './play/VRStats.svelte';
-	import VRKeyboard from './play/VRKeyboard.svelte';
-	import VRChatPanel from './play/VRChatPanel.svelte';
+	// play-diet-195: VRMenu/VRStats/VRKeyboard/VRChatPanel/VRSettingsPanel/VRPeerApprove/TourVRPanel: play/VRPanels.svelte (lazy)
 	import { playEntry } from '$lib/play/playEntry.js';
-	import VRSettingsPanel from './play/VRSettingsPanel.svelte';
-	import VRPeerApprove from './play/VRPeerApprove.svelte';
 	import { dialogueView } from '$lib/dialogue/view.js'; // 92-dialogue
 	import VRSelectionShell from './play/VRSelectionShell.svelte';
 	// 36 U3b: the VR welcome tour's world-space panel
-	import TourVRPanel from './tours/TourVRPanel.svelte';
 	// 36 A2: the headset browser's own "Enter VR" offer — decided by us, not threlte's default
 	import { xrOfferMode } from '$lib/xrOffer';
 	import MeasureOverlay from './MeasureOverlay.svelte';
@@ -410,7 +408,7 @@
 		// threlte's XR-aware loop or everything freezes the moment VR starts
 		if (renderer?.xr?.isPresenting) pumpFlowTick(performance.now());
 		// 50 R1: the AR table's reticle + placement (a no-op unless one is running)
-		if (renderer?.xr?.isPresenting) tickArTable(renderer, camera.current);
+		if (renderer?.xr?.isPresenting) $vrControlsModule?.tickArTable(renderer, camera.current);
 		if (renderer?.xr?.isPresenting) tickPhoneAr(renderer, camera.current); // 68 V3: Film's AR walk
 		// fix-film (the AR smear): an XR frame is CLEARED every frame. postprocessing's EffectComposer
 		// turns autoClear off for the desktop pipeline and nothing turned it back on while presenting;
@@ -479,7 +477,7 @@
 			}
 		}
 		if (renderer.xr.isPresenting && !arTableActive()) broadcastVRHands(); // 50 R1: a phone has no hands
-		updateVRControls(); // also manages ray/hover visibility outside sessions
+		$vrControlsModule?.updateVRControls(); // also manages ray/hover visibility outside sessions
 		updateSpatialAudio(camera.current, scene); // voices follow avatars (throttled)
 		preparePoseStage(); // 96 R5: flow-driven parts of animated models back to base, then...
 		tickAnimatedMixers(); // imported clips run on the synced clock
@@ -855,7 +853,7 @@
 			faceEditNow()?.exitFaceEdit(); // and face edit mode (118)
 			exitSplineEdit(); // and any spline session (57.4)
 			$isVRMode = false; // back to the editor whichever way the session ended
-			resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
+			$vrControlsModule?.resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
 			$peers?.send({ type: 'vrhands', peerId: $peers.peer.id, left: null, right: null, active: false });
 			import('$lib/vr/agentComfort.js').then((m) => m.stopAgentComfort()).catch(() => {}); // 85b S5
 		};
@@ -863,7 +861,7 @@
 
 		// 188: rebind on hands<->controllers / reconnect — the controller slot can
 		// flip handedness, so reset per-slot input state + drop in-progress grabs
-		const onSourcesChange = () => onInputSourcesChange();
+		const onSourcesChange = () => $vrControlsModule?.onInputSourcesChange();
 		const onSessionStart = () => {
 			renderer.xr.getSession()?.addEventListener('inputsourceschange', onSourcesChange);
 			// W3: the AUTHORITATIVE half of the VR flag. playMode sets it optimistically
@@ -1709,110 +1707,111 @@
 		const onXRSelect = (event) => {
 			// 50 R1: an AR table takes its taps from its overlay (arTable.js), never as a VR trigger
 			if (arTableActive()) return;
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const controller = event.target;
 			// B2.4: a pinch-HOLD that just toggled the radial also fires 'select' on
 			// release — swallow that click so it doesn't immediately pick a sector
-			if (Date.now() - pinchMenuToggledAt < 250) return;
+			if (Date.now() - vrm.pinchMenuToggledAt < 250) return;
 			// K1: a sleeve ghost pick/place just handled this trigger — the release
 			// must not fall through to raycastSelect
 			if (vrModuleSelectSwallowed(xrControllers.indexOf(controller))) return; // 52-browser: per controller
 			// the keyboard is modal on top of any panel (116)
 			if ($vrKeyboardTarget) {
-				const key = raycastKeyboard(xrControllers.indexOf(controller));
-				if (key) executeVRMenuAction(key);
+				const key = vrm.raycastKeyboard(xrControllers.indexOf(controller));
+				if (key) vrm.executeVRMenuAction(key);
 				return;
 			}
 			if ($vrMenuOpen) {
 				// 31 R1: the ray's sector first, else the one a thumbstick holds highlighted
-				const action = raycastMenu(xrControllers.indexOf(controller)) ?? radialStickSelection();
+				const action = vrm.raycastMenu(xrControllers.indexOf(controller)) ?? vrm.radialStickSelection();
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrObjectsPanelOpen) {
 				// objects panel rows select on trigger (101)
-				const action = raycastPanel(xrControllers.indexOf(controller));
+				const action = vrm.raycastPanel(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			// the palette paint loop owns triggers landing on it (110)
-			if ($vrPaletteOpen && raycastPalette(xrControllers.indexOf(controller))) return;
+			if ($vrPaletteOpen && vrm.raycastPalette(xrControllers.indexOf(controller))) return;
 			if ($vrPropsPanelOpen) {
 				// properties panel controls act on trigger (112)
-				const action = raycastProps(xrControllers.indexOf(controller));
+				const action = vrm.raycastProps(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrPrefabsPanelOpen) {
 				// prefab cells arm the placement ghost (115)
-				const action = raycastPrefabs(xrControllers.indexOf(controller));
+				const action = vrm.raycastPrefabs(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrChatPanelOpen) {
 				// chat panel controls (117): close, input row → keyboard
-				const action = raycastChat(xrControllers.indexOf(controller));
+				const action = vrm.raycastChat(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrSettingsPanelOpen) {
 				// VR Settings panel buttons (187)
-				const action = raycastSettings(xrControllers.indexOf(controller));
+				const action = vrm.raycastSettings(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrApprovePanelOpen) {
 				// VR peer-approval panel buttons (211): Approve / Deny
-				const action = raycastApprove(xrControllers.indexOf(controller));
+				const action = vrm.raycastApprove(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrEditMenuOpen) {
 				// Edit Mesh side-menu buttons win over a face-pick (137)
-				const action = raycastEdit(xrControllers.indexOf(controller));
+				const action = vrm.raycastEdit(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrSnapMenuOpen) {
 				// Snap side-menu buttons (156)
-				const action = raycastSnap(xrControllers.indexOf(controller));
+				const action = vrm.raycastSnap(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			// D6: an armed radial ping consumes the trigger and pings the exact
 			// pointed spot (one-shot, from the FIRING controller)
-			if (firePingIfArmed(xrControllers.indexOf(controller))) return;
+			if (vrm.firePingIfArmed(xrControllers.indexOf(controller))) return;
 			// an armed ghost places on trigger and stays armed (115)
-			if (placePrefabGhost()) return;
+			if (vrm.placePrefabGhost()) return;
 			// face edit mode (122): a pending extrude/inset adjust commits on the
 			// next trigger; otherwise extrude/inset START a live adjust, move/delete
 			// commit immediately
 			if ($faceEditObject) {
-				vrFaceTrigger();
+				vrm.vrFaceTrigger();
 				return;
 			}
 			// 159: in vertex edit mode a trigger no longer EXITS the session (a
 			// stray click off the object used to cancel it); exit is explicit
 			// (Edit ▸ Done / ring). 160 makes the trigger drag a vertex.
 			if ($editingObject) {
-				vrVertexTrigger(xrControllers.indexOf(controller));
+				vrm.vrVertexTrigger(xrControllers.indexOf(controller));
 				return;
 			}
 			// 57.2: the spline tool places a control point per trigger; freehand
@@ -1827,7 +1826,7 @@
 			if ($drawMode) return; // VR trigger feeds the stroke poll instead
 			// 214: in Box Select mode the marquee (selectstart/selectend) owns the
 			// trigger — the click never falls through to a single ray pick
-			if ($vrToolMode === 'box' || boxSelectActive()) return;
+			if ($vrToolMode === 'box' || vrm.boxSelectActive()) return;
 			if (!$objectsGroup) return;
 			tempMatrix.identity().extractRotation(controller.matrixWorld);
 			selectionRaycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
@@ -1845,20 +1844,22 @@
 		// (the functions no-op unless in vertex mode with the hold setting on)
 		const onXRSelectStart = (event: any) => {
 			if (arTableActive()) return; // 50 R1
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const idx = xrControllers.indexOf(event.target);
 			// K1: a module hook (sleeve ghost pick) may consume the press
 			if (vrModuleTriggerStart(idx)) return;
-			vrVertexGrabStart(idx); // 182: hold to move a vertex (no-op unless vertex mode)
-			beginStretchSliderDrag(idx); // 193: grab a stretch slider (no-op unless stretch mode)
-			boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
+			vrm.vrVertexGrabStart(idx); // 182: hold to move a vertex (no-op unless vertex mode)
+			vrm.beginStretchSliderDrag(idx); // 193: grab a stretch slider (no-op unless stretch mode)
+			vrm.boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
 		};
 		const onXRSelectEnd = (event: any) => {
 			if (arTableActive()) return; // 50 R1
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			// K1: a held sleeve preview places on release
 			if (vrModuleTriggerEnd(xrControllers.indexOf(event?.target))) return;
-			vrVertexGrabEnd();
-			endStretchSliderDrag();
-			boxSelectEnd(); // 214: finalize a box-select marquee (no-op unless active)
+			vrm.vrVertexGrabEnd();
+			vrm.endStretchSliderDrag();
+			vrm.boxSelectEnd(); // 214: finalize a box-select marquee (no-op unless active)
 		};
 		// 194: stamp handedness onto the persistent controller objects so anything
 		// resolving a controller by hand (radial, menus) survives a reorder
@@ -1874,9 +1875,11 @@
 		// this seam rather than an import (knock.js stays off vrControls' 3500 lines),
 		// and the two "what am I holding" reads keep a probe off its own carried object.
 		// A2: the hand that hit gets a buzz — LOCAL, the same seam shape as the hand poses
-		startKnock({ hands: handSnapshot, heldUuids: () => [carriedUuid(), ...vrGrabbedUuids()], haptic: hapticKnock });
-		startClap({ hands: handSnapshot }); // 31: the same hand seam
-		startPackBehaviors({ hands: handSnapshot }); // 33 P2: functional pack items (the knock reads hands)
+		// play-diet-195: the hand poses come from the VR controls once loaded (no session = no hands)
+		const vrHandSnapshot = /** @param {string} h */ (h) => $vrControlsModule?.handSnapshot(h) ?? null;
+		startKnock({ hands: vrHandSnapshot, heldUuids: () => [carriedUuid(), ...($vrControlsModule?.vrGrabbedUuids() ?? [])], haptic: hapticKnock });
+		startClap({ hands: vrHandSnapshot }); // 31: the same hand seam
+		startPackBehaviors({ hands: vrHandSnapshot }); // 33 P2: functional pack items (the knock reads hands)
 		startArchParts(); // 37 R3: parametric door leaves / window sashes on that same runtime
 		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries)
 		startVrGameInput();
@@ -2153,8 +2156,7 @@ position={[0, 2, 3]}
      headset, the phone's AR walk): Film's own DOM controls are the whole UI, and a head-locked panel
      would be filmed (on a phone's AR framebuffer it smeared across every frame) -->
 {#if !$vrUiHidden}
-<VRMenu />
-<VRStats />
+{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="menu" />{/await}{/if}
 <!-- 94 SP1: the editor's VR panels load when they open, never with a play link's boot. Each one's
      markup sat entirely inside its own open store already, and none has script side effects, so
      mounting it on open is the same panel. -->
@@ -2162,20 +2164,17 @@ position={[0, 2, 3]}
 {#if $vrPaletteOpen}{#await import('./play/VRColorPalette.svelte') then m}<m.default />{/await}{/if}
 {#if $vrPropsPanelOpen}{#await import('./play/VRPropertiesPanel.svelte') then m}<m.default />{/await}{/if}
 {#if $vrPrefabsPanelOpen}{#await import('./play/VRPrefabsPanel.svelte') then m}<m.default />{/await}{/if}
-<VRChatPanel />
+{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="panels" />{/await}{/if}
 <!-- 94 SP1 (94-routes Q2 F2): the VR AI panel is an editing tool — a lazy chunk in the editor (it still
      mounts at boot: it registers the VR menu's AI entry) and absent from the play entry, whose boot it
      filled with the whole AI stack (providers, speech-to-text) -->
 {#if !playEntry}{#await import('./play/VRAiPanel.svelte') then m}<m.default />{/await}{/if}
 {#if $vrEditMenuOpen}{#await import('./play/VREditMenu.svelte') then m}<m.default />{/await}{/if}
 {#if $vrSnapMenuOpen}{#await import('./play/VRSnapMenu.svelte') then m}<m.default />{/await}{/if}
-<VRSettingsPanel />
-<VRPeerApprove />
 <!-- 92-dialogue (GC6): an open talk in a headset is a world-locked panel (lazy) -->
 {#if $isVRMode && $dialogueView}{#await import('./play/VRDialoguePanel.svelte') then m}<m.default />{/await}{/if}
-<VRKeyboard />
+{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="keyboard" />{/await}{/if}
 <VRSelectionShell />
-<TourVRPanel />
 <!-- the wrist Asset Browser (52) and the logic panel (74 VH1) only add radial entries + their
      planes inside an XR session, so they mount with the session -->
 {#if $isVRMode}
@@ -2187,22 +2186,35 @@ position={[0, 2, 3]}
 <XR
 	offerSession={$xrOfferMode}
 	onsessionstart={() => {
+		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) may
+		// begin before the VR controls are loaded: the session-start half below then runs when they arrive
+		const vrNow = $vrControlsModule;
+		if (!vrNow) {
+			loadVRControls().then(
+				(vrm) => {
+					if (!renderer.xr.isPresenting) return;
+					vrm.applyVRFrameRate();
+					if (!arTableActive()) vrm.onVRSessionStart();
+				},
+				() => {}
+			);
+		}
 		// passthrough (90): AR sessions blend with the room — drop the local sky
 		const session = renderer.xr.getSession();
 		// (fix-film: through roomLook — Film's walk may keep the scene's own sky over the room)
 		setSessionComposites(sessionCompositesOverRoom(session));
 		// B2.1: request the preferred refresh rate (auto = highest supported) —
 		// without this the Quest stays at its 90Hz default
-		applyVRFrameRate();
+		vrNow?.applyVRFrameRate();
 		// 30b P4: remember the untouched reference space (the walker's floor), and a
 		// GAME lands in Interact on its spawn — not an AR table, which is placed first (50 R1)
-		if (!arTableActive()) onVRSessionStart();
+		if (vrNow && !arTableActive()) vrNow.onVRSessionStart();
 	}}
 	onsessionend={() => setSessionComposites(false)}
 >
 	<Controller left />
 	<Controller right />
 	<!-- B2.4: pinch-HOLD on the menu hand toggles the radial (hands have no B/Y) -->
-	<Hand left onpinchstart={() => onHandPinchStart('left')} onpinchend={() => onHandPinchEnd('left')} />
-	<Hand right onpinchstart={() => onHandPinchStart('right')} onpinchend={() => onHandPinchEnd('right')} />
+	<Hand left onpinchstart={() => $vrControlsModule?.onHandPinchStart('left')} onpinchend={() => $vrControlsModule?.onHandPinchEnd('left')} />
+	<Hand right onpinchstart={() => $vrControlsModule?.onHandPinchStart('right')} onpinchend={() => $vrControlsModule?.onHandPinchEnd('right')} />
 </XR>

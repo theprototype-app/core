@@ -434,7 +434,15 @@ export default defineConfig({
 						// export), the recorder's sizes / camera paths / container (a recording or video export starts), the Profiler's saved
 						// recordings (the first one saved or listed) and the bake
 						// budget / signatures (a bake runs or a baked scene applies). Small, so ONE lazy file (5 files -> 1).
-						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|recording[\\/]recordingCore|bake[\\/]bakeRecordCore)\.js$/ },
+						// first-use-chunk: ONLY what nothing imports statically. recordingCore and bakeRecordCore used to ride here too, but the
+						// recording, video, moment and bake files import them STATICALLY, so a bake applied or a recording opened (and every
+						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
+						// writer with them, and a load of this file could never fail on its own.
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers)\.js$/ },
+						// first-use-chunk (files: group, never add): the recorder's sizes / paths and the bake budget / signatures, with the
+						// two small files that are imported only beside them (videoExportCore: recording + moment export; bakeScene: a bake
+						// applied or run). ONE lazy file where there were three; fetched by the recording, moment and bake files only.
+						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

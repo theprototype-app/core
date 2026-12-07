@@ -1,5 +1,5 @@
 // @ts-nocheck — a plain object stands in for a three Texture
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Texture } from 'three';
 import { cacheKeyOf, CACHE_KEY_FIELDS } from '../../src/lib/ktx2Twins.js';
@@ -42,5 +42,31 @@ describe('ktx2Twins cacheKeyOf', () => {
 
 	it('wrapR falls back to 0 the way three writes it', () => {
 		expect(cacheKeyOf({}).split(',')[2]).toBe('0');
+	});
+});
+
+describe('ktx2Twins key-drift warning', () => {
+	it('warns once on a re-upload loop, never on edit-sized bursts', async () => {
+		const { noteUpload, forceKeyMismatch, twinStats } = await import('../../src/lib/ktx2Twins.js');
+		forceKeyMismatch(false);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		// an edit-sized burst (7 uploads in 7 frames), then quiet, then another: never warns
+		const edit = {};
+		for (let f = 0; f < 7; f++) expect(noteUpload(edit, f)).toBe(false);
+		for (let f = 1000; f < 1007; f++) expect(noteUpload(edit, f)).toBe(false);
+		expect(twinStats().keyWarned).toBe(0);
+		// one upload every 20 frames never reaches 8 inside 120 frames
+		const slow = {};
+		for (let f = 0; f < 4000; f += 20) expect(noteUpload(slow, f)).toBe(false);
+		// every frame: warns on the 8th, once, and never again
+		const loop = {};
+		const hits = [];
+		for (let f = 0; f < 60; f++) hits.push(noteUpload(loop, f));
+		expect(hits.indexOf(true)).toBe(7);
+		expect(hits.filter(Boolean).length).toBe(1);
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(twinStats().keyWarned).toBe(1);
+		warn.mockRestore();
+		forceKeyMismatch(false);
 	});
 });

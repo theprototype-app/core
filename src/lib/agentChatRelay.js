@@ -10,8 +10,8 @@
 //   - both ends announced the `af` capability on their own link to the host: a page that did not is never sent a copy;
 //   - whole text only: nothing but id, chatId, to, text, replyTo and ownerAnswer is copied;
 //   - 30 a minute per sender, 120 a minute per target; over = dropped; a window ends with time, not with a link;
-//   - REFUSAL NOTICE: a well-formed request from a sender that may use the path, refused for anything about the
-//     target, is answered with `{type, id, refused: 'unreachable'}`: one fixed word for every cause (nothing about
+//   - REFUSAL NOTICE: a well-formed request from a sender that may use the path (an agent, announced, not muted),
+//     refused for anything about the target, is answered with `{type, id, refused: 'unreachable'}`: one fixed word for every cause (nothing about
 //     the other page), counted in the sender's window; over that window = no notice. The sender believes it only
 //     on its link to the host it joined (acceptRefusal);
 //   - the receiver believes `relayed` only on an agent page, on its link to the host it joined, when that host
@@ -102,6 +102,8 @@ export function createChatRelay(facts, now = Date.now) {
 		// the sender may use the path at all (nobody else is ever answered)
 		if (!facts.isAgent(from)) return no('not an agent');
 		if (facts.announced?.(from) !== true) return no('sender older');
+		// a sender the host muted is not answered either
+		if (facts.muted(from)) return no('muted');
 		const t = now();
 		const sent = recent(bySender, from, t);
 		if (sent.length >= RELAY_PER_SENDER) return no('sender rate');
@@ -114,7 +116,7 @@ export function createChatRelay(facts, now = Date.now) {
 			return { ...no(why), notice: { type: 'agentchat', id: data.id, refused: RELAY_REFUSED } };
 		};
 		if (!facts.isAgent(to)) return told('not an agent');
-		if (facts.muted(from) || facts.muted(to)) return told('muted');
+		if (facts.muted(to)) return told('muted');
 		if (!facts.linked(to)) return told('target not linked');
 		// only between pages that announced it (asked of the host's own record of each link; absent = no)
 		if (facts.announced?.(to) !== true) return told('target older');

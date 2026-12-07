@@ -115,7 +115,6 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 		const cases = [
 			host({ older: new Set(['a2']) }),
 			host({ muted: new Set(['a2']) }),
-			host({ muted: new Set(['a1']) }),
 			host({ unlinked: new Set(['a2']) }),
 			host({ agents: new Set(['a1', 'a3']) })
 		];
@@ -134,12 +133,20 @@ describe('agentchat-via-host: forwarding only between pages that announce it', (
 			host({ older }).forward('a1', hop1({ from: 'a3' })),
 			host({ older }).forward('p1', hop1({ from: 'p1' })),
 			host({ older: new Set(['a1', 'a2']) }).forward('a1', hop1()),
+			host({ older, muted: new Set(['a1']) }).forward('a1', hop1()),
 			host({ older, hosting: false }).forward('a1', hop1())
 		];
 		for (const r of quiet) {
 			expect(r.ok).toBe(false);
 			expect(/** @type {any} */ (r).notice).toBeUndefined();
 		}
+	});
+	it('a muted sender is not answered and its refused requests use no window', () => {
+		const muted = new Set(['a1']);
+		const h = host({ muted });
+		for (let i = 0; i < RELAY_PER_SENDER + 5; i++) expect(h.forward('a1', hop1({ id: 'q' + i }))).toEqual({ ok: false, why: 'muted' });
+		muted.delete('a1');
+		expect(h.forward('a1', hop1()).ok).toBe(true);
 	});
 	it('a sender that did not announce it is refused too', () => {
 		expect(host({ older: new Set(['a1']) }).forward('a1', hop1())).toEqual({ ok: false, why: 'sender older' });

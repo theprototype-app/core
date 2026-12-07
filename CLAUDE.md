@@ -152,6 +152,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   that can only be too large while a pose moves (the geometry's box grown by `offsetRange`), the exact one after 12
   frames at rest; `mesh.getVertexPosition` deforms too, so a precise box follows. Array copies (`arrayRuntime`) take
   the object's shadow materials and hooks. Colliders do NOT follow until Apply.
+  · ORDER (1.97): stored mesh -> modifiers -> subdivision -> lattice. The lattice bends WHAT IS DRAWN, last. A
+  subdivided (or modified) object draws a derived surface in place of its cage (`subdivView.js`): that surface takes
+  the cage's material (the lattice's clone), and in `subdivView.beforeRender` its shadow materials and its per-draw
+  hooks too, and is never culled while the cage is bent (the cage's own bounds are not the surface's). Picking and
+  boxes stay the CAGE's, bent (the surface never raycasts). So Apply subdivision / Apply modifiers under a live
+  lattice keep the shape; Apply of the LATTICE bakes the stored mesh (the cage), and a live subdivision or modifier
+  is then recomputed from the bent cage: close, not identical. Suite: `lattice-subdiv`.
   · DEFORMED ON THE FIRST FRAME: `tickLattices` runs before the frame is drawn and rescans when `markLatticesDirty`
   was raised (the object and group appliers, history's restore, autosave, an animated import) or an object joined or
   left the root (`childadded` / `childremoved`); each live owner's mesh count is compared every frame (a model's

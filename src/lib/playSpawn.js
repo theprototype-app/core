@@ -13,6 +13,7 @@ import { kit, kitStarts } from './kit/runtime.js';
 import { vrControlsRef, objectActionsRef } from './sdk/refs.js';
 import { resolvePlaySettings } from './playSettings';
 import { scenePlay } from './scenePhysics';
+import { fellOut } from './startSettings';
 import { globalScene } from '../stores/sceneStore';
 import { peers, userdata } from '../stores/appStore';
 // 60 Q1: the Play here rule (pure, three only) lives in its own leaf so the unit layer can run it
@@ -229,3 +230,43 @@ export function respawnMe(why = 'respawn') {
 
 // the kit's Respawn and "My team" reach the app here (kit/starts.js is a pure piece)
 kit.impls.starts?.extra?.attach?.({ respawn: () => respawnMe('respawn'), team: () => pick?.myTeam() });
+
+// roadmap 112 — THE DESKTOP FALL RESPAWN. The VR walker has gone back to the start below -50 m since 30b; the
+// desktop walker fell for ever (a scene with the ground plane off, a hole, a ledge). Below the scene's fall depth
+// (`play.starts.fall`, default -50 m; null = off) and still FALLING (a walker standing on geometry down there is
+// left alone), the player goes back to their start; with no start, to where this Play began.
+/** @type {{position: any, quaternion: any} | null} where the play camera stood when this Play began (world) */
+let playBegan = null;
+
+/** this Play has begun and the player stands on their start (PointerLockControls) */
+export function notePlayBegan() {
+	/** @type {any} */
+	const cam = get(playerCam);
+	if (!cam?.isObject3D) return;
+	cam.updateWorldMatrix(true, false);
+	playBegan = { position: cam.getWorldPosition(new THREE.Vector3()), quaternion: cam.getWorldQuaternion(new THREE.Quaternion()) };
+}
+
+/**
+ * @param {{ground: number, grounded: boolean, vy: number}} walker the walker's state after this frame (feet height)
+ * @returns {boolean} whether the player was put back
+ */
+export function respawnAfterFall(walker) {
+	if (!(walker.ground < 0) || walker.grounded || !(walker.vy < 0)) return false;
+	if (!fellOut(walker.ground, resolvePlaySettings(get(globalScene)).starts.fall)) return false;
+	if (respawnMe('fall')) return true;
+	/** @type {any} */
+	const cam = get(playerCam);
+	if (!playBegan || !cam?.isObject3D) return false;
+	const target = playBegan.position.clone();
+	if (cam.parent) {
+		cam.parent.updateWorldMatrix(true, false);
+		cam.parent.worldToLocal(target);
+	}
+	cam.position.copy(target);
+	// level, facing the way this Play began
+	cam.quaternion.setFromEuler(new THREE.Euler(0, new THREE.Euler().setFromQuaternion(playBegan.quaternion, 'YXZ').y, 0, 'YXZ'));
+	cam.updateMatrixWorld(true);
+	kit.impls.starts?.extra?.noteRespawned?.('fall');
+	return true;
+}

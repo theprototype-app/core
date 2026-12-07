@@ -45,6 +45,8 @@ import {
 import { sequences } from '../sequences';
 import { findSequence, hasCutContent } from '../sequenceCore';
 import { scrubSequence, releaseScrub, previewShots } from '../sequencePlayer';
+/** 195-reds-fix: does the sequence have a caption cue to burn in (sequenceCore.captionsAt's tracks)? @param {any} seq */
+const hasCaptionCues = (seq) => !!seq?.tracks?.some((/** @type {any} */ tr) => tr.kind === 'caption' && !tr.muted && tr.items?.some((/** @type {any} */ i) => i.text));
 /** 77 C1: the caption painter for a timeline export, loaded by the first one that burns captions in @type {((ctx: CanvasRenderingContext2D, w: number, h: number, seq: any, t: number) => void) | null} */
 let burnCaptionsAt = null;
 
@@ -116,8 +118,9 @@ export async function startExport(override) {
 		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: blocked });
 		return false;
 	}
-	// 77 C1: a timeline export burns the sequence's own caption cues AT each frame's time (lazy chunk)
-	if (prefs.captions && seq && !burnCaptionsAt) burnCaptionsAt = (await import('../captionBurn.js')).burnCaptionsAt;
+	// 77 C1: a timeline export burns the sequence's own caption cues AT each frame's time (lazy chunk). Only a
+	// sequence that HAS cues waits for the chunk (195-reds-fix: every timeline export waited for it before its bar)
+	if (prefs.captions && hasCaptionCues(seq) && !burnCaptionsAt) burnCaptionsAt = (await import('../captionBurn.js')).burnCaptionsAt;
 	// 77 K6: a cut (clips, titles, transitions) — frame i is held until every clip frame it shows has decoded
 	const cut = seq && hasCutContent(seq) ? await import('../cut/cutRuntime.js') : null;
 	const canvas = document.createElement('canvas');

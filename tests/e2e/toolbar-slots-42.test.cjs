@@ -262,6 +262,8 @@ h.run(async () => {
 			// persists across a reload (hydrates default, applies the record after mount)
 			await P.reload({ waitUntil: 'domcontentloaded' });
 			await P.waitForTimeout(5500);
+			// editor-boot-room / nodes-panel-lazy (1.96): the facade comes after the lazy windows' preload, later on a busy page
+			await P.waitForFunction(() => !!window.__tp?.test, null, { timeout: 60000 }).catch(() => {});
 			await P.locator('#restore-session-dismiss').click({ timeout: 4000 }).catch(() => {});
 			tr = await topRight(P);
 			h.check(tr.join() === 'notif-bell,explorer-slot' && (await stackIds(P, 'left')).length === 4, T + `I9: a reload keeps it all (${tr.join()})`);

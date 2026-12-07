@@ -147,6 +147,8 @@ h.run(async () => {
 			s.gameState.gameState.subscribe((v) => (g = v))();
 			return { id: pc.peer.id, opened: [...pc.openedPeers], nodes: nodes.map((n) => n.id), game: { state: g.state, outcome: g.outcome }, isolated: s.safeStorage?.storageIsolated ?? null, bot: document.documentElement.dataset.tpBot ?? null };
 		});
+	// editor-boot-room / nodes-panel-lazy (1.96): a bot page's facade comes after its lazy windows' preload (three apps load at once)
+	for (const f of [f1, f2]) await f?.waitForFunction(() => !!window.__tp?.test, null, { timeout: 60000 }).catch(() => {});
 	const v1 = await botView(f1);
 	const v2 = await botView(f2);
 	console.log('bot views:', JSON.stringify([v1, v2]));

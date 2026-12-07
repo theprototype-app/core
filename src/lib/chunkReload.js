@@ -96,6 +96,14 @@ export function installChunkReload() {
 	if (installed || typeof window === 'undefined') return;
 	installed = true;
 	/** @type {any} */ (globalThis).__tpImportRetry = retryImport;
+	// stale-tab-500: the app is up, so static/boot-prefs.js stops covering the page for a failed chunk. A card it
+	// already showed was for a chunk the boot could do without (a primed lazy load): this notice takes its place.
+	/** @type {any} */ (globalThis).__tpAppUp = true;
+	const bootCard = globalThis.document?.getElementById('stale-boot');
+	if (bootCard) {
+		bootCard.remove();
+		noteStaleCode();
+	}
 	// after the retry failed (or a CSS preload failed): vite still throws to the caller
 	window.addEventListener('vite:preloadError', () => noteStaleCode());
 	// an import vite did not wrap, or a caller that let it go unhandled

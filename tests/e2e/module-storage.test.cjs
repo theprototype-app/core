@@ -312,9 +312,9 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		const r = s.projectManifest.renameProjectScene('Arcade', 'Arcade deluxe');
 		s.levels.currentLevel.set({ hash: '', name: 'Arcade deluxe' });
-		return r;
+		return { r, scope: s.levels.currentSceneValueScope() };
 	});
-	h.check(renamed === 'ok', `the scene renames (${renamed})`);
+	h.check(renamed.r === 'ok' && renamed.scope.id === opened, `the scene renames and keeps its id (${JSON.stringify(renamed)})`);
 	const afterRename = await readBest(3);
 	h.check(afterRename === 3, `a renamed scene keeps its best (${afterRename})`);
 	const fresh = await page.evaluate(() => {
@@ -323,10 +323,13 @@ h.run(async () => {
 		pm.publishSceneVersion('Arcade', 'e2e-arcade-new');
 		let m;
 		pm.projectManifest.subscribe((x) => (m = x))();
-		s.levels.currentLevel.set({ hash: '', name: 'Arcade' });
+		// its own bytes: a hashless 'Arcade' would follow the rename record to 'Arcade deluxe'
+		s.levels.currentLevel.set({ hash: 'e2e-arcade-new', name: 'Arcade' });
 		return { id: m.scenes.Arcade?.id ?? null, other: m.scenes['Arcade deluxe']?.id ?? null };
 	});
 	h.check(!!fresh.id && fresh.id !== fresh.other, `a new scene named Arcade gets its own id (${JSON.stringify(fresh)})`);
+	const scopeNow = await page.evaluate(() => window.__tp.test.v1.levels.currentSceneValueScope());
+	h.check(scopeNow.name === 'Arcade' && scopeNow.id === fresh.id, `and is the open scene's value scope (${JSON.stringify(scopeNow)})`);
 	const sameName = await readBest(-1);
 	h.check(sameName === -1, `and does not see the renamed scene's best (${sameName})`);
 	h.check(h.pageErrors(A).length === 0, `no page error (${h.pageErrors(A).length})`);

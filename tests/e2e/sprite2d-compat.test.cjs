@@ -72,19 +72,7 @@ const signature = async (page) => {
 	const canon = r.sig.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (u) => {
 		if (!ids.has(u)) ids.set(u, 'u' + ids.size);
 		return ids.get(u);
-	})
-		// three r187 (#864) writes MeshPhysicalMaterial's new diffuseRoughness into every material at its
-		// default 0 (= the r186 look); a release without it reads the same scene, so the default is not a difference
-		.replace(/"diffuseRoughness":0,/g, '')
-		.replace(/,"diffuseRoughness":0(?=[}\]])/g, '')
-		// ...and its other new defaults: LightShadow.mapType (UnsignedByteType) and Texture.mipmapsAutoUpdate
-		.replace(/"mapType":1009,/g, '')
-		.replace(/"mipmapsAutoUpdate":true,/g, '')
-		// r187 renamed iridescenceThicknessRange to ...Minimum / ...Maximum; #864's threeFixes writes the old array too, appended
-		// as the material's LAST key (r186 peers read only it). Both spellings become one token at the pair's place.
-		.replace(/"iridescenceThicknessMinimum":([-\d.e]+),"iridescenceThicknessMaximum":([-\d.e]+)/g, '"iridescenceThickness":[$1,$2]')
-		.replace(/,"iridescenceThicknessRange":\[[-\d.e]+,[-\d.e]+\](?=})/g, (m, at, str) => (/"iridescenceThickness":\[/.test(str.slice(Math.max(0, at - 2000), at)) ? '' : m))
-		.replace(/"iridescenceThicknessRange":\[([-\d.e]+),([-\d.e]+)\]/g, '"iridescenceThickness":[$1,$2]');
+	});
 	return { ...r, canon, hash: crypto.createHash('sha256').update(canon).digest('hex').slice(0, 16) };
 };
 

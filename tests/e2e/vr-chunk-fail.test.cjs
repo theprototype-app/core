@@ -22,11 +22,17 @@ const iwer = require('./iwer.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 
-/** the built chunk that holds the VR controls namespace (the one file that has the seat helpers) */
+/** the built chunk that holds the VR controls namespace (the one file that re-exports the seat helpers beside the
+ * world rig's). artable-play-entry: vr/seat.js may be a chunk of its own (sdk/lifecycleEnv import()s it too; on the
+ * 1.96 VR stack the split gave it one), and its namespace names seatDebug as well, so seatDebug alone finds two */
 function findControlsChunk() {
 	const dir = path.join(ROOT, 'build/_app/immutable/chunks');
 	if (!fs.existsSync(dir)) return null;
-	const hits = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes('seatDebug'));
+	const hits = fs.readdirSync(dir).filter((f) => {
+		if (!f.endsWith('.js')) return false;
+		const src = fs.readFileSync(path.join(dir, f), 'utf8');
+		return src.includes('seatDebug') && src.includes('resetWorldRig');
+	});
 	return hits.length === 1 ? hits[0] : null;
 }
 

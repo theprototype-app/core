@@ -339,7 +339,7 @@ export default {
 			defaults: { variant: '' },
 			inputs: ['trigger', 'object', 'variant'],
 			inputLabels: { object: 'object — the one holding the variants', variant: 'variant — a name (else the field)' },
-			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'the variant name, as listed in Inspector > Material > Variants' }],
+			params: [{ key: 'variant', kind: 'text', placeholder: 'Red', maxLength: 60, doc: 'the variant name, as listed in Inspector > Variants' }],
 			note: 'Shows a saved material variant on the wired object when triggered.',
 			sockets: { out: 'effect', in: { trigger: 'event', object: 'object', variant: 'any' } },
 			card: 'AnimationNode'

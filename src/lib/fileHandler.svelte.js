@@ -27,6 +27,7 @@ import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
 import { bakeAnimationsForExport } from '$lib/animationPreview';
 import { withLookAnimation, hasLookAnimation } from '$lib/gltfLookExport';
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
+import { readGltfVariants, withVariants } from '$lib/gltfVariants.js'; // 102b-embed row 16
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
 import { parkAnimatedAtBase } from '$lib/flowRuntime';
@@ -226,7 +227,7 @@ function exportGltf(format, input, opts = {}) {
 	if (animations) parseOptions.animations = animations;
 	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -318,7 +319,7 @@ export function gltfBytesFor(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withoutScratchUserData(withTwins(new GLTFExporter()));
+			const exporter = withVariants(withoutScratchUserData(withTwins(new GLTFExporter()))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));
@@ -856,6 +857,7 @@ export async function parseModelFile(file, extension, extras) {
 	}
 	const result = await parseGltfSceneSafe(buffer);
 	stampGltfPrimitives(result); // 57 M6: a weight edit writes back into the right primitive
+	await readGltfVariants(result); // 102b-embed row 16: KHR_materials_variants -> userData.variants
 	// animated rigs keep their own pipeline (raw-bytes sync) — unplaced. 57 M1/M2: so does a rig
 	// without clips (a VRM, a Meshy / UniRig character): clips get assigned / applied to it later
 	const animated = result.animations?.length > 0 || hasSkin(result.scene) ? { result, buffer, kind: 'gltf' } : null;

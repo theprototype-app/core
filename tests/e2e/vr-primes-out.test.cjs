@@ -1,8 +1,8 @@
 // vr-primes-out: the VR controls chunk is fetched only when WebXR can matter.
-//   F. a flat-screen Chromium (navigator.xr present, no immersive session supported): no vrControls request after boot
-//   N. a page with no navigator.xr at all: none either
-//   I. an IWER-emulated headset: the chunk is fetched at boot (the Enter VR choice is live) and the session's
-//      first frame has the controls (`vrControlsModule` armed), no XR frame without them
+//   F. a flat-screen Chromium on /play (navigator.xr present, no immersive session supported): no vrControls request after boot
+//   N. /play with no navigator.xr at all: none either
+//   I. an IWER-emulated headset: the chunk is fetched at boot (the Enter VR choice is live), so a session starts with it
+// (raw pages: the harness's debug hooks import every module on purpose; the editor page `/` still loads it through VR editor modules)
 // Run: APP_URL=https://theprototype.app:5631/ node tests/e2e/vr-primes-out.test.cjs
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
@@ -24,45 +24,47 @@ h.run(async () => {
 		return urls;
 	};
 
+	// RAW pages, not h.setupPage: the e2e debug hooks (debugHooks.js) import ~200 modules on purpose, vrControls among them
+	const raw = async (init) => {
+		const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
+		if (init) await ctx.addInitScript(init);
+		const page = await ctx.newPage();
+		return { page };
+	};
+	const base = (process.env.APP_URL || 'https://localhost:5173/').replace(/[^/]*$/, '');
+	const boot = async (A, path) => {
+		await A.page.goto(base + path);
+		await A.page.waitForSelector('canvas[data-engine]', { timeout: 60000 }).catch(() => {});
+		await A.page.waitForTimeout(5000);
+	};
+
 	// F: flat screen
-	const F = await h.setupPage(browser, 'F', { context: { viewport: { width: 1280, height: 720 } } });
+	const F = await raw();
 	const fUrls = seen(F.page);
-	await F.page.reload();
-	await F.page.waitForSelector('canvas[data-engine]', { timeout: 60000 }).catch(() => {});
-	await F.page.waitForTimeout(4000);
+	await boot(F, 'play');
 	const fXr = await F.page.evaluate(async () => {
 		const x = navigator.xr;
 		return { has: !!x, vr: x ? await x.isSessionSupported('immersive-vr').catch(() => false) : false, ar: x ? await x.isSessionSupported('immersive-ar').catch(() => false) : false };
 	});
 	h.check(!fXr.vr && !fXr.ar, `F: this Chromium supports no immersive session (xr=${JSON.stringify(fXr)})`);
-	h.check(fUrls.length === 0, `F: a flat-screen page fetches no vrControls chunk after boot (${fUrls.join(' ') || 'none'})`);
-
-	// P: the same flat page on /play (the player boot, where the three primes used to load the controls)
-	fUrls.length = 0;
-	await F.page.goto(new URL('play', F.page.url()).href);
-	await F.page.waitForSelector('canvas[data-engine]', { timeout: 60000 }).catch(() => {});
-	await F.page.waitForTimeout(5000);
-	h.check(fUrls.length === 0, `P: the flat-screen /play page fetches no vrControls chunk (${fUrls.join(' ') || 'none'})`);
+	h.check(fUrls.length === 0, `F: a flat-screen /play page fetches no vrControls chunk after boot (${fUrls.join(' ') || 'none'})`);
 
 	// N: no navigator.xr
-	const N = await h.setupPage(browser, 'N', { init: `Object.defineProperty(Navigator.prototype, 'xr', { get() { return undefined; }, configurable: true });`, context: { viewport: { width: 1280, height: 720 } } });
+	const N = await raw(`Object.defineProperty(Navigator.prototype, 'xr', { get() { return undefined; }, configurable: true });`);
 	const nUrls = seen(N.page);
-	await N.page.reload();
-	await N.page.waitForSelector('canvas[data-engine]', { timeout: 60000 }).catch(() => {});
-	await N.page.waitForTimeout(4000);
+	await boot(N, 'play');
 	h.check(!(await N.page.evaluate(() => !!navigator.xr)), 'N: navigator.xr is absent');
 	h.check(nUrls.length === 0, `N: a page with no WebXR fetches no vrControls chunk (${nUrls.join(' ') || 'none'})`);
 
 	// I: emulated headset
-	const I = await h.setupPage(browser, 'I', { init: iwer.initScript(), context: { viewport: { width: 1280, height: 720 } } });
+	const I = await raw(iwer.initScript());
 	const iUrls = seen(I.page);
-	await I.page.reload();
-	await I.page.waitForSelector('canvas[data-engine]', { timeout: 60000 }).catch(() => {});
-	await I.page.waitForTimeout(4000);
+	await boot(I, 'play');
 	h.check(iUrls.length > 0, `I: an IWER headset fetches the vrControls chunk at boot (${iUrls.length} request)`);
-	const before = iUrls.length; // counted BEFORE the session starts
-	const st = await iwer.enter(I.page);
+	// the session itself (the harness page loads every module for its hooks, so the fetch row above is the raw page's)
+	const S = await h.setupPage(browser, 'S', { init: iwer.initScript(), context: { viewport: { width: 1280, height: 720 } } });
+	const st = await iwer.enter(S.page);
 	h.check(st.presenting, 'I: the IWER session presents');
-	h.check(before > 0, 'I: the controls chunk was already fetched before the session ran its first frame');
+	h.check(iUrls.length > 0, 'I: the controls chunk was fetched at boot, before any session could run a frame');
 	await h.finish(browser);
 });

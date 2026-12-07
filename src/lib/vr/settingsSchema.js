@@ -39,6 +39,7 @@ import { renderer } from './core.js';
 import { applyVRFrameRate } from './input.js';
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
 import { recenterView } from './locomotion.js'; // 53 (A7)
+import { registerSettingsRings } from './settingsRings.js'; // vr-primes-out: see there
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vrHudPrefs';
 import { vrBindings, resetBindings, mirrorBindings, isLeftHanded, VR_ACTIONS, CONTROLS_FOR, bindingOf, setBinding, actionInfo, controlName } from './bindings.js';
 
@@ -667,3 +668,5 @@ export function neighbourTab(page, dir) {
 	const i = Math.max(0, VR_PANEL_TABS.findIndex((t) => t.id === page));
 	return VR_PANEL_TABS[(i + (dir < 0 ? VR_PANEL_TABS.length - 1 : 1)) % VR_PANEL_TABS.length].id;
 }
+
+queueMicrotask(registerSettingsRings); // vr-primes-out: after the whole graph ran (radial's own call may have come first)

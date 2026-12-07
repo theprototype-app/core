@@ -31,14 +31,10 @@ import {
 	splineObjectOf,
 	streamSplineEdit
 } from './splineTool';
-import {
-	controllerIndexFor,
-	hapticPulse,
-	registerNavSuppressor,
-	registerPanelGroupProvider,
-	registerVRFrameHook,
-	registerVRTriggerHooks
-} from './vrControls';
+// play-diet-195: the boot halves of the VR controls (vrControls itself is the VR chunk, loaded on entering VR)
+import { registerNavSuppressor, registerPanelGroupProvider, registerVRFrameHook, registerVRTriggerHooks } from './vr/hooks.js';
+import { controllerIndexFor } from './vr/core.js';
+import { hapticPulse } from './vr/haptics.js';
 import { viewportHasKeys } from './keyScope'; // 36 U11
 // 78 F4: the spline editor IS the Path editor — multi-select, a gizmo about the picked points'
 // centroid (move / rotate / scale), Add points (a capture on the F5 stack), Delete, Select all

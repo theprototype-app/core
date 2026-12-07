@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
 	objectsGroup,
-	globalCamera,
 	globalScene,
 	vrMenuOpen,
 	vrSettingsPanelOpen,
@@ -30,7 +29,8 @@ import { vrKeyboardTarget } from '../vrKeyboard';
 import { pingColor } from '../ping';
 import { peerColor } from '../lockControl';
 import { helpersHidden } from '../helperLayer';
-import { renderer, raycaster, tempMatrix } from './core.js';
+import { renderer, raycaster, tempMatrix, withRayCamera } from './core.js';
+export { withRayCamera }; // play-diet-195: lives in core.js
 import { panelGroupProviders } from './hooks.js';
 import { controllerIndexFor } from './input.js';
 import {
@@ -427,20 +427,6 @@ export function controllerRay(index) {
 	return withRayCamera(raycaster);
 }
 
-/**
- * 31 (found by 31-untangle): a THREE.Sprite cannot be raycast without `raycaster.camera` —
- * three warns and Sprite.raycast THROWS on the null camera. Since the VR rays reach module
- * content (G5's beam ends, the bounded teleport's arc and wall probe), one Sprite in a module's
- * group threw inside updateVRControls every frame and aborted it before the grips ran
- * (worldGrab silently dead in Untangle's globe mode). Every VR ray carries the camera the
- * viewer sees through — the XR camera in a session, the editor camera otherwise.
- * @template T @param {T} ray @returns {T}
- */
-export function withRayCamera(ray) {
-	const camera = renderer?.xr?.isPresenting ? renderer.xr.getCamera() : get(globalCamera);
-	if (camera) /** @type {any} */ (ray).camera = camera;
-	return ray;
-}
 
 /**
  * Module content is not ours: a raycast into it must never take the VR frame down with it

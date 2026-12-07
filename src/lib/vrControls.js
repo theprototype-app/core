@@ -255,3 +255,11 @@ export {
 	requestVRPlayHere,
 	vrPlayHereDebug
 } from './vr/modes.js';
+// play-diet-195: the phone AR table's per-frame placement (Scene reads it through the loaded namespace)
+export { tickArTable } from './arTable';
+
+// play-diet-195: this module is the VR chunk; it publishes itself on load so Scene's XR handlers arm whichever
+// path loaded it (vrControlsLazy.loadVRControls, the AR table entry, a lazy VR panel)
+import * as vrControlsSelf from './vrControls.js';
+import { vrControlsModule } from './vrControlsLazy.js';
+vrControlsModule.set(vrControlsSelf);

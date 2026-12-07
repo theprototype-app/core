@@ -194,3 +194,14 @@ export function worldGestureDiverted() {
 		}
 	});
 }
+
+// play-diet-195: the walker's jump height for the VR HUD hints (vrHud, a boot module). locomotion.js (the VR
+// controls chunk, loaded when VR is entered) installs the real reading; before that there is no VR walker.
+let jumpHeightSource = () => 0;
+/** @param {() => number} fn */
+export function setVrJumpHeightSource(fn) {
+	jumpHeightSource = fn;
+}
+export function vrJumpHeightNow() {
+	return jumpHeightSource();
+}

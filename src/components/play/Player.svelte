@@ -1,7 +1,8 @@
 <script lang="ts">
     import { T, useTask } from '@threlte/core'
     import { Vector3 } from 'three'
-    import VRControls from './VRControls.svelte'
+    // play-diet-195: VRControls (controller rays, grips) is lazy: it mounts once the VR controls are loaded
+    import { vrControlsModule } from '$lib/vrControlsLazy.js'
     import PointerLockControls from './PointerLockControls.svelte'
     import AvatarRig from './AvatarRig.svelte'
     import CharacterStudio from './CharacterStudio.svelte'
@@ -15,7 +16,7 @@
     // R22 round 36 (rooms): the session host, which is what the unnamed world resolves to
     import { sessionHost } from '$lib/connectionState'
     import { currentLevel } from '$lib/levels'
-    import { handBoneSegments, handModelSegments } from '$lib/vrControls'
+    import { handBoneSegments, handModelSegments } from '$lib/vr/core.js' // play-diet-195: the boot half
     import { peerHandModels, handModelCache } from '$lib/handModels'
     import { colocatedPeers, colocatedGhostHands, GHOST_HAND_OPACITY } from '$lib/colocationPresence'
     import { Text } from '@threlte/extras'
@@ -98,7 +99,7 @@
     })
   </script>
     
-  <VRControls />
+  {#if $vrControlsModule}{#await import('./VRControls.svelte') then m}<m.default />{/await}{/if}
   <T.Group position.y={0.9}>
     <T.PerspectiveCamera
       fov={90}

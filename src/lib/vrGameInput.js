@@ -32,7 +32,10 @@ import { objectHasOnClick, objectHasHoverHighlight, fireObjectClick } from './fl
 import { setHover } from './hoverState'; // 85 I2
 import { moduleInteractiveGroups, runClickHandlers } from './moduleSDK';
 import { isModuleTopLevel } from './moduleWorld';
-import { registerVRFrameHook, registerVRTriggerHooks, registerPanelGroupProvider, controllerIndexFor, hapticPattern, triggerClaimed, withRayCamera } from './vrControls';
+// play-diet-195: from the boot halves of the VR controls (hooks / core / haptics), never vrControls: that is the VR chunk
+import { registerVRFrameHook, registerVRTriggerHooks, registerPanelGroupProvider, triggerClaimed } from './vr/hooks.js';
+import { controllerIndexFor, withRayCamera } from './vr/core.js';
+import { hapticPattern } from './vr/haptics.js';
 // P3 (C2): the game UI in VR — the panel, the wrist card, the strip, the banner
 import { vrPerfStripFrame, hideVrPerfStrip } from './vrPerfStrip';
 import { vrRecIndicatorFrame, hideVrRecIndicator } from './vrRecIndicator';

@@ -53,3 +53,19 @@ export { pathSelect } from './select.js';
 export { bisectRegion } from './bisectOp.js';
 // 110-mesh-words: the edge bevel of a chain (picked edges that share vertices)
 export { bevelEdgeChains } from './chainBevel.js';
+// fw-mesh-features: the subdivision surface view rides this lazy chunk (subdivProp.loadSubdivView)
+export * as subdivView from '../subdivView.js';
+// fw-mesh-features stage 3: edge marks, select by mark, derived helpers, mesh health + Repair
+export {
+	markEdges,
+	markedEdgeKeys,
+	markCounts,
+	meshHealth,
+	healthSentence,
+	repairMesh,
+	repairSentence,
+	orientFaces,
+	sharpFromAngle,
+	seamsFromIslands,
+	creaseFromSharp
+} from './marks.js';

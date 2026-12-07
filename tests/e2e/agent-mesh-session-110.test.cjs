@@ -227,6 +227,28 @@ h.run(async () => {
 			return v ?? null;
 		});
 		h.check(tC === null, '6. and nobody\'s Edit Mesh was opened by it (the host\'s tab: none)');
+
+		console.log('\n=== 7. the person changed the mesh after the agent\'s step: undo_last is refused with words ===');
+		// the person at the host moves the whole box 1 m along x (a snapshot commit: one meshgeo to the agent's page)
+		await C.page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const before = Array.from(g.getObjectByProperty('uuid', u).geometry.attributes.position.array);
+			const after = before.slice();
+			for (let i = 0; i < after.length; i += 3) after[i] += 1;
+			s.faceEdit.commitMeshGeoSnapshot(u, before, after);
+		}, cId);
+		const moved = await mesh(C.page, cId);
+		h.check(moved?.min?.[0] === 0.5 && moved.max[1] === 1, 'premise: the person moved the extruded box (' + short(moved) + ')');
+		await sleep(3000); // the agent's page has no read hook here: give the meshgeo time to land
+		const u7 = json(await mcpCall(B.client, 'undo_last', {}));
+		// a connected AI's own steps are guarded one level up (the "someone changed these since" check names who and
+		// what); the Q10 words are what a step gets when that guard does not see it (undo_last press, unit-tested)
+		h.check(/not undone: someone changed these since|skipped: someone else changed this mesh/.test(String(u7?.error)) && !u7.undone?.length, '7. undo_last is refused with words, nothing undone (' + short(u7) + ')');
+		await sleep(1500);
+		const kept = await mesh(C.page, cId);
+		h.check(kept?.min?.[0] === 0.5 && kept.max[1] === 1, '7. ...and the person\'s edit (and the extrude under it) is still there (' + short(kept) + ')');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

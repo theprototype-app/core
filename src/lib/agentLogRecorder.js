@@ -8,7 +8,7 @@
 // above that mark is this call's — kept by line id, so an editor's per-line Undo can come back
 // here, the only page that holds them.
 import { get } from 'svelte/store';
-import { undoStack, undoEntry, historyBatchOpen, redo, redoSteps } from './history.js';
+import { undoStack, undoEntry, historyBatchOpen, redo, redoSteps, refusalOf } from './history.js';
 import { setAiToolObserver } from './ai/tools.js';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
@@ -191,6 +191,8 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 		if (!undoLine(line)) break; // a step could not replay (an open mesh session): the older ones stay
 		undone.push({ tool: line.tool, text: line.text });
 	}
+	const stale = takeStale();
+	if (!undone.length && stale) return { error: stale + '. Nothing was changed; that step is gone from the history.', stale: true };
 	if (!undone.length) return { error: 'that step could not be undone right now (an Edit Mesh session is open?). Nothing was changed.' };
 	return { undone, count: undone.length, ...(undone.length < count ? { note: 'Only ' + undone.length + ' of yours could be undone.' } : {}) };
 }
@@ -301,6 +303,8 @@ export async function restoreCheckpoint(name, owner) {
 		if (!undoLine(line)) break;
 		undone.push({ tool: line.tool, text: line.text });
 	}
+	const stale = takeStale();
+	if (!undone.length && stale) return { error: stale + '. Nothing was changed; that step is gone from the history.', stale: true, undone: [] };
 	if (!undone.length) return { error: 'that could not be undone right now (an Edit Mesh session is open?). Nothing was changed.', undone: [] };
 	return {
 		restored: name,
@@ -310,12 +314,24 @@ export async function restoreCheckpoint(name, owner) {
 	};
 }
 
+/** Q10: the words the newest undoLine's step was refused with (someone else changed that mesh since) @type {string | undefined} */
+let staleWords;
+/** @returns {string | undefined} the words, once */
+function takeStale() {
+	const words = staleWords;
+	staleWords = undefined;
+	return words;
+}
+
 /** one line's steps, newest first, each through history's own per-entry undo @param {any} line @returns {boolean} any applied */
 function undoLine(line) {
 	const steps = historyOf.get(line.id);
 	if (!steps) return false;
 	let any = false;
-	for (const step of [...steps].reverse()) if (undoEntry(step)) any = true;
+	for (const step of [...steps].reverse()) {
+		if (undoEntry(step)) any = true;
+		staleWords = refusalOf(step) ?? staleWords; // Q10
+	}
 	if (!any) return false;
 	// redo can bring it back only when every step went to history's redo stack (each was on top when undone)
 	const onRedo = redoSteps();

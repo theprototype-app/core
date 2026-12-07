@@ -17,7 +17,7 @@
 
 /**
  * @param {any} root
- * @param {{skip?: Iterable<any>, patch?: Map<any, {userData?: any, children?: any[]}>}} [changes]
+ * @param {{skip?: Iterable<any>, patch?: Map<any, {userData?: any, children?: any[], geometry?: any}>}} [changes]
  *   `skip`: nodes left out (with their subtree); `patch`: nodes shown with their own userData and/or
  *   children list (a kit stub: its stub userData, no children)
  * @returns {any} `root` itself when nothing under it changes, else its view
@@ -50,6 +50,7 @@ export function exportView(root, changes = {}) {
 		if (!own && !onPath.has(node)) return node;
 		const view = Object.create(node);
 		if (own?.userData !== undefined) view.userData = own.userData;
+		if (own?.geometry !== undefined) view.geometry = own.geometry; // fw-mesh-features: a subdivided surface
 		const kids = own?.children ?? node.children;
 		view.children = onPath.has(node) ? kids.filter((/** @type {any} */ c) => !skip.has(c)).map(viewOf) : [...kids];
 		return view;

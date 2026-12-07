@@ -483,7 +483,7 @@ export const NOTHING_TO_REMOVE = 'Nothing to remove: every triangle of this mesh
 /**
  * Why an object cannot be simplified, or '' when it can. PURE over plain facts, so the menu, the
  * agent tool and the suite agree. `parametric` = a primitive whose Geometry rows still drive it.
- * @param {{mesh?: boolean, instanced?: boolean, scatter?: boolean, parametric?: boolean, morph?: boolean, triangles?: number, vrm?: boolean, carrier?: string}} f
+ * @param {{mesh?: boolean, instanced?: boolean, scatter?: boolean, parametric?: boolean, morph?: boolean, triangles?: number, vrm?: boolean, carrier?: string, subdiv?: boolean}} f
  */
 export function simplifyRefusal(f) {
 	// 102-int-2: a decal / splat is rebuilt from its record (its mesh is a placeholder or a proxy box)
@@ -494,6 +494,8 @@ export function simplifyRefusal(f) {
 	if (f.parametric) return 'This shape is still parametric (its Geometry settings drive it). Bake it to a mesh first.';
 	if (f.vrm) return 'VRM avatars keep their own format — simplify the model in a VRM tool.';
 	if (f.morph) return 'This mesh has morph targets (shape keys), which would not survive simplifying.';
+	// fw-mesh-features: the words are subdivProp.subdivRefusal's (this module stays import-free)
+	if (f.subdiv) return 'Apply subdivision first: this object shows a subdivided surface over its cage.';
 	if ((f.triangles ?? 0) <= MIN_TRIANGLES) return 'This mesh is already as simple as it gets.';
 	return '';
 }

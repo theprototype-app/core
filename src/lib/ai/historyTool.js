@@ -13,7 +13,7 @@
 // Undo stays per tab and the author is stamped locally (history.js): nothing new is sent.
 
 import { get } from 'svelte/store';
-import { undoStack, redoSteps, undo, redo } from '../history';
+import { undoStack, redoSteps, undo, redo, refusalOf } from '../history';
 import { historyRows, pressPlan, stepConflicts } from '../historyWords.js';
 import { peerEditLog } from '../peerFacts.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
@@ -151,6 +151,8 @@ async function doPress(which, args) {
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
 	const done = [];
+	/** @type {string | undefined} */
+	let refused;
 	for (let i = 0; i < checked.steps.length; i++) {
 		const step = checked.steps[i];
 		const stack = which === 'undo' ? get(undoStack) : redoSteps();
@@ -159,13 +161,17 @@ async function doPress(which, args) {
 		else redo();
 		const after = which === 'undo' ? get(undoStack) : redoSteps();
 		if (after.includes(step)) break; // it would not go (an Edit Mesh session's barrier): stop
+		// Q10: the step was refused with words (a peer changed that mesh since) and left the stack: say them, do not count it
+		refused = refusalOf(step) ?? refused;
+		if (!(which === 'undo' ? redoSteps() : get(undoStack)).includes(step)) break;
 		done.push(checked.rows[i]);
 	}
+	if (!done.length && refused) return { error: refused + '. Nothing was changed; that step is gone from the history.', stale: true };
 	if (!done.length) return { error: 'that could not be ' + (which === 'undo' ? 'undone' : 'redone') + ' right now (an Edit Mesh session is open?). Nothing was changed.' };
 	return {
 		[which === 'undo' ? 'undone' : 'redone']: done.map((r) => ({ id: r.id, what: r.what, by: r.by })),
 		count: done.length,
-		...(done.length < checked.steps.length ? { note: 'Only ' + done.length + ' of ' + checked.steps.length + ' went.' } : {}),
+		...(done.length < checked.steps.length || refused ? { note: (done.length < checked.steps.length ? 'Only ' + done.length + ' of ' + checked.steps.length + ' went. ' : '') + (refused ?? '') } : {}),
 		undoCount: get(undoStack).length,
 		redoCount: redoSteps().length
 	};

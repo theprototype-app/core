@@ -16,6 +16,7 @@
 export const QUALITY_TOGGLES = [
 	{ key: 'water', name: 'water quality' },
 	{ key: 'fluid', name: 'fluid quality' },
+	{ key: 'subdiv', name: 'subdivision preview' },
 	{ key: 'shadows', name: 'shadows' },
 	{ key: 'contact', name: 'contact shadows' },
 	{ key: 'resolution', name: 'resolution' },
@@ -24,7 +25,7 @@ export const QUALITY_TOGGLES = [
 	{ key: 'particles', name: 'particles' }
 ];
 
-/** @typedef {{contactOff?: boolean, dprScale?: number, shadowsOff?: boolean, aoOff?: boolean, postOff?: boolean, particlesCapped?: boolean, water?: boolean, fluid?: boolean}} QualitySnapshot */
+/** @typedef {{contactOff?: boolean, dprScale?: number, shadowsOff?: boolean, aoOff?: boolean, postOff?: boolean, particlesCapped?: boolean, water?: boolean, fluid?: boolean, subdiv?: boolean}} QualitySnapshot */
 
 /** Is this toggle lowered in `s`? @param {string} key @param {QualitySnapshot | null | undefined} s */
 export function isLowered(key, s) {
@@ -34,6 +35,8 @@ export function isLowered(key, s) {
 			return !!s.water;
 		case 'fluid':
 			return !!s.fluid;
+		case 'subdiv':
+			return !!s.subdiv;
 		case 'shadows':
 			return !!s.shadowsOff;
 		case 'contact':

@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
 import { createGroup } from '$lib/geometries.svelte.js';
-import { undoStack, undoEntry, recordObjectPresence } from '$lib/history';
+import { undoStack, undoEntry, recordObjectPresence, refusalOf } from '$lib/history';
 import { moveObjectToGroup, renameObject } from '$lib/objectActions';
 import { withWireBatch } from '$lib/wireBatch';
 import { originOf, originWorld, originPreset, setOriginFor, setOriginFromWorld, resetOrigin } from '$lib/objectOrigin';
@@ -191,11 +191,16 @@ async function undoAssistantSteps(count, preview = false) {
 	}
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
 	const undone = [];
+	/** @type {string | undefined} Q10: a step refused with words (someone else changed that mesh since) */
+	let stale;
 	for (const step of steps) {
-		if (!undoEntry(step)) break;
+		const went = undoEntry(step);
+		stale = refusalOf(step) ?? stale;
+		if (!went) break;
 		undone.push({ tool: 'prompt', text: String(step.label).replace(/^AI: /, '') });
 	}
-	return { undone, count: undone.length };
+	if (!undone.length && stale) return { error: stale + '. Nothing was changed; that step is gone from the history.', stale: true, undone: [] };
+	return { undone, count: undone.length, ...(stale ? { note: stale } : {}) };
 }
 
 /** people (not agents) this page is connected to — a restore with any of them present asks the host */

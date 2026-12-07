@@ -147,6 +147,34 @@ export const aiEnabled = writable(
 	})()
 );
 
+/** owner addition (5 Dec, lane fw-mesh-features): a mesh an AI builds from raw data (create_mesh without uvs)
+ * gets an automatic seam unwrap. On by default; this device's choice (Settings > AI). */
+const AUTO_UNWRAP_KEY = 'aiAutoUnwrap';
+export const aiAutoUnwrap = writable(
+	(() => {
+		try {
+			return safeStorage.getItem(AUTO_UNWRAP_KEY) !== 'false';
+		} catch {
+			return true;
+		}
+	})()
+);
+/** the stored choice, read fresh (the store may be another module copy's in a dev page) */
+export function readAutoUnwrapOff() {
+	try {
+		return safeStorage.getItem(AUTO_UNWRAP_KEY) === 'false';
+	} catch {
+		return false;
+	}
+}
+/** @param {boolean} on */
+export function setAiAutoUnwrap(on) {
+	aiAutoUnwrap.set(!!on);
+	try {
+		safeStorage.setItem(AUTO_UNWRAP_KEY, String(!!on));
+	} catch {}
+}
+
 let idCounter = 0;
 /** @returns {string} a stable-enough local id */
 function newId() {

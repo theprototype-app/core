@@ -506,6 +506,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['update_objects: wait in updates', 'with the top confirmId vs with a "scene" row\'s confirmId'],
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
+		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],
 		['create_mesh: name in materials', 'object name vs a material slot\'s'],
 		['create_loft: closed in path', 'top = loft ring back to the first section; in path = a closed sweep path'],

@@ -453,6 +453,7 @@ export const DEBUG_HOOKS = [
 	['uvUnwrap', () => import('./uvUnwrap')],
 	['meshTopology', () => import('./meshTopology')],
 	['meshBoolean', () => import('./meshBoolean')],
+	['subdivProp', () => import('./subdivProp')],
 	['meshBudget', () => import('./meshBudget')],
 	['proportional', () => import('./proportional')],
 	['proportionalRing', () => import('./proportionalRing')],

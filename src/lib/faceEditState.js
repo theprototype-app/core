@@ -231,3 +231,10 @@ meshGizmoEnabled.subscribe((value) => {
 export function pathGesture(event) {
 	return get(meshPathSelect) || (!!event.ctrlKey && !event.shiftKey && !event.metaKey);
 }
+
+// fw-mesh-features stage 3: the Edit Mesh health line (after each operation, never per frame; '' = not measured
+// yet) and the Crease amount the edge Marks row applies
+export const meshHealthLine = writable('');
+/** @type {import('svelte/store').Writable<{ openEdges: number, nonManifold: number, zeroArea: number, flipped: number, clean: boolean } | null>} */
+export const meshHealthFacts = writable(null);
+export const edgeCreaseAmount = writable(1);

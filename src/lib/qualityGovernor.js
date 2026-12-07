@@ -161,6 +161,10 @@ function context() {
 	return { metrics, profile: /** @type {'desktop'|'vr'} */ (profile), heavy: isHeavy(metrics, profile, get(qualityBaseline)) };
 }
 
+/** fw-mesh-features stage 2: other listeners to the SAME judged frames (hidden tab, paused render and scene
+ * loads already left out), e.g. the subdivision preview's own lowering. (ms, t) => void */
+export const frameTaps = new Set();
+
 /**
  * Fed every frame by sceneBudget's loop.
  * @param {number} ms
@@ -202,6 +206,7 @@ export function noteFrameForQuality(ms) {
 		if (get(qualityState).held) qualityState.update((s) => ({ ...s, held: false }));
 	}
 	governor.noteFrame(ms, t);
+	for (const tap of frameTaps) tap(ms, t);
 	if (phone) notePhoneFrame();
 	if (t - lastDecideAt < DECIDE_EVERY_MS) return;
 	lastDecideAt = t;

@@ -79,6 +79,7 @@ export function simplifyFacts(object) {
 		if (o.userData?.isScatterProxy || o.userData?.terrainScatter || o.userData?.terrainScatterOf) f.scatter = true;
 		const morph = o.geometry?.morphAttributes;
 		if (o.isMesh && morph && Object.keys(morph).some((k) => morph[k]?.length)) f.morph = true;
+		if (o.isMesh && o.userData?.subdiv) f.subdiv = true; // fw-mesh-features: simplify works on the cage only
 	});
 	const meshes = meshesOf(object);
 	f.mesh = meshes.length > 0;

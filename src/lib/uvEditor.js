@@ -750,6 +750,15 @@ function pointInPolygon(u, v, poly) {
 	return inside;
 }
 
+/** stage 4: the running seam unwrap (UV editor shows "island n of m" and a Cancel button) */
+export const seamUnwrapProgress = writable(/** @type {{ uuid: string, done: number, total: number } | null} */ (null));
+/** @type {AbortController|null} */
+let seamUnwrapRun = null;
+/** cancel the running seam unwrap: nothing is written */
+export function cancelSeamUnwrap() {
+	seamUnwrapRun?.abort();
+}
+
 /**
  * Run an unwrap backend over a mesh (or just the faces picked in Edit Mesh) and
  * commit the result.
@@ -781,18 +790,55 @@ export async function unwrapObject(uuid, backend, options = {}, onlyTris = null)
 		faces.push({ corners: [tri[0], tri[1], tri[2]], tri: i });
 	});
 	if (!faces.length) return false;
+	// stage 4 (fw-mesh-features): the seams backend reads the geometry's marks, runs in a worker with
+	// progress and Cancel, and says in words what it left alone
+	/** @type {AbortController|null} */
+	let controller = null;
+	if (backend === 'seams') {
+		controller = new AbortController();
+		seamUnwrapRun = controller;
+		seamUnwrapProgress.set({ uuid, done: 0, total: 0 });
+		options = {
+			...options,
+			geometry: object.geometry,
+			scoped: !!onlyTris,
+			signal: controller.signal,
+			onProgress: (/** @type {number} */ done, /** @type {number} */ total) => seamUnwrapProgress.set({ uuid, done, total })
+		};
+	}
 	// AWAIT: a module backend may be wasm-backed and asynchronous (the P12 seam). A built-in
 	// projection returns synchronously and awaiting it costs one microtask.
-	const result = await unwrap(backend, faces, options);
-	if (!result?.uvs?.length) {
-		showToast('That unwrap produced nothing');
+	/** @type {any} */
+	let result;
+	try {
+		result = await unwrap(backend, faces, options);
+	} finally {
+		if (controller && seamUnwrapRun === controller) {
+			seamUnwrapRun = null;
+			seamUnwrapProgress.set(null);
+		}
+	}
+	const report = result?.report ?? null;
+	options.onReport?.(report);
+	if (report?.cancelled) {
+		if (!options.quiet) showToast('Unwrap cancelled: nothing changed');
+		return false;
+	}
+	if (report?.error) {
+		showToast('Unwrap failed: ' + report.error);
+		return false;
+	}
+	const wrote = result?.uvs?.some((/** @type {any} */ corners) => corners);
+	if (report?.problems?.length && !options.quiet) showToast(report.problems.slice(0, 2).join('. ') + (report.problems.length > 2 ? ` (and ${report.problems.length - 2} more)` : ''));
+	if (!result?.uvs?.length || !wrote) {
+		if (!report?.problems?.length && !options.quiet) showToast(backend === 'seams' ? 'No seams to unwrap from: mark seams in Edit Mesh first' : 'That unwrap produced nothing');
 		return false;
 	}
 	const before = readUvSnapshot(object);
 	before.groups = before.groups ?? null;
 	targets.forEach((triIndex, k) => {
 		const corners = result.uvs[k];
-		if (corners) triangles[triIndex].uv = corners.map((pair) => [pair[0], pair[1]]);
+		if (corners) triangles[triIndex].uv = corners.map((/** @type {number[]} */ pair) => [pair[0], pair[1]]);
 	});
 	const positions = trisToPositions(triangles);
 	if (positions.length > MAX_SNAPSHOT) {
@@ -802,6 +848,7 @@ export async function unwrapObject(uuid, backend, options = {}, onlyTris = null)
 	const after = { positions, groups: trisToGroups(triangles), uvs: trisToUVs(triangles) };
 	await loadFaceEdit(); // 102-boot-diet-2: an async caller commits synchronously, as before (agent tools read the result)
 	uvCommit(uuid, before, after);
+	if (backend === 'seams' && report && !report.problems?.length && !options.quiet) showToast(`Unwrapped ${report.solved} island${report.solved === 1 ? '' : 's'} from seams`);
 	return true;
 }
 

@@ -23,7 +23,11 @@
 	import TouchTools from './menu/TouchTools.svelte';
 	import MenuSettings from './menu/Settings.svelte';
 	import SessionsManager from './menu/SessionsManager.svelte';
-	import CheckpointTimeline from './menu/checkpoints/CheckpointTimeline.svelte'; // 36 B14
+	// boot-diet-196: the checkpoint timeline (36 B14) loads the first time it opens and then stays mounted (its close
+	// restores the panels); the save dialog and the automatic-checkpoint follower it used to carry stay here, at boot
+	import CheckpointSaveDialog from './menu/checkpoints/CheckpointSaveDialog.svelte';
+	import { startCheckpoints } from '$lib/checkpoints';
+	import { checkpointsOpen } from '../stores/appStore.js';
 	import TemplatesModal from './menu/TemplatesModal.svelte';
 	import CharacterPanel from './menu/CharacterPanel.svelte'; // 36-avatars: the customise side panel
 	import ViewportMenu from './menu/ViewportMenu.svelte';
@@ -46,6 +50,11 @@
 		loadMeshEditPopup();
 		void quietly(() => import('$lib/panelPrefetch.js')).then((m) => m.prefetchDockPanels(), () => {});
 	};
+	onMount(() => startCheckpoints());
+	let checkpointsWanted = $state(false);
+	$effect(() => {
+		if ($checkpointsOpen) checkpointsWanted = true;
+	});
 	onMount(() => {
 		const idle = (window as any).requestIdleCallback;
 		if (typeof idle === 'function') idle(idleLoads, { timeout: 5000 });
@@ -136,7 +145,10 @@
 <SidebarHandles />
 <MenuSettings />
 <SessionsManager />
-<CheckpointTimeline />
+<CheckpointSaveDialog />
+{#if checkpointsWanted}
+	{#await import('./menu/checkpoints/CheckpointTimeline.svelte') then m}<m.default />{/await}
+{/if}
 <TemplatesModal />
 <CharacterPanel />
 <ViewportMenu />

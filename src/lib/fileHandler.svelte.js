@@ -25,7 +25,21 @@ import { downscaleImage } from '$lib/materialsHandler';
 import { shaderDrivenCount, shaderDrivenSlotCount } from '$lib/shaderGraph';
 import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
 import { bakeAnimationsForExport } from '$lib/animationPreview';
-import { withLookAnimation, hasLookAnimation } from '$lib/gltfLookExport';
+// boot-diet-196: the look-animation writer (72 LK4) loads at the start of the first glTF export, before anything is
+// parked; a load that fails exports without it (the scene's own animation still goes)
+/** @type {typeof import('$lib/gltfLookExport') | null} */
+let lookExport = null;
+function loadLookExport() {
+	if (lookExport) return Promise.resolve(lookExport);
+	return import('$lib/gltfLookExport').then(
+		(m) => (lookExport = m),
+		() => null
+	);
+}
+/** @template {import('three/addons/exporters/GLTFExporter.js').GLTFExporter} T @param {T} exporter @param {any[]} roots @param {any[]} [exportRoots] @returns {T} */
+function withLookAnimation(exporter, roots, exportRoots) {
+	return lookExport ? /** @type {T} */ (lookExport.withLookAnimation(exporter, roots, exportRoots)) : exporter;
+}
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
@@ -192,6 +206,10 @@ function draftsLeftOut(roots, keepLocal = false) {
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
+	void loadLookExport().then(() => exportGltfNow(format, input, opts));
+}
+/** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
+function exportGltfNow(format, input, opts = {}) {
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
 	// carries its BASE material (parkAnimatedAtBase parks ours) and the graph is left
 	// behind. Say so rather than letting the file look complete — the same honesty as
@@ -296,6 +314,10 @@ function exportGltf(format, input, opts = {}) {
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
+	return loadLookExport().then(() => gltfBytesNow(roots, opts));
+}
+/** @param {any} roots @param {any} [opts] @returns {Promise<ArrayBuffer|null>} */
+function gltfBytesNow(roots, opts = {}) {
 	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
@@ -362,7 +384,7 @@ export const lastExportReport = writable(null);
  */
 export async function exportGltfQuest(roots, filename, excludeLocal = false) {
 	const bytes = await gltfBytesFor(roots, { binary: true, excludeLocal, lookAnimation: false });
-	if (hasLookAnimation(Array.isArray(roots) ? roots : [roots]))
+	if (lookExport?.hasLookAnimation(Array.isArray(roots) ? roots : [roots]))
 		showToast('Note: look animation (material, light, field of view) is left out of the Quest / web file. A plain GLB keeps it.');
 	if (!bytes) {
 		showToast('Could not export the selection.');

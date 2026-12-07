@@ -18,7 +18,7 @@ import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock';
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
-import { normalizeBakeRecord } from './bake/bakeRecordCore.js';
+import { normalizeBakeRecord } from './bake/bakeRecord.js'; // boot-diet-196: the boot half
 import { registerSceneEntrySource } from './sceneAssets';
 
 /** the scene's bake record (normalized) or null @type {import('svelte/store').Writable<any | null>} */

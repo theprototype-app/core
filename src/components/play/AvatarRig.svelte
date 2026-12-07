@@ -28,7 +28,7 @@
 	/** the id `auto` hashes (the preview shows what PEERS will see for your real id) */
 	export let lookId: string = ''
 
-	const { camera } = useThrelte()
+	const { camera, renderer, scene } = useThrelte()
 	$: config = resolveAvatar(user[5])
 	// the local "show everyone as classic heads" switch never applies to your own preview
 	$: look = $peersAsClassic && !preview ? null : lookOf(config, lookId || user[0], user[2] || '')
@@ -42,7 +42,8 @@
 			return
 		}
 		if (!avatar) {
-			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides) })
+			// joiner-avatar-precompile: link its programs (plain + faded) before its first frame; warm.js is lazy
+			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides), warm: (o) => import('$lib/render/warm.js').then((w) => w.warmAvatar(renderer, o, camera.current, scene, fadeAvatar)) })
 			avatarInstances.set(user[0], avatar)
 		} else avatar.setLook(l)
 	}

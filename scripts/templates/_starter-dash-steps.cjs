@@ -1,5 +1,5 @@
-// 63 PG4 — the authoring steps of "Starter Dash" (author-starter-dash.cjs runs them through the app's
-// agent tools). The game, built only from the Game Kit and the HUD (no module, no behaviour code):
+// 63 PG4 — the authoring steps of "Starter Dash" (starter-dash.cjs; the runner runs them through the
+// app's agent tools). The game, built only from the Game Kit and the HUD (no module, no behaviour code):
 //   · an arena (a floor, four low walls) and five gold coins on posts of light;
 //   · each coin is a sensor + Kit: Pickups "collect" (touch on, hide on, 1 point);
 //   · Kit: Round runs the shell: a Start screen (menu), the score while playing, "You win!" + Restart
@@ -38,7 +38,6 @@ const COINS = [
 module.exports = [
 	/** @param {Tool} tool @param {any} ctx */
 	async (tool, ctx) => {
-		await tool('clear_scene', { confirm: true });
 		const arena = await tool('create_objects', {
 			objects: [
 				{ kind: 'primitive', primitive: 'Box', name: 'Floor', params: [18, 0.2, 18], position: [0, -0.1, 0], color: '#3f6f8f' },

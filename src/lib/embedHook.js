@@ -21,10 +21,26 @@ export function attachEmbedBody(b) {
 export function loadedEmbedKey() {
 	return raw;
 }
+/** The play entry shows a scene as its author published it, so the file's page list applies there
+ * as written. Everywhere else (the editor) embedSettings.js holds back a page this device never allowed. */
+let fileTrusted = false;
+export function trustEmbedFile() {
+	if (fileTrusted) return;
+	fileTrusted = true;
+	if (body && raw) body.embedRestore(raw); // a scene that landed before the play entry started
+}
+export function embedFileTrusted() {
+	return fileTrusted;
+}
 /** what the scene file carries: null (no field) when nothing is set */
 export function embedSnapshot() {
 	if (body) return body.embedSnapshot();
-	return raw && typeof raw === 'object' ? raw : null; // only between a load and the chunk's arrival
+	// only between a load and the chunk's arrival: the page list waits for the chunk's check
+	if (!raw || typeof raw !== 'object') return null;
+	if (fileTrusted) return raw;
+	const rest = { ...raw };
+	delete rest.origins;
+	return rest;
 }
 
 /** @type {((key: any) => void) | null} the play entry's: hears each restored key at once */

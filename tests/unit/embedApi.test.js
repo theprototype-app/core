@@ -3,6 +3,7 @@
 // passes every OTHER guard, so it fails if its own guard is removed.
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { get } from 'svelte/store';
 import { createEmbedHandler, RATE_BURST, cleanEmbedValue } from '../../src/lib/play/embedApi.js';
 import { normalizeEmbedSettings, cleanEmbedOrigin, EMBED_NAME_MAX, EMBED_TEXT_MAX } from '../../src/lib/embedSettings.js';
 
@@ -133,5 +134,77 @@ describe('GUARD 4 PUBLIC', () => {
 			['event', 'open-door', ORIGIN],
 			['event', 'open-door', 'https://b.example']
 		]);
+	});
+});
+
+describe('the page list of a loaded scene (editor: asks; play entry: as published)', () => {
+	const A = 'https://shop.example';
+	const B = 'https://other.example';
+	const fresh = async () => {
+		vi.resetModules();
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		safeStorage.removeItem('tp:embedPagesAllowedHere');
+		return { hook: await import('../../src/lib/embedHook.js'), s: await import('../../src/lib/embedSettings.js') };
+	};
+	const state = (/** @type {any} */ s) => ({ live: get(s.embedSettings).origins, waiting: get(s.pendingOrigins), from: get(s.pendingSource) });
+
+	it('a file from elsewhere: its pages wait, nothing is live, nothing is saved', async () => {
+		const { hook, s } = await fresh();
+		hook.embedRestore({ origins: [A], events: ['buy'], values: ['colour'] });
+		expect(state(s)).toEqual({ live: [], waiting: [A], from: 'file' });
+		expect(get(s.embedSettings).events).toEqual(['buy']);
+		expect(hook.embedSnapshot()).toEqual({ origins: [], events: ['buy'], values: ['colour'] });
+	});
+
+	it('Confirm makes them live and this device remembers: the same file loads live next time', async () => {
+		const { hook, s } = await fresh();
+		hook.embedRestore({ origins: [A] });
+		s.confirmPendingOrigins();
+		expect(state(s)).toEqual({ live: [A], waiting: [], from: 'ai' });
+		hook.embedRestore(null);
+		expect(state(s).live).toEqual([]);
+		hook.embedRestore({ origins: [A] });
+		expect(state(s)).toEqual({ live: [A], waiting: [], from: 'ai' });
+	});
+
+	it('a file with one known and one unknown page: the known one stays live, the whole list waits', async () => {
+		const { hook, s } = await fresh();
+		s.allowOrigins([A]);
+		hook.embedRestore({ origins: [A, B] });
+		expect(state(s)).toEqual({ live: [A], waiting: [A, B], from: 'file' });
+	});
+
+	it('the first value of the chunk takes the same check (a load before the chunk arrived)', async () => {
+		vi.resetModules();
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		safeStorage.removeItem('tp:embedPagesAllowedHere');
+		const hook = await import('../../src/lib/embedHook.js');
+		hook.embedRestore({ origins: [A], values: ['colour'] });
+		expect(hook.embedSnapshot()).toEqual({ values: ['colour'] }); // the window before the chunk: no page list
+		const s = await import('../../src/lib/embedSettings.js');
+		expect(state(s)).toEqual({ live: [], waiting: [A], from: 'file' });
+	});
+
+	it('setEmbedSettings never writes the page list (the AI area calls only this)', async () => {
+		const { s } = await fresh();
+		s.setEmbedSettings(/** @type {any} */ ({ origins: [A], events: ['buy'] }));
+		expect(get(s.embedSettings)).toEqual({ origins: [], events: ['buy'], values: [] });
+	});
+
+	it('prepareOrigins replaces what a file left waiting and marks it as the AI\'s', async () => {
+		const { hook, s } = await fresh();
+		hook.embedRestore({ origins: [A] });
+		s.prepareOrigins([B]);
+		expect(state(s)).toEqual({ live: [], waiting: [B], from: 'ai' });
+	});
+
+	it('the play entry keeps the published list, also for a scene that landed before it started', async () => {
+		const { hook, s } = await fresh();
+		hook.embedRestore({ origins: [A] });
+		expect(state(s).live).toEqual([]);
+		hook.trustEmbedFile();
+		expect(state(s)).toEqual({ live: [A], waiting: [], from: 'ai' });
+		hook.embedRestore({ origins: [B] });
+		expect(state(s).live).toEqual([B]);
 	});
 });

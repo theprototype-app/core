@@ -9,6 +9,8 @@
 	import {
 		embedSettings,
 		pendingOrigins,
+		pendingSource,
+		allowOrigins,
 		setEmbedSettings,
 		cleanEmbedOrigin,
 		confirmPendingOrigins,
@@ -28,13 +30,13 @@
 			originError = `At most ${EMBED_ORIGINS_MAX} pages.`;
 			return;
 		}
-		setEmbedSettings({ origins: [...$embedSettings.origins, o] });
+		allowOrigins([...$embedSettings.origins, o]);
 		originDraft = '';
 		originError = '';
 	}
 	/** @param {string} o */
 	function removeOrigin(o) {
-		setEmbedSettings({ origins: $embedSettings.origins.filter((x) => x !== o) });
+		allowOrigins($embedSettings.origins.filter((x) => x !== o));
 	}
 	/** @param {string} text */
 	const names = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
@@ -55,10 +57,10 @@
 			</div>
 			{#if originError}<p role="alert" id="embed-origin-error">{originError}</p>{/if}
 			{#if $pendingOrigins.length}
-				<div id="embed-pending" role="group" aria-label="Pages your AI prepared">
-					<p>Your AI prepared {$pendingOrigins.length === 1 ? 'this page' : 'these pages'}: {$pendingOrigins.join(', ')}. They can talk to the embed only after you confirm.</p>
+				<div id="embed-pending" role="group" aria-label={$pendingSource === 'file' ? 'Pages this scene came with' : 'Pages your AI prepared'}>
+					<p>{$pendingSource === 'file' ? 'This scene came with' : 'Your AI prepared'} {$pendingOrigins.length === 1 ? 'this page' : 'these pages'}: {$pendingOrigins.join(', ')}. They can talk to the embed only after you confirm.</p>
 					<button id="embed-pending-confirm" type="button" class="ui-button-quiet" title="Use these pages as the list" onclick={confirmPendingOrigins}><Icon name="check" size={16} /> Confirm</button>
-					<button id="embed-pending-discard" type="button" class="ui-button-quiet" title="Discard what the AI prepared" onclick={() => pendingOrigins.set([])}><Icon name="x" size={16} /> Discard</button>
+					<button id="embed-pending-discard" type="button" class="ui-button-quiet" title="Discard these pages" onclick={() => pendingOrigins.set([])}><Icon name="x" size={16} /> Discard</button>
 				</div>
 			{/if}
 		</div>

@@ -96,8 +96,9 @@ describe('107b-int-1: the whole props / scene path table never reaches the refus
 		for (const f of files) {
 			const src = fs.readFileSync(f, 'utf8');
 			const specs = [...src.matchAll(/(?:import|from)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
-			// 102b-embed (row 11): the embed area reads / prepares through the embed leaf (scene data, no storage or network
-			// of its own); pinned with the PREPARE_ONLY row above, same security read
+			// 102b-embed (row 11): the embed area reads / prepares through the embed leaf (scene data, no network; its one
+			// storage key is the device's own list of pages the PERSON allowed, written only by allowOrigins, which this area
+			// never imports); pinned with the PREPARE_ONLY row above, same security read
 			const pinned = (/** @type {string} */ x) => path.basename(f) === 'scene.js' && x === '$lib/embedSettings.js';
 			for (const s of specs) expect(FORBIDDEN_IMPORT.test(s) && !pinned(s), path.basename(f) + ' imports ' + s).toBe(false);
 			const code = src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');

@@ -179,3 +179,47 @@ export function coerceArgs(args, schema, depth = 0) {
 export function fieldsOf(schema) {
 	return leanSchema(schema || { type: 'object', properties: {} });
 }
+
+// basic-hints-926 (7 Dec 2026): a listed tool's text must name only tools the profile lists. The texts are written
+// for the full list (screenshot, list_materials, where_are_users ...); in basic the bridge says what the person
+// can do instead, once per text, and never names a tool the model was not shown.
+/** bare words that are also tool names: only these count as a tool name without an underscore */
+const BARE_NAMES = ['screenshot', 'scatter'];
+/** the listed tool that answers where an unlisted one is named (else: not in this profile) */
+const ALTERNATIVE = Object.freeze({ where_are_users: 'status (its peers: name, selection, latest ping)' });
+export const NOT_IN_PROFILE = 'not in this profile: ask the person to connect with --tools full';
+
+/** the tool names a text mentions that the profile does not list @param {string} text @param {Iterable<string>} all @param {Set<string>} shown */
+export function unlistedMentions(text, all, shown) {
+	const out = [];
+	for (const n of all) {
+		if (shown.has(n) || !(n.includes('_') || BARE_NAMES.includes(n))) continue;
+		if (new RegExp('(?<![A-Za-z0-9_])' + n + '(?![A-Za-z0-9_])').test(text)) out.push(n);
+	}
+	return out;
+}
+
+/**
+ * The text with each unlisted tool name replaced by its listed alternative, or by "a tool that is not in this profile",
+ * and one closing sentence saying so. @param {string} text @param {Iterable<string>} all @param {Set<string>} shown
+ */
+export function basicText(text, all, shown) {
+	const hit = unlistedMentions(text, all, shown);
+	if (!hit.length) return text;
+	let out = text;
+	let gap = false;
+	for (const n of hit) {
+		const alt = /** @type {Record<string, string>} */ (ALTERNATIVE)[n];
+		if (!alt) gap = true;
+		out = out.replace(new RegExp('(?<![A-Za-z0-9_])' + n + '(?![A-Za-z0-9_])', 'g'), alt || 'a tool that is not in this profile');
+	}
+	return gap ? out + ' (Tools named "not in this profile": ' + NOT_IN_PROFILE + '.)' : out;
+}
+
+/** every string inside a listing entry, rewritten @param {any} v @param {(s: string) => string} fn @returns {any} */
+export function mapStrings(v, fn) {
+	if (typeof v === 'string') return fn(v);
+	if (Array.isArray(v)) return v.map((x) => mapStrings(x, fn));
+	if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'name' || k === 'enum' || k === 'required' ? x : mapStrings(x, fn)]));
+	return v;
+}

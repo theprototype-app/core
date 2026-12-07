@@ -3,7 +3,7 @@
 import { EventEmitter } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createBridgeServer } from '../src/mcpServer.js';
+import { createBridgeServer, catalogHostTools, INSTRUCTIONS_BASIC } from '../src/mcpServer.js';
 import { parseLink } from '../src/link.js';
 import { BASIC_TOOLS, parseProfile, listed, namesLine, nearestTool, coerceArgs, fieldsOf } from '../src/toolProfile.js';
 
@@ -106,7 +106,7 @@ class Engine extends EventEmitter {
 }
 
 /** @param {any} opts */
-async function open(opts) {
+async function open(opts, connect = true) {
 	/** @type {Engine[]} */
 	const made = [];
 	const b = createBridgeServer({ kind: 'browser', spool: null, pollMs: 1000, createEngine: (l) => (made.push(new Engine(l)), made[made.length - 1]), ...opts });
@@ -114,7 +114,7 @@ async function open(opts) {
 	const client = new Client({ name: 'qwen', version: '1' });
 	await b.server.connect(st);
 	await client.connect(ct);
-	await client.callTool({ name: 'connect', arguments: { link: 'https://theprototype.app/#F0FD3' } });
+	if (connect) await client.callTool({ name: 'connect', arguments: { link: 'https://theprototype.app/#F0FD3' } });
 	await tick(20);
 	return { b, client, made, call: (name, args = {}) => client.callTool({ name, arguments: args }) };
 }
@@ -150,6 +150,33 @@ check('full (default): every tool listed, what_can_you_do unchanged', fn.include
 check('full: where_are_users not listed, still answered', !fn.includes('where_are_users') && !(await full.call('where_are_users', { pings: true })).isError);
 const fullBad = await full.call('create_lathe', {});
 check('full: a failing tool answers as before (no fields)', fullBad.isError === true && !('fields' in body(fullBad)));
+
+// --- basic-hints-926: no text a basic caller reads names a tool the profile does not list ---
+// generic: every string of the listing + the instructions + the bridge's own answers, against the catalog's tool names
+const CAT = catalogHostTools();
+const catNames = CAT.map((t) => t.name);
+const strings = (v, out = []) => (typeof v === 'string' ? out.push(v) : Array.isArray(v) ? v.forEach((x) => strings(x, out)) : v && typeof v === 'object' ? Object.entries(v).forEach(([k, x]) => (k === 'name' || k === 'enum' || k === 'required' ? 0 : strings(x, out))) : 0, out);
+const tokenIn = (text, n) => new RegExp('(?<![A-Za-z0-9_])' + n + '(?![A-Za-z0-9_])').test(text);
+/** the tools a text names that the listing does not show (what_can_you_do's own "More tools" line is the one list of the rest) */
+const unlisted = (texts, shown) => catNames.filter((n) => (n.includes('_') || n === 'screenshot' || n === 'scatter') && !shown.has(n) && texts.some((t) => tokenIn(t, n)));
+const catBasic = await open({ tools: 'basic', staticTools: CAT }, false);
+const catList = (await catBasic.client.listTools()).tools;
+const shownNames = new Set(catList.map((t) => t.name));
+const texts = [];
+for (const t of catList) texts.push(...strings(t).map((s) => (t.name === 'what_can_you_do' ? s.replace(/More tools, not listed.*$/s, '') : s)));
+const bad = unlisted(texts, shownNames);
+check('basic: no listed text names an unlisted tool' + (bad.length ? ' [' + bad.join(',') + ']' : ''), bad.length === 0);
+check('basic: the instructions name no unlisted tool', unlisted([INSTRUCTIONS_BASIC], shownNames).length === 0 && /list_scene/.test(INSTRUCTIONS_BASIC));
+const fullCat = await open({ staticTools: CAT }, false);
+const fullList = (await fullCat.client.listTools()).tools;
+check('full: the listing text is as written (the screenshot is named where it is listed)', fullList.some((t) => /screenshot/.test(JSON.stringify(t))) && !/not in this profile/.test(JSON.stringify(fullList)));
+check('basic: the catalog listing is the one under test (the real descriptions, not the fixture)', catList.some((t) => t.name === 'create_objects' && t.description.length > 500) && catList.length >= 4);
+await catBasic.call('connect', { link: 'https://theprototype.app/#F0FD3' });
+const near = await catBasic.call('create_tub', {});
+const answers = [JSON.stringify(body(near)), JSON.stringify(body(await catBasic.call('fly_to_moon', {}))), body(await catBasic.call('where_are_users', {})).note ?? ''];
+check('basic: the answers to a close hidden name and a made-up one name no unlisted tool', unlisted(answers, shownNames).length === 0);
+await catBasic.b.close?.();
+await fullCat.b.close?.();
 
 await basic.b.close?.();
 await full.b.close?.();

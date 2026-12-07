@@ -1,6 +1,7 @@
 // 102b-embed (row 11) — THE SCENE'S EMBED SETTINGS: who may talk to an embedded copy of this
-// scene, and what they may touch. A LEAF (svelte/store only): the editor, the flow runtime,
-// sessions/autosave and the play entry's handler (src/lib/play/embedApi.js) all read it.
+// scene, and what they may touch. A LAZY chunk (svelte/store + embedHook.js): the load, the save
+// and the flow runtime reach it through embedHook.js (the boot half); the editor's Publish > Embed,
+// the AI's scene area, the play entry and its handler (src/lib/play/embedApi.js) read it here.
 //
 // Saved in the scene file as an ADDITIVE `embed` key, and only when something is set:
 //   embed: { origins: string[], events: string[], values: string[] }
@@ -15,9 +16,10 @@
 // only": the AI writes `pendingOrigins` (never saved, never live) and the PERSON presses Confirm in
 // the publish dialog, which is the only caller of confirmPendingOrigins().
 import { writable, get } from 'svelte/store';
+import { EMBED_NAME_MAX, attachEmbedBody, loadedEmbedKey, setPageSender } from './embedHook.js';
+import { createEmbedHandler } from './play/embedApi.js';
 
-/** the Store Value node's key param (families/game.js `maxLength: 60`; embedApi.test locks the pair) */
-export const EMBED_NAME_MAX = 60;
+export { EMBED_NAME_MAX };
 /** the Set Variable node's text param (`maxLength: 200`): the longest words a page may store */
 export const EMBED_TEXT_MAX = 200;
 export const EMBED_ORIGINS_MAX = 8;
@@ -76,7 +78,7 @@ export function normalizeEmbedSettings(raw) {
 }
 
 /** @type {import('svelte/store').Writable<EmbedSettings>} */
-export const embedSettings = writable(normalizeEmbedSettings(null));
+export const embedSettings = writable(normalizeEmbedSettings(loadedEmbedKey()));
 /** origins the AI prepared and the person has not confirmed: never saved, never live */
 export const pendingOrigins = writable(/** @type {string[]} */ ([]));
 
@@ -112,20 +114,33 @@ export function confirmPendingOrigins() {
 	pendingOrigins.set([]);
 }
 
-// ── the outbound seam: the flow runtime's Send to Page and Store Value reach the page through
-// whatever the play entry's handler registered; in the editor nothing is registered (no-op)
-/** @typedef {((op: 'event' | 'value', name: string, value: any) => void) | null} PageSender */
-/** @type {PageSender} */
-let pageSender = null;
-/** @param {PageSender} fn */
-export function setPageSender(fn) {
-	pageSender = fn;
-}
-/** @param {'event' | 'value'} op @param {string} name @param {any} value */
-export function sendToPage(op, name, value) {
-	if (pageSender) pageSender(op, name, value);
-}
+// the boot half (embedHook.js) routes the load and the save here from now on
+attachEmbedBody({ embedSnapshot, embedRestore });
 
-/** the value the page sent with the last fire-event, per On Page Event node id (local, never
- * sent: the pulse itself is local too — only THIS tab's page fired it) */
-export const pageEventValues = new Map();
+let installed = false;
+/**
+ * The play entry's half (playBoot.installEmbedApi loads this chunk only for a framed scene whose file
+ * lists a page): the handler (play/embedApi.js, the four guards) listens while the CHECKED list names
+ * an allowed origin; none = no listener. Then the messages that waited for this chunk go through it.
+ * @param {MessageEvent[]} early @param {{ setValue: (name: string, value: number | string) => void, fireEvent: (name: string, value: any) => void }} deps
+ */
+export function installEmbedPage(early, deps) {
+	if (installed) return;
+	installed = true;
+	const handler = createEmbedHandler({ settings: () => get(embedSettings), parent: () => window.parent, ...deps });
+	const onMessage = (/** @type {MessageEvent} */ ev) => handler.onMessage(ev);
+	let on = false;
+	embedSettings.subscribe((s) => {
+		const want = s.origins.length > 0;
+		if (want === on) return;
+		on = want;
+		if (on) {
+			window.addEventListener('message', onMessage);
+			setPageSender(handler.notify);
+		} else {
+			window.removeEventListener('message', onMessage);
+			setPageSender(null);
+		}
+	});
+	for (const ev of early.splice(0)) handler.onMessage(ev);
+}

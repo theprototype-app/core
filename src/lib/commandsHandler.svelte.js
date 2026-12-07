@@ -10,7 +10,6 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
-import { normalizeVariants } from '$lib/materialVariantsCore.js' // 102b-embed row 16
 import { recordObjectPresence } from '$lib/history'
 import { voicePeerDisconnected } from '$lib/voiceChat'
 import { physicsPeerDisconnected, physicsShapeChanged } from '$lib/physics'
@@ -60,6 +59,10 @@ import { noteSceneLeaving } from './sceneScope';
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
+/** 102b-embed row 16: materialVariants.js (re-exports the core's check), loaded by the first `variants` message @type {any} */
+let variantsCore = null;
+/** @type {Promise<any> | null} */
+let variantsCoreLoading = null;
 
 //Access scene Store
 let scene = $state();
@@ -867,15 +870,22 @@ export async function objectParameters(data, from = 'peer') {
             pokeScene();
         }
     } else if (data.parameter == 'variants') {
-        // 102b-embed row 16: an object's material variants (names + looks). null = none. The validator
-        // ran materialVariantsCore.variantsVerdict; normalized again here (a look switch itself rides 'materials')
-        let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
-        if (mesh) {
-            const clean = data.variants === null ? null : normalizeVariants(data.variants);
+        // 102b-embed row 16: an object's material variants (names + looks). null = none. wireValidate
+        // checked the shape; THE check (materialVariantsCore.normalizeVariants: names, caps, every
+        // payload through materialVariantsCore's check) runs here before anything is written, a list it
+        // refuses is dropped. It comes with the lazy materialVariants chunk (off both boots); messages keep
+        // their order (one promise).
+        const apply = (/** @type {any} */ core) => {
+            const clean = data.variants === null ? null : core.normalizeVariants(data.variants);
+            if (data.variants !== null && !clean) return;
+            let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
+            if (!mesh) return;
             if (clean) mesh.userData.variants = clean;
             else delete mesh.userData.variants;
             pokeScene();
-        }
+        };
+        if (variantsCore) apply(variantsCore);
+        else void (variantsCoreLoading ??= import('$lib/materialVariants.js').then((m) => (variantsCore = m))).then(apply);
     } else if (data.parameter == 'flowFrom') {
         // 102b-flows: which object's flow this one received a copy of (the "update all" family). null = none.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);

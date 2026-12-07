@@ -25,7 +25,7 @@ import { sessionHost } from '../connectionState';
 import { embedOpenUrl, embedSceneId } from '../playMode';
 import { appUrl } from '../playOrigin.js';
 import { playEntrySceneUrl } from './playEntry.js';
-import { embedSettings, setPageSender } from '../embedSettings.js';
+import { watchEmbedKey } from '../embedHook.js';
 import { setPageValue, firePageEvent } from '../flowRuntime.js';
 
 /** @typedef {'booting'|'loading'|'ready'|'playing'|'error'} PlayState */
@@ -162,51 +162,26 @@ export function startPlayEntry() {
 	});
 }
 
-/** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene names at
- * least one allowed parent origin (Publish > Embed). With none — every scene published before
- * this — no listener exists: today's one-way `tp-play` notices, unchanged. A scene loaded later
- * (a join, a travel) re-decides through the store. The guards live in embedApi.js. */
+/** 102b-embed (row 11): the two-way Embed API, ONLY when framed AND the loaded scene's file lists a
+ * parent page (Publish > Embed). With none (every scene published before this) nothing is fetched and
+ * no listener exists: today's one-way `tp-play` notices, unchanged. The installer, the settings and
+ * the handler (src/lib/play/embedApi.js, the four guards) are one LAZY chunk; until it is here, a
+ * message from the parent (the page's `hello` on the `loaded` notice) waits, at most 8, and then goes
+ * through the handler's guards like any other. */
 function installEmbedApi() {
 	if (window.parent === window) return;
-	// the handler (embedApi.js, the four guards) is a LAZY chunk: fetched the first time a scene
-	// names an allowed origin, so a scene without one costs the play boot nothing
-	/** @type {any} */
-	let handler = null;
-	/** @type {Promise<void> | null} */
-	let loading = null;
-	// a message that arrives while the chunk loads (the page's `hello` on the `loaded` notice) waits
-	// here, at most 8, and then goes through the handler's guards like any other
-	/** @type {MessageEvent[]} */
-	const early = [];
-	const onMessage = (/** @type {MessageEvent} */ ev) => {
-		if (handler) handler.onMessage(ev);
-		else if (ev.source === window.parent && early.length < 8) early.push(ev); // only the parent can fill it
-	};
-	let on = false;
-	const apply = () => {
-		if (on) {
-			window.addEventListener('message', onMessage);
-			if (handler) setPageSender(handler.notify);
-		} else {
-			window.removeEventListener('message', onMessage);
-			setPageSender(null);
-		}
-	};
-	embedSettings.subscribe((s) => {
-		const want = s.origins.length > 0;
-		if (want === on) return;
-		on = want;
-		apply();
-		if (handler || !on) return;
-		loading ??= import('./embedApi.js').then(({ createEmbedHandler }) => {
-			handler = createEmbedHandler({
-				settings: () => get(embedSettings),
-				parent: () => window.parent,
-				setValue: (/** @type {string} */ name, /** @type {number | string} */ value) => setPageValue(name, value),
-				fireEvent: (/** @type {string} */ name, /** @type {any} */ value) => firePageEvent(name, value)
-			});
-			if (on) setPageSender(handler.notify);
-			for (const ev of early.splice(0)) handler.onMessage(ev);
+	/** @type {MessageEvent[] | null} */
+	let early = null;
+	watchEmbedKey((key) => {
+		if (early || !Array.isArray(key?.origins) || !key.origins.length) return;
+		const queue = (early = []);
+		const hold = (/** @type {MessageEvent} */ ev) => {
+			if (ev.source === window.parent && queue.length < 8) queue.push(ev);
+		};
+		window.addEventListener('message', hold);
+		import('../embedSettings.js').then((m) => {
+			window.removeEventListener('message', hold);
+			m.installEmbedPage(queue, { setValue: setPageValue, fireEvent: firePageEvent });
 		});
 	});
 }

@@ -64,7 +64,11 @@ describe('the wire: objectParameters variants', () => {
 	});
 	it('refuses a broken list (counterfactual: the same list fixed passes above)', () => {
 		expect(validateWireMessage(msg({ active: '', looks: 'x' }))).toBe(false);
-		expect(validateWireMessage(msg({ active: '', looks: [{ name: '', mats: { '': payload(1) } }] }))).toBe(false);
+		// the wire gate checks the shape (1..16 looks); THE check runs on apply (commandsHandler drops a
+		// list normalizeVariants refuses, before any write)
+		expect(validateWireMessage(msg({ active: '', looks: [] }))).toBe(false);
+		expect(validateWireMessage(msg({ active: '', looks: Array.from({ length: 17 }, (_, i) => ({ name: `L${i}`, mats: { '': payload(1) } })) }))).toBe(false);
+		expect(variantsVerdict({ active: '', looks: [{ name: '', mats: { '': payload(1) } }] })).toBe(false);
 		expect(validateWireMessage({ ...msg(good()), uuid: 42 })).toBe(false);
 		expect(variantsVerdict(undefined)).toBe(false);
 	});

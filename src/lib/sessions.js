@@ -72,7 +72,7 @@ import { sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 // changedAt because a restore is an authoritative local write.
 import { environmentSnapshot, environmentRestore } from './environment';
 import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_ } from './scenePhysics';
-import { embedSnapshot, embedRestore } from './embedSettings.js';
+import { embedSnapshot, embedRestore } from './embedHook.js';
 import { musicSnapshot, musicRestore } from './sceneMusic';
 import { soundEditsSnapshot, soundEditsRestore } from './soundEdits'; // 102b-sound
 // 23-A2: the musical transport, on the same terms as physics/music — null at the

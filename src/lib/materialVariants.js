@@ -11,6 +11,9 @@ import { materialsPayload } from './materialsHandler';
 import { replaceMaterials } from './materialPresets';
 import { normalizeVariants, findLook, freeVariantName, cleanVariantName, meshesUnder, nodeAt, pathFrom, MAX_VARIANTS } from './materialVariantsCore.js';
 import { MathUtils } from 'three';
+
+// the wire's apply step (commandsHandler) takes THE check from this chunk
+export { normalizeVariants };
 import { parseCheckedMaterials } from './loadGuard.js';
 import { settleSlotGroups } from './slotGroups.js';
 import { syncSlotDraw } from './slotDraw.js';

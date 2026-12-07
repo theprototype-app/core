@@ -9,7 +9,7 @@ import { HAPTIC_PATTERN_NAMES } from '../../hapticPatterns';
 import { MUSIC_PRESET_IDS } from '../../gameMusicPresets';
 import { V_MARK } from '../catalogShared.js';
 import * as shared from '../evalShared.js';
-import { pageEventValues, EMBED_NAME_MAX } from '../../embedSettings.js';
+import { pageEventValues, EMBED_NAME_MAX } from '../../embedHook.js';
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 
 /** 102b-hud: the Game Value node's sources (the select's order) */

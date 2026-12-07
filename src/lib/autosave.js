@@ -32,7 +32,7 @@ import { scenePost, scenePostSnapshot, scenePostRestore } from './scenePost';
 import { bakeRecord, sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 import { environment, environmentSnapshot, environmentRestore } from './environment';
 import { scenePhysicsState_, scenePhysicsSnapshot, scenePhysicsRestore } from './scenePhysics';
-import { embedSnapshot, embedRestore } from './embedSettings.js';
+import { embedSnapshot, embedRestore } from './embedHook.js';
 import { transport, transportSnapshot, transportRestore } from './musicClock';
 import { patch, patchSnapshot, patchRestore } from './audioPatch';
 import { hudDocs, hudDocsSnapshot, hudDocsRestore } from './hudDocs';

@@ -98,7 +98,7 @@ import { outputHandleType, outputType } from './flowSockets';
 import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
-import { sendToPage, pageEventValues } from './embedSettings.js';
+import { sendToPage, pageEventValues } from './embedHook.js';
 // 102b-embed row 16: Set Variant's LOCAL switch (showVariantLocal) lives in the LAZY materialVariants
 // chunk: a dynamic import, so neither boot carries it (and the history <-> flowRuntime TDZ family
 // never sees a static edge). A graph holding a Set Variant node primes the load (rebuild, below).

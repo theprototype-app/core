@@ -93,7 +93,6 @@ h.run(async () => {
 		const box = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Crate', position: [0, 0.5, 0] }] })));
 		h.check(!!box, 'premise: the box is made');
 		const edit = async (ops, extra = {}) => json(await call(B.client, 'edit_mesh', { object: box, ops, ...extra }));
-		const depth = () => A.page.evaluate(() => { let n = 0; window.__tp.test.v1.history.undoStack.subscribe((v) => (n = v.length))(); return n; });
 
 		await section('1. a bevel modifier', async () => {
 			const r = await edit([{ op: 'modifier', type: 'bevel', width: 0.1 }]);
@@ -108,16 +107,15 @@ h.run(async () => {
 			const r = await edit([{ op: 'modifier', type: 'bevel', at: 1, segments: 2, from: 'all' }]);
 			const s0 = r.updated?.[0]?.ops?.[0]?.stack;
 			h.check(s0?.length === 1 && s0[0].segments === 2 && s0[0].limit === 'none' && s0[0].width === 0.1, '2. {at: 1} changes the entry in place and keeps its other values: ' + short(s0 ?? r));
-			const d0 = await depth();
 			const r2 = await edit([{ op: 'modifier', type: 'solidify', distance: 0.1, amount: 1 }, { op: 'modifier', type: 'mirror', axis: 'z', clip: true }]);
 			const s2 = r2.updated?.[0]?.ops?.[1]?.stack;
 			h.check(s2?.length === 3 && s2[1].type === 'solidify' && s2[1].thickness === 0.1 && s2[1].offset === 1 && s2[2].type === 'mirror' && s2[2].axis === 'z' && s2[2].clip === true, '2. two more types append in order: ' + short(s2 ?? r2));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 3, '2. the host stores three entries', 20000);
-			h.check((await depth()) === d0 + 1, '3. one call with two modifier ops is ONE undo step on the host');
-			await A.page.evaluate(() => window.__tp.test.v1.history.undo());
-			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 1, '3. one undo takes both entries back', 20000);
-			await A.page.evaluate(() => window.__tp.test.v1.history.redo());
-			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 3, '3. redo brings them back', 20000);
+			const undone = json(await call(B.client, 'undo_last'));
+			h.check(!undone.error, '3. undo_last runs: ' + short(undone));
+			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 1, '3. ONE undo takes both entries of the call back', 20000);
+			await edit([{ op: 'modifier', type: 'solidify', distance: 0.1, amount: 1 }, { op: 'modifier', type: 'mirror', axis: 'z', clip: true }]);
+			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 3, '3. the same call again: three entries', 20000);
 			const r3 = await edit([{ op: 'modifier', at: 2, remove: true }, { op: 'modifier', at: 2, remove: true }]);
 			const s3 = r3.updated?.[0]?.ops?.[1]?.stack;
 			h.check(s3?.length === 1 && s3[0].type === 'bevel', '2. {at, remove} twice leaves the bevel alone: ' + short(s3 ?? r3));

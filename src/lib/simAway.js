@@ -16,6 +16,9 @@
 //      the ordinary succession. Never judged by a peer that is itself hidden or whose own timer just stalled, and
 //      never against a stepper that never beat (an older build). host-away-cards: a PAUSED stepper is judged too: it
 //      beats every round on its timer, and a page frozen before its handler ran stops those beats like any other.
+//      paused-handoff-edges: a page that is HIDDEN (not frozen) before its handler ran keeps those timer beats going
+//      (only Chromium's intensive throttling, after 5 min hidden, spaces them past SILENT_MS). So a stepper whose
+//      `linkaway` said hidden SILENT_MS ago is judged silent too, beats or not: it is away, its frames are stopped.
 //   3. THE EPOCH (`epochVerdict`, `nextEpoch`). Every start of stepping carries a counter one above the highest this
 //      peer has seen. A woken page still believes it steps: the HIGHER epoch keeps the world, whatever the ids, so
 //      the old stepper yields to its successor instead of rewinding the game; equal or absent epochs fall back to
@@ -89,7 +92,8 @@ function rank(v) {
 /**
  * Is the stepper we watch silent (its page frozen or its frames stopped) although its link is up?
  * @param {{now: number, heardAt: number, beats: number, linkOpen: boolean, selfHidden?: boolean,
- *   roundLateMs?: number}} s `heardAt` = its last beat or body move; `beats` = how many beats it ever sent
+ *   roundLateMs?: number, awaySince?: number}} s `heardAt` = its last beat or body move; `beats` = how many beats
+ *   it ever sent; `awaySince` = when its `linkaway` said hidden (0 or absent = it is visible)
  * @returns {boolean}
  */
 export function stepperSilent(s) {
@@ -98,6 +102,7 @@ export function stepperSilent(s) {
 	// host-away-cards: a PAUSED run is judged like a running one. It steps nothing, but its stepper beats every round on
 	// its timer (all beating builds do, paused or not), so a frozen paused page goes quiet the same way.
 	if ((s.roundLateMs ?? 0) > JUDGE_LATE_MS) return false; // we were the one stalled
+	if ((s.awaySince ?? 0) > 0 && s.now - /** @type {number} */ (s.awaySince) > SILENT_MS) return true; // paused-handoff-edges
 	return s.now - s.heardAt > SILENT_MS;
 }
 

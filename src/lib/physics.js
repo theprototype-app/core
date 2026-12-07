@@ -151,6 +151,10 @@ let runMoveAt = 0;
 let stepperSeenAt = 0;
 /** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
+/** paused-handoff-edges (3): the peers whose votes promised to start a run handed over paused, paused @type {Set<string>} */
+const pausedTakers = new Set();
+/** paused-handoff-edges (3): how often an older build's successor started a paused run running here (debug) */
+let resumedByOlder = 0;
 /** when this peer last took a run over (the successor's hold against an automatic handoff away) */
 let takenOverAt = 0;
 let takeOverCount = 0;
@@ -2862,7 +2866,7 @@ export function applySimulate(data) {
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	const before = get(remoteSimulating);
-	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer);
+	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer, data?.paused === true);
 	if (!data?.running || theirs !== before) {
 		runPoses.clear();
 		stepperBeats = 0;
@@ -2934,7 +2938,10 @@ function paceRound() {
 		// phone-host-handoff: a hidden page draws no frames, so its last frame time is stale: it neither votes (so it is
 		// never handed the world) nor judges the stepper
 		const hidden = pageHidden();
-		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs })) {
+		// paused-handoff-edges (2): `awaySince` = when the stepper's `linkaway` said hidden (0 = visible): a hidden paused
+		// page whose handler did not run keeps beating on its timers, so its beats alone never go quiet
+		const awaySince = Number(peer.awayPeers?.get?.(stepper)) || 0;
+		if (stepper && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs, awaySince })) {
 			deposeSilentStepper(stepper);
 			return;
 		}
@@ -3062,6 +3069,12 @@ function deposeSilentStepper(stepper) {
 
 /** a spectator's frame time (initiator side) @param {any} data @param {string} fromPeer the connection's peer */
 export function applySimVote(data, fromPeer) {
+	// paused-handoff-edges (3): every page hears every vote (a broadcast): remember who starts a run handed over paused,
+	// paused (the successor rule prefers them for a paused run). A page never changes its build without a new link.
+	if (fromPeer) {
+		if (data?.takesPaused === true) pausedTakers.add(String(fromPeer));
+		else pausedTakers.delete(String(fromPeer));
+	}
 	if (!get(simulating)) return;
 	const frameMs = Number(data?.frameMs);
 	if (!fromPeer || !Number.isFinite(frameMs) || frameMs <= 0) return;
@@ -3135,12 +3148,16 @@ export function physicsPeerDisconnected(peerId) {
 	}
 	simVotes.delete(peerId); // 78 F25: a peer that left cannot take the world
 	if (pendingHandoff?.from === peerId) pendingHandoff = null;
+	pausedTakers.delete(peerId);
 	if (get(remoteSimulating) === peerId) {
 		if (queryWorld) queryOwnerLeft = true; // mac-play-walls-guest: our player keeps the level's walls
+		// paused-handoff-edges (1): a run that was PAUSED when its stepper left moves paused, as the away and silent
+		// paths do (before, the leave path armed the succession without the flag and the successor ran it)
+		const paused = get(remoteSimPaused) === true;
 		remoteSimulating.set(null);
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
-		armSuccession(peerId); // mac-play-sim-successor: one remaining player takes the run over
+		armSuccession(peerId, false, false, paused); // mac-play-sim-successor: one remaining player takes the run over
 	}
 	// B5: drop that peer's grab claim, or their crate stays theirs forever
 	bodies.forEach((entry) => {
@@ -3274,7 +3291,11 @@ function successionFacts(gone, skip = []) {
 		agents,
 		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
 		selfOffline: signallingDown(),
-		away: awaySuccessors(peer, me, open)
+		away: awaySuccessors(peer, me, open),
+		// paused-handoff-edges (3): a paused run prefers a page that keeps it paused (this one does)
+		paused: succession?.paused === true,
+		pausedTakers: [...pausedTakers, ...(me ? [me] : [])],
+		olderStarts: succession ? succession.away !== true : true
 	};
 }
 
@@ -3291,9 +3312,9 @@ function decideSuccession() {
 	const s = succession;
 	if (!s) return;
 	const facts = successionFacts(s.from, s.skip);
-	const { pick, why } = pickSuccessor(facts);
+	const { pick, why, resumes } = pickSuccessor(facts);
 	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote: get(remoteSimulating), me: facts.me, pick, why });
-	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now(), paused: s.paused === true };
+	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now(), paused: s.paused === true, resumes: resumes === true };
 	if (verdict === 'present' || verdict === 'none') {
 		succession = null;
 		return;
@@ -3348,9 +3369,12 @@ function takeOver(s) {
 /** a peer's run start was adopted here: if the peer we watched before is gone (or we knew the stepper left),
  * this is the successor — say so to a player when the world stood still long enough to notice
  * @param {string} theirs @param {string | null} before @param {any} peer */
-function noteSuccessor(theirs, before, peer) {
+function noteSuccessor(theirs, before, peer, theirsPaused = false) {
 	const knewLeft = !!succession;
 	const away = succession?.away === true;
+	// paused-handoff-edges (3): an older build that takes a paused run over starts it RUNNING (it ignores the handoff's
+	// paused flag). It is only the pick when no page that keeps it paused can be: say so, whatever the gap
+	const resumed = succession?.paused === true && !theirsPaused;
 	const oldGone = !!before && !peer?.connections?.[before]?.open;
 	if (succession) clearTimeout(succession.timer);
 	succession = null;
@@ -3359,7 +3383,11 @@ function noteSuccessor(theirs, before, peer) {
 	if (!knewLeft && !oldGone) return;
 	const gapMs = seenAt ? Date.now() - seenAt : 0;
 	lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, gapMs };
-	if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${away ? 'is away' : 'left'}. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
+	if (resumed) {
+		resumedByOlder++;
+		lastSuccession = { ...lastSuccession, resumed: true };
+		showToast(`The game's host ${away ? 'is away' : 'left'} while the game was paused. ${nameOf(theirs)} now runs it on an older version of the app, so the game is running again.`, undefined, PLAY_NOTICE_USERS);
+	} else if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${away ? 'is away' : 'left'}. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
 }
 
 /**
@@ -3380,7 +3408,7 @@ export function maybeTakeOverSimulation() {
 
 /** mac-play-sim-successor: what this peer knows about the last succession (debug / suites) */
 export function successionDebug() {
-	return { away: { ...awayStats, myEpoch, seenEpoch, stepperEpoch, stepperBeats, stepperBeatAt, resumeHoldUntil, hidden: pageHidden(), device: myDevice() }, pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
+	return { away: { ...awayStats, myEpoch, seenEpoch, stepperEpoch, stepperBeats, stepperBeatAt, resumeHoldUntil, hidden: pageHidden(), device: myDevice() }, pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, resumedByOlder, pausedTakers: [...pausedTakers], stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
 }
 
 /**

@@ -8,6 +8,7 @@
 //      showed SvelteKit's bare "500 Internal Error"; its error page shows the same card
 //   4  the entry chunks 404: the card, not a dead prerendered page
 //   5  Reload once the files are served again: the app boots, no card
+//   6  a chunk the boot can do without fails before the app is up: the card gives way to the app's own notice
 //
 // Run (after `npm run build`; the suite starts its own server on APP_URL's port):
 //   E2E_PC=pc:8 e2e-slot --remote-only -- bash -c 'APP_URL=https://localhost:5831/ node tests/e2e/stale-boot-card.test.cjs'
@@ -107,6 +108,26 @@ h.run(async () => {
 			const s = await state(last.page);
 			h.check(s.appUp && s.cards === 0, `5 Reload boots the app, no card (up ${s.appUp}, cards ${s.cards})`);
 			await last.context.close();
+		}
+
+		// ---- 6. a failure the boot survives
+		for (const route of ['/', '/play']) {
+			const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+			const page = await context.newPage();
+			await page.addInitScript(() => {
+				document.addEventListener('DOMContentLoaded', () => {
+					window.dispatchEvent(new Event('vite:preloadError'));
+					/** @type {any} */ (window).__earlyCard = !!document.getElementById('stale-boot');
+				});
+			});
+			await page.goto(origin + route);
+			await page.waitForFunction(() => !!(/** @type {any} */ (window).__tpAppUp), null, { timeout: 60000 }).catch(() => {});
+			await page.getByText('A new version is ready').first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+			const early = await page.evaluate(() => /** @type {any} */ (window).__earlyCard);
+			const s = await state(page);
+			h.check(early === true, `6 ${route} premise: the failure came before the app was up and drew the card`);
+			h.check(s.appUp && s.cards === 0 && /A new version is ready/.test(s.seen), `6 ${route} the app is up, the card is gone, its own notice says it (cards ${s.cards})`);
+			await context.close();
 		}
 
 		await h.finish(browser);

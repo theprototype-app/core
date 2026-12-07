@@ -90,7 +90,8 @@ if (typeof Promise !== 'undefined' && typeof Promise.withResolvers !== 'function
 // page asks for hashed chunks that are gone. When a route chunk fails, SvelteKit shows its own bare "500 Internal
 // Error"; when an entry chunk fails, the prerendered page stays dead. The app's own notice (src/lib/chunkReload.js)
 // cannot help: it is in the code that did not load. This file has a stable name and loads before every chunk, so it
-// shows the card itself, until chunkReload.js takes over (it sets __tpAppUp). Never an automatic reload.
+// shows the card itself, until chunkReload.js takes over (it sets __tpAppUp and removes a card already shown: the
+// boot survived that failure). Never an automatic reload.
 // src/routes/+error.svelte calls tpShowReloadCard for anything else that reaches SvelteKit's error page.
 var TP_CHUNK_RE = /dynamically imported module|error loading dynamically|importing a module script failed|unable to preload|not a valid javascript mime type/i;
 var tpStaleSeen = false;

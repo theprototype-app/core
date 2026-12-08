@@ -156,7 +156,7 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot's at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene's sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot's at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -826,7 +826,7 @@
 		{
 			"name": "update_objects",
 			"title": "Change objects",
-			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over 100 m) counts as deleting them: past 10 in all, the person is asked first (on an agent page, the host) (the answer says how to read theirs).\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent; a light object is changed here (intensity, color, distance, angle …), not with set_light. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*); to line several up or space them evenly: edit_shape {action: \"align\"}; note on an object leaves a scene note there; uuid \"note:<id>\" takes note (text), name (title), reply; uuid \"layer:<name>\" takes name, color, locked (made when new). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. Taking objects out of view (visible: false, scale 0, a move over 100 m) counts as deleting them: past 10 in all, the person is asked first (on an agent page, the host) (the answer says how to read theirs).\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1410,7 +1410,7 @@
 		{
 			"name": "create_lathe",
 			"title": "Make a lathed shape",
-			"description": "A lathed (turned) object — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.",
+			"description": "A lathed (turned) object, always ROUND — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1511,7 +1511,7 @@
 		{
 			"name": "create_tube",
 			"title": "Make a tube along a path",
-			"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space, or in the group's own space with parentUuid (the object is placed at the path's centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.",
+			"description": "A ROUND tube through 3D points, from a radius and no profile — pipe, cable, handrail, tentacle (a profile of your own carried along a path is create_loft mode sweep). path = [[x, y, z], …] in SCENE space, or in the group's own space with parentUuid (the object is placed at the path's centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1593,7 +1593,7 @@
 		{
 			"name": "extrude_shape",
 			"title": "Extrude an outline",
-			"description": "A solid from a 2D outline — sign, letter, logo, floor plan, gear, cookie: points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.",
+			"description": "A SOLID with thickness from a 2D outline — sign, letter, floor plan, gear, cookie (a flat 2D shape or an SVG is create_vector): points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2322,7 +2322,7 @@
 		{
 			"name": "create_mesh",
 			"title": "Make a mesh from data",
-			"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
+			"description": "A mesh from RAW vertices and faces, for a shape no other tool makes (a pane, a roof, a rock, a hull): vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a \"#rrggbb\" string; colorSpace: \"linear\" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2902,7 +2902,7 @@
 		{
 			"name": "create_path",
 			"title": "Add a path to walk along",
-			"description": "Add a Path object: a line through the scene that guards patrol, animals wander along or a camera rides. Points are WORLD positions; each point may also say how long to wait there, the speed and ease of the stretch after it, jump (skip straight to the next point), an event name fired on arrival (an On Path Event node hears it) and a facing to hold while waiting. walk: loop | pingpong | once | random. Hidden in Play unless show_in_play. walkers = object uuids that walk it at once (each gets a Path patrol node). Returns the path uuid; walk it later with create_flow_nodes pathpatrol {path: \"<uuid>\", offset}.",
+			"description": "Add a Path object, a ROUTE and not a visible shape: a line through the scene that guards patrol, animals wander along or a camera rides. Points are WORLD positions; each point may also say how long to wait there, the speed and ease of the stretch after it, jump (skip straight to the next point), an event name fired on arrival (an On Path Event node hears it) and a facing to hold while waiting. walk: loop | pingpong | once | random. Hidden in Play unless show_in_play. walkers = object uuids that walk it at once (each gets a Path patrol node). Returns the path uuid; walk it later with create_flow_nodes pathpatrol {path: \"<uuid>\", offset}.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3029,7 +3029,7 @@
 		{
 			"name": "create_vector",
 			"title": "Draw a flat vector shape",
-			"description": "Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape's own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture's PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).",
+			"description": "Add a FLAT 2D vector shape (a drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble; a solid with thickness from an outline is extrude_shape): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape's own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture's PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3367,7 +3367,7 @@
 		{
 			"name": "create_loft",
 			"title": "Sweep a profile along a path, or loft through sections",
-			"description": "Make a SWEEP or a LOFT, a shape the basic objects cannot. mode sweep = a profile carried along a path: a bent pipe, a rail, a handle, a cable, a frame moulding, a twisted column (twist degrees over the length, scaleStart / scaleEnd taper it). mode loft = a surface through two or more sections in order: a vase, a bottle, a boat hull, a lampshade, a transition between two shapes (closed: back to the first, a ring). Profiles and sections are vector shapes in the scene (by uuid, where they stand) or numbers; the path is a vector shape, a Path or tube object (uuid) or world points. A path's corners are mitred; smooth runs a curve through the points. caps close the two ends. The result is a mesh with editable params: change twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples later with set_geometry params, one undo step each. The sources stay. The answer says what it built and checks it in words (floating, inside another object, open edges, size against the scene).",
+			"description": "Make a SWEEP or a LOFT, a shape the basic objects cannot. mode sweep = a profile (a circle, a square, any vector shape) carried along a path: a rail, a bent pipe, a handle, a cable, a frame moulding, a twisted column (twist degrees over the length, scaleStart / scaleEnd taper it). mode loft = a surface through two or more sections in order: a vase, a bottle, a boat hull, a lampshade, a transition between two shapes (closed: back to the first, a ring). Profiles and sections are vector shapes in the scene (by uuid, where they stand) or numbers; the path is a vector shape, a Path or tube object (uuid) or world points. A path's corners are mitred; smooth runs a curve through the points. caps close the two ends. The result is a mesh with editable params: change twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples later with set_geometry params, one undo step each. The sources stay. The answer says what it built and checks it in words (floating, inside another object, open edges, size against the scene).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5409,7 +5409,7 @@
 		{
 			"name": "set_light",
 			"title": "Change the scene light",
-			"description": "The scene's own lighting: sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (directional / point / hemisphere, at most 8): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Lamps, spots and area lights in the scene are objects: create_objects kind light. Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.",
+			"description": "The SCENE's own lighting, never a lamp (a light with a name and a place is an object: create_objects kind light makes it, update_objects changes it): sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (directional / point / hemisphere, at most 8): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8532,8 +8532,8 @@
 		},
 		{
 			"name": "create_flow_nodes",
-			"title": "Add behaviour (flow) nodes",
-			"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"title": "Add and wire flow nodes",
+			"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8570,7 +8570,7 @@
 					},
 					"edges": {
 						"type": "array",
-						"description": "optional wires between nodes (by ref or existing node id). Usually OMIT — unwired behavior nodes already drive their graph's object.",
+						"description": "optional wires between nodes (by ref or existing node id). Usually OMIT — unwired motion and effect nodes already drive their graph's object.",
 						"items": {
 							"type": "object",
 							"properties": {
@@ -8599,7 +8599,7 @@
 				]
 			},
 			"annotations": {
-				"title": "Add behaviour (flow) nodes",
+				"title": "Add and wire flow nodes",
 				"readOnlyHint": false,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -8608,7 +8608,7 @@
 		{
 			"name": "update_flow_nodes",
 			"title": "Change or remove flow nodes",
-			"description": "Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object's \"flow\" (and \"sceneFlow\"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). The Node editor's hand actions, as the person's own: disconnect wires (\"a.out -> b.in\", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type \"note\" {text, title, frame: [ids]}. The whole call is one undo step.",
+			"description": "Tune or remove existing flow nodes in one graph. Node ids and current data are in the scene summary under each object's \"flow\" (and \"sceneFlow\"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). The Node editor's hand actions, as the person's own: disconnect wires (\"a.out -> b.in\", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type \"note\" {text, title, frame: [ids]}. The whole call is one undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8775,8 +8775,8 @@
 		},
 		{
 			"name": "create_behaviour",
-			"title": "Add a code behaviour",
-			"description": "Create a code behaviour: game logic (rules, waves, scoring, timers, win/lose) as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes (an On Click / On Enter into an input; an output into HUD Text, Visibility, Announce…). Its state reaches a late joiner; a press says who made it (on.x({by})). Worked builds: describe_node_types {recipe: \"\"}.\nBEHAVIOURS (create_behaviour / edit_behaviour): game logic as ONE JavaScript module, run on ONE peer (the session authority); `state` replicates to everyone.\nexport default behaviour({ name, params: {k: literal | {value, min, max, step, unit}}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\ninputs: a trigger wired into input \"x\" runs on.x({by}) (by = the peer id of whoever fired it). outputs: a state field = a value output, any other name = an event fired by this.emit(\"name\").\nState is SHARED; per person = keyed by `by` (state.coins[by]). A shared toggle two people press at once must not cancel: ignore a press within 0.3 s of the last (this.now()).\nA behaviour does NOT move, rotate, recolour or hide objects (no such this.*): it drives effect nodes (spin, visibility, setcolor…) via its outputs. NO per-frame hook (no onTick/update): repeat with this.after(seconds, \"method\").\nthis: params, state, kit (also bare `kit`), after(seconds, \"method\", ...args) (survives the host leaving; counts PLAY time — it holds while the game is paused), cancel(key), rand(), randInt(a,b), pick(list), now(), find(glob) / findAll(glob) -> {uuid, name, pos, tags}, object, log() — always as this.find(…) etc. (only `kit` and the helpers are bare). Helpers: dist(a,b), clamp, lerp.\nevents: load (runs on EVERY peer when the behaviour loads — local, state read-only: register things there), start (once, on the authority); grabRequest({piece, distance, hand, refuse}) (runs on the grabbing peer, read-only: call refuse(reason)); any kit event as \"piece.event\" or roundStart, go, won, lost, paused, resumed, menu, levelSelected, scored, collected, allCollected, spawned, despawned, emptied, damaged, healed, died, revived, stuck, grabRefused. Entity payloads have entity.is(glob), entity.hasTag(t).\nkit calls: kit.round.start/win(reason)/lose(reason), kit.score.add(n), kit.spawner.spawn({kind, template: uuid, at, count, hp, mover: {speed}}), kit.health.damage(id, n), kit.mover.chase(kind, \"nearestPlayer\"), kit.rules.set({reach, jump}), kit.pickups.register({id, score, respawn, radius}) — register pickups in on.load (every peer must know them, or touching one does nothing), never in start.\nA handler that throws is rolled back (state, after() timers, emits; kit calls already sent stay) and its error names the handler. A refused kit call answers {refused: true, reason}.\nForbidden (the load is refused): Math.random, Date / Date.now, performance.now, localStorage, document/window/globalThis, fetch, eval, setTimeout/setInterval, import. Unknown this.* members, unknown events and hook-named methods nothing calls are refused too.\nEXAMPLE (passes the lint; wire a trigger into input gemTouched, output left into a HUD Text, timeUp into a Visibility or Announce):\nexport default behaviour({\n  name: 'Countdown',\n  params: { seconds: 30 },\n  state: { left: 30, found: 0 },\n  inputs: ['gemTouched'],\n  outputs: ['left', 'found', 'timeUp'],\n  on: {\n    start() { this.state.left = this.params.seconds; this.after(1, 'tick'); },\n    gemTouched() { this.state.found += 1; }\n  },\n  tick() {\n    this.state.left -= 1;\n    if (this.state.left > 0) this.after(1, 'tick');\n    else this.emit('timeUp');\n  }\n});",
+			"title": "Write game logic as code (a behaviour)",
+			"description": "Write game LOGIC as code, a behaviour: rules, waves, scoring, timers, win/lose as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules; a motion (spin, bounce, patrol) is one flow node, not a behaviour. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes (an On Click / On Enter into an input; an output into HUD Text, Visibility, Announce…). Its state reaches a late joiner; a press says who made it (on.x({by})). Worked builds: describe_node_types {recipe: \"\"}.\nBEHAVIOURS (create_behaviour / edit_behaviour): game logic as ONE JavaScript module, run on ONE peer (the session authority); `state` replicates to everyone.\nexport default behaviour({ name, params: {k: literal | {value, min, max, step, unit}}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\ninputs: a trigger wired into input \"x\" runs on.x({by}) (by = the peer id of whoever fired it). outputs: a state field = a value output, any other name = an event fired by this.emit(\"name\").\nState is SHARED; per person = keyed by `by` (state.coins[by]). A shared toggle two people press at once must not cancel: ignore a press within 0.3 s of the last (this.now()).\nA behaviour does NOT move, rotate, recolour or hide objects (no such this.*): it drives effect nodes (spin, visibility, setcolor…) via its outputs. NO per-frame hook (no onTick/update): repeat with this.after(seconds, \"method\").\nthis: params, state, kit (also bare `kit`), after(seconds, \"method\", ...args) (survives the host leaving; counts PLAY time — it holds while the game is paused), cancel(key), rand(), randInt(a,b), pick(list), now(), find(glob) / findAll(glob) -> {uuid, name, pos, tags}, object, log() — always as this.find(…) etc. (only `kit` and the helpers are bare). Helpers: dist(a,b), clamp, lerp.\nevents: load (runs on EVERY peer when the behaviour loads — local, state read-only: register things there), start (once, on the authority); grabRequest({piece, distance, hand, refuse}) (runs on the grabbing peer, read-only: call refuse(reason)); any kit event as \"piece.event\" or roundStart, go, won, lost, paused, resumed, menu, levelSelected, scored, collected, allCollected, spawned, despawned, emptied, damaged, healed, died, revived, stuck, grabRefused. Entity payloads have entity.is(glob), entity.hasTag(t).\nkit calls: kit.round.start/win(reason)/lose(reason), kit.score.add(n), kit.spawner.spawn({kind, template: uuid, at, count, hp, mover: {speed}}), kit.health.damage(id, n), kit.mover.chase(kind, \"nearestPlayer\"), kit.rules.set({reach, jump}), kit.pickups.register({id, score, respawn, radius}) — register pickups in on.load (every peer must know them, or touching one does nothing), never in start.\nA handler that throws is rolled back (state, after() timers, emits; kit calls already sent stay) and its error names the handler. A refused kit call answers {refused: true, reason}.\nForbidden (the load is refused): Math.random, Date / Date.now, performance.now, localStorage, document/window/globalThis, fetch, eval, setTimeout/setInterval, import. Unknown this.* members, unknown events and hook-named methods nothing calls are refused too.\nEXAMPLE (passes the lint; wire a trigger into input gemTouched, output left into a HUD Text, timeUp into a Visibility or Announce):\nexport default behaviour({\n  name: 'Countdown',\n  params: { seconds: 30 },\n  state: { left: 30, found: 0 },\n  inputs: ['gemTouched'],\n  outputs: ['left', 'found', 'timeUp'],\n  on: {\n    start() { this.state.left = this.params.seconds; this.after(1, 'tick'); },\n    gemTouched() { this.state.found += 1; }\n  },\n  tick() {\n    this.state.left -= 1;\n    if (this.state.left > 0) this.after(1, 'tick');\n    else this.emit('timeUp');\n  }\n});",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8799,7 +8799,7 @@
 				]
 			},
 			"annotations": {
-				"title": "Add a code behaviour",
+				"title": "Write game logic as code (a behaviour)",
 				"readOnlyHint": false,
 				"destructiveHint": false,
 				"openWorldHint": false
@@ -11290,7 +11290,7 @@
 			{
 				"name": "create_objects",
 				"title": "Add objects",
-				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. A lamp, point, spot or area light is made HERE (kind light) and changed with update_objects. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z; a camera: its view) faces a point or another object. rotation is radians. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. A whole build in one call: objects, then groups [{name, members, pivot}], rig (rig set constraints) and clip (animate_parts fields), all by name; one undo step. More: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11568,7 +11568,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "Modify objects by uuid: move / rotate / scale, recolor, change material, rename, show / hide (hiding many asks), shadows, face something (lookAt), reparent, a light's intensity / color; batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports). Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint, \"note:<id>\" a note, \"layer:<name>\" a layer; to line several up: edit_shape {action: \"align\"}. A field listed with no text works as in create_objects. uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. More: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11903,7 +11903,7 @@
 			{
 				"name": "create_shape",
 				"title": "Make a shape",
-				"description": "Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.\nCall it as {\"action\": \"lathe\", \"lathe\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"create_shape\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.",
+				"description": "Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections), import (a glTF / GLB / OBJ model).\nCall it as {\"action\": \"lathe\", \"lathe\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"create_shape\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11967,7 +11967,7 @@
 							"required": [
 								"profile"
 							],
-							"description": "A lathed (turned) object — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height]…"
+							"description": "ROUND, turned about the Y axis (a vase, a bowl, a bottle, a column): profile = [[radius, height], …] from bottom to top."
 						},
 						"tube": {
 							"properties": {
@@ -12010,7 +12010,7 @@
 								"castShadow": {},
 								"receiveShadow": {}
 							},
-							"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space…"
+							"description": "A ROUND pipe through 3D points (a pipe, a cable, a handrail): path = [[x, y, z], …], radius or radii per point; ring = a closed ring. Your own profile along a path is loft."
 						},
 						"extrude": {
 							"properties": {
@@ -12076,7 +12076,7 @@
 							"required": [
 								"points"
 							],
-							"description": "A solid from a 2D outline — sign, letter, logo, floor plan, gear, cookie: points = [[x, y], …] (x right, y up)…"
+							"description": "A SOLID from a 2D outline with depth (a thick sign, a letter, a gear, a floor plan): points = [[x, y], …], holes, bevel. Flat 2D or an SVG is vector."
 						},
 						"mesh": {
 							"properties": {
@@ -12171,7 +12171,7 @@
 								"vertices",
 								"faces"
 							],
-							"description": "A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. No uvs = unwrapped at its sharp edges. materials + faceMaterials colour its parts."
+							"description": "A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. No uvs = unwrapped at its sharp edges. materials + faceMaterials colour its parts."
 						},
 						"text": {
 							"properties": {
@@ -12273,18 +12273,18 @@
 							"required": [
 								"points"
 							],
-							"description": "A Path object guards patrol along, animals wander or a camera rides: points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once."
+							"description": "A Path object, a ROUTE and not a visible shape: guards patrol it, animals wander it, a camera rides it; points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once."
 						},
 						"vector": {
 							"type": "object",
-							"description": "A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth."
+							"description": "A FLAT 2D vector shape standing in the scene (a star, a logo; a solid with depth is extrude): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth."
 						},
 						"loft": {
 							"type": "object",
 							"required": [
 								"mode"
 							],
-							"description": "mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words."
+							"description": "mode sweep = a profile (a circle, a square, any vector shape) carried along a path (a rail, a moulding, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words."
 						},
 						"from_image": {
 							"type": "object",
@@ -13560,7 +13560,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "The scene's own lighting: sun (or null for none), ambient, environment lights (add / update / remove, at most 8) and shadowQuality. Lamps and spots in the scene are objects: create_objects kind light. Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId)."
+							"description": "The SCENE's own lighting: sun (or null for none), ambient, environment lights (add / update / remove, at most 8) and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it. Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId)."
 						},
 						"environment": {
 							"properties": {
@@ -14944,8 +14944,8 @@
 			},
 			{
 				"name": "create_flow_nodes",
-				"title": "Add behaviour (flow) nodes",
-				"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) belong in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"title": "Add and wire flow nodes",
+				"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14995,7 +14995,7 @@
 					]
 				},
 				"annotations": {
-					"title": "Add behaviour (flow) nodes",
+					"title": "Add and wire flow nodes",
 					"readOnlyHint": false,
 					"destructiveHint": false,
 					"openWorldHint": false
@@ -15004,7 +15004,7 @@
 			{
 				"name": "update_flow_nodes",
 				"title": "Change or remove flow nodes",
-				"description": "Tune or remove behavior nodes in one graph (ids and data: the scene summary's \"flow\", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor's hand actions too: disconnect wires (\"a.out -> b.in\"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type \"note\". One undo step. More: what_can_you_do {\"tool\": \"update_flow_nodes\"}.",
+				"description": "Tune or remove flow nodes in one graph (ids and data: the scene summary's \"flow\", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor's hand actions too: disconnect wires (\"a.out -> b.in\"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type \"note\". One undo step. More: what_can_you_do {\"tool\": \"update_flow_nodes\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15126,8 +15126,8 @@
 			},
 			{
 				"name": "create_behaviour",
-				"title": "Add a code behaviour",
-				"description": "Create a code behaviour: game logic (rules, waves, scoring, timers, win/lose) as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes.\nexport default behaviour({ name, params: {k: literal}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\nA trigger wired into input \"x\" runs on.x({by}); a state field = a value output, any other output = an event fired by this.emit(\"name\"). It does NOT move, recolour or hide objects: its outputs drive effect nodes. NO per-frame hook: repeat with this.after(seconds, \"method\"). Refused: Math.random, Date, setTimeout/setInterval, fetch, document/window, import — use this.rand(), this.now(), this.after(). The whole API (this.*, events, kit calls) and a worked example: what_can_you_do {\"tool\": \"create_behaviour\"} — read it before writing more than a counter.",
+				"title": "Write game logic as code (a behaviour)",
+				"description": "Write game LOGIC as code, a behaviour: rules, waves, scoring, timers, win/lose as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules; a motion (spin, bounce, patrol) is one flow node, not a behaviour. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes.\nexport default behaviour({ name, params: {k: literal}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\nA trigger wired into input \"x\" runs on.x({by}); a state field = a value output, any other output = an event fired by this.emit(\"name\"). It does NOT move, recolour or hide objects: its outputs drive effect nodes. NO per-frame hook: repeat with this.after(seconds, \"method\"). Refused: Math.random, Date, setTimeout/setInterval, fetch, document/window, import — use this.rand(), this.now(), this.after(). The whole API (this.*, events, kit calls) and a worked example: what_can_you_do {\"tool\": \"create_behaviour\"} — read it before writing more than a counter.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15147,7 +15147,7 @@
 					]
 				},
 				"annotations": {
-					"title": "Add a code behaviour",
+					"title": "Write game logic as code (a behaviour)",
 					"readOnlyHint": false,
 					"destructiveHint": false,
 					"openWorldHint": false

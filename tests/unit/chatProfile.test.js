@@ -202,3 +202,26 @@ describe('withFields', () => {
 		expect(withFields(ALL, compactNames(ALL), 'nope', err)).toBe(err);
 	});
 });
+
+describe('basic tools that are looked up', () => {
+	const WITH = [...ALL, tool('probe', 'Measure the scene.'), tool('check_shapes', 'Check shapes.')];
+	it('probe and check_shapes are named, not listed, and one question lists them', () => {
+		expect(names(chatTools(WITH, 'compact'))).not.toContain('probe');
+		expect(names(chatTools(WITH, 'compact'))).not.toContain('check_shapes');
+		expect(chatSystemPrompt('core', WITH, 'compact')).toMatch(/probe/);
+		const help = chatHelp(WITH, { tool: 'probe' });
+		expect(help.reveal).toBe('probe');
+		expect(names(chatTools(WITH, 'compact', revealTool([], 'probe')))).toContain('probe');
+	});
+	it('a bare field keeps its note', () => {
+		const made = tool('create_objects', 'Create objects.', {
+			rig: {
+				type: 'object',
+				description: 'bones to pose the object with',
+				properties: { bones: { type: 'array' } }
+			}
+		});
+		const rig = chatTools([made], 'compact')[0].function.parameters.properties.rig;
+		expect(rig).toEqual({ type: 'object', description: 'bones to pose the object with' });
+	});
+});

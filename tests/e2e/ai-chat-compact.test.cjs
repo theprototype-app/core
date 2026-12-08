@@ -113,8 +113,8 @@ h.run(async () => {
 	);
 	const firstBytes = Buffer.byteLength(JSON.stringify(seen[0]));
 	h.check(
-		firstBytes < 28800,
-		`the whole first request is under 28,800 B, about 8k tokens (${firstBytes} B)`
+		firstBytes < 25200,
+		`the whole first request is under 25,200 B, about 7k tokens (${firstBytes} B)`
 	);
 	h.check(
 		/More tools, not listed/.test(system(seen[0])) && /\bcreate_lathe\b/.test(system(seen[0])),

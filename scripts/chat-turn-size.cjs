@@ -64,7 +64,10 @@ async function measure() {
 			out[name] = {
 				...row,
 				totalBytes: row.toolBytes + row.systemBytes + row.sceneBytes,
-				tokens: tokens(row.toolBytes + row.systemBytes + row.sceneBytes)
+				tokens: tokens(row.toolBytes + row.systemBytes + row.sceneBytes),
+				systemTokens: tokens(row.systemBytes),
+				toolTokens: tokens(row.toolBytes),
+				historyTokens: tokens(row.sceneBytes)
 			};
 		}
 		return { out, budget: profile?.COMPACT_FIRST_TURN_TOKENS ?? null };
@@ -79,7 +82,7 @@ measure().then(
 		else
 			for (const [name, r] of Object.entries(out))
 				console.log(
-					`${name}: ${r.tools} tools, ${r.toolBytes} B tools + ${r.systemBytes} B system + ${r.sceneBytes} B scene (empty) = ${r.totalBytes} B, ~${r.tokens} tokens`
+					`${name}: ${r.tools} tools, ${r.toolBytes} B tools + ${r.systemBytes} B system + ${r.sceneBytes} B scene (empty) = ${r.totalBytes} B, ~${r.tokens} tokens (system ~${tokens(r.systemBytes)}, tools ~${tokens(r.toolBytes)}, history ~${tokens(r.sceneBytes)}: the first message with an empty scene)`
 				);
 		if (process.argv.includes('--check') && budget && out.compact && out.compact.tokens > budget) {
 			console.error(

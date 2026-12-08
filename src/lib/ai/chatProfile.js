@@ -26,7 +26,7 @@ export const CHAT_PROFILES = /** @type {readonly ChatProfile[]} */ (
 	Object.freeze(['full', 'compact'])
 );
 /** the budget scripts/chat-turn-size.cjs --check holds the compact first turn to (estimated tokens) */
-export const COMPACT_FIRST_TURN_TOKENS = 8000;
+export const COMPACT_FIRST_TURN_TOKENS = 7000;
 export const HELP_TOOL = 'what_can_you_do';
 /** tools asked about stay listed (short) for the conversation; the oldest leaves after this many */
 export const MAX_REVEALED = 6;
@@ -34,12 +34,21 @@ export const MAX_REVEALED = 6;
 /** the rarely used, deeply nested fields of a listed tool, listed as their bare kind (an array, an object); their
  * shape is the help tool's answer for that tool (as the connector lists create_objects: catalog.js LEAN_FIELDS) */
 const BARE_FIELDS = /** @type {Record<string, string[]>} */ (
-	Object.freeze({ create_objects: ['groups', 'rig', 'clip'], undo_last: ['plan', 'restore'] })
+	Object.freeze({
+		create_objects: ['groups', 'rig', 'clip'],
+		undo_last: ['plan', 'restore'],
+		set_material: ['maps', 'noise'],
+		list_scene: ['near', 'bounds']
+	})
 );
 
 /** listed on top of the basic list when the assistant has them: the tools the core prompt itself tells the model to
  * call (generate_mesh exists only while a mesh provider is set up; its line of the prompt names it) */
 const ALSO_LISTED = Object.freeze(['generate_mesh']);
+
+/** basic tools a first request rarely needs (they check work, they do not make it): named under "More tools" and
+ * looked up like the rest, which keeps a first turn under ~7k tokens with room for a scene */
+const LOOKED_UP = Object.freeze(['probe', 'check_shapes']);
 
 /** @param {any} t @returns {string} */
 const nameOf = (t) => String(t?.function?.name ?? '');
@@ -48,7 +57,12 @@ const nameOf = (t) => String(t?.function?.name ?? '');
 export function compactNames(all) {
 	return all
 		.map(nameOf)
-		.filter((n) => (BASIC_TOOLS.includes(n) || ALSO_LISTED.includes(n)) && n !== HELP_TOOL);
+		.filter(
+			(n) =>
+				(BASIC_TOOLS.includes(n) || ALSO_LISTED.includes(n)) &&
+				!LOOKED_UP.includes(n) &&
+				n !== HELP_TOOL
+		);
 }
 
 /** one tool as the compact list carries it: its first sentences, top-level field notes, every name, type, enum and limit
@@ -60,7 +74,9 @@ function shortTool(t, text = 200, field = 60) {
 	if (bare && parameters.properties) {
 		for (const k of bare) {
 			const p = parameters.properties[k];
-			if (p) parameters.properties[k] = Array.isArray(p.enum) ? { enum: p.enum } : { type: p.type };
+			if (!p) continue;
+			const kind = Array.isArray(p.enum) ? { enum: p.enum } : { type: p.type };
+			parameters.properties[k] = p.description ? { ...kind, description: p.description } : kind;
 		}
 	}
 	return {

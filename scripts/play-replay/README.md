@@ -70,6 +70,10 @@ The defaults (1e-9) are for a build replaying itself. For a converted scene use 
 conversion changes on purpose. State names, screens, trigger counts and the order of events per
 stream are always exact.
 
+A session can carry `ignore` (name patterns) for motion that counts rendered frames instead of
+time: such motion is not repeatable on any clock. Marble Maze's coins are the one case so far
+(0.05 rad per frame); say why in the session file, and keep the state behind it (a variable) compared.
+
 ## Run
 
 ```sh

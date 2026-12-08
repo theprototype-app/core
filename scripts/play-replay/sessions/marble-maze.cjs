@@ -9,9 +9,10 @@ module.exports = {
 	seed: 2003,
 	hook: '__marble',
 	settle: { call: 5 }, // a tilt 20 times a second: nothing chunked follows it
-	// MEASURED, cause not found yet: in 1 replay of 2 the three spinning coins of maze 1 ended 0.1 rad
-	// (about one frame of spin) off the recording, everything else bit-equal (marble, board, vars,
-	// events). The spin is decoration; it is left out of the compare until the one-frame start is explained.
+	// The three coins of the shown maze spin by a fixed 0.05 rad per RENDERED frame (src/modules/marble/module.js,
+	// `coin.rotation.y += 0.05`), not per second, so their angle counts frames, and the frame count before the
+	// clock is paused differs from run to run (measured: 1 replay in 2 ends 0.1 rad = 2 frames off, all else
+	// bit-equal). The spin is decoration; which coins are taken is in the vars (mmCoins) and stays compared.
 	ignore: [/\/Coin \d/],
 	prepare: '() => window.__marble.resetProgress()',
 	probe: '() => ({ marble: window.__marble.marbleLocal(), status: window.__marble.vars().mmStatus })',

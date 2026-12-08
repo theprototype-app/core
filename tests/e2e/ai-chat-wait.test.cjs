@@ -179,7 +179,7 @@ h.run(async () => {
 	await page.waitForSelector('#ai-reply-details', { timeout: 10000 });
 	h.check(true, '4.5 Choose a model opens Settings > AI');
 	await page.click('#ai-reply-details');
-	await page.evaluate(() => window.__tp.test.v1.stores.settingsOpen.set(false));
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await reset();
 	await plan({ chunks: [say('With the line', 'stop'), usage(4, 2)] });
 	await send('line please');

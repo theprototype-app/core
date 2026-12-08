@@ -109,11 +109,11 @@ h.run(async () => {
 	const before = (await toasts()).length;
 	const list = await call(SHOW, pref());
 	const items = res(list).items ?? [];
-	h.check(res(list).count === 23 && items.length === 23 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 23 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
+	h.check(res(list).count === 25 && items.length === 25 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 25 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire; 1.97: + thinking_effort, reply_details), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
 	h.check(items.every((i) => !('value' in i)) && /hidden/.test(String(res(list).summary?.values)), 'no value is shown before the person has answered');
 	h.check(/Never, not even with a question: privacy, safety/.test(String(res(list).summary?.never)), 'the list says what is never changed');
 	const controls = await call(SHOW, pref('controls'));
-	h.check(res(controls).count === 14 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
+	h.check(res(controls).count === 16 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
 	h.check((await toasts()).length === before && (await cards()).length === 0, 'reading the list asked nothing');
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
@@ -169,6 +169,32 @@ h.run(async () => {
 	const tri = await call(SHOW, pref('triangulation_wire', true));
 	const keys = await page.evaluate(() => [localStorage.getItem('vertexHandleScale'), localStorage.getItem('meshEditTriWire')]);
 	h.check(!res(dot).needsConfirm && res(dot).value === 2 && res(tri).value === true && keys[0] === '2' && keys[1] === 'true', `vertex dot size and triangulation wire apply and are stored (${short(keys)})`);
+	// 197-chat-wait: the in-app chat's thinking level (ONE field of the person's ACTIVE chat provider) and the details
+	// line switch go through the same question (already Always). The provider here is made up: no request leaves.
+	const provId = await page.evaluate(() => {
+		const p = window.__tp.test.v1.aiProviders;
+		const id = p.addAiProvider({ preset: 'custom', label: 'PrefsMock', baseUrl: 'https://mock.invalid/v1', apiKey: 'k', model: 'mock-1' });
+		p.setAiActiveProvider(id);
+		return id;
+	});
+	const provRow = () => page.evaluate((id) => new Promise((r) => window.__tp.test.v1.aiProviders.aiProviders.subscribe((l) => r(l.find((x) => x.id === id) ?? null))()), provId);
+	const think = await call(SHOW, pref('thinking_effort', 'high'));
+	const thinkRow = await provRow();
+	h.check(!res(think).needsConfirm && res(think).preference === 'thinking_effort' && res(think).value === 'high' && res(think).was === 'default', `197: thinking_effort default -> high through show {preference} (${short(think).slice(0, 160)})`);
+	h.check(thinkRow?.thinking === 'high' && thinkRow.baseUrl === 'https://mock.invalid/v1' && thinkRow.apiKey === 'k' && thinkRow.model === 'mock-1', `197: only the thinking field of the active provider changed (${short({ thinking: thinkRow?.thinking, model: thinkRow?.model })})`);
+	const thinkBad = await call(SHOW, pref('thinking_effort', 'maximum'));
+	h.check(!!err(thinkBad) && (await provRow())?.thinking === 'high', `197: a level that does not exist changes nothing (${short(err(thinkBad)).slice(0, 110)})`);
+	const details = await call(SHOW, pref('reply_details', true));
+	const detailsNow = await call(SHOW, pref('reply_details'));
+	h.check(!res(details).needsConfirm && res(details).value === true && res(details).was === false && res(detailsNow).preference?.value === true, `197: reply_details off -> on, and reads back on (${short(details).slice(0, 140)})`);
+	for (const name of ['thinking_budget', 'idle_wait', 'ai_api_key', 'ai_model']) {
+		const no = await call(SHOW, pref(name, 1));
+		h.check(!!err(no) && !res(no).needsConfirm, `197: ${name} is not a preference row (${short(err(no)).slice(0, 80)})`);
+	}
+	await call(SHOW, pref('thinking_effort', 'default'));
+	await call(SHOW, pref('reply_details', false));
+	await page.evaluate((id) => window.__tp.test.v1.aiProviders.removeAiProvider(id), provId);
+
 	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
 	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);
 

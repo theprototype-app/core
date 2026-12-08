@@ -1,0 +1,525 @@
+{
+	"about": "What each corpus file is and what the upgrade steps did to it. Written by tests/unit/saveCorpus.test.js (UPDATE_SAVE_CORPUS=1); never edited by hand.",
+	"files": {
+		"fixtures/builtin-1.96/contests/follow-the-beat/scene.tpscene": {
+			"app": "1.8.0",
+			"minor": 0,
+			"objects": 15,
+			"nodes": 27,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/contests/make-a-mirror/scene.tpscene": {
+			"app": "1.8.0",
+			"minor": 0,
+			"objects": 6,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/examples/aquarium/scene.tpscene": {
+			"app": "1.31.0",
+			"minor": 0,
+			"objects": 23,
+			"nodes": 14,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-9c5ea12e-871e-4db6-bffe-3fb6f51af12b",
+				"main-obj-23fa305e-6db6-4b09-8eee-6db93ff9c0fa",
+				"main-obj-a1055425-e9b7-408e-bbcf-4eb8a6ab0515",
+				"main-obj-8e5fd857-1645-409c-9603-797c92267d4c",
+				"main-obj-d111f788-8361-4996-8942-cc02855840a2",
+				"main-obj-d0e75807-11aa-4d0c-8a9e-eb2d047c9728"
+			]
+		},
+		"fixtures/builtin-1.96/examples/fluid-tank-toy/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 10,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/examples/island-ocean/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 29,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/examples/jelly-room/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 9,
+			"nodes": 5,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-14fa0a66-19d2-4a96-a661-5932b434b5a8",
+				"main-obj-65cf8cb8-bcee-44cd-bc43-8e623e7f29f5",
+				"main-obj-92892a6a-2186-4deb-8204-7357e558087a",
+				"main-obj-515de98b-55e4-48d9-a46b-f63276e2f505",
+				"main-obj-56c353df-e458-4a80-b066-b2f59fc0bde7"
+			]
+		},
+		"fixtures/builtin-1.96/examples/lighthouse-island/scene.tpscene": {
+			"app": "1.2.0",
+			"minor": 0,
+			"objects": 10,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/examples/pool-party/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 21,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/examples/water-works/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 53,
+			"nodes": 6,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-3dfcfc89-b261-420d-ace9-9632d4d1094c",
+				"main-obj-013e13f7-74e2-4b49-a7dd-b152cf2ac3b1",
+				"main-obj-ee8de5df-efd2-45ff-9613-8327c7fe85a0",
+				"main-obj-ebb02d33-fef7-459f-a6b8-34b6be9d6517",
+				"main-obj-e2c3334d-b438-4d85-aa79-5c31701d6a47",
+				"main-obj-4a97927e-02a0-4827-a64a-c74ef4089c2a"
+			]
+		},
+		"fixtures/builtin-1.96/games/dungeon-realms/scene.tpscene": {
+			"app": "1.39.0",
+			"minor": 2,
+			"objects": 8,
+			"nodes": 60,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/escape-room/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 78,
+			"nodes": 38,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/football/scene.tpscene": {
+			"app": "1.39.0",
+			"minor": 2,
+			"objects": 42,
+			"nodes": 106,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/jam-room/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 52,
+			"nodes": 69,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-mod-music-fx",
+				"main-mod-music-lab"
+			]
+		},
+		"fixtures/builtin-1.96/games/marble-maze/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 21,
+			"nodes": 75,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/mini-golf/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 87,
+			"nodes": 57,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/race/scene.tpscene": {
+			"app": "1.25.0",
+			"minor": 0,
+			"objects": 50,
+			"nodes": 38,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-mod-race"
+			]
+		},
+		"fixtures/builtin-1.96/games/sky-run/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 94,
+			"nodes": 125,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/stars-room/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 49,
+			"nodes": 367,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/starter-dash/scene.tpscene": {
+			"app": "1.74.0",
+			"minor": 4,
+			"objects": 12,
+			"nodes": 19,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-cef578c1-e66a-490f-abc4-b9154a9fd20a",
+				"main-obj-1e063ad5-5217-4a1b-8ede-1ab704989524",
+				"main-obj-11d808f6-ac99-4c84-9cce-9725076150d0",
+				"main-obj-1c66dcec-355b-4b15-8af3-af3ac2559b66",
+				"main-obj-6b4d5d62-8617-48b3-9cb4-2644a4aea282"
+			]
+		},
+		"fixtures/builtin-1.96/games/target-toss/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 51,
+			"nodes": 82,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/towers/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 44,
+			"nodes": 84,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/untangle/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 6,
+			"nodes": 31,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/games/waves/scene.tpscene": {
+			"app": "1.24.0",
+			"minor": 0,
+			"objects": 17,
+			"nodes": 158,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/agent-workshop/scene.tpscene": {
+			"app": "1.55.0",
+			"minor": 2,
+			"objects": 7,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/architecture-shell/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 70,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/castle-courtyard/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 182,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/film-set/scene.tpscene": {
+			"app": "1.57.0",
+			"minor": 2,
+			"objects": 8,
+			"nodes": 9,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/forest-clearing/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 140,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/game-plot/scene.tpscene": {
+			"app": "1.59.0",
+			"minor": 2,
+			"objects": 9,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/guard-patrol/scene.tpscene": {
+			"app": "1.70.0",
+			"minor": 2,
+			"objects": 13,
+			"nodes": 10,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-mod-navigation",
+				"main-obj-6d86727e-a017-4794-b724-8b3dc2c20559"
+			]
+		},
+		"fixtures/builtin-1.96/templates/level-blockout/scene.tpscene": {
+			"app": "1.2.0",
+			"minor": 0,
+			"objects": 10,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/market-square/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 285,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/physics-playground/scene.tpscene": {
+			"app": "1.2.0",
+			"minor": 0,
+			"objects": 13,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/product-shot/scene.tpscene": {
+			"app": "1.62.0",
+			"minor": 2,
+			"objects": 5,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/shader-garden/scene.tpscene": {
+			"app": "1.54.3",
+			"minor": 2,
+			"objects": 4,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/starter-game/scene.tpscene": {
+			"app": "1.75.0",
+			"minor": 4,
+			"objects": 9,
+			"nodes": 10,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-a8b023d3-967e-47db-a76c-feb8fc02ff09",
+				"main-obj-629746be-3322-4cb6-8642-d2aa0b5edf0e"
+			]
+		},
+		"fixtures/builtin-1.96/templates/starter-recipes/scene.tpscene": {
+			"app": "1.63.0",
+			"minor": 2,
+			"objects": 13,
+			"nodes": 18,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-d038ba2c-401e-4ba5-a042-ffc0f7e24e7b",
+				"main-obj-7e06f9d6-ede6-4812-8682-69fc0b4f6b82",
+				"main-obj-a4f6ea4f-c1ae-4cd9-b417-b3d35a896a9f",
+				"main-obj-5b064f0d-9903-49c5-b3a1-4f2e938548bd"
+			]
+		},
+		"fixtures/builtin-1.96/templates/tavern-interior/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 356,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/text-sign/scene.tpscene": {
+			"app": "1.60.0",
+			"minor": 2,
+			"objects": 4,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/topple-tower/scene.tpscene": {
+			"app": "1.56.0",
+			"minor": 2,
+			"objects": 24,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/two-levels/scene.tpscene": {
+			"app": "1.63.0",
+			"minor": 2,
+			"objects": 12,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/builtin-1.96/templates/wizards-tower/scene.tpscene": {
+			"app": "1.19.1",
+			"minor": 0,
+			"objects": 210,
+			"nodes": 1,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/decals-102/decal-wall.tpscene": {
+			"app": "1.70.0",
+			"minor": 2,
+			"objects": 2,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/drafts-1.6x/old-drafts-1.67.0.tpscene": {
+			"app": "1.67.0",
+			"minor": 2,
+			"objects": 4,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/drafts-1.6x/old-drafts-1.68.0.tpscene": {
+			"app": "1.68.0",
+			"minor": 2,
+			"objects": 4,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/drafts-1.6x/old-drafts-1.69.0.tpscene": {
+			"app": "1.69.0",
+			"minor": 2,
+			"objects": 4,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/scenes-1.22/aquarium.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 21,
+			"nodes": 5,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-3582b242-5392-4550-8acc-4c324909551c",
+				"main-obj-4644612f-30e9-41f1-9036-04fe779c5ba4",
+				"main-obj-194c4a88-fb8b-4a31-8b6a-adb6a4afe482",
+				"main-obj-01b59c89-c1b5-4da1-a37b-20994f413158",
+				"main-obj-05f2237d-3dd1-465c-8d9c-15e270b4b426"
+			]
+		},
+		"fixtures/scenes-1.22/fluid-tank-toy.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 10,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/scenes-1.22/island-ocean.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 31,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/scenes-1.22/jelly-room.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 9,
+			"nodes": 5,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-3b5ea84c-08d2-4357-b67e-e2fd61a238a2",
+				"main-obj-a2eeb6bf-1959-4e1a-9338-fe13f7ab0085",
+				"main-obj-8ec6b6a6-b817-49fa-a2ae-a00c27d9d52c",
+				"main-obj-bed7f4fc-e5c8-417d-9b24-7ea0dd34bead",
+				"main-obj-a57029a7-b1fa-4408-b447-d21dcea59db1"
+			]
+		},
+		"fixtures/scenes-1.22/pool-party.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 21,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/schema-1.65/capture.tpscene": {
+			"app": "1.65.0",
+			"minor": 2,
+			"objects": 46,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"fixtures/sprite2d-64/template2d.tpscene": {
+			"app": "1.92.0",
+			"minor": 4,
+			"objects": 6,
+			"nodes": 10,
+			"ran": [],
+			"added": []
+		},
+		"e2e/fixtures/faces-184.tpscene": {
+			"app": "1.84.0",
+			"minor": 4,
+			"objects": 1,
+			"nodes": 0,
+			"ran": [],
+			"added": []
+		},
+		"e2e/fixtures/toggle-anim-v1881.tpscene": {
+			"app": "1.88.1",
+			"minor": 4,
+			"objects": 3,
+			"nodes": 10,
+			"ran": [
+				"U02-main-graph"
+			],
+			"added": [
+				"main-obj-db080d06-0816-40a6-bda0-d7edc82dfb62"
+			]
+		}
+	}
+}

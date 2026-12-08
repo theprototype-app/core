@@ -1,0 +1,114 @@
+// THE UPGRADE-ON-LOAD REGISTRY: what an old save becomes, in one ordered list.
+//
+// "Read old, write new": every scene payload that enters the app goes through `openPayload`
+// (format/open.js), which ends here. Each step takes the payload one shape forward; everything
+// after the door sees the newest shape only, and a save always writes the newest shape.
+//
+// A STEP is `{ id, minor, since, what, upgrade(payload) }`:
+//   - `upgrade` is a pure function over JSON: no stores, no three.js objects. It may add or
+//     rewrite, and never drops data it does not understand. It returns the SAME object when it
+//     has nothing to do, a new top-level object when it changed something (the input is never
+//     mutated).
+//   - `minor` says when it runs. A number N = "brings a file to formatMinor N": it runs when
+//     N > (payload.formatMinor ?? 0), so a file already saved at N or above skips it.
+//     `SHAPE` = a step from before `formatMinor` carried this meaning: it decides from the
+//     payload's shape and is tried on every file (its own test makes a second run a no-op).
+//   - `since` is the app version that first shipped the step, `what` one plain line.
+//
+// RULES (each one a unit assert in tests/unit/formatUpgrades.test.js):
+//   - the list is ordered and append-only; a shipped step is never edited, a fix is a new step;
+//   - numbered steps rise by one and never pass SESSION_FORMAT_MINOR;
+//   - upgrading twice equals upgrading once, byte for byte;
+//   - a file at the newest shape passes through as the same object.
+//
+// A LEAF: imports only other leaves.
+
+import { ensureMainGraph } from '../mainGraph.js';
+
+/** V4: the .tpscene/.session format this build writes and knows how to read. It stays 1:
+ * a change of shape is a step below, never a new format. */
+export const SESSION_FORMAT = 1;
+/** 47 T1/T2: the ADDITIVE revision inside a format — what an older reader can still load
+ * (it just shows less). 1 = terrains may carry `userData.terrainSplat` / `terrainLayers` /
+ * `terrainScatter`; a reader without them loads the bare terrain. Never gates a load —
+ * only `format` does — so bumping it never prompts an older app. Absent = 0.
+ * 48 S2: 2 = the payload may carry `sequences` (the Timeline); an older reader ignores
+ * the field and loads the scene without its cutscenes. */
+// 2.0-n3c: 3 = custom node definitions are saved (`nodeDefs`), a graph node may carry `v` (its
+// definition's version; absent = 1) and a Script node `data.convertedFrom` (Convert to code). An older
+// reader ignores all three: the scene opens, its custom nodes without definitions (as before).
+// 102b-papercuts: 4 = a Box geometry may carry `radius` / `radiusSegments` (a rounded box; an older reader
+// draws the plain box of the same size) and a file may carry `sharedGeometries` (repeated meshes saved once,
+// see sharedGeometry.js; an older reader draws each repeat as a plain box of its size).
+// 111 deform: 5 = an object may carry `userData.lattice` (a lattice deformation: control points, named forms) and
+// a clip track a `lat.*` channel. An older reader draws the plain mesh and saves the block back untouched.
+// 2.0 (format door): the registry below READS the number. A step that changes what a save writes
+// takes the next number, and files already at that number skip it.
+export const SESSION_FORMAT_MINOR = 5;
+
+/** `minor` of a step that decides from the payload's shape (see the header) */
+export const SHAPE = 'shape';
+
+/** the scene graph's key in a payload's `graphs` map (flowStore.SCENE_GRAPH; a unit test holds them equal) */
+const SCENE_KEY = 'scene';
+
+/**
+ * @typedef {{ id: string, minor: number | 'shape', since: string, what: string, upgrade: (payload: any) => any }} UpgradeStep
+ */
+
+/** @type {readonly UpgradeStep[]} */
+export const UPGRADE_STEPS = Object.freeze([
+	Object.freeze({
+		id: 'U02-main-graph',
+		minor: SHAPE,
+		since: '1.23.0',
+		what: 'The Main graph gains a link to each module and each object graph the scene uses, when it has none (mainGraph.js).',
+		/** @param {any} payload */
+		upgrade(payload) {
+			// a file from before the `graphs` map keeps its scene graph in top-level `nodes` / `edges`
+			const loaded =
+				payload.graphs && typeof payload.graphs === 'object'
+					? payload.graphs
+					: payload.nodes?.length || payload.edges?.length
+						? { [SCENE_KEY]: { nodes: payload.nodes ?? [], edges: payload.edges ?? [] } }
+						: null;
+			const { graphs, added } = ensureMainGraph(loaded, { modules: payload.modules, sceneKey: SCENE_KEY });
+			return added.length ? { ...payload, graphs } : payload;
+		}
+	})
+]);
+
+/** @param {any} payload @returns {number} the file's formatMinor (absent or unreadable = 0) */
+export function payloadMinor(payload) {
+	const minor = Number(payload?.formatMinor);
+	return Number.isFinite(minor) && minor > 0 ? Math.floor(minor) : 0;
+}
+
+/** does this step apply to a file saved at `minor`? @param {UpgradeStep} step @param {number} minor */
+export function stepApplies(step, minor) {
+	return step.minor === SHAPE || /** @type {number} */ (step.minor) > minor;
+}
+
+/**
+ * Bring a scene payload to the newest shape. Pure: the input is not mutated; the same object
+ * comes back when no step had anything to do. Anything that is not a payload comes back as is.
+ * The file's own `formatMinor` / `appVersion` stay what the file said (they tell where it came
+ * from); the next save stamps the newest.
+ * @param {any} payload
+ * @param {{ steps?: readonly UpgradeStep[], ran?: string[] }} [opts] `ran` collects the ids of the steps that changed something
+ * @returns {any}
+ */
+export function upgradePayload(payload, opts = {}) {
+	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+	const minor = payloadMinor(payload);
+	let out = payload;
+	for (const step of opts.steps ?? UPGRADE_STEPS) {
+		if (!stepApplies(step, minor)) continue;
+		const next = step.upgrade(out);
+		if (next && next !== out) {
+			out = next;
+			opts.ran?.push(step.id);
+		}
+	}
+	return out;
+}

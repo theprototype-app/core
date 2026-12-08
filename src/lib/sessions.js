@@ -2,14 +2,14 @@ import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
 import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage, askProposal, proposalAskStopped } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
-import { inflateSharedGeometries } from './sharedGeometry.js';
+import { openPayload } from './format/open.js'; // 2.0: the one door a payload comes in through
+import { upgradePayload, SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
 import './threeFixes.js'; // 36-fb-water F14: transmissive materials survive a JSON trip (the export runtime loads scenes here too)
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls, TControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { restoreGraphs, clearGraphs, SCENE_GRAPH, allNodes, withDataType } from '../stores/flowStore';
-import { ensureMainGraph } from './mainGraph.js'; // 36 (G1): a leaf
 import { serializeGraphs, copyGraphFrom } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
@@ -641,7 +641,8 @@ async function readPayload(key) {
 		const { unpackRowBlobs } = await import('./explorer');
 		unpackRowBlobs(items);
 	}
-	return payload;
+	// 2.0: a record stored by an older build comes back in the newest shape
+	return openPayload(payload);
 }
 
 /** @param {string} id */
@@ -696,30 +697,14 @@ function usedNodeDefs(graphs) {
 	return defs ? { nodeDefs: defs } : {};
 }
 
-/** V4: the .tpscene/.session format this build writes and knows how to read. */
-export const SESSION_FORMAT = 1;
-/** 47 T1/T2: the ADDITIVE revision inside a format — what an older reader can still load
- * (it just shows less). 1 = terrains may carry `userData.terrainSplat` / `terrainLayers` /
- * `terrainScatter`; a reader without them loads the bare terrain. Never gates a load —
- * only `format` does — so bumping it never prompts an older app. Absent = 0.
- * 48 S2: 2 = the payload may carry `sequences` (the Timeline); an older reader ignores
- * the field and loads the scene without its cutscenes. */
-// 2.0-n3c: 3 = custom node definitions are saved (`nodeDefs`), a graph node may carry `v` (its
-// definition's version; absent = 1) and a Script node `data.convertedFrom` (Convert to code). An older
-// reader ignores all three: the scene opens, its custom nodes without definitions (as before).
-// 102b-papercuts: 4 = a Box geometry may carry `radius` / `radiusSegments` (a rounded box; an older reader
-// draws the plain box of the same size) and a file may carry `sharedGeometries` (repeated meshes saved once,
-// see sharedGeometry.js; an older reader draws each repeat as a plain box of its size).
-// 111 deform: 5 = an object may carry `userData.lattice` (a lattice deformation: control points, named forms) and
-// a clip track a `lat.*` channel. An older reader draws the plain mesh and saves the block back untouched.
-export const SESSION_FORMAT_MINOR = 5;
+// the format numbers live beside the upgrade steps that read them (format/upgrades.js)
+export { SESSION_FORMAT, SESSION_FORMAT_MINOR };
 
 /** Parse + shape-validate a session JSON string. @param {string} json */
 function parseSessionJson(json) {
-	const payload = JSON.parse(json);
-	if (!payload || !Array.isArray(payload.objects)) throw new Error('not a session file');
-	// 102b: a file's repeated meshes come back where they were used before anything reads the objects
-	return inflateSharedGeometries(payload);
+	// 102b: a file's repeated meshes come back where they were used before anything reads the objects;
+	// 2.0: and an old file comes back in the newest shape (format/open.js)
+	return openPayload(json);
 }
 
 /** V4: true when the payload's format is loadable; a NEWER format asks first.
@@ -1639,6 +1624,9 @@ async function backupBeforeLoad(payload, job, quiet = false) {
  * @param {import('./sceneLoader').LoadJob} job */
 async function applySessionNow(payload, opts, job) {
 	const { backup = true, replicate = true, game = true, workspace = true, quiet = false, backedUp = false } = opts;
+	// 2.0: every apply sees the newest shape. A payload that came through `openPayload` passes untouched;
+	// one built in memory or handed over by a peer (a level, a checkpoint, a template) is upgraded here.
+	payload = upgradePayload(payload);
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);
@@ -1795,10 +1783,10 @@ async function applySessionNow(payload, opts, job) {
 			: payload.nodes?.length || payload.edges?.length
 				? { [SCENE_GRAPH]: { nodes: payload.nodes ?? [], edges: payload.edges ?? [] } }
 				: null;
-	// 36 (G1): an old scene's Main graph gains links to the logic it hides (its modules' code,
-	// its object graphs) — here, before the restore, so the one 'nodes' snapshot below carries
-	// them to the room. A G1-authored or already-migrated scene comes back unchanged.
-	const graphsPayload = ensureMainGraph(loadedGraphs, { modules: payload.modules, sceneKey: SCENE_GRAPH }).graphs;
+	// 36 (G1): an old scene's Main graph has gained links to the logic it hides (its modules' code,
+	// its object graphs) by now: step U02 of the upgrade registry ran at the top of this apply, so the
+	// one 'nodes' snapshot below carries them to the room.
+	const graphsPayload = loadedGraphs;
 	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
 	customNodeDefsRestore(payload.nodeDefs, replicate);
 	if (graphsPayload) {

@@ -37,6 +37,7 @@
 // shared, project-level counterpart and are untouched by this.
 import { writable, get } from 'svelte/store';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
+import { openPayload } from './format/open.js'; // 2.0: a stored payload is read through the one door
 import { safeStorage } from './safeStorage';
 import { log } from './diagnostics';
 import { objectsGroup } from '../stores/sceneStore';
@@ -292,7 +293,7 @@ export async function deleteCheckpoint(id) {
 
 /** the stored payload (the compare view reads nothing else from it) @param {string} id */
 export function checkpointPayload(id) {
-	return idbGet(KEY + id);
+	return idbGet(KEY + id).then(openPayload);
 }
 
 /* ------------------------------------------------------------- the restore ---- */
@@ -310,7 +311,7 @@ export function checkpointPayload(id) {
 export async function restoreCheckpoint(id) {
 	await ensureLoaded();
 	const row = get(checkpoints).find((r) => r.id === id);
-	const payload = await idbGet(KEY + id);
+	const payload = openPayload(await idbGet(KEY + id));
 	if (!row || !payload) {
 		if (row) await writeIndex(get(checkpoints).filter((r) => r.id !== id));
 		showToast('That checkpoint is gone from this device');

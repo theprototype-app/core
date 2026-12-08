@@ -63,7 +63,9 @@ describe('27-F: an unbounded retry', () => {
 describe('retryUntilOpen (the shared late-join reply loop)', () => {
 	it('re-runs the sender every ms with the next attempt, and stops at max', () => {
 		vi.useFakeTimers();
+		/** @type {number[]} */
 		const seen = [];
+		/** @param {number} n */
 		const again = (n) => {
 			seen.push(n);
 			retryUntilOpen(n, 3, 250, again);

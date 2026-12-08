@@ -288,6 +288,9 @@ export async function runPrompt(text, images = []) {
 				listedNames = list.map((t) => t.function.name);
 				return list;
 			},
+			// a short list still knows every name: an unlisted tool called with no arguments is a call, and one written
+			// as text is recovered
+			known: profile === 'compact' ? [...getAiTools({ person: true }).map((t) => t.function.name), HELP_TOOL] : undefined,
 			executeTool: async (name, args) => {
 				if (profile !== 'compact') return assistantCall(name, args);
 				const all = getAiTools({ person: true });

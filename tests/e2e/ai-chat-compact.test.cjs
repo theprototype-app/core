@@ -160,7 +160,7 @@ h.run(async () => {
 	const failed = lastTool(seen[1]);
 	h.check(
 		/"error"/.test(failed) && /"fields"/.test(failed) && /"text"/.test(failed),
-		`the failed unlisted call answers with its fields (${failed.slice(0, 160)})`
+		`the failed unlisted call answers with its fields (${failed.slice(0, 160)}) [${seen.length} requests; ${seen.map((r) => (r?.messages ?? []).map((m) => m.role[0] + (m.name ? ':' + m.name : '')).join(' ')).join(' | ')}]`
 	);
 
 	// ---- 4: Tool list = Full ------------------------------------------------------------------------------------

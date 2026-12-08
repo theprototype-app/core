@@ -83,8 +83,7 @@ const geometry = (page) =>
 			viewportInset: px('--viewport-inset'),
 			header: header ? { top: header.top, bottom: header.bottom, left: header.left, right: header.right } : null,
 			win: win ? { top: win.top, bottom: win.bottom, left: win.left, right: win.right, height: win.height } : null,
-			pill: pill && pill.height > 0 ? { top: pill.top, left: pill.left, right: pill.right } : null,
-			reserve: window.__tp.test.v1.windowSizeReserve ?? null
+			pill: pill && pill.height > 0 ? { top: pill.top, left: pill.left, right: pill.right } : null
 		};
 	});
 

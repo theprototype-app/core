@@ -103,7 +103,6 @@ h.run(async () => {
 	await P.locator('#play-start-from-scene').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	const sceneCtl = await P.evaluate(() => { const el = document.querySelector('#play-start-from-scene'); const row = el?.closest('div')?.parentElement?.parentElement; return el ? { text: el.textContent.trim(), badge: /Only you/.test(row?.textContent ?? '') } : null; });
 	h.check(!!sceneCtl && /Start point/.test(sceneCtl.text) && sceneCtl.badge, `Configure Scene > Play shows the same control, badged Only you (${JSON.stringify(sceneCtl)})`);
-	await P.evaluate(() => window.__tp.test.v1.sceneInspectorOpen?.set?.(false));
 	await P.keyboard.press('Escape');
 
 	// ---- 3. Start at: two start points; Auto keeps the pick rule; a pick starts there; deleted = Auto; a level wins ----

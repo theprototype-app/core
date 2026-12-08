@@ -8,13 +8,13 @@ import { flowGraphs, SCENE_GRAPH } from '../../stores/flowStore';
 import { objectsGroup } from '../../stores/sceneStore';
 
 /** the catalog lookups (graphText's AI-view options): defaults and default labels are left out of the code */
-export const codeOptions = {
+const codeOptions = {
 	defaults: (/** @type {string} */ type) => findNodeSpec(type)?.defaults,
 	defaultLabel: (/** @type {string} */ type) => findNodeSpec(type)?.label ?? ''
 };
 
 /** @param {string} graphId */
-export function codeTitle(graphId) {
+function codeTitle(graphId) {
 	if (graphId === SCENE_GRAPH) return 'Scene flow';
 	const name = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', graphId)?.name;
 	return (name ? quoteless(name) : 'Object') + ' flow';

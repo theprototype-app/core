@@ -23,7 +23,7 @@ const NUM =
 /** the built-in bool() rule (flowRuntime.bool) */
 const BOOL = "const bool = (v) => (Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v !== 0 : !!v);";
 
-export const MATH_JS = `// inputs a, b: numbers (a missing or non-finite one reads 0). params.op picks the operation.
+const MATH_JS = `// inputs a, b: numbers (a missing or non-finite one reads 0). params.op picks the operation.
 ${NUM}
 const { a, b } = inputs;
 // wired extra sockets c..h fold in for add, sub, mul, div, min and max (an unwired one is skipped)
@@ -59,7 +59,7 @@ switch (params.op) {
 }
 `;
 
-export const COMPARE_JS = `// inputs a, b: numbers. params.op: gt, lt, eq, gte, lte or neq.
+const COMPARE_JS = `// inputs a, b: numbers. params.op: gt, lt, eq, gte, lte or neq.
 const { a, b } = inputs;
 switch (params.op) {
 	case 'lt': return { out: a < b };
@@ -71,7 +71,7 @@ switch (params.op) {
 }
 `;
 
-export const GATE_JS = `// inputs a, b: true / false. params.op: and, or, not (of a) or xor.
+const GATE_JS = `// inputs a, b: true / false. params.op: and, or, not (of a) or xor.
 ${BOOL}
 const { a, b } = inputs;
 // wired extra sockets c..h join and, or and xor (xor = an odd number of them true)
@@ -90,20 +90,20 @@ switch (params.op) {
 }
 `;
 
-export const SELECT_JS = `// picks one of a, b (c, d) by index: rounded, and held inside the slots this node uses.
+const SELECT_JS = `// picks one of a, b (c, d) by index: rounded, and held inside the slots this node uses.
 const slots = ['a', 'b', 'c', 'd'].slice(0, params.last + 1);
 const at = Math.min(params.last, Math.max(0, Math.round(inputs.index)));
 return { out: inputs[slots[at]] };
 `;
 
-export const MAPRANGE_JS = `// remaps a from [inMin, inMax] to [outMin, outMax]; params.clamp keeps it inside.
+const MAPRANGE_JS = `// remaps a from [inMin, inMax] to [outMin, outMax]; params.clamp keeps it inside.
 const span = params.inMax - params.inMin;
 let t = span === 0 ? 0 : (inputs.a - params.inMin) / span;
 if (params.clamp) t = Math.min(Math.max(t, 0), 1);
 return { out: params.outMin + t * (params.outMax - params.outMin) };
 `;
 
-export const RANDOM_JS = `// the same number on every peer: seeded by this node's id, the synced clock (a new roll every
+const RANDOM_JS = `// the same number on every peer: seeded by this node's id, the synced clock (a new roll every
 // params.interval seconds; 0 = never), the seed input and the last reroll pulse's time.
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h >>> 0; };
 const mulberry32 = (seed) => { let t = (seed + 0x6d2b79f5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -114,7 +114,7 @@ const value = params.min + mulberry32(hash(api.self().id) + roll + inputs.seed +
 return { out: params.integer ? Math.floor(value) : value };
 `;
 
-export const HUDTEXT_JS = `// the HUD Text's words: {v} in the format becomes the value (a number with params.decimals
+const HUDTEXT_JS = `// the HUD Text's words: {v} in the format becomes the value (a number with params.decimals
 // places, or text as it is). The HUD Text node wired to \`text\` shows exactly this.
 const format = inputs.format === undefined ? params.format : inputs.format;
 const value = inputs.value === undefined ? params.value : inputs.value;

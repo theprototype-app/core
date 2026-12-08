@@ -21,7 +21,7 @@ const vA = new THREE.Vector3();
 const qA = new THREE.Quaternion();
 const mA = new THREE.Matrix4();
 
-export const SWAY_DECL = /* glsl */ `
+const SWAY_DECL = /* glsl */ `
 uniform mat4 wsToRoot;
 uniform mat3 wsFromRoot;
 uniform vec3 wsAxis;
@@ -34,7 +34,7 @@ uniform float wsMode;
 // tip) with a slow sway and a leaf flutter; flag: a wave running away from the pole, growing
 // toward the free edge. The per-vertex phase comes from the position, so a bush does not move
 // as one rigid block.
-export const SWAY_VERTEX = /* glsl */ `
+const SWAY_VERTEX = /* glsl */ `
 #include <begin_vertex>
 {
 	vec3 wsR = (wsToRoot * vec4(transformed, 1.0)).xyz;
@@ -52,13 +52,13 @@ export const SWAY_VERTEX = /* glsl */ `
 }
 `;
 
-export const WATER_DECL = /* glsl */ `
+const WATER_DECL = /* glsl */ `
 uniform mat4 wfToRoot;
 uniform mat3 wfFromRoot;
 uniform vec4 wfDrive;
 `;
 // a gentle swell on the object's own up axis: two crossed sines over the surface
-export const WATER_VERTEX = /* glsl */ `
+const WATER_VERTEX = /* glsl */ `
 #include <begin_vertex>
 {
 	vec3 wfR = (wfToRoot * vec4(transformed, 1.0)).xyz;

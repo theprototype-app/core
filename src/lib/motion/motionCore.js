@@ -19,7 +19,7 @@
 /** @typedef {[number, number, number]} V3 */
 
 /** samples per control-point span when a path is densified */
-export const SAMPLES_PER_SPAN = 16;
+const SAMPLES_PER_SPAN = 16;
 /** the most control points a path keeps (the spline tool's own cap) */
 export const MAX_PATH_POINTS = 200;
 
@@ -378,7 +378,7 @@ export function damp(rate, dt) {
 /** hops in one random-mode cycle (long enough that nobody sees it repeat) */
 export const RANDOM_HOPS = 64;
 /** the most arrival events one scheduleEvents call reports (a long pause never floods) */
-export const MAX_EVENTS_PER_CALL = 64;
+const MAX_EVENTS_PER_CALL = 64;
 
 /** @param {number} u @param {string | undefined} ease */
 export function easeProgress(u, ease) {

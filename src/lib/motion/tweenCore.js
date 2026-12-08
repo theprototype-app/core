@@ -260,7 +260,7 @@ export function hexRgb(hex) {
 }
 
 /** @param {number} h 0..1 @param {number} s @param {number} l @returns {[number, number, number]} */
-export function hslRgb(h, s, l) {
+function hslRgb(h, s, l) {
 	const k = (/** @type {number} */ n) => (n + h * 12) % 12;
 	const a = s * Math.min(l, 1 - l);
 	const f = (/** @type {number} */ n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
@@ -324,7 +324,7 @@ export function pivotPoint(pivot, box) {
 
 // ---- 85 I2: Press Button ------------------------------------------------------------------
 
-export const PRESS_DEFAULTS = Object.freeze({ axis: '-y', depth: 0.04, down: 0.08, hold: 0.1, up: 0.3 });
+const PRESS_DEFAULTS = Object.freeze({ axis: '-y', depth: 0.04, down: 0.08, hold: 0.1, up: 0.3 });
 
 /** the press axes as local unit vectors */
 export const PRESS_AXES = /** @type {Record<string, [number, number, number]>} */ ({

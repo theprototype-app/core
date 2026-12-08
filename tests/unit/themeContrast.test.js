@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveTheme, matchRoot } from './helpers/cssTokens.js';
-import { contrast, minPairDistance, parseColor, simulate, distance, VISIONS, toHex } from '../../src/lib/ui/colorMath.js';
+import { contrast, minPairDistance, parseColor, simulate, distance, VISIONS, toHex } from './helpers/colorMath.js';
 
 // 53 A2 — THE TOKEN-CONTRAST GATE. Resolves every theme's tokens straight from theme.css +
 // tokens.css (the cascade, specificity included — helpers/cssTokens.js) and measures them:

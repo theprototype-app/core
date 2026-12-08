@@ -57,6 +57,9 @@
 //                    {tool, on, args} (61: an agent tool on the object `on`; '$<name>' args = that object's
 //                    uuid), or a list of them — run after the build
 //   generateWaitMs   default wait after each generate step (2500)
+//   agentSteps       [async (tool, ctx) => {}] — the scene is built through the app's agent tools
+//                    (tool(name, args) = executeAiTool) before anything else in the def is applied, so
+//                    it holds exactly what an agent or the connector makes. `objects` is then []
 //   layout           [{kind, index?, pos, yaw?}] — place generated devices by userData.device.kind
 //   objects*         the scene: OBJECTS below
 //   env              '<preset>' | {preset, exposure} | a CUSTOM sky (ENV below)
@@ -296,6 +299,33 @@ function writeContestJson(file, def) {
 
 const DEFS = require('./templates/index.cjs').loadDefs(moduleDef);
 
+/** a def's `agentSteps`: clear, then build through the app's own agent tools @param {any} page @param {any} def */
+async function runAgentSteps(page, def) {
+	await page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/clear all'));
+	await page.waitForTimeout(500);
+	/** @param {string} name @param {any} args */
+	const tool = async (name, args) => {
+		const r = await page.evaluate(
+			async ({ name, args }) => JSON.parse(JSON.stringify(await window.__stores.aiTools.executeAiTool(name, args, { physics: true }))),
+			{ name, args }
+		);
+		// a refused call, or one refused item of a batch, is a broken scene: stop here
+		const items = [r?.results, r?.created].filter(Array.isArray).flat();
+		const refused = r?.error ?? r?.errors?.[0] ?? items.find((x) => x?.error)?.error;
+		if (process.env.AGENT_STEPS_LOG) console.log('  > ' + name + ' ' + JSON.stringify(r).slice(0, 400));
+		if (!r || refused) throw new Error(def.slug + ' ' + name + ': ' + JSON.stringify(refused ?? 'no result'));
+		return r;
+	};
+	const ctx = {};
+	for (const step of def.agentSteps) await step(tool, ctx);
+	await page.waitForTimeout(def.generateWaitMs ?? 2500);
+	// the tools select what they make, and the selection is saved with the file
+	await page.evaluate(() => {
+		window.__stores.objectActions.deselectObject();
+		window.__stores.selectedObjects.set([]);
+	});
+}
+
 (async () => {
 	// 30 author-kit: the REAL GPU. `--use-angle=gl` fell back to SwiftShader on Linux, so every
 	// card was a software render. The ANGLE backend is per platform — tests/e2e/helpers.cjs
@@ -391,12 +421,15 @@ const DEFS = require('./templates/index.cjs').loadDefs(moduleDef);
 		// asset a Sound node addresses through '$sound:<key>', never background music.
 		const sounds = [];
 		for (const snd of def.sounds ?? []) sounds.push({ ...snd, b64: (await fetchMusic(snd)).toString('base64') });
+		if (def.agentSteps) await runAgentSteps(page, def);
+		// functions do not cross into the page: it only needs to know not to clear what the steps built
+		const plain = def.agentSteps ? { ...def, agentSteps: undefined, keepScene: true } : def;
 		const out = await page.evaluate(async ({ d, music, sounds, humanTextKeys }) => {
 			// 24-A A3: the module-scope Set does not cross into the page — it arrives as a list
 			const humanText = new Set(humanTextKeys);
 			const s = window.__stores;
 			const T = s.THREE;
-			s.commandsHandler.sceneCommand('/clear all');
+			if (!d.keepScene) s.commandsHandler.sceneCommand('/clear all');
 			// 30c: KIT pieces name a pack item; resolve each to its file path through the pack's
 			// own item list (default.json) on PACKS_BASE, once per pack, before anything builds
 			/** @type {Record<string, Record<string, string>>} */
@@ -1467,14 +1500,15 @@ const DEFS = require('./templates/index.cjs').loadDefs(moduleDef);
 			s.scenePhysics.scenePhysicsRestore(null, false);
 			if (s.hudDocs) s.hudDocs.hudDocsRestore({}, true, false);
 			if (s.shaderGraph) s.shaderGraph.shaderGraphsRestore({}, true);
-			if (s.scenePost) s.scenePost.scenePostRestore(null, false);
+			// a null restore is a no-op for post (the look would ride into every later def): no stacks = none
+			if (s.scenePost) s.scenePost.scenePostRestore({ stacks: {} }, false);
 			if (s.gameState) s.gameState.gameStateRestore(null, false);
 			// 28-G: the clips and the track slot too (the Explorer keeps the bytes — it is a
 			// library, and the hash dedupes a re-run; nothing of it reaches the next def)
 			if (s.animationPreview) s.animationPreview.animationsRestore({}, false);
 			if (s.sceneMusic) s.sceneMusic.musicRestore(null, false);
 			return { bytes: Array.from(bytes), thumb, thumbError };
-		}, { d: def, music, sounds, humanTextKeys: [...HUMAN_TEXT_KEYS] });
+		}, { d: plain, music, sounds, humanTextKeys: [...HUMAN_TEXT_KEYS] });
 		const bytes = Buffer.from(out.bytes);
 		const thumb = out.thumb ? Buffer.from(out.thumb.split(',')[1], 'base64') : null;
 		if (out.thumbError) console.log('  THUMB FAILED (' + def.slug + '): ' + out.thumbError);

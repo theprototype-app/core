@@ -62,7 +62,13 @@ const TEMPLATE_FILES = [
 	// 68-int: the 1.58 starter — a stage that keeps moving and a camera to film it with
 	'film-set',
 	// 85b-int: the 1.60 starter — an empty plot for the agent's world, HUD, sky and game-check tools
-	'game-plot'
+	'game-plot',
+	// 1.61: 3D text
+	'text-sign',
+	// 1.63: the pro look
+	'product-shot',
+	// 63 PG4: the smallest complete game (the export suites' starter)
+	'starter-dash'
 ];
 
 /** games whose def is OWNED BY ITS MODULE (modules/<id>/<id>.def.json, read by moduleDef) */

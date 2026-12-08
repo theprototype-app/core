@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DEBUG_FLAGS, allowedUnderTest } from '../../src/lib/debugFlags.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 
+/** @param {string} dir @param {string[]} [out] */
 function walk(dir, out = []) {
 	for (const n of readdirSync(dir)) {
 		const p = join(dir, n);

@@ -1,8 +1,8 @@
-// 197-chat-wait — THE CHAT WHILE IT WAITS, the pure half (a LEAF: it imports only the error map, a leaf
+// 197-chat-wait — THE CHAT WHILE IT WAITS, the pure half (a LEAF: it imports only url.js, a leaf
 // too). The client (client.js) reports what a request is waiting on, the orchestrator (assistant.js) turns that into the one status row, and the chat
 // window prints the per-reply details line. Everything a test wants to pin lives here.
 
-import { hostOf } from './errorMap.js';
+import { hostOf } from './url.js';
 
 /** a request that has sent nothing at all for this long is given up: SILENCE, not total time (every byte starts it
  * again). Per provider: `idleSec` (0 = wait for ever). */

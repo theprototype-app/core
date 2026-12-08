@@ -410,7 +410,15 @@
 						<!-- 197-chat-wait: thirty silent seconds: the person decides, nothing is cut off before the limit -->
 						<li class="ai-quiet inline-flex flex-wrap items-center justify-center gap-1.5 self-center">
 							<Button id="ai-keep-waiting" variant="outline" size="sm" onclick={keepWaitingAi}>Keep waiting</Button>
-							<Button id="ai-quiet-stop" variant="outline" size="sm" onclick={stopAi}>Stop</Button>
+							<Button
+								id="ai-quiet-stop"
+								variant="outline"
+								size="sm"
+								onclick={() => {
+									stopAi();
+									hf?.stopPress(); // the same Stop as the composer's
+								}}>Stop</Button
+							>
 							<Button id="ai-switch-model" variant="outline" size="sm" onclick={switchModel}>Switch model</Button>
 						</li>
 					{/if}

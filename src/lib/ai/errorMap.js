@@ -1,5 +1,7 @@
-// 197-chat-wait — PROVIDER ERROR JSON -> ONE PLAIN SENTENCE. A LEAF (imports nothing); aiErrors.describeAiError
-// asks it first. One table of rules per provider plus a shared table ('*'); the first rule that matches wins, a
+// 197-chat-wait — PROVIDER ERROR JSON -> ONE PLAIN SENTENCE. A leaf (it imports only url.js). It is NOT on a boot
+// path and must stay off it (~4 KB): the chat client (client.js, a lazy chunk) hands mapProviderError to aiErrors
+// with setErrorMapper, so aiErrors (in the play boot through stt.js) never imports this file. describeAiError asks
+// the mapper first. One table of rules per provider plus a shared table ('*'); the first rule that matches wins, a
 // provider's own rules before the shared ones. The raw body is never lost: the chat's Details shows it (redacted).
 //
 // THE STABLE PART (another module may plug its provider's shapes in): registerErrorRules(provider, rules).
@@ -23,6 +25,9 @@
  * @typedef {{id: string, text: string, action?: 'models'}} MappedError
  */
 
+import { hostOf } from './url.js';
+export { hostOf };
+
 /** @type {Map<string, ErrorRule[]>} */
 const tables = new Map();
 /** @type {{name: string, test: RegExp, label: string}[]} */
@@ -32,14 +37,6 @@ const hosts = [
 	{ name: 'openai', test: /(^|\.)openai\.com$/i, label: 'OpenAI' },
 	{ name: 'anthropic', test: /(^|\.)anthropic\.com$/i, label: 'Anthropic' }
 ];
-
-/** the host of a base URL, without a port ('' when it does not parse) @param {string|undefined|null} baseUrl */
-export function hostOf(baseUrl) {
-	const m = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#\s]*)/i.exec(
-		String(baseUrl || '')
-	);
-	return m ? m[1].toLowerCase() : '';
-}
 
 /** which table a base URL reads @param {string|undefined|null} baseUrl @returns {string} */
 export function providerOf(baseUrl) {

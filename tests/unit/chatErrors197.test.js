@@ -1,7 +1,9 @@
 // 197-chat-wait — provider error JSON -> one plain sentence (src/lib/ai/errorMap.js), one fixture per shape.
 // No network, no keys: the bodies are what the providers send, the keys in them are made up.
 import { describe, it, expect } from 'vitest';
-import { AiHttpError, describeAiError, explainAiError } from '../../src/lib/ai/aiErrors.js';
+// through client.js: loading the chat client is what hands the tables to aiErrors (they stay off the boot)
+import { AiHttpError, describeAiError, explainAiError } from '../../src/lib/ai/client.js';
+import { describeAiError as bootDescribe, setErrorMapper } from '../../src/lib/ai/aiErrors.js';
 import {
 	mapProviderError,
 	parseErrorBody,
@@ -254,6 +256,27 @@ describe('197 error map: one sentence per provider shape', () => {
 			/Could not reach the server/
 		);
 		expect(mapProviderError({ status: 418, body: 'teapot' })).toBe(null);
+	});
+});
+
+describe('197 error map: off the boot', () => {
+	it('aiErrors does not import the tables; without the chat client an error reads with the plain hints', async () => {
+		const { readFileSync } = await import('node:fs');
+		expect(
+			readFileSync(new URL('../../src/lib/ai/aiErrors.js', import.meta.url), 'utf8')
+		).not.toMatch(/from '\.\/errorMap/);
+		expect(
+			readFileSync(new URL('../../src/lib/ai/chatWaitCore.js', import.meta.url), 'utf8')
+		).not.toMatch(/from '\.\/errorMap/);
+		setErrorMapper(null);
+		expect(bootDescribe(new AiHttpError(503, GEMINI_503), GEMINI)).toBe(
+			'Provider server error (503)'
+		);
+		expect(bootDescribe(new AiHttpError(429, ''), GEMINI)).toBe(
+			'Rate limited — slow down or check your quota'
+		);
+		setErrorMapper(mapProviderError);
+		expect(bootDescribe(new AiHttpError(503, GEMINI_503), GEMINI)).toMatch(/Gemini is busy/);
 	});
 });
 

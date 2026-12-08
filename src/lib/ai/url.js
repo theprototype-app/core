@@ -80,3 +80,11 @@ export function corsHint(kind) {
 	if (kind === 'llamacpp') return 'allow this site as an origin on the llama.cpp server';
 	return 'the server must allow this site as an origin (CORS)';
 }
+
+/** 197-chat-wait: the host of a base URL, without a port ('' when it does not parse) @param {string|undefined|null} baseUrl */
+export function hostOf(baseUrl) {
+	const m = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#\s]*)/i.exec(
+		String(baseUrl || '')
+	);
+	return m ? m[1].toLowerCase() : '';
+}

@@ -2,9 +2,18 @@
 // `instanceof AiHttpError` is one class everywhere. It exists so a boot-path module that only names an
 // AI error (stt.js, in the play boot) does not pull the whole chat client (~5 KB gz) in with it.
 import { normalizeEndpointUrl, serverKind } from './url.js'; // fix-batch-2: a leaf
-import { mapProviderError } from './errorMap.js'; // 197-chat-wait: a leaf
 
 /** @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig */
+
+/** 197-chat-wait: the provider error tables (errorMap.js) are handed in by the chat client when it loads, never
+ * imported here: this file is in the play boot (through stt.js) and the tables are not worth 4 KB there. Before the
+ * client has loaded, an error reads with the plain hints below.
+ * @type {null | ((x: any) => {id: string, text: string, action?: 'models'} | null)} */
+let mapProviderError = null;
+/** @param {typeof mapProviderError} fn */
+export function setErrorMapper(fn) {
+	mapProviderError = fn;
+}
 
 /** Raised when the API responds non-OK; carries status for describeAiError. */
 export class AiHttpError extends Error {
@@ -72,7 +81,7 @@ export function describeAiError(error, config) {
  * @returns {{text: string, action?: 'models'}}
  */
 export function explainAiError(error, config) {
-	if (error instanceof AiHttpError) {
+	if (error instanceof AiHttpError && mapProviderError) {
 		// the provider tables first (too large, rate limit, busy, a retired model), then the server hints
 		const mapped = mapProviderError({
 			status: error.status,
@@ -94,6 +103,7 @@ function describePlain(error, config) {
 		const hint = serverErrorHint(error.status, error.body);
 		if (hint) return hint;
 		if (error.status === 401 || error.status === 403) return 'Invalid API key or unauthorized';
+		if (error.status === 429) return 'Rate limited — slow down or check your quota';
 		if (error.status === 404) return 'Endpoint not found — check the base URL';
 		if (error.status >= 500) return 'Provider server error (' + error.status + ')';
 		const snippet = (error.body || '').slice(0, 200);

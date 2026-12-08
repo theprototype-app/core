@@ -17,7 +17,9 @@ import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
 export { AiHttpError, AiIdleTimeout, TEST_TIMEOUT_MS, serverErrorHint, describeAiError, explainAiError } from './aiErrors.js';
 import { AiIdleTimeout } from './aiErrors.js';
 import { thinkingBody, idleMs, rateWaitMs, addUsage, RATE_RETRIES, IDLE_SOFT_MS, LARGE_REQUEST_TOKENS } from './chatWaitCore.js';
-import { redactRaw } from './errorMap.js'; // 197-chat-wait: a leaf // 197-chat-wait: a leaf
+import { redactRaw, mapProviderError } from './errorMap.js'; // 197-chat-wait: off the boot, see its head
+import { setErrorMapper } from './aiErrors.js';
+setErrorMapper(mapProviderError);
 
 /**
  * @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig

@@ -405,6 +405,23 @@ export function scenePhysicsSnapshot() {
 	return { ...rest, changedAt: state.changedAt };
 }
 
+/**
+ * 197-int (read old, write new): the physics block as a scene SIGNATURE reads it. A scene that never said where its
+ * walker's feet stand is saved with `play.feet: 'capsule'` written out; that is the file saying what it always meant,
+ * not a change, so the signature leaves the key out (and a block that is the defaults but for it is no block): an
+ * old scene opened and left alone is not "changed", and every signature taken before 1.97 stays what it was.
+ * @param {any} p @returns {any}
+ */
+export function physicsForSignature(p) {
+	if (!p || typeof p !== 'object') return null;
+	if (!p.play || p.play.feet !== 'capsule') return p;
+	const { feet: _feet, ...play } = p.play;
+	const out = { ...p, play };
+	const { changedAt: _stamp, ...rest } = out;
+	const { changedAt: _default, ...defaults } = DEFAULT_SCENE_PHYSICS;
+	return JSON.stringify(rest) === JSON.stringify(defaults) ? null : out;
+}
+
 /** walker-feet-above-ground: has the author set anything up here — not at the defaults, and not just a new scene's
  * start either (Clear's "is there a setup" question; a save still writes the new scene's `play.walker`) */
 export function scenePhysicsSetUp() {

@@ -4,7 +4,7 @@
 // before 1.96, including one with no physics key at all) restores without it: the eye-height pin, as it played.
 import { describe, it, expect } from 'vitest';
 import { get } from 'svelte/store';
-import { scenePhysicsState_, scenePhysicsRestore, scenePhysicsSnapshot, normalizeScenePhysics, DEFAULT_SCENE_PHYSICS, NEW_SCENE_PHYSICS, scenePhysicsSetUp } from '../../src/lib/scenePhysics.js';
+import { scenePhysicsState_, scenePhysicsRestore, scenePhysicsSnapshot, normalizeScenePhysics, DEFAULT_SCENE_PHYSICS, NEW_SCENE_PHYSICS, scenePhysicsSetUp, physicsForSignature } from '../../src/lib/scenePhysics.js';
 import { readFileSync } from 'node:fs';
 
 describe('walker-feet-above-ground: play.walker', () => {
@@ -62,6 +62,21 @@ describe('play.feet: where the walker\'s shown feet and eye stand', () => {
 		expect(get(scenePhysicsState_).play.feet).toBe('ground');
 		expect(scenePhysicsSnapshot()?.play?.feet).toBe('ground');
 		expect(scenePhysicsSetUp()).toBe(false);
+	});
+	it('a scene signature does not count the written-out old height as a change', () => {
+		// an old file: no physics key; the same scene after a load builds the defaults with feet 'capsule'
+		scenePhysicsRestore(null);
+		expect(physicsForSignature(null)).toBe(null);
+		expect(physicsForSignature(scenePhysicsSnapshot())).toBe(null);
+		// an old file with a block of its own: the live block is that block plus feet
+		const old = { gravity: -3, play: { interaction: 'grab', grounded: true, simOnPlay: true } };
+		scenePhysicsRestore(old);
+		const { changedAt: _a, ...live } = physicsForSignature(scenePhysicsSnapshot());
+		const { changedAt: _b, ...file } = normalizeScenePhysics(old);
+		delete (/** @type {any} */ (file.play).feet);
+		expect(JSON.stringify(live)).toBe(JSON.stringify(file));
+		// a new scene's 'ground' is in the signature
+		expect(physicsForSignature({ play: { walker: true, feet: 'ground' } })).toEqual({ play: { walker: true, feet: 'ground' } });
 	});
 	it('an unknown value is the old height, not a guess', () => {
 		expect(normalizeScenePhysics({ play: { feet: 'floor' } }).play.feet).toBe('capsule');

@@ -72,6 +72,7 @@ import { rewriteTravelNodes } from './sceneRename';
 import { sceneCopyBytes } from './importDuplicates';
 import { requestAsset } from './assetShare';
 import { gameState, gameStateRestore } from './gameState';
+import { physicsForSignature } from './scenePhysics'; // 197-int: play.feet written out is not a change
 // 21-G2: the manifest is the project's one mutable document; travel-away publishes
 // the departing scene into it. connectionState answers "are we the writer".
 import {
@@ -203,7 +204,8 @@ export function sceneSignature(payload) {
 		joints: payload.joints ?? [],
 		post: stripStamps(payload.post ?? null),
 		environment: stripStamps(payload.environment ?? null),
-		physics: stripStamps(payload.physics ?? null),
+		// 197-int: play.feet 'capsule' written out by a save is not a change (scenePhysics physicsForSignature)
+		physics: stripStamps(physicsForSignature(payload.physics)),
 		music: stripStamps(payload.music ?? null),
 		// 102b-sound: a trim or a fade is scene data worth a save — keyed in only when present
 		...(payload.soundEdits ? { soundEdits: payload.soundEdits } : {}),

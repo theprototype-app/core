@@ -214,7 +214,7 @@ h.run(async () => {
 	const stubs = file.objects.filter((e) => [baked, twin].includes(e.object?.uuid)).map((e) => e.geometries?.[0]);
 	h.check(Array.isArray(file.sharedGeometries) && file.sharedGeometries.length === 1, '3. two equal baked meshes are written once (sharedGeometries: ' + (file.sharedGeometries?.length ?? 0) + ')');
 	h.check(stubs.length === 2 && stubs.every((g) => g.type === 'BoxGeometry' && g.sharedGeometry === 0 && g.width === 1.2), '3. ...each use is a plain-box stand-in an older build can draw: ' + short(stubs[0]));
-	h.check(file.formatMinor === 4 && file.format === 1, '3. format 1, minor 4 (additive: an older build loads it): ' + file.format + '.' + file.formatMinor);
+	h.check(file.formatMinor >= 4 && file.format === 1, '3. format 1, minor 4 or later (additive: an older build loads it; 111 deform made it 5): ' + file.format + '.' + file.formatMinor);
 	const back = await A.page.evaluate(async (b) => {
 		const bytes = Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 		const payload = await window.__tp.test.v1.sessions.readSessionZip(bytes.buffer);

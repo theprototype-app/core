@@ -171,10 +171,11 @@ h.run(async () => {
 		window.__held = window.__tp.test.v1.history.writerTurn('connector:g_9', () => new Promise((r) => (window.__release = r)));
 	});
 	await prompt('TWO');
-	await h.eventually(aiStatus, (s) => /Waiting for the other writer/.test(s), 'the Assistant\'s status line says it waits', 20000);
+	// 197-int: #1021's status row words it with its clock: "Waiting 0:03 · the other writer"
+	await h.eventually(aiStatus, (s) => /Waiting .*the other writer/.test(s), 'the Assistant\'s status line says it waits', 20000);
 	h.check(!(await has('TWO-A1')), 'its box is not made while the other writer\'s call runs');
-	const shown = await page.getByText('Waiting for the other writer').first().isVisible().catch(() => false);
-	h.check(shown, 'the person sees "Waiting for the other writer" in the AI window');
+	const shown = await page.getByText(/Waiting .*the other writer/).first().isVisible().catch(() => false);
+	h.check(shown, 'the person sees "Waiting … the other writer" in the AI window');
 	const w1 = await writers();
 	h.check(w1?.writing === 'app' && short(w1?.waiting) === '["assistant"]' && w1?.note === 'waiting for the other writer', 'status.writers: an app writes, the Assistant waits', short(w1));
 	h.check(!/g_9/.test(short(w1)), 'status.writers names no connection');

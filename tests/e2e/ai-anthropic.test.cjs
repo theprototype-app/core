@@ -135,6 +135,8 @@ h.run(async () => {
 	await page.click(W + '.ai-stats-i');
 	const line = await last('.ai-stats-line');
 	h.check(/· claude-haiku-5-5 · 12 in \/ 3 out tokens · /.test(line) && line.endsWith(' · api.anthropic.com (200)'), '2.7 the Details line: model, tokens, the server and its status (' + line + ')');
+	// 197-int: #1024 moved the raw answer under the reply's Raw button (ai-chat-wait 2.x opens it the same way)
+	await page.locator(W + '.ai-acts[data-side="reply"] .ai-raw-i').last().click();
 	const raw = await last('.ai-raw');
 	h.check(/"stop_reason": "end_turn"/.test(raw) && !raw.includes(KEY) && !line.includes(KEY), '2.8 the raw answer is there, without the key');
 

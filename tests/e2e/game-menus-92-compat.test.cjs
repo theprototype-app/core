@@ -87,7 +87,10 @@ h.run(async () => {
 	else {
 		const r = await roundTrip(A.page, fs.readFileSync(oldScene));
 		check(r.count >= 1, `A: the old scene loads (${r.count} objects)`);
-		check(JSON.stringify(r.physicsAfter) === JSON.stringify(r.physicsBefore), `A: its physics block re-saves unchanged (${JSON.stringify(r.physicsAfter?.play ?? null).slice(0, 160)})`);
+		// 197-int (owner ruling, read old, write new): the re-save adds play.feet 'capsule' (the old eye height, now written out) and nothing else
+		const lessFeet = (/** @type {any} */ p) => JSON.stringify(p && p.play ? { ...p, play: Object.fromEntries(Object.entries(p.play).filter(([k]) => k !== 'feet')) } : p);
+		check(r.physicsAfter?.play?.feet === 'capsule', `A: the re-save writes the old eye height out (play.feet ${r.physicsAfter?.play?.feet})`);
+		check(lessFeet(r.physicsAfter) === lessFeet(r.physicsBefore), `A: the rest of its physics block re-saves unchanged (${JSON.stringify(r.physicsAfter?.play ?? null).slice(0, 160)})`);
 		check(!('menus' in (r.physicsAfter?.play ?? {})), 'A: no play.menus appears');
 		check(r.liveMenus === null, 'A: no menus at run time (the 1.74 pause menu)');
 	}

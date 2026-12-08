@@ -62,7 +62,7 @@ h.run(async () => {
 	h.check(helpMat?.result?.tool === 'set_look' && helpMat.result.action === 'material' && /Make objects look finished/.test(helpMat.result.help ?? '') && /One undo step/.test(helpMat.result.help ?? ''), `what_can_you_do {tool, action} answers the action's full description (${String(helpMat?.result?.help).slice(0, 80)})`);
 	h.check(Array.isArray(helpMat?.result?.fields?.properties?.objects?.items ? [1] : null) && typeof helpMat.result.fields.properties.maps?.description === 'string' && helpMat.result.fields.properties.maps.description.length > 60, 'with its full fields (types and the long descriptions the listing cuts)');
 	const helpFam = await call('what_can_you_do', { tool: 'edit_shape' }, 'read');
-	h.check(Object.keys(helpFam?.result?.actions ?? {}).join() === 'params,mesh,update,duplicate,pivot,pivot_group,simplify,align,boolean,convert,check,bones', `a family with no action lists its actions (${Object.keys(helpFam?.result?.actions ?? {}).join()})`);
+	h.check(Object.keys(helpFam?.result?.actions ?? {}).join() === 'params,mesh,update,duplicate,pivot,pivot_group,simplify,align,boolean,convert,check,bones,deform,form', `a family with no action lists its actions (${Object.keys(helpFam?.result?.actions ?? {}).join()})`);
 	const helpStatus = await call('what_can_you_do', { tool: 'status' }, 'read');
 	h.check(/callsBySource/.test(helpStatus?.result?.help ?? ''), 'a tool the dispatcher answers itself (status) has its long text too');
 	const helpFine = await call('what_can_you_do', { tool: 'create_behaviour' }, 'read');

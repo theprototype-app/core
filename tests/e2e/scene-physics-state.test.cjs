@@ -173,7 +173,12 @@ h.run(async () => {
 		page,
 		'sp.scenePhysicsRestore(sp.DEFAULT_SCENE_PHYSICS);' + 'return sp.scenePhysicsSnapshot()'
 	);
-	h.check(noKey === null, '5.1 a DEFAULT scene snapshots to null — no `physics` key in the file');
+	// 197-int (owner ruling, read old, write new): a scene that never said where its walker's feet stand keeps the old
+	// eye height, and the file now says so: the snapshot is the defaults plus play.feet 'capsule', nothing else
+	h.check(
+		noKey !== null && noKey.play?.feet === 'capsule' && JSON.stringify(Object.keys(noKey.play)) === JSON.stringify(['interaction', 'grounded', 'simOnPlay', 'feet']),
+		`5.1 a DEFAULT scene snapshots to the defaults with its old eye height written out (play ${JSON.stringify(noKey?.play ?? null)})`
+	);
 
 	const round = await sp(
 		page,

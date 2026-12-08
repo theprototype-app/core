@@ -17,8 +17,8 @@
 //     PERF_MODULES_DIR), through the Modules manager's own zip input
 //   2 load the game's REAL .tpscene through the Games-tab path (`importSessionZip` +
 //     `requestLoadSession`, what `sceneTemplates.loadRemoteScene` runs) — read from the
-//     scenes repo at a git REF (PERF_SCENES_REF, default `preview-1-17`: the games as 1.17
-//     ships them) or a directory (PERF_SCENES_DIR)
+//     scenes repo at a git REF (PERF_SCENES_REF, default budgets.json `scenes.ref`, else the
+//     commit that was `preview-1-17`: the games as 1.17 ships them) or a directory (PERF_SCENES_DIR)
 //   3 press the real Play button, then the game's own HUD Play/Start button when it has one
 //     (else the shell is set to `playing`), and with `--vr` a fake XR session walks the left
 //     stick forward the whole time (tests/e2e/fakeXR.cjs — the real per-frame VR path) with
@@ -74,7 +74,10 @@ const PROFILE = flag('profile');
 const OUT = arg('out', CHECK ? path.join(__dirname, '..', 'perf', 'out') : path.join(os.homedir(), '.code/lanes-30/after-31/31-perf'));
 const ONLY = (arg('only', '') || '').split(',').filter(Boolean);
 const ROOT = path.resolve(__dirname, '../..');
-const SCENES_REF = process.env.PERF_SCENES_REF || BUDGETS?.scenes?.ref || 'preview-1-17';
+// the games as 1.17 ships them (was the branch `preview-1-17`): a commit SHA on scenes main's
+// history, because a branch can be deleted under us
+const SCENES_REF_FALLBACK = 'e8a6e59cd32d1b315b53fadfbe5327cf627735d6';
+const SCENES_REF = process.env.PERF_SCENES_REF || BUDGETS?.scenes?.ref || SCENES_REF_FALLBACK;
 const SCENES_DIR = process.env.PERF_SCENES_DIR || null;
 const SCENES_REPO = process.env.PERF_SCENES_REPO || [path.join(ROOT, 'scenes'), path.join(ROOT, 'theprototype.app-scenes')].find((p) => fs.existsSync(p));
 const MODULES_DIR = process.env.PERF_MODULES_DIR || null;

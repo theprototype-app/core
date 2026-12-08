@@ -3,7 +3,8 @@
 	"comment": "34 B2 — the Quest budget per Games-tab game and General-tab level, held by `node scripts/perf-games.cjs --check` (CI: .github/workflows/perf-budget.yml). Counts only, in the headset-analogue profile. See perf/README.md.",
 	"scenes": {
 		"repo": "theprototype-app/scenes",
-		"ref": "preview-1-26-r37"
+		"ref": "62858c6d477ef4515eb6020998510b1bd1571c1e",
+		"comment": "a full commit SHA, never a branch: a branch sweep in the scenes repo once deleted the branch named here and turned perf-budget + scene-lint red on every PR. This is the head of what was preview-1-26-r37 (the games as 1.26 ships them) and it is an ancestor of scenes main, so it stays fetchable. perfBudget.cjs refuses anything but a 40-hex SHA"
 	},
 	"modules": {
 		"repo": "theprototype-app/modules",

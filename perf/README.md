@@ -65,7 +65,9 @@ A game or level over budget **today** ships with an entry in `allow`:
 ## When the scenes move
 
 `scenes.ref` / `modules.ref` name what is measured. A release that ships new game scenes bumps
-`scenes.ref` (e.g. `preview-1-20`) in the same PR, re-runs the check, and adjusts the allow-list.
+`scenes.ref` in the same PR, re-runs the check, and adjusts the allow-list. Both refs are full commit
+SHAs (take one that scenes / modules `main` contains, so it stays fetchable): a branch name is refused,
+because a deleted branch turns the gate and scene-lint red on every PR.
 A new General-tab level is measured once it has viewpoints in `scripts/level-views.cjs`.
 
 ## Boot size (94 SP3)

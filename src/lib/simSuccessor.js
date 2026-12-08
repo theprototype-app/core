@@ -97,6 +97,32 @@ export function takeOverVerdict(s) {
 	return s.pick === s.me ? 'start' : 'wait';
 }
 
+/**
+ * paused-handoff-edges, the frozen case: did an OLDER build just start a paused run running under us?
+ *
+ * A paused stepper freezes; the newer pages judge it silent and one of them holds the run, still paused. A page on an
+ * older build judges nobody silent, so it goes on believing the frozen stepper. When that stepper's link ends, the
+ * older page's own leave path starts the run RUNNING, with no epoch. Epochs cannot decide against a claim that has
+ * none, so the lower id does (simAuthority), and when the older page has it the room runs again. That flip cannot be
+ * refused from here: the lower-id rule is the only one both builds share, and a page that kept its claim against it
+ * would be answered by the older page keeping its own, for ever. So the flip stands, ONCE, and every page that sees
+ * it says the game is running again (the same notice as the leave path's older pick), instead of "is simulating too".
+ *
+ * True for: a RUNNING, not paused start without an epoch (every build with epochs sends one on every start), from
+ * another peer, that this page gives way to (`yield`: we stepped the run; `adopt`: we watched its stepper), while the
+ * run it held was PAUSED.
+ * @param {{verdict?: string, running?: boolean, paused?: boolean, epoch?: number | null, heldPaused?: boolean,
+ *   theirs?: string | null, held?: string | null}} s `held` = who stepped the run until now (me, or the watched peer)
+ * @returns {boolean}
+ */
+export function olderResumesPaused(s) {
+	if (s?.running !== true || s?.paused === true) return false;
+	if (s?.epoch !== null && s?.epoch !== undefined) return false;
+	if (s?.heldPaused !== true) return false;
+	if (s?.verdict !== 'yield' && s?.verdict !== 'adopt') return false;
+	return typeof s?.theirs === 'string' && !!s.theirs && s.theirs !== (s?.held ?? null);
+}
+
 /** @template T @param {() => T} fn @param {T} fallback @returns {T} */
 function safe(fn, fallback) {
 	try {

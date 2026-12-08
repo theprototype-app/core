@@ -218,6 +218,32 @@ export function deleteLatticeForm(uuid, rawName) {
 	return setLattice(uuid, next);
 }
 
+/**
+ * Give a form a new name (its shape and its keys' meaning stay; a timeline key that names the OLD form is left as
+ * it is, so the Deform section says so before it renames). Refused with a sentence: no such form, a bad or taken name.
+ * @param {string} uuid @param {string} rawFrom @param {string} rawTo @param {{ quiet?: boolean }} [opts]
+ */
+export function renameLatticeForm(uuid, rawFrom, rawTo, opts = {}) {
+	const object = objectOf(uuid);
+	const have = object?.userData.lattice ? normalizeLattice(object.userData.lattice) : null;
+	const from = formName(rawFrom);
+	if (!have?.forms?.[from]) return refuse(uuid, 'There is no form "' + String(rawFrom ?? '') + '" to rename.', opts);
+	const to = formName(rawTo);
+	if (!to) return refuse(uuid, 'A form needs a short name (letters, digits, spaces); "rest" is taken by the undeformed shape.', opts);
+	if (to === from) return have;
+	if (have.forms[to]) return refuse(uuid, 'There is already a form called "' + to + '".', opts);
+	/** @type {Record<string, number[]>} */
+	const forms = {};
+	// the order the list shows is kept: the renamed form stays where it was
+	for (const [name, p] of Object.entries(have.forms)) forms[name === from ? to : name] = p;
+	const next = { ...have, forms };
+	if (next.form === from) next.form = to;
+	return setLattice(uuid, next, opts);
+}
+
+/** Back to the rest shape at once (forms are kept). One undo step. @param {string} uuid */
+export const resetLattice = (uuid) => applyLatticeForm(uuid, REST_FORM, 0);
+
 /** The forms an object has, 'rest' first. @param {string} uuid */
 export function latticeFormsOf(uuid) {
 	const lat = objectOf(uuid)?.userData.lattice;

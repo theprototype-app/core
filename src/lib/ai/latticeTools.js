@@ -42,13 +42,14 @@ export const LATTICE_AI_TOOLS = [
 		function: {
 			name: 'shape_form',
 			description:
-				'Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; "rest" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · delete · list. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.',
+				'Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; "rest" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · rename = form name gets the name to (timeline keys that name the old form are not renamed) · delete · list. "rest" with seconds 0 = Reset. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.',
 			parameters: {
 				type: 'object',
 				properties: {
 					object: { type: 'string' },
-					op: { type: 'string', enum: ['save', 'apply', 'delete', 'list'] },
+					op: { type: 'string', enum: ['save', 'apply', 'rename', 'delete', 'list'] },
 					name: { type: 'string' },
+					to: { type: 'string', description: 'rename: the new name' },
 					seconds: { type: 'number' },
 					ease: { type: 'string', enum: ['linear', 'in', 'out', 'inout', 'spring'] },
 					preset: { type: 'string', enum: PRESETS },
@@ -196,11 +197,16 @@ export async function latticeTool(name, args) {
 			if (!ok) return { error: 'no form "' + a.name + '" (it has: ' + L.latticeFormsOf(uuid).join(', ') + ')' };
 			return { object: uuid, form: nm, seconds, note: 'blending on every peer; the object is IN that form from now on (saved with it)' };
 		}
+		if (op === 'rename') {
+			const renamed = L.renameLatticeForm(uuid, String(a.name ?? ''), String(a.to ?? ''), { quiet: true });
+			if (!renamed) return { error: L.latticeRefusal(uuid) + ' (it has: ' + L.latticeFormsOf(uuid).join(', ') + ')' };
+			return { ...describe(o, C), renamed: { from: C.formName(a.name), to: C.formName(a.to) } };
+		}
 		if (op === 'delete') {
 			if (!L.deleteLatticeForm(uuid, String(a.name ?? ''))) return { error: 'no form "' + a.name + '" (it has: ' + L.latticeFormsOf(uuid).join(', ') + ')' };
 			return describe(o, C);
 		}
-		return { error: 'op: save, apply, delete or list' };
+		return { error: 'op: save, apply, rename, delete or list' };
 	}
 	return { error: 'unknown lattice tool ' + name };
 }

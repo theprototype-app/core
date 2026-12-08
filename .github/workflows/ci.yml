@@ -184,6 +184,23 @@ jobs:
       # 86 T4: tools/agent/catalog.json (the Claude connector's + serve's static tool list) matches the app
       - run: npm run catalog:agent -- --check
 
+  # 2.0 AGEN-47 / TEST-18: the agent package (its own lockfile, no app install needed) is the public
+  # agent surface; its test files ran by hand only.
+  agent-package:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: tools/agent/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   e2e-smoke:
     if: ${{ !inputs.battery }}
     runs-on: ubuntu-latest

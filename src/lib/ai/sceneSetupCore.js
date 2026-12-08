@@ -255,8 +255,10 @@ export const SHADOW_QUALITIES = ['off', 'basic', 'soft', 'far'];
  * @returns {{state: {preset: string, exposure: number, customPreset: any, lights: any[], shadowLevel?: string}, added: string[], words: string[]} | {error: string}}
  */
 export function planLight(args, now) {
+	// 2.0 AGEN-12: one path makes a light, one changes it; a call that came here for a lamp is told where
+	const lampIsObject = () => 'a lamp or spot in the scene is an object: ' + sayTool('create_objects') + ' kind light makes it, ' + sayTool('update_objects') + ' changes it';
 	const a = args ?? {};
-	if (!['sun', 'ambient', 'add', 'update', 'remove', 'shadowQuality'].some((k) => a[k] !== undefined)) return { error: 'nothing to set: give sun, ambient, add, update, remove or shadowQuality (a lamp or spot in the scene is an object: ' + sayTool('create_objects') + ' kind light makes it, ' + sayTool('update_objects') + ' changes it)' };
+	if (!['sun', 'ambient', 'add', 'update', 'remove', 'shadowQuality'].some((k) => a[k] !== undefined)) return { error: 'nothing to set: give sun, ambient, add, update, remove or shadowQuality (' + lampIsObject() + ')' };
 	// 106: the scene's Shadow quality (Configure Scene ▸ Lights); basic = stored as absent, like the row
 	if (a.shadowQuality !== undefined && !SHADOW_QUALITIES.includes(a.shadowQuality)) return { error: 'shadowQuality: one of ' + SHADOW_QUALITIES.join(', ') };
 	const payload = JSON.parse(JSON.stringify(now.payload ?? {}));
@@ -323,7 +325,7 @@ export function planLight(args, now) {
 	if (added.length) words.push('add ' + added.length + ' environment light' + (added.length === 1 ? '' : 's'));
 	for (const [i, spec] of (Array.isArray(a.update) ? a.update : []).entries()) {
 		const at = lights.findIndex((/** @type {any} */ l) => l.id === spec?.id);
-		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (' + sayTool('get_environment') + ' lists them; a light object is changed with ' + sayTool('update_objects') + ')' };
+		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (' + sayTool('get_environment') + ' lists them; ' + lampIsObject() + ')' };
 		const p = lightPatch(spec, 'update[' + i + ']', now.named);
 		if ('error' in p) return p;
 		lights[at] = { ...lights[at], ...p.patch };

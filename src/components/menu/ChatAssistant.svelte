@@ -215,6 +215,12 @@
 		return true;
 	}
 	const replyBusy = () => (agentId ? !!running : $aiBusy);
+	// 197: where a spoken turn would go now. Hands-free does not start without one (it says what is missing), and a
+	// turn that was not sent names the same reason.
+	const spokenTarget = () => ({
+		agent: agentId ? { name: agentInfo?.name, present: !!agentRow, muted: agentMuted } : null,
+		aiReady: aiReady()
+	});
 	async function toggleHandsFree(agreed = false) {
 		let m: any;
 		try {
@@ -224,7 +230,7 @@
 		}
 		if (hfOn) return m.stopHandsFree();
 		if (!visible) return;
-		await m.startHandsFree({ send: sendSpoken, canSend: () => !!agentId || !$aiBusy, busy: replyBusy, agreed });
+		await m.startHandsFree({ send: sendSpoken, canSend: () => !!agentId || !$aiBusy, busy: replyBusy, target: spokenTarget, agreed });
 	}
 	$effect(() => {
 		const busy = agentId ? !!running : $aiBusy;

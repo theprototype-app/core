@@ -9,7 +9,16 @@ import { ttsConfig, ttsPresetFor, ttsReady } from './tts.js';
 import { dictation } from './sttCapture.js';
 import { setHandsFreeSpeech, stopSpeaking } from './ttsPlayback.js';
 import workletSource from './handsFree.worklet.js?raw';
-import { HF, createHandsFreeCore, rmsDbfs, Downsampler, pcmToWav } from './handsFreeCore.js';
+import { aiReady } from './providers';
+import {
+	HF,
+	HF_NEEDS_CHAT,
+	chatTargetMissing,
+	createHandsFreeCore,
+	rmsDbfs,
+	Downsampler,
+	pcmToWav
+} from './handsFreeCore.js';
 
 // Hands-free (lane voice-hf-core, Step 2 of spoken replies): talk to the assistant without pressing anything. This
 // module owns the microphone side: a clone of the microphone into one audio worklet, the frames into the pure
@@ -55,11 +64,17 @@ export const HANDS_FREE_TEXT = {
 	needsStt: 'Hands-free needs voice typing. Set it up in Settings > AI > Voice.',
 	needsServer:
 		'Hands-free needs a speech server for the voice. Choose OpenAI or your own server in Settings > AI > Voice.',
+	/** 197: nowhere to send a spoken message (no provider, the assistant is off, and no agent chosen) */
+	needsChat: HF_NEEDS_CHAT,
+	/** 197: a heard message the assistant did not take; the reason follows */
+	notSent: 'Not sent. ',
+	notSentRetry: 'The assistant did not take the message: say it again.',
 	guard: 'Voice interruption turned off: the assistant was hearing itself. It needs headphones.',
 	ended: /** @type {Record<string, string>} */ ({
 		idle: 'Hands-free turned off: nothing was said for 5 minutes.',
 		hidden: 'Hands-free turned off: the tab was hidden.',
 		noise: 'Hands-free turned off: too much background noise.',
+		unsent: 'Hands-free turned off: your messages could not be sent.',
 		mic: 'Hands-free turned off: the microphone was lost.'
 	})
 };
@@ -84,7 +99,8 @@ let live = null;
 let session = 0;
 /**
  * the AI window's side of a turn
- * @typedef {{send: (text: string) => boolean, canSend?: () => boolean, busy?: () => boolean}} HandsFreeHost
+ * (`target` = where a message would go now: the chosen session agent, or the app's own assistant)
+ * @typedef {{send: (text: string) => boolean, canSend?: () => boolean, busy?: () => boolean, target?: () => import('./handsFreeCore.js').ChatTarget}} HandsFreeHost
  */
 /** @type {HandsFreeHost | null} */
 let host = null;
@@ -102,12 +118,26 @@ function trace(what, detail) {
 	if (traceLog.length > 60) traceLog.shift();
 }
 
-/** why hands-free cannot start now ('' = it can) */
-export function handsFreeMissing() {
+/** 197: why a spoken message has nowhere to go ('' = it has) @param {Pick<HandsFreeHost, 'target'> | null} [h] */
+function targetMissing(h = host) {
+	return chatTargetMissing(h?.target ? h.target() : { agent: null, aiReady: aiReady() });
+}
+
+/**
+ * Why hands-free cannot start now ('' = it can): voice typing, a speech server, and (197) someone to talk to.
+ * Without a chat target every turn would be heard, transcribed and then not sent.
+ * @param {Pick<HandsFreeHost, 'target'> | null} [h] the AI window's side (the live one when left out)
+ */
+export function handsFreeMissing(h = host) {
 	if (!sttReady(get(sttConfig))) return HANDS_FREE_TEXT.needsStt;
 	const cfg = get(ttsConfig);
 	if (!ttsPresetFor(cfg.preset).server || !ttsReady(cfg)) return HANDS_FREE_TEXT.needsServer;
-	return '';
+	return targetMissing(h);
+}
+
+/** the line (and toast) for a heard message that was not sent: "Not sent. <why>" */
+function notSentNotice() {
+	return HANDS_FREE_TEXT.notSent + (targetMissing() || HANDS_FREE_TEXT.notSentRetry);
 }
 
 /** @returns {Promise<MediaStreamTrack>} */
@@ -136,7 +166,7 @@ async function openMic() {
  */
 export async function startHandsFree(opts) {
 	if (live) return true;
-	const missing = handsFreeMissing();
+	const missing = handsFreeMissing(opts);
 	if (missing) {
 		patch({ ask: false, notice: missing });
 		return false;
@@ -196,7 +226,12 @@ export async function startHandsFree(opts) {
 /** @param {AudioContext} ctx @param {MediaStreamTrack} track @param {HandsFreeHost} hostFns */
 function begin(ctx, track, hostFns) {
 	const mine = session;
-	host = { send: hostFns.send, canSend: hostFns.canSend, busy: hostFns.busy };
+	host = {
+		send: hostFns.send,
+		canSend: hostFns.canSend,
+		busy: hostFns.busy,
+		target: hostFns.target
+	};
 	const source = ctx.createMediaStreamSource(new MediaStream([track]));
 	const node = new AudioWorkletNode(ctx, 'tp-hands-free', {
 		numberOfInputs: 1,
@@ -239,11 +274,24 @@ function begin(ctx, track, hostFns) {
 				} catch {}
 				// the host says when a reply is being worked on; when it never does, do not sit in Thinking for ever
 				if (ok) setTimeout(() => mine === session && core.busy(host?.busy?.() === true), 2000);
+				// a message went out: an older "Not sent" line is no longer true
+				if (ok && get(handsFree).notice.startsWith(HANDS_FREE_TEXT.notSent)) patch({ notice: '' });
 				return ok;
+			},
+			notSent: () => {
+				if (mine !== session) return;
+				const notice = notSentNotice();
+				patch({ notice });
+				showToast(notice);
 			},
 			canSend: () => host?.canSend?.() !== false,
 			stopSpeech: () => stopSpeaking(),
-			end: (reason) => mine === session && stopHandsFree(HANDS_FREE_TEXT.ended[reason], true),
+			end: (reason) => {
+				if (mine !== session) return;
+				// the reason is read before the stop forgets the host
+				const why = reason === 'unsent' ? targetMissing() : '';
+				stopHandsFree(HANDS_FREE_TEXT.ended[reason] + (why ? ' ' + why : ''), true);
+			},
 			headphonesOff: () => {
 				savePrefs({ headphones: false });
 				patch({ headphones: false, notice: HANDS_FREE_TEXT.guard });

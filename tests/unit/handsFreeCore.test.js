@@ -13,7 +13,9 @@ import {
 	tailGuardMs,
 	Downsampler,
 	pcmToWav,
-	createHandsFreeCore
+	createHandsFreeCore,
+	chatTargetMissing,
+	HF_NEEDS_CHAT
 } from '../../src/lib/ai/handsFreeCore.js';
 
 // voice-hf-core: the pure half of hands-free. The detector maths (floor, digital silence, the 100 / 320 ms rules),
@@ -233,6 +235,7 @@ function rig(o = {}) {
 	/** @type {any[]} */ const log = [];
 	/** @type {{id: number, pcm: Int16Array[], voiceMs: number}[]} */ const asked = [];
 	/** @type {string[]} */ const sent = [];
+	/** @type {string[]} */ const unsent = [];
 	let speechStops = 0;
 	/** @type {ReturnType<typeof createHandsFreeCore>} */
 	const core = createHandsFreeCore(
@@ -245,6 +248,7 @@ function rig(o = {}) {
 				sent.push(text);
 				return true;
 			},
+			notSent: (text) => unsent.push(text),
 			canSend: o.canSend,
 			stopSpeech: () => {
 				speechStops++;
@@ -265,6 +269,7 @@ function rig(o = {}) {
 		log,
 		asked,
 		sent,
+		unsent,
 		get speechStops() {
 			return speechStops;
 		},
@@ -485,12 +490,88 @@ describe('state machine: the send gate', () => {
 		expect(r.speechStops).toBe(1);
 		expect(r.core.state).toBe('hearing');
 	});
-	it('a message that could not be sent is a dropped turn', () => {
+	it('197: a message that could not be sent is told to the host as "not sent" and listening goes on', () => {
 		const r = rig({ sendOk: false });
 		r.open();
 		r.say();
 		r.core.transcribed(1, 'Add a cube');
 		expect(r.core.state).toBe('listening');
+		expect(r.unsent).toEqual(['Add a cube']);
+		expect(r.sent).toEqual([]);
+	});
+	it('197: not-sent turns are not noise: 3 in a row end the mode as "unsent", never as "noise"', () => {
+		const r = rig({ sendOk: false });
+		r.open();
+		for (let i = 1; i <= 2; i++) {
+			r.say();
+			r.core.transcribed(i, 'Add a cube');
+		}
+		expect(r.core.state).toBe('listening');
+		r.say();
+		r.core.transcribed(3, 'Add a cube');
+		expect(r.core.state).toBe('off');
+		expect(r.log.slice(-2)).toEqual(['off', 'end unsent']);
+		expect(r.unsent).toHaveLength(HF.maxUnsent);
+		expect(r.log).not.toContain('end noise');
+	});
+	it('197: the two counts are apart: 4 noise drops + 2 not-sent turns end nothing; a 5th noise drop is "noise"', () => {
+		const o = { sendOk: false };
+		const r = rig(o);
+		r.open();
+		for (let i = 0; i < 4; i++) r.say(200); // too short: noise
+		for (let i = 1; i <= 2; i++) {
+			r.say();
+			r.core.transcribed(i, 'Add a cube');
+		}
+		expect(r.core.state).toBe('listening'); // one count would be at 6 (>= 5) here
+		expect(r.log.some((/** @type {string} */ l) => String(l).startsWith('end'))).toBe(false);
+		r.say(200);
+		expect(r.log.slice(-2)).toEqual(['off', 'end noise']);
+	});
+	it('197: a sent message resets the not-sent count; a new start does too', () => {
+		const o = { sendOk: false };
+		const r = rig(o);
+		r.open();
+		const turn = () => (r.say(), r.core.transcribed(r.asked[r.asked.length - 1].id, 'Add a cube'));
+		turn();
+		turn();
+		o.sendOk = true;
+		turn();
+		r.core.busy(false);
+		expect(r.sent).toEqual(['Add a cube']);
+		o.sendOk = false;
+		turn();
+		turn();
+		expect(r.core.state).toBe('listening');
+		turn();
+		expect(r.log.slice(-2)).toEqual(['off', 'end unsent']);
+		// after the end a new start counts from nothing
+		r.open();
+		turn();
+		turn();
+		expect(r.core.state).toBe('listening');
+	});
+});
+
+describe('197: a chat target', () => {
+	it('the own assistant: ready or it says what is missing', () => {
+		expect(chatTargetMissing({ agent: null, aiReady: true })).toBe('');
+		expect(chatTargetMissing({ agent: null, aiReady: false })).toBe(HF_NEEDS_CHAT);
+		expect(chatTargetMissing(null)).toBe(HF_NEEDS_CHAT);
+		expect(chatTargetMissing(undefined)).toBe(HF_NEEDS_CHAT);
+		expect(HF_NEEDS_CHAT).toMatch(/Settings > AI/);
+	});
+	it('a session agent is a target without any provider; one that left or is muted is not', () => {
+		expect(chatTargetMissing({ agent: { name: 'Robo', present: true }, aiReady: false })).toBe('');
+		expect(chatTargetMissing({ agent: { name: 'Robo', present: false }, aiReady: true })).toBe(
+			'Hands-free needs an assistant to talk to: Robo has left this session.'
+		);
+		expect(
+			chatTargetMissing({ agent: { name: 'Robo', present: true, muted: true }, aiReady: true })
+		).toBe('Hands-free needs an assistant to talk to: Robo is muted by the host.');
+		expect(chatTargetMissing({ agent: { present: false }, aiReady: true })).toMatch(
+			/^Hands-free needs an assistant to talk to: The agent has left/
+		);
 	});
 });
 

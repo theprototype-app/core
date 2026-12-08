@@ -181,13 +181,50 @@ describe('197 error map: one sentence per provider shape', () => {
 			action: 'models'
 		});
 	});
-	it('Gemini 404: a retired model, and one closed to new users', () => {
-		for (const body of [GEMINI_404, GEMINI_404_NEW_USERS]) {
-			const e = explainAiError(new AiHttpError(404, body), GEMINI);
-			expect(e.text).toBe(
-				'Model gemini-2.0-flash-exp is no longer available on Gemini — pick another from the model list.'
+	it('Gemini 404: a retired model; one closed to new users names the replacement Google gives', () => {
+		const gone = explainAiError(new AiHttpError(404, GEMINI_404), GEMINI);
+		expect(gone.text).toBe(
+			'Model gemini-2.0-flash-exp is no longer available on Gemini — pick another from the model list.'
+		);
+		expect(gone.action).toBe('models');
+		// the owner's sweep, verbatim
+		const sweep =
+			'[{"error":{"code":404,"message":"This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements.","status":"NOT_FOUND"}}]';
+		expect(
+			explainAiError(new AiHttpError(404, sweep), { ...GEMINI, model: 'gemini-2.5-flash-lite' })
+		).toEqual({
+			id: 'model-gone',
+			text: 'Model gemini-2.5-flash-lite is no longer available on Gemini — pick another from the model list. Gemini suggests gemini-3.5-flash-lite.',
+			action: 'models'
+		});
+		expect(explainAiError(new AiHttpError(404, GEMINI_404_NEW_USERS), GEMINI).text).toBe(
+			'Model gemini-2.0-flash-exp is no longer available on Gemini — pick another from the model list.'
+		);
+	});
+	it('a model without tool use (the sweep: Gemini and Groq wording): it cannot build, pick another', () => {
+		for (const [cfg, msg] of /** @type {const} */ ([
+			[
+				{ ...GEMINI, model: 'antigravity-preview-latest' },
+				'Function calling is not enabled for models/antigravity-preview-latest'
+			],
+			[
+				{ ...GEMINI, model: 'genie-4' },
+				'models/genie-4 is only available through the Interactions API.'
+			],
+			[{ ...GROQ, model: 'allam-2-7b' }, '`tool calling` is not supported with this model']
+		])) {
+			const e = explainAiError(
+				new AiHttpError(400, JSON.stringify({ error: { message: msg, code: 400 } })),
+				cfg
 			);
-			expect(e.action).toBe('models');
+			expect(e).toEqual({
+				id: 'no-tools',
+				text:
+					'Model ' +
+					cfg.model +
+					' cannot build in the scene (it has no tool use) — pick another model.',
+				action: 'models'
+			});
 		}
 	});
 	it('Gemini 503: busy, not "server error"', () => {
@@ -200,7 +237,7 @@ describe('197 error map: one sentence per provider shape', () => {
 			/^Rate limited \(429\)\. Gemini asks to wait 35 s\./
 		);
 		expect(say(429, GEMINI_429_DAY, GEMINI)).toBe(
-			'Out of quota on this Gemini key (429) — check the plan and billing at the provider, or switch model.'
+			'This Gemini key has no quota for gemini-2.0-flash-exp (429) — a free key has none for most Pro and preview models. Pick a Flash-Lite model, or check the plan and billing.'
 		);
 	});
 	it('OpenAI: too large for the plan (a 429 body), out of quota, a missing model, overloaded', () => {

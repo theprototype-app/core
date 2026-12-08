@@ -93,6 +93,9 @@ function authHeaders(config) {
  *   self-hosted servers only parse tool calls correctly when NOT streaming
  * @returns {Promise<{content: string, toolCalls: ToolCall[], finishReason: string|null, fromText: boolean}>}
  */
+/** how long an error response's body is read before the status alone is the error */
+const ERROR_BODY_MS = 3000;
+
 export async function chatOnce(opts) {
 	const { config, signal, stream = true } = opts;
 	// 197-chat-wait: THE IDLE WAIT. A limit never cuts a model off mid-thinking: the clock is the time since the LAST
@@ -194,7 +197,10 @@ async function chatCall(opts, signal, gotByte) {
 	if (stats) stats.status = res.status;
 
 	if (!res.ok) {
-		const text = await res.text().catch(() => '');
+		// an error status is the answer, whatever the body does: a body that never ends (an error sent as an open
+		// event stream) is read for 3 s at most, so the error shows at once and never as "thinking" for ever
+		const text = await Promise.race([res.text().catch(() => ''), new Promise((r) => setTimeout(() => r(''), ERROR_BODY_MS))]);
+		gotByte();
 		// a server that does not know stream_options: ask again without it, and never with it again this session
 		if (res.status === 400 && body.stream_options && /stream_options|include_usage/i.test(text)) {
 			noStreamUsage.add(providerKey(config));
@@ -275,9 +281,20 @@ async function chatCall(opts, signal, gotByte) {
 		}
 		if (json.usage) usage = json.usage;
 		if (json.id || json.model) head = { id: json.id, model: json.model };
-		if (json.error && stats) {
-			stats.raw = redactRaw(json);
-			errRaw = true;
+		// an error sent INSIDE a 200 stream ({"error": {...}} as a data line, or after `event: error`): it ends the
+		// reply as that error (the text so far is kept by the caller), never as a silent end
+		if (json.error || (json.type === 'error' && json.message)) {
+			const e = json.error && typeof json.error === 'object' ? json.error : json;
+			const code = Number(e.code ?? e.status_code ?? json.code ?? json.status);
+			const status = code >= 400 && code <= 599 ? code : /overloaded|unavailable/i.test(String(e.type ?? e.status ?? e.code ?? '')) ? 503 : 500;
+			if (stats) {
+				stats.status = status;
+				stats.raw = redactRaw(json);
+				errRaw = true;
+			}
+			const error = new AiHttpError(status, payload);
+			error.inStream = true;
+			throw error;
 		}
 		const choice = json.choices && json.choices[0];
 		if (!choice) return;

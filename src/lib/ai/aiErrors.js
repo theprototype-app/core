@@ -27,6 +27,8 @@ export class AiHttpError extends Error {
 		this.retryAfter = null;
 		/** 197-chat-wait: how many times the request was already tried again before this error left */
 		this.retried = 0;
+		/** 197-chat-wait: the error came inside a 200 stream (an error line), not as the response's status */
+		this.inStream = false;
 	}
 }
 

@@ -419,6 +419,56 @@ describe('197 client against a mock provider', () => {
 		expect(statsLine({ ...none, totalMs: 300 })).toMatch(/ · mock\.example$/);
 	});
 
+	it('a STREAMED request answered with an error status: the error leaves at once, with its body, never "thinking" for ever', async () => {
+		const body = '[{"error":{"code":404,"message":"models/gemini-decision-1 is not found for API version v1main, or is not supported for generateContent.","status":"NOT_FOUND"}}]';
+		mockFetch(() => new Response(body, { status: 404, headers: { 'content-type': 'text/event-stream' } }));
+		/** @type {any[]} */
+		const seen = [];
+		const stats = newStats(cfg);
+		const gem = { ...cfg, label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-decision-1' };
+		const err = await runChat({ config: gem, messages: [{ role: 'user', content: 'hi' }], tools: [], executeTool: async () => ({}), stats, onPhase: (w) => seen.push(w.phase) }).catch((e) => e);
+		expect(err).toBeInstanceOf(AiHttpError);
+		expect(err.status).toBe(404);
+		expect(requests[0].body.stream).toBe(true);
+		expect(seen).toEqual(['sent']);
+		expect(stats.status).toBe(404);
+		expect(describeAiError(err, gem)).toBe('Model gemini-decision-1 is no longer available on Gemini — pick another from the model list.');
+	});
+
+	it('an error status whose body never ends (an open event stream): the status is the error after 3 s, not a hang', async () => {
+		vi.useFakeTimers();
+		mockFetch(() => new Response(new ReadableStream({ start() {} }), { status: 404 }));
+		const p = chatOnce({ config: cfg, messages: [] }).catch((e) => e);
+		await vi.advanceTimersByTimeAsync(3100);
+		const err = await p;
+		expect(err).toBeInstanceOf(AiHttpError);
+		expect(err.status).toBe(404);
+		expect(describeAiError(err, cfg)).toMatch(/Endpoint not found/);
+	});
+
+	it('an error INSIDE a 200 stream (an error line, mid-reply or first): it ends the reply as that error, the text so far is kept', async () => {
+		const midErr = { error: { code: 503, message: 'The model is overloaded. Please try again later.', status: 'UNAVAILABLE' } };
+		mockFetch(() => new Response(sse(delta({ content: 'Half ' })) + 'event: error\n' + sse(midErr), { status: 200 }));
+		const messages = [{ role: 'user', content: 'hi' }];
+		const stats = newStats(cfg);
+		const err = await runChat({ config: cfg, messages, tools: [], executeTool: async () => ({}), stats }).catch((e) => e);
+		expect(err).toBeInstanceOf(AiHttpError);
+		expect(err).toMatchObject({ status: 503, inStream: true });
+		expect(describeAiError(err, cfg)).toBe('Mock is busy (503) — try again in a moment, or switch model.');
+		expect(messages.at(-1)).toEqual({ role: 'assistant', content: 'Half ' });
+		expect(stats.status).toBe(503);
+		expect(stats.raw).toMatch(/overloaded/);
+
+		// first line of the stream, OpenAI / Groq shape with a word for a code: a plain 500 with the provider's words kept
+		mockFetch(() => new Response(sse({ error: { message: 'Internal failure', type: 'server_error', code: 'internal_error' } }), { status: 200 }));
+		const first = await chatOnce({ config: cfg, messages: [] }).catch((e) => e);
+		expect(first).toMatchObject({ status: 500, inStream: true });
+		expect(first.body).toMatch(/Internal failure/);
+		// Anthropic's shape through a compat layer
+		mockFetch(() => new Response(sse({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 200 }));
+		expect(await chatOnce({ config: cfg, messages: [] }).catch((e) => e)).toMatchObject({ status: 503 });
+	});
+
 	it('429: waits Retry-After, says so, asks again; the third 429 is the error', async () => {
 		vi.useFakeTimers();
 		mockFetch((n) =>

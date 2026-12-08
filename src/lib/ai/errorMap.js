@@ -209,12 +209,18 @@ const busy = (e) =>
 	e.status +
 	') — try again in a moment, or switch model.';
 /** @param {ProviderError} e */
-const modelGone = (e) =>
-	'Model ' +
-	(e.model ? e.model + ' ' : '') +
-	'is no longer available on ' +
-	e.name +
-	' — pick another from the model list.';
+const modelGone = (e) => {
+	// Gemini names the replacement: "... Please update your code to use models/gemini-x for the latest ..."
+	const next = /\buse (?:models\/)?([\w.:-]*[a-z][\w.:-]*\d[\w.:-]*)/i.exec(e.message)?.[1];
+	return (
+		'Model ' +
+		(e.model ? e.model + ' ' : '') +
+		'is no longer available on ' +
+		e.name +
+		' — pick another from the model list.' +
+		(next && next !== e.model ? ' ' + e.name + ' suggests ' + next.replace(/[.]$/, '') + '.' : '')
+	);
+};
 /** @param {ProviderError} e */
 const isModelGone = (e) =>
 	(e.status === 404 || e.status === 400 || e.status === 410) &&
@@ -227,8 +233,21 @@ const isBusy = (e) =>
 	e.status === 529 ||
 	/overloaded|unavailable|high demand|over capacity/i.test(e.code + ' ' + e.message);
 
+/** a model that cannot call tools cannot build: the app's chat always sends its tools @param {ProviderError} e */
+const isNoTools = (e) =>
+	e.status === 400 &&
+	/function calling is not enabled|tool calling`? is not supported|does not support (tools|function calling|tool use)|only available through the Interactions API/i.test(
+		e.message || e.body
+	);
+/** @param {ProviderError} e */
+const noTools = (e) =>
+	'Model ' +
+	(e.model ? e.model + ' ' : '') +
+	'cannot build in the scene (it has no tool use) — pick another model.';
+
 /** @type {ErrorRule[]} */
 const shared = [
+	{ id: 'no-tools', match: isNoTools, text: noTools, action: 'models' },
 	{ id: 'too-large', match: isTooLarge, text: tooLarge },
 	{
 		id: 'quota',
@@ -251,7 +270,11 @@ registerErrorRules('gemini', [
 	{
 		id: 'quota',
 		match: (e) => e.status === 429 && e.retrySec === null && /quota/i.test(e.message),
-		text: outOfQuota
+		text: (e) =>
+			'This Gemini key has no quota' +
+			(e.model ? ' for ' + e.model : '') +
+			' (429) — a free key has none for most Pro and preview models. Pick a Flash-Lite model, or check the plan and billing.',
+		action: 'models'
 	}
 ]);
 registerErrorRules('anthropic', [

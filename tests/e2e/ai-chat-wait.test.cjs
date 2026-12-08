@@ -166,6 +166,23 @@ h.run(async () => {
 	h.check(e413 === 'Too large for E2EMock on_demand tier, model qwen/qwen3.8-27b: this request is 8,421 tokens, your limit is 7,000 tokens/min. Use a smaller tool set (compact) or another model/plan.', '3.11 too large reads as a sentence with the numbers (' + e413 + ')');
 	h.check(!/[{}]|Request failed/.test(e413), '3.12 no raw JSON in the error row');
 
+	// a streamed request answered with an error status (the sweep's 404: the app sat on "thinking"): the error shows
+	// at once and the prompt ends; and an error line inside a 200 stream ends the reply as that error, text kept
+	await reset();
+	await plan({ status: 404, body: '[{"error":{"code":404,"message":"models/gemini-decision-1 is not found for API version v1main, or is not supported for generateContent.","status":"NOT_FOUND"}}]', headers: { 'content-type': 'text/event-stream' } });
+	await send('a model that is gone');
+	await h.eventually(() => last('.ai-err'), (t) => t.length > 0, '3.13 a 404 on a streamed request shows an error', 8000);
+	await idle('3.14 and the prompt ends (no endless thinking)');
+	h.check((await text('.ai-wait')).length === 0 && (await requests()).at(-1).stream === true, '3.15 no status row is left; the request was a streamed one');
+	await page.click(W + '.ai-stats-i');
+	h.check((await last('.ai-stats-line')).endsWith(HOST + ' (404)') && /gemini-decision-1 is not found/.test(await last('.ai-raw')), '3.16 Details carry the 404 and the provider’s words');
+	await reset();
+	await plan({ chunks: [say('Half a reply'), { error: { code: 503, message: 'The model is overloaded. Please try again later.', status: 'UNAVAILABLE' } }], hold: true });
+	await send('break midway');
+	await h.eventually(() => last('.ai-err'), (t) => t === 'E2EMock is busy (503) — try again in a moment, or switch model.', '3.17 an error line inside the stream ends the reply as that error', 8000);
+	await idle('3.18 the prompt ends');
+	h.check((await last('.ai-reply')) === 'Half a reply', '3.19 the text before the error is kept');
+
 	// ---- 4: an empty reply; Choose a model; the always-on line -------------------------------------------------
 	await reset();
 	await plan({ chunks: [{ choices: [{ delta: {}, finish_reason: 'stop' }] }] }, { text: '' });

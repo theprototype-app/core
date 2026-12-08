@@ -141,7 +141,7 @@ describe('49 J3 — bare hostnames and the preview release label', () => {
 	});
 	it('strips localhost and IPv4 addresses', () => {
 		expect(scrubMessage('cannot reach localhost:5173')).toBe('cannot reach <host>');
-		expect(scrubMessage('TURN 192.168.1.20:3478 refused')).toBe('TURN <host> refused');
+		expect(scrubMessage('TURN 192.168.50.10:3478 refused')).toBe('TURN <host> refused');
 	});
 	it('leaves dotted identifiers alone', () => {
 		expect(scrubMessage("can't access property \"x\", e.target is undefined")).toBe("can't access property \"x\", e.target is undefined");

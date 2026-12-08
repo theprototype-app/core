@@ -28,10 +28,10 @@ describe('197: handsFreeMissing requires a chat target', () => {
 			...c,
 			enabled: true,
 			preset: 'custom',
-			baseUrl: 'http://192.168.1.20:8000/v1',
+			baseUrl: 'http://192.168.50.10:8000/v1',
 			model: 'whisper-1'
 		}));
-		ttsConfig.update((c) => ({ ...c, preset: 'custom', baseUrl: 'http://192.168.1.20:8000/v1' }));
+		ttsConfig.update((c) => ({ ...c, preset: 'custom', baseUrl: 'http://192.168.50.10:8000/v1' }));
 		handsFree.update((s) => ({ ...s, notice: '', ask: false }));
 	});
 	it('premise: the voice side is ready (a custom server needs no key)', () => {

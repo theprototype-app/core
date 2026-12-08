@@ -6,6 +6,13 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.96.1 — Scene sharing
+
+- Custom nodes and AI activity now follow a scene's sharing choice.
+
+### Compatibility
+- **Sessions**: a peer on 1.96.0 still joins and works with 1.96.1. **Scene files**: no format change.
+
 ## 1.96.0 — Variants, embeds and an AI that always answers
 
 ### Agents and the connected AI

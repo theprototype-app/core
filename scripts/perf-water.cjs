@@ -50,11 +50,11 @@ h.run(async () => {
 				storage: { 'water:quality': tier === 'quest' ? 'low' : 'high' }
 			});
 			const page = P.page;
-			await page.evaluate(() => window.__stores.physics.warmup().catch(() => {}));
+			await page.evaluate(() => window.__tp.test.v1.physics.warmup().catch(() => {}));
 			const file = path.join(DIR, slug === 'pour' ? 'pool-party' : slug === 'spill' || slug === 'tankpool' ? 'fluid-tank-toy' : slug, 'scene.tpscene');
 			const bytes = Array.from(fs.readFileSync(file));
 			await page.evaluate(async (arr) => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				const payload = await s.sessions.readSessionZip(new Uint8Array(arr).buffer);
 				await s.sessions.applySession(payload, { backup: false });
 				s.objectActions.deselectObject?.();
@@ -62,7 +62,7 @@ h.run(async () => {
 			await page.waitForTimeout(3000);
 			if (slug === 'pour')
 				await page.evaluate(() => {
-					const st = window.__stores;
+					const st = window.__tp?.test.v1;
 					const water = st.addObjects.buildAddChildren(() => [0, 0, 6]).find((g) => g.label === 'Water');
 					water.children.find((c) => c.label === 'Water tank').action();
 					let g;
@@ -75,7 +75,7 @@ h.run(async () => {
 				});
 			if (slug === 'tankpool')
 				await page.evaluate(() => {
-					const st = window.__stores;
+					const st = window.__tp?.test.v1;
 					let g;
 					st.objectsGroup.subscribe((v) => (g = v))();
 					const tanks = g.children.filter((o) => o.userData?.fluid);
@@ -98,17 +98,17 @@ h.run(async () => {
 				});
 			if (tier === 'quest')
 				await page.evaluate(() => {
-					const s = window.__stores;
+					const s = window.__tp?.test.v1;
 					s.viewportOverrides.setRenderLayer('post', false);
 					s.viewMode.set('shaded');
 					s.lightParams.shadowQuality.set('off');
 				});
-			const running = await page.evaluate(() => new Promise((r) => window.__stores.physics.simulating.subscribe(r)()));
-			if (!running) await page.evaluate(() => window.__stores.physics.toggleSimulation());
+			const running = await page.evaluate(() => new Promise((r) => window.__tp.test.v1.physics.simulating.subscribe(r)()));
+			if (!running) await page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
 			if (slug === 'spill')
 				await page.evaluate(() => {
 					let g;
-					window.__stores.objectsGroup.subscribe((v) => (g = v))();
+					window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 					const t = g.getObjectByName('Honey tank');
 					t.rotation.z = -1.9;
 					t.updateMatrixWorld(true);
@@ -120,12 +120,12 @@ h.run(async () => {
 			await page.waitForTimeout(SECONDS * 1000);
 			const r = await page.evaluate(readScene);
 			const extra = await page.evaluate(() => ({
-				drops: window.__stores.sim.totalDropCount?.() ?? null,
-				fluid: window.__stores.sim.fluidDebug().map((t) => t.count),
+				drops: window.__tp.test.v1.sim.totalDropCount?.() ?? null,
+				fluid: window.__tp.test.v1.sim.fluidDebug().map((t) => t.count),
 				// 49-water W1: the solver's own ms per step (worker), and what landed on a pool
-				fluidMs: window.__stores.sim.fluidDebug().map((t) => t.ms),
-				landed: window.__stores.sim.fluidDebug().reduce((a, t) => a + (t.landed ?? 0), 0),
-				water: window.__stores.waterRuntime.waterDebug?.().drawCalls ?? null
+				fluidMs: window.__tp.test.v1.sim.fluidDebug().map((t) => t.ms),
+				landed: window.__tp.test.v1.sim.fluidDebug().reduce((a, t) => a + (t.landed ?? 0), 0),
+				water: window.__tp.test.v1.waterRuntime.waterDebug?.().drawCalls ?? null
 			}));
 			await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 			rows.push({ slug, tier, ...r, ...extra });

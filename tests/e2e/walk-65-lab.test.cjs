@@ -487,7 +487,7 @@ async function old(browser) {
 	});
 	await A.page.waitForTimeout(5000);
 	const seen = await O.page.evaluate(() => {
-		const t = window.__tp.test.v1 ?? window.__stores;
+		const t = window.__tp.test.v1 ?? window.__tp?.test.v1;
 		let g;
 		t.objectsGroup.subscribe((x) => (g = x))();
 		const b = g.getObjectByName('Old Bug');
@@ -752,7 +752,7 @@ async function biped(browser) {
 	await install(B.page);
 	await h.eventually(() => stackOf(B.page), (s) => s.length === stack.length && s[0].kind === 'walk', 'B has the Knight, its walk and its legs', 60000);
 	if (O) {
-		await h.eventually(() => O.page.evaluate(() => { let g; (window.__tp?.test?.v1 ?? window.__stores).objectsGroup.subscribe((x) => (g = x))(); return !!g?.getObjectByName('Knight'); }), (x) => x, 'O (the older build) has the Knight', 60000);
+		await h.eventually(() => O.page.evaluate(() => { let g; (window.__tp?.test?.v1 ?? window.__tp?.test.v1).objectsGroup.subscribe((x) => (g = x))(); return !!g?.getObjectByName('Knight'); }), (x) => x, 'O (the older build) has the Knight', 60000);
 	}
 	const drive = (page) =>
 		page.evaluate(
@@ -787,7 +787,7 @@ async function biped(browser) {
 	if (O) {
 		const seen = await O.page.evaluate(() => {
 			let g;
-			(window.__tp?.test?.v1 ?? window.__stores).objectsGroup.subscribe((x) => (g = x))();
+			(window.__tp?.test?.v1 ?? window.__tp?.test.v1).objectsGroup.subscribe((x) => (g = x))();
 			const k = g?.getObjectByName('Knight');
 			return { has: !!k, walkKept: (k?.userData?.constraints ?? []).some((c) => c.kind === 'walk' && c.legs?.length === 2), at: k ? k.position.toArray() : null };
 		});

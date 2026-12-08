@@ -13,7 +13,7 @@ const iwer = require('./iwer.cjs');
 /** draw calls, triangles and OFFSCREEN renders per XR frame, over `ms` @param {any} page */
 function xrCost(page, ms = 1500) {
 	return page.evaluate(async (ms) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let r;
 		s.globalRenderer.subscribe((v) => (r = v))();
 		const perFrame = new Map();
@@ -48,7 +48,7 @@ h.run(async () => {
 	h.check(await iwer.installed(page), '0.1 premise: IWER owns navigator.xr');
 
 	const cam = await page.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create sphere');
 		s.commandsHandler.sceneCommand('/create box');
 		s.commandsHandler.sceneCommand('/create camera');
@@ -66,7 +66,7 @@ h.run(async () => {
 
 	// 2. the film look on the camera AND the scene: DOF + letterbox + a vignette
 	const built = await page.evaluate(async (cam) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		for (const key of [cam, 'scene']) {
 			s.scenePost.addPostEffect('dof', undefined, key);
 			s.scenePost.addPostEffect('letterbox', undefined, key);

@@ -34,7 +34,7 @@ h.run(async () => {
 		const sp = await s.scenePhysics;
 		sp.setScenePhysics({ play: { spawn: { position: [0, 0, 0], yaw: 0 } } });
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const floor = new THREE.Mesh(new THREE.BoxGeometry(30, 0.2, 30), new THREE.MeshStandardMaterial({ color: 0x888888 }));
 		floor.name = 'Floor';
 		floor.position.set(0, -0.1, 0);
@@ -75,7 +75,7 @@ h.run(async () => {
 		J.id = live;
 		await J.page.evaluate((host) => /** @type {any} */ (window).__tp.test.v1.peerApproval.requestConnect(host), A.id);
 		await h.eventually(
-			() => A.page.evaluate(() => { let pa; /** @type {any} */ (window).__stores.pendingApprovals.subscribe((v) => (pa = v))(); return (pa ?? []).map((a) => a.peerId); }),
+			() => A.page.evaluate(() => { let pa; /** @type {any} */ (window).__tp.test.v1.pendingApprovals.subscribe((v) => (pa = v))(); return (pa ?? []).map((a) => a.peerId); }),
 			(ids) => ids.includes(J.id),
 			`the host holds ${J.id}'s request`,
 			30000

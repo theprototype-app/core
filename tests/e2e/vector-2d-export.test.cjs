@@ -437,8 +437,8 @@ h.run(async () => {
 			let prev = null;
 			let game = null;
 			let g = null;
-			w.__stores.cameraPreview?.cameraPreview?.subscribe((v) => (prev = v))();
-			w.__stores.gameState?.gameState?.subscribe((v) => (game = v))();
+			w.__tp.test.v1.cameraPreview?.cameraPreview?.subscribe((v) => (prev = v))();
+			w.__tp.test.v1.gameState?.gameState?.subscribe((v) => (game = v))();
 			t.objectsGroup.subscribe((v) => (g = v))();
 			const markers = [];
 			g?.traverse((o) => o.userData?.camera && markers.push({ uuid: o.uuid.slice(0, 8), kind: o.userData.camera.kind }));
@@ -452,7 +452,7 @@ h.run(async () => {
 	if (!dbg.ortho) {
 		console.log('  §3 camera diagnostics: ' + JSON.stringify(await camWhy()));
 		// does the late-joiner catch-up fix it? (says whether the transition was missed or the look-through refused)
-		await G2.frame.evaluate(() => /** @type {any} */ (window).__stores.flowRuntime?.syncGameCameraNow?.());
+		await G2.frame.evaluate(() => /** @type {any} */ (window).__tp.test.v1.flowRuntime?.syncGameCameraNow?.());
 		await G2.frame.waitForTimeout(1500);
 		console.log('  §3 after syncGameCameraNow(): ' + JSON.stringify(await camWhy()));
 	}

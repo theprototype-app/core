@@ -53,10 +53,10 @@ h.run(async () => {
 	h.check(!!aId && !!bId && !!cId && new Set([aId, bId, cId]).size === 3, `three peers in A's session (${aId}, ${bId}, ${cId})`);
 
 	// C leaves its id in every place one can live: an object it made and selected, a move, a chat line
-	await A.page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create Box 1 1 1'));
+	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 1 1 1'));
 	await C.page.waitForTimeout(2500);
 	await C.page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create Sphere 0.5');
 		let g; s.objectsGroup.subscribe((v) => (g = v))();
 		const mesh = g.children.filter((c) => c.isMesh).pop();
@@ -78,7 +78,7 @@ h.run(async () => {
 	const ask = async (tool, args, scope) => {
 		const id = 'r' + k++;
 		relay.call(id, tool, args, scope);
-		if (tool === 'wait_for_edit') setTimeout(() => C.page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create Box 0.3 0.3 0.3')).catch(() => {}), 200);
+		if (tool === 'wait_for_edit') setTimeout(() => C.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 0.3 0.3 0.3')).catch(() => {}), 200);
 		return relay.answer(id, waitFor(tool));
 	};
 	// the wait is per call and the failure names the tool and its wait (claude:9): search_assets reads the packs CDN and

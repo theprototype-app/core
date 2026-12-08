@@ -57,20 +57,20 @@ async function main() {
 	const page = peer.page;
 	try {
 		// a CORE module (Towers, the 35 games) is already loaded: only user modules need a zip
-		const loaded = await page.evaluate(() => window.__stores.moduleSDK.loadedModules.map((m) => m.id));
+		const loaded = await page.evaluate(() => window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id));
 		for (const id of modules) {
 			if (loaded.includes(id)) continue;
 			const zip = MODULES ? path.join(MODULES, id + '.zip') : h.moduleZipPath(id);
 			if (!fs.existsSync(zip)) throw new Error(`the scene needs module ${id}: no ${zip} (--modules <dir>)`);
-			await page.evaluate(() => window.__stores.modulesOpen.set(true));
+			await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(true));
 			await page.waitForTimeout(400);
 			await page.getByRole('tab', { name: /^User/ }).click();
 			await page.locator('#install-module-zip').setInputFiles({ name: id + '.zip', mimeType: 'application/zip', buffer: fs.readFileSync(zip) });
-			await h.eventually(() => page.evaluate(() => window.__stores.moduleSDK.loadedModules.map((m) => m.id)), (ids) => ids.includes(id), 'module ' + id, 30000);
-			await page.evaluate(() => window.__stores.modulesOpen.set(false));
+			await h.eventually(() => page.evaluate(() => window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id)), (ids) => ids.includes(id), 'module ' + id, 30000);
+			await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));
 		}
 		await page.evaluate(async (arr) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const payload = await s.sessions.importSessionZip(new Uint8Array(arr).buffer);
 			if (payload) await s.sessions.requestLoadSession(payload.id);
 		}, Array.from(bytes));
@@ -85,12 +85,12 @@ async function main() {
 		}
 		if (HUD)
 			await page.evaluate(() => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				s.objectActions.setEditorMode('interact');
 				s.gameState.setGameState('playing');
 			});
-		else if (MODE === 'play') await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
-		else if (MODE === 'interact') await page.evaluate(() => window.__stores.objectActions.setEditorMode('interact'));
+		else if (MODE === 'play') await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__tp.test.v1.isLocked.set(true)));
+		else if (MODE === 'interact') await page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
 		await page.waitForTimeout(1500);
 		fs.mkdirSync(OUT, { recursive: true });
 		for (const [label, feet, yaw] of views) {
@@ -102,7 +102,7 @@ async function main() {
 			const file = path.join(OUT, `${NAME}-${label.replace(/\W+/g, '-')}`);
 			if (HUD) {
 				const band = await page.evaluate(async (hd) => {
-					const s = window.__stores;
+					const s = window.__tp?.test.v1;
 					const THREE = s.THREE;
 					const head = { position: new THREE.Vector3(...hd.position), quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, hd.yaw, 0, 'YXZ')) };
 					for (let i = 0; i < 120; i++) {

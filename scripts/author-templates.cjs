@@ -301,12 +301,12 @@ const DEFS = require('./templates/index.cjs').loadDefs(moduleDef);
 
 /** a def's `agentSteps`: clear, then build through the app's own agent tools @param {any} page @param {any} def */
 async function runAgentSteps(page, def) {
-	await page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/clear all'));
+	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	await page.waitForTimeout(500);
 	/** @param {string} name @param {any} args */
 	const tool = async (name, args) => {
 		const r = await page.evaluate(
-			async ({ name, args }) => JSON.parse(JSON.stringify(await window.__stores.aiTools.executeAiTool(name, args, { physics: true }))),
+			async ({ name, args }) => JSON.parse(JSON.stringify(await window.__tp.test.v1.aiTools.executeAiTool(name, args, { physics: true }))),
 			{ name, args }
 		);
 		// a refused call, or one refused item of a batch, is a broken scene: stop here
@@ -321,8 +321,8 @@ async function runAgentSteps(page, def) {
 	await page.waitForTimeout(def.generateWaitMs ?? 2500);
 	// the tools select what they make, and the selection is saved with the file
 	await page.evaluate(() => {
-		window.__stores.objectActions.deselectObject();
-		window.__stores.selectedObjects.set([]);
+		window.__tp.test.v1.objectActions.deselectObject();
+		window.__tp.test.v1.selectedObjects.set([]);
 	});
 }
 
@@ -354,7 +354,7 @@ async function runAgentSteps(page, def) {
 	// 36 F11: the in-page graphTidy report
 	page.on('console', (m) => m.text().startsWith('[graphTidy]') && console.log(m.text()));
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-	await page.waitForFunction(() => window.__stores && !!window.__stores.sessions, null, { timeout: 180000 }); // options are the 3rd arg
+	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.sessions, null, { timeout: 180000 }); // options are the 3rd arg
 	await page.waitForTimeout(2000);
 	// 30 author-kit: say which GPU the thumbnails are rendered on — a SwiftShader card is
 	// not the one a user's display would show, and nothing else in the run would tell
@@ -393,7 +393,7 @@ async function runAgentSteps(page, def) {
 				console.log('  SKIP module ' + id + ' — no zip at ' + zip + ' (run "npm run pack -- --all" there)');
 				continue;
 			}
-			await page.evaluate(() => window.__stores.modulesOpen.set(true));
+			await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(true));
 			await page.waitForTimeout(400);
 			await page.getByRole('tab', { name: /^User/ }).click();
 			await page.waitForTimeout(200);
@@ -404,12 +404,12 @@ async function runAgentSteps(page, def) {
 			});
 			await page
 				.waitForFunction(
-					(want) => window.__stores.moduleSDK.loadedModules.some((m) => m.id === want),
+					(want) => window.__tp.test.v1.moduleSDK.loadedModules.some((m) => m.id === want),
 					id,
 					{ timeout: 20000 }
 				)
 				.catch(() => console.log('  WARN module ' + id + ' did not load'));
-			await page.evaluate(() => window.__stores.modulesOpen.set(false));
+			await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));
 			await page.waitForTimeout(300);
 		}
 		// 28-G: a def's music is fetched HERE in node (the page has no business reaching a
@@ -427,7 +427,7 @@ async function runAgentSteps(page, def) {
 		const out = await page.evaluate(async ({ d, music, sounds, humanTextKeys }) => {
 			// 24-A A3: the module-scope Set does not cross into the page — it arrives as a list
 			const humanText = new Set(humanTextKeys);
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const T = s.THREE;
 			if (!d.keepScene) s.commandsHandler.sceneCommand('/clear all');
 			// 30c: KIT pieces name a pack item; resolve each to its file path through the pack's

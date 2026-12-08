@@ -211,7 +211,7 @@ h.run(async () => {
 	await reset();
 	h.check(!('custom' in ((await panels()) ?? {})), 'no tool panel open: the read has no custom field');
 	await page.evaluate(() =>
-		window.__stores.agentPanels.applyAgentPanelMessage('e2e-tool-agent', {
+		window.__tp.test.v1.agentPanels.applyAgentPanelMessage('e2e-tool-agent', {
 			op: 'open',
 			panel: {
 				id: 'p1',

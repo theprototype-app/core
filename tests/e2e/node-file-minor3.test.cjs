@@ -210,9 +210,9 @@ h.run(async () => {
 		const errors = [];
 		o.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
 		await o.goto(OLD, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await o.waitForFunction(() => !!(window.__tp?.test?.v1 || window.__stores)?.sessions, null, { timeout: 120000 });
+		await o.waitForFunction(() => !!(window.__tp?.test?.v1 || window.__tp?.test.v1)?.sessions, null, { timeout: 120000 });
 		const res = await o.evaluate(async (payload) => {
-			const t = window.__tp?.test?.v1 ?? window.__stores;
+			const t = window.__tp?.test?.v1 ?? window.__tp?.test.v1;
 			let threw = null;
 			try {
 				await t.sessions.applySession(payload, { backup: false });

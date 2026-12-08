@@ -82,7 +82,7 @@ const INSIDE = {
 async function sample(page, mode, v) {
 	return page.evaluate(
 		async ({ mode, v }) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			/** @param {any} st */
 			const read = (st) => {
 				/** @type {any} */ let x;
@@ -196,7 +196,7 @@ const DARKER = 10;
 
 /** @param {any} page @param {number[]} position @param {number} [intensity] */
 const setSun = (page, position, intensity) =>
-	page.evaluate(([p, i]) => window.__stores.environment.editRigComponent('sun', i === null ? { position: p } : { position: p, intensity: i }), [
+	page.evaluate(([p, i]) => window.__tp.test.v1.environment.editRigComponent('sun', i === null ? { position: p } : { position: p, intensity: i }), [
 		position,
 		intensity ?? null
 	]);
@@ -204,7 +204,7 @@ const setSun = (page, position, intensity) =>
 const sunIntensity = (page) =>
 	page.evaluate(() => {
 		/** @type {any} */ let scene;
-		window.__stores.globalScene.subscribe((/** @type {any} */ x) => (scene = x))();
+		window.__tp.test.v1.globalScene.subscribe((/** @type {any} */ x) => (scene = x))();
 		return scene.getObjectByName('env-rig-sun')?.intensity ?? 1;
 	});
 
@@ -246,11 +246,11 @@ h.run(async () => {
 		storage: { cinematicView: JSON.stringify({ on: true, quality: 'high', reflections: 'off', globalLight: 'off' }) }
 	});
 	const page = A.page;
-	await page.waitForFunction(() => !!window.__stores?.environment?.editRigComponent && !!window.__stores?.orbitControls, null, { timeout: 120000 });
+	await page.waitForFunction(() => !!window.__tp?.test.v1?.environment?.editRigComponent && !!window.__tp?.test.v1?.orbitControls, null, { timeout: 120000 });
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) h.fixtureMissing('the Cinematic view is not offered here (no WebGPU)');
 	await h.webgpuPremise(page);
-	await page.evaluate(() => window.__stores.qualityGovernor?.keepFullQuality?.());
+	await page.evaluate(() => window.__tp.test.v1.qualityGovernor?.keepFullQuality?.());
 	const mode = () =>
 		page.evaluate(() => {
 			/** @type {any} */ let s;
@@ -259,10 +259,10 @@ h.run(async () => {
 		});
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
 	await h.eventually(mode, (m) => m === 'on', 'the Cinematic view is on before the scene is built', 120000);
-	console.log(`INFO three r${await page.evaluate(() => window.__stores.THREE.REVISION)}`);
+	console.log(`INFO three r${await page.evaluate(() => window.__tp.test.v1.THREE.REVISION)}`);
 
 	// ---- the scene, built while the Cinematic view is on ----
-	await page.evaluate(() => window.__stores.environment.setSceneShadowLevel('soft'));
+	await page.evaluate(() => window.__tp.test.v1.environment.setSceneShadowLevel('soft'));
 	await setSun(page, SUN);
 	const uuids = await page.evaluate(async (objs) => {
 		const r = await window.__tp.test.v1.aiTools.executeAiTool('create_objects', { objects: objs });
@@ -294,7 +294,7 @@ h.run(async () => {
 		['3', 'soft']
 	])) {
 		console.log(`--- ${n}. the Standard view (${level}) ---`);
-		await page.evaluate((l) => window.__stores.environment.setSceneShadowLevel(l), level);
+		await page.evaluate((l) => window.__tp.test.v1.environment.setSceneShadowLevel(l), level);
 		await sleep(2000);
 		await rows(page, 'standard', n, `standard-${level}`, sunI);
 	}

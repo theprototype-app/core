@@ -75,12 +75,12 @@ h.run(async () => {
 	// first script; on a starved CI runner's dev server that load alone ate the row's 15 s (badge null, 4
 	// frames in 3 s). Load it first as a timed premise, so the 15 s below measure the loop guard only.
 	const engineMs = await A.page
-		.waitForFunction(() => !!window.__stores?.sandbox, null, { timeout: 60000 })
+		.waitForFunction(() => !!window.__tp?.test.v1?.sandbox, null, { timeout: 60000 })
 		.then(() =>
 			A.page.evaluate(async () => {
 				const t0 = performance.now();
-				await window.__stores.sandbox.loadSandbox();
-				return window.__stores.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
+				await window.__tp.test.v1.sandbox.loadSandbox();
+				return window.__tp.test.v1.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
 			})
 		)
 		.catch((e) => String(e).slice(0, 120));

@@ -8,7 +8,7 @@ const h = require('./helpers.cjs');
 /** layers, the player sprite and the 2D camera, as one page sees them */
 const scene2d = (page) =>
 	page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let g;
 		s.objectsGroup.subscribe((x) => (g = x))();
 		const layers = g.children.filter((c) => c.userData?.layer2d).map((c) => ({ name: c.name, ...c.userData.layer2d }));
@@ -27,7 +27,7 @@ const scene2d = (page) =>
 const tree = (page) =>
 	page.evaluate(() => {
 		let g;
-		window.__stores.objectsGroup.subscribe((x) => (g = x))();
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 		const out = [];
 		g.traverse((o) => o !== g && out.push(o.type + ':' + o.name + (o.material?.map ? '[map ' + (o.material.map.image?.width ?? '?') + ']' : '')));
 		return out;

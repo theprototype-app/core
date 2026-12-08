@@ -145,7 +145,7 @@ h.run(async () => {
 		const s = /** @type {any} */ (window).__tp.test.v1;
 		const THREE = await s.THREE;
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const geos = [new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.SphereGeometry(0.3, 16, 12), new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16)];
 		const canvas = document.createElement('canvas');
 		canvas.width = canvas.height = 64;
@@ -208,7 +208,7 @@ h.run(async () => {
 		body.visible = false;
 		orig.add(body);
 		g.add(orig);
-		/** @type {any} */ (window).__stores.pokeScene?.();
+		/** @type {any} */ (window).__tp.test.v1.pokeScene?.();
 		s.commandsHandler.pokeScene?.();
 		// a Spawn node that copies the coin template (the scene graph)
 		const spawnId = 'lj-spawn';
@@ -220,7 +220,7 @@ h.run(async () => {
 			],
 			edges: [{ id: 'lj-e1', source: selId, sourceHandle: 'out', target: spawnId, targetHandle: 'source' }]
 		};
-		const st = /** @type {any} */ (window).__stores;
+		const st = /** @type {any} */ (window).__tp?.test.v1;
 		st.setActiveGraph?.('scene');
 		st.flowGraphs.update((all) => ({ ...all, scene: graph }));
 		st.flowNodes.set(graph.nodes);
@@ -245,7 +245,7 @@ h.run(async () => {
 	const peerObjects = (page) =>
 		page.evaluate(() => {
 			let g;
-			/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			const out = [];
 			g.traverse((o) => { if (o !== g) out.push({ uuid: o.uuid, name: o.name, visible: o.visible, parent: o.parent === g ? null : o.parent.uuid }); });
 			return out;
@@ -334,7 +334,7 @@ h.run(async () => {
 				if (r.on && r.all < 0) {
 					r.frames++;
 					let g;
-					w.__stores.objectsGroup.subscribe((v) => (g = v))();
+					w.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 					let n = 0;
 					g.traverse((o) => { if (wanted.has(o.uuid)) { n++; if (w.__ljG?.has(o.uuid) && !w.__ljSeen[o.uuid]) w.__ljSeen[o.uuid] = Date.now(); } });
 					const t = Math.round(performance.now() - r.t0);
@@ -500,7 +500,7 @@ h.run(async () => {
 		}
 		const graph = await B.page.evaluate(() => {
 			let g;
-			/** @type {any} */ (window).__stores.flowGraphs.subscribe((v) => (g = v))();
+			/** @type {any} */ (window).__tp.test.v1.flowGraphs.subscribe((v) => (g = v))();
 			return (g.scene?.nodes ?? []).map((n) => n.type);
 		});
 		h.check(graph.includes('spawn') && graph.includes('objectselector'), `${label}: B holds the spawner graph (${graph.join(',')})`);

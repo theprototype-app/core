@@ -10,13 +10,13 @@
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
 
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
-const laser = (page) => page.evaluate(() => window.__stores.vectorVR.laserPenDebug());
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
+const laser = (page) => page.evaluate(() => window.__tp.test.v1.vectorVR.laserPenDebug());
 const vectors = (page) =>
 	page.evaluate(
 		() =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const out = {};
 					g.traverse((o) => {
 						if (o.userData?.geometryParams?.gtype !== 'Vector') return;
@@ -58,9 +58,9 @@ h.run(async () => {
 	};
 
 	// ---- 1 arm ---------------------------------------------------------------------------------------
-	const ring = await A.page.evaluate(() => window.__stores.vrRadialMenu.ringEntries('vecshapes').map((e) => e.id));
+	const ring = await A.page.evaluate(() => window.__tp.test.v1.vrRadialMenu.ringEntries('vecshapes').map((e) => e.id));
 	h.check(ring.includes('vec:pen'), 'Add ▸ Shapes offers Pen');
-	await A.page.evaluate(() => window.__stores.vrControls.executeVRMenuAction('vec:pen'));
+	await A.page.evaluate(() => window.__tp.test.v1.vrControls.executeVRMenuAction('vec:pen'));
 	for (let i = 0; i < 40 && !(await laser(A.page).catch(() => ({}))).active; i++) await iwer.frames(A.page, 2);
 	let st = await laser(A.page);
 	h.check(st.active, 'the laser pen is armed');
@@ -68,12 +68,12 @@ h.run(async () => {
 	const n = rot(st.quat, [0, 0, 1]);
 	h.check(Math.abs(Math.hypot(st.origin[0] - head[0], st.origin[2] - head[2]) - 1.5) < 0.2 && Math.abs(n[1]) < 1e-6, `a work plane 1.5 m ahead, upright (${st.origin.map((v) => v.toFixed(2))})`);
 	h.check(n[0] * (head[0] - st.origin[0]) + n[2] * (head[2] - st.origin[2]) > 0, '...facing you');
-	const root = await A.page.evaluate(() => window.__stores.vrRadialMenu.ringEntries('root').map((e) => e.id));
+	const root = await A.page.evaluate(() => window.__tp.test.v1.vrRadialMenu.ringEntries('root').map((e) => e.id));
 	h.check(['vec:pen-finish', 'vec:pen-undo', 'vec:pen-off'].every((id) => root.includes(id)), 'the radial offers Finish path / Undo point / Pen off while armed');
 
 	// ---- 2 three points (the second a pulled handle), then close on the first -------------------------
 	const pts = [[-0.4, -0.2], [0, 0.3], [0.4, -0.2]];
-	const hd0 = await A.page.evaluate(() => window.__stores.vrControls.hapticDebug());
+	const hd0 = await A.page.evaluate(() => window.__tp.test.v1.vrControls.hapticDebug());
 	await aimAt(onPlane(st, ...pts[0]));
 	await iwer.tap(A.page, 'right', 'trigger');
 	await aimAt(onPlane(st, ...pts[1]));
@@ -90,7 +90,7 @@ h.run(async () => {
 	h.check(st.nodes.every((p, i) => Math.hypot(p.x - pts[i][0], p.y - pts[i][1]) < 0.03), 'each point lies where the laser met the plane');
 	h.check(st.nodes[1].smooth && Math.abs(st.nodes[1].ox - 0.15) < 0.04, `holding the trigger and pulling drags out a smooth handle (${st.nodes[1].ox.toFixed(2)} m)`);
 	h.check(st.ticks === 3, `one tick asked per point (${st.ticks})`);
-	const hd1 = await A.page.evaluate(() => window.__stores.vrControls.hapticDebug());
+	const hd1 = await A.page.evaluate(() => window.__tp.test.v1.vrControls.hapticDebug());
 	// QUESTIONS Q1 (answered): Edit stays silent — the ticks go through hapticPulse's gate and are swallowed there
 	h.check(hd1.pulses.length === hd0.pulses.length && hd1.suppressed - hd0.suppressed >= 3, `...and Edit stays silent: no pulse reached a controller (${hd1.suppressed - hd0.suppressed} swallowed)`);
 	const before = Object.keys(await vectors(A.page));
@@ -101,7 +101,7 @@ h.run(async () => {
 	const made = Object.keys(now).find((u) => !before.includes(u));
 	h.check(!!made && now[made].params.paths[0].closed && now[made].params.paths[0].nodes.length === 3, 'the trigger on the first point closes the path into a shape');
 	h.check((await undoDepth(A.page)) === depth + 1, 'the laser-drawn shape is ONE create entry');
-	h.check(!(await A.page.evaluate(() => new Promise((r) => window.__stores.selectedObjects.subscribe((s) => r(s.length))()))), 'the presses selected nothing behind the plane');
+	h.check(!(await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.selectedObjects.subscribe((s) => r(s.length))()))), 'the presses selected nothing behind the plane');
 	await h.eventually(() => vectors(B.page), (m) => m[made]?.params.paths[0].closed === true, 'B sees the laser-drawn shape');
 
 	// ---- 3 the grip carries the plane -----------------------------------------------------------------
@@ -117,7 +117,7 @@ h.run(async () => {
 	await iwer.frames(A.page, 3);
 	st = await laser(A.page);
 	h.check(Math.abs(st.origin[0] - o0[0] - 0.5) < 0.03 && Math.abs(st.origin[1] - o0[1] - 0.3) < 0.03, `the grip carries the plane with the hand (+${(st.origin[0] - o0[0]).toFixed(2)} x, +${(st.origin[1] - o0[1]).toFixed(2)} y)`);
-	h.check(!(await A.page.evaluate(() => window.__stores.vrControls.vrGrabbedUuids())).length, '...and grabbed no object');
+	h.check(!(await A.page.evaluate(() => window.__tp.test.v1.vrControls.vrGrabbedUuids())).length, '...and grabbed no object');
 
 	// ---- 4 an open path by Finish, then Pen off -------------------------------------------------------
 	await aimAt(onPlane(st, -0.3, 0));
@@ -126,11 +126,11 @@ h.run(async () => {
 	await iwer.tap(A.page, 'right', 'trigger');
 	const two = await laser(A.page);
 	h.check(two.points === 2, `two presses on the carried plane place two points (${two.points})`);
-	if (two.points !== 2) console.log('  laser diag: ' + JSON.stringify({ st, two, menu: await A.page.evaluate(() => new Promise((r) => window.__stores.vrMenuOpen?.subscribe?.((v) => r(v))?.() ?? r('n/a'))) }));
+	if (two.points !== 2) console.log('  laser diag: ' + JSON.stringify({ st, two, menu: await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.vrMenuOpen?.subscribe?.((v) => r(v))?.() ?? r('n/a'))) }));
 	const before2 = Object.keys(await vectors(A.page));
 	const ran = await A.page.evaluate(() => {
 		try {
-			window.__stores.vrControls.executeVRMenuAction('vec:pen-finish');
+			window.__tp.test.v1.vrControls.executeVRMenuAction('vec:pen-finish');
 			return 'ok';
 		} catch (e) {
 			return String(e);
@@ -141,10 +141,10 @@ h.run(async () => {
 	const open = Object.entries(await vectors(A.page)).find(([u]) => !before2.includes(u));
 	h.check(!!open && open[1].params.paths[0].closed === false && open[1].params.paths[0].nodes.length === 2, 'Finish path ends an open two-point path');
 	h.check(!!open && Math.abs(open[1].pos[0] - st.origin[0]) < 0.35 && Math.abs(open[1].pos[1] - st.origin[1]) < 0.2, '...drawn on the carried plane');
-	await A.page.evaluate(() => window.__stores.vrControls.executeVRMenuAction('vec:pen-off'));
+	await A.page.evaluate(() => window.__tp.test.v1.vrControls.executeVRMenuAction('vec:pen-off'));
 	for (let i = 0; i < 20 && (await laser(A.page)).active; i++) await iwer.frames(A.page, 2);
 	h.check(!(await laser(A.page)).active, 'Pen off disarms');
-	h.check(!(await A.page.evaluate(() => new Promise((r) => window.__stores.globalScene.subscribe((s) => r(!!s.getObjectByName('vector-work-plane')))()))), '...and the plane is gone');
+	h.check(!(await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalScene.subscribe((s) => r(!!s.getObjectByName('vector-work-plane')))()))), '...and the plane is gone');
 	const count = Object.keys(await vectors(A.page)).length;
 	await aimAt(onPlane(st, 0, 0));
 	await iwer.tap(A.page, 'right', 'trigger');

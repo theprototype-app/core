@@ -22,7 +22,7 @@ const SHEET_FN = `(async () => {
 /** @param {any} page @param {string} uuid */
 const spriteInfo = (page, uuid) =>
 	page.evaluate((uuid) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let group;
 		s.objectsGroup.subscribe((g) => (group = g))();
 		const o = group.getObjectByProperty('uuid', uuid);
@@ -51,7 +51,7 @@ h.run(async () => {
 
 	// ---- 1 a sprite sheet -----------------------------------------------------------------------
 	const uuid = await A.page.evaluate(async (sheetFn) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const id = s.commandsHandler.sceneCommand('/create Sprite');
 		await new Promise((r) => setTimeout(r, 200));
 		let group;
@@ -84,7 +84,7 @@ h.run(async () => {
 	h.check(frames.size >= 3 && [...frames].every((f) => f >= 0 && f <= 3), '1.6 the walk clip steps through frames 0..3 (' + JSON.stringify([...frames]) + ')');
 
 	// flip + a static frame
-	await A.page.evaluate((uuid) => window.__stores.sprite2dActions.setSpriteFor(uuid, { play: '', frame: 5, flipX: true }), uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.sprite2dActions.setSpriteFor(uuid, { play: '', frame: 5, flipX: true }), uuid);
 	await A.page.waitForTimeout(200);
 	info = await spriteInfo(A.page, uuid);
 	// frame 5 = col 1, row 1 (bottom row): x0 = 16/64, flipped -> offset x = 0.5, repeat x = -0.25
@@ -92,7 +92,7 @@ h.run(async () => {
 	h.check(info.repeat[0] === -0.25 && info.offset[0] === 0.5 && info.offset[1] === 0, '1.8 flipX mirrors the frame in place (offset ' + JSON.stringify(info.offset) + ' repeat ' + JSON.stringify(info.repeat) + ')');
 
 	// ---- 3 undo ---------------------------------------------------------------------------------
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await A.page.waitForTimeout(200);
 	info = await spriteInfo(A.page, uuid);
 	h.check(info.sprite.play === 'walk' && !info.sprite.flipX && info.status.clip === 'walk', '3.1 undo restores the previous sprite block in ONE step (' + JSON.stringify(info.sprite) + ')');
@@ -106,7 +106,7 @@ h.run(async () => {
 	// clock says, and the two clocks agree (so the frames agree up to the sampling latency)
 	const sample = (page) =>
 		page.evaluate((uuid) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			let g;
 			s.objectsGroup.subscribe((x) => (g = x))();
 			const o = g.getObjectByProperty('uuid', uuid);
@@ -131,13 +131,13 @@ h.run(async () => {
 	// sprites keep time by the SESSION clock (what Play Animation stamps are written in), so two
 	// peers agree exactly as well as the session clock does — its sync accuracy is the clock
 	// module's (sessionClock.js), measured here for the record, not owned by this suite
-	const offsets = await Promise.all([A, B].map((P) => P.page.evaluate(() => window.__stores.connectionState.sessionClockDebug?.() ?? null)));
+	const offsets = await Promise.all([A, B].map((P) => P.page.evaluate(() => window.__tp.test.v1.connectionState.sessionClockDebug?.() ?? null)));
 	const skew = skews.sort((x, y) => x - y)[Math.floor(skews.length / 2)];
 	h.check(onSession === 6, '4.5 each peer\'s sprite clock IS its session clock (' + onSession + '/6; peer-to-peer median skew ' + (skew * 1000).toFixed(0) + ' ms = the session clock\'s own sync error, ' + JSON.stringify(offsets) + ')');
 
 	// ---- 5 Play Animation drives a flipbook clip, its event + end pulse nodes, host AND peer -------
 	await A.page.evaluate((uuid) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const nh = s.nodesHandler;
 		s.flowGraphsCtl.createObjectGraph(uuid);
 		let peer;
@@ -164,21 +164,21 @@ h.run(async () => {
 	}, uuid);
 	const graphOn = (page) => page.evaluate((uuid) => {
 		let gs;
-		window.__stores.flowGraphs.subscribe((v) => (gs = v))();
+		window.__tp.test.v1.flowGraphs.subscribe((v) => (gs = v))();
 		return { nodes: gs?.[uuid]?.nodes?.length ?? 0, edges: gs?.[uuid]?.edges?.length ?? 0 };
 	}, uuid);
 	await h.eventually(() => graphOn(B.page), (g) => g.nodes === 6 && g.edges === 3, '5.0 (premise) the sprite\'s flow graph reached the peer', 15000);
 	const counts = (page) =>
 		page.evaluate(() => {
 			let v = {};
-			window.__stores.flowValues.subscribe((x) => (v = x))();
+			window.__tp.test.v1.flowValues.subscribe((x) => (v = x))();
 			return { lands: v['sp-lands'] ?? 0, ends: v['sp-ends'] ?? 0 };
 		});
 	const before5 = await Promise.all([counts(A.page), counts(B.page)]);
 	// record which clips each page shows, every animation frame, until the hand-over is done
 	const record = (page) =>
 		page.evaluate((uuid) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			window.__spSeen = [];
 			const t0 = performance.now();
 			const tick = () => {
@@ -192,7 +192,7 @@ h.run(async () => {
 			tick();
 		}, uuid);
 	await Promise.all([record(A.page), record(B.page)]);
-	await A.page.evaluate((uuid) => window.__stores.flowRuntime.fireObjectClick(uuid), uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.flowRuntime.fireObjectClick(uuid), uuid);
 	await A.page.waitForTimeout(4200);
 	const seen = await Promise.all([A.page.evaluate(() => window.__spSeen), B.page.evaluate(() => window.__spSeen)]);
 	const jumpFrames = (list) => list.filter((e) => e.clip === 'jump').map((e) => e.frame);
@@ -212,7 +212,7 @@ h.run(async () => {
 
 	// ---- 2 parallax -----------------------------------------------------------------------------
 	const par = await A.page.evaluate(async (uuid) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let group;
 		s.objectsGroup.subscribe((g) => (group = g))();
 		const THREE = s.THREE;
@@ -273,7 +273,7 @@ h.run(async () => {
 	if (asked) await accept.first().click();
 	const scene2d = (page) =>
 		page.evaluate(() => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			let g;
 			s.objectsGroup.subscribe((x) => (g = x))();
 			const layers = g.children.filter((c) => c.userData?.layer2d).map((c) => ({ name: c.name, z: c.position.z, ...c.userData.layer2d }));
@@ -325,7 +325,7 @@ h.run(async () => {
 	h.check(moved > 1 && lag.every((d) => d < 2.5), '6.5 Camera Follow 2D keeps the walking player in view (camera moved ' + moved.toFixed(2) + ' m, gaps ' + lag.map((d) => d.toFixed(2)).join(' ') + ')');
 	// pan the 2D view 6 m right: the far hills (parallax 0.3) are drawn 0.7 x 6 = 4.2 m along
 	const drawn = await A.page.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let g;
 		let controls;
 		s.objectsGroup.subscribe((x) => (g = x))();
@@ -344,14 +344,14 @@ h.run(async () => {
 	h.check(Math.abs(drawn.hillsX - drawn.viewX * 0.7) < 0.05 && Math.abs(drawn.skyX - drawn.viewX) < 0.05 && drawn.authored === 0, '6.6 panning the 2D view draws the hills at 0.7 x the view\'s x and the sky with the view (authored stays 0) (' + JSON.stringify(drawn) + ')');
 	// personal AO (Shaded + AO) stands down through the orthographic 2D view — halos, not depth
 	const aoChain = () => A.page.evaluate(() => (window.__postDebug?.().chain ?? []).filter((c) => /ao/.test(c)));
-	await A.page.evaluate(() => window.__stores.viewMode.set('shaded-ao'));
+	await A.page.evaluate(() => window.__tp.test.v1.viewMode.set('shaded-ao'));
 	await A.page.waitForTimeout(800);
 	const ao2d = await aoChain();
-	const postOk = await A.page.evaluate(() => window.__stores.viewModeCtl?.postSupported?.() ?? null);
+	const postOk = await A.page.evaluate(() => window.__tp.test.v1.viewModeCtl?.postSupported?.() ?? null);
 	h.check(ao2d.length === 0, '6.7b no AO pass through the 2D view, even in Shaded + AO (' + JSON.stringify(ao2d) + ')');
 	// leaving the 2D view hands the perspective controls back (rotate on), and the layers draw as authored
 	const back2d = await A.page.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const m = await import('/src/lib/sprite2d/view2d.js');
 		m.exit2dView();
 		await new Promise((r) => setTimeout(r, 600));
@@ -368,7 +368,7 @@ h.run(async () => {
 	const aoBack = await aoChain();
 	console.log('  info: AO chain back in perspective ' + JSON.stringify(aoBack) + ' (postSupported ' + postOk + ')');
 	if (postOk !== false) h.check(aoBack.length > 0, '6.8b back in perspective, Shaded + AO draws its AO again (' + JSON.stringify(aoBack) + ')');
-	await A.page.evaluate(() => window.__stores.viewMode.set('shaded'));
+	await A.page.evaluate(() => window.__tp.test.v1.viewMode.set('shaded'));
 	// the follow is LOCAL per peer (same graph, each peer's own player pose): the peer's camera
 	// keeps the peer's player in view, sampled together
 	const pb = [];

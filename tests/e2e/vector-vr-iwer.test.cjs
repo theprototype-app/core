@@ -6,12 +6,12 @@
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
 
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 const info = (page, uuid) =>
 	page.evaluate(
 		(uuid) =>
 			new Promise((resolve) => {
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g?.getObjectByProperty('uuid', uuid);
 					if (!o) return resolve(null);
 					o.updateMatrixWorld(true);
@@ -40,17 +40,17 @@ h.run(async () => {
 
 	// ---- 1 Add ▸ Shapes ▸ Star ------------------------------------------------
 	const entries = await A.page.evaluate(() => ({
-		add: window.__stores.vrRadialMenu.ringEntries('add').map((e) => e.id),
-		shapes: window.__stores.vrRadialMenu.ringEntries('vecshapes').map((e) => e.id)
+		add: window.__tp.test.v1.vrRadialMenu.ringEntries('add').map((e) => e.id),
+		shapes: window.__tp.test.v1.vrRadialMenu.ringEntries('vecshapes').map((e) => e.id)
 	}));
 	// 64-vector-edit: + Pen (the laser pen), so four shapes and the pen
 	h.check(entries.add.includes('nav:vecshapes') && entries.shapes.filter((id) => id.startsWith('vec:add:')).length === 4 && entries.shapes.includes('vec:pen'), 'the Add ring has Shapes ▸ with four shapes and the pen');
 	let depth = await undoDepth(A.page);
-	await A.page.evaluate(() => window.__stores.vrControls.executeVRMenuAction('vec:add:star'));
+	await A.page.evaluate(() => window.__tp.test.v1.vrControls.executeVRMenuAction('vec:add:star'));
 	await iwer.frames(A.page, 4);
 	// 64-vector restart: the radial rows are boot rows whose ACTIONS are a lazy chunk — wait for the star
 	const selectedStar = () =>
-		A.page.evaluate(() => new Promise((r) => window.__stores.selectedObject.subscribe((o) => r(o?.userData?.geometryParams?.gtype === 'Vector' ? o.uuid : null))()));
+		A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.selectedObject.subscribe((o) => r(o?.userData?.geometryParams?.gtype === 'Vector' ? o.uuid : null))()));
 	for (let i = 0; i < 40 && !(await selectedStar()); i++) await iwer.frames(A.page, 2);
 	const star = await selectedStar();
 	h.check(!!star, 'Shapes ▸ Star placed (and selected) a vector star');
@@ -61,10 +61,10 @@ h.run(async () => {
 	await h.eventually(() => info(B.page, star), (s) => !!s, 'B sees the star');
 
 	// ---- 2 Selected ▸ Extrude ------------------------------------------------------
-	const ring = await A.page.evaluate(() => window.__stores.vrRadialMenu.ringEntries('object').map((e) => e.id));
+	const ring = await A.page.evaluate(() => window.__tp.test.v1.vrRadialMenu.ringEntries('object').map((e) => e.id));
 	h.check(ring.includes('vec:extrude'), 'the Selected ring offers Extrude for a vector shape');
 	depth = await undoDepth(A.page);
-	await A.page.evaluate(() => window.__stores.vrControls.executeVRMenuAction('vec:extrude'));
+	await A.page.evaluate(() => window.__tp.test.v1.vrControls.executeVRMenuAction('vec:extrude'));
 	await iwer.frames(A.page, 3);
 	for (let i = 0; i < 40 && !((await info(A.page, star))?.depth > 0); i++) await iwer.frames(A.page, 2);
 	const solid = await info(A.page, star);
@@ -84,7 +84,7 @@ h.run(async () => {
 	depth = await undoDepth(A.page);
 	await iwer.button(A.page, 'right', 'squeeze', 1);
 	await iwer.frames(A.page, 4);
-	const held = await A.page.evaluate(() => window.__stores.vrControls.vrGrabbedUuids());
+	const held = await A.page.evaluate(() => window.__tp.test.v1.vrControls.vrGrabbedUuids());
 	h.check(held.includes(star), 'the grip holds the extruded star');
 	await iwer.pose(A.page, 'right', [hand[0] + 0.5, hand[1] + 0.2, hand[2]], { yaw, pitch: 0 });
 	await iwer.frames(A.page, 8);

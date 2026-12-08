@@ -105,18 +105,18 @@ function zipFor(id) {
 }
 
 async function installZip(page, id, file) {
-	await page.evaluate(() => window.__stores.modulesOpen.set(true));
+	await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(true));
 	await page.waitForTimeout(400);
 	await page.getByRole('tab', { name: /^User/ }).click();
 	await page.waitForTimeout(200);
 	await page.locator('#install-module-zip').setInputFiles({ name: id + '.zip', mimeType: 'application/zip', buffer: fs.readFileSync(file) });
 	const t0 = Date.now();
 	while (Date.now() - t0 < 30000) {
-		const ids = await page.evaluate(() => window.__stores.moduleSDK.loadedModules.map((m) => m.id));
+		const ids = await page.evaluate(() => window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id));
 		if (ids.includes(id)) break;
 		await page.waitForTimeout(250);
 	}
-	await page.evaluate(() => window.__stores.modulesOpen.set(false));
+	await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));
 	await page.waitForTimeout(300);
 }
 
@@ -138,7 +138,7 @@ async function probeGame(browser, game) {
 	try {
 		for (const m of game.modules || []) await installZip(page, m.id, zipFor(m.id));
 		await page.evaluate(async (arr) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const payload = await s.sessions.importSessionZip(new Uint8Array(arr).buffer);
 			if (payload) await s.sessions.requestLoadSession(payload.id);
 		}, Array.from(bytes));
@@ -151,7 +151,7 @@ async function probeGame(browser, game) {
 			// fake session cannot present — so the nearest desktop analogue of the XR render is
 			// the same scene with post + AO off and a direct frame (A8's no-composite path)
 			await page.evaluate(() => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				s.viewMode.set('shaded');
 				s.viewportOverrides.setRenderLayer('post', false);
 			});
@@ -164,11 +164,11 @@ async function probeGame(browser, game) {
 		let shadows = null;
 		if (CHECK)
 			shadows = await page.evaluate(() => {
-				const kept = !!window.__stores.shadowClaims?.shadowsKeptInXR?.();
-				window.__stores.lightParams.shadowQuality.set(kept ? 'high' : 'off');
+				const kept = !!window.__tp.test.v1.shadowClaims?.shadowsKeptInXR?.();
+				window.__tp.test.v1.lightParams.shadowQuality.set(kept ? 'high' : 'off');
 				return kept ? 'kept' : 'off';
 			});
-		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
+		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__tp.test.v1.isLocked.set(true)));
 		await page.waitForTimeout(1500);
 		const start = page.locator('#hud-layer button', { hasText: /^\W*(Play|Start)\b/i }).first();
 		let started = 'hud';
@@ -177,11 +177,11 @@ async function probeGame(browser, game) {
 		await page.waitForTimeout(500);
 		const state = await page.evaluate(() => {
 			let v;
-			window.__stores.gameState.gameState.subscribe((x) => (v = x))();
+			window.__tp.test.v1.gameState.gameState.subscribe((x) => (v = x))();
 			return v?.state ?? null;
 		});
 		if (state === 'menu') {
-			await page.evaluate(() => window.__stores.gameState.setGameState('playing'));
+			await page.evaluate(() => window.__tp.test.v1.gameState.setGameState('playing'));
 			started = started === 'hud' ? 'hud+shell' : 'shell';
 		}
 		if (WALK) await fx.stick(page, 'left', 0, -1);
@@ -401,10 +401,10 @@ else (async () => {
 		const p = await h.setupPage(browser, 'gpu');
 		const v = await p.page.evaluate(() => {
 			let r;
-			window.__stores.globalRenderer.subscribe((x) => (r = x))();
+			window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))();
 			const gl = r.getContext();
 			const ext = gl.getExtension('WEBGL_debug_renderer_info');
-			return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), app: window.__stores.version?.APP_VERSION ?? null };
+			return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), app: window.__tp.test.v1.version?.APP_VERSION ?? null };
 		});
 		await p.page.context().close();
 		return v;

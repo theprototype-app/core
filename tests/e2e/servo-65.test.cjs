@@ -23,7 +23,7 @@ const PARTS = (process.env.SERVO_PART || (OLD_URL ? 'main,old' : 'main')).split(
 /** in-page helpers (installed after every reload) */
 async function install(page) {
 	await page.evaluate(() => {
-		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__stores;
+		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__tp?.test.v1;
 		const get = (s) => new Promise((r) => s.subscribe(r)());
 		const byName = async (name) => (await get(t.objectsGroup)).getObjectByName(name);
 		const world = (o) => {

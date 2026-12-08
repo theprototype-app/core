@@ -8,7 +8,7 @@
 // Run: e2e-slot --dev <lane> <port> -- env APP_URL=https://localhost:<port>/ node tests/e2e/timeline-mix.test.cjs
 const h = require('./helpers.cjs');
 
-const seqOf = (page, id) => page.evaluate((sid) => window.__stores.sequences.sequenceOf(sid), id);
+const seqOf = (page, id) => page.evaluate((sid) => window.__tp.test.v1.sequences.sequenceOf(sid), id);
 async function until(fn, pred, ms = 15000) {
 	const end = Date.now() + ms;
 	let v = await fn();
@@ -26,11 +26,11 @@ h.run(async () => {
 	const pa = A.page;
 
 	// ---------- setup: a sequence with a dialogue track and a music track ----------
-	await pa.evaluate(() => window.__stores.timelineClose.set(false));
+	await pa.evaluate(() => window.__tp.test.v1.timelineClose.set(false));
 	await pa.locator('.tl-root').first().waitFor({ state: 'visible', timeout: 20000 });
 	await pa.locator('.tl-root button:has-text("New sequence")').click();
 	const ids = await pa.evaluate(() => {
-		const S = window.__stores.sequences;
+		const S = window.__tp.test.v1.sequences;
 		let sid;
 		S.activeSequence.subscribe((v) => (sid = v))();
 		S.updateSequence(sid, { duration: 8 });
@@ -45,7 +45,7 @@ h.run(async () => {
 	h.check(!!lineItem, `two sound tracks with an item each (${doc.tracks.map((t) => t.kind + ':' + t.items.length).join(', ')})`);
 
 	// ---------- 1. the sound's inspector ----------
-	await pa.evaluate(([id]) => window.__stores.sequencePlayer.scrubSequence(id, 2), [ids.sid]);
+	await pa.evaluate(([id]) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 2), [ids.sid]);
 	await pa.locator(`.tl-item[data-item-id="${lineItem.id}"]`).click({ position: { x: 30, y: 8 } });
 	const vol = pa.locator('#timeline-item-vol');
 	await vol.waitFor({ state: 'visible', timeout: 15000 });

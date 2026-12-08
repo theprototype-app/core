@@ -53,15 +53,15 @@ const sampleWebGL = (page) =>
 		return f;
 	}, SAMPLE_MS);
 
-const st = (page) => page.evaluate(() => { let s; window.__stores.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s; });
-const dbg = (page, reset) => page.evaluate(async (reset) => (await window.__stores.cinematicState.cinematicView()).cinematicDebug(reset), reset);
+const st = (page) => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s; });
+const dbg = (page, reset) => page.evaluate(async (reset) => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug(reset), reset);
 
 async function settle(page, ms = 4000) {
 	let last = -1;
 	for (let i = 0; i < 60; i++) {
 		const n = await page.evaluate(() => {
 			let g, c = 0;
-			window.__stores.objectsGroup.subscribe((v) => (g = v))();
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			g?.traverse(() => c++);
 			return c;
 		});
@@ -76,7 +76,7 @@ async function settle(page, ms = 4000) {
 async function load(page, slug) {
 	const one = () =>
 		page.evaluate(async (slug) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.sceneSwitch?.modulesOnOpen?.set('keep');
 			await s.sceneTemplates.loadTemplatesIndex(true);
 			let list;
@@ -96,11 +96,11 @@ async function load(page, slug) {
 }
 
 /** the camera the template set, pinned before every sample so each image is the same view */
-const camPose = (page) => page.evaluate(() => { let c; window.__stores.globalCamera.subscribe((v) => (c = v))(); return { p: c.position.toArray(), q: c.quaternion.toArray() }; });
+const camPose = (page) => page.evaluate(() => { let c; window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))(); return { p: c.position.toArray(), q: c.quaternion.toArray() }; });
 const pin = (page, pose) =>
 	page.evaluate((pose) => {
 		let c;
-		window.__stores.globalCamera.subscribe((v) => (c = v))();
+		window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))();
 		c.position.fromArray(pose.p);
 		c.quaternion.fromArray(pose.q);
 		c.updateMatrixWorld(true);
@@ -125,9 +125,9 @@ async function runScene(page, slug) {
 	save();
 	for (const quality of QUALITIES) {
 		const key = S.rows[quality] ? quality + '-' + Object.keys(S.rows).filter((k) => k.startsWith(quality)).length : quality;
-		await page.evaluate((qq) => window.__stores.cinematicState.setCinematicQuality(qq), quality);
+		await page.evaluate((qq) => window.__tp.test.v1.cinematicState.setCinematicQuality(qq), quality);
 		await pin(page, pose);
-		const on = await page.evaluate(() => window.__stores.cinematicState.setCinematic(true));
+		const on = await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
 		const s0 = await st(page);
 		if (s0.mode !== 'on') {
 			S.rows[key] = { error: 'did not come on: ' + JSON.stringify({ on, mode: s0.mode, why: s0.why, error: s0.error }) };
@@ -152,7 +152,7 @@ async function runScene(page, slug) {
 		row.x = row.median && S.rows.webgl.median ? +(row.median / S.rows.webgl.median).toFixed(2) : null;
 		S.rows[key] = row;
 		log(slug, key, JSON.stringify(row));
-		await page.evaluate(() => window.__stores.cinematicState.setCinematic(false));
+		await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(false));
 		await page.waitForTimeout(1500);
 		// the standard view after the trip: the same image as before it (the environment came back)
 		S.rows[key].after = { luma: await glLuma(page), shot: await shot(page, `${slug}-${key}-webgl-after`), switches: (await dbg(page, false)).switches.slice(-2) };
@@ -165,9 +165,9 @@ async function runScene(page, slug) {
 const glLuma = (page) =>
 	page.evaluate(() => {
 		let r, sc, c;
-		window.__stores.globalRenderer.subscribe((x) => (r = x))();
-		window.__stores.globalScene.subscribe((x) => (sc = x))();
-		window.__stores.globalCamera.subscribe((x) => (c = x))();
+		window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))();
+		window.__tp.test.v1.globalScene.subscribe((x) => (sc = x))();
+		window.__tp.test.v1.globalCamera.subscribe((x) => (c = x))();
 		r.render(sc, c);
 		const k = document.createElement('canvas');
 		k.width = 160;
@@ -203,9 +203,9 @@ const glLuma = (page) =>
 	let rc = 0;
 	try {
 		await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await page.waitForFunction(() => !!window.__stores?.cinematicState && !!window.__stores?.sceneTemplates, null, { timeout: 180000 });
+		await page.waitForFunction(() => !!window.__tp?.test.v1?.cinematicState && !!window.__tp?.test.v1?.sceneTemplates, null, { timeout: 180000 });
 		await page.waitForTimeout(3000);
-		result.offered = await page.evaluate(() => window.__stores.cinematicState.probeCinematic());
+		result.offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 		result.viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
 		if (!result.offered) throw new Error('the view is not offered here: ' + (await st(page)).why);
 		for (const slug of SCENES) await runScene(page, slug);

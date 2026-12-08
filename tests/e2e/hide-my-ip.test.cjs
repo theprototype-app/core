@@ -44,7 +44,7 @@ const typesOf = (list) => [...new Set(list.map(typeOf))].sort();
 const rtc = (peer, peerId) =>
 	peer.page.evaluate(async (remoteId) => {
 		let p;
-		window.__stores.peers.subscribe((v) => (p = v))();
+		window.__tp.test.v1.peers.subscribe((v) => (p = v))();
 		const pc = p?.connections?.[remoteId]?.peerConnection;
 		let pair = null;
 		if (pc) {
@@ -119,12 +119,12 @@ h.run(async () => {
 		// an edit still gets through
 		const scene = (peer) => peer.page.evaluate(() => {
 			let g;
-			window.__stores.objectsGroup.subscribe((v) => (g = v))();
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			return g.children.map((c) => c.uuid);
 		});
 		const before2 = (await scene(B)).length;
 		await A.page.evaluate(() => {
-			window.__stores.commandsHandler.sceneCommand('/create box');
+			window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
 		});
 		await A.page.keyboard.press('Escape');
 		await h.eventually(() => scene(B), (u) => u.length > before2, '2.9 an edit made behind the relay reaches the peer', 15000);
@@ -152,12 +152,12 @@ h.run(async () => {
 		const policy = () =>
 			E.page.evaluate(() => {
 				let p;
-				window.__stores.peers.subscribe((v) => (p = v))();
+				window.__tp.test.v1.peers.subscribe((v) => (p = v))();
 				return p.peer.options.config?.iceTransportPolicy ?? 'all';
 			});
 		await E.page.evaluate(() => {
-			window.__stores.settingsSection.set('privacy');
-			window.__stores.settingsOpen.set(true);
+			window.__tp.test.v1.settingsSection.set('privacy');
+			window.__tp.test.v1.settingsOpen.set(true);
 		});
 		const row = E.page.locator('#row-hide-my-ip');
 		await row.waitFor({ state: 'visible', timeout: 15000 });
@@ -182,15 +182,15 @@ h.run(async () => {
 		const F = await page('F', noRelay, true);
 		const G = await page('G', noRelay, false);
 		await F.page.evaluate(() => {
-			window.__stores.settingsSection.set('privacy');
-			window.__stores.settingsOpen.set(true);
+			window.__tp.test.v1.settingsSection.set('privacy');
+			window.__tp.test.v1.settingsOpen.set(true);
 		});
 		await h.eventually(
 			() => F.page.locator('#hide-my-ip-status').getAttribute('data-relay').catch(() => null),
 			(v) => v === 'no-relay',
 			'5.1 the row says there is no relay'
 		);
-		await F.page.evaluate(() => window.__stores.settingsOpen.set(false));
+		await F.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 		// 1.74's Invite-first pill shows the field after Join… (helpers.openDial knows every shape of it)
 		await (await h.openDial(F.page)).fill(G.id);
 		await F.page.getByRole('button', { name: 'Connect', exact: true }).click();

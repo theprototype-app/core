@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** page side: the synthetic scene + helpers on window.__t106 */
 const SETUP = () => {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	const T = s.THREE;
 	const read = (st) => {
 		let v;
@@ -274,13 +274,13 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: VIEW } });
 	const page = A.page;
 	await page.waitForFunction(
-		() => !!window.__stores?.THREE && !!window.__stores?.environment?.editRigComponent,
+		() => !!window.__tp?.test.v1?.THREE && !!window.__tp?.test.v1?.environment?.editRigComponent,
 		null,
 		{ timeout: 120000 }
 	);
 	await page.evaluate(SETUP);
 	await page.evaluate(
-		(sun) => window.__stores.environment.editRigComponent('sun', { position: sun }),
+		(sun) => window.__tp.test.v1.environment.editRigComponent('sun', { position: sun }),
 		SUN
 	);
 	await sleep(1500);
@@ -312,7 +312,7 @@ h.run(async () => {
 		});
 	const basic0 = await frame();
 	const setLevel = async (level) => {
-		await page.evaluate((l) => window.__stores.environment.setSceneShadowLevel(l), level);
+		await page.evaluate((l) => window.__tp.test.v1.environment.setSceneShadowLevel(l), level);
 		await sleep(2500); // the lazy chunk + programs
 	};
 	/** @type {Record<string, any>} */
@@ -391,7 +391,7 @@ h.run(async () => {
 		[6, 12, -6]
 	].entries()) {
 		await page.evaluate(
-			(p) => window.__stores.environment.editRigComponent('sun', { position: p }),
+			(p) => window.__tp.test.v1.environment.editRigComponent('sun', { position: p }),
 			sun
 		);
 		await sleep(900);
@@ -403,7 +403,7 @@ h.run(async () => {
 		);
 	}
 	await page.evaluate(
-		(sun) => window.__stores.environment.editRigComponent('sun', { position: sun }),
+		(sun) => window.__tp.test.v1.environment.editRigComponent('sun', { position: sun }),
 		SUN
 	);
 	await sleep(900);
@@ -459,7 +459,7 @@ h.run(async () => {
 		diff(basic0, basic1) <= floor + 0.005,
 		`Basic after Soft and Far draws today's Basic again (${(diff(basic0, basic1) * 100).toFixed(1)} % of samples, floor ${(floor * 100).toFixed(1)} %)`
 	);
-	const back = await page.evaluate(() => window.__stores.environment.drawnSceneShadowLevel());
+	const back = await page.evaluate(() => window.__tp.test.v1.environment.drawnSceneShadowLevel());
 	h.check(back === 'basic', 'back to Basic');
 
 	// 5. a small scene: Soft draws its full kernel and softer edges than Basic

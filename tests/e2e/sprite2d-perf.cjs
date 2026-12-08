@@ -20,7 +20,7 @@ const BASELINE_ONLY = process.env.BASELINE_ONLY === '1';
 const measure = (page, ms = 3000) =>
 	page.evaluate(async (ms) => {
 		let r;
-		window.__stores.globalRenderer.subscribe((v) => (r = v))();
+		window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
 		const session = r.xr.isPresenting ? r.xr.getSession() : null;
 		const raf = (cb) => (session ? session.requestAnimationFrame(cb) : requestAnimationFrame(cb));
 		await new Promise((ok) => setTimeout(ok, 1000));
@@ -51,7 +51,7 @@ async function setup(browser, label, opts = {}) {
 	const A = await h.setupPage(browser, label, { context: { viewport: { width: 1280, height: 800 } }, ...opts });
 	await h.answerRestore(A).catch(() => {});
 	await A.page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.objectActions?.deselectObject?.();
 		s.qualityGovernor.setAutoQuality(false);
 		s.qualityGovernor.governorForTest.reset();
@@ -66,7 +66,7 @@ const openTemplate = (page) =>
 		// images decode, the reconcile sizes the planes
 		for (let i = 0; i < 100; i++) {
 			let g;
-			window.__stores.objectsGroup.subscribe((x) => (g = x))();
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 			if (g?.getObjectByName('Player')?.material?.map?.image) break;
 			await new Promise((r) => setTimeout(r, 200));
 		}
@@ -77,7 +77,7 @@ const openTemplate = (page) =>
 /** CROWD sprites sharing one 4-frame sheet, each walking (autoplay) — a crowd row */
 const addCrowd = (page) =>
 	page.evaluate(async (CROWD) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const c = document.createElement('canvas');
 		c.width = 64;
 		c.height = 16;
@@ -114,7 +114,7 @@ h.run(async () => {
 	let page = D.page;
 	row('desktop', 'empty scene (baseline)', await measure(page));
 	if (BASELINE_ONLY) {
-		const loaded = await page.evaluate(() => window.__stores.sprite2dTick?.sprite2dRuntimeLoaded?.() ?? null);
+		const loaded = await page.evaluate(() => window.__tp.test.v1.sprite2dTick?.sprite2dRuntimeLoaded?.() ?? null);
 		console.log('  (baseline only; sprite runtime loaded: ' + loaded + ')');
 	}
 	if (!BASELINE_ONLY) {
@@ -134,7 +134,7 @@ h.run(async () => {
 	page = Q.page;
 	await iwer.enter(page);
 	await iwer.pose(page, 'head', [0, 1, 14], { yaw: 0 });
-	await page.evaluate(() => window.__stores.qualityGovernor.governorForTest.reset());
+	await page.evaluate(() => window.__tp.test.v1.qualityGovernor.governorForTest.reset());
 	row('quest', 'empty scene (baseline)', await measure(page));
 	if (!BASELINE_ONLY) {
 	h.check(await openTemplate(page), 'quest: the 2D template opened');
@@ -144,7 +144,7 @@ h.run(async () => {
 	await addCrowd(page);
 	await iwer.frames(page, 30);
 	row('quest', `2D template + ${CROWD} animated sprites`, await measure(page));
-	const xr = await page.evaluate(() => window.__stores.sprite2d.sprite2dDebug());
+	const xr = await page.evaluate(() => window.__tp.test.v1.sprite2d.sprite2dDebug());
 	h.check(xr.xr && xr.sprites >= CROWD, 'quest: the sprites tick inside the XR session, parallax off in the headset (' + JSON.stringify({ xr: xr.xr, sprites: xr.sprites, layers: xr.layers }) + ')');
 
 	}

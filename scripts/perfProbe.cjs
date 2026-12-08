@@ -9,7 +9,7 @@
 
 /** In-page: start the recorder (render wrapper + rAF frame times). */
 function startRecorder() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	let r;
 	s.globalRenderer.subscribe((v) => (r = v))();
 	// perFrame: [calls, triangles] summed over every render() of ONE display frame (34 B2)
@@ -46,7 +46,7 @@ function startRecorder() {
 
 /** In-page: stop the recorder and read the scene. */
 function readScene() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	const rec = window.__perfRec;
 	if (!rec) throw new Error('the recorder is gone (did the page reload?)');
 	rec.stop();
@@ -197,7 +197,7 @@ async function settleLod(page, timeoutMs = 45000) {
 	while (Date.now() - t0 < timeoutMs) {
 		pending = await page
 			.evaluate(() => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				const auto = s.lod?.lodStats?.().meshes?.filter((m) => m.levels === null).length ?? 0;
 				const groups = (s.lodGroup?.lodGroupStats?.() ?? []).reduce((n, g) => n + g.levels.filter((l) => l.status === 'loading').length, 0);
 				return auto + groups;
@@ -215,10 +215,10 @@ async function settleLod(page, timeoutMs = 45000) {
  * (an `animRef` door fetches its GLB after packRefsSettled resolves: a SwiftShader run counted the
  * Tavern's spawn view 5 calls light before this) @param {any} page */
 async function settleScene(page) {
-	await page.evaluate(() => window.__stores.packRefs?.packRefsSettled?.()).catch(() => {});
+	await page.evaluate(() => window.__tp.test.v1.packRefs?.packRefsSettled?.()).catch(() => {});
 	const t0 = Date.now();
 	while (Date.now() - t0 < 60000) {
-		const busy = await page.evaluate(() => !!window.__stores.sceneLoader?.loading?.()).catch(() => false);
+		const busy = await page.evaluate(() => !!window.__tp.test.v1.sceneLoader?.loading?.()).catch(() => false);
 		if (!busy) break;
 		await page.waitForTimeout(250);
 	}
@@ -228,7 +228,7 @@ async function settleScene(page) {
 		const sig = await page
 			.evaluate(() => {
 				let g;
-				window.__stores.objectsGroup.subscribe((v) => (g = v))();
+				window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 				let meshes = 0;
 				let verts = 0;
 				g?.traverse((o) => {

@@ -33,7 +33,7 @@ const motorInit = [
 ];
 
 const vib = (page) => page.evaluate(() => window.__vib.splice(0));
-const debug = (page) => page.evaluate(() => window.__stores.uiHaptics.uiHapticsDebug());
+const debug = (page) => page.evaluate(() => window.__tp.test.v1.uiHaptics.uiHapticsDebug());
 const flat = (/** @type {any} */ p) => JSON.stringify(Array.isArray(p) ? p : [p]);
 
 /** Settings ▸ Touch controls, on whatever layout the page has */
@@ -76,7 +76,7 @@ h.run(async () => {
 	const cdp = await page.context().newCDPSession(page);
 	await openTouchSettings(page);
 	const card = await page.evaluate(() => ({
-		level: window.__stores.uiHaptics.uiHapticsDebug().prefs.level,
+		level: window.__tp.test.v1.uiHaptics.uiHapticsDebug().prefs.level,
 		levels: [...document.querySelectorAll('#touch-feedback-level button')].map((b) => b.textContent?.trim()),
 		kinds: ['buttons', 'values', 'snap', 'gestures'].map((k) => !!document.querySelector('#touch-feedback-' + k)),
 		tryIt: !!document.querySelector('#touch-feedback-try'),
@@ -89,7 +89,7 @@ h.run(async () => {
 
 	console.log('\n=== 2. a touch drag of the Try it slider ===');
 	await vib(page);
-	await page.evaluate(() => window.__stores.uiHaptics.resetUiHapticsDebug());
+	await page.evaluate(() => window.__tp.test.v1.uiHaptics.resetUiHapticsDebug());
 	// from the middle (5) to past the right end, then all the way past the left end
 	await touchDrag(page, cdp, '#touch-feedback-try', 0.5, 1.1, 20, 1000);
 	await touchDrag(page, cdp, '#touch-feedback-try', 1, -0.1, 40, 2000);

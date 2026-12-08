@@ -32,7 +32,7 @@ const build = async (page) =>
 		const THREE = await s.THREE;
 		const ch = await s.commandsHandler;
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		ch.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 400));
 		g.children[g.children.length - 1].name = 'Made Box 1';
@@ -66,7 +66,7 @@ const build = async (page) =>
 		body.visible = false;
 		orig.add(body);
 		g.add(orig);
-		const st = /** @type {any} */ (window).__stores;
+		const st = /** @type {any} */ (window).__tp?.test.v1;
 		const graph = { nodes: [{ id: 'cx-sel', type: 'objectselector', position: { x: 0, y: 0 }, data: {} }], edges: [] };
 		st.flowGraphs.update((all) => ({ ...all, scene: graph }));
 		st.flowNodes.set(graph.nodes);
@@ -77,11 +77,11 @@ const build = async (page) =>
 const objects = (page) =>
 	page.evaluate(() => {
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const out = [];
 		g.traverse((o) => { if (o !== g) out.push({ uuid: o.uuid, name: o.name, visible: o.visible }); });
 		let graphs;
-		/** @type {any} */ (window).__stores.flowGraphs.subscribe((v) => (graphs = v))();
+		/** @type {any} */ (window).__tp.test.v1.flowGraphs.subscribe((v) => (graphs = v))();
 		return { list: out, nodes: (graphs.scene?.nodes ?? []).length };
 	});
 

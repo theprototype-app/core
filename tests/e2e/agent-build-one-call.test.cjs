@@ -297,7 +297,7 @@ h.run(async () => {
 		);
 		// the receivers' rate gate (peerRateGate: Normal, 600 at once, 120 a second) refused nothing: the build paced
 		// itself (peerRateLimit.sendPacer). Without the pacing a receiver silently dropped the tail of the 50 groups.
-		const rateRefused = (page) => page.evaluate(() => window.__stores?.peerRateGate?.rateGateStats?.()?.refused ?? -1);
+		const rateRefused = (page) => page.evaluate(() => window.__tp?.test.v1?.peerRateGate?.rateGateStats?.()?.refused ?? -1);
 		const [rA, rC] = [await rateRefused(A.page), await rateRefused(C.page)];
 		h.check(rA === 0 && rC === 0, '13. no receiver refused an edit of the build (rate gate): host ' + rA + ', peer ' + rC);
 		// wire-info-batch: base sent 222 envelopes + 200 notes; now the envelopes are only the paced chunks, and ONE note

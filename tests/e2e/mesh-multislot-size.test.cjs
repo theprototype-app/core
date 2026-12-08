@@ -31,7 +31,7 @@ const read = (peer, uuid) =>
 		const s = /** @type {any} */ (window).__tp.test.v1;
 		const THREE = await s.THREE;
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const o = g.getObjectByProperty('uuid', u);
 		if (!o) return { found: false };
 		const geometry = o.geometry;
@@ -89,7 +89,7 @@ const read = (peer, uuid) =>
 const has = (peer, uuid) =>
 	peer.page.evaluate((u) => {
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		return { found: !!g.getObjectByProperty('uuid', u) };
 	}, uuid);
 const sendErrors = (/** @type {any} */ peer) =>
@@ -128,7 +128,7 @@ h.run(async () => {
 			const s = /** @type {any} */ (window).__tp.test.v1;
 			const THREE = await s.THREE;
 			let g;
-			/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			/** @type {Record<string, string>} */
 			const out = {};
 			sizes.forEach((/** @type {any} */ [key, w, hh], /** @type {number} */ i) => {

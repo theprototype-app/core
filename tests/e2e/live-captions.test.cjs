@@ -31,8 +31,8 @@ async function until(fn, timeout = 10000, every = 300) {
 	return v;
 }
 
-const live = (page) => page.evaluate(() => window.__stores.liveCaptions.liveCaptionsDebug());
-const capture = (page) => page.evaluate(() => window.__stores.liveCaptionCapture?.liveCaptureDebug() ?? null);
+const live = (page) => page.evaluate(() => window.__tp.test.v1.liveCaptions.liveCaptionsDebug());
+const capture = (page) => page.evaluate(() => window.__tp.test.v1.liveCaptionCapture?.liveCaptureDebug() ?? null);
 const screenLines = (page) => page.evaluate(() => [...document.querySelectorAll('#game-captions [data-caption-source="live"]')].map((p) => p.textContent.trim()));
 
 h.run(async () => {
@@ -40,14 +40,14 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 } } });
 	const B = await h.setupPageQuiet(browser, 'B', [A], { context: { viewport: { width: 1280, height: 800 } }, init: iwer.initScript() });
 	await h.connect(B, A);
-	const nameOf = async (page, id) => page.evaluate((id) => { let v; window.__stores.userdata.subscribe((x) => (v = x))(); return v.find((u) => u[0] === id)?.[1] ?? null; }, id);
+	const nameOf = async (page, id) => page.evaluate((id) => { let v; window.__tp.test.v1.userdata.subscribe((x) => (v = x))(); return v.find((u) => u[0] === id)?.[1] ?? null; }, id);
 	// the harness names nobody: the Users list, the overlay and the VR strip all say "Peer" then
 	const bName = (await nameOf(A.page, B.id)) || 'Peer';
 
 	// A gets a local engine (the Captions module's seam), B none
 	await A.page.evaluate(() => {
 		window.__liveJobs = [];
-		window.__stores.captionEngines.registerCaptionEngine({
+		window.__tp.test.v1.captionEngines.registerCaptionEngine({
 			id: 'test-local',
 			label: 'Test engine',
 			local: true,
@@ -71,10 +71,10 @@ h.run(async () => {
 	await B.page.mouse.click(5, 5);
 	await B.page.evaluate(async () => {
 		let on;
-		window.__stores.voiceChat.micActive.subscribe((x) => (on = x))();
-		if (!on) await window.__stores.voiceChat.toggleMic();
+		window.__tp.test.v1.voiceChat.micActive.subscribe((x) => (on = x))();
+		if (!on) await window.__tp.test.v1.voiceChat.toggleMic();
 	});
-	const gotStream = await until(() => A.page.evaluate((id) => { let v; window.__stores.voiceChat.remoteStreams.subscribe((x) => (v = x))(); return !!v[id]; }, B.id), 20000);
+	const gotStream = await until(() => A.page.evaluate((id) => { let v; window.__tp.test.v1.voiceChat.remoteStreams.subscribe((x) => (v = x))(); return !!v[id]; }, B.id), 20000);
 	h.check(!!gotStream, '2.0 A receives B\'s voice (fake mic)');
 	await A.page.waitForTimeout(2500);
 	const quiet = await capture(A.page);
@@ -83,7 +83,7 @@ h.run(async () => {
 
 	// ---------- 3. B allows it (the real toggle) ----------
 	await B.page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.settingsOpen.set(false);
 		s.settingsSection.set('accessibility');
 		s.settingsOpen.set(true);
@@ -93,15 +93,15 @@ h.run(async () => {
 	if (SHOTS) {
 		fs.mkdirSync(SHOTS, { recursive: true });
 		for (const theme of ['dark', 'light']) {
-			await B.page.evaluate((t) => window.__stores.themes.theme.set(t), theme);
+			await B.page.evaluate((t) => window.__tp.test.v1.themes.theme.set(t), theme);
 			await B.page.waitForTimeout(250);
 			await B.page.locator('#row-live-consent').screenshot({ path: path.join(SHOTS, `06-live-settings-${theme}.png`) }).catch(() => {});
 		}
-		await B.page.evaluate(() => window.__stores.themes.theme.set('dark'));
+		await B.page.evaluate(() => window.__tp.test.v1.themes.theme.set('dark'));
 	}
 	await B.page.locator('#live-caption-consent').click();
 	h.check((await live(B.page)).consent === true, '3.0 B presses "Let others caption my voice" in Settings ▸ Accessibility');
-	await B.page.evaluate(() => window.__stores.settingsOpen.set(false));
+	await B.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	const cc = await until(async () => {
 		await A.page.evaluate(() => document.querySelector('#peers-popover') || document.querySelector('#peers-trigger')?.click());
 		await A.page.waitForTimeout(300);
@@ -125,7 +125,7 @@ h.run(async () => {
 	h.check(!!heardB, `3.3 the relayed line reaches B's own screen ("${heardB}")`);
 	const under = await until(() => A.page.evaluate((id) => {
 		let scene;
-		window.__stores.globalScene.subscribe((x) => (scene = x))();
+		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
 		const g = scene?.getObjectByName(id + '-caption');
 		const t = g?.children?.find((c) => typeof c.text === 'string');
 		return g ? { text: t?.text ?? null } : null;
@@ -133,7 +133,7 @@ h.run(async () => {
 	h.check(!!under && /^heard /.test(under.text ?? ''), `3.4 the line hangs at B's avatar in A's world (${JSON.stringify(under)})`);
 	const label = await A.page.evaluate((id) => {
 		let scene;
-		window.__stores.globalScene.subscribe((x) => (scene = x))();
+		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
 		const g = scene?.getObjectByName(id + '-label');
 		return g?.children?.find((c) => typeof c.text === 'string')?.text ?? null;
 	}, B.id);
@@ -143,8 +143,8 @@ h.run(async () => {
 	const strip = await until(async () => {
 		await iwer.frames(B.page, 4);
 		return B.page.evaluate(() => {
-			const s = window.__stores.gameKit.vrGamePanel.vrGameSurface('vr-game-captions');
-			const caps = window.__stores.gameKit.vrGamePanel.vrGamePanelFrame({ hands: [null, null] }).captions;
+			const s = window.__tp.test.v1.gameKit.vrGamePanel.vrGameSurface('vr-game-captions');
+			const caps = window.__tp.test.v1.gameKit.vrGamePanel.vrGamePanelFrame({ hands: [null, null] }).captions;
 			return s?.mesh.visible && caps.some((c) => / heard /.test(' ' + c)) ? caps : null;
 		});
 	}, 15000, 500);
@@ -154,7 +154,7 @@ h.run(async () => {
 	// ---------- 4. no words in anybody's mouth ----------
 	const spoof = await B.page.evaluate((aid) => {
 		let p;
-		window.__stores.peers.subscribe((x) => (p = x))();
+		window.__tp.test.v1.peers.subscribe((x) => (p = x))();
 		p.send({ type: 'livecap', op: 'line', speaker: aid, text: 'spoofed words', id: 99 });
 		return true;
 	}, A.id);
@@ -162,7 +162,7 @@ h.run(async () => {
 	h.check(spoof && !(await live(A.page)).lines.some((l) => l.text === 'spoofed words'), '4.1 a line about A (who does not consent) from B is dropped on A');
 
 	// ---------- 5. withdrawal ----------
-	await B.page.evaluate(() => window.__stores.liveCaptions.liveCaptionConsent.set(false));
+	await B.page.evaluate(() => window.__tp.test.v1.liveCaptions.liveCaptionConsent.set(false));
 	const stopped = await until(async () => {
 		const c = await capture(A.page);
 		return c && !c.running && c.ears.length === 0 ? c : null;

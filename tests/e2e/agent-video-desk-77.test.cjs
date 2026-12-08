@@ -79,7 +79,7 @@ h.run(async () => {
 		h.check(cap?.items?.[0]?.text === 'Hello there' && cap.items[0].speaker === 'Ana', '1. the host holds the caption cue with its speaker: ' + short(cap?.items));
 		h.check(ttl?.items?.[0]?.preset === 'lower' && ttl.items[0].sub === 'a short film' && ttl.items[0].trans?.kind === 'fade', '1. ...and the lower third with its fade in: ' + short(ttl?.items));
 		const sub = await A.page.evaluate(async (id) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.sequencePlayer.scrubSequence(id, 1);
 			await new Promise((r) => setTimeout(r, 300));
 			let lines;

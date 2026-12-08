@@ -29,7 +29,7 @@ const state = (page) =>
 		const t = window.__tp.test.v1;
 		let tc;
 		t.TControls?.subscribe?.((v) => (tc = v))?.();
-		if (!tc) window.__stores.TControls?.subscribe?.((v) => (tc = v))?.();
+		if (!tc) window.__tp.test.v1.TControls?.subscribe?.((v) => (tc = v))?.();
 		return {
 			view: window.__view2dDebug?.() ?? null,
 			loaded: t.sprite2dTick.sprite2dRuntimeLoaded(),
@@ -151,7 +151,7 @@ h.run(async () => {
 		let oc;
 		window.__tp.test.v1.orbitControls.subscribe((v) => (oc = v))();
 		// nothing selected (New layer left its group selected, and a touch on its gizmo moves the group, not the view)
-		window.__stores.objectActions?.deselectObject?.();
+		window.__tp.test.v1.objectActions?.deselectObject?.();
 		const r = oc.domElement.getBoundingClientRect();
 		// off-centre: the middle of the view is where a selected object's gizmo would sit
 		return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.35 };

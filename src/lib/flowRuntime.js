@@ -2690,11 +2690,10 @@ function playerCodeSettings(node, settings, time) {
 	return /** @type {T} */ (merged.settings);
 }
 
-/** 78-int (1.64): the F11 default walker is OFF for 1.64 — on rapier's character controller it rested 1-3 cm and at
- * times up to ~30 cm under the floor (u2 avatar-feet, walker-step-off), so walk mode with no controller node keeps
- * 1.63's eye-height pin. The rest of F11 stays (an all-static level still runs its world on Play). Back on with the
- * fix-batch card "default walker on the KCC" */
-const DEFAULT_WALKER_ON = false;
+/** 78-int (1.64) held the F11 default walker back (on rapier's character controller it rested 1-3 cm off the floor and
+ * at times under it). walker-feet-above-ground (1.96): the walker's feet now stand on the ground (charController's rest
+ * gap) and the default walker is ON for a scene whose `play.walker` is set — every new scene; a scene saved before
+ * keeps 1.63's eye-height pin (scenePhysics NEW_SCENE_PHYSICS) */
 /** 78 F11: the default walker's settings — a standing person, the built-in speed */
 const DEFAULT_WALKER = Object.freeze({ mode: /** @type {'walk'} */ ('walk'), speed: DEFAULT_FLY_SPEED, jumpHeight: 1.1, gravity: true });
 /** the play camera's base group height (Player.svelte): play.eyeHeight is LOCAL to it */
@@ -2710,7 +2709,6 @@ const PLAY_BASE_Y = 0.9;
  * `sourceNodeId: 'default'` marks it. @returns {any}
  */
 function defaultWalker() {
-	if (!DEFAULT_WALKER_ON) return null;
 	if (get(isLocked) !== true || !playSettingsRef || !physicsRef?.isInitiator?.()) return null;
 	/** @type {any} */
 	const scene = get(globalScene);
@@ -2718,7 +2716,7 @@ function defaultWalker() {
 	try {
 		if (playSettingsRef.playPublishers(scene).length) return null;
 		const play = playSettingsRef.resolvePlaySettings(scene);
-		if (!play.grounded) return null;
+		if (!play.grounded || !play.walker) return null;
 		const eye = Number(play.eyeHeight);
 		return { ...DEFAULT_WALKER, eyeHeight: (Number.isFinite(eye) ? eye : 0.8) + PLAY_BASE_Y, sourceNodeId: 'default' };
 	} catch {

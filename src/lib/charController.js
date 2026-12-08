@@ -336,6 +336,10 @@ let physicsPrimed = false;
  * set when the capsule is built — the flag lives on the lazily loaded RAPIER module)
  * @type {number | undefined} */
 let sensorsExcluded = undefined;
+/** 197-walker-hidden: which colliders are there for the player (physics' `solid` of the world the capsule is in: a
+ * hidden or deleted object's collider is not; sim/playerSolid.js). Undefined = every collider (the query world holds
+ * no hidden object at all). Set with the capsule, every frame. @type {((collider: any) => boolean) | undefined} */
+let solid = undefined;
 let capsuleKey = '';
 
 /** The live world + rapier module, or null when no simulation is running. Primed
@@ -386,6 +390,7 @@ function ensureCapsule(rt, eyeHeight) {
 	const RAPIER = rt.RAPIER;
 	if (!world || !RAPIER) return null;
 	if (capsuleWorld && world !== capsuleWorld) dropCapsule();
+	solid = typeof rt.solid === 'function' ? rt.solid : undefined; // 197-walker-hidden
 	// total capsule height = 2*half + 2*radius, so it spans feet -> eye
 	const half = Math.max(0.05, eyeHeight / 2 - CAPSULE_RADIUS);
 	const key = CAPSULE_RADIUS + '|' + half.toFixed(3);
@@ -442,7 +447,7 @@ function surfaceUnder(world, RAPIER, x, feet, z, drop) {
 	try {
 		const up = 0.05;
 		// mac-walker-upkick-2: the SAME ray, with the hit's normal and collider for the up-kick cap (castRay's cost + a normal)
-		const hit = world.castRayAndGetNormal(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
+		const hit = world.castRayAndGetNormal(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule, undefined, solid);
 		if (!hit) return null;
 		under.collider = hit.collider;
 		under.ny = Number(hit.normal?.y ?? 1);
@@ -532,6 +537,47 @@ const _noTurn = { x: 0, y: 0, z: 0, w: 1 };
 const startLifts = { checks: 0, lifted: 0, last: 0 };
 const _down = { x: 0, y: -1, z: 0 };
 
+// walker-feet-above-ground — THE FEET THE PLAYER SEES STAND ON THE GROUND. Rapier's character controller rests the
+// capsule a skin (SKIN, 2 cm) over a flat floor, and on a slope its round bottom touches up-hill of the point under
+// its centre, so the capsule's lowest point floats (r + skin) / ny - r over the ground there: 7 cm on 30 degrees, 12 cm
+// on 40; down a stair it rests on the edge above the tread the centre is over. The camera, the feet on the wire and
+// the third-person body all read eye - eyeHeight, so the walker's character stood that far over the ground. The
+// physics keeps its capsule exactly where it was; only what the walker HANDS BACK (the eye, `feet`) stands lower by
+// the gap between the capsule and the ground straight under its centre, eased so a stair edge does not jolt the
+// view. The next frame adds the same gap back to the feet it is given, so the capsule never moves for it.
+/** the largest capsule-to-ground gap the walker presents as standing on the ground (m): a 50 degree slope's 0.2 m and
+ * a stair's edge; more than this is air */
+export const REST_GAP_MAX = 0.25;
+/** how fast the presented gap follows the measured one (1/s): ~50 ms, a stair edge eases, standing still is exact */
+const REST_GAP_RATE = 20;
+/** the presented gap now (m, >= 0): eye and feet handed back stand this far under the capsule's bottom */
+let restGap = 0;
+/** where the walker last handed the feet back (world), to tell its own next frame from a teleport @type {number[] | null} */
+let restGapAt = null;
+
+/**
+ * walker-feet-above-ground: the gap the walker should present (pure; exported for the unit test). Grounded and the
+ * ground straight under the capsule's centre found within REST_GAP_MAX under its bottom = that gap; else 0 (in the
+ * air, over nothing, a capsule already at or under the ground).
+ * @param {number} feet the capsule's bottom (m) @param {number | null} ground the surface under its centre @param {boolean} onGround
+ * @returns {number}
+ */
+export function restGapTarget(feet, ground, onGround) {
+	if (!onGround || ground === null || !Number.isFinite(ground)) return 0;
+	const gap = feet - ground;
+	return gap > 0 && gap <= REST_GAP_MAX ? gap : 0;
+}
+
+/**
+ * walker-feet-above-ground: one frame of the presented gap following its target (pure). Eases at REST_GAP_RATE;
+ * within 1 mm it lands on the target.
+ * @param {number} gap @param {number} target @param {number} dt seconds @returns {number}
+ */
+export function easeRestGap(gap, target, dt) {
+	const next = gap + (target - gap) * (1 - Math.exp(-REST_GAP_RATE * Math.max(0, dt)));
+	return Math.abs(next - target) < 1e-3 ? target : next;
+}
+
 /**
  * mac-sun-creep — A WALKER THAT STARTS INSIDE A FLOOR STANDS ON IT AT ONCE. rapier's character controller does climb
  * out of a collider it starts inside, but only by its normal nudge (1e-4 m) per sweep: the Tavern spawn has the feet at
@@ -541,14 +587,15 @@ const _down = { x: 0, y: -1, z: 0 };
  * @param {any} world @param {any} collider the walker's capsule (excluded from its own query)
  * @param {{x: number, y: number, z: number}} centre where the capsule's centre starts
  * @param {number} offset the controller's skin @param {number} [flags] @param {number} [groups]
+ * @param {(collider: any) => boolean} [solid] 197-walker-hidden: which colliders are there for the player
  * @returns {number} how far to lift the feet (0 = nothing to climb out of, or a wall)
  */
-export function startLift(world, collider, centre, offset, flags, groups) {
+export function startLift(world, collider, centre, offset, flags, groups, solid) {
 	const shape = collider.shape;
-	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider)) return 0;
+	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
 	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
-	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider)) return 0;
-	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider);
+	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider, undefined, solid);
 	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
 }
 
@@ -632,8 +679,12 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	const eyeHeight = Math.max(0.1, Number(height) || 1.7);
 	const useGravity = opts.gravity !== false;
 	const g = Math.abs(Number(get(sceneGravity)) || 9.81);
-	_worldPos.set(feetPos.x, feetPos.y + eyeHeight, feetPos.z);
-	let feet = feetPos.y;
+	// walker-feet-above-ground: the feet handed in are the PRESENTED feet (last frame's capsule bottom less its rest gap);
+	// a teleport (a spawn, a respawn, Play here) starts from the feet it was given, with no gap
+	if (restGapAt && Math.hypot(restGapAt[0] - feetPos.x, restGapAt[1] - feetPos.y, restGapAt[2] - feetPos.z) > START_JUMP) restGap = 0;
+	const gapIn = restGap;
+	_worldPos.set(feetPos.x, feetPos.y + gapIn + eyeHeight, feetPos.z);
+	let feet = feetPos.y + gapIn;
 
 	// mac-play-stop-walls: a world the app stopped holds the player — no step, nothing integrated
 	if (get(worldHold)) {
@@ -643,7 +694,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 		const previous = get(walkerState);
 		if (previous.source !== 'held' || Math.abs(previous.ground - feet) > 1e-4)
 			walkerState.set({ vy: 0, grounded: previous.grounded, ground: feet, source: 'held' });
-		return { dx: 0, dy: 0, dz: 0, feet, grounded: previous.grounded, vy: 0, source: 'held' };
+		return { dx: 0, dy: 0, dz: 0, feet: feet - gapIn, grounded: previous.grounded, vy: 0, source: 'held' };
 	}
 
 	if (waitingForWorld(physicsRuntime())) {
@@ -654,7 +705,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 		const held = { vy: 0, grounded: false, ground: feet, source: /** @type {'wait'} */ ('wait') };
 		const previous = get(walkerState);
 		if (previous.source !== 'wait' || Math.abs(previous.ground - feet) > 1e-4) walkerState.set(held);
-		return { dx: 0, dy: 0, dz: 0, feet, grounded: false, vy: 0, source: 'wait' };
+		return { dx: 0, dy: 0, dz: 0, feet: feet - gapIn, grounded: false, vy: 0, source: 'wait' };
 	}
 
 	// gravity + the jump edge. The jump is spent only while we are ON something, so a
@@ -673,6 +724,9 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 
 	/** @type {'rapier'|'dungeon'|'plane'} */
 	let source = 'plane';
+	let gapTarget = 0; // walker-feet-above-ground: the plane and dungeon tiers stand the feet ON their floor
+	/** the capsule's gap to the ground measured this frame (m), null = none measured @type {number | null} */
+	let gapNow = null;
 	let dx = (desired?.dx ?? 0) + carryX;
 	let dz = (desired?.dz ?? 0) + carryZ;
 	const carried = carryX !== 0 || carryZ !== 0; // mac-walker-upkick-2: a platform carries (pushes) the walker this frame
@@ -721,7 +775,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			// mac-sun-creep: a START (the capsule is not where it was left) inside a floor stands on it now
 			const was = capsule.translation();
 			if (Math.hypot(was.x - x, was.y - (feet + eyeHeight / 2), was.z - z) > START_JUMP) {
-				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups());
+				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups(), solid);
 				feet += up;
 				lift += up;
 				startLifts.checks++;
@@ -742,7 +796,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
-				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
 				let moved = controller.computedMovement();
 				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
@@ -759,7 +813,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
 					controller.disableSnapToGround?.();
 					try {
-						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
 						moved = controller.computedMovement();
 					} finally {
 						controller.enableSnapToGround?.(SNAP_TO_GROUND);
@@ -816,6 +870,10 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			dz = z - _worldPos.z;
 			dy = fell;
 			source = 'rapier';
+			// walker-feet-above-ground: how far the capsule's bottom rests over the ground straight under its centre
+			const groundUnder = grounded ? surfaceUnder(built.world, rtNow.RAPIER, x, feet, z, REST_GAP_MAX) : null;
+			gapTarget = restGapTarget(feet, groundUnder, grounded);
+			gapNow = groundUnder === null ? null : feet - groundUnder;
 			// leave the collider where we actually ENDED UP, so the next frame's query
 			// starts from the truth rather than from where we asked to be
 			capsule.setTranslation({ x, y: feet + eyeHeight / 2, z });
@@ -869,7 +927,14 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 		Math.abs(previous.ground - state.ground) > 1e-4
 	)
 		walkerState.set(state);
-	return { dx, dy: dy + lift, dz, feet, grounded, vy, source };
+	// walker-feet-above-ground: hand back the feet ON the ground (the capsule's bottom less the eased rest gap)
+	// ...eased, and never more than the gap measured this frame: the feet shown are never under the ground
+	if (source !== 'rapier' && grounded) gapNow = 0;
+	restGap = easeRestGap(gapIn, gapTarget, step);
+	if (gapNow !== null) restGap = Math.min(restGap, Math.max(0, gapNow));
+	const shown = feet - restGap;
+	restGapAt = [_worldPos.x + dx, shown, _worldPos.z + dz];
+	return { dx, dy: dy + lift + gapIn - restGap, dz, feet: shown, grounded, vy, source };
 }
 
 // play-here-view-surface: THE FLOOR A PLAY HERE ROUND WALKS ON WHILE NO WORLD RUNS. A walk that starts on the surface
@@ -951,7 +1016,7 @@ export function collideRigStep(rig, before, opts = {}) {
 	if (Math.abs(d.x) + Math.abs(d.y) + Math.abs(d.z) < 1e-7) return false;
 	try {
 		capsule.setTranslation({ x: before.x, y: before.y - FLY_BODY / 2, z: before.z });
-		controller.computeColliderMovement(capsule, d, sensorsExcluded, playerInteractionGroups());
+		controller.computeColliderMovement(capsule, d, sensorsExcluded, playerInteractionGroups(), solid);
 		const moved = controller.computedMovement();
 		_target.set(before.x + moved.x, before.y + moved.y, before.z + moved.z);
 		capsule.setTranslation({ x: _target.x, y: _target.y - FLY_BODY / 2, z: _target.z });
@@ -974,6 +1039,8 @@ export function resetWalker() {
 	jumpRequested = false;
 	jumpHeld = false;
 	lastFloor = null;
+	restGap = 0;
+	restGapAt = null;
 	dropCapsule();
 	walkerState.set({ vy: 0, grounded: false, ground: 0, source: 'none' });
 }
@@ -988,7 +1055,8 @@ export function charControllerDebug() {
 		jumpHeld,
 		jumpRequested,
 		startLifts: { ...startLifts },
-		upkick: { ...upkick }
+		upkick: { ...upkick },
+		restGap
 	};
 }
 

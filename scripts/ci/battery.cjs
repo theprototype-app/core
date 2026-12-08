@@ -502,7 +502,7 @@ function write(b) {
 	const any = b;
 	const tierKeys = ['tiers', 'tier1_always', 'tier1_always_files', 'tier1_cap', 'tier1_shared_suites'];
 	for (const k of tierKeys) if (any[k] !== undefined) body.push(`\t${JSON.stringify(k)}: ${JSON.stringify(any[k])}`);
-	// any key this writer does not know (61-int's `gpu`, from gpu-neutral-suites.cjs) is kept, never dropped:
+	// any key this writer does not know (`rendererNeutral`, from gpu-neutral-suites.cjs) is kept, never dropped:
 	// a refresh that silently lost 342 gpu rows is how deps-2026-11 found this
 	const known = new Set(['comment', 'refs', 'shards', 'pc', 'skip', 'optional', 'setup', 'suites', 'modules', 'desk', 'exclude', ...tierKeys]);
 	for (const k of Object.keys(any)) {

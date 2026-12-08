@@ -5664,7 +5664,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Node, `h.t(page)` = `{ready, run(fn, arg), get(path), call(path, ...args)}`. A suite written against
   `__stores` moves with `node scripts/e2e-facade-codemod.cjs --write <file>` (keeps pre-install
   semantics: `X.__stores.y` throws before the install, `X.__stores &&` is undefined, exactly as before).
-  battery.json `gpu: {suite: false}` = renderer-neutral suites (`scripts/ci/gpu-neutral-suites.cjs`).
+  battery.json `rendererNeutral: {suite: true}` = renderer-neutral suites (never `desk.gpu`, which is needs-a-GPU) (`scripts/ci/gpu-neutral-suites.cjs`).
 - **EVERY RENDERER AND RENDER TARGET COMES FROM `src/lib/render/` (101 F3, CI `check-render-seam`).**
   `createMainRenderer` (threlte `<Canvas createRenderer>`, threlte 8.6.1's defaults verbatim) +
   `MAIN_SHADOW_MAP` on both Canvas lines; `setToneMapping` / `setExposure` / `mainPixelRatio` /

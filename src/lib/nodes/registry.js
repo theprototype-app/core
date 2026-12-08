@@ -50,13 +50,16 @@
  * One node type: its palette spec (every key that is not a half below) plus its halves.
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
- * `tick` / `trigger` / `wire` / `referenceJs` are the optional slots N3 fills (the effect APPLY
+ * `tick` / `trigger` / `wire` are the optional slots N3 fills (the effect APPLY
  * path still lives in flowRuntime; `wire` validates a node's data on `nodecreate` when present).
+ * `referenceJs: true` = this type has a reference body (its built-in rule as a code node's JS) and so
+ * converts to code. Only the FLAG is here: the bodies are ~10 KB of source that load with Convert
+ * (nodes/reference.js), and the check below holds the flags, the bodies and the list in step.
  * `aliases` = the near-miss names an agent reaches for instead of `type` ("rotate" for spin). A name is
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: string, v?: number, aliases?: string[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: true, v?: number, aliases?: string[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -223,8 +226,8 @@ export function registryErrors(families) {
 					else if (aliasOf.has(alias)) errors.push(`${where}: alias "${alias}" is also given by ${aliasOf.get(alias)}`);
 					else aliasOf.set(alias, where);
 				}
-			if (def.referenceJs != null && typeof def.referenceJs !== 'string')
-				errors.push(`${where}: referenceJs is not a string`);
+			if (def.referenceJs !== undefined && def.referenceJs !== true)
+				errors.push(`${where}: referenceJs must be true (the flag; the body lives in nodes/reference.js)`);
 			// 2.0-n3c: `v` = the definition's version (absent = 1); bump it when a saved node of this type
 			// must be told apart from one made before (a changed default, a changed meaning)
 			if (def.v !== undefined && !(Number.isInteger(def.v) && def.v >= 1))

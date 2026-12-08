@@ -86,6 +86,7 @@ export default {
 			// (variadicNodes.js). Declared here so a group routing one, and the socket colour, read the
 			// right type (an undeclared gate handle would type as 'number').
 			sockets: { out: 'number', in: { a: 'number', b: 'number', c: 'number', d: 'number', e: 'number', f: 'number', g: 'number', h: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -126,6 +127,7 @@ export default {
 				{ key: 'b', kind: 'number' }
 			],
 			sockets: { out: 'boolean', in: { a: 'number', b: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -151,6 +153,7 @@ export default {
 				{ key: 'b', kind: 'toggle' }
 			],
 			sockets: { out: 'boolean', in: { a: 'boolean', b: 'boolean', c: 'boolean', d: 'boolean', e: 'boolean', f: 'boolean', g: 'boolean', h: 'boolean' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -170,6 +173,7 @@ export default {
 		{
 			type: 'maprange', label: 'Map Range', defaults: { inMin: 0, inMax: 1, outMin: 0, outMax: 1, clamp: true, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
+			referenceJs: true,
 			card: 'MapRangeNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -192,6 +196,7 @@ export default {
 			// 4.6: loop-closers
 			// 21-E4: c/d are ADDITIVE - a/b keep their ids, so no saved edge moves
 			sockets: { out: 'number', in: { index: 'number', a: 'number', b: 'number', c: 'number', d: 'number' } },
+			referenceJs: true,
 			card: 'SelectNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { d, allEdges, input }, rt) {

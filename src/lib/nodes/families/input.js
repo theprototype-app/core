@@ -87,6 +87,7 @@ export default {
 			params: [{ key: 'integer', kind: 'toggle' }],
 			// B6
 			sockets: { out: 'number', in: { seed: 'number', reroll: 'event' } },
+			referenceJs: true,
 			card: 'RandomNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { d, time, input, ctx }, rt) {

@@ -5,7 +5,8 @@
 // sequence (interval, seed, reroll stamps) and the late joiner's value. A reference that drifts from its
 // built-in fails here, in CI.
 import { describe, test, expect } from 'vitest';
-import { nodeEvalOf, nodeDef } from '../../src/lib/nodes/index.js';
+import { nodeEvalOf, nodeDef, coreReferenceTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { registryErrors } from '../../src/lib/nodes/registry.js';
 import { REFERENCE_TYPES, REFERENCE_JS, referenceShape } from '../../src/lib/nodes/reference.js';
 import { convertedCode } from '../../src/lib/nodes/convertCode.js';
 import { coerceInput, harvestOutputs, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
@@ -110,13 +111,23 @@ function gridPairs(type, data) {
 }
 
 describe('2.0-n3c parity: reference JS == built-in', () => {
-	// 2.0-int (boot size): the bodies live in reference.js only (lazy, with Convert); a definition no longer carries them
-	test('every convertible type has a reference body and a definition, and nothing else does', () => {
+	// 2.0-int (boot size): the bodies live in reference.js only (lazy, with Convert). NODE-02: the definition
+	// carries the FLAG (`referenceJs: true`), and the flags, the bodies and the list are one set
+	test('every convertible type has a reference body and a flagged definition, and nothing else does', () => {
 		expect(Object.keys(REFERENCE_JS).sort()).toEqual([...REFERENCE_TYPES].sort());
+		expect([...coreReferenceTypes()].sort()).toEqual([...REFERENCE_TYPES].sort());
+		expect(REFERENCE_TYPES).toEqual(['math', 'compare', 'gate', 'select', 'maprange', 'random', 'hudtext']);
 		for (const type of REFERENCE_TYPES) {
 			expect(typeof REFERENCE_JS[type]).toBe('string');
-			expect(nodeDef(type)).toBeTruthy();
+			expect(/** @type {any} */ (nodeDef(type)).referenceJs).toBe(true);
 		}
+		expect(coreRegistryErrors()).toEqual([]);
+	});
+
+	test('the check names a flag that is not `true`, so a body pasted onto a definition fails the build', () => {
+		const def = { type: 'x', label: 'X', defaults: {}, sockets: { out: 'number' }, card: 'BinaryNode', eval: () => 0 };
+		expect(registryErrors([{ group: 'G', nodes: [/** @type {any} */ ({ ...def, referenceJs: true })] }])).toEqual([]);
+		expect(registryErrors([{ group: 'G', nodes: [/** @type {any} */ ({ ...def, referenceJs: 'return 1;' })] }]).join()).toMatch(/referenceJs must be true/);
 	});
 
 	test('the converted code passes the script lint (the pure-function contract: inputs, time, api reads)', () => {

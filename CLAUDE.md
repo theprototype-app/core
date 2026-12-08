@@ -4811,8 +4811,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   STEPPER: every vote round the stepper sends `simulate` + `beat: true` ONLY IF A STEP RAN in the last `BEAT_STEP_MS`
   (a hidden tab's timers still fire; a timer alone proves nothing). A spectator that has heard a beat from this stepper,
   with the link open, and then no beat and no body move for `SILENT_MS` (5 s) runs `deposeSilentStepper` -> the
-  ordinary `armSuccession`. Never judged: a stepper that never beat (an older build), a paused run, by a hidden page or
-  one whose own round timer was late. A beat from the watched stepper is NOT a claim (`applySimulate` returns early).
+  ordinary `armSuccession`. A PAUSED stepper beats on its timer and is judged the same way; its run moves paused
+  (host-away-cards). A stepper whose `linkaway` said hidden more than `SILENT_MS` ago is silent too, beats or not
+  (`stepperSilent({awaySince})`, paused-handoff-edges: a hidden, not frozen, paused page whose handler did not run beats
+  on). Never judged: a stepper that never beat (an older build), by a hidden page or one whose own round timer was late. A beat from the watched stepper is NOT a claim (`applySimulate` returns early).
   (3) THE EPOCH (`startEpoch`): a run that MOVES house (away handoff, succession: `startSimulation({handoff})`) sends
   `epoch` = one above the highest this peer has seen; a person's own Play sends the highest seen (at least 1), so a
   forced second Play beside a live run stays EQUAL and the lower-id rule decides (game-football 7.6-7.8 went red when
@@ -4825,10 +4827,18 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   STANDS ASIDE as the kit authority (host-away-followups): `pickAuthority` takes `away` (ids whose last `linkaway`
   said hidden, `peerHandler.awayPeers`, plus this page while hidden; a page also sends `linkaway` hidden on `freeze` and
   its state on `resume`), dropped from the admin, incumbent and smallest-id tiers (everyone away = the rule as it was;
-  the initiator tier is not judged, the run moves itself). No take-back unless nobody wrote the kit doc meanwhile. A
-  silent PAUSED stepper (frozen before its handler) is still never judged (a card). Debug: `successionDebug().away`. Suites: play-sim-successor-away
+  the initiator tier is not judged, the run moves itself). No take-back unless nobody wrote the kit doc meanwhile.
+  A PAUSED RUN STAYS PAUSED BY EVERY PATH (paused-handoff-edges): the leave path (`physicsPeerDisconnected`) arms the
+  succession with the paused flag too, and `pickSuccessor({paused})` prefers a page that keeps it paused (`pausedTakers`:
+  every page notes each broadcast vote's `takesPaused`; this page counts). An older build starts it RUNNING, so it is
+  the pick only when it starts anyway (`olderStarts`: the stepper LEFT, the older page arms by its own rule, and a second
+  start here would be a race it wins on the lower id) or nobody else can; then `resumes: true`, and the peers that
+  adopt its running start say "... now runs it on an older version of the app, so the game is running again" (always,
+  not only after a gap; `successionDebug().resumedByOlder`). Silent / away stepper: an older build never judges it,
+  so the first taker in the same order takes it. Debug: `successionDebug().away`. Suites: play-sim-successor-away
   (visibility emulated, frames held) and -frozen (the page's JS stopped by CDP's `Debugger.pause`; `Page.setWebLifecycleState` does not freeze a page
-  with live peer links), each with and without the handler, plus the paused (`awaypaused`, `frozenpaused`) and no-run
+  with live peer links), each with and without the handler, plus the paused (`awaypaused`, `frozenpaused`,
+  `frozensilentpaused`, `awaysilentpaused`; leave suite `leavepaused`) and no-run
   kit authority (`awaykit`, `frozenkit`) cases.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).

@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('../helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'awaykit', 'frozenkit', 'frozensilentpaused', 'awayleave'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'awaykit', 'frozenkit', 'frozensilentpaused', 'awayleave', 'awaysilentpaused', 'leavepaused'];
 // phone-host-handoff: THE HOST'S PAGE GOES AWAY WITHOUT LEAVING (a phone switching apps), three peers each:
 //   away         A's tab is hidden (visibility emulated: the state, the event, and its frames held, as a hidden tab's
 //                are; its timers run on) -> A hands the world over in its handler; A comes back and joins the run
@@ -50,7 +50,12 @@ const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlin
 //                beats stop, B and C judge it silent like a running stepper, and the run moves to one of them PAUSED
 //   awayleave    A leaves (its handoff off, so the successor rule decides) while the lower id of B and C is HIDDEN:
 //                the visible one takes the run over and the game runs; the hidden one, back, watches it
-const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'frozensilentpaused'];
+// paused-handoff-edges:
+//   awaysilentpaused  A's run is PAUSED and A is HIDDEN (not frozen) with its handoff off: its timers still beat, so
+//                B and C judge it by its `linkaway` (hidden past SILENT_MS) and the run moves to one of them PAUSED
+//   leavepaused  A's run is PAUSED and A leaves (its handoff off, so the leave path's succession decides): the run
+//                moves to B PAUSED (before, B ran it); resumed there, it runs
+const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'frozensilentpaused', 'awaysilentpaused'];
 const KIT_CASES = ['awaykit', 'frozenkit'];
 /** how long the room may take to agree on a new kit authority after its page went away (one linkaway on the wire) */
 const KIT_AWAY_MS = 2000;
@@ -469,7 +474,7 @@ const play = async (P) => {
 
 /** host-away-followups (b): A's run was paused when A went away (t0). The paused run moves to B or C, still paused (one
  * owner, nothing moves, everybody sees it paused); the owner resumes it and the game runs; A back steps nothing. */
-async function pausedAwayJudge(label, A, others, t0, cdp, matrix, bound = AWAY_HANDOFF_MS + 2000) {
+async function pausedAwayJudge(label, A, others, t0, cdp, matrix, bound = AWAY_HANDOFF_MS + 2000, opts = {}) {
 	const st = async () => Promise.all(others.map(pausedState));
 	const took = await h.eventually(st, (rs) => rs.some((r) => r.sim), `${label}: B or C takes the paused run within ${bound / 1000} s`, bound);
 	void took;
@@ -506,6 +511,7 @@ async function pausedAwayJudge(label, A, others, t0, cdp, matrix, bound = AWAY_H
 		const s2 = await st();
 		h.check(s2[i].sim && !s2[i].paused && rest.every((P) => s2[others.indexOf(P)].remotePaused === false), `${label}: resumed: the owner steps unpaused and the others see it running (${JSON.stringify(s2)})`);
 	}
+	if (opts.gone) return; // paused-handoff-edges: A left for good (leavepaused)
 	// A COMES BACK: it steps nothing and believes the owner
 	if (cdp) {
 		await cdp.send('Debugger.resume').catch(() => {});
@@ -519,6 +525,22 @@ async function pausedAwayJudge(label, A, others, t0, cdp, matrix, bound = AWAY_H
 	h.check(a.sim === false, `${label}: A back from away does not step a second world`);
 	if (!cdp) h.check(a.remote === owner?.id, `${label}: A back believes ${owner?.name ?? '-'} holds the run (${a.remote})`);
 	else if (a.remote !== owner?.id) console.log(`  INFO [${label}] A woke believing ${a.remote} (its links may have run out while frozen)`);
+}
+
+/** paused-handoff-edges (1): A's run is PAUSED and A leaves with its away handoff off, so the run moves by the leave
+ * path (physicsPeerDisconnected -> the succession). Before, that path armed the succession without the paused flag
+ * and the successor started the run RUNNING. Now it moves paused, and the new owner's resume runs it. */
+async function leavePausedCase(label, A, others, matrix) {
+	await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+	await A.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(true));
+	for (const P of others) await h.eventually(() => pausedState(P), (r) => r.remotePaused === true, `${label} premise: ${P.name} sees A's run paused`, 10000);
+	await A.page.waitForTimeout(2000);
+	const t0 = await now(others[0]);
+	await A.page.close({ runBeforeUnload: true });
+	await pausedAwayJudge(label, A, others, t0, null, matrix, 15000, { gone: true });
+	const dbg = await Promise.all(others.map((P) => P.page.evaluate(() => { const d = window.__tp.test.v1.physics.successionDebug?.(); return d ? { last: d.last, silent: d.away?.silent } : null; }).catch(() => null)));
+	console.log(`  [${label}] succession: ${JSON.stringify(dbg)}`);
+	h.check(dbg.some((d) => d?.last?.from === A.id && d?.last?.paused === true) && dbg.every((d) => !(d?.silent >= 1)), `${label}: the run moved by the leave path with the paused flag, not by silence (${JSON.stringify(dbg.map((d) => ({ paused: d?.last?.paused, silent: d?.silent })))})`);
 }
 
 /** host-away-cards (2): the stepper LEAVES (its away handoff off, so the successor rule picks) while the lower id of the
@@ -758,6 +780,11 @@ h.run(async () => {
 		await premise(label, A, others);
 		const aId = A.id;
 
+		if (kase === 'leavepaused') {
+			await leavePausedCase(label, A, others, matrix);
+			for (const P of others) await P.ctx.close().catch(() => {});
+			continue;
+		}
 		if (kase === 'awayleave') {
 			await awayLeaveCase(label, A, others, matrix);
 			for (const P of others) await P.ctx.close().catch(() => {});

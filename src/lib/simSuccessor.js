@@ -19,6 +19,16 @@
 //              hidden), as the frame-time vote does (a hidden page never votes): an away page steps nothing, so a run
 //              handed to it stands still. Every peer hears the same broadcast, so the pick stays the same everywhere.
 //              A room where every player is away keeps them (the run then resumes when one comes back).
+//   a PAUSED run (paused-handoff-edges) goes to a page that keeps it paused: `pausedTakers` are the pages whose vote
+//              said so (takesPaused, every page hears every vote) and me. When the pick above is not one of them (an
+//              older build, which starts a run handed over paused RUNNING):
+//              - `olderStarts` (the stepper LEFT: an older build arms its own succession, by the rule without this
+//                line) -> that pick stands, with `resumes`: a second start here would be a race the older page wins
+//                (no epoch, the lower id), so the room gets one flip fewer; the others say the game runs again;
+//              - else (the stepper was judged silent or away: an older build never judges a paused stepper, so it would
+//                never start) -> the first taker in the same order; with no taker, that pick with `resumes` (the
+//                newer peers pass it over after two missed waits; the run then waits for its stepper's link to end,
+//                and the older page's own leave path starts it running).
 //   and never ME while my own signalling is down (`selfOffline`): a peer that is itself offline does not own the
 //              room's game — in a two-peer room the offline one would otherwise elect itself and then be the one
 //              that has to give the run up when it is back.
@@ -33,8 +43,10 @@
  * @param {{me?: string | null, peers?: (string | null | undefined)[], gone?: string | null,
  *   playing?: ((id: string) => boolean) | null, agents?: (string | null | undefined)[],
  *   roleOf?: ((id: string) => string | null | undefined) | null, selfOffline?: boolean,
- *   away?: (string | null | undefined)[]}} facts
- * @returns {{pick: string | null, eligible: string[], why: 'ok' | 'nobody-playing' | 'viewers-only' | 'no-id'}}
+ *   away?: (string | null | undefined)[], paused?: boolean, pausedTakers?: (string | null | undefined)[],
+ *   olderStarts?: boolean}} facts
+ * @returns {{pick: string | null, eligible: string[], why: 'ok' | 'nobody-playing' | 'viewers-only' | 'no-id',
+ *   resumes?: boolean}} `resumes` = the pick is an older build and will start a paused run running
  */
 export function pickSuccessor(facts) {
 	const me = facts?.me ? String(facts.me) : null;
@@ -56,9 +68,16 @@ export function pickSuccessor(facts) {
 	const here = allowed.filter((id) => !away.has(id));
 	const eligible = here.length ? here : allowed;
 	eligible.sort();
-	const admins = eligible.filter((id) => role(id) === 'admin');
-	if (admins.length) return { pick: admins[0], eligible, why: 'ok' };
-	return { pick: eligible[0], eligible, why: 'ok' };
+	const first = (/** @type {string[]} */ ids) => ids.find((id) => role(id) === 'admin') ?? ids[0] ?? null;
+	const pick = first(eligible);
+	if (facts?.paused !== true || !pick) return { pick, eligible, why: 'ok' };
+	const takers = new Set((facts?.pausedTakers ?? []).filter(Boolean).map(String));
+	if (takers.has(pick)) return { pick, eligible, why: 'ok' };
+	if (facts?.olderStarts !== true) {
+		const taker = first(eligible.filter((id) => takers.has(id)));
+		if (taker) return { pick: taker, eligible, why: 'ok' };
+	}
+	return { pick, eligible, why: 'ok', resumes: true };
 }
 
 /**

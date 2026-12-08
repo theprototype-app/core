@@ -47,8 +47,7 @@ import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
 import { ARCH_KINDS, archCommand, archKindOf } from './archKinds.js'; // 110-arrange (row 14)
-// 2.0 N2: the graph as read-only code, behind the codeView flag (contract 1.10.0)
-import { codeViewOn } from '$lib/nodes/codeViewFlag.js';
+// 2.0 N2: the graph as read-only code (contract 1.10.0)
 import { aiReferences, behaviourHost } from './aiExtensions.js';
 import { behaviourToolSchemas, behaviourTool, summarizeBehaviours } from './behaviourTools.js';
 // 102-boot-diet: behaviours load on demand; a behaviour tool call that arrives before they have loaded
@@ -353,9 +352,9 @@ export async function graphPage(graphId, page, view = {}) {
 		const onPage = new Set([...answer.text.matchAll(/^([^\s=/]+) = /gm)].map((m) => m[1]));
 		/** @type {any} */ (answer).positions = Object.fromEntries(graph.nodes.filter((/** @type {any} */ n) => onPage.has(n.id) && n.position).map((/** @type {any} */ n) => [n.id, [Math.round(n.position.x), Math.round(n.position.y)]]));
 	}
-	// 2.0 N2 (flag codeView): the same graph as the Nodes editor's Code tab prints it — one statement per
+	// 2.0 N2: the same graph as the Nodes editor's Code tab prints it — one statement per
 	// node, sources first, `// #<id>` = the ids update_flow_nodes takes. Whole on page 1 (capped), never paged.
-	if (codeViewOn() && at === 1) {
+	if (at === 1) {
 		// 95-int: the code view is a lazy chunk (flag off by default = off the editor's boot path)
 		const { codeForGraph } = await import('$lib/nodes/flowCodeView.js');
 		const code = codeForGraph(graph, graphId).code;

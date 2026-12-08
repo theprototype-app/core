@@ -16,7 +16,7 @@
 //      it, B's edit is refused and B is told)
 //   V. a VIEWER (cloud roles) gets the panel read-only: a pad press changes nothing and says why
 //   G. a grip on the panel carries it; letting go pins it there
-//   C. 2.0 N2: the read-only CODE sheet (flag codeView) — no Code button with the flag off; with it on, Code shows the
+//   C. 2.0 N2: the read-only CODE sheet — Code shows the
 //      graph's code over the graph area, pressing a node's line selects that node (the pad shows it), Code again closes
 //   K. the cost: the panel's frame hook per XR frame and its repaints while the laser sweeps the cards (CPU
 //      side; the Quest GPU is a device row)
@@ -324,15 +324,10 @@ h.run(async () => {
 		h.check(d.mode === 'pinned' && moved > 0.2, `letting go pins it where it was carried (${moved.toFixed(2)} m)`);
 	}
 
-	// ---- C. the read-only code sheet (2.0 N2, flag codeView) --------------------------------------------------
+	// ---- C. the read-only code sheet (2.0 N2) --------------------------------------------------
 	if (want('C')) {
 		console.log('\n=== C. the code sheet ===');
-		await g(() => window.__tp.test.v1.codeView.codeViewFlag.set(false));
-		await settle(4);
-		h.check(!(await dbg()).buttons.includes('code'), 'flag off: the panel has no Code button');
-		await g(() => window.__tp.test.v1.codeView.codeViewFlag.set(true));
-		await settle(4);
-		h.check((await dbg()).buttons.includes('code'), 'flag on: the panel grows a Code button');
+		h.check((await dbg()).buttons.includes('code'), 'the panel has a Code button');
 		const graphKey = async () => {
 			const gr = await graphOn(page, ids.box);
 			return JSON.stringify({ n: gr.nodes.map((x) => [x.id, x.type, x.data]), e: gr.edges.map((x) => [x.source, x.sourceHandle, x.target, x.targetHandle]) });
@@ -348,7 +343,6 @@ h.run(async () => {
 		h.check((await graphKey()) === graphBefore, 'reading the code changed nothing in the graph (nodes, data and wires)');
 		await press('code');
 		h.check(!(await dbg()).codeSheet, 'Code again puts the graph back');
-		await g(() => window.__tp.test.v1.codeView.codeViewFlag.set(false));
 	}
 
 	// ---- K. the cost ----------------------------------------------------------------------------------------

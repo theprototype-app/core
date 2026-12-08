@@ -43,7 +43,6 @@ import { behaviourHost } from './aiExtensions.js'; // flow-text-newlines: recipe
 import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
 import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
-import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
 import * as THREE from 'three';
 import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
@@ -430,8 +429,7 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 			const spec = /** @type {any} */ (findNodeSpec(t));
 			return (knownMapOutputs({ type: t, data: { ...(spec?.defaults ?? {}) } }) ?? []).map((name) => ({ name, type: outputHandleType(t, name) }));
 		},
-		match: (raw) => normalizeNodeType(raw),
-		codeView: codeViewOn()
+		match: (raw) => normalizeNodeType(raw)
 	});
 }
 

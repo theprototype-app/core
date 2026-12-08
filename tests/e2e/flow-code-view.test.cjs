@@ -1,4 +1,4 @@
-// 2.0 N1 + N2 — THE NODE REGISTRY IN THE APP, AND THE READ-ONLY CODE VIEW (flag codeView).
+// 2.0 N1 + N2 — THE NODE REGISTRY IN THE APP, AND THE READ-ONLY CODE VIEW.
 //
 //   1. registry parity: the palette the app built IS the definitions (153 core types, in family order),
 //      and every core type renders its own card (never the "module that isn't installed" card)
@@ -78,26 +78,24 @@ h.run(async () => {
 		await setSceneGraph(A.page, { nodes: [], edges: [] });
 	}
 
-	// ---- 2. flag off -------------------------------------------------------------------------------------------
+	// ---- 2. no flag -------------------------------------------------------------------------------------------
 	if (want(2)) {
-		console.log('\n=== 2. on by default; switched off ===');
-		h.check((await v1(A.page, () => window.__tp.test.v1.codeView.codeViewOn())) === true, 'codeView ships on (1.71)');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(false));
-		h.check((await v1(A.page, () => localStorage.getItem('flag:codeView'))) === '0', 'switching it off is remembered (flag:codeView = 0)');
+		console.log('\n=== 2. always on: an old opt-out left in storage does nothing ===');
+		await v1(A.page, () => localStorage.setItem('flag:codeView', '0'));
 		await openEditor(A.page);
-		h.check((await A.page.locator('#flow-tab-code').count()) === 0, 'no Code tab with the flag off');
+		h.check((await A.page.locator('#flow-tab-code').count()) === 1, 'the Code tab is there with an old flag:codeView = 0 in storage');
 		await loadTemplate(A.page, 'starter-recipes');
 		const r = await v1(A.page, async () => {
 			const t = window.__tp.test.v1.aiTools;
 			return { list: await t.executeAiTool('list_scene', { flow: 'scene' }), desc: await t.executeAiTool('describe_node_types', { types: ['latch'] }) };
 		});
-		h.check(r.list && !('code' in r.list) && !('code' in (r.desc?.types?.[0] ?? {})), 'the agent answers carry no code (contract 1.9 shape)');
+		h.check(r.list && typeof r.list.code === 'string' && typeof r.desc?.types?.[0]?.code === 'string', 'the agent answers carry code all the same');
+		await v1(A.page, () => localStorage.removeItem('flag:codeView'));
 	}
 
 	// ---- 3. flag on: the Code tab on every template, and the agent ----------------------------------------------
 	if (want(3)) {
-		console.log('\n=== 3. flag on: the Code tab on the templates ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
+		console.log('\n=== 3. the Code tab on the templates ===');
 		await openEditor(A.page);
 		await A.page.locator('#flow-tab-code').click();
 		await A.page.waitForSelector('#flow-code', { timeout: 10000 });
@@ -140,7 +138,6 @@ h.run(async () => {
 	// ---- 4. jump both ways ------------------------------------------------------------------------------------
 	if (want(4)) {
 		console.log('\n=== 4. line -> node, node -> line ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
 		await openEditor(A.page);
 		const graph = {
 			nodes: [
@@ -197,11 +194,10 @@ h.run(async () => {
 	// ---- 6. a late joiner reads the same code -----------------------------------------------------------------
 	if (want(6)) {
 		console.log('\n=== 6. late joiner ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
 		await loadTemplate(A.page, 'starter-recipes');
 		const hostGraph = await sceneGraph(A.page);
 		h.check(hostGraph.nodes.length > 0, `premise: the host holds a graph (${hostGraph.nodes.length} nodes)`);
-		const B = await h.setupPageQuiet(browser, 'B', [A], { storage: { 'flag:codeView': '1' } });
+		const B = await h.setupPageQuiet(browser, 'B', [A]);
 		await h.connect(B, A);
 		await h.eventually(() => sceneGraph(B.page), (g) => g.nodes.length === hostGraph.nodes.length, 'B receives the graph', 60000);
 		// every graph document (the scene's and each object's), as code, on both peers

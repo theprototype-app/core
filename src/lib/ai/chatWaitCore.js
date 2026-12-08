@@ -143,7 +143,7 @@ export function waitLine(w, now) {
 				'Waiting ' +
 				t +
 				' · ' +
-				(w.status === 429 ? 'rate limited (429)' : 'no answer') +
+				(w.status === 429 ? 'rate limited (429)' : w.status === 529 ? 'provider busy (529)' : 'no answer') +
 				', retry in ' +
 				left +
 				' s'

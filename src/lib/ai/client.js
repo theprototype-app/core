@@ -22,6 +22,9 @@ import { AiIdleTimeout } from './aiErrors.js';
 import { thinkingBody, idleMs, rateWaitMs, addUsage, RATE_RETRIES, IDLE_SOFT_MS, LARGE_REQUEST_TOKENS } from './chatWaitCore.js';
 import { redactRaw, mapProviderError } from './errorMap.js'; // 197-chat-wait: off the boot, see its head
 import { setErrorMapper } from './aiErrors.js';
+// 197-anthropic-provider: the one provider that is not OpenAI-shaped on the wire (static: same chunk as this client)
+import { isAnthropic } from './anthropicWire.js';
+import { anthropicCall, anthropicModels, anthropicProbe } from './anthropicCall.js';
 setErrorMapper(mapProviderError);
 
 /**
@@ -179,12 +182,33 @@ export async function chatOnce(opts) {
 	}
 }
 
+/** 197-anthropic-provider: a chat that moved here from the Anthropic provider still carries that model's own
+ * blocks (thinking, signatures) on its tool calls; they mean nothing to another provider and do not travel
+ * @param {any[]} messages @returns {any[]} */
+function foreignExtrasOut(messages) {
+	if (!messages.some((m) => m?.tool_calls?.some?.((/** @type {any} */ c) => c?.extra_content?.anthropic))) return messages;
+	return messages.map((m) =>
+		Array.isArray(m?.tool_calls)
+			? {
+					...m,
+					tool_calls: m.tool_calls.map((/** @type {any} */ c) => {
+						if (!c?.extra_content?.anthropic) return c;
+						const { anthropic: _a, ...rest } = c.extra_content;
+						const { extra_content: _e, ...call } = c;
+						return Object.keys(rest).length ? { ...call, extra_content: rest } : call;
+					})
+				}
+			: m
+	);
+}
+
 /** one request, under chatOnce's first-byte wait @param {any} opts @param {AbortSignal} signal @param {() => void} gotByte
  * @returns {Promise<{content: string, toolCalls: ToolCall[], finishReason: string|null, fromText: boolean}>} */
 async function chatCall(opts, signal, gotByte) {
+	if (isAnthropic(opts.config)) return anthropicCall(opts, signal, gotByte);
 	const { config, messages, tools, known, onDelta, onReasoning, onPhase, stats, kept, stream = true } = opts;
 	/** @type {any} */
-	const body = { model: config.model, messages: wireMessages(messages), stream, ...thinkingBody(config) };
+	const body = { model: config.model, messages: wireMessages(foreignExtrasOut(messages)), stream, ...thinkingBody(config) };
 	if (typeof config.temperature === 'number') body.temperature = config.temperature;
 	if (stream && !noStreamUsage.has(providerKey(config))) body.stream_options = { include_usage: true };
 	if (tools && tools.length) {
@@ -377,6 +401,12 @@ async function chatCall(opts, signal, gotByte) {
 	return { ...finalizeTurn(content, calls, tools, known), finishReason };
 }
 
+/** 197-anthropic-provider: a 429 that waiting cannot cure (the account's spend limit) is not asked again
+ * @param {AiHttpError} err */
+function noRetry(err) {
+	return /enforced_spend_limit_reached|spend limit/i.test(err.body || '');
+}
+
 /** @param {any[]} [tools] @returns {string[]} */
 function toolNames(tools) {
 	return (tools || []).map((/** @type {any} */ t) => t?.function?.name).filter(Boolean);
@@ -484,10 +514,10 @@ export async function runChat({
 			try {
 				return await chatOnce({ config, messages, tools, known, onDelta, onReasoning, signal, stream: streamed, stats, kept, control, onPhase: say });
 			} catch (err) {
-				if (err instanceof AiHttpError && err.status === 429 && attempt < RATE_RETRIES) {
+				if (err instanceof AiHttpError && (err.status === 429 || err.status === 529) && !noRetry(err) && attempt < RATE_RETRIES) {
 					if (stats) stats.retries++;
 					const wait = rateWaitMs(err.retryAfter, attempt);
-					say('retry', { until: Date.now() + wait, status: 429 });
+					say('retry', { until: Date.now() + wait, status: err.status });
 					await abortableSleep(wait, signal);
 					continue;
 				}
@@ -617,6 +647,7 @@ function stageSignal(signal) {
  * @returns {Promise<{models: string[]|null, error: unknown}>}
  */
 async function fetchModels(config, signal) {
+	if (isAnthropic(config)) return anthropicModels(config, signal);
 	try {
 		const res = await fetch(endpoint(config, '/models'), { headers: authHeaders(config), signal });
 		if (!res.ok) return { models: null, error: new AiHttpError(res.status, await res.text().catch(() => '')) };
@@ -654,16 +685,18 @@ export async function listModels(config, signal) {
  * @returns {Promise<{ok: boolean, detail: string}>} */
 async function probeCompletion(config, signal) {
 	try {
-		const res = await fetch(endpoint(config, '/chat/completions'), {
-			method: 'POST',
-			headers: authHeaders(config),
-			body: JSON.stringify({
-				model: config.model,
-				messages: [{ role: 'user', content: 'Reply with OK.' }],
-				stream: false
-			}),
-			signal: stageSignal(signal)
-		});
+		const res = isAnthropic(config)
+			? await anthropicProbe(config, stageSignal(signal))
+			: await fetch(endpoint(config, '/chat/completions'), {
+					method: 'POST',
+					headers: authHeaders(config),
+					body: JSON.stringify({
+						model: config.model,
+						messages: [{ role: 'user', content: 'Reply with OK.' }],
+						stream: false
+					}),
+					signal: stageSignal(signal)
+				});
 		if (res.ok) return { ok: true, detail: 'Connected' };
 		return { ok: false, detail: describeAiError(new AiHttpError(res.status, await res.text().catch(() => '')), config) };
 	} catch (err) {

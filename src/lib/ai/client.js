@@ -247,7 +247,8 @@ function turnUnusable(content, calls, tools) {
  * @param {Object} opts
  * @param {AiProviderConfig} opts.config
  * @param {ChatMessage[]} opts.messages   seeded conversation (mutated: turns appended)
- * @param {any[]} opts.tools
+ * @param {any[] | (() => any[])} opts.tools the list, or a function read before each request (197 chat-compact:
+ *   a short list grows by the tools the model asked about)
  * @param {(name: string, args: any) => Promise<any>} opts.executeTool
  * @param {(text: string) => void} [opts.onDelta]
  * @param {(text: string) => void} [opts.onReasoning]
@@ -263,7 +264,7 @@ function turnUnusable(content, calls, tools) {
 export async function runChat({
 	config,
 	messages,
-	tools,
+	tools: toolList,
 	executeTool,
 	onDelta,
 	onReasoning,
@@ -279,6 +280,7 @@ export async function runChat({
 	let stream = !streamingDisabled(config);
 	let i = 0;
 	for (; i < maxIterations; i++) {
+		const tools = typeof toolList === 'function' ? toolList() : toolList;
 		let turn = await chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream });
 		// Streamed turn came back unusable? The endpoint's streaming tool-call parser
 		// is mismatched — redo this turn unstreamed and stay unstreamed from here.

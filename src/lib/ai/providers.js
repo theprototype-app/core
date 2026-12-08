@@ -26,6 +26,8 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  * @property {boolean} [physicsTools] offer the physics tool set (set_physics /
  *   create_joints / control_simulation) to this provider. Off by default —
  *   multi-step physics is hard for small local models (see the docs page).
+ * @property {'auto' | 'compact' | 'full'} [toolList] 197 chat-compact: the tool list a turn sends. compact =
+ *   the everyday tools plus a lookup of the rest; full = every tool; auto / unset = by host (chatProfile.js)
  * @property {string[]} [models]   model ids the endpoint reported on the last
  *   successful Test connection (GET /models) — Settings' model-picker suggestions.
  *   Persisted so the picker still works after a reload without re-fetching.
@@ -203,6 +205,7 @@ export function addAiProvider(config) {
 	};
 	if (config.stream === false) entry.stream = false;
 	if (config.physicsTools === true) entry.physicsTools = true;
+	if (config.toolList === 'compact' || config.toolList === 'full') entry.toolList = config.toolList;
 	if (typeof config.temperature === 'number') entry.temperature = config.temperature;
 	if (Array.isArray(config.models) && config.models.length) {
 		entry.models = config.models.map(String).slice(0, 500);

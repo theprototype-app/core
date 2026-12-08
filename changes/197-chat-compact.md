@@ -1,0 +1,1 @@
+- **Assistant on free and small providers**: the in-app assistant now sends a short tool list (about a tenth of the size) to providers with small limits, and looks up any other tool when it needs it, so a first message fits a free tier. Large-context providers keep the full list. Settings > AI > your provider > Tool list chooses Automatic, Short or Full.

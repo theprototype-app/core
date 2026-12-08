@@ -35,15 +35,71 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, aiQuiet, keepWaitingAi, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
+	import { aiMessages, aiBusy, aiStatus, aiQuiet, keepWaitingAi, runPrompt, resendFrom, sentMessage, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
 	import { statsLine } from '$lib/ai/chatWaitCore.js'; // 197-chat-wait: a leaf
+	import { summaryLine, sentSummary, sentDetails, replyDetails, detailsText, rawText } from '$lib/ai/chatActionsCore.js'; // 197-chat-actions: a leaf
 	import { openSettingsAt } from '$lib/settings/openSettingsAt.js';
-	/** 197-chat-wait: rows whose Details are open (the line, and the provider's raw answer) */
-	let statsOpen = $state<Record<number, boolean>>({});
-	// the open ones are kept by row number: a new or restored conversation starts with all of them closed
+	/** 197-chat-actions: the panel open under a row (Details, Raw, or the model list of "Retry with another model") */
+	let panel = $state<Record<number, 'details' | 'raw' | 'model' | undefined>>({});
+	/** the row whose action row a tap opened (a pointer shows it on hover) */
+	let actsFor = $state(-1);
+	/** Edit & resend: the sent message now in the composer (its row), null otherwise */
+	let editing = $state<number | null>(null);
+	// kept by row number: a new or restored conversation starts with all of them closed
 	$effect(() => {
-		if ($aiMessages.length === 0) statsOpen = {};
+		if ($aiMessages.length === 0) {
+			panel = {};
+			actsFor = -1;
+		}
+		if (editing !== null && $aiMessages[editing]?.role !== 'user') editing = null;
 	});
+	const togglePanel = (i: number, which: 'details' | 'raw' | 'model') => (panel[i] = panel[i] === which ? undefined : which);
+	/** inside the press, so Safari allows it; the hidden field is for a page with no async clipboard */
+	async function copyText(text: string, what: string) {
+		let ok = false;
+		try {
+			await navigator.clipboard.writeText(text);
+			ok = true;
+		} catch {
+			const ta = document.createElement('textarea');
+			ta.value = text;
+			ta.setAttribute('readonly', '');
+			ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+			document.body.appendChild(ta);
+			ta.select();
+			try {
+				ok = document.execCommand('copy');
+			} catch {}
+			ta.remove();
+		}
+		showToast(ok ? what + ' copied' : 'Could not copy: select the text and copy it by hand');
+	}
+	/** Resend (a sent message) and Retry (a reply): the conversation is cut at that sent message and it runs again */
+	function resend(i: number) {
+		panel = {};
+		actsFor = -1;
+		editing = null;
+		void resendFrom(i);
+	}
+	function retryWith(i: number, providerId: string) {
+		setAiActiveProvider(providerId);
+		resend(i);
+	}
+	/** Edit & resend: the words (and pictures) go back into the composer; Send then replaces the message */
+	async function editResend(i: number) {
+		const sent = await sentMessage(i);
+		if (!sent || $aiBusy) return;
+		editing = sent.row;
+		prompt = sent.text;
+		pending = sent.images;
+		actsFor = -1;
+		focusComposer();
+	}
+	function cancelEdit() {
+		editing = null;
+		prompt = '';
+		pending = [];
+	}
 	/** an error that names a retired model: the model list is the provider's row in Settings ▸ AI */
 	const chooseModel = () => void openSettingsAt('ai');
 	/** "Switch model" on a silent request: stop it (what arrived is kept) and hand over the Talk-to list; with one
@@ -128,11 +184,17 @@
 		// 73 AI11: a model that can't see them never receives them; the tray stays for a model that can
 		if (pending.length && vision?.ok === false) return showToast(vision.reason);
 		const images = pending;
+		const edit = editing;
 		if (aiReady()) {
 			prompt = '';
 			pending = [];
+			editing = null;
 		}
-		runPrompt(text, images);
+		// 197-chat-actions: an edited message replaces the one it came from (and all after it)
+		if (edit !== null) {
+			panel = {};
+			void resendFrom(edit, { text, images });
+		} else runPrompt(text, images);
 	}
 
 	/** pick an agent: its newest chat in this scene, else a fresh one @param {string} id */
@@ -327,6 +389,84 @@
 	const inputDisabled = $derived(agentId ? !agentRow || agentMuted : $aiBusy);
 </script>
 
+{#snippet acts(m: any, i: number, sent: boolean)}
+	<!-- 197-chat-actions: one small row under a message: Copy, Details, Raw, then Resend / Edit & resend (sent) or
+	     Retry / Retry with another model (a reply). A pointer shows it on hover, a tap on the message opens it.
+	     Details and Raw each carry their own copy button; the summary line is the "Always show details line" setting -->
+	{@const open = panel[i]}
+	{@const side = sent ? 'self-end' : m.role === 'stopped' || m.role === 'summary' ? 'self-center' : 'self-start'}
+	<li class="ai-acts {side}" class:ai-acts-on={actsFor === i || !!open} data-row={i} data-side={sent ? 'sent' : 'reply'}>
+		<button type="button" class="ai-act" data-act="copy" title="Copy" aria-label="Copy message" onclick={() => copyText(String(m.content ?? ''), 'Message')}
+			><Icon name="copy" size={16} aria-hidden="true" /></button
+		>
+		{#if m.stats}
+			<button type="button" class="ai-act" class:ai-stats-i={!sent} data-act="details" title="Details" aria-expanded={open === 'details'} onclick={() => togglePanel(i, 'details')}
+				><Icon name="info" size={16} aria-hidden="true" /><span class="ai-sr">{open === 'details' ? 'Hide details' : 'Details'}</span></button
+			>
+			{#if sent ? m.stats.rawRequest : m.stats.raw}
+				<button type="button" class="ai-act ai-raw-i" data-act="raw" title={sent ? 'Raw request' : 'Raw answer'} aria-expanded={open === 'raw'} onclick={() => togglePanel(i, 'raw')}
+					><Icon name="braces" size={16} aria-hidden="true" /><span class="ai-sr">{open === 'raw' ? 'Hide raw' : 'Raw'}</span></button
+				>
+			{/if}
+		{/if}
+		{#if sent}
+			<button type="button" class="ai-act" data-act="resend" title="Resend" aria-label="Resend" disabled={$aiBusy} onclick={() => resend(i)}
+				><Icon name="repeat" size={16} aria-hidden="true" /></button
+			>
+			<button type="button" class="ai-act" data-act="edit" title="Edit & resend" aria-label="Edit and resend" disabled={$aiBusy} onclick={() => editResend(i)}
+				><Icon name="pencil" size={16} aria-hidden="true" /></button
+			>
+		{:else}
+			<button type="button" class="ai-act" data-act="retry" title="Retry" aria-label="Retry" disabled={$aiBusy} onclick={() => resend(i)}
+				><Icon name="rotate-cw" size={16} aria-hidden="true" /></button
+			>
+			<button type="button" class="ai-act" data-act="model" title="Retry with another model" aria-label="Retry with another model" aria-expanded={open === 'model'} disabled={$aiBusy} onclick={() => togglePanel(i, 'model')}
+				><Icon name="arrow-left-right" size={16} aria-hidden="true" /></button
+			>
+		{/if}
+	</li>
+	{#if open === 'details' && m.stats}
+		{@const rows = sent ? sentDetails(m.stats, String(m.content ?? ''), m.images?.length ?? 0) : replyDetails(m.stats)}
+		<li class="ai-stats ai-panel {side}" data-panel="details">
+			{#if !sent}<span class="ai-stats-line">{statsLine(m.stats)}</span>{/if}
+			<dl class="ai-dl">
+				{#each rows as [k, v] (k)}
+					<dt>{k}</dt>
+					<dd>{v}</dd>
+				{/each}
+			</dl>
+			<button type="button" class="ai-pill" data-act="copy-details" onclick={() => copyText(detailsText(rows, sent ? '' : statsLine(m.stats)), 'Details')}>Copy details</button>
+		</li>
+	{:else if open === 'raw' && m.stats}
+		<li class="ai-stats ai-panel ai-raw-row {side}" data-panel="raw">
+			{#if sent}
+				<pre class="ai-raw ai-raw-req" aria-label="Raw request, keys removed">{m.stats.rawRequest}</pre>
+				{#if m.stats.rawTools}
+					<details class="ai-raw-tools">
+						<summary>Tool schemas ({m.stats.sent?.toolCount ?? 0})</summary>
+						<pre class="ai-raw ai-raw-schemas">{m.stats.rawTools}</pre>
+					</details>
+				{/if}
+			{:else}
+				<pre class="ai-raw" aria-label="Raw provider answer, keys removed">{m.stats.raw}</pre>
+			{/if}
+			<button type="button" class="ai-pill" data-act="copy-raw" onclick={() => copyText(rawText(m.stats, sent), 'Raw JSON')}>Copy raw</button>
+		</li>
+	{:else if open === 'model'}
+		<li class="ai-stats ai-panel {side}" data-panel="model">
+			{#each $aiProviders.filter((p) => p.id !== $aiActiveProvider) as p (p.id)}
+				<button type="button" class="ai-pill ai-model-pick" disabled={$aiBusy} onclick={() => retryWith(i, p.id)}>{p.label} · {p.model}</button>
+			{:else}
+				<span>No other model is set up.</span>
+				<button type="button" class="ai-pill" onclick={chooseModel}>Open Settings ▸ AI</button>
+			{/each}
+		</li>
+	{/if}
+	{#if $replyStats && m.stats && (sent || !m.statsMore)}
+		<li class="ai-stats ai-sum {side}">{sent ? sentSummary(m.stats, String(m.content ?? '')) : summaryLine(m.stats)}</li>
+	{/if}
+{/snippet}
+
 <div
 	id="ai-assistant-window"
 	class="cha flex min-h-0 flex-1 flex-col"
@@ -364,7 +504,8 @@
 				<ul class="flex flex-col gap-1.5">
 					{#each $aiMessages as m, i (i)}
 						{#if m.role === 'user'}
-							<li class="ai-msg ai-user max-w-[85%] self-end">
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+							<li class="ai-msg ai-user max-w-[85%] self-end" onclick={() => (actsFor = actsFor === i ? -1 : i)}>
 								{#if m.images?.length}
 									<!-- 73 AI2: local to this device; the provider chat is not replicated -->
 									<span class="ai-pics">
@@ -376,7 +517,8 @@
 								{m.content}
 							</li>
 						{:else if m.role === 'assistant'}
-							<li class="ai-msg ai-reply max-w-[90%] self-start whitespace-pre-wrap">
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+							<li class="ai-msg ai-reply max-w-[90%] self-start whitespace-pre-wrap" onclick={() => (actsFor = actsFor === i ? -1 : i)}>
 								{m.content}{#if m.streaming}<span class="ai-caret" aria-hidden="true"></span>{/if}
 							</li>
 						{:else if m.role === 'tool-status'}
@@ -386,31 +528,21 @@
 						{:else if m.role === 'summary'}
 							<li class="ai-note ai-ok self-center text-center">{m.content}</li>
 						{:else if m.role === 'stopped'}
-							<li class="ai-note ai-stopped self-center text-center">{m.content}</li>
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+							<li class="ai-note ai-stopped self-center text-center" onclick={() => (actsFor = actsFor === i ? -1 : i)}>{m.content}</li>
 						{:else if m.role === 'error'}
-							<li class="ai-msg ai-err inline-flex max-w-[90%] items-start gap-1.5 self-start">
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+							<li class="ai-msg ai-err inline-flex max-w-[90%] items-start gap-1.5 self-start" onclick={() => (actsFor = actsFor === i ? -1 : i)}>
 								<Icon name="triangle-alert" size={16} aria-hidden="true" /><span
 									>{m.content}{#if m.action === 'models'}
 										<button type="button" class="ai-err-link" onclick={chooseModel}>Choose a model</button>{/if}</span
 								>
 							</li>
 						{/if}
-						{#if m.stats}
-							<!-- 197-chat-wait: what the prompt cost. A Details button on every reply, error and stop line; the
-							     line itself always under the prompt's last row when "Always show details line" is on -->
-							{#if statsOpen[i] || ($replyStats && !m.statsMore)}
-								<li class="ai-stats self-start">
-									<span class="ai-stats-line">{statsLine(m.stats)}</span>
-									<button type="button" class="ai-stats-i" aria-expanded={!!statsOpen[i]} onclick={() => (statsOpen[i] = !statsOpen[i])}>{statsOpen[i] ? 'Hide details' : 'Details'}</button>
-								</li>
-								{#if statsOpen[i] && m.stats.raw}
-									<li class="ai-stats ai-raw-row self-start"><pre class="ai-raw" aria-label="Raw provider answer, keys removed">{m.stats.raw}</pre></li>
-								{/if}
-							{:else}
-								<li class="ai-stats self-start">
-									<button type="button" class="ai-stats-i" aria-expanded="false" onclick={() => (statsOpen[i] = true)}>Details</button>
-								</li>
-							{/if}
+						{#if m.role === 'user'}
+							{@render acts(m, i, true)}
+						{:else if (m.role === 'assistant' && !m.streaming) || m.role === 'error' || m.role === 'stopped' || (m.stats && !m.statsMore)}
+							{@render acts(m, i, false)}
 						{/if}
 					{/each}
 					{#if $aiBusy && $aiStatus}
@@ -438,6 +570,12 @@
 	</div>
 
 	<div class="ai-composer shrink-0">
+		{#if editing !== null && !agentId}
+			<div id="ai-editing" class="ai-editing mb-1.5 flex items-center gap-1.5" role="status">
+				<span class="flex-1">Editing an earlier message: Send replaces it and everything after it.</span>
+				<button type="button" class="ai-pill" onclick={cancelEdit}>Cancel</button>
+			</div>
+		{/if}
 		<div class="mb-1.5 flex items-center gap-1.5">
 			{#if $aiProviders.length || $agentTargets.length || agentId}
 				<select id="ai-target" class="tp-field flex-1" aria-label="Talk to" value={pickValue} onchange={onActiveChange}>
@@ -724,19 +862,95 @@
 		font-variant-numeric: tabular-nums;
 		padding-inline: 2px;
 	}
-	.ai-stats-i {
+	/* 197-chat-actions: the action row. Hidden until the message is hovered, focused into or tapped; it keeps its
+	   height for a pointer (nothing jumps) and takes none on a touch screen until it is opened */
+	.ai-acts {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		min-height: 20px;
+		margin-top: -4px;
+		opacity: 0;
+		transition: opacity 0.12s ease 0.25s;
+	}
+	:global(.ai-msg:hover) + .ai-acts,
+	:global(.ai-note:hover) + .ai-acts,
+	.ai-acts:hover,
+	.ai-acts:focus-within,
+	.ai-acts-on {
+		opacity: 1;
+		transition-delay: 0s;
+	}
+	.ai-act {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 20px;
+		border-radius: 5px;
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+	.ai-act:hover:not(:disabled),
+	.ai-act[aria-expanded='true'] {
+		background: var(--surface-hover);
+		color: var(--text);
+	}
+	.ai-act:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.ai-sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.ai-panel {
+		max-width: 90%;
+		opacity: 0.85;
+		user-select: text;
+	}
+	.ai-stats-line {
+		display: block;
+	}
+	.ai-dl {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 1px 8px;
+		margin: 2px 0 4px;
+	}
+	.ai-dl dt {
+		opacity: 0.75;
+	}
+	.ai-dl dd {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.ai-pill {
 		min-height: 18px;
 		padding: 0 6px;
-		margin-inline-start: 4px;
+		margin-inline-end: 4px;
 		border-radius: 9px;
 		border: 1px solid currentColor;
 		font-size: 11px;
-		line-height: 1;
-		opacity: 0.75;
+		line-height: 1.4;
+		opacity: 0.8;
 		cursor: pointer;
 	}
-	.ai-stats > .ai-stats-i:first-child {
-		margin-inline-start: 0;
+	.ai-pill:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.ai-raw-tools summary {
+		cursor: pointer;
+		margin: 2px 0;
+	}
+	.ai-editing {
+		font-size: var(--text-xs, 11px);
+		color: var(--text-muted);
 	}
 	.ai-raw {
 		/* no scroller of its own: the body is capped (errorMap.redactRaw) and the message list scrolls */
@@ -755,7 +969,18 @@
 		font: inherit;
 	}
 	@media (pointer: coarse) {
-		.ai-stats-i {
+		.ai-acts:not(.ai-acts-on) {
+			display: none;
+		}
+		.ai-acts {
+			margin-top: 0;
+			gap: 6px;
+		}
+		.ai-act {
+			width: 36px;
+			height: 32px;
+		}
+		.ai-pill {
 			min-height: 32px;
 			padding: 0 12px;
 			border-radius: 16px;

@@ -8,6 +8,8 @@
 //      numbers), never raw JSON;
 //   4. an empty reply is its own error with "Choose a model" (it opens Settings > AI), and "Always show details
 //      line" prints the line without a press;
+//   8. (197-chat-actions) the action row under each message: Copy, Details, Raw with their own copy buttons inside
+//      the panels, Resend / Edit & resend on a sent message, Retry / Retry with another model on a reply;
 //   5. Stop keeps what arrived and says so (no bare "Cancelled");
 //   6. the limit is silence: nothing for the provider's limit ends the request with its own words, before and
 //      after the first byte, and the text that came is kept;
@@ -145,10 +147,12 @@ h.run(async () => {
 	const line = await last('.ai-stats-line');
 	h.check(/^E2EMock · mock-1 · 12 in \/ 3 out tokens · first reply \d[\d.]* s · total \d[\d.]* s · /.test(line), '2.3 provider, model, tokens and times (' + line + ')');
 	h.check(line.endsWith(' · ' + HOST + ' (200)'), '2.4 the server and its status code');
+	h.check((await last('.ai-stats-i')) === 'Hide details', '2.7 the button closes them again');
+	// 197-chat-actions: the raw answer is its own panel (the Raw button of the same row)
+	await page.locator(W + '.ai-acts[data-side="reply"] .ai-raw-i').last().click();
 	const raw = await last('.ai-raw');
 	h.check(/"finish_reason": "stop"/.test(raw) && /"prompt_tokens": 12/.test(raw), '2.5 the raw answer is there');
 	h.check(!raw.includes(KEY) && !line.includes(KEY), '2.6 no key in the details');
-	h.check((await last('.ai-stats-i')) === 'Hide details', '2.7 the button closes them again');
 
 	// ---- 3: provider errors in plain words --------------------------------------------------------------------
 	await reset();
@@ -170,6 +174,7 @@ h.run(async () => {
 	h.check((await text('.ai-stats-i')).length >= 1, '3.7 the error has a Details button');
 	await page.click(W + '.ai-stats-i');
 	h.check((await last('.ai-stats-line')).endsWith(HOST + ' (429)'), '3.8 its details carry the status code');
+	await page.locator(W + '.ai-acts[data-side="reply"] .ai-raw-i').first().click();
 	h.check(/rate_limit_exceeded/.test(await last('.ai-raw')), '3.9 and the provider’s own JSON');
 
 	await reset();
@@ -189,7 +194,9 @@ h.run(async () => {
 	await idle('3.14 and the prompt ends (no endless thinking)');
 	h.check((await text('.ai-wait')).length === 0 && (await requests()).at(-1).stream === true, '3.15 no status row is left; the request was a streamed one');
 	await page.click(W + '.ai-stats-i');
-	h.check((await last('.ai-stats-line')).endsWith(HOST + ' (404)') && /gemini-decision-1 is not found/.test(await last('.ai-raw')), '3.16 Details carry the 404 and the provider’s words');
+	const line404 = await last('.ai-stats-line');
+	await page.locator(W + '.ai-acts[data-side="reply"] .ai-raw-i').first().click();
+	h.check(line404.endsWith(HOST + ' (404)') && /gemini-decision-1 is not found/.test(await last('.ai-raw')), '3.16 Details carry the 404 and the provider’s words');
 	await reset();
 	await plan({ chunks: [say('Half a reply'), { error: { code: 503, message: 'The model is overloaded. Please try again later.', status: 'UNAVAILABLE' } }], hold: true });
 	await send('break midway');
@@ -211,7 +218,7 @@ h.run(async () => {
 	h.check(/^Stopped after 0:\d\d\. Kept the reply so far\.$/.test(stopped), '5.4 the stop line says what was kept (' + stopped + ')');
 	const after = await rows();
 	h.check(!after.some((m) => /^Cancelled/.test(m.content)), '5.5 no bare "Cancelled"');
-	h.check(after.filter((m) => m.stats).length === 2 && after.at(-1).stats.end === 'stopped' && after.at(-2).more, '5.6 the reply and the stop line both carry the details');
+	h.check(after.filter((m) => m.stats && m.role !== 'user').length === 2 && after.find((m) => m.role === 'user' && m.stats)?.more === true && after.at(-1).stats.end === 'stopped' && after.at(-2).more, '5.6 the reply and the stop line both carry the details');
 	await page.locator(W + '.ai-stats-i').last().click();
 	h.check(/ · stopped · /.test(await last('.ai-stats-line')), '5.7 the details say stopped (' + (await last('.ai-stats-line')) + ')');
 
@@ -289,8 +296,101 @@ h.run(async () => {
 	await plan({ text: 'With the line', usage: { prompt_tokens: 4, completion_tokens: 2 } }); // unstreamed by now, see above
 	await send('line please');
 	await idle('4.6 a reply with the setting on');
-	await h.eventually(() => last('.ai-stats-line'), (t) => /^E2EMock · mock-1 · 4 in \/ 2 out tokens/.test(t), '4.7 "Always show details line": the line is there without a press');
-	h.check((await text('.ai-raw')).length === 0, '4.8 the raw answer still waits for Details');
+	await h.eventually(() => last('.ai-sum'), (t) => /^4 in \/ 2 out · \d[\d.]* s$/.test(t), '4.7 "Always show details line": the one-line summary is there without a press');
+	h.check((await text('.ai-raw')).length === 0 && (await text('.ai-stats-line')).length === 0, '4.8 the details and the raw answer still wait for their buttons');
+
+	// ---- 8: the action row under each message (197-chat-actions) --------------------------------------------
+	// one exchange is on screen: "line please" -> "With the line", the summary setting is on
+	const ans = (t, i, o) => ({ text: t, usage: { prompt_tokens: i, completion_tokens: o }, chunks: [say(t, 'stop'), usage(i, o)] });
+	const acts = (side) => page.evaluate(([w, sd]) => [...document.querySelectorAll(w + '.ai-acts[data-side="' + sd + '"]')].map((r) => [...r.querySelectorAll('button')].map((b) => b.dataset.act).join(',')), [W, side]);
+	const act = (side, name, nth = -1) => {
+		const all = page.locator(W + '.ai-acts[data-side="' + side + '"] [data-act="' + name + '"]');
+		return (nth < 0 ? all.last() : all.nth(nth)).click();
+	};
+	const users = async () => (await rows()).filter((r) => r.role === 'user').map((r) => r.content);
+	const sentTurns = async () => (await requests()).at(-1).messages.filter((m) => m.role === 'user').length;
+	await page.evaluate(() => {
+		window.__copied = null;
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => ((window.__copied = t), Promise.resolve()) } });
+	});
+	const copied = () => page.evaluate(() => window.__copied);
+	// a resend starts a moment after the press (it loads its helper first): wait for the answer, then for the end
+	const arrived = async (reply, label) => {
+		await h.eventually(() => last('.ai-reply'), (t) => t === reply, label, 20000);
+		await h.eventually(busy, (b) => b === false, label + ' (ended)', 20000);
+	};
+
+	h.check((await acts('sent')).join('|') === 'copy,details,raw,resend,edit', '8.1 a sent message: Copy, Details, Raw, Resend, Edit & resend (' + (await acts('sent')).join('|') + ')');
+	h.check((await acts('reply')).join('|') === 'copy,details,raw,retry,model', '8.2 a reply: Copy, Details, Raw, Retry, Retry with another model; no Copy raw in the row (' + (await acts('reply')).join('|') + ')');
+	h.check(/^2 words · 4 tokens sent$/.test((await text('.ai-sum'))[0] || ''), '8.3 the summary under the sent message (' + (await text('.ai-sum'))[0] + ')');
+	await page.click(W + '.ai-reply');
+	h.check(await page.evaluate((w) => document.querySelector(w + '.ai-reply + .ai-acts')?.classList.contains('ai-acts-on') === true, W), '8.4 a tap on the message opens its action row');
+	await act('reply', 'copy');
+	h.check((await copied()) === 'With the line', '8.5 Copy copies the message text');
+
+	await act('sent', 'details');
+	const sd = await last('[data-panel="details"] .ai-dl');
+	h.check(/Message 2 words · 11 characters/.test(sd) && /Tokens sent 4 \(the provider’s count\)/.test(sd), '8.6 sent Details: words, characters, the tokens sent (' + sd.slice(0, 90) + ')');
+	h.check(/Estimate ~[\d.]+k? in the first request: system [\d.]+k? · tools [\d.]+k? \(\d+\) · history 0 · scene [\d.]+k? · message 3/.test(sd), '8.7 and the estimate by part: system, tools (count), history, scene, message');
+	h.check(sd.includes('Model E2EMock · mock-1') && sd.includes('Endpoint ' + HOST) && sd.includes('Thinking provider default'), '8.8 model, provider, endpoint and the thinking setting');
+	await page.click(W + '[data-panel="details"] [data-act="copy-details"]');
+	h.check(/^Message: 2 words/.test((await copied()) || '') && /\nEndpoint: /.test(await copied()), '8.9 Copy details is inside the Details panel');
+
+	await act('sent', 'raw');
+	const req = await last('.ai-raw-req');
+	h.check(/"model": "mock-1"/.test(req) && /Request: line please/.test(req) && !req.includes(KEY), '8.10 sent Raw: the request as JSON, no key');
+	const folded = await page.evaluate((w) => { const d = document.querySelector(w + '.ai-raw-tools'); return d ? [d.open, d.querySelector('summary').textContent.trim()] : null; }, W);
+	h.check(!!folded && folded[0] === false && /^Tool schemas \(\d+\)$/.test(folded[1]) && /listed apart/.test(req), '8.11 the tool schemas are folded (' + JSON.stringify(folded) + ')');
+	await page.click(W + '[data-panel="raw"] [data-act="copy-raw"]');
+	h.check(/^\/\/ request\n/.test((await copied()) || '') && /\n\/\/ tools\n/.test(await copied()) && !(await copied()).includes(KEY), '8.12 Copy raw is inside the Raw panel: request and tools, no key');
+	await act('sent', 'raw');
+
+	await act('reply', 'details');
+	const rd = await last('[data-panel="details"] .ai-dl');
+	h.check(/Tokens out 2/.test(rd) && /Total time \d[\d.]* s/.test(rd) && /Stop reason stop/.test(rd), '8.13 reply Details: tokens out, times, stop reason (' + rd + ')');
+	await act('reply', 'details');
+
+	await plan(ans('Second try', 5, 2));
+	await act('reply', 'retry');
+	await arrived('Second try', '8.14 Retry runs the prompt again');
+	h.check((await users()).join('|') === 'line please' && (await last('.ai-reply')) === 'Second try', '8.15 the reply is replaced, the sent message stays once (' + (await users()).join('|') + ' / ' + (await last('.ai-reply')) + ')');
+	h.check((await sentTurns()) === 1, '8.16 the model got the message once, not twice (' + (await sentTurns()) + ' user turns)');
+
+	await act('sent', 'edit');
+	await h.eventually(async () => [await page.inputValue(W + 'input[type="text"]'), (await text('#ai-editing')).length].join('|'), (v) => v === 'line please|1', '8.17 Edit & resend puts the words back in the composer and says so', 20000);
+	await plan(ans('Edited answer', 6, 2));
+	await send('line two');
+	await arrived('Edited answer', '8.18 the edited message is sent');
+	h.check((await users()).join('|') === 'line two' && (await last('.ai-reply')) === 'Edited answer' && (await text('#ai-editing')).length === 0, '8.19 it replaces the message it came from (' + (await users()).join('|') + ')');
+	h.check(/Request: line two$/.test(String((await requests()).at(-1).messages.at(-1).content)) && (await sentTurns()) === 1, '8.20 the model sees the new words only');
+
+	await plan(ans('Third', 7, 1));
+	await send('and another');
+	await idle('8.21 a second exchange');
+	await plan(ans('From the first again', 8, 3));
+	await act('sent', 'resend', 0);
+	await arrived('From the first again', '8.22 Resend on the first sent message');
+	h.check((await users()).join('|') === 'line two' && (await last('.ai-reply')) === 'From the first again' && (await sentTurns()) === 1, '8.23 the conversation is cut there: later turns are gone from the window and from the request (' + (await users()).join('|') + ')');
+
+	const otherId = await page.evaluate(([base, key, back]) => {
+		const p = window.__tp.test.v1.aiProviders;
+		// a call that reaches the page twice (a slow slot) must not add it twice
+		let have = null;
+		p.aiProviders.subscribe((l) => void (have = l.find((x) => x.label === 'E2EOther')?.id ?? null))();
+		const id = have ?? p.addAiProvider({ preset: 'custom', label: 'E2EOther', baseUrl: base, apiKey: key, model: 'mock-2' });
+		p.setAiActiveProvider(back);
+		return id;
+	}, [BASE, KEY, pid]);
+	await act('reply', 'model');
+	h.check((await text('[data-panel="model"] .ai-model-pick')).join('|') === 'E2EOther · mock-2', '8.24 Retry with another model lists the other models (' + (await text('[data-panel="model"] .ai-model-pick')).join('|') + ')');
+	await plan(ans('From the other model', 9, 4));
+	await page.click(W + '[data-panel="model"] .ai-model-pick');
+	await arrived('From the other model', '8.25 the retry runs');
+	h.check((await requests()).at(-1).model === 'mock-2' && (await activeId()) === otherId, '8.26 it went to the other model, which is now the one talked to (' + (await requests()).at(-1).model + ')');
+	h.check((await last('.ai-reply')) === 'From the other model' && (await users()).join('|') === 'line two', '8.27 and its answer replaced the reply');
+	h.check(/^9 in \/ 4 out · /.test(await last('.ai-sum')), '8.28 the summary line is the new reply’s (' + (await last('.ai-sum')) + ')');
+	const kept = await rows();
+	h.check(kept.every((r) => !r.stats || !JSON.stringify(r.stats).includes(KEY)), '8.29 no key anywhere in the kept figures or raw JSON');
 
 	await h.finish(browser);
 });

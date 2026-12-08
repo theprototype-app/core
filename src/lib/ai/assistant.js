@@ -278,9 +278,10 @@ export async function runPrompt(text, images = []) {
 	else apiHistory.push(system);
 	/** the names the last request listed (a failed call to any other tool answers with its fields) @type {string[]} */
 	let listedNames = [];
+	const sceneText = 'Current scene:\n' + JSON.stringify(summarizeScene()) + '\n\nRequest: ';
 	apiHistory.push({
 		role: 'user',
-		content: userContent('Current scene:\n' + JSON.stringify(summarizeScene()) + '\n\nRequest: ' + (trimmed || 'See the attached picture.'), pictures)
+		content: userContent(sceneText + (trimmed || 'See the attached picture.'), pictures)
 	});
 	// keep the system message + a trailing window of turns
 	if (apiHistory.length > MAX_TRANSCRIPT) {
@@ -291,7 +292,7 @@ export async function runPrompt(text, images = []) {
 
 	controller = new AbortController();
 	/** @type {import('./chatWaitCore.js').ReplyStats & {t0: number}} */
-	const stats = { ...newStats(config), t0: Date.now() };
+	const stats = { ...newStats(config), t0: Date.now(), sceneChars: sceneText.length };
 	wait = { phase: 'sent', since: stats.t0 };
 	paintWait();
 	const ticker = setInterval(paintWait, 1000);
@@ -303,8 +304,12 @@ export async function runPrompt(text, images = []) {
 	const tally = { uuids: new Set(), other: 0 };
 	const appliedCount = () => tally.uuids.size + tally.other;
 	let failed = 0;
+	/** 197-chat-actions: the client's (lazy) helper, once it is here @type {<T extends {stats?: any}>(list: T[]) => T[]} */
+	let trimRaw = (list) => list;
 	try {
-		const { runChat } = await import('./client.js');
+		const { runChat, thinkingLabel, trimRawRequests } = await import('./client.js');
+		stats.thinking = thinkingLabel(config);
+		trimRaw = trimRawRequests;
 		const result = await runChat({
 			config,
 			messages: apiHistory,
@@ -392,21 +397,65 @@ export async function runPrompt(text, images = []) {
 		// the prompt's details ride every reply, error and stop line of it, and its last row (the summary): each has a
 		// Details button; the always-on line prints under the last one only (statsMore on the others)
 		stats.totalMs = Date.now() - stats.t0;
-		const { t0: _t0, ...kept } = stats;
+		const { t0: _t0, sceneChars: _sc, ...kept } = stats;
 		aiMessages.update((list) => {
 			let from = list.length;
 			while (from > 0 && list[from - 1].role !== 'user') from--;
 			const last = list.length - 1;
-			return list.map((m, i) =>
-				i >= from && (i === last || m.role === 'assistant' || m.role === 'error' || m.role === 'stopped')
-					? { ...m, stats: kept, ...(i === last ? {} : { statsMore: true }) }
-					: m
+			// 197-chat-actions: the sent message carries them too (its own Details: what was sent)
+			return trimRaw(
+				list.map((m, i) =>
+					i === from - 1 || (i >= from && (i === last || m.role === 'assistant' || m.role === 'error' || m.role === 'stopped'))
+						? { ...m, stats: kept, ...(i === last ? {} : { statsMore: true }) }
+						: m
+				)
 			);
 		});
 		aiStatus.set('');
 		aiBusy.set(false);
 		controller = null;
 	}
+}
+
+/**
+ * 197-chat-actions: Resend / Edit & resend on a sent message, Retry on a reply. The conversation is cut at that
+ * sent message (the window's rows and the model's transcript alike) and the prompt runs again, with new words if
+ * given. What the dropped turns changed in the scene stays (Ctrl+Z is the person's).
+ * @param {number} index a row of the exchange (the sent message, or any row after it)
+ * @param {{text?: string, images?: {mimeType: string, data: string, name?: string}[]}} [change]
+ * @returns {Promise<boolean>} false: nothing to resend, or a prompt is running
+ */
+export async function resendFrom(index, change = {}) {
+	if (get(aiBusy)) return false;
+	const { sentRowOf, cutTranscript, rowPictures } = await import('./client.js');
+	if (get(aiBusy)) return false;
+	const list = get(aiMessages);
+	const row = sentRowOf(list, index);
+	if (row < 0) return false;
+	const text = change.text ?? String(list[row].content ?? '');
+	const images = change.images ?? rowPictures(list[row]);
+	if (!text.trim() && !images.length) return false;
+	if (explainMissing('assistant') || !activeAiConfig()) return false; // before anything is cut
+	const nth = list.slice(row).filter((m) => m.role === 'user').length;
+	apiHistory = cutTranscript(apiHistory, nth);
+	// only a system message left: the next prompt builds a fresh one
+	if (apiHistory.length === 1 && apiHistory[0]?.role === 'system') apiHistory = [];
+	aiMessages.set(list.slice(0, row));
+	await runPrompt(text, images);
+	return true;
+}
+
+/**
+ * 197-chat-actions: the sent message a row belongs to, for Edit & resend: its row, words and pictures (in the
+ * composer's shape). Null when there is none.
+ * @param {number} index
+ * @returns {Promise<{row: number, text: string, images: {mimeType: string, data: string, name: string}[]}|null>}
+ */
+export async function sentMessage(index) {
+	const { sentRowOf, rowPictures } = await import('./client.js');
+	const list = get(aiMessages);
+	const row = sentRowOf(list, index);
+	return row < 0 ? null : { row, text: String(list[row].content ?? ''), images: rowPictures(list[row]) };
 }
 
 /** words of the status line while a tool call of the Assistant waits for a connected AI app's call */

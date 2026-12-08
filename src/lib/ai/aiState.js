@@ -97,6 +97,17 @@ export function setHandedRun(stop) {
 
 /** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
 /** 197-chat-wait: "Keep waiting" — the running request's silence count starts again */
+/** 197-chat-actions: Resend / Retry (assistant.js resendFrom) @param {number} index
+ * @param {{text?: string, images?: any[]}} [change] */
+export async function resendFrom(index, change) {
+	const m = await load();
+	return m.resendFrom(index, change);
+}
+/** 197-chat-actions: the sent message behind a row (assistant.js sentMessage) @param {number} index */
+export async function sentMessage(index) {
+	const m = await load();
+	return m.sentMessage(index);
+}
 export function keepWaitingAi() {
 	loaded?.keepWaitingAi();
 }

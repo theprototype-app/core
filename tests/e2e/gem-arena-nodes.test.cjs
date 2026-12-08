@@ -71,8 +71,10 @@ h.run(async () => {
 			const N = (id, type, data, x = 0, y = 0) => ({ id, type, position: { x, y }, data: { label: id, ...data } });
 			s.flowGraphs.update((m) => {
 				const next = { ...m };
+				// 197-walker-hidden: `hide: true` is what every NEW Collect node carries ("Hide when collected", 2.0-n3b); a node
+				// without the key is a scene saved before it, which keeps the eye-height pin too (no play.walker)
 				gems.forEach((uuid, i) => {
-					next[uuid] = { nodes: [N('collect-' + i, 'kit-pickups-collect', { label: 'Collect pickup', score: 1, respawn: 0 })], edges: [] };
+					next[uuid] = { nodes: [N('collect-' + i, 'kit-pickups-collect', { label: 'Collect pickup', score: 1, respawn: 0, hide: true })], edges: [] };
 				});
 				next.scene = {
 					nodes: [

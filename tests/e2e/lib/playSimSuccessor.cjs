@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('../helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'awaykit', 'frozenkit', 'frozensilentpaused', 'awayleave', 'awaysilentpaused', 'leavepaused'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'awaykit', 'frozenkit', 'frozensilentpaused', 'awayleave', 'awaysilentpaused', 'leavepaused', 'olderfrozen'];
 // phone-host-handoff: THE HOST'S PAGE GOES AWAY WITHOUT LEAVING (a phone switching apps), three peers each:
 //   away         A's tab is hidden (visibility emulated: the state, the event, and its frames held, as a hidden tab's
 //                are; its timers run on) -> A hands the world over in its handler; A comes back and joins the run
@@ -55,6 +55,11 @@ const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlin
 //                B and C judge it by its `linkaway` (hidden past SILENT_MS) and the run moves to one of them PAUSED
 //   leavepaused  A's run is PAUSED and A leaves (its handoff off, so the leave path's succession decides): the run
 //                moves to B PAUSED (before, B ran it); resumed there, it runs
+//   olderfrozen  (paused-handoff-edges, the frozen case) A holds a PAUSED run. An OLDER build that never judged a frozen
+//                stepper starts the run RUNNING from its own leave path, with no epoch: that start is sent here as the
+//                message such a build sends (a page of this tree cannot be an older build). From a HIGHER id nothing
+//                changes (A keeps the run, paused). From a LOWER id the room runs again, and A and the third page say
+//                "the game is running again" once, not "is simulating too" / "is simulating physics".
 const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'frozensilentpaused', 'awaysilentpaused'];
 const KIT_CASES = ['awaykit', 'frozenkit'];
 /** how long the room may take to agree on a new kit authority after its page went away (one linkaway on the wire) */
@@ -543,6 +548,42 @@ async function leavePausedCase(label, A, others, matrix) {
 	h.check(dbg.some((d) => d?.last?.from === A.id && d?.last?.paused === true) && dbg.every((d) => !(d?.silent >= 1)), `${label}: the run moved by the leave path with the paused flag, not by silence (${JSON.stringify(dbg.map((d) => ({ paused: d?.last?.paused, silent: d?.silent })))})`);
 }
 
+/** paused-handoff-edges, the frozen case: an older build's epoch-less RUNNING start against the paused run A holds.
+ * The sender is a real page; the HIGHER id is a made-up one (nothing is adopted from it), the LOWER id is the sender's
+ * own when it is below A's, else a made-up one (said in the row). */
+async function olderFrozenCase(label, A, others) {
+	const [B, C] = others;
+	await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+	await A.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(true));
+	for (const P of others) await h.eventually(() => pausedState(P), (r) => r.remotePaused === true, `${label} premise: ${P.name} sees A's run paused`, 10000);
+	const resumed = (P) => P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.resumedByOlder ?? null).catch(() => null);
+	const olderStart = (P, id) => sub(P.page, `get(s.peers).send({ type: 'simulate', running: true, peerId: ${JSON.stringify(id)} }); return true`);
+	const SAID = 'so the game is running again';
+	// the pages are in Play: the toast stack is hidden there and the line shows on the Play notice surface, so read the
+	// words from both (present in the page, visible or not), not `toastShown` (visible only: always false in Play)
+	const says = (P, text) => P.page.evaluate((t) => [...document.querySelectorAll('#play-notice, .tp-toast')].some((el) => (el.textContent || '').includes(t)), text).catch(() => false);
+
+	// 1. the higher id: A keeps its paused run, C goes on watching A, nobody says anything
+	await olderStart(B, '~older-build');
+	await A.page.waitForTimeout(1500);
+	const [a1, c1] = [await pausedState(A), await pausedState(C)];
+	h.check(a1.sim === true && a1.paused === true, `${label} higher id: A keeps the run, still paused (${JSON.stringify(a1)})`);
+	h.check(c1.remote === A.id && c1.remotePaused === true, `${label} higher id: C still watches A's paused run (${JSON.stringify(c1)})`);
+	h.check((await resumed(A)) === 0 && (await resumed(C)) === 0 && !(await says(A, SAID)) && !(await says(C, SAID)), `${label} higher id: nothing ran again, no notice`);
+
+	// 2. the lower id: the room runs again under it, and the two newer pages say so
+	const low = B.id < A.id ? B.id : '!older-build';
+	await olderStart(B, low);
+	await h.eventually(() => pausedState(A), (r) => r.sim === false && r.remote === low && r.remotePaused === false, `${label} lower id (${low === B.id ? "B's own" : 'made up'}): A gives the run up and watches it running`, 10000);
+	await h.eventually(() => pausedState(C), (r) => r.remote === low && r.remotePaused === false, `${label} lower id: C watches it running`, 10000);
+	for (const P of [A, C]) {
+		await h.eventually(() => says(P, SAID), (v) => v === true, `${label} lower id: ${P.name} says the game is running again`, 5000);
+		h.check((await resumed(P)) === 1, `${label} lower id: ${P.name} counted it once (resumedByOlder ${await resumed(P)})`);
+	}
+	h.check(!(await says(A, 'is simulating too')), `${label} lower id: A does not call it a race ("is simulating too")`);
+	h.check(!(await says(C, 'is simulating physics')), `${label} lower id: C shows no "is simulating physics" beside the notice`);
+}
+
 /** host-away-cards (2): the stepper LEAVES (its away handoff off, so the successor rule picks) while the lower id of the
  * two players is HIDDEN. Before, pickSuccessor read no `away`: the hidden page was the pick, started a run its stopped
  * frames never stepped, and the game stood still for the visible player. Now the visible one takes it over. */
@@ -756,7 +797,7 @@ h.run(async () => {
 		const B = await h.setupPage(browser, 'B', shimmed ? { ...view, init: awayShim } : view);
 		B.name = 'B';
 		await h.connect(B, A);
-		const C = kase === 'three' || kase === 'awayleave' || AWAY_CASES.includes(kase) || KIT_CASES.includes(kase) ? await h.setupPage(browser, 'C', shimmed ? { ...view, init: awayShim } : view) : null;
+		const C = kase === 'three' || kase === 'awayleave' || kase === 'olderfrozen' || AWAY_CASES.includes(kase) || KIT_CASES.includes(kase) ? await h.setupPage(browser, 'C', shimmed ? { ...view, init: awayShim } : view) : null;
 		if (C) {
 			C.name = 'C';
 			await h.connect(C, A);
@@ -783,6 +824,11 @@ h.run(async () => {
 		if (kase === 'leavepaused') {
 			await leavePausedCase(label, A, others, matrix);
 			for (const P of others) await P.ctx.close().catch(() => {});
+			continue;
+		}
+		if (kase === 'olderfrozen') {
+			await olderFrozenCase(label, A, others);
+			for (const P of [A, ...others]) await P.ctx.close().catch(() => {});
 			continue;
 		}
 		if (kase === 'awayleave') {

@@ -4835,7 +4835,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   start here would be a race it wins on the lower id) or nobody else can; then `resumes: true`, and the peers that
   adopt its running start say "... now runs it on an older version of the app, so the game is running again" (always,
   not only after a gap; `successionDebug().resumedByOlder`). Silent / away stepper: an older build never judges it,
-  so the first taker in the same order takes it. Debug: `successionDebug().away`. Suites: play-sim-successor-away
+  so the first taker in the same order takes it. THE FROZEN CASE: that older page still believes the frozen stepper, so
+  when its link ends the older page's leave path starts the run RUNNING with no epoch, beside the taker's paused run.
+  No epoch = the lower id decides (`epochVerdict` null): the taker keeps the run and tells the older page, or (older
+  page has the lower id) the room runs again. That one flip cannot be refused (the lower-id rule is the only one both
+  builds share; keeping against it would be answered by a keep, for ever), so it is SAID: `applySimulate` asks
+  `simSuccessor.olderResumesPaused` BEFORE the yield stops our run, and `noteSuccessor(…, olderResumed)` shows "The
+  game was paused. ... running again" on the yielding stepper and on every adopting spectator, in place of the race
+  toast and "is simulating physics" (counted in `resumedByOlder`; unit pausedFrozenLeave). Debug: `successionDebug().away`. Suites: play-sim-successor-away
   (visibility emulated, frames held) and -frozen (the page's JS stopped by CDP's `Debugger.pause`; `Page.setWebLifecycleState` does not freeze a page
   with live peer links), each with and without the handler, plus the paused (`awaypaused`, `frozenpaused`,
   `frozensilentpaused`, `awaysilentpaused`; leave suite `leavepaused`) and no-run

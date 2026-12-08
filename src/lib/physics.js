@@ -39,7 +39,7 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 // decision is a pure function of four facts, so its truth table is a vitest unit.
 import { simulateVerdict } from './simAuthority';
 import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
-import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
+import { pickSuccessor, takeOverVerdict, olderResumesPaused } from './simSuccessor'; // mac-play-sim-successor (a leaf)
 // phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
 import { pickAwayTarget, awayVotes, readDev, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
@@ -2857,9 +2857,23 @@ export function applySimulate(data) {
 		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch });
 		return;
 	}
+	// paused-handoff-edges (frozen case): an older build's leave path starts a PAUSED run we hold running, and the
+	// lower id gives it the room. The flip stands (simSuccessor.olderResumesPaused says why); it is said, once
+	const stepping = get(simulating) === true;
+	const olderResumed = olderResumesPaused({
+		verdict,
+		running: !!data?.running,
+		paused: data?.paused === true,
+		epoch: theirEpoch,
+		heldPaused: stepping ? get(simPaused) === true : !!watched && get(remoteSimPaused) === true,
+		theirs,
+		held: stepping ? (peer?.peer?.id ?? null) : watched
+	});
 	if (verdict === 'yield') {
 		stopSimulation({ yielded: true });
-		if (byEpoch) {
+		if (olderResumed) {
+			// noteSuccessor says it below
+		} else if (byEpoch) {
 			awayStats.epochYields++;
 			console.info('[physics] this page was away: ' + theirs + ' runs the game now (epoch ' + theirEpoch + ' over ' + myEpoch + ')');
 			showToast(nameOf(data.peerId) + ' runs the game now (this tab was in the background)', undefined, PLAY_NOTICE_USERS);
@@ -2867,7 +2881,7 @@ export function applySimulate(data) {
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	const before = get(remoteSimulating);
-	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer, data?.paused === true);
+	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer, data?.paused === true, olderResumed);
 	if (!data?.running || theirs !== before) {
 		runPoses.clear();
 		stepperBeats = 0;
@@ -2880,7 +2894,7 @@ export function applySimulate(data) {
 	// a finished run must not leave an interpolation half-applied
 	if (!data?.running) import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
 	// 78 F25: a handed-over run is the same run moving house — no "is simulating" toast
-	if (data?.running && !data?.paused && verdict !== 'yield' && !data?.handoff)
+	if (data?.running && !data?.paused && verdict !== 'yield' && !data?.handoff && !olderResumed)
 		showToast('▶ ' + nameOf(data.peerId) + ' is simulating physics');
 	if (data?.running) ensurePaceTimer();
 	// 78 F25: the old initiator's stop is the cue to take the world it handed us (it arrives
@@ -3369,8 +3383,9 @@ function takeOver(s) {
 
 /** a peer's run start was adopted here: if the peer we watched before is gone (or we knew the stepper left),
  * this is the successor — say so to a player when the world stood still long enough to notice
- * @param {string} theirs @param {string | null} before @param {any} peer */
-function noteSuccessor(theirs, before, peer, theirsPaused = false) {
+ * @param {string} theirs @param {string | null} before @param {any} peer
+ * @param {boolean} [theirsPaused] @param {boolean} [olderResumed] an older build started a paused run we held running */
+function noteSuccessor(theirs, before, peer, theirsPaused = false, olderResumed = false) {
 	const knewLeft = !!succession;
 	const away = succession?.away === true;
 	// paused-handoff-edges (3): an older build that takes a paused run over starts it RUNNING (it ignores the handoff's
@@ -3381,6 +3396,14 @@ function noteSuccessor(theirs, before, peer, theirsPaused = false) {
 	succession = null;
 	const seenAt = Math.max(stepperSeenAt, runMoveAt);
 	stepperSeenAt = Date.now();
+	if (olderResumed) {
+		// the frozen case: no succession is pending here (a newer page held the run, paused) and the page we watched
+		// may still be in the room, so neither gate below would let the notice through
+		resumedByOlder++;
+		lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, resumed: true, displaced: before ?? peer?.peer?.id ?? null };
+		showToast(`The game was paused. ${nameOf(theirs)} now runs it on an older version of the app, so the game is running again.`, undefined, PLAY_NOTICE_USERS);
+		return;
+	}
 	if (!knewLeft && !oldGone) return;
 	const gapMs = seenAt ? Date.now() - seenAt : 0;
 	lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, gapMs };

@@ -320,6 +320,7 @@ h.run(async () => {
 			});
 			await P.reload({ waitUntil: 'domcontentloaded' });
 			await P.waitForTimeout(5500);
+			await P.waitForFunction(() => !!window.__tp?.test, null, { timeout: 60000 }).catch(() => {}); // as I9 (1.96)
 			await P.locator('#restore-session-dismiss').click({ timeout: 4000 }).catch(() => {});
 			const pre = await stored(P);
 			const old = await P.evaluate(() => {

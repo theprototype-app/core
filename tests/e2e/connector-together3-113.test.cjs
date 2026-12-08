@@ -68,7 +68,8 @@ h.run(async () => {
 		}
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
-	const visibleText = (text) => page.getByText(text, { exact: false }).first().isVisible().catch(() => false);
+	// agent-status-rows (1.96): the Activity tab's "waiting for you" row carries the same words, hidden: any VISIBLE copy
+	const visibleText = (text) => page.getByText(text, { exact: false }).locator('visible=true').first().isVisible().catch(() => false);
 	/** poll fn until pred holds (or ms runs out) and return the last value: h.eventually returns none */
 	const until = async (fn, pred, ms = 8000) => {
 		const t0 = Date.now();

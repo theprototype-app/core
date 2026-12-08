@@ -147,7 +147,7 @@ a normal session never loads it. Semver: new methods and fields are minor versio
 | `status()` | `{version, appVersion, peerId, host, joined, waiting, role, canEdit, peers, missingTools, missingModules, pendingOffers, inVR, scene, hostScene, withHost, following, loading, objects, behaviourErrors, notices}` — `joined` turns true once the host let you in AND (on a build with roles) its roles reached you, so `role`/`canEdit` are final from then on. `withHost` (1.1) is false when the host went to another scene (a Save as, opening a scene): the agent follows on its own (`following`), and `exec` refuses edits until it is there — they would not reach the host. `loading` (1.2) is true while a scene is still arriving (right after a join, or a follow), with `objects: {arrived, total}` (from the moment you join until the host's snapshot has landed) — a tool called meanwhile waits for it (15 s at most). `hostAway` (1.2): the host LEFT and no person is here — the agent is paused (edits refused, `withHost` false), knocks on the host's door until `hostAway.until` (10 minutes) and never hosts or saves; when a person remains instead it simply continues with them (`host` changes, no new invite). `behaviourErrors` (1.2, only when any) lists what the scene's code behaviours threw (`{name, where, message}`, from whichever peer runs them): fix them with `edit_behaviour`. `create_behaviour`/`edit_behaviour` also return `errors` + a `warning` when the new code threw in its first moments |
 | `waitForEdit(ms?)` | resolves `{changed: true, at}` on the next scene change made by someone else, or `{changed: false, timedOut: true}` (default 30 s, max 10 min); your own `exec` never wakes it |
 | `screenshot({view, uuid, size, grid})` | a clean PNG data URL (no gizmo, selection, grid or helpers) from a TEMPORARY camera: `view` = `iso` (default) · `top` · `front` · `current` (the page's own camera) · `focus` (frames `uuid`); `size` = longest side, 64–2048 (default 768); `grid: true` draws the editor grid. Never moves anyone's view. `null` in VR |
-| `pendingOffers()` / `accept(id, action?)` | questions the app asked with buttons (an admin-role offer, "share or stash"), kept until answered — the toast that showed one may have expired |
+| `pendingOffers()` / `accept(id, action?)` | questions the app asked with buttons, kept until answered — the toast that showed one may have expired. Agents answer only the offers meant for them; other questions stay with a person. An offer meant for the agent (a role offered to it, "share or stash" its own scene, a proposal to load a session into its scene) is `{id, text, actions, at, answerable: true, kind}`; any other question is listed as `{id, text, actions: [], at, answerable: false, note}` so the agent can tell someone about it, and `accept` answers `{ok: false, error}` for it (1.19; `status().pendingOffers` counts the answerable ones) |
 | `leave()` | a graceful goodbye: every peer drops you at once, no ghost in Users |
 | `nextMessage(ms?, token?)` | 1.3: the next chat message someone typed to this agent in the AI assistant window, or `null` on timeout: `{id, chatId, from, name, role, text, images?, history?, summary?}` — `role` is the sender's role (a viewer may ask; while a viewer's request runs every edit is refused) |
 | `reply({to, text, final?, prompt?})` / `ask({to, question, options})` | 1.3: stream an answer into the window (calls grow ONE reply until `final`; `prompt` = a turn typed in the agent's terminal, shown "via terminal") / buttons whose click arrives as a message with `answers` |
@@ -155,7 +155,8 @@ a normal session never loads it. Semver: new methods and fields are minor versio
 
 **Agent-only tools** (in `tools()`, run locally, allowed for viewers): `install_modules` (install the
 modules other peers run that this page lacks — `status().missingModules`), `pending_offers`,
-`accept_offer`.
+`accept_offer` (it presses a button only on an offer that is `answerable: true`; a question for a
+person is refused with a plain sentence and stays in the app until someone there answers it).
 
 **The full tool set.** In an agent session the physics tools (`set_physics`, `create_joints`,
 `control_simulation` and the physics flow nodes) are always offered. `generate_mesh` is offered
@@ -325,6 +326,13 @@ one-time-code fields (by type, id, label, placeholder or help); markup or links 
 is drawn as text); an image that is not a `data:image/…;base64` URL (a panel never loads a link);
 more than 60 controls, 8 tabs, 4 images (1.5 MB each) or 64 KB of spec without images. At most 6
 panels per person: a page shows 6 and refuses a 7th (you hear `closed` with `reason: "cap"`).
+
+**The person's own AI sees them too.** In the person's tab (the connector, the in-app assistant) an open
+tool panel is a row of `show {action: "panels"}` under `custom` (title, who made it, whether this person can use
+it, its controls and values). `show {action: "panel", name: "<its title>"}` brings it forward or closes it, and
+`set: {controlId: value}` / `press: "<button id>"` do what the person's hand does: the agent hears a change or a
+press from that person. The app's own panel names win a clash; a tool panel does not dock, move or collapse.
+The four tools above are the agent page's own: the connector does not list them.
 
 **In a headset** the focused panel is a board in front of the person; the controller's laser and
 trigger press its buttons, set a slider where the laser points on its track, step number fields
@@ -1491,7 +1499,7 @@ if (api.colliderGeometry) {
 	const p = api.paths.of(pathUuid);   // 78's Path: {uuid, name, points: [{pos: [x, y, z]}] (WORLD), closed, mode, speed, length, poseAt, …} | null
 	api.paths.list();                   // [{uuid, name}] for a picker
 	await api.paths.create({ points: [[0, 0, 0], [4, 0, 0], [4, 0, 4]], closed: true }); // replicated, one undo step
-	api.players();                      // [{id, pos (WORLD), me}] — your camera + every open peer's avatar
+	api.players();                      // [{id, pos (WORLD), me, playing}] — your camera + every open peer's avatar; playing = core presence says that peer is in Play (1.72; a viewer's api.send never reaches the others, its presence does)
 	api.isAuthority();                  // the kit authority (physics initiator, else the lowest peer id)
 	api.isExport();                     // an exported game: never draw debug views there
 	api.registerViewToggle({ id: 'overlay', label: 'Navmesh overlay', get: () => on, set: (v) => (on = v) });
@@ -1641,6 +1649,45 @@ await api.audio.record({ maxSeconds: 8, stream: dest.stream, name: 'loop' });
 api.audio.device(uuid);                             // {kind, params} or null
 ```
 
+**MIDI keyboards (75 MU1).** The user connects one in the Music toolbox (core never asks the
+browser on its own); core then plays the device the toolbox's *Play on* picker names (default:
+the last selected device that has an `onNote`) through the same replicated `api.audio.note`
+path — a module writes nothing for that. Declare `heldNotes: true` on the spec when `onNote`
+understands a held note: a key then arrives as `{note, velocity, gate: 0}` and its release as
+`{note, velocity: 0, off: true}` (the sustain pedal defers the offs). Without the flag a key
+plays your own note length and no off is sent.
+
+```js
+const off = api.audio.onMidi((msg) => {      // every parsed message, LOCAL (nothing is sent for you)
+	if (msg.type === 'cc' && msg.controller === 1) api.audio.previewParams(uuid, { cutoff: 200 + msg.value * 8000 });
+});                                          // msg: {type, channel, note, velocity, controller, value, data, input}
+await api.audio.midi();                      // {status: 'off'|'asking'|'on'|'denied'|'unsupported'|'error', inputs}
+```
+
+**The piano roll (75 MU2).** Any device whose spec has an `onNote` gets a core *Piano roll*
+(the Inspector's Device section and the Music toolbox open it): a looping clip of 1-8 bars on a
+sixteenth grid, stored in the device's own params under the undeclared key `roll` (a JSON
+string — do not declare a param named `roll`). Every peer plays the clip itself from the shared
+transport, so a clip note reaches your `onNote` as `{note, velocity, at, gate, roll: true}` —
+`at` the wall stamp of its beat, `gate` its length in seconds — on every peer at once, with
+nothing sent. Honour `gate` and a clip plays the lengths it was drawn with.
+
+**Transport, samples, log ranges (75 MU3).**
+
+```js
+const off = api.audio.onTransport((t) => {   // now, then on every CHANGE (play/stop/tempo/swing/loop,
+	if (!t.playing) stopMyArp();              // a peer's included) - never per beat: use schedule()
+});                                          // t: transport() + startedAt; goes with the module
+const { hash, name } = await api.audio.importSample(wavBytes, 'bounce.wav');
+// bytes (ArrayBuffer / typed array / Blob) -> an Explorer audio item shared by hash, like a
+// recorded take; rejects on no bytes, a non-audio name, or the sharing limit
+api.audio.setParams(uuid, { sample: hash });  // then sample(hash) decodes it on every peer
+```
+
+A `range` param may declare `scale: 'log'` (needs `min > 0`): the Inspector row, the Music
+toolbox row and the VR knob then travel in RATIOS, so a 20-20000 Hz cutoff gives each decade the
+same travel. The stored value is the plain number, so nothing else changes.
+
 The rule behind `schedule` and `onNote`: **anything scheduled on the transport must be a
 pure function of its arguments.** Every peer runs the same pattern from the same
 `startedAt`; an impure callback desyncs silently, per peer, with no error anywhere.
@@ -1659,6 +1706,13 @@ api.scene();        // THREE.Scene
 api.objectsGroup(); // the replicated objects root (add scene content here)
 api.peerId();       // our peer id (undefined before the mesh is up)
 api.toast('hi');    // toast in the corner
+api.toast('Your team won the round', [{ label: 'Next round', action: next }], { play: true });
+                    // a PLAYER must read it: toasts are hidden while playing, so `play: true` also shows it on
+                    // the Play notice card -- under your module's name, plain, with at most ONE button (its
+                    // label cut to 20 characters) plus the close, after any notice of the app's own; at most 3
+                    // of yours wait, older ones are dropped (counted in the console). The editor toast keeps
+                    // every button. A scene script's error reaches Play the same way, under the scene's name.
+                    // A module's notice shows the module's name.
 api.haptic(0.6, 60);          // buzz the VR controllers (no-op on desktop and in Edit);
 api.haptic(0.6, 60, 'right'); // optional hand targets one controller (17-A1)
 api.hapticPattern('success'); // a named pattern (1.17, see Game feel)
@@ -1752,3 +1806,265 @@ the dev reload keep working on gallery installs.
 - [ ] Switch it off and on again in the Modules manager (or dev-reload it): no timer,
       listener, sound, overlay or scene object of the old instance is left, and the new one
       works from scratch (`__stores.moduleSDK.registrationsOf(id)` is `{}` while it is off).
+
+---
+
+<!-- NODES.md, inlined -->
+
+# Flow nodes
+
+A flow graph wires values, triggers and effects to the objects of a scene. This page is the reference of
+every built-in node type.
+
+**Code first.** The canonical way to write logic is a code node: a **Script** node (a small function of its
+declared inputs and the synced clock, with typed outputs) or a **Behaviour** (game logic as one JavaScript
+file: params, replicated state, event handlers, kit calls). The built-in value and logic nodes below stay
+available and keep loading in every saved scene; the ones marked *converts to code* turn into a Script node
+with the same result through **Convert to code** in the node menu. Triggers, object wiring and effects are
+graph nodes: they carry the replicated stamps that keep every peer in step.
+
+## For node authors
+
+Every built-in node type is defined once, in `src/lib/nodes/families/<group>.js`: its palette entry, its socket
+types, its card and its value function (the registry is `src/lib/nodes/registry.js`, the design page
+`src/lib/nodes/DESIGN.md`). Adding a node type is one entry in one file; a definition missing a part fails
+`npm run build`. The same entry carries what else is asked about a type: `aliases` (the near-miss names an
+assistant may use for it), `flags` (the sets the runtime and the tools read, `NODE_FLAGS` in the registry),
+`referenceJs: true` (it converts to code; its body is in `src/lib/nodes/reference.js`) and `v` (its version).
+
+A type's one-line description is its entry in `src/lib/nodeDocs.js`, the manual the palette tooltip, the info
+pane and the assistant's `describe_node_types` read. It loads on first use, which is why it is a file of its
+own and not a key of the definition. A unit test fails when a core type has no line.
+
+The reference below is generated from the definitions and the manual: after adding or changing a node run
+`npm run docs:nodes`, which rewrites the block between the two markers and the copy inlined in
+`static/llms-full.txt`. `tests/unit/nodesMd.test.js` fails when either is out of date. The audit of the first
+node types and the design notes that used to be this page are in [`docs/nodes-audit.md`](docs/nodes-audit.md).
+
+## Reference
+
+<!-- nodes:begin (generated by `npm run docs:nodes`; do not edit by hand) -->
+162 node types in 12 groups, in palette order. *Out* is the type of the node's own output; named outputs follow it.
+
+### Input
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Slider | `slider` | number | - | An interactive slider that outputs a number - the quickest way to hand-tune any numeric input live. |
+| Color Picker | `colorpicker` | color | - | Outputs a color chosen with a swatch - the color source for anything that paints. |
+| Switcher | `switcher` | number | `index` number | A radio-button list that outputs the index of the selected item. Each item also has an input: the value output passes on whatever is wired into the selected item (a multi-way switch). Wire a number into index to choose by graph instead of by hand. |
+| Number | `number` | number | - | A constant numeric value - the simplest source node. |
+| Vector3 | `vector3` | vector3 | - | An x/y/z triple - used as a direction, an offset, or most often a fixed point in the world. |
+| Toggle | `toggle` | boolean | - | A checkbox that outputs true or false - a hand-operated on/off switch. |
+| Random | `random` | number | `seed` number, `reroll` event | A random number in a range - deterministic, so every peer sees the same "random" value. *Converts to code.* |
+| Time | `time` | number | - | The synced clock as a value - the heartbeat behind almost every animation recipe. |
+
+### Scene
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Object Selector | `objectselector` | object | `target` effect | Binds the graph to a scene object - the sink every effect must reach, and an object reference for sensor nodes. Pick by tag, group or name to drive many objects with one flow: effects act on every match, triggers fire for any of them. Card note: Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which). |
+| Fired Object | `firedobject` | object | `trigger` event | The object a trigger fired for - which star was clicked, which coin was entered. Pairs with an Object Selector that picks by tag, group or name. Card note: The object the wired trigger fired for last. |
+| Velocity | `velocity` | number | `target` object | Outputs how fast the connected object is moving right now, in metres per second. |
+| Measure | `measure` | number | `target` object | Reads a number off an object: how tall it is, where its top is, how fast it is going. |
+| Spawn | `spawn` | effect | `trigger` event, `at` vector3, `source` object, `position` vector3 | Makes copies of an object while the simulation runs - crates off a conveyor, targets, debris, ammo, waves of anything. Card note: Copies exist only while the simulation runs — never saved. The host spawns; every peer receives the copy. |
+| Stamp Decal | `decalstamp` | effect | `trigger` event, `source` object, `target` object, `point` vector3, `normal` vector3 | Presses a mark onto a surface - a footprint, a scorch, a paint splat - where the wired On Impact touched (or at a point you wire). Marks last for the run, the oldest go past the cap. Card note: Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks. |
+
+### Object Flow
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Flow Input | `flowinput` | number | - | Declares a public input socket for an object flow - the way the Scene flow feeds a value into an object's own graph. |
+| Flow Output | `flowoutput` | effect | - | Declares a public output socket for an object flow - the way an object publishes a value back to the Scene flow. |
+| Object Flow | `objectflow` | effect | - | Embeds an object's own graph into the Scene flow as a single card - the way to compose object flows into a bigger machine without opening each one. |
+
+### Game
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Set Game State | `setgamestate` | effect | `trigger` event | Switches the shared game state (menu, playing, paused, over) when a pulse arrives - every peer follows the same state. |
+| On Game State | `ongamestate` | event | - | Fires a pulse when the shared game state becomes the one you pick - the hook for "when the round starts". |
+| Set Active Camera | `setcamera` | effect | `trigger` event, `camera` object | Makes a camera object the active view for every player when a pulse arrives. |
+| Camera Rig | `camerarig` | effect | `target` object, `offset` vector3 | Moves a camera object: it follows the target at an offset and/or turns to look at it, with damping (seconds of lag). Wire it into an Object Selector that picks a camera. It never moves the editor view or another player's view - look through the camera (Set Active Camera) to see it. |
+| Camera Follow 2D | `follow2d` | effect | `target` object | The 2D camera: moves a camera object in x and y after the target, with a dead zone (the target moves freely inside it), damping (seconds of lag), an offset and optional bounds that keep the view inside the level; its depth (z) never changes. Wire it into an Object Selector that picks a camera, and look through that camera (Set Active Camera). Each player's view follows on its own. |
+| Set form | `setform` | effect | `trigger` event, `object` object | Blends a deformed object (one with a lattice) to one of its saved forms over the seconds given when a pulse arrives; 'rest' is the undeformed shape. Pick the form from the object's list (Inspector > Deform saves them). Each player's screen runs the blend; the saved shape is not changed, and it comes back when Play stops. |
+| Set Look | `setlook` | effect | `trigger` event, `camera` object, `on` boolean | Switches a camera's look (its post-processing) on or off when a pulse arrives, and by default looks through that camera too. |
+| Start camera | `gamestart` | effect | `camera` object | Start camera: the camera every player looks through when the game state becomes playing (a late joiner too). A setting, not an event - it never pulses; use On Play start or On Game State to react. |
+| On Play start | `onplaystart` | event | - | Fires once when Play begins - by default when the first player presses Play (every peer pulses), or with who: me when you press Play. The place to reset the score, spawn the gems and arm timers. |
+| On Play stop | `onplaystop` | event | - | Fires once when Play ends - by default when the last player leaves Play (every peer pulses), or with who: me when you leave. |
+| Travel to scene | `travel` | effect | `trigger` event | Loads another saved scene by name when a pulse arrives - a door to the next level, replicated to everyone. |
+| All Players | `allplayers` | event | `condition` boolean | A group gate: every player in Play answers its condition for themselves, and it fires once when all of them say yes - travel together, start when everyone is ready. |
+| Set Variable | `setvariable` | effect | `trigger` event, `value` any | Stores a named value in the replicated scene variables when a pulse arrives - shared state without an object. |
+| Get Variable | `getvariable` | number | - | Reads a named scene variable as a value - the read side of Set Variable, live on every peer. |
+| Store Value | `storevalue` | effect | `trigger` event, `value` number | Saves a value on THIS device when a pulse arrives (set, keep the max or min, or add) - a best score or a level reached that survives a reload; never sent to other players. Card note: Saved on this device only — never sent to other players, never in the scene file. |
+| Stored Value | `storedvalue` | number | - | Reads what Store Value saved on this device, as a number or text - the read side of a best score; each player sees their own. Card note: Reads what THIS device saved — each player sees their own. |
+| On Page Event | `onpageevent` | event, `value` any | - | Pulses when the embedding web page fires this event (public in Publish > Embed); value carries what it sent. Embedded copy only. Card note: Fires when the embedding web page sends this event. |
+| Send to Page | `sendtopage` | effect | `trigger` event, `value` any | Sends this event name and value to the embedding web page when a pulse arrives (public in Publish > Embed). Not in the editor. Card note: Tells the embedding web page. Not in the editor. |
+| Set Variant | `setvariant` | effect | `trigger` event, `object` object, `variant` any | Shows a saved material variant on the wired object when a pulse arrives; the name comes from the variant input, else the field. This device only. Card note: Shows a saved variant on the wired object. |
+| Game Value | `gamevalue` | any, `value` number, `max` number | `value` any, `max` number | Reads one game value (score, round clock, best, level, stars, lives, a variable, a stored or a published value) and writes it as text - a number, a clock (1:04.2), 3 / 10, a percent or stars - for HUD Text; its value output feeds HUD Bar. For: me shows each player their own entry of a value kept per player (a map keyed by player, such as a behaviour's team or score). Card note: Reads a game value and writes it as text for HUD Text; the value output feeds HUD Bar. For: me shows each player their own entry of a per-player value. |
+| Camera Shake | `camerashake` | effect | `trigger` event | Shakes the Play camera on a trigger (strength, seconds, frequency) - on this device only, never in VR; who: me = the player who made the pulse, everyone = every player. Reduced motion turns it down. With vibrate on, the same player feels a rumble sized to the shake. Card note: Shakes the Play camera on this device (never in VR). me = the player who made the pulse. |
+| Screen Flash | `screenflash` | effect | `trigger` event | Flashes a colour over the screen that fades out (a hit, a pickup) - on this device; who: me or everyone. Reduced motion keeps it faint. With vibrate on, a light tap goes with it. Card note: A colour over the screen that fades out, on this device. Reduced motion keeps it faint. |
+| Hit Pause | `hitpause` | effect | `trigger` event | Holds this device's picture for a few milliseconds on a trigger (a hit-stop). The game, the clock and physics keep running. With vibrate on, a hit buzz goes with it. Card note: Holds this device's picture for a moment. The game and physics keep running. |
+| Announce | `announce` | effect | `trigger` event, `value` number, `sub` any | Shows a big banner - 'Ring 2 reached', 'GOAL!' - on every screen and in VR when a pulse arrives in Play; {v} in the text shows a wired number. In Edit it draws no banner: the line goes to the Debugger's Console with its time and this node. Card note: A big banner on every screen (and in VR) in Play — each player sees it from the same pulse. In Edit it goes to the Debugger console instead. |
+| Game Sound | `gamesound` | effect | `trigger` event, `at` object | Plays one of the built-in game sounds (coin, ring, levelup, cheer...) when a pulse arrives, at the wired object if one is wired; no sound files needed. Card note: Built-in sounds, no files — played on each device, at the wired object when there is one. |
+| Effect Burst | `effectburst` | effect | `trigger` event, `at` object | Fires a short sparkle, confetti, smoke or sparks burst at the wired object (or in front of the player) when a pulse arrives; pooled and local to each device. Card note: A short particle burst, pooled — any number of these costs nothing between pulses. |
+| Controller Buzz | `hapticpulse` | effect | `trigger` event | Buzzes the VR controllers with a named pattern (tap, bump, success...) when a pulse arrives, on every player - only in Interact or Play, never while editing. Vibrate also reaches gamepads and phones. Card note: VR controllers, on every player. Vibrate does more: gamepads, phones, one player only. |
+| Vibrate | `vibrate` | effect | `trigger` event, `strength` number | Vibrates the player's gamepad, Android phone or VR controllers with a pattern (tap, bump, hit, rumble...) or a custom strength and length - only the player who made the pulse (who: me) or everyone, only in Interact or Play, and only when that player has Vibration on. Card note: Gamepads, phones (Android) and VR controllers, in Interact or Play only. me = the player who made the pulse. |
+| Game Music | `gamemusic` | effect | `on` boolean | Plays a looping built-in music preset while you are in Interact or Play - always, or only during a round; wire 'on' to switch it by a condition. Card note: Plays while you are in Interact or Play (never in the editor); each device hears its own. |
+| Game Setting | `gamesetting` | boolean | - | Declares one row in the game's Settings (a toggle, a range or a choice) and outputs this player's value - saved on this device for this game, never shared. Card note: One row in the game's Settings, saved on this device for this game. Wire it into anything that takes true/false or a number. |
+| Grabbable | `grabbable` | effect | - | Lets players pick the connected object up in Play and carry it - no physics needed - and on release it stays where it was put, or (release return) glides back to where it was taken from after a moment: a cup on a table, a book on a shelf, a key that returns to its hook. Every peer sees it move. Card note: Works without the simulation. A dynamic body during a run is carried by physics as before. |
+| Sit Spot | `sitspot` | effect | - | Makes the connected object a seat: click it (play crosshair, VR trigger) and you sit on top of it, facing its front; a move key, jump or a stick push stands you up. Each player sits for themselves; a seat someone already sits on says so. Card note: Desktop: in Play. VR: in Interact. A seat with someone on it says so. |
+| Point Grab | `pointgrab` | effect | `enabled` boolean | While 'enabled' reads off, players cannot pick objects up by pointing at them (the VR grip ray, the desktop carry); a hand touching an object still moves it. Card note: Off = objects move only when a hand touches them. Each player's own switch; the editor is never affected. |
+| On Clap | `onclap` | event, `point` vector3, `byMe` boolean | `enabled` boolean | Fires a pulse when a VR player brings both hands together and holds them - with where they met (point) and whether it was you (byMe); wire 'enabled' to a setting to switch it. Card note: VR, in Interact or Play. `point` is where the hands met — wire it into a Spawn's place or an Effect Burst. |
+| Game Time | `gametime` | number | - | Seconds since the game (or the round) started, the same on every peer - a clock that pauses with the game. |
+| Player Variable | `peervariable` | number | - | A value kept PER PLAYER (score, lives, team) - each peer reads its own row, or a named player's. |
+
+### Character
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Character Controller | `charcontroller` | effect | `speed` number | Sets how the player moves in Play - fly or walk, speed, jump and eye height, gravity - driving the player's own view rather than an object (the newest one in the scene wins). Speed 0.1 = 6 m/s, the same at any frame rate. Camera: first person, third person (behind you; walls pull it in), side-scroller (a locked plane, the view ahead) or top-down (a fixed angle); the wheel zooms the last three and your own avatar is drawn. VR stays first person. |
+| Move Input | `moveinput` | number | - | This player's WASD keys as two numbers, x (A/D) and y (W/S), each -1 to 1 - read on every device for its own player. |
+| Possess Object | `possessnode` | effect | `trigger` event, `release` event, `target` object | Puts the player in control of the connected object when a pulse arrives - a vehicle, a turret, a ball. W/S (or the left stick) drive it, A/D turn it, Space (or gamepad A) jumps (Jump height; 0 = no jump), Esc hands it back. |
+| Camera Follow | `camerafollow` | effect | `trigger` event, `stop` event, `target` object | On a pulse, the camera flies behind the target object and follows it until stop is pulsed - for an object something else moves (the sim, a clip). |
+| Move Speed | `movespeed` | number | `set` event, `value` number | On a pulse into set, writes the player's movement speed - sprint, mud, slow motion. |
+
+### HUD
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| HUD Screen | `hudscreen` | effect | `trigger` event | Shows, hides or toggles a whole HUD screen (a named layer of elements) on each pulse. |
+| HUD Text | `hudtext` | effect | `value` number, `format` any | Writes a number into a HUD text element through a format such as 'Gems: {v}' - a score, a count, a readout. *Converts to code.* |
+| HUD Bar | `hudbar` | effect | `value` number, `min` number, `max` number | Drives a HUD bar element's fill from a number - health, fuel, progress. |
+| HUD Button | `hudbutton` | event, `value` any | - | Fires a pulse when a HUD button is pressed - the on-screen counterpart of On Click. |
+| Show / Hide Element | `hudvisible` | effect | `trigger` event, `visible` number | Shows, hides or toggles ONE HUD element on a trigger, or follows a wired visible value (above 0 = shown) - per player, like a screen. Card note: Per player: each peer shows or hides it on its own HUD. |
+| HUD Timer | `hudtimer` | number | `start` event, `duration` number | Counts down in a HUD Timer element from its duration, formatted like '{v}s' - by itself (Autostart: from the round's start, or from Play when the game has no rounds; it waits in the editor) or from a pulse into start. A pause stops it. |
+| HUD List | `hudlist` | effect | `trigger` event | Names a HUD List element and sets its title and how many rows it shows; HUD Rows and Leaderboard fill it. |
+| HUD Rows | `hudrows` | effect | `trigger` event, `text` number | Sets, appends or clears the rows of a HUD List element on each pulse - a log, a chat, a scoreboard feed. |
+| Leaderboard | `leaderboard` | effect | - | Ranks the players by their own per-player variable (laps, score) into a HUD List element, highest or lowest first, top N rows. |
+| HUD Input | `hudinput` | number | - | Reads a HUD control as a value - a slider's number, a toggle's on/off, a dropdown's or tabs' choice, a text field's text. |
+| HUD Set Input | `hudset` | effect | `trigger` event, `value` number, `options` number | Writes a value into a HUD input element when a pulse arrives - to prefill, clear or correct it. |
+| Dialogue | `dialogue` | event | `trigger` any, `stop` event | A conversation in a box at the bottom of the player's screen (a panel in VR): lines as 'Speaker: text', choices as '> text [set name = 1] -> part', parts as '# part'. Only the player who started it sees it; it pulses when the talk ends. Card note: Lines as Speaker: text. "> choice [set x = 1] -> label" picks; "# label" starts a part. Only the player who started it sees it. Pulses when the talk ends. |
+
+### Logic
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Script | `script` | effect | `a` number, `b` number, `c` number | Your own JavaScript - an effect that moves its object every frame, or (with declared typed inputs and outputs) a small pure function whose return feeds other nodes. v2 scripts also get `api`: object(uuid or name), raycast(from, dir), and in effects keys() (this device only) and spawn('/create ...') (the host spawns once for everyone). On an object with bones (a rigged model, or one create_bones gave a skeleton) an effect also gets api.bone(name) (position, quaternion, rotation, rest, reset(), rotateX/Y/Z(a), worldPosition()), api.bones() (the names), api.ik({chain: [upper, lower, end], target: [x, y, z], pole}) (world space; three bones bend toward the pole, longer chains curl), api.ground(point or a list of points) (the surface straight below: height, point, normal) and api.motion() (velocity, speed, heading, turnRate, distance). Bones start every frame from their own pose like the object does, so a script that stops leaves the skeleton at rest, and no pose is sent: every peer runs the script. For a walk every peer sees on the same legs take the phase from api.motion().distance while its shared is true (a Follow Path moves the object), otherwise from time. An effect runs every frame, in edit mode and in play, in a sandbox, on a view of its object: position, rotation, scale, quaternion, visible, userData, and material.color, emissive, emissiveIntensity, roughness, metalness, opacity, transparent, wireframe, visible. Change those in place (object.rotation.y = 1, object.material.color.set('#f00')); nothing else reaches the object. Every frame starts again from the base pose (position, rotation, scale and visible; material changes stay), so object.rotation.y += 0.02 lands at base + 0.02 and stays there: to keep turning write object.rotation.y = base.rot[1] + elapsed * speed (base holds pos, rot and scale as arrays). `time` is the shared clock, seconds of the day, so it is a large number that every peer agrees on. `elapsed` is seconds since Play started (shared from the round's Start in a game round, otherwise from this peer's own Play press, and in the editor from when this tab last left Play). |
+| Behaviour | `behaviour` | effect | - | Game logic written as a small JavaScript file (params, replicated state, event handlers, kit calls) - run once on the authority peer, with a live node view of its events, state and knobs. |
+| Code link | `coderef` | effect | - | Points at the module or kit file whose code runs part of this game - double-click (or Open code) to read it. It does nothing at runtime; it is how the Main graph shows where every rule lives. |
+| Math | `math` | number | `a` number, `b` number, `c` number, `d` number, `e` number, `f` number, `g` number, `h` number | Combines numbers (+ - * / min max mod pow) or shapes one: sin/cos (b scales them, 0 = 1), abs, round, floor, clamp to 0..b, negate. + input adds sockets (up to 8) for + - * / min max. *Converts to code.* |
+| Compare | `compare` | boolean | `a` number, `b` number | Compares two numbers and outputs true or false. *Converts to code.* |
+| Gate | `gate` | boolean | `a` boolean, `b` boolean, `c` boolean, `d` boolean, `e` boolean, `f` boolean, `g` boolean, `h` boolean | Boolean logic - AND, OR, NOT, XOR. + input adds sockets (up to 8): AND = all true, OR = any true, XOR = an odd number true. *Converts to code.* |
+| Map Range | `maprange` | number | `a` number | Remaps a number from one range to another - the glue between free-range sources and bounded parameters. *Converts to code.* |
+| Select | `select` | number | `index` number, `a` number, `b` number, `c` number, `d` number | Picks one of up to four values (a, b, c, d) by a rounded index. *Converts to code.* |
+| Latch | `latch` | boolean | `set` event, `reset` event, `toggle` event | Holds a boolean until told otherwise - set, reset and toggle pulses make it a memory bit. |
+| Delay | `delay` | event | `trigger` event, `cancel` event, `seconds` number | Passes a pulse on after a set number of seconds - the timing of a fuse, or a door that closes later. |
+| Sequence | `sequence` | event | `trigger` event | One pulse in, four pulses out in order - step1 to step4, each after its own wait (the waits add up from the trigger). |
+| Once | `once` | event | `trigger` event, `rearm` event | Lets exactly one pulse through until it is re-armed - a checkpoint, a pickup, a first-time event. |
+| Counter | `counter` | number | `pulse` event, `reset` event | Counts trigger pulses and outputs the running total. |
+| Loop | `loop` | number | - | Sweeps a number from one value to another over time, repeating - a ready-made animation ramp. |
+| Timer | `timer` | number | `a` number | A delay line: outputs its input as it was a set number of seconds ago. |
+| Distance | `distance` | number | `a` object, `b` object | Measures the live distance between two things in the scene. |
+| Proximity | `proximity` | boolean | `a` object, `b` object | True while two things are within a radius of each other - a distance sensor with the threshold built in. Set to: player to measure from object a to YOUR player (each peer reads its own player). |
+| Look At | `lookat` | effect | `target` object | Keeps the connected object facing a target - another object or a fixed point - every frame. |
+| Set Color | `setcolor` | effect | `color` color | Paints the connected object's material with a color, re-applied every frame. |
+| Visibility | `visibility` | effect | `on` boolean | Shows or hides the connected object based on a boolean. |
+| Set Shader Uniform | `setuniform` | effect | `value` number, `color` color, `vector` vector3 | Writes a number, a colour or a vector inside an object's shader graph, so a trigger, a timer or a counter can drive how the material looks. |
+| Set Constraint Weight | `constraintweight` | effect | `weight` number | Sets the weight (0-1) of one of the object's constraints (1 = the first in Inspector > Constraints) while it runs: fade an IK reach or a look-at in and out. |
+| Set Constraint Target | `constrainttarget` | effect | `target` object | Points one of the object's constraints (1 = the first in Inspector > Constraints) at another object while it runs. |
+| Walk on Legs | `walkonlegs` | effect | `on` boolean, `pace` number | Switches the object's Walk on legs (Inspector > Constraints) on or off while it runs, and sets its pace (1 = as authored, 2 = steps twice as fast) and its stepping (by distance, or the same feet for everyone). The legs rest when it is off. What moves the body (a path, a player, physics) sets its speed. |
+
+### Triggers
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| On Click | `onclick` | event | - | Fires a short pulse when its object is clicked - the bridge from user input into the graph. |
+| On Hover | `onhover` | event | `enabled` boolean | Fires when a player's pointer goes over the object (on: enter), leaves it (leave), or stays high while it is over (over) - the mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR. who: anyone shares the pulse with every peer, me keeps it on yours; cooldown spaces repeats. Card note: Wire it into an Object Selector, or put it in the object's own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR. |
+| On Grab | `ongrab` | event | - | Fires a pulse when a player picks the object up - a carry in Play or Interact, or a VR grip in Interact; editor moves never fire it. |
+| Key Press | `keypress` | event | - | Fires a pulse while a keyboard key is pressed - the bridge from your keyboard into the graph. |
+| On Hit | `onhit` | event | - | Fires a pulse when a hand or a walking player knocks the object - with how hard it was hit (speed) and whether you did it (byMe). |
+| On Rest | `onrest` | event | - | Fires a pulse when a physics body has finished moving - the counterpart to On Impact, which fires when it starts. |
+| Gamepad Button | `gamepadbutton` | event | - | Fires a pulse (or holds a level) while a gamepad button is pressed - the pad's counterpart of Key Press. |
+| Gamepad Axis | `gamepadaxis` | number | - | A gamepad stick axis (left or right stick, x or y) as a number between -1 and 1, with a dead zone (the L2/R2 triggers are Gamepad Button inputs). |
+
+### Animation
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Hover Animate | `hoveranimate` | effect | `trigger` event | Swings, wobbles or pops its object when its trigger pulses (wire an On Hover in). energy adds a swing per hover (a bell), once / restart / while / stop / inout pick how repeats behave; a sound can play at the start or at each swing's end. Every player sees the same motion. Card note: energy: each hover adds a swing (a bell) · once · restart · while hovered · stop dead when it ends · in-out holds a hovered pose. |
+| Toggle Animation | `toggleanim` | effect, `isOpen` boolean, `moving` boolean, `pose` number, `opened` event, `closed` event | `trigger` event, `open` event, `close` event, `goto` event, `pose` any, `enabled` boolean | Moves its object between poses - closed and open by default, or more named poses (ajar...). trigger toggles, open / close go there, go to takes the pose named in 'pose'. Outputs isOpen, moving, pose and the opened / closed pulses. The state is shared and saved, so late joiners see the same door. With no poses, open = a quarter turn about Y (a door); for a lid or a hatch give poses (see its poses field) or use Rotate To with axis x, pivot back. Card note: Open/closed is shared and saved: everyone, and anyone who joins later, sees the same door. |
+| Shake | `shake` | effect | - | Jitters the connected object around its resting position - rumble, nervousness, impact feedback. |
+| Spin | `spin` | effect | - | Rotates the connected object continuously around one axis. |
+| Rotate / Motor | `rotor` | effect | `on` boolean | Turns the connected object about its own local axis (and its origin, so a wheel turns on its hub) at a set rpm with a spin-up. Paddles and scoops it turns carry water from Fluid emitters. On a dynamic physics body during a simulation it becomes a real motor: torque-limited, so a load slows it. |
+| Float Along Flow | `flowfloat` | effect | `path` object | Carries the connected object along a Flow path - a leaf, a toy boat - from where you placed it, at the path's speed, bobbing and turning with the current, looping at the end. Uses the nearest Flow path unless one is wired. |
+| Bounce | `bounce` | effect | - | Bounces the connected object up and down off its resting height, like a dribbled ball. |
+| Orbit | `orbit` | effect | - | Circles the connected object around its resting position on the horizontal plane. |
+| Oscillate / Swing | `oscillate` | effect | `trigger` event, `amplitude` number, `period` number, `phase` number, `damping` number | Swings, sways or bobs the connected object - a sine on its rotation (degrees, about a pivot face: top for a hanging sign or lamp, left for a door), position (metres) or scale - identical on every peer. Wire a trigger and it swings from that moment and dies away with damping, like a struck bell. Card note: Rotation swings about the pivot face: top for a hanging sign or lamp, left / right for a door. |
+| Move To | `moveto` | effect | `trigger` event, `back` event, `toggle` event, `open` boolean, `amount` number, `to` vector3, `x` number, `y` number, `z` number, `duration` number | Moves the connected object to a goal over a duration with easing, and back: trigger goes, back returns, toggle alternates (On Click into toggle), open holds it at the goal while a boolean is true (Proximity = an automatic door). The goal is an offset (x, y, z), a world point, or a wired object. |
+| Rotate To | `rotateto` | effect | `trigger` event, `back` event, `toggle` event, `open` boolean, `amount` number, `to` object, `angle` number, `duration` number | Turns the connected object to an angle over a duration with easing, and back - a door on its hinge (pivot left, axis y, angle 90, On Click into toggle), a lid, a drawbridge, a lever. Same inputs as Move To; wire an object into to and it turns to match that object's rotation. Card note: A door: pivot left (or right), axis y, angle 90 — wire On Click into toggle. |
+| Scale To | `scaleto` | effect | `trigger` event, `back` event, `toggle` event, `open` boolean, `amount` number, `to` object, `factor` number, `duration` number | Grows or shrinks the connected object to a factor of its size over a duration with easing, and back - a button that pops, a plant that grows from its foot (pivot bottom), a door that squashes shut. Same inputs as Move To. |
+| Path patrol | `pathpatrol` | effect | `path` object | Walks the connected object along a Path object - stopping, speeding up, jumping and firing events where the Path's points say, looping, ping-ponging, walking once or picking random points. Pick the Path on the card (or wire one in); a trigger starts a Once walk, and an offset spreads several walkers on one Path. Old nodes with clicked waypoints keep walking them and offer Convert to a Path object. |
+| On Path Event | `onpathevent` | event | - | Fires a pulse when a walker on a Path arrives at a point with an event name (set on the point in the Path's properties). Leave the path or the event blank to hear any. |
+| Follow Path | `followpath` | effect | `path` object | Moves the connected object along a smooth path - a drawn Spline, a Flow path or its own waypoints - at a speed, looping, ping-ponging or once, facing along it and leaning into the turns. An offset spreads several riders out along one path. |
+| Wander | `wander` | effect | `area` object | Drifts the connected object around a smooth, never-repeating target inside an area object (a water volume, a room) or a box around where it was placed - fish, birds, fireflies, idle drones. With ground on (the default for a new node) it walks across the floor only and keeps the height it was placed at - deer, a herd, a wandering NPC; switch ground off to drift up and down within ry. |
+| Ambient Animal | `ambientanimal` | effect | `area` object, `speed` number | Brings the connected animal to life - it strolls around (inside an area object, or a box around where it stands), stops to rest, turns to look at the nearest player while it rests and, with a flee radius, shies away from players who come close; a model with idle / walk / run clips plays them. Deer, cats, chickens, fish (ground off), birds - identical on every peer. |
+| Orient to Velocity | `orientvelocity` | effect | - | Turns the connected object to face the way it is moving, smoothly, leaning into turns - put it after Wander, Orbit or any mover so it looks where it goes. |
+| Body Wave | `bodywave` | effect | - | Bends the connected object with a wave travelling along its body - a swimming fish, a snake, a flag, a tail - stronger and faster the faster it moves, curving into turns. A shader effect: physics and picking keep the rest pose. Card note: Bends the look only (a vertex shader): physics and picking see the rest pose. |
+| Wind Sway | `windsway` | effect | `strength` number, `direction` number, `gust` number | Makes the connected object sway in the wind - a plant, a tree, grass lean and shiver in gusts from their foot (anchor bottom), a flag or a banner waves from its pole (mode flag, anchor left) - identical on every peer. A shader effect: physics and picking keep the rest pose. Card note: Moves the look only (a vertex shader): physics and picking see the rest pose. |
+| Flowing Water | `waterflow` | effect | `speed` number, `swell` number | Makes the connected surface flow like water - its textures scroll with the current (speed, direction) and the surface swells gently - a river, a fountain basin, an aquarium top. Best with the Water material preset; a plain material gets ripples of its own. Card note: Best on the Water material preset; the look only (physics keeps the flat surface). |
+| Animation Finished | `animfinished` | event | - | Fires a pulse when the connected object's animation clip reaches its end. |
+| Animation Marker | `animmarker` | event | - | Fires a pulse when the connected object's animation passes a named marker. |
+| Animation State | `animstate` | number | `target` object | Reads the connected object's animation transport as a number - playing, position or progress. |
+| Play Animation | `playanim` | effect | `trigger` event, `speed` number | Starts, stops or restarts an animation clip on the connected object when a pulse arrives - an authored clip, an imported one, or a sprite's flipbook clip (an empty clip on a sprite plays its autoplay or first clip). Crossfade blends from the clip already playing instead of snapping. |
+| Set Expression | `setexpression` | effect | `trigger` event, `weight` number | Sets a VRM character's facial expression (happy, angry, blink, aa or one of its own) to a weight when a pulse arrives. |
+| Blend by Speed | `blendspeed` | effect | `speed` number | Blends a character's idle, walk and run clips by a speed (its own speed when nothing is wired), so it never snaps between poses. |
+| Set Animation Parameter | `setanimparam` | effect | `trigger` event, `value` number | Sets a parameter of the object's Animation states (on a pulse, or all the time when nothing is wired to trigger), or fires a trigger such as jump. |
+| Attach to Socket | `attachsocket` | effect | `trigger` event, `item` object | On a pulse, makes the wired item follow one of this model's named nodes (a hand, a hook), or lets it go. |
+| On Animation State | `onanimstate` | event | - | Fires a pulse when the object's Animation states enter a state (leave the name empty for any state). |
+| Play Sequence | `playseq` | effect | `trigger` event | Plays, stops, toggles or restarts a Timeline sequence (camera shots, clips, audio, events) for every player when a pulse arrives. |
+| On Sequence Event | `onseqevent` | event | - | Fires a pulse when a running Timeline sequence passes a named event, or reaches its end ('end'). |
+| Set Joint Target | `jointtarget` | effect | `trigger` event, `value` number, `speed` number | Sends a servo joint (Inspector > Constraints > Servo) to a target angle, or a slide to a target length, at its speed. Wire a trigger to move on a pulse; unwired, it follows the value (a HUD slider through HUD Input). Card note: An excavator boom: On Key Press into trigger, target 40. |
+| Joint Reached Target | `jointreached` | event | - | Fires a pulse when a servo joint on the connected object finishes its move: it reached its target, or a stroke stop held it. |
+
+### Physics
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| On Impact | `onimpact` | event, `other` object | `filter` object | Fires a pulse when the connected object hits something in a physics simulation - from any side (a wall, a target), or only when it lands with From: landing only. |
+| On Enter | `onenter` | event, `other` object | `filter` object | Fires a pulse when something enters a trigger volume (an object with Sensor on) - the checkpoint, doorway and pressure-plate node. The player counts too: whoever walks in, on any peer, fires it (other = 'player'); set who to player or objects to narrow it. |
+| On Exit | `onexit` | event, `other` object | `filter` object | Fires a pulse when something leaves a trigger volume - the other half of On Enter, the player included (who: player / objects narrows it). |
+| Mass | `mass` | effect | - | Gives the connected object weight for the physics simulation - objects with a Mass fall and collide. |
+| Bounciness | `bounciness` | effect | - | Sets how much the connected object rebounds in the physics simulation (restitution). |
+| Friction | `friction` | effect | - | Sets how much the connected object grips surfaces in the physics simulation. |
+| Angular Velocity | `angularvelocity` | effect | - | Gives the connected object a constant spin under physics - a rolling barrel, a spinning hazard, a rotating platform other objects can stand on. |
+| Collider | `collider` | effect | `source` object, `scale` number | Overrides the collision shape the physics simulation uses for the connected object - the flow equivalent of the Inspector's Physics > Collider pick, and it wins over it. |
+| Motor | `motor` | effect | - | Drives every hinge joint attached to the connected object - the flow way to make wheels turn, turntables spin and doors swing under power. |
+| Impulse | `impulse` | effect | `trigger` event, `force` vector3, `target` object | Pushes or spins a physics body when an event fires - a jump, a kick, a cannon, a nudge. |
+| Set Velocity | `setvelocity` | effect | `trigger` event, `linear` vector3, `angular` vector3, `target` object | Sets a physics body's speed outright - to launch it at an exact velocity, to hold it at a constant one, or to stop it dead. |
+| Joint | `joint` | effect | `trigger` event, `a` object, `b` object | Attaches two objects to each other when an event fires - a hinge, a rigid weld, a ball joint, a slider along an axis, a spring or a rope. |
+
+### Effects
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Pulse | `pulse` | effect | - | Throbs the connected object's scale in and out around its resting size. |
+| Blink | `blink` | effect | - | Flashes the connected object on and off at a steady rate. |
+| Light Switch | `lightswitch` | effect | `trigger` event, `back` event, `toggle` event, `on` boolean, `fade` number | Switches the lights in the connected object (a light, or a lamp model with one inside) on and off with a fade, glowing parts included: trigger = on, back = off, toggle flips (On Click into toggle), or wire a boolean into on. |
+| Light Intensity | `lightintensity` | effect | `level` number, `fade` number | Fades the connected object's lights to a level (1 = their own intensity, 0 = off, 2 = twice as bright) whenever the level changes - wire a variable, a Proximity or a Map Range into level. |
+| Light Colour Cycle | `lightcycle` | effect | `period` number, `saturation` number | Cycles the colour of the connected object's lights (and glowing parts) through the rainbow or a list of colours - a disco light, a warning beacon, a mood lamp - identical on every peer. |
+| Highlight | `highlight` | effect | `on` boolean, `strength` number, `fade` number | Makes the connected object glow while you point at it (a VR laser, the play-mode crosshair, the mouse in Interact or a phone tap), or while a boolean wired into on is true. Each player sees their own; pair it with Press Button and On Click for a button that feels pressable. Card note: Each player sees what THEY point at. Works on materials with a glow (standard, physical, lambert, phong). |
+| Press Button | `pressbutton` | effect | `trigger` event, `depth` number | Pushes the connected object in along one of its own axes and springs it back each time a pulse arrives (On Click into press). Every player sees the same press at the same moment. |
+| Sound | `sound` | effect | `volume` number, `trigger` event | Plays an Explorer audio clip on the connected object when a pulse arrives - spatial, replicated, by content hash. |
+| Particles | `particle` | effect | `count` number, `color` color, `offset` vector3, `speed` number, `gravity` number, `size` number, `trigger` event | Emits a particle effect from the connected object - a preset burst, a stream, a trail. gravity is the acceleration along world Y in m/s^2: negative falls (-9.8 is real gravity), positive rises like smoke. |
+| Jiggle | `jiggle` | effect | - | Makes the connected object jiggle - it lags behind when moved, wobbles like jelly on impact and sways in the wind; skinned models swing their bone chains. Card note: Each player sees their own wobble; the settings are shared. |
+
+### Music
+
+| Node | Type | Out | Inputs | What it does |
+|---|---|---|---|---|
+| Device Param | `deviceparam` | effect | `value` number | Writes a number into one parameter of the connected audio device every frame - an LFO on a cutoff, a fader on a level. |
+| Device Level | `devicelevel` | effect | - | The live output level of the connected audio device (or a wired one) as a number - a meter you can drive anything with. |
+| Transport | `transportbeat` | effect | - | The shared music transport as a number - beat, bar, phase, bpm or playing - identical on every peer. |
+| Note Trigger | `notetrigger` | effect | `trigger` event, `note` number, `velocity` number | Plays a note on the connected audio device when a pulse arrives - a drum pad, a sampler pad, a synth key. |
+<!-- nodes:end -->

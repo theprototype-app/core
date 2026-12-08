@@ -263,7 +263,7 @@ h.run(async () => {
 		const after = await state(page, box1);
 		const dy = after.p[1] - before.p[1];
 		// the climb can carry the box off the screen (no gizmo there, no pill): undo it, then look for the pill
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(300);
 		const underLine = seen.filter((s) => hits(s.line, s.box)).length;
 		const hidden = seen.length > 0 && seen.every((s) => !s.cs.pill && !s.cs.row);
@@ -592,7 +592,7 @@ h.run(async () => {
 		if (reset) await tap(reset);
 		const r1 = await rotOf();
 		const d1 = (await state(page, box)).depth;
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(300);
 		const r2 = await rotOf();
 		h.check(r1.every((v) => v === 0) && d1 === d0 + 1 && Math.abs(r2[0] - 0.4) < 1e-3, `${L}.3 Reset rotation: one undo step, undo turns it back (${JSON.stringify({ r1, r2, depth: [d0, d1] })})`);

@@ -146,7 +146,7 @@ h.run(async () => {
 	h.check(Array.isArray(none?.redone) && none.redone.length === 0 && !none.error, 'A3. a second redo has nothing to bring back and says so (' + short(none?.note ?? none) + ')');
 	await page.keyboard.press('Escape');
 	await page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(async () => ({ piece: await has(page, piece), m: await mesh(page, crate) }), (x) => x.piece === false && x.m?.triangles === 12, 'A3. the person\'s ONE Ctrl+Z takes the redone step back, both halves', 15000);
 
 	console.log('\n=== B. the agent package: the host is the peer that sees each edit ===');

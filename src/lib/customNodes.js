@@ -3,6 +3,7 @@ import { customNodeDefs, flowGraphs, updateGraph } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
 import { normalizeNodeDefs } from './sceneSchema.js';
 import { privateSceneNow, holdNodeDef, unholdNodeDef, isNodeDefHeld, takeHeldNodeDefs } from './privateHold.js';
+import { retryUntilOpen } from './netBackoff.js';
 
 // User-designed node definitions ({id, name, params[], code}) — replicated
 // with the annotations pattern: CRUD broadcasts + full sync in the handshake.
@@ -113,7 +114,7 @@ export function sendNodeDefs(peerId, attempt = 0) {
 	if (defs.length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendNodeDefs(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendNodeDefs(peerId, n));
 		return;
 	}
 	conn.send({ type: 'nodedefs', defs: defs });

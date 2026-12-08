@@ -6,6 +6,7 @@ import { viewportOverrides } from './viewportOverrides';
 // three/stores/flowRuntime/editOverlays/meshBudget, and nothing in it reaches this
 // module, so the registerHistoryKind-in-the-body rule is not violated.
 import { registerHistoryKind, recordEntry } from './history';
+import { retryUntilOpen } from './netBackoff.js';
 
 // L1 — the SCENE POST-PROCESSING STACK.
 //
@@ -642,7 +643,7 @@ export function sendScenePost(peerId, attempt = 0) {
 	if (!states.length) return; // nothing authored, nothing to say
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendScenePost(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendScenePost(peerId, n));
 		return;
 	}
 	// one message PER DOCUMENT: the scene look and every camera look a joiner needs

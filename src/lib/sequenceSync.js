@@ -28,6 +28,7 @@ import {
 import { normalizeSequence } from './sequenceCore';
 import { adoptSequenceSync } from './sequenceBoot';
 import { isStamped, stampChanges } from './sequenceMerge';
+import { retryUntilOpen } from './netBackoff.js';
 import { mergeSequences, sameContent, applyDelta } from './sequenceMergeJoin'; // boot-diet-195: the lazy half
 
 // ---- outbound -------------------------------------------------------------------
@@ -54,7 +55,7 @@ export function sendSequences(peerId, tries = 0) {
 	const all = get(sequences);
 	if (!Object.keys(all).length) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendSequences(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendSequences(peerId, n));
 		return;
 	}
 	/** @type {Record<string, any>} */

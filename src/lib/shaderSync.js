@@ -14,6 +14,7 @@ import { get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { retryUntilOpen } from './netBackoff.js';
 import {
 	shaderGraphs,
 	shaderGraphOf,
@@ -53,7 +54,7 @@ export function sendShaderGraphs(peerId, tries = 0) {
 	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendShaderGraphs(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendShaderGraphs(peerId, n));
 		return;
 	}
 	/** @type {Record<string, any>} */

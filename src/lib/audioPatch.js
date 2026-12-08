@@ -11,6 +11,7 @@ import { ensureAudioContext } from './audioEngine';
 import { deviceHandle, deviceSpec, isDeviceObject } from './audioDevices';
 import { wireframeActive } from './viewMode';
 import { safeStorage } from './safeStorage';
+import { retryUntilOpen } from './netBackoff.js';
 
 // THE PATCH (roadmap #23 A4, cloud plans-core/pending/23-a-audio-engine.md).
 //
@@ -272,7 +273,7 @@ export function sendPatch(peerId, attempt = 0) {
 	if (!(get(patch).changedAt > 0)) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendPatch(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendPatch(peerId, n));
 		return;
 	}
 	conn.send(patchState());

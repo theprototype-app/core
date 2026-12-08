@@ -16,6 +16,7 @@ import { peers } from '../stores/appStore';
 import { heldByOther } from './lockHeld';
 import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
+import { retryUntilOpen } from './netBackoff.js';
 
 // Strip runtime-only fields (computed, selected, dragging, __graph) so the node
 // is serializable for peerjs
@@ -473,7 +474,7 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 	// our connection back to this peer may still be getting (re)established -- retry until it is open
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendNodes(peerId, attempt + 1, re), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendNodes(peerId, n, re));
 		return;
 	}
 	console.log('Sending ' + total + ' nodes+edges across ' + Object.keys(graphs).length + ' graphs to ' + peerId);

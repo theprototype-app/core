@@ -47,3 +47,17 @@ export function backoffSchedule(opts = {}) {
 	}
 	return out;
 }
+
+/**
+ * The retry-until-open reply loop every late-join sender shares: peerjs silently drops
+ * anything sent before the DataConnection is OPEN, so a sender whose link is not open yet
+ * calls this and returns. `again(next)` re-runs the sender with the next attempt number,
+ * up to `max` attempts, `ms` apart. Cadences stay per caller (20 x 500 ms or 40 x 250 ms).
+ * @param {number} attempt attempts made so far (0 on the first call)
+ * @param {number} max
+ * @param {number} ms
+ * @param {(next: number) => void} again
+ */
+export function retryUntilOpen(attempt, max, ms, again) {
+	if (attempt < max) setTimeout(() => again(attempt + 1), ms);
+}

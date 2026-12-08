@@ -13,6 +13,7 @@ import { audioTimeFor, sampleAudioClock, primeAudioClock } from './audioEngine';
 // 23-B3: the Transport value node (moduleNodeIO and flowStore are both leaves)
 import { registerModuleValueNode } from './moduleNodeIO';
 import { syncedAnimations } from '../stores/flowStore';
+import { retryUntilOpen } from './netBackoff.js';
 
 // The MUSICAL CLOCK (roadmap #23 A2, cloud plans-core/pending/23-a-audio-engine.md).
 //
@@ -360,7 +361,7 @@ export function sendTransport(peerId, attempt = 0) {
 	if (!(get(transport).changedAt > 0)) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendTransport(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendTransport(peerId, n));
 		return;
 	}
 	conn.send(transportState());

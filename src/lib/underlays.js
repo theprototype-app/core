@@ -27,6 +27,7 @@
 import { get, writable, derived } from 'svelte/store';
 import { peers, showToast } from '../stores/appStore';
 import { idbGet, idbPut } from './idb';
+import { retryUntilOpen } from './netBackoff.js';
 
 /**
  * @typedef {{
@@ -204,7 +205,7 @@ export function sendUnderlays(peerId, attempt = 0) {
 	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (attempt < 40) setTimeout(() => sendUnderlays(peerId, attempt + 1), 250);
+		retryUntilOpen(attempt, 40, 250, (n) => sendUnderlays(peerId, n));
 		return;
 	}
 	for (const u of get(mine)) if (u.shared && u.scene === get(underlayScene)) conn.send({ type: 'underlay', id: u.id, rec: wireRec(u), src: u.src });

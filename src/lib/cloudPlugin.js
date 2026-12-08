@@ -5,6 +5,7 @@ import { globalScene, globalCamera, globalRenderer, orbitControls, cameraClaim, 
 import { requestConnect } from './peerApproval';
 import { removePeer } from './peerModeration'; // 71 TR7
 import { sessionHost } from './connectionState';
+import { VIEWER_FLOOR } from './testPlayers/roles.js'; // NET-22: the viewer floor is one list
 // 55 A4: invite grants for the roles plugin (store-only)
 import { inviteGrantFor, onInvitesChange, isAgentPeer, joinedVia } from './inviteStore';
 import {
@@ -159,7 +160,7 @@ const PLUGIN_WAIT_MS = 30000;
 
 /** What a peer may still do when a build meant to have roles has none: what a viewer may (the plugin's
  * own list), so people still see and hear each other. */
-const NO_ROLES_ALLOWED = new Set(['sent', 'info', 'ping', 'camera', 'specator', 'agentview']);
+const NO_ROLES_ALLOWED = new Set(VIEWER_FLOOR);
 
 /**
  * This build has roles and the plugin did not come: nobody's role is known, so nobody gets more than a

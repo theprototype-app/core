@@ -24,6 +24,7 @@ import { flyTo } from './objectActions';
 import { safeStorage } from './safeStorage';
 import { normalizeReplies, mergeReplies } from './noteReplies';
 import { isSafeCssValue } from './loadGuardCore.js';
+import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
 
 // Synced note pins on objects. Offsets are object-local so pins follow their
@@ -413,7 +414,7 @@ export function sendAnnotations(peerId, attempt = 0) {
 	if (list.length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendAnnotations(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendAnnotations(peerId, n));
 		return;
 	}
 	conn.send({ type: 'annotations', annotations: list });

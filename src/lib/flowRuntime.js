@@ -2473,7 +2473,7 @@ function updateGameNodes(time, ctx) {
 			const target = uuid ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
 			const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
 			const offsets = lat ? formOffsets(lat, String(data.form ?? 'rest').trim().toLowerCase()) : null;
-			if (target && offsets) blendLatticeTo(target, offsets, Math.min(60, Math.max(0, Number(data.seconds ?? 0.4) || 0)), String(data.ease ?? 'inout'));
+			if (target && offsets && blendLatticeTo(target, offsets, Math.min(60, Math.max(0, Number(data.seconds ?? 0.4) || 0)), String(data.ease ?? 'inout'))) formedInPlay(uuid);
 		} else if (type === 'setlook') {
 			// which document: the wired camera's, or the scene's when nothing is wired
 			const target = typeof data.camera === 'string' && data.camera ? data.camera : 'scene';
@@ -3435,6 +3435,34 @@ export function notifyExternalMove(uuid) {
 export function animatedBaseOf(uuid) {
 	if (suspended.has(uuid)) return null;
 	return baseState.get(uuid) ?? animRef?.authoredBaseOf?.(uuid) ?? null;
+}
+
+/** 111 deform-motion: objects a Set form node moved this run; leaving Play puts each back to its authored shape @type {Set<string>} */
+const formedThisRun = new Set();
+/** @type {(() => void) | null} */
+let formResetWatch = null;
+
+/** @param {string} uuid */
+function formedInPlay(uuid) {
+	formedThisRun.add(uuid);
+	if (formResetWatch) return;
+	let was = get(isLocked) === true;
+	formResetWatch = isLocked.subscribe((v) => {
+		const playing = v === true;
+		if (playing === was) return;
+		was = playing;
+		if (!playing) resetPlayForms();
+	});
+}
+
+/** 111 deform-motion: the drawn shape of every object Set form moved goes back to its stored block at once. */
+export function resetPlayForms() {
+	for (const uuid of formedThisRun) {
+		const target = sceneObjects?.getObjectByProperty('uuid', uuid);
+		const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
+		if (target && lat) blendLatticeTo(target, lat.p, 0);
+	}
+	formedThisRun.clear();
 }
 
 /**

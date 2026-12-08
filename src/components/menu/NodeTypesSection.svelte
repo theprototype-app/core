@@ -30,7 +30,7 @@
 
 	let filter = $state('');
 	/** @type {{group: string, items: {type: string, label: string}[]}[]} */
-	const groups = $derived([...nodeCatalog, ...$moduleNodeGroups]);
+	const groups = $derived([...nodeCatalog, ...$moduleNodeGroups].map((g) => ({ ...g, items: g.items.filter((/** @type {any} */ i) => !i.hidden) })));
 	const used = $derived.by(() => {
 		/** @type {Record<string, number>} */
 		const counts = {};

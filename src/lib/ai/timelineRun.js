@@ -23,7 +23,10 @@ import {
 	describeAuthoredClip,
 	describeClipFile,
 	easeOfKey,
-	withTrackKeys
+	withTrackKeys,
+	POS_AXIS,
+	relativeKeys,
+	startOfClip
 } from './timelineCore.js';
 
 import { measureStyle } from './animStyleCore.js';
@@ -526,15 +529,31 @@ async function keyObject(a) {
 	const { prepareDeformKeys } = await import('./latticeTools.js');
 	const prep = await prepareDeformKeys(o, a.keys);
 	if ('error' in prep) return prep;
-	a = { ...a, keys: prep.keys };
+	// 111 deform-motion: `space` says what a position key means (the spike's bounce went 3 m through the floor: its
+	// keys were heights, the object stood elsewhere and the replay added them to where it stood)
+	const space = a.space === undefined ? 'absolute' : String(a.space).trim().toLowerCase();
+	if (space !== 'absolute' && space !== 'relative') return { error: "space: 'absolute' (position keys are where it goes; the default) or 'relative' (offsets from where it stands)" };
+	const { stands, keys } = await positionSpace(o, prep.keys, space);
+	a = { ...a, keys };
 	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}), ...(a.style === undefined ? {} : { style: sheet }) }, {
 		name: o.name || 'this object',
 		uuid: o.uuid,
 		tags: Array.isArray(o.userData?.tags) ? o.userData.tags : [],
 		applies: (ch) => ap.channelApplies(o, ch),
-		value: (ch) => ap.channelValue(o, ch)
+		value: (ch) => (POS_AXIS[ch] !== undefined ? stands[POS_AXIS[ch]] : ap.channelValue(o, ch))
 	});
-	const clipId = writeClip(ap, o.uuid, id, built.clip);
+	const to = startOfClip(built, stands);
+	// the move and the clip are ONE undo step (an AI batch already open, e.g. a run of calls, takes both)
+	const H = await import('../history');
+	const ownBatch = !!to && !H.historyBatchOpen();
+	if (ownBatch) H.beginHistoryBatch();
+	let clipId;
+	try {
+		if (to) (await import('./tools.js')).applyAiTransform(o, { position: to });
+		clipId = writeClip(ap, o.uuid, id, built.clip);
+	} finally {
+		if (ownBatch) H.endHistoryBatch('Animate');
+	}
 	if (a.play !== false) ap.play(o.uuid, clipId, { from: 0 });
 	return {
 		object: o.uuid,
@@ -544,8 +563,20 @@ async function keyObject(a) {
 		keyed: built.fields,
 		...(built.style || sheet ? { style: styleAnswer(sheet, built.style, built.clip.style) } : a.style === null ? { style: { off: true, note: 'the style is off: the keys play as they were keyed' } } : {}),
 		playing: a.play !== false,
-		note: 'saved with the scene and shown in the Animation panel; position replays from where the object stands when it plays. One undo step.'
+		changed: { space, ...(to ? { moved: to.map(r3) } : {}) },
+		note: (to ? 'the object moved to its first position key, so the keys are where it goes. ' : '') + 'Saved with the scene and shown in the Animation panel; a movement replays from where the object stands when it plays (move it and the movement goes with it). One undo step.'
 	};
+}
+
+/**
+ * 111 deform-motion: where the object stands (its authored pose, not a frame of a playing clip) and the keys in
+ * absolute terms. @param {any} o @param {any[]} keys @param {string} space
+ */
+async function positionSpace(o, keys, space) {
+	const { animatedBaseOf } = await import('../flowRuntime');
+	const base = /** @type {any} */ (animatedBaseOf(o.uuid));
+	const stands = /** @type {number[]} */ (Array.isArray(base?.pos) ? [...base.pos] : o.position.toArray());
+	return { stands, keys: space === 'relative' ? relativeKeys(keys, stands) : keys };
 }
 
 // ---------------------------------------------------------------- clip files

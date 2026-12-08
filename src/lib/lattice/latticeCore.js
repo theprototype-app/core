@@ -559,6 +559,35 @@ export function parseLatticeChannel(channel) {
 	return null;
 }
 
+/** 111 deform-motion: how many control points the Animation window offers as rows at once (3 rows each) */
+export const LATTICE_ROW_POINTS = 8;
+
+/**
+ * 111 deform-motion: the lattice rows the Animation window offers for an object: a weight row per saved form, then
+ * X / Y / Z rows for the picked control point and the points that have moved (at most LATTICE_ROW_POINTS points;
+ * any other point is still keyable through key_object `deform`). @param {any} lat a normalised lattice or null
+ * @param {number} [picked] the point open in the editor, -1 = none @returns {string[]}
+ */
+export function latticeRowChannels(lat, picked = -1) {
+	if (!lat || !Array.isArray(lat.n)) return [];
+	const out = Object.keys(lat.forms ?? {}).map((f) => 'lat.form.' + f);
+	const count = lat.n[0] * lat.n[1] * lat.n[2];
+	/** @type {number[]} */
+	const pts = picked >= 0 && picked < count ? [picked] : [];
+	for (let i = 0; i < count && pts.length < LATTICE_ROW_POINTS; i++) {
+		if (i !== picked && [0, 1, 2].some((a) => Math.abs(Number(lat.p?.[i * 3 + a]) || 0) > 1e-6)) pts.push(i);
+	}
+	for (const i of pts) for (const a of 'xyz') out.push('lat.' + i + '.' + a);
+	return out;
+}
+
+/** 111 deform-motion: a lattice row's name ("Form: squash", "Point 7 X"), null for another channel @param {string} channel */
+export function latticeChannelLabel(channel) {
+	const ch = parseLatticeChannel(channel);
+	if (!ch) return null;
+	return ch.form ? 'Form: ' + ch.form : 'Point ' + ch.index + ' ' + 'XYZ'[ch.axis];
+}
+
 /**
  * A timeline pose: the weighted sum of the keyed forms plus the keyed raw points (a raw point channel REPLACES that
  * axis of that point). `weights` and `points` are what the clip drives at this instant.

@@ -875,3 +875,38 @@ export function withTrackKeys(tp, index, keys) {
 }
 
 export { widthOf };
+
+/** 111 deform-motion: a position channel's axis index @type {Record<string, number>} */
+export const POS_AXIS = { 'pos.x': 0, 'pos.y': 1, 'pos.z': 2 };
+
+/**
+ * 111 deform-motion (`key_object {space: 'relative'}`): position keys as offsets from where the object stands, made
+ * absolute. A key whose position is not three numbers is left for buildAuthoredClip to refuse.
+ * @param {any} keys @param {number[]} stands
+ */
+export function relativeKeys(keys, stands) {
+	if (!Array.isArray(keys)) return keys;
+	const ok = (/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v));
+	return keys.map((k) => (k && ok(k.position) ? { ...k, position: k.position.map((/** @type {number} */ v, /** @type {number} */ i) => v + stands[i]) } : k));
+}
+
+/**
+ * 111 deform-motion: a replay adds (key - first key) to where the object stands (animationPreview R1), so absolute
+ * keys need the object AT the first key. The position this call's keys start at, or null when it already stands
+ * there or the call keys no position (a key after 0 s gets a 0 s key at where it stands, which is absolute already).
+ * @param {{clip: any, channels: string[]}} built @param {number[]} stands @returns {number[] | null}
+ */
+export function startOfClip(built, stands) {
+	const to = [...stands];
+	let moves = false;
+	for (const tr of built.clip.tracks) {
+		const i = POS_AXIS[tr.channel];
+		if (i === undefined || !built.channels.includes(tr.channel)) continue;
+		const first = tr.keys[0];
+		if (first && first.t <= 1e-4 && Math.abs(first.v - stands[i]) > 1e-6) {
+			to[i] = first.v;
+			moves = true;
+		}
+	}
+	return moves ? to : null;
+}

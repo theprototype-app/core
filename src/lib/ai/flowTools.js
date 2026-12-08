@@ -98,6 +98,8 @@ export const PHYSICS_NODE_TYPES = [
 const EXCLUDED_NODE_TYPES = ['objectflow', 'flowinput', 'flowoutput', 'sound', 'customnode'];
 
 const ALL_CATALOG_TYPES = nodeCatalog.flatMap((group) => group.items.map((item) => item.type));
+/** a definition marked `hidden` (not finished yet): the AI cannot create it either */
+const HIDDEN_NODE_TYPES = nodeCatalog.flatMap((group) => group.items.filter((item) => /** @type {any} */ (item).hidden).map((item) => item.type));
 
 /** Small local models invent near-miss node names — map them home. */
 const NODE_TYPE_ALIASES = /** @type {Record<string, string>} */ ({
@@ -231,7 +233,7 @@ const NODE_TYPE_ALIASES = /** @type {Record<string, string>} */ ({
 export function aiNodeTypes(physics) {
 	return ALL_CATALOG_TYPES.filter(
 		(type) =>
-			!EXCLUDED_NODE_TYPES.includes(type) && (physics || !PHYSICS_NODE_TYPES.includes(type))
+			!EXCLUDED_NODE_TYPES.includes(type) && !HIDDEN_NODE_TYPES.includes(type) && (physics || !PHYSICS_NODE_TYPES.includes(type))
 	);
 }
 

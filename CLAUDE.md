@@ -183,7 +183,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   nothing draws it, one toast says so; unknown fields inside a readable block ride along (2,000 characters).
   An OLDER build (1.89) keeps the block through open and save, for an animated model too (`userDataFields`, 59 T1).
   Suites: `lattice-core`, `lattice-peers`, `agent-lattice`, `lattice-old-peer` (OLD_APP_URL); vitest `latticeCore`,
-  `latticeProduct`. Not built here: timeline rows and Set form (111-deform-motion).
+  `latticeProduct`.
   · THE SECTION (111 deform-ui, `components/menu/inspector/DeformSection.svelte`, a lazy chunk after Array): every
   button is one of latticeActions' writes, so each is one undo step and the AI's `edit_shape {action: 'deform' |
   'form'}` (shape_form gained op `rename`, field `to`). LOCAL to the section: the preset last pressed, amount, axis,
@@ -204,6 +204,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   emulation; a mesh edit's undo restores triangles, not a primitive's shared vertices, so its Apply-undo row compares
   the SHAPE. The People list's `#peers-older-deform` line counts linked peers without the `lat` capability while
   the scene holds a lattice. Vitest `latticeForms`.
+  · MOTION (111-deform-motion): the Animation window offers `latticeRowChannels` (a weight row per saved form, X / Y / Z
+  rows for the picked point and the moved ones, at most 8 points); a fresh form row blends 0 -> 1, a point row moves
+  0.25 m. REC armed + a control point let go of = `captureLatticeKeys` (keys at the playhead, also while the clip
+  plays) AND that one point in the block, one history batch (only the dragged point changes, so a playing frame is
+  not baked into the others). `key_object {space}`: 'absolute' (default) moves the object to its first position key
+  in the same undo step, because a replay is `stands + (key - first key)` (R1); 'relative' adds where it stands;
+  `changed {space, moved}` echoes it. Set form: the form is a `kind: 'form'` param (AnimationNode lists the target's
+  forms); `resetPlayForms` snaps every object a Set form moved back to its block when `isLocked` leaves true. Suite
+  `agent-deform-motion`.
 - `src/lib/spawner.js` + `src/lib/transientObjects.js` (21-B B7): mid-sim body creation,
   which did not exist at all before — `startSimulation` walked `group.children` once, so
   an object created during a run was INERT. `createBodyFor` was extracted VERBATIM and is

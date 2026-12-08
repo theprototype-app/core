@@ -14,7 +14,9 @@ import {
 	colorToLinear,
 	easedKeys,
 	describeClipFile,
-	EASE_BEZIER
+	EASE_BEZIER,
+	relativeKeys,
+	startOfClip
 } from '../../src/lib/ai/timelineCore.js';
 import { sampleCurve } from '../../src/lib/curveCore.js';
 
@@ -317,5 +319,35 @@ describe('77 K4: the timeline tool mixes sound (vol curve, fades, dialogue, duck
 		expect('vol' in next.items[0]).toBe(false);
 		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: music.items[0].id, vol: 3 }] }, { [id]: doc }, ctx))).toEqual({ error: expect.stringContaining('vol') });
 		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: doc.tracks[0].id, voice: true }] }, { [id]: doc }, ctx))).not.toHaveProperty('error');
+	});
+});
+
+// 111 deform-motion: key_object {space}. The spike's bounce keyed heights 0 -> 2 -> 0 on a box standing at y = 3;
+// the replay (stands + key - first key) is right only when the object stands at the first key.
+describe('key_object space', () => {
+	const box = { name: 'Box', applies: () => true, value: (/** @type {string} */ ch) => (ch === 'pos.y' ? 3 : 0) };
+	const bounce = [{ t: 0, position: [0, 0, 0] }, { t: 0.5, position: [0, 2, 0] }, { t: 1, position: [0, 0, 0] }];
+	const stands = [0, 3, 0];
+	it('absolute: the object moves to the first key, so the lowest point is the floor, not 3 m under it', () => {
+		const built = buildAuthoredClip(null, { keys: bounce }, box);
+		const to = startOfClip(built, stands);
+		expect(to).toEqual([0, 0, 0]);
+		// replay at the bottom of the bounce = base (now the first key) + (key - first key)
+		const y = built.clip.tracks.find((/** @type {any} */ t) => t.channel === 'pos.y');
+		const low = Math.min(...y.keys.map((/** @type {any} */ k) => (to?.[1] ?? NaN) + (k.v - y.keys[0].v)));
+		expect(low).toBe(0);
+	});
+	it('absolute: no move when it already stands at the first key, or the first key is after 0 s', () => {
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 0, position: [0, 3, 0] }, { t: 1, position: [0, 5, 0] }] }, box), stands)).toBeNull();
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 1, position: [0, 5, 0] }] }, box), stands)).toBeNull();
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 0, opacity: 1 }, { t: 1, opacity: 0 }] }, box), stands)).toBeNull();
+	});
+	it('relative: offsets from where it stands, no move', () => {
+		const keys = relativeKeys(bounce, stands);
+		expect(keys.map((/** @type {any} */ k) => k.position[1])).toEqual([3, 5, 3]);
+		expect(startOfClip(buildAuthoredClip(null, { keys }, box), stands)).toBeNull();
+		// a bad position is left for the builder to refuse in its own words
+		expect(relativeKeys([{ t: 0, position: [0, 'up', 0] }], stands)[0].position[1]).toBe('up');
+		expect(() => buildAuthoredClip(null, { keys: relativeKeys([{ t: 0, position: [0, 'up', 0] }], stands) }, box)).toThrow(/position/);
 	});
 });

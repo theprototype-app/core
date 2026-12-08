@@ -13,6 +13,8 @@ import { TControls, globalScene, objectsGroup, selectedObjects, globalCamera as 
 import { normalizeLattice, pointCount, pointIndex, restPoint } from './latticeCore.js';
 import { latticeWorldPoint, latticePoseOf, previewLatticePoint } from './latticeRuntime.js';
 import { setLatticePoints, streamLatticePoint } from './latticeActions.js';
+import { autoKeyFor, captureLatticeKeys, playheadOf } from '../animationPreview';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
 
 /** {uuid, index} while a lattice is open for editing (index -1 = no point picked). LOCAL. @type {import('svelte/store').Writable<{uuid: string, index: number} | null>} */
 export const latticeEditing = writable(null);
@@ -279,6 +281,29 @@ export function onLatticeProxyMoved() {
 	}
 }
 
+/**
+ * 111 deform-motion: REC armed + a control point let go of = the point in the block (the authored shape, as a gizmo
+ * move with REC keeps the object where it was put) AND keys on its X / Y / Z rows at the playhead, also while the
+ * clip plays: ONE undo step. Only the dragged point changes in the block, so a playing clip's frame is not baked
+ * into the other points. @param {string} uuid @param {number} index @param {any} before the block as the drag began
+ * @param {number[]} off the point's offset where it was let go
+ */
+function recordPointKeys(uuid, index, before, off) {
+	const r = (/** @type {number} */ v) => Math.round(v * 1e5) / 1e5;
+	const to = off.map(r);
+	const p = Array.from(before.p ?? [], (/** @type {any} */ v) => Number(v) || 0);
+	const from = [0, 1, 2].map((a) => p[index * 3 + a] ?? 0);
+	for (let a = 0; a < 3; a++) p[index * 3 + a] = to[a];
+	const ownBatch = !historyBatchOpen();
+	if (ownBatch) beginHistoryBatch();
+	try {
+		setLatticePoints(uuid, p, { before });
+		captureLatticeKeys(uuid, playheadOf(uuid), index, from, to);
+	} finally {
+		if (ownBatch) endHistoryBatch('Auto-key');
+	}
+}
+
 /** Scene.svelte's dragging-changed for the proxy: release = ONE undoable, replicated write. @param {boolean} dragging */
 export function onLatticeProxyDragChanged(dragging) {
 	if (!S || S.index < 0) return;
@@ -289,6 +314,12 @@ export function onLatticeProxyDragChanged(dragging) {
 		return;
 	}
 	const off = currentOffset();
+	// 111 deform-motion (roadmap 110's card): with REC armed for this object the drag is ALSO keys at the playhead
+	if (off && S.before && get(autoKeyFor) === S.uuid) {
+		recordPointKeys(S.uuid, S.index, S.before, off);
+		S.before = null;
+		return;
+	}
 	if (off) {
 		const pose = latticePoseOf(owner);
 		const r = (/** @type {number} */ v) => Math.round(v * 1e5) / 1e5;

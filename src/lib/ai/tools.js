@@ -1598,7 +1598,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			// 111 deform: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
 			// where lattice channels live); a parts clip (.tpanim through the mixer) has no channel for them
 			if (Array.isArray(args?.keys)) {
-				const keyed = await timelineTool('key_object', { object: args.object, clip: args.clip, keys: args.keys, loop: args.loop === false ? 'once' : args.loop === true ? 'loop' : args.loop, play: args.play });
+				const keyed = await timelineTool('key_object', { object: args.object, clip: args.clip, keys: args.keys, space: args.space, loop: args.loop === false ? 'once' : args.loop === true ? 'loop' : args.loop, play: args.play });
 				if (!Array.isArray(args.tracks) || !args.tracks.length || keyed?.error) return keyed;
 				const parts = await animateParts(args);
 				return { ...parts, deform: keyed };

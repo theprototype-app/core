@@ -16,6 +16,13 @@
 //        shot) and <shot>-diff.png. Exit 1 when a shot moved past its limit or was not shot.
 //   common: --only a,b (slug or group-slug)  --part k/n  --no-play  --scenes <dir>  --modules <dir>
 //
+// BUDGETS: no wait in here is open-ended. A scene has PARITY_SHOT_TIMEOUT seconds (`shotTimeoutS`, 180) from its
+// boot to its last shot: past it the scene FAILS with "shot timed out after N s: <scene> <view> (at <stage>; what
+// the page was doing)", it is not tried again, and the run goes on. The whole process has PARITY_RUN_TIMEOUT
+// seconds (`runTimeoutS`, 5400; a baseline is two sets of about 15 minutes): past it the scenes left are reported
+// as not shot, shots.json is still written and the exit code is 1; a minute later the process ends whatever it
+// is doing (exit 3). A browser slot is never held past the run budget.
+//
 // FIXED CAMERA. The edit shot uses the editor camera the file opens on (a save stores it; the defs' `view`),
 // or `camera` of that scene in template-parity.json; the tool writes it back after the load so orbit damping
 // cannot drift, and records it in shots.json. The play shot is the player's first view from the spawn.
@@ -43,6 +50,15 @@ const EDIT_FRAMES = Number(process.env.PARITY_EDIT_FRAMES ?? CONFIG.editFrames ?
 const PLAY_FRAMES = Number(process.env.PARITY_PLAY_FRAMES ?? CONFIG.playFrames ?? 180);
 // boot = the clock stands still from the first script; import = from the scene import; settle = only once settled
 const HOLD = process.env.PARITY_HOLD || CONFIG.hold || 'boot';
+// BUDGETS. No wait in here is open-ended: a scene (boot, load, edit shot, play shot) has SHOT_TIMEOUT_S, after which
+// it FAILS with "shot timed out after N s: <scene> <view>" and the run goes on; the whole process has RUN_TIMEOUT_S,
+// after which the scenes left are reported as not shot and the tool exits (a browser slot is never held past it).
+const SHOT_TIMEOUT_S = Number(process.env.PARITY_SHOT_TIMEOUT ?? CONFIG.shotTimeoutS ?? 180);
+const RUN_TIMEOUT_S = Number(process.env.PARITY_RUN_TIMEOUT ?? CONFIG.runTimeoutS ?? 5400);
+const RUN_T0 = Date.now();
+// test hook: PARITY_TEST_HANG=<scene>:<stage>[:spin] holds that scene at that stage (load, settle, edit, play) on a
+// wait that never resolves (spin: a script that never yields the page's main thread), to prove the budget
+const TEST_HANG = (process.env.PARITY_TEST_HANG || '').split(':');
 
 // ---------------------------------------------------------------------------------------------- PNG (no library)
 const CRC = (() => {
@@ -302,8 +318,44 @@ function CLOCK_SOURCE(cfg) {
 	const realRAF = window.requestAnimationFrame.bind(window);
 	const realCAF = window.cancelAnimationFrame.bind(window);
 	// held: performance.now() reads `t`, which creeps 1 µs per display frame; manual: frames run only from step()
-	const c = { held: false, manual: false, t: 0, queue: new Map(), id: 2 ** 30, frames: 0 };
-	performance.now = () => (c.held ? c.t : realNow());
+	const c = {
+		held: false,
+		manual: false,
+		stepping: false,
+		t: 0,
+		queue: new Map(),
+		id: 2 ** 30,
+		frames: 0,
+		reads: 0,
+		pushed: 0
+	};
+	// A HELD CLOCK MUST NOT BE ABLE TO HANG A WAIT. An app may wait on wall time between tasks, with no timer and
+	// no frame (`do await scheduler.yield(); while (performance.now() < end)`: the avatar shader warm when Play
+	// starts). On a clock that stands still that loop never ends, and its yields go ahead of everything else on the
+	// page, the tool's own next call included: the scene hung for hours. Two guards:
+	// 1. while the clock is held and no step() is running (only the tool's next call can move it: display frames
+	//    do arrive, but they creep it a microsecond each) scheduler.yield() is a timer task, so such a loop polls
+	//    instead of flooding, the tool's next step() gets in, and the wait ends on the stepped frames: the same
+	//    frames as in a run where the wait began inside a step, so the picture does not move;
+	// 2. a script that reads the clock SPIN_READS times inside ONE frame is spinning on it (a wait that does not
+	//    yield at all): every further read pushes the clock SPIN_PUSH_MS on until a frame comes (state().pushed,
+	//    shots.json `clock.pushed`).
+	const SPIN_READS = 100000;
+	const SPIN_PUSH_MS = 0.05;
+	performance.now = () => {
+		if (!c.held) return realNow();
+		if (++c.reads > SPIN_READS) {
+			c.t += SPIN_PUSH_MS;
+			c.pushed += SPIN_PUSH_MS;
+		}
+		return c.t;
+	};
+	const sched = /** @type {any} */ (globalThis).scheduler;
+	if (sched?.yield) {
+		const realYield = sched.yield.bind(sched);
+		sched.yield = () =>
+			c.held && !c.stepping ? new Promise((r) => setTimeout(r, 0)) : realYield();
+	}
 	// Date too: the session clock that phases shared animations (sessionClock.js) reads Date.now()
 	const RealDate = Date;
 	const EPOCH = 1767225600000; // 2026-01-01T00:00:00Z
@@ -326,6 +378,7 @@ function CLOCK_SOURCE(cfg) {
 		const native = realRAF((ts) => {
 			c.queue.delete(id);
 			if (c.manual) return void c.queue.set(id, cb); // went manual while this frame was pending: step() runs it
+			c.reads = 0;
 			if (c.held) c.t += 0.001;
 			cb(c.held ? c.t : ts);
 		});
@@ -347,6 +400,7 @@ function CLOCK_SOURCE(cfg) {
 		};
 	};
 	w.__parityClock = {
+		realRAF,
 		/** from now on the clock stands still at `at` ms */
 		hold(/** @type {number} */ at) {
 			c.held = true;
@@ -357,8 +411,10 @@ function CLOCK_SOURCE(cfg) {
 		async step(/** @type {number} */ n, /** @type {number} */ dt) {
 			c.held = true;
 			c.manual = true;
+			c.stepping = true;
 			for (let i = 0; i < n; i++) {
 				await new Promise((r) => realRAF(r));
+				c.reads = 0;
 				c.t += dt;
 				const run = [...c.queue.entries()].filter(([, v]) => typeof v === 'function');
 				for (const [id] of run) c.queue.delete(id);
@@ -372,6 +428,7 @@ function CLOCK_SOURCE(cfg) {
 				c.frames++;
 			}
 			await new Promise((r) => realRAF(() => realRAF(r)));
+			c.stepping = false;
 			return c.frames;
 		},
 		state: () => ({
@@ -379,7 +436,8 @@ function CLOCK_SOURCE(cfg) {
 			manual: c.manual,
 			t: c.t,
 			frames: c.frames,
-			queued: c.queue.size
+			queued: c.queue.size,
+			pushed: Math.round(c.pushed * 1000) / 1000
 		})
 	};
 	if (cfg.seed) seed(cfg.seed);
@@ -408,7 +466,31 @@ async function chrome(page, css) {
 
 /** one scene on a fresh page -> its shots.json row
  * @param {any} h @param {any} browser @param {any} scene @param {() => Promise<Buffer|null>|Buffer|null} bytesOf @param {string} out @param {Record<string, any>} o */
-async function shootScene(h, browser, scene, bytesOf, out, o) {
+async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
+	/** where the scene is, for the budget's message @param {string} stage @param {string} [view] */
+	const at = async (stage, view) => {
+		track.stage = stage;
+		if (view) track.view = view;
+		if (TEST_HANG[0] === scene.name && TEST_HANG[1] === stage && track.page) {
+			console.log(
+				`  test hook: holding ${scene.name} at ${stage}${TEST_HANG[2] ? ' (' + TEST_HANG[2] + ')' : ''}`
+			);
+			if (TEST_HANG[2] === 'wait')
+				// what an app does that waits on WALL time between tasks (the avatar shader warm): no timer, no frame
+				return void (await track.page.evaluate(() => {
+					(async () => {
+						const end = performance.now() + 400;
+						do await /** @type {any} */ (globalThis).scheduler.yield();
+						while (performance.now() < end);
+						/** @type {any} */ (window).__parityWaited = true;
+					})();
+				}));
+			if (TEST_HANG[2] === 'spin') await track.page.evaluate('for (;;) {}');
+			else await track.page.evaluate(() => new Promise(() => {}));
+		}
+	};
+	track.stage = 'boot';
+	track.view = 'edit';
 	const row = {
 		name: scene.name,
 		group: scene.group,
@@ -423,6 +505,8 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 		init: [CLOCK_SOURCE, { hold: HOLD === 'boot', seed: 20 }]
 	});
 	const page = peer.page;
+	track.peer = peer;
+	track.page = page;
 	page.on('pageerror', (/** @type {any} */ e) =>
 		row.errors.push(String(e.message).split('\n')[0].slice(0, 200))
 	);
@@ -455,6 +539,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 		}
 		if (HOLD === 'import')
 			await page.evaluate(() => /** @type {any} */ (window).__parityClock.hold(60000));
+		await at('load');
 		// an in-app starter is fetched from the app under test (its own bundled copy); a repo scene comes from disk
 		const loaded = await page.evaluate(
 			async (/** @type {{b64: string|null, url: string|null}} */ { b64, url }) => {
@@ -477,6 +562,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 		);
 		if (loaded !== 'ok') throw new Error(loaded);
 		await page.waitForTimeout(1500);
+		await at('settle');
 		await require('../../../scripts/perfProbe.cjs').settleScene(page);
 		await page.waitForTimeout(Number(CONFIG.settleMs ?? 1500));
 		// a kit piece that has not arrived is drawn as a placeholder box: that is a load that failed (the pack CDN), not
@@ -523,6 +609,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 			/** @type {any} */ (window).__parityClock.seed(21);
 		});
 		await chrome(page, HIDE_CHROME + STILL);
+		await at('edit');
 		await page.evaluate(
 			([n, dt]) => /** @type {any} */ (window).__parityClock.step(n, dt),
 			[Number(cfg.editFrames ?? EDIT_FRAMES), STEP_MS]
@@ -530,6 +617,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 		await page.screenshot({ path: path.join(out, scene.name + '-edit.png') });
 		row.shots.push(scene.name + '-edit');
 		if (!o.noPlay && cfg.play !== false) {
+			await at('play', 'play');
 			await page.evaluate(() => {
 				/** @type {any} */ (window).__parityClock.seed(22);
 				const b = /** @type {HTMLElement|null} */ (document.querySelector('#play-button'));
@@ -565,7 +653,12 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 			await page.screenshot({ path: path.join(out, scene.name + '-play.png') });
 			row.shots.push(scene.name + '-play');
 		}
+		track.stage = 'done';
 		row.clock = await page.evaluate(() => /** @type {any} */ (window).__parityClock.state());
+		if (TEST_HANG[0] === scene.name && TEST_HANG[2] === 'wait')
+			console.log(
+				`  test hook: the wall-time wait ${(await page.evaluate(() => /** @type {any} */ (window).__parityWaited === true)) ? 'ended' : 'DID NOT END'}; clock pushed ${row.clock.pushed} ms`
+			);
 		row.app = await page
 			.evaluate(
 				() =>
@@ -582,8 +675,116 @@ async function shootScene(h, browser, scene, bytesOf, out, o) {
 					.slice(0, 300)
 		);
 	}
-	await peer.ctx.close().catch(() => {});
+	if (!track.timedOut) await capped(peer.ctx.close(), 15000).catch(() => {});
 	return row;
+}
+
+const TIMED_OUT = Symbol('timed out');
+/** `p`, or TIMED_OUT after `ms` (the promise is left to end by itself) @param {Promise<any>} p @param {number} ms */
+function capped(p, ms) {
+	/** @type {any} */ let timer;
+	p.catch(() => {});
+	return Promise.race([
+		p,
+		new Promise((r) => {
+			timer = setTimeout(() => r(TIMED_OUT), ms);
+		})
+	]).finally(() => clearTimeout(timer));
+}
+
+/** what a page that ran out of its budget is doing: is its main thread answering, do display frames arrive, and
+ * what the tool's clock holds @param {any} page */
+async function hangReport(page) {
+	if (!page) return 'no page yet';
+	const alive = await capped(
+		page.evaluate(() => ({
+			vis: document.visibilityState,
+			clock: /** @type {any} */ (window).__parityClock?.state?.() ?? null
+		})),
+		4000
+	).catch(
+		(/** @type {any} */ e) =>
+			'error ' +
+			String(e?.message ?? e)
+				.split('\n')[0]
+				.slice(0, 80)
+	);
+	if (alive === TIMED_OUT) return 'the page does not answer (its main thread is busy)';
+	if (typeof alive === 'string') return 'the page is gone: ' + alive;
+	const frame = await capped(
+		page.evaluate(
+			() =>
+				new Promise((r) => {
+					const c = /** @type {any} */ (window).__parityClock;
+					(c?.realRAF ?? requestAnimationFrame)(() => r(true));
+				})
+		),
+		4000
+	).catch(() => TIMED_OUT);
+	const c = alive.clock;
+	return (
+		`the page answers, ${frame === TIMED_OUT ? 'NO display frame arrives' : 'display frames arrive'}, ${alive.vis}` +
+		(c
+			? `, clock ${c.manual ? 'stepped' : c.held ? 'held' : 'free'} at frame ${c.frames}, ${c.queued} callback(s) queued`
+			: '')
+	);
+}
+
+/** one scene inside its budget: a scene that passes it is closed and FAILS with the reason
+ * @param {any} h @param {{browser: any, own: boolean}} B @param {any} scene @param {() => Buffer} bytesOf
+ * @param {string} out @param {Record<string, any>} o */
+async function shootSceneCapped(h, B, scene, bytesOf, out, o) {
+	const left = RUN_TIMEOUT_S * 1000 - (Date.now() - RUN_T0);
+	const fail = (/** @type {string} */ why, /** @type {Record<string, any>} */ more = {}) => ({
+		name: scene.name,
+		group: scene.group,
+		slug: scene.slug,
+		shots: /** @type {string[]} */ ([]),
+		errors: ['SHOOT FAILED: ' + why],
+		...more
+	});
+	if (left < 5000)
+		return fail(`run budget of ${RUN_TIMEOUT_S} s used up before ${scene.name}`, {
+			runBudget: true
+		});
+	const ms = Math.min(SHOT_TIMEOUT_S * 1000, left);
+	/** @type {Record<string, any>} */
+	const track = {};
+	// a scene that cannot even boot is a failed scene, not the end of the run
+	const got = await capped(
+		shootScene(h, B.browser, scene, bytesOf, out, o, track).catch((/** @type {any} */ e) =>
+			fail(
+				`${scene.name} did not boot: ${String(e?.message ?? e)
+					.split('\n')[0]
+					.slice(0, 300)}`
+			)
+		),
+		ms
+	);
+	if (got !== TIMED_OUT) return got;
+	track.timedOut = true;
+	const stage = track.stage;
+	const view = track.view ?? 'edit';
+	const report = await capped(hangReport(track.page), 15000).catch(() => TIMED_OUT);
+	// the shots this scene did take stand in no set: a scene is whole or not shot
+	for (const v of ['edit', 'play'])
+		fs.rmSync(path.join(out, `${scene.name}-${v}.png`), { force: true });
+	// close what hung. A context that will not close takes the browser with it (a new one for the next scene)
+	const closed = track.peer
+		? await capped(track.peer.ctx.close(), 15000).catch(() => TIMED_OUT)
+		: TIMED_OUT;
+	if (closed === TIMED_OUT) {
+		if (B.own) {
+			await capped(B.browser.close(), 15000).catch(() => {});
+			const again = await capped(h.launch({ args: h.GPU_ARGS }), 60000).catch(() => TIMED_OUT);
+			if (again === TIMED_OUT) B.dead = true;
+			else B.browser = again;
+		} else B.dead = true;
+	}
+	return fail(
+		`shot timed out after ${Math.round(ms / 1000)} s: ${scene.name} ${view} (at ${stage}; ${report === TIMED_OUT ? 'no report' : report})`,
+		{ timedOut: true, stage, view }
+	);
 }
 
 /** @param {string} url @param {string} out @param {Record<string, any>} o */
@@ -596,7 +797,14 @@ async function shoot(url, out, o = {}) {
 		throw new Error(
 			'no scenes: pass --scenes <dir> (a scenes repo tree), or keep a sibling scenes checkout'
 		);
-	const browser = o.browser ?? (await h.launch({ args: h.GPU_ARGS }));
+	/** @type {{browser: any, own: boolean, dead?: boolean}} */
+	const B = { browser: o.browser, own: !o.browser };
+	if (!B.browser) {
+		const b = await capped(h.launch({ args: h.GPU_ARGS }), 120000);
+		if (b === TIMED_OUT) throw new Error('the browser did not start in 120 s');
+		B.browser = b;
+	}
+	const browser = B.browser;
 	// the in-app starters: the list the APP serves, so a build is judged on its own bundled copies
 	/** @type {any[]} */ let inapp = [];
 	{
@@ -617,12 +825,27 @@ async function shoot(url, out, o = {}) {
 	const rows = [];
 	for (const scene of scenes) {
 		const t1 = Date.now();
-		let row = await shootScene(h, browser, scene, () => src.read(scene.scene), out, o);
-		// one retry of a scene that did not shoot (a dev server's cold chunk, a slot hiccup): a second failure stands
-		if (row.errors.some((e) => e.startsWith('SHOOT FAILED'))) {
+		/** @type {any} */
+		let row = B.dead
+			? {
+					name: scene.name,
+					group: scene.group,
+					slug: scene.slug,
+					shots: [],
+					errors: ['SHOOT FAILED: the browser was lost to a scene that timed out']
+				}
+			: await shootSceneCapped(h, B, scene, () => src.read(scene.scene), out, o);
+		// one retry of a scene that did not shoot (a dev server's cold chunk, a slot hiccup): a second failure stands.
+		// A scene that TIMED OUT is not tried again: one hang costs one budget, not two
+		if (
+			!B.dead &&
+			!row.timedOut &&
+			!row.runBudget &&
+			row.errors.some((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))
+		) {
 			console.log(`  retry ${scene.name}: ${row.errors.at(-1)}`);
 			row = {
-				...(await shootScene(h, browser, scene, () => src.read(scene.scene), out, o)),
+				...(await shootSceneCapped(h, B, scene, () => src.read(scene.scene), out, o)),
 				retried: true
 			};
 		}
@@ -642,6 +865,8 @@ async function shoot(url, out, o = {}) {
 		playFrames: PLAY_FRAMES,
 		viewport: VIEWPORT,
 		remote: process.env.E2E_SLOT_REMOTE ? 'remote slot' : 'local',
+		shotTimeoutS: SHOT_TIMEOUT_S,
+		runTimeoutS: RUN_TIMEOUT_S,
 		seconds: Math.round((Date.now() - t0) / 1000),
 		part: o.part ?? null,
 		rows
@@ -651,8 +876,17 @@ async function shoot(url, out, o = {}) {
 		o.part ? `shots-${String(o.part).replace('/', 'of')}.json` : 'shots.json'
 	);
 	fs.writeFileSync(file, JSON.stringify(meta, null, 1));
-	if (!o.browser) await browser.close().catch(() => {});
-	const failed = rows.filter((r) => r.errors.some((e) => e.startsWith('SHOOT FAILED'))).length;
+	if (B.own) await capped(B.browser.close(), 15000).catch(() => {});
+	// the scenes that were not shot, each with its reason (a caller's list: the battery row prints one check each)
+	if (Array.isArray(o.failures))
+		o.failures.push(
+			...rows.filter((r) =>
+				r.errors.some((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))
+			)
+		);
+	const failed = rows.filter((r) =>
+		r.errors.some((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))
+	).length;
 	console.log(
 		`${rows.reduce((n, r) => n + r.shots.length, 0)} shots of ${rows.length} scenes in ${meta.seconds} s -> ${out}${failed ? ` · ${failed} scene(s) NOT shot` : ''}`
 	);
@@ -820,6 +1054,8 @@ module.exports = {
 	limits,
 	CONFIG,
 	CLOCK_SOURCE,
+	capped,
+	TIMED_OUT,
 	repoScenes,
 	scenesSource,
 	pick
@@ -834,6 +1070,18 @@ if (require.main === module) {
 		);
 		process.exit(2);
 	};
+	// the last line of defence: whatever a wait in here missed, the process (and the browser slot it holds) ends
+	// a minute after the run budget
+	if (['shoot', 'baseline', 'run'].includes(cmd))
+		setTimeout(
+			() => {
+				console.error(
+					`SCRIPT FAILED: run budget of ${RUN_TIMEOUT_S} s used up and the tool did not end by itself: exit 3`
+				);
+				process.exit(3);
+			},
+			RUN_TIMEOUT_S * 1000 + 60000
+		).unref();
 	(async () => {
 		if (cmd === 'shoot' && rest.length === 2) return (await shoot(rest[0], rest[1], o)) ? 1 : 0;
 		if (cmd === 'baseline' && rest.length === 2)

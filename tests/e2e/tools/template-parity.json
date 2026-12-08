@@ -4,6 +4,8 @@
 	"editFrames": 30,
 	"playFrames": 180,
 	"settleMs": 1500,
+	"shotTimeoutS": 180,
+	"runTimeoutS": 5400,
 	"storage": {},
 	"scenes": {
 		"examples-fluid-tank-toy": {

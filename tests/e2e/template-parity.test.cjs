@@ -9,6 +9,8 @@
 //   TEMPLATE_PARITY_ONLY=a,b         some scenes only; TEMPLATE_PARITY_PART=k/n one part of n (parallel slots)
 //   SCENES_DIR / PARITY_SCENES_DIR   the scenes repo tree (else a sibling checkout at origin/main)
 //   MODULES_REPO / PARITY_MODULES_DIR  the packed module zips the games need
+//   PARITY_SHOT_TIMEOUT / PARITY_RUN_TIMEOUT  seconds one scene / the whole row may take (180 / 5400): a scene past
+//                                    its budget is one red check with the reason, the rest are still shot
 // A scene a PR MEANS to change is named in the PR and its baseline is shot again from the PR: the row stays red
 // until then, which is the point.
 const fs = require('fs');
@@ -31,7 +33,14 @@ h.run(async () => {
 		process.env.TEMPLATE_PARITY_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'template-parity-'));
 	const o = { only: process.env.TEMPLATE_PARITY_ONLY, part: process.env.TEMPLATE_PARITY_PART };
 	const browser = await h.launch({ args: h.GPU_ARGS });
-	const notShot = await parity.shoot(h.URL, path.join(out, 'head'), { ...o, browser });
+	/** @type {any[]} */
+	const failures = [];
+	const notShot = await parity.shoot(h.URL, path.join(out, 'head'), { ...o, browser, failures });
+	for (const row of failures)
+		h.check(
+			false,
+			`${row.name}: ${row.errors.find((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))}`
+		);
 	h.check(
 		notShot === 0,
 		`every scene was shot (${notShot} failed to load or shoot: see shots.json in ${path.join(out, 'head')})`

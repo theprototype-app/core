@@ -828,13 +828,32 @@ h.run(async () => {
 		'...and un-ticking puts it back, so the two states really are different'
 	);
 
+	// The scan can finish inside one frame on a fast machine, so a poll started AFTER the click
+	// misses the disabled state entirely (it read "Rescan", live, both times this was red). The
+	// observer is installed BEFORE the click and reads the button in the same task that
+	// disabled it: the state is observed as it happens, however short it lasts.
+	await page.evaluate(() => {
+		const b = document.querySelector('#storage-rescan');
+		window.__rescanSnap = null;
+		if (!b) return;
+		const read = () => {
+			if (window.__rescanSnap || !b.disabled) return;
+			window.__rescanSnap = {
+				disabled: true,
+				cursor: getComputedStyle(b).cursor,
+				opacity: getComputedStyle(b).opacity,
+				label: (b.innerText || b.textContent || '').trim()
+			};
+		};
+		const mo = new MutationObserver(read);
+		mo.observe(b, { attributes: true, attributeFilter: ['disabled'] });
+		window.__rescanSnapStop = () => mo.disconnect();
+	});
 	await page.locator('#storage-rescan').click();
-	await page
-		.waitForFunction(() => !!document.querySelector('#storage-rescan')?.disabled, null, {
-			timeout: 10000
-		})
-		.catch(() => {});
+	await page.waitForFunction(() => !!window.__rescanSnap, null, { timeout: 10000 }).catch(() => {});
 	const rescanCursor = await page.evaluate(() => {
+		window.__rescanSnapStop?.();
+		if (window.__rescanSnap) return window.__rescanSnap;
 		const b = document.querySelector('#storage-rescan');
 		return b
 			? {

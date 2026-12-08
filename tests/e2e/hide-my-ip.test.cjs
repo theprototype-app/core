@@ -51,7 +51,8 @@ const rtc = (peer, peerId) =>
 			const stats = await pc.getStats();
 			stats.forEach((r) => {
 				if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) {
-					pair = { local: stats.get(r.localCandidateId)?.candidateType, remote: stats.get(r.remoteCandidateId)?.candidateType };
+					const lc = stats.get(r.localCandidateId);
+					pair = { local: lc?.candidateType, remote: stats.get(r.remoteCandidateId)?.candidateType, via: { address: lc?.address, port: lc?.port, relatedAddress: lc?.relatedAddress, relatedPort: lc?.relatedPort, relayProtocol: lc?.relayProtocol, url: lc?.url } };
 				}
 			});
 		}
@@ -106,7 +107,14 @@ h.run(async () => {
 		const fromA = b.remote.filter((c) => c.includes(turn.host));
 		h.check(b.remote.length > 0 && typesOf(b.remote).join() === 'relay', `2.5 the peer is told relay candidates and nothing else (${typesOf(b.remote)})`);
 		h.check(fromA.length === b.remote.length, '2.6 and they name the relay, not the dialler');
-		h.check(a.pair?.local === 'relay', `2.7 the dialler's selected pair is relayed (${JSON.stringify(a.pair)})`);
+		// relayed = its local end is the relay candidate, or that candidate as the peer SAW it: when the relay and the
+		// browsers are on different machines with a NAT between (a remote slot: the relay in WSL, Chromium on the Windows
+		// host) the check's answer names the NAT's address, and Chromium re-labels the selected relay candidate prflx. It is
+		// still the relay's: it keeps the TURN url and protocol, and its related address is the relay's own (measured:
+		// prflx 192.168.88.209 related 172.26.137.92, url turn:172.26.137.92). A direct path has no TURN url.
+		const via = a.pair?.via ?? {};
+		const relayedSeenThroughNat = a.pair?.local === 'prflx' && !!via.relayProtocol && String(via.url ?? '').startsWith(`turn:${turn.host}:`) && via.relatedAddress === turn.host;
+		h.check(a.pair?.local === 'relay' || relayedSeenThroughNat, `2.7 the dialler's selected pair is relayed (${JSON.stringify(a.pair)})`);
 		h.check(turn.stats.relayedOut > before, `2.8 the relay really carried the traffic (+${turn.stats.relayedOut - before} bytes)`);
 		// an edit still gets through
 		const scene = (peer) => peer.page.evaluate(() => {

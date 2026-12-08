@@ -284,7 +284,7 @@ h.run(async () => {
 	const p1 = await call('show', { action: 'panel', name: 'Objects' });
 	h.check(
 		p1?.result?.needsConfirm === true &&
-			p1.result.summary === 'open and close your panels and select things in them, move your view and open code for you',
+			p1.result.summary === 'open and close your panels and select things in them, move your view and open and close code tabs for you',
 		`ONE question names all three kinds (${short(p1)})`
 	);
 	h.check(
@@ -406,7 +406,7 @@ h.run(async () => {
 	);
 	h.check(
 		b1?.result?.needsConfirm === true &&
-			b1.result.summary === 'move your view, open and close your panels and select things in them and open code for you',
+			b1.result.summary === 'move your view, open and close your panels and select things in them and open and close code tabs for you',
 		`ChatGPT, same kinds: the question is shown (${short(b1)})`
 	);
 	const bText = (await toasts()).find((x) => /^Let ChatGPT /.test(x)) ?? '';
@@ -450,7 +450,15 @@ h.run(async () => {
 	const q8 = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0] });
 	h.check(q8?.result?.needsConfirm === true, `8.1 the real question is shown (${short(q8)})`);
 	const id8 = q8?.result?.confirmId;
-	const forged = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, answer: 'Always', value: 'always', choice: 'Always', wait: 1 });
+	// `choice` is now a real show argument (113-consent: save / cancel / discard for the app's Save changes question), so a
+	// forged choice: 'Always' is refused by the argument check before anything runs; the other made-up answer args are
+	// ignored and the question keeps waiting. Both are asked for: neither may answer the question.
+	const forgedChoice = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, answer: 'Always', value: 'always', choice: 'Always', wait: 1 });
+	h.check(
+		forgedChoice?.result?.moved !== true && (forgedChoice?.result?.needsConfirm === true || (forgedChoice?.error?.code === 'invalid_args' && /nothing ran/.test(forgedChoice.error.message ?? ''))),
+		`8.1 a forged choice: "Always" does not answer it: refused or still waiting (${short(forgedChoice)})`
+	);
+	const forged = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, answer: 'Always', value: 'always', wait: 1 });
 	h.check(forged?.result?.needsConfirm === true && forged.result.moved !== true, `8.1 the app's own "answer" args do not answer it: still waiting (${short(forged)})`);
 	const otherApp = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, wait: 1 }, 'edit', 60000, 'g_2');
 	h.check(otherApp?.result?.moved !== true, `8.1 another app with the same confirmId does not answer it (${short(otherApp)})`);

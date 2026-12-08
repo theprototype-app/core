@@ -52,10 +52,36 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { init: FULL_RESOURCE_TIMING });
 	const { page } = A;
-	h.check(
-		!(await loaded(page, 'characterDownload|bvhWriter|download/glbEdit|clipFiles|three-vrm|vrmRuntime')),
-		'boot: no download / BVH / VRM code is loaded'
-	);
+	// THE BOOT ROW IS READ ON A PAGE WITHOUT THE DEBUG HOOKS. Page A (setupPage) sets debugStores, and the hook table
+	// imports every hooked module while it boots: since 96 R7 it has a characterDownload row, which pulls in
+	// download/characterDownload.js + glbEdit.js + clipFiles.js. So on A the pattern matched the suite's own harness
+	// (red in every battery since), and said nothing about what a user's boot loads. A plain context (no debugStores,
+	// as ao-on-demand / menu-on-demand read their boots) is the boot a user gets; it is left to go quiet (no new
+	// request for 4 s) before the list is read, and the line names what matched.
+	const HEAVY = /characterDownload|bvhWriter|download\/glbEdit|clipFiles|three-vrm|vrmRuntime/;
+	const plain = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+	await plain.addInitScript(() => {
+		try {
+			localStorage.setItem('hasSeenDisclaimer', 'true');
+			localStorage.setItem('hasSeenWelcome', 'true');
+		} catch {}
+	});
+	const bootPage = await plain.newPage();
+	/** @type {string[]} */
+	const bootRequests = [];
+	bootPage.on('request', (r) => bootRequests.push(new globalThis.URL(r.url()).pathname));
+	await bootPage.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
+	const drew = await bootPage.waitForSelector('canvas', { state: 'attached', timeout: 120000 }).then(() => true, () => false);
+	for (let quiet = 0, seen = -1, t0 = Date.now(); quiet < 4 && Date.now() - t0 < 90000; ) {
+		await bootPage.waitForTimeout(1000);
+		quiet = bootRequests.length === seen ? quiet + 1 : 0;
+		seen = bootRequests.length;
+	}
+	const hooked = await bootPage.evaluate(() => !!(/** @type {any} */ (window).__tp?.test));
+	h.check(drew && !hooked && bootRequests.length > 20, `boot premise: a page without the debug hooks booted (${bootRequests.length} requests, canvas ${drew}, hooks ${hooked})`);
+	const bootHeavy = bootRequests.filter((p) => HEAVY.test(p)).map((p) => p.slice(0, 120));
+	h.check(bootHeavy.length === 0, 'boot: no download / BVH / VRM code is loaded' + (bootHeavy.length ? ' (loaded: ' + bootHeavy.join(', ') + ')' : ''));
+	await plain.close();
 
 	// a Mixamo-named rig with its OWN clip (Kick) + an APPLIED one (Walking_A)
 	const rig = await mixamoGlb(page, { clip: true });

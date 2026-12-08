@@ -75,15 +75,38 @@ const seqState = (page) =>
 	});
 
 h.run(async () => {
-	if (!fs.existsSync(CHUNKS)) return h.fixtureMissing('the built app (npm run build)');
+	// IS THIS A BUILT APP? (the same test ao-on-demand / menu-on-demand make.) battery.json runs this suite in both
+	// passes (desk built-also). A dev server serves modules, not chunks: no chunk file is ever asked for, so a block on
+	// one refuses nothing and every "blocked" row was red there (32 FAIL). Those rows belong to the built pass and say
+	// so (SECTION NOT RUN ... runs in built; red in the built pass itself). The rows that need no block still run on
+	// the dev server: the unblocked half of each section (S3-S5, S7, F2, P3, G2, M3, N3) and the "nothing changed" rows.
+	const html = await new Promise((resolve) => {
+		const mod = h.URL.startsWith('https:') ? require('https') : require('http');
+		mod.get(h.URL, { rejectUnauthorized: false }, (res) => {
+			let body = '';
+			res.on('data', (c) => (body += c));
+			res.on('end', () => resolve(body));
+		}).on('error', () => resolve(''));
+	});
+	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html);
+	const NOT_BUILT = 'a dev server serves modules, not chunks: a blocked chunk file is never asked for (npm run build, then scripts/serve-build.cjs)';
+	/** a row that needs a chunk file to be refused (or counted): checked on a built app, not made on a dev server */
+	const builtCheck = (ok, label) => (built ? h.check(ok, label) : undefined);
+	const builtEventually = (...a) => (built ? h.eventually(...a) : Promise.resolve());
+	/** one line per section on a dev server, naming the rows it does not make there */
+	const blockedRows = (what) => {
+		if (!built) h.sectionNotRun(what, 'built', NOT_BUILT);
+	};
+	if (built && !fs.existsSync(CHUNKS)) return h.fixtureMissing('the built app (npm run build)');
+	blockedRows('P0, F0 the lazy files found in the build, not asked for at boot');
 	const seqFile = chunkWith('seqdelete', 'tickSequences');
 	const fieldFile = chunkWith('The clipboard is empty', 'This field cannot take a paste');
 	const lookFile = chunkWith('KHR_animation_pointer', 'KHR_node_visibility');
 	const storeFile = chunkWith('application/x-tpprof', 'Imported ');
 	console.log('chunks:', JSON.stringify({ seqFile, fieldFile, lookFile, storeFile }));
-	h.check(!!(seqFile && fieldFile && lookFile && storeFile), 'P0 premise: the four lazy files are found in the build');
+	builtCheck(!!(seqFile && fieldFile && lookFile && storeFile), 'P0 premise: the four lazy files are found in the build');
 	// first-use-chunk: the vite group 'first-use' puts the field clipboard, the Profiler store and the look writer in ONE file
-	h.check(fieldFile === lookFile && fieldFile === storeFile, 'P0 premise: the first-use group is one file');
+	builtCheck(fieldFile === lookFile && fieldFile === storeFile, 'P0 premise: the first-use group is one file');
 
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const COLD = { debugFirstUse: 'cold', debugLazyPanels: 'cold', debugPanelPrefetch: 'off', debugSeqCold: 'cold' };
@@ -103,11 +126,12 @@ h.run(async () => {
 	await h.answerRestore?.(A, 'dismiss').catch(() => {});
 	await h.connect(A, B);
 	await pa.waitForTimeout(1500);
-	h.check(fieldBlock.refused === 0, `F0 premise: A booted and connected without asking for the first-use file (${fieldBlock.refused} refused)`);
+	builtCheck(fieldBlock.refused === 0, `F0 premise: A booted and connected without asking for the first-use file (${fieldBlock.refused} refused)`);
 
 	// ---- S: the sequence-run chunk -------------------------------------------------------------------------------
 	console.log('\n=== S. the sequence-run chunk blocked, then unblocked ===');
-	h.check(seqBlock.refused > 0, `S0 premise: A booted with the sequence file refused (${seqBlock.refused} requests)`);
+	blockedRows('S0-S2, S6 the sequence-run file refused: edits wait, the door asks again, the file loads once unblocked');
+	builtCheck(seqBlock.refused > 0, `S0 premise: A booted with the sequence file refused (${seqBlock.refused} requests)`);
 	const seen = [];
 	pa.on('request', (r) => /\/_app\/immutable\//.test(r.url()) && seen.push(r.url().split('/').pop()));
 	globalThis.__seen = seen;
@@ -134,16 +158,16 @@ h.run(async () => {
 		S.updateItem(id, item?.id ?? item, { text: 'a-two' });
 		return id;
 	});
-	await h.eventually(() => Promise.resolve(seqBlock.refused), (n) => n > 0, 'S1 the door asked for the file (and was refused)', 15000);
+	await builtEventually(() => Promise.resolve(seqBlock.refused), (n) => n > 0, 'S1 the door asked for the file (and was refused)', 15000);
 	console.log('chunks requested since the block:', JSON.stringify(seen));
 	const mid = await seqState(pa);
-	h.check(!mid.some((s) => s.name === 'B two'), `S1 while blocked B's edits wait (A holds ${JSON.stringify(mid.map((s) => s.name))})`);
+	builtCheck(!mid.some((s) => s.name === 'B two'), `S1 while blocked B's edits wait (A holds ${JSON.stringify(mid.map((s) => s.name))})`);
 	h.check((await seqState(pb)).some((s) => s.name === 'B two'), 'S1 premise: B holds its own edits');
-	h.check((await seqState(pb)).every((s) => s.name !== 'From A'), 'S1 ...and A\'s edit has not been sent (it waits too)');
+	builtCheck((await seqState(pb)).every((s) => s.name !== 'From A'), 'S1 ...and A\'s edit has not been sent (it waits too)');
 	await pa.waitForTimeout(6000); // past the first retry: still blocked, still waiting, nothing sent or applied
 	const refusedLate = seqBlock.refused;
-	h.check(refusedLate >= 2, `S2 the door asks again on its timer while blocked (${refusedLate} refused requests)`);
-	h.check((await seqState(pb)).every((s) => s.name !== 'From A'), 'S2 still nothing sent from A');
+	builtCheck(refusedLate >= 2, `S2 the door asks again on its timer while blocked (${refusedLate} refused requests)`);
+	builtCheck((await seqState(pb)).every((s) => s.name !== 'From A'), 'S2 still nothing sent from A');
 
 	seqBlock.on = false;
 	await h.eventually(() => seqState(pa), (v) => v.some((s) => s.name === 'B two'), 'S3 after unblock the retry lands and B\'s edits apply on A', 45000);
@@ -158,7 +182,7 @@ h.run(async () => {
 	const sb = A1.find((s) => s.name === 'B two');
 	h.check(!!sb && sb.tracks === 1 && sb.items.length === 1 && sb.items[0] === 'b-line', `S5 B's sequence on A is whole, last edit won, one track, one item (${JSON.stringify(sb)})`);
 	h.check(!!sa && sa.tracks === 1 && sa.items.length === 1 && sa.items[0] === 'a-two', `S5 A's own sequence kept its order of edits: last text a-two, one item (${JSON.stringify(sa)})`);
-	h.check(seqReqs.length >= 1 && seqBlock.served >= 1, `S6 the file loaded once unblocked (${seqBlock.served} served)`);
+	builtCheck(seqReqs.length >= 1 && seqBlock.served >= 1, `S6 the file loaded once unblocked (${seqBlock.served} served)`);
 
 	// undo still works on A: the waiting local edits became undo steps
 	const depth = () => pa.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
@@ -175,6 +199,7 @@ h.run(async () => {
 
 	// ---- F: the field clipboard chunk ----------------------------------------------------------------------------
 	console.log('\n=== F. the field clipboard chunk ===');
+	blockedRows('F1, P1, G1 the first-use file refused (field menu, Profiler store, look writer), and G2 its fetch once unblocked');
 	const box = await pa.evaluate(async () => {
 		const w = window.__tp.test.v1;
 		w.commandsHandler.sceneCommand('/create Box 1 1 1');
@@ -204,10 +229,10 @@ h.run(async () => {
 	const before = await posOf();
 	const f0 = fieldBlock.refused;
 	await rclick();
-	await h.eventually(() => Promise.resolve(fieldBlock.refused - f0), (n) => n > 0, 'F1 the right-click asked for the first-use file (refused)', 10000);
+	await builtEventually(() => Promise.resolve(fieldBlock.refused - f0), (n) => n > 0, 'F1 the right-click asked for the first-use file (refused)', 10000);
 	await pa.waitForTimeout(1000);
-	h.check((await pa.locator('[role="menuitem"]').count()) === 0, 'F1 no field menu while the file is missing');
-	h.check((await staleCard(pa)) > 0, 'F1 the page says it could not load (the Reload card)');
+	builtCheck((await pa.locator('[role="menuitem"]').count()) === 0, 'F1 no field menu while the file is missing');
+	builtCheck((await staleCard(pa)) > 0, 'F1 the page says it could not load (the Reload card)');
 	h.check(JSON.stringify(await posOf()) === JSON.stringify(before), 'F1 nothing changed in the scene');
 	await pa.keyboard.press('Escape');
 
@@ -219,8 +244,8 @@ h.run(async () => {
 	await pa.waitForTimeout(1200);
 	const stopRes = await pa.evaluate(() => window.__tp.test.v1.perf.stopRecording().then(() => 'ok', (e) => 'threw: ' + String(e?.message ?? e).slice(0, 80)));
 	console.log('stop while blocked:', stopRes);
-	h.check(fieldBlock.refused > p0, `P1 the recording asked for the store file (${fieldBlock.refused - p0} refused)`);
-	h.check(stopRes.startsWith('threw'), `P1 the stop says the save did not happen (${stopRes})`);
+	builtCheck(fieldBlock.refused > p0, `P1 the recording asked for the store file (${fieldBlock.refused - p0} refused)`);
+	builtCheck(stopRes.startsWith('threw'), `P1 the stop says the save did not happen (${stopRes})`);
 	const rec = await pa.evaluate(() => {
 		let v;
 		window.__tp.test.v1.perf.perfState?.subscribe?.((x) => (v = x))();
@@ -262,10 +287,10 @@ h.run(async () => {
 	};
 	const g0 = fieldBlock.refused;
 	const blockedFile = await exportNow();
-	h.check(fieldBlock.refused > g0, `G1 the export asked for the look writer (${fieldBlock.refused - g0} refused)`);
+	builtCheck(fieldBlock.refused > g0, `G1 the export asked for the look writer (${fieldBlock.refused - g0} refused)`);
 	h.check(blockedFile !== null && blockedFile.includes('"asset"'), 'G1 the export still downloaded (the scene is not lost)');
-	h.check(!!blockedFile && !blockedFile.includes('KHR_animation_pointer'), 'G1 ...without look animation');
-	h.check(await h.toastShown(pa, 'look animation (material, light, field of view) could not be added'), 'G1 one note says what the file lacks');
+	builtCheck(!!blockedFile && !blockedFile.includes('KHR_animation_pointer'), 'G1 ...without look animation');
+	builtCheck(await h.toastShown(pa, 'look animation (material, light, field of view) could not be added'), 'G1 one note says what the file lacks');
 	// ---- unblock the one first-use file; every row repeats ----
 	fieldBlock.on = false;
 	console.log('\n=== unblocked: F2 / P3 / G2 ===');
@@ -275,7 +300,7 @@ h.run(async () => {
 	await h.eventually(names, (l) => l.includes(recName), 'P3 the take that was kept is saved and listed', 30000);
 	const okFile = await exportNow();
 	h.check(!!okFile && okFile.includes('KHR_animation_pointer'), 'G2 the export carries the look animation');
-	h.check(fieldBlock.served >= 1, `G2 unblocked, the first-use file was fetched (${fieldBlock.served})`);
+	builtCheck(fieldBlock.served >= 1, `G2 unblocked, the first-use file was fetched (${fieldBlock.served})`);
 
 
 	// ---- M: the menu windows (editor-boot-room) -------------------------------------------------------------------
@@ -284,8 +309,9 @@ h.run(async () => {
 	// real first open. Blocked, the window says it could not load (the stale-code card), the store goes back to closed
 	// (no window waits on code that never came) and nothing in the scene changes; unblocked, the same press opens it.
 	console.log('\n=== M. the menu windows chunk ===');
+	blockedRows('M0-M2 the menu windows file refused on the first open, and M3 its fetch once unblocked');
 	const menuFile = chunkWith('session-save-confirm');
-	h.check(!!menuFile && !(await fetchedAtBoot(pa, menuFile)), `M0 premise: the menu windows file (${menuFile}) is not fetched at boot`);
+	builtCheck(!!menuFile && !(await fetchedAtBoot(pa, menuFile)), `M0 premise: the menu windows file (${menuFile}) is not fetched at boot`);
 	const menuBlock = await blocker(pa, menuFile);
 	const sessionsOpenNow = () =>
 		pa.evaluate(() => {
@@ -300,16 +326,16 @@ h.run(async () => {
 	const failedBefore = await failedRetries();
 	const sceneBefore = await posOf();
 	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(true));
-	await h.eventually(() => menuBlock.refused, (n) => n > 0, 'M1 premise: the first open asked for the file and was refused', 10000);
-	await h.eventually(() => staleCard(pa), (n) => n > 0, `M1 the open says it could not load (the stale-code card; ${cardsBefore} before)`, 10000);
-	await h.eventually(failedRetries, (n) => failedBefore >= 0 && n > failedBefore, `M1 ...THIS open failed through the retry seam that raises the card (failed retries from ${failedBefore})`, 10000);
-	await h.eventually(sessionsOpenNow, (v) => v === false, 'M2 the Sessions store went back to closed (the next press asks again)', 10000);
-	h.check(!(await pa.locator('#session-save').isVisible().catch(() => false)), 'M2 no half-drawn Sessions window');
+	await builtEventually(() => menuBlock.refused, (n) => n > 0, 'M1 premise: the first open asked for the file and was refused', 10000);
+	await builtEventually(() => staleCard(pa), (n) => n > 0, `M1 the open says it could not load (the stale-code card; ${cardsBefore} before)`, 10000);
+	await builtEventually(failedRetries, (n) => failedBefore >= 0 && n > failedBefore, `M1 ...THIS open failed through the retry seam that raises the card (failed retries from ${failedBefore})`, 10000);
+	await builtEventually(sessionsOpenNow, (v) => v === false, 'M2 the Sessions store went back to closed (the next press asks again)', 10000);
+	builtCheck(!(await pa.locator('#session-save').isVisible().catch(() => false)), 'M2 no half-drawn Sessions window');
 	h.check(JSON.stringify(await posOf()) === JSON.stringify(sceneBefore), 'M2 nothing changed in the scene');
 	menuBlock.on = false;
 	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(true));
 	await h.eventually(() => pa.locator('#session-save').isVisible().catch(() => false), (v) => v === true, 'M3 unblocked, the same press opens the Sessions window', 15000);
-	h.check(menuBlock.served >= 1, `M3 the file loaded once unblocked (${menuBlock.served} served)`);
+	builtCheck(menuBlock.served >= 1, `M3 the file loaded once unblocked (${menuBlock.served} served)`);
 	h.check((await sessionsOpenNow()) === true, 'M3 the Sessions store is open');
 	await pa.evaluate(() => window.__tp.test.v1.sessionsOpen.set(false));
 
@@ -320,8 +346,9 @@ h.run(async () => {
 	// card / retry seam as in M) and the flows in the scene are what they were; closed and opened again unblocked, the
 	// graph draws.
 	console.log('\n=== N. the Node editor canvas chunk ===');
+	blockedRows('N0-N2 the Node editor canvas file refused on the first open, and N3 its fetch once unblocked');
 	const canvasFile = chunkWith('flow-debugger-open', 'flow-reset-view');
-	h.check(!!canvasFile && !(await fetchedAtBoot(pa, canvasFile)), `N0 premise: the Node editor canvas file (${canvasFile}) is not fetched at boot`);
+	builtCheck(!!canvasFile && !(await fetchedAtBoot(pa, canvasFile)), `N0 premise: the Node editor canvas file (${canvasFile}) is not fetched at boot`);
 	const canvasBlock = await blocker(pa, canvasFile);
 	const flowsNow = () =>
 		pa.evaluate(() => {
@@ -332,22 +359,22 @@ h.run(async () => {
 	const flowsBefore = await flowsNow();
 	const failedBeforeN = await failedRetries();
 	await pa.evaluate(() => window.__stores.flowGraphClose.set(false));
-	await h.eventually(() => canvasBlock.refused, (n) => n > 0, 'N1 premise: the first open asked for the canvas file and was refused', 10000);
-	await h.eventually(
+	await builtEventually(() => canvasBlock.refused, (n) => n > 0, 'N1 premise: the first open asked for the canvas file and was refused', 10000);
+	await builtEventually(
 		() => pa.locator('[data-flow-canvas-wait]').first().textContent().catch(() => ''),
 		(t) => /could not load/.test(t),
 		'N1 the open panel says the Node editor could not load (its place is kept, nothing half-drawn)',
 		15000
 	);
-	await h.eventually(failedRetries, (n) => failedBeforeN >= 0 && n > failedBeforeN, `N1 ...through the retry seam that raises the stale-code card (failed retries from ${failedBeforeN})`, 10000);
-	h.check((await staleCard(pa)) > 0, 'N1 the stale-code card is up');
-	h.check(!(await pa.locator('.svelte-flow').first().isVisible().catch(() => false)), 'N2 no graph canvas drawn');
+	await builtEventually(failedRetries, (n) => failedBeforeN >= 0 && n > failedBeforeN, `N1 ...through the retry seam that raises the stale-code card (failed retries from ${failedBeforeN})`, 10000);
+	builtCheck((await staleCard(pa)) > 0, 'N1 the stale-code card is up');
+	builtCheck(!(await pa.locator('.svelte-flow').first().isVisible().catch(() => false)), 'N2 no graph canvas drawn');
 	h.check((await flowsNow()) === flowsBefore, 'N2 the flows in the scene are unchanged');
 	canvasBlock.on = false;
 	await pa.evaluate(() => window.__stores.flowGraphClose.set(true));
 	await pa.evaluate(() => window.__stores.flowGraphClose.set(false));
 	await h.eventually(() => pa.locator('#flow-debugger-open').first().isVisible().catch(() => false), (v) => v === true, 'N3 unblocked, closing and opening again draws the Node editor', 15000);
-	h.check(canvasBlock.served >= 1, `N3 the canvas file loaded once unblocked (${canvasBlock.served} served)`);
+	builtCheck(canvasBlock.served >= 1, `N3 the canvas file loaded once unblocked (${canvasBlock.served} served)`);
 	h.check((await pa.locator('[data-flow-canvas-wait]').count()) === 0, 'N3 the loading line is gone');
 	h.check((await flowsNow()) === flowsBefore, 'N3 the flows are still unchanged');
 	await pa.evaluate(() => window.__stores.flowGraphClose.set(true));
@@ -357,6 +384,10 @@ h.run(async () => {
 	// sequence-run file refused (flowRuntime primes it at boot: the real deploy-removed-it failure); PlayNotices must
 	// draw the one sticky "A new version is ready - Reload" card, and it must not stack up on a second failure.
 	console.log('\n=== Q. the sequence-run chunk blocked on /play: the Reload card is drawn there ===');
+	if (!built) {
+		blockedRows('Q0-Q3 /play with the sequence-run file refused draws the Reload card');
+		return h.finish(browser);
+	}
 	const SCENE = path.resolve(ROOT, '../scenes/games/untangle/scene.tpscene');
 	if (!fs.existsSync(SCENE)) return h.fixtureMissing('the untangle scene (../scenes/games/untangle/scene.tpscene)');
 	const ctxQ = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });

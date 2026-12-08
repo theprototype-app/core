@@ -638,7 +638,7 @@ Grep this file for a word, then read CLAUDE.md from that line (`Read CLAUDE.md o
 
  7296  ## Workflow preferences (user)
  7298  - One commit per phase/feature; message style: `[feat]/[fix] lowercase summary` + body
- 7300  - Plan documents live in the PRIVATE cloud repo: `cloud/plans/core/` (local …
+ 7300  - Plan documents live in the PRIVATE cloud repo: `cloud/plans/core/` (local `../cloud/plans/core/`, beside …
  7308  - Roadmap ritual: user drops notes → ask 3-4 targeted AskUserQuestion forks (offer a
  7311  - Design work: screenshot-driven. (Toasts/Connect/Controls were long "keep as-is" but
  7315  - VR phases: verify math/state headlessly, state clearly that on-device feel is the

@@ -148,6 +148,39 @@ h.run(async () => {
 		'Chromium says the app is installable' +
 			(inst.installabilityErrors?.length ? ': ' + JSON.stringify(inst.installabilityErrors) : '')
 	);
+
+	// ---- 1b. 197: another origin is not the worker's business -----------------------------------
+	// A request the worker re-issues is the WORKER's request: Chrome on Android then never shows the page
+	// its Local Network Access prompt, and a voice or AI server on the local network is "Could not reach".
+	// The worker must not answer a cross-origin fetch at all: the page's own request reaches the network.
+	/** @type {{url: string, viaWorker: boolean}[]} */
+	const lan = [];
+	await page.context().route('https://lan-server.test/**', (route) => {
+		lan.push({ url: route.request().url(), viaWorker: !!route.request().serviceWorker() });
+		return route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			headers: { 'access-control-allow-origin': '*' },
+			body: '{"direct":true}'
+		});
+	});
+	const lanGot = await page.evaluate(() =>
+		fetch('https://lan-server.test/v1/models').then(
+			(r) => r.text(),
+			(e) => 'ERR ' + e.message
+		)
+	);
+	h.check(
+		lanGot === '{"direct":true}' && lan.length === 1 && lan[0].viaWorker === false,
+		'197: a cross-origin fetch under the worker is the page\'s own request, not re-fetched by the worker (' +
+			JSON.stringify({ got: lanGot, lan }) +
+			')'
+	);
+	h.check(
+		await page.evaluate(() => !!navigator.serviceWorker.controller),
+		'197: the worker still controls the page'
+	);
+	await page.context().unroute('https://lan-server.test/**');
 	const appId = await cdp.send('Page.getAppId').catch(() => ({}));
 	console.log(
 		`  (manifest id: ${appId.appId ?? '?'}; native launchQueue in a tab: ${await page.evaluate(() => 'launchQueue' in window)})`

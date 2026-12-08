@@ -5,16 +5,18 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	compactCount,
 	countWords,
-	requestParts,
-	rawRequest,
-	thinkingLabel,
 	tokensPerSecond,
 	summaryLine,
 	sentSummary,
 	sentDetails,
 	replyDetails,
 	detailsText,
-	rawText,
+	rawText
+} from '../../src/lib/ai/chatActionsCore.js';
+import {
+	requestParts,
+	rawRequest,
+	thinkingLabel,
 	addUsageExtras,
 	addToolRun,
 	sentRowOf,
@@ -22,7 +24,7 @@ import {
 	trimRawRequests,
 	rowPictures,
 	TOOL_LIST_CAP
-} from '../../src/lib/ai/chatActionsCore.js';
+} from '../../src/lib/ai/chatActionsRun.js';
 import { newStats } from '../../src/lib/ai/chatWaitCore.js';
 import { redactRaw } from '../../src/lib/ai/errorMap.js';
 import { splitAiImages } from '../../src/lib/chat/chatSavesCore.js';
@@ -429,15 +431,17 @@ describe('197-chat-actions: the client fills the figures (mock provider)', () =>
 	});
 });
 
-describe('197-chat-actions: boot path', () => {
-	it('the core the chat window imports does not pull the error tables', () => {
-		const src = readFileSync(
-			new URL('../../src/lib/ai/chatActionsCore.js', import.meta.url),
-			'utf8'
-		);
-		expect(src).not.toMatch(/from '\.\/errorMap\.js'/);
-		expect(src.match(/^import .*$/gm)).toEqual([
-			"import { thinkingLevel } from './chatWaitCore.js';"
-		]);
+describe('197-chat-actions: build files', () => {
+	const read = (f) => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8');
+	it('the words leaf imports nothing; the figures leaf has ONE importer (a second one makes it a build file of its own)', () => {
+		expect(read('lib/ai/chatActionsCore.js').match(/^import .*$/gm)).toBe(null);
+		expect(read('lib/ai/chatActionsRun.js')).not.toMatch(/from '.\/errorMap/);
+		for (const f of [
+			'lib/ai/assistant.js',
+			'lib/ai/aiState.js',
+			'components/menu/ChatAssistant.svelte'
+		])
+			expect(read(f)).not.toMatch(/chatActionsRun/);
+		expect(read('lib/ai/assistant.js')).not.toMatch(/chatActionsCore/);
 	});
 });

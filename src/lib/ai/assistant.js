@@ -9,7 +9,6 @@ import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToo
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
 import { newStats, waitLine, stoppedLine, emptyReplyLine } from './chatWaitCore.js'; // 197-chat-wait: a leaf
-import { thinkingLabel, trimRawRequests, sentRowOf, cutTranscript, rowPictures } from './chatActionsCore.js'; // 197-chat-actions: a leaf
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
@@ -275,7 +274,7 @@ export async function runPrompt(text, images = []) {
 
 	controller = new AbortController();
 	/** @type {import('./chatWaitCore.js').ReplyStats & {t0: number}} */
-	const stats = { ...newStats(config), t0: Date.now(), sceneChars: sceneText.length, thinking: thinkingLabel(config) };
+	const stats = { ...newStats(config), t0: Date.now(), sceneChars: sceneText.length };
 	wait = { phase: 'sent', since: stats.t0 };
 	paintWait();
 	const ticker = setInterval(paintWait, 1000);
@@ -287,8 +286,12 @@ export async function runPrompt(text, images = []) {
 	const tally = { uuids: new Set(), other: 0 };
 	const appliedCount = () => tally.uuids.size + tally.other;
 	let failed = 0;
+	/** 197-chat-actions: the client's (lazy) helper, once it is here @type {<T extends {stats?: any}>(list: T[]) => T[]} */
+	let trimRaw = (list) => list;
 	try {
-		const { runChat } = await import('./client.js');
+		const { runChat, thinkingLabel, trimRawRequests } = await import('./client.js');
+		stats.thinking = thinkingLabel(config);
+		trimRaw = trimRawRequests;
 		const result = await runChat({
 			config,
 			messages: apiHistory,
@@ -360,7 +363,7 @@ export async function runPrompt(text, images = []) {
 			while (from > 0 && list[from - 1].role !== 'user') from--;
 			const last = list.length - 1;
 			// 197-chat-actions: the sent message carries them too (its own Details: what was sent)
-			return trimRawRequests(
+			return trimRaw(
 				list.map((m, i) =>
 					i === from - 1 || (i >= from && (i === last || m.role === 'assistant' || m.role === 'error' || m.role === 'stopped'))
 						? { ...m, stats: kept, ...(i === last ? {} : { statsMore: true }) }
@@ -384,6 +387,8 @@ export async function runPrompt(text, images = []) {
  */
 export async function resendFrom(index, change = {}) {
 	if (get(aiBusy)) return false;
+	const { sentRowOf, cutTranscript, rowPictures } = await import('./client.js');
+	if (get(aiBusy)) return false;
 	const list = get(aiMessages);
 	const row = sentRowOf(list, index);
 	if (row < 0) return false;
@@ -398,6 +403,19 @@ export async function resendFrom(index, change = {}) {
 	aiMessages.set(list.slice(0, row));
 	await runPrompt(text, images);
 	return true;
+}
+
+/**
+ * 197-chat-actions: the sent message a row belongs to, for Edit & resend: its row, words and pictures (in the
+ * composer's shape). Null when there is none.
+ * @param {number} index
+ * @returns {Promise<{row: number, text: string, images: {mimeType: string, data: string, name: string}[]}|null>}
+ */
+export async function sentMessage(index) {
+	const { sentRowOf, rowPictures } = await import('./client.js');
+	const list = get(aiMessages);
+	const row = sentRowOf(list, index);
+	return row < 0 ? null : { row, text: String(list[row].content ?? ''), images: rowPictures(list[row]) };
 }
 
 /** words of the status line while a tool call of the Assistant waits for a connected AI app's call */

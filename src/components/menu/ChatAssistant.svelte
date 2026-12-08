@@ -35,9 +35,9 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, aiQuiet, keepWaitingAi, runPrompt, resendFrom, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
+	import { aiMessages, aiBusy, aiStatus, aiQuiet, keepWaitingAi, runPrompt, resendFrom, sentMessage, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
 	import { statsLine } from '$lib/ai/chatWaitCore.js'; // 197-chat-wait: a leaf
-	import { summaryLine, sentSummary, sentDetails, replyDetails, detailsText, rawText, sentRowOf, rowPictures } from '$lib/ai/chatActionsCore.js'; // 197-chat-actions: a leaf
+	import { summaryLine, sentSummary, sentDetails, replyDetails, detailsText, rawText } from '$lib/ai/chatActionsCore.js'; // 197-chat-actions: a leaf
 	import { openSettingsAt } from '$lib/settings/openSettingsAt.js';
 	/** 197-chat-actions: the panel open under a row (Details, Raw, or the model list of "Retry with another model") */
 	let panel = $state<Record<number, 'details' | 'raw' | 'model' | undefined>>({});
@@ -86,12 +86,12 @@
 		resend(i);
 	}
 	/** Edit & resend: the words (and pictures) go back into the composer; Send then replaces the message */
-	function editResend(i: number) {
-		const row = sentRowOf($aiMessages, i);
-		if (row < 0) return;
-		editing = row;
-		prompt = String($aiMessages[row].content ?? '');
-		pending = rowPictures($aiMessages[row]);
+	async function editResend(i: number) {
+		const sent = await sentMessage(i);
+		if (!sent || $aiBusy) return;
+		editing = sent.row;
+		prompt = sent.text;
+		pending = sent.images;
 		actsFor = -1;
 		focusComposer();
 	}

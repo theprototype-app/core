@@ -11,7 +11,9 @@
 import { parseTextToolCalls, visiblePrefixLength } from './toolCallText.js';
 import { normalizeEndpointUrl, CHAT_TAILS, serverKind, corsHint } from './url.js'; // fix-batch-2: a leaf
 import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
-import { requestParts, rawRequest, addUsageExtras, addToolRun } from './chatActionsCore.js'; // 197-chat-actions: a leaf
+import { requestParts, rawRequest, addUsageExtras, addToolRun } from './chatActionsRun.js'; // 197-chat-actions: a leaf
+// the assistant takes these through this file, so the leaf has one importer and no file of its own
+export { thinkingLabel, trimRawRequests, sentRowOf, cutTranscript, rowPictures } from './chatActionsRun.js';
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
 import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';

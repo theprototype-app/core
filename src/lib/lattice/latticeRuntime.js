@@ -751,8 +751,10 @@ function drawnVertex(rec, m, index, target) {
 	return target;
 }
 
-const pickMesh = new THREE.Mesh();
-pickMesh.matrixAutoUpdate = false;
+// made on the first pick, not at module load: a three object draws its uuid from Math.random, and a draw at boot
+// shifts every seeded run's peer id (template-parity: the starter-game avatar is picked from that id)
+/** @type {THREE.Mesh | null} */
+let pickMesh_ = null;
 let picks = 0;
 
 /** `mesh.raycast` while deformed: the ray meets the DRAWN shape. @param {Rec} rec @param {MeshRec} m @param {any} raycaster @param {any[]} intersects */
@@ -772,6 +774,11 @@ function latticeRaycast(rec, m, raycaster, intersects) {
 		m.pick = { key, geometry: g };
 		picks++;
 	}
+	if (!pickMesh_) {
+		pickMesh_ = new THREE.Mesh();
+		pickMesh_.matrixAutoUpdate = false;
+	}
+	const pickMesh = pickMesh_;
 	pickMesh.geometry = m.pick.geometry;
 	pickMesh.material = mesh.material;
 	pickMesh.matrixWorld.copy(mesh.matrixWorld);

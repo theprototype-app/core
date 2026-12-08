@@ -5,9 +5,9 @@
 //      under the plane's top, never above it);
 //   2. walking off its edge, the feet fall and land on the plane with no pop on landing (a rise past 3 cm
 //      between two frames; the controller's own 2 cm skin settle is allowed) and rest within -1 .. +5 cm;
-//   3. walk mode with NO controller node (walker-feet-above-ground, 1.96: the default walker is on for a new scene,
-//      `play.walker`): 3.1 the default walker walks and its eye stands 1.7 m over the plane (feet ON it, +-1 cm: the
-//      capsule's 2 cm skin is not shown); 3.2 a scene without `play.walker` (saved before 1.96) keeps the pin.
+//   3. walk mode with NO controller node (1.64: the F11 default walker is off, flowRuntime DEFAULT_WALKER_ON):
+//      no walker, and the eye-height pin keeps the eye at 1.7 m over the plane while walking. With the fix-batch
+//      card the default walker returns and this row asserts its feet ON the plane (0, not 1-3 cm under it).
 //   4. the floor raised to 0.3 m BEFORE a Character Controller appears: it starts on the raised floor and a
 //      2 s walk stays on it, grounded every frame (no plunge into the slab).
 //   5. Play entry at 8 fps: the walker waits for the world (charController worldPlan) and starts ON the platform
@@ -121,45 +121,33 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	await page.evaluate(() => {
 		const s = window.__tp?.test.v1;
-		s.scenePhysics.setScenePhysics({ ground: { enabled: true, height: 0 }, play: { simOnPlay: true, grounded: true, walker: true, spawn: { position: [0, 0.05, 1], yaw: 0 } } });
+		s.scenePhysics.setScenePhysics({ ground: { enabled: true, height: 0 }, play: { simOnPlay: true, grounded: true, spawn: { position: [0, 0.05, 1], yaw: 0 } } });
 		s.flowNodes.set([]);
 		s.flowEdges.set([]);
 	});
 	await page.waitForTimeout(800);
-	/** walk 2 s with W, sampling the eye and the walker in force */
-	const walkSamples = async () => {
-		await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-		await page.waitForTimeout(1500);
-		await page.keyboard.down('KeyW');
-		const out = [];
-		for (let i = 0; i < 8; i++) {
-			await page.waitForTimeout(250);
-			out.push(
-				await page.evaluate(() => {
-					const s = window.__tp?.test.v1;
-					let cam, ctrl;
-					s.playerCam.subscribe((c) => (cam = c))();
-					s.charController.charControl.subscribe((v) => (ctrl = v))();
-					return { eye: cam.getWorldPosition(new s.THREE.Vector3()).y, mode: ctrl?.mode ?? null, from: ctrl?.sourceNodeId ?? null };
-				})
-			);
-		}
-		await page.keyboard.up('KeyW');
-		await h.leavePlay(A);
-		return out;
-	};
-	const samples = await walkSamples();
+	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+	await page.waitForTimeout(1500);
+	await page.keyboard.down('KeyW');
+	const samples = [];
+	for (let i = 0; i < 8; i++) {
+		await page.waitForTimeout(250);
+		samples.push(
+			await page.evaluate(() => {
+				const s = window.__tp?.test.v1;
+				let cam, ctrl;
+				s.playerCam.subscribe((c) => (cam = c))();
+				s.charController.charControl.subscribe((v) => (ctrl = v))();
+				return { eye: cam.getWorldPosition(new s.THREE.Vector3()).y, mode: ctrl?.mode ?? null };
+			})
+		);
+	}
+	await page.keyboard.up('KeyW');
 	h.check(
-		samples.every((s) => s.mode === 'walk' && s.from === 'default' && Math.abs(s.eye - 1.7) <= 0.01),
-		`3.1 1.96: a new scene walks with the default walker, its eye 1.7 m over the plane (feet on it +-1 cm) while walking (eye m: ${samples.map((s) => s.eye.toFixed(3)).join(' ')}; walker ${samples[0]?.mode} from ${samples[0]?.from})`
+		samples.every((s) => s.mode === null && Math.abs(s.eye - 1.7) <= 0.01),
+		`3.1 1.64: no default walker, the pin keeps the eye 1.7 m over the plane while walking (eye m: ${samples.map((s) => s.eye.toFixed(3)).join(' ')}; walker ${samples[0]?.mode})`
 	);
-	await page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walker: null } }));
-	await page.waitForTimeout(500);
-	const pinned = await walkSamples();
-	h.check(
-		pinned.every((s) => s.mode === null && Math.abs(s.eye - 1.7) <= 0.01),
-		`3.2 a scene without play.walker (saved before 1.96) keeps the eye-height pin (eye m: ${pinned.map((s) => s.eye.toFixed(3)).join(' ')}; walker ${pinned[0]?.mode})`
-	);
+	await h.leavePlay(A);
 	await page.evaluate(() => window.__tp.test.v1.physics.stopSimulation?.());
 	await page.waitForTimeout(800);
 

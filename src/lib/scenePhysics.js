@@ -224,10 +224,6 @@ export function normalizeScenePhysics(raw) {
 				// 95 SM3: a published game's players may share moments (the last 10 s) — present only
 				// when the author allowed it (absent = off, every scene before it)
 				...(playRaw.moments === true ? { moments: true } : {}),
-				// walker-feet-above-ground: walking with no Character Controller node is the DEFAULT WALKER (gravity, a
-				// jump, standing on boxes, climbing steps) — present only when on. A new scene has it (NEW_SCENE_PHYSICS);
-				// absent = the eye-height pin, every scene saved before 1.96 (a file that says nothing keeps its Play)
-				...(playRaw.walker === true ? { walker: true } : {}),
 				// 102b-play: the AUTHOR's touch-button layout, shipped with the scene — present only
 				// when one was saved (a player's own layout on their device still wins, item by item)
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
@@ -235,7 +231,7 @@ export function normalizeScenePhysics(raw) {
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'touch', 'menus']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'touch', 'menus']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway
@@ -300,10 +296,7 @@ export function normalizeScenePhysics(raw) {
 }
 
 /** the shared scene state (B1: the whole object, not just gravity) */
-/** walker-feet-above-ground: what a NEW scene starts with (the app's first scene, New scene, Clear everything): the
- * default walker on. DEFAULT_SCENE_PHYSICS stays what a file that says nothing means (an older scene: the pin). */
-export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true }) });
-export const scenePhysicsState_ = writable(normalizeScenePhysics(NEW_SCENE_PHYSICS));
+export const scenePhysicsState_ = writable(normalizeScenePhysics({}));
 
 /** convenience view: just the gravity number (physics + UI read this) */
 export const sceneGravity = writable(DEFAULT_GRAVITY);
@@ -313,7 +306,7 @@ scenePhysicsState_.subscribe((s) => sceneGravity.set(s.gravity));
 export const scenePhysicsGround = derived(scenePhysicsState_, (s) => s.ground);
 /** out-of-bounds config. NOT named `sceneBounds` — that is sceneBounds.js */
 export const scenePhysicsBounds = derived(scenePhysicsState_, (s) => s.bounds);
-/** play-mode block ({interaction, grounded, simOnPlay, cursor?: 'free', spawn?: {position, yaw}, banner?, moments?: true, walker?: true}) */
+/** play-mode block ({interaction, grounded, simOnPlay, cursor?: 'free', spawn?: {position, yaw}, banner?, moments?: true}) */
 export const scenePlay = derived(scenePhysicsState_, (s) => s.play);
 /** A1: the knock block ({enabled, gain, maxSpeed, minSpeed, radius, spin, predict}) */
 export const sceneKnock = derived(scenePhysicsState_, (s) => s.knock);
@@ -396,16 +389,6 @@ export function scenePhysicsSnapshot() {
 	const { changedAt: _default, ...defaults } = DEFAULT_SCENE_PHYSICS;
 	if (JSON.stringify(rest) === JSON.stringify(defaults)) return null;
 	return { ...rest, changedAt: state.changedAt };
-}
-
-/** walker-feet-above-ground: has the author set anything up here — not at the defaults, and not just a new scene's
- * start either (Clear's "is there a setup" question; a save still writes the new scene's `play.walker`) */
-export function scenePhysicsSetUp() {
-	const snap = scenePhysicsSnapshot();
-	if (!snap) return false;
-	const { changedAt: _s, ...rest } = snap;
-	const { changedAt: _d, ...fresh } = normalizeScenePhysics(NEW_SCENE_PHYSICS);
-	return JSON.stringify(rest) !== JSON.stringify(fresh);
 }
 
 /** Restore from a save. `replicate` re-broadcasts, so loading a scene into a

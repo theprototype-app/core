@@ -38,7 +38,7 @@ describe('field tables', () => {
 	it('covers every Inspector row of Configure Scene ▸ Physics and ▸ Play', () => {
 		// scout inventory C 2.1: Physics 19 writable rows (+ the fluid budget), Play 8 (one read-out, one action)
 		expect(SCENE_PHYSICS_FIELDS.length).toBe(20);
-		expect(SCENE_PLAY_FIELDS.length).toBe(9);
+		expect(SCENE_PLAY_FIELDS.length).toBe(8);
 	});
 	it("every scene number range is inside what normalizeScenePhysics keeps (a value we accept is never clamped)", () => {
 		for (const f of SCENE_PHYSICS_FIELDS.filter((x) => x.type === 'number' && !x.path.includes('fluidBudget'))) {
@@ -151,13 +151,6 @@ describe('play partial', () => {
 		const play = normalizeScenePhysics({ play: { ...playPartial({}, vals({ 'play.reach': 2, 'play.interaction': 'click', 'play.simOnPlay': true, 'play.banner.mode': 'hide' })) } }).play;
 		expect(play).toMatchObject({ reach: 2, interaction: 'click', simOnPlay: true, banner: { mode: 'hide' } });
 		expect('reach' in normalizeScenePhysics({ play: { reach: null } }).play).toBe(false);
-	});
-	it('walker-feet-above-ground: play.walker on = true, off = absent (the pin of a scene saved before 1.96)', () => {
-		expect(playPartial({}, vals({ 'play.walker': true }))).toEqual({ walker: true });
-		expect(playPartial({ walker: true }, vals({ 'play.walker': false }))).toEqual({ walker: null });
-		expect(normalizeScenePhysics({ play: playPartial({}, vals({ 'play.walker': true })) }).play.walker).toBe(true);
-		expect('walker' in normalizeScenePhysics({ play: { walker: null } }).play).toBe(false);
-		expect(SCENE_PLAY_FIELDS.find((f) => f.path === 'play.walker')?.type).toBe('bool');
 	});
 });
 

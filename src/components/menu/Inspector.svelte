@@ -2570,15 +2570,6 @@
 				>
 					Start the simulation when play mode opens
 				</InsToggle>
-				<!-- walker-feet-above-ground: walking with no Character Controller = the default walker (gravity, jump, steps);
-				     on for every new scene, off (the eye-height pin) for a scene saved before 1.96 -->
-				<InsToggle
-					id="physics-play-walker"
-					checked={$scenePlay.walker === true}
-					onchange={(e) => setScenePhysics({ play: { walker: e.currentTarget.checked ? true : null } })}
-				>
-					Walk with gravity, jumps and steps (no Character Controller needed)
-				</InsToggle>
 				<!-- 95 SM3: Share a moment for a PUBLISHED game's players (default off). In the editor
 				     everyone in Play may share; a play link / embed / export only when this is on. -->
 				<InsToggle

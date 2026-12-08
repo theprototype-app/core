@@ -204,7 +204,7 @@ export function sceneSetupParts() {
 	const r = setupRefs;
 	try {
 		if (r.hud?.hudDocsSnapshot() || r.game?.gameStateSnapshot()) parts.push('game menu & HUD');
-		if (r.phys?.scenePhysicsSetUp()) parts.push('play & physics settings');
+		if (r.phys?.scenePhysicsSnapshot()) parts.push('play & physics settings');
 		if (r.mus?.musicSnapshot()) parts.push('music');
 		if (r.env?.environmentSnapshot() || r.post?.scenePostSnapshot()) parts.push('sky & look');
 		if (r.seq?.sequencesSnapshot()) parts.push('timeline sequences'); // 48 S2

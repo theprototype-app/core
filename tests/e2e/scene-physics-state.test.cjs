@@ -55,13 +55,11 @@ h.run(async () => {
 	);
 	const defaultsMatch = await sp(
 		page,
-		// walker-feet-above-ground (1.96): the page's scene is a NEW one, so it is NEW_SCENE_PHYSICS (the default walker on);
-		// DEFAULT_SCENE_PHYSICS stays what a file that says nothing means (no walker: the eye-height pin)
 		'const { changedAt: a, ...live } = sp.scenePhysicsDebug();' +
-			'const { changedAt: b, ...def } = sp.normalizeScenePhysics(sp.NEW_SCENE_PHYSICS);' +
-			'return JSON.stringify(live) === JSON.stringify(def) && live.play.walker === true && sp.DEFAULT_SCENE_PHYSICS.play.walker === undefined'
+			'const { changedAt: b, ...def } = sp.DEFAULT_SCENE_PHYSICS;' +
+			'return JSON.stringify(live) === JSON.stringify(def)'
 	);
-	h.check(defaultsMatch, '1.7 the live default state deep-equals a new scene (NEW_SCENE_PHYSICS: walker on; DEFAULT_SCENE_PHYSICS: no walker)');
+	h.check(defaultsMatch, '1.7 the live default state deep-equals DEFAULT_SCENE_PHYSICS');
 
 	// ---------------------------------------------------------------- section 2
 	console.log('\n=== 2. the normalizer clamps, and clamps live in ONE place ===');

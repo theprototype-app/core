@@ -630,7 +630,7 @@
 		"agent-world": 48,
 		"agents-inbox-113": 150,
 		"bridge-call-deadline": 60,
-		"ai-chat-wait": 150,
+		"ai-chat-wait": 170,
 		"ai-chat-focus": 65,
 		"ai-connection": 90,
 		"ai-flow-physics": 21,

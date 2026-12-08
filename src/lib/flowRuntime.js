@@ -17,7 +17,7 @@ import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTrigger
 import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
-import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { nodeEvalOf, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
@@ -650,8 +650,8 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
 /** 65-servo: effects that only steer the constraint runtime (no pose, no flow base) */
-const CONSTRAINT_EFFECTS = new Set(['constraintweight', 'constrainttarget', 'jointtarget']);
-const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget']);
+const CONSTRAINT_EFFECTS = new Set(coreTypesFlagged('constraintEffect')); // NODE-20: the sets are the definitions' flags
+const POSE_FREE_EFFECTS = new Set(coreTypesFlagged('poseFree'));
 
 /** @param {any} object */
 function captureBase(object) {
@@ -3256,7 +3256,7 @@ function pushSelectorPairs(out, edge, source, data, extra) {
 
 /** 85b R10: the effect nodes that may name their object directly (`data.target`, an object uuid) — a
  * button drives a door with no Object Selector chain. Absent / '' = the old rules, byte-identical. */
-export const DIRECT_TARGET_TYPES = new Set(['setcolor', 'visibility', 'spin', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot']); // 85 N1-N5, I1-I3 join
+export const DIRECT_TARGET_TYPES = new Set(coreTypesFlagged('directTarget')); // 85 N1-N5, I1-I3 join
 /** @param {any} node @returns {string | null} */
 function directTargetOf(node) {
 	if (!DIRECT_TARGET_TYPES.has(node?.type)) return null;
@@ -5126,9 +5126,9 @@ export function effectClockNow() {
 }
 
 /** 85 N2: the tween nodes @type {Set<string>} */
-const TWEEN_TYPES = new Set(['moveto', 'rotateto', 'scaleto']);
+const TWEEN_TYPES = new Set(coreTypesFlagged('tween'));
 /** 85 N2/N4: the nodes whose `toggle` keeps a Latch-style parity in applyNodeTrigger @type {Set<string>} */
-const TOGGLE_TWEEN_TYPES = new Set(['moveto', 'rotateto', 'scaleto', 'lightswitch']);
+const TOGGLE_TWEEN_TYPES = new Set(coreTypesFlagged('toggleTween'));
 /** 85 N4: the light (node, object) keys driven this tick — the rest hand their lights back @type {Set<string>} */
 let liveLights = new Set();
 /** 85 N3: the players' positions, read once per tick by the first animal that needs them @type {number[][] | null} */

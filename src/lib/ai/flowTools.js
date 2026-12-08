@@ -14,7 +14,7 @@ import {
 } from '$lib/nodesHandler';
 import { createObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 import { nodeCatalog, findNodeSpec } from '$lib/nodeCatalog';
-import { coreNodeAliases } from '$lib/nodes/index.js';
+import { coreNodeAliases, coreTypesFlagged } from '$lib/nodes/index.js';
 import {
 	setPhysicsFor,
 	jointBodyProblem,
@@ -80,18 +80,7 @@ export function forcePhysicsTools(on) {
  * (mirrors physics.js PHYSICS_TYPES incl. the CL-C collider override) plus the
  * physics-DEPENDENT trigger/readout nodes (inert without a running sim, so
  * offering them while the sim tools are gated off would only mislead). */
-export const PHYSICS_NODE_TYPES = [
-	'mass',
-	'bounciness',
-	'friction',
-	'angularvelocity',
-	'motor',
-	'collider',
-	'onimpact',
-	'onenter',
-	'onexit',
-	'velocity'
-];
+export const PHYSICS_NODE_TYPES = coreTypesFlagged('needsPhysics'); // NODE-20: the definitions' flag
 
 // Editor-only node types the AI must not create: Object Flow composition needs
 // declared sockets picked in the editor, sound needs an Explorer asset hash.
@@ -194,8 +183,8 @@ function validatePoints(raw) {
 	return points;
 }
 
-/** 85b R10: flowRuntime's DIRECT_TARGET_TYPES (kept here too: flowRuntime is history-family) */
-const DIRECT_TARGET_TOOL_TYPES = new Set(['setcolor', 'visibility', 'spin', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot']); // 85 N1-N5, I1-I3 join
+/** 85b R10: flowRuntime's DIRECT_TARGET_TYPES, from the same flag (flowRuntime is history-family: not imported here) */
+const DIRECT_TARGET_TOOL_TYPES = new Set(coreTypesFlagged('directTarget')); // 85 N1-N5, I1-I3 join
 /** a direct target: '' (none) or the uuid of an object in the scene, else null @param {any} v @returns {string | null} */
 function directTarget(v) {
 	if (v === '' || v === null) return '';

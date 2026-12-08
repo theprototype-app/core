@@ -53,6 +53,7 @@ export default {
 			// CL-C: live speed readout
 			sockets: { out: 'number', in: { target: 'object' } },
 			// CL-C
+			flags: ['needsPhysics'],
 			card: 'VelocityNode',
 			eval(node, { input, ctx }, rt) {
 				// CL-C: live speed (m/s) of the wired object (or the graph owner).

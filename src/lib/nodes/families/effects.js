@@ -46,6 +46,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', on: 'boolean', fade: 'number' } },
 			// 85 N4
 			aliases: ['lighttoggle', 'lightonoff', 'lamp'],
+			flags: ['poseFree', 'directTarget', 'toggleTween'],
 			card: 'AnimationNode'
 		},
 		{
@@ -59,6 +60,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { level: 'number', fade: 'number' } },
 			aliases: ['dim', 'dimmer', 'lightfade'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'AnimationNode'
 		},
 		{
@@ -75,6 +77,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { period: 'number', saturation: 'number' } },
 			aliases: ['colorcycle', 'colourcycle', 'disco'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'AnimationNode'
 		},
 		// 85 I2: a HOVER HIGHLIGHT and a PRESS BUTTON. Highlight glows while this person points at
@@ -97,6 +100,7 @@ export default {
 			sockets: { out: 'effect', in: { on: 'boolean', strength: 'number', fade: 'number' } },
 			// 85 I2
 			aliases: ['hover', 'hoverhighlight', 'glow'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'AnimationNode'
 		},
 		{
@@ -114,6 +118,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', depth: 'number' } },
 			aliases: ['button', 'press', 'pushbutton'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		{

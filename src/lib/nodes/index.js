@@ -93,6 +93,15 @@ export function coreRegistryErrors() {
 	return errors;
 }
 
+/**
+ * NODE-20: the core types whose definition carries a flag (registry.NODE_FLAGS), in palette order. The
+ * runtime's and the tools' type sets are built from this, so a new node joins one by its definition.
+ * @param {import('./registry.js').NodeFlag} flag @returns {string[]}
+ */
+export function coreTypesFlagged(flag) {
+	return [...registry.defs].filter(([, def]) => def.flags?.includes(flag)).map(([type]) => type);
+}
+
 /** the core types whose definition carries `referenceJs: true` (they convert to code), in palette order */
 export function coreReferenceTypes() {
 	return [...registry.defs].filter(([, def]) => def.referenceJs === true).map(([type]) => type);

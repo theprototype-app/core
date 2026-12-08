@@ -12,7 +12,7 @@ const path = require('path');
 const acorn = require('acorn');
 
 /** the halves of a definition that are not its palette spec (registry.js HALVES) */
-const HALVES = new Set(['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases']);
+const HALVES = new Set(['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases', 'flags']);
 
 /** @param {string} root @returns {string[]} family file paths in palette order */
 function familyFiles(root) {

@@ -35,6 +35,7 @@ export default {
 			// 36 X6: the OTHER body of the contact, as an object (wire it into lookat/distance)
 			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
 			// 36 X6: filter input + other output
+			flags: ['needsPhysics'],
 			card: 'ContactNode',
 			eval(node, { ctx, time, d }, rt) {
 				// PFX-C: physics impacts arrive as replicated trigger stamps too; 36 X6: the
@@ -56,6 +57,7 @@ export default {
 			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], legacy: 'any', doc: 'any = objects and the player; player = only a player walking in; objects = only bodies' }],
 			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
 			// CL-C sensor edges; 36 X6: the contact card
+			flags: ['needsPhysics'],
 			card: 'ContactNode',
 			eval: shared.evalSensorEdge
 		},
@@ -66,6 +68,7 @@ export default {
 			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], legacy: 'any', doc: 'any = objects and the player; player = only a player walking out; objects = only bodies' }],
 			// CL-C: sensor overlap edges
 			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
+			flags: ['needsPhysics'],
 			card: 'ContactNode',
 			eval: shared.evalSensorEdge
 		},
@@ -76,6 +79,7 @@ export default {
 			params: [{ key: 'kg', kind: 'range', min: 0.1, max: 100, step: 0.1 }],
 			sockets: { out: 'effect' },
 			aliases: ['weight'],
+			flags: ['needsPhysics'],
 			card: 'AnimationNode'
 		},
 		{
@@ -85,6 +89,7 @@ export default {
 			params: [{ key: 'value', kind: 'range', min: 0, max: 1, step: 0.05 }],
 			sockets: { out: 'effect' },
 			aliases: ['restitution'],
+			flags: ['needsPhysics'],
 			card: 'AnimationNode'
 		},
 		{
@@ -93,6 +98,7 @@ export default {
 			defaults: { value: 0.5 },
 			params: [{ key: 'value', kind: 'range', min: 0, max: 1, step: 0.05 }],
 			sockets: { out: 'effect' },
+			flags: ['needsPhysics'],
 			card: 'AnimationNode'
 		},
 		// C2 (roadmap #13): constant rotation under physics. Both are consumed
@@ -107,6 +113,7 @@ export default {
 			],
 			sockets: { out: 'effect' },
 			aliases: ['torque'],
+			flags: ['needsPhysics'],
 			card: 'AnimationNode'
 		},
 		// CL-C C1: collider shape override (wins over the Inspector pick, the
@@ -126,6 +133,7 @@ export default {
 			// velocity reads the wired object's live speed
 			sockets: { out: 'effect', in: { source: 'object', scale: 'number' } },
 			// CL-C
+			flags: ['needsPhysics'],
 			card: 'ColliderNode'
 		},
 		{
@@ -140,6 +148,7 @@ export default {
 				{ key: 'side', kind: 'select', options: ['all', '+x', '-x', '+z', '-z'] }
 			],
 			sockets: { out: 'effect' },
+			flags: ['needsPhysics'],
 			card: 'AnimationNode'
 		},
 		// B6: THE single biggest hole in the catalog — nothing in a graph could

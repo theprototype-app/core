@@ -37,8 +37,10 @@ import {
 } from './explorer';
 import { scriptFileName } from './codeTabs';
 
-/** node types whose `data.code` is a source a file can hold */
-export const CODE_NODE_TYPES = ['script', 'behaviour'];
+import { CODE_NODE_TYPES } from './graphContract.js';
+
+/** node types whose `data.code` is a source a file can hold (NODE-20: graphContract's list, one copy) */
+export { CODE_NODE_TYPES };
 
 /** @param {string} text */
 const bytesOf = (text) => /** @type {ArrayBuffer} */ (new TextEncoder().encode(String(text ?? '')).buffer);

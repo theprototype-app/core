@@ -94,6 +94,7 @@ export default {
 			],
 			sockets: { out: 'effect' },
 			aliases: ['rotate', 'rotation', 'rotator'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		// 36-fb F25: a real axle — a LOCAL axis (a tilted wheel turns about its own hub), the
@@ -114,6 +115,7 @@ export default {
 			// 36-fb F25
 			sockets: { out: 'effect', in: { on: 'boolean' } },
 			// 36-fb F25
+			flags: ['poseFree'],
 			card: 'AnimationNode'
 		},
 		// 36-fb F24: ride a Flow path (the nearest one when nothing is wired)
@@ -181,6 +183,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', amplitude: 'number', period: 'number', phase: 'number', damping: 'number' } },
 			// 85 N1
 			aliases: ['swing', 'sway', 'pendulum', 'oscillator'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		// 85 N2: the TWEENS — go to a goal over a duration with easing, and back. Every peer computes
@@ -204,6 +207,7 @@ export default {
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'vector3', x: 'number', y: 'number', z: 'number', duration: 'number' } },
 			// 85 N2
 			aliases: ['tween'],
+			flags: ['directTarget', 'tween', 'toggleTween'],
 			card: 'AnimationNode'
 		},
 		{
@@ -223,6 +227,7 @@ export default {
 			note: 'A door: pivot left (or right), axis y, angle 90 — wire On Click into toggle.',
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', angle: 'number', duration: 'number' } },
 			aliases: ['opendoor', 'door', 'turnto'],
+			flags: ['directTarget', 'tween', 'toggleTween'],
 			card: 'AnimationNode'
 		},
 		{
@@ -241,6 +246,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', factor: 'number', duration: 'number' } },
 			aliases: ['grow'],
+			flags: ['directTarget', 'tween', 'toggleTween'],
 			card: 'AnimationNode'
 		},
 		{
@@ -359,6 +365,7 @@ export default {
 			sockets: { out: 'effect', in: { area: 'object', speed: 'number' } },
 			// 85 N3
 			aliases: ['animal', 'ambient', 'critter', 'pet', 'graze', 'cat', 'dog', 'fish', 'bird', 'deer'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		{
@@ -430,6 +437,7 @@ export default {
 			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number' } },
 			// 85 N5
 			aliases: ['wind'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'AnimationNode'
 		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
@@ -448,6 +456,7 @@ export default {
 			note: 'Best on the Water material preset; the look only (physics keeps the flat surface).',
 			sockets: { out: 'effect', in: { speed: 'number', swell: 'number' } },
 			aliases: ['water', 'river', 'flowingwater'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'AnimationNode'
 		},
 		{
@@ -690,6 +699,7 @@ export default {
 			],
 			note: 'An excavator boom: On Key Press into trigger, target 40.',
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', speed: 'number' } },
+			flags: ['constraintEffect', 'poseFree'],
 			card: 'AnimationNode'
 		},
 		{

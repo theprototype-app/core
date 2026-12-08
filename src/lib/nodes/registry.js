@@ -59,12 +59,26 @@
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: true, v?: number, aliases?: string[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: true, v?: number, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
+/**
+ * NODE-20: what the runtime and the tools ask about a TYPE, said on its definition (`flags: [...]`) instead of
+ * in a list of type names kept by hand beside each reader. The sets are generated (index.coreTypesFlagged).
+ * - `constraintEffect`: only steers the constraint runtime (no pose, no flow base)
+ * - `poseFree`: writes no pose, so it still runs while something else owns its object's pose
+ * - `directTarget`: may name its object in `data.target` instead of by a wire
+ * - `tween`: eases toward a goal pose (moveto / rotateto / scaleto)
+ * - `toggleTween`: its `toggle` trigger keeps a Latch-style parity
+ * - `needsPhysics`: inert without a running sim (the AI is offered it only when the physics tools are on)
+ * - `ownCode`: its code lives in its own data (`data.code`), a source a file can hold
+ */
+export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree', 'directTarget', 'tween', 'toggleTween', 'needsPhysics', 'ownCode']);
+/** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
+
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -225,6 +239,12 @@ export function registryErrors(families) {
 					if (typeof alias !== 'string' || !/^[a-z0-9_]+$/.test(alias)) errors.push(`${where}: alias "${alias}" must be lowercase letters/digits`);
 					else if (aliasOf.has(alias)) errors.push(`${where}: alias "${alias}" is also given by ${aliasOf.get(alias)}`);
 					else aliasOf.set(alias, where);
+				}
+			if (def.flags !== undefined && !Array.isArray(def.flags)) errors.push(`${where}: flags is not an array`);
+			else
+				for (const flag of def.flags ?? []) {
+					if (!NODE_FLAGS.includes(flag)) errors.push(`${where}: flag "${flag}" is not one of NODE_FLAGS`);
+					else if (def.flags.indexOf(flag) !== def.flags.lastIndexOf(flag)) errors.push(`${where}: flag "${flag}" is given twice`);
 				}
 			if (def.referenceJs !== undefined && def.referenceJs !== true)
 				errors.push(`${where}: referenceJs must be true (the flag; the body lives in nodes/reference.js)`);

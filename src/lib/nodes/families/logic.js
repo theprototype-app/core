@@ -20,6 +20,7 @@ export default {
 					'object.position.y = base.pos[1] + Math.sin(time * 2) * 0.5;\n'
 			},
 			sockets: { out: 'effect', in: { a: 'number', b: 'number', c: 'number' } },
+			flags: ['ownCode'],
 			card: 'ScriptNode',
 			eval(node, { d, time, input, ctx }, rt) {
 				// 34 D3: a Script node with declared OUTPUTS is a value node — a pure function of
@@ -48,6 +49,7 @@ export default {
 			type: 'behaviour', label: 'Behaviour', defaults: { name: 'Behaviour', enabled: true, code: BEHAVIOUR_STARTER },
 			sockets: { out: 'effect' },
 			// 34 R3
+			flags: ['ownCode'],
 			card: 'BehaviourNode',
 			eval(node, _x, rt) {
 				// 36 (U10): a behaviour's VALUE outputs are its replicated state fields (the `bhv`
@@ -459,11 +461,13 @@ export default {
 			type: 'setcolor', label: 'Set Color', defaults: { color: '#ff4000' },
 			sockets: { out: 'effect', in: { color: 'color' } },
 			aliases: ['color', 'colorchange'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'EffectNode'
 		},
 		{
 			type: 'visibility', label: 'Visibility', defaults: { on: true },
 			sockets: { out: 'effect', in: { on: 'boolean' } },
+			flags: ['directTarget'],
 			card: 'EffectNode'
 		},
 		// SH7: write a shader-graph uniform. `uniform` is the generated name the Shader
@@ -474,6 +478,7 @@ export default {
 			// both optional, so an old node's data is unchanged
 			type: 'setuniform', label: 'Set Shader Uniform', defaults: { uniform: '', value: 0 },
 			sockets: { out: 'effect', in: { value: 'number', color: 'color', vector: 'vector3' } },
+			flags: ['poseFree'],
 			card: 'EffectNode'
 		},
 		// 102 M7: drive one of the object's constraints (Inspector > Constraints) from a graph,
@@ -481,11 +486,13 @@ export default {
 		{
 			type: 'constraintweight', label: 'Set Constraint Weight', defaults: { constraint: '1', weight: 1 },
 			sockets: { out: 'effect', in: { weight: 'number' } },
+			flags: ['constraintEffect', 'poseFree'],
 			card: 'EffectNode'
 		},
 		{
 			type: 'constrainttarget', label: 'Set Constraint Target', defaults: { constraint: '1' },
 			sockets: { out: 'effect', in: { target: 'object' } },
+			flags: ['constraintEffect', 'poseFree'],
 			card: 'EffectNode'
 		},
 		// 65: switch / tune the object's Walk on legs while it runs (a LOCAL override like the two above; the walk itself
@@ -493,6 +500,7 @@ export default {
 		{
 			type: 'walkonlegs', label: 'Walk on Legs', defaults: { on: true, pace: 1, mode: '' },
 			sockets: { out: 'effect', in: { on: 'boolean', pace: 'number' } },
+			flags: ['poseFree'],
 			card: 'EffectNode'
 		}
 	]

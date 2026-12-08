@@ -21,6 +21,7 @@ export default {
 			// 23-B3 music: the spec-driven card, like the physics family above. A type in
 			// nodeCatalog but NOT here falls through to UnknownNode — "this node comes from a
 			// module that isn't installed" — which is what these four did from the palette.
+			flags: ['poseFree'],
 			card: 'AnimationNode'
 		},
 		// the device's live output level, 0..1 — feeds core nodes and the HUD
@@ -41,6 +42,7 @@ export default {
 		{
 			type: 'notetrigger', label: 'Note Trigger', defaults: { note: 60, velocity: 0.9 }, inputs: ['trigger', 'note', 'velocity'],
 			sockets: { out: 'effect', in: { trigger: 'event', note: 'number', velocity: 'number' } },
+			flags: ['poseFree'],
 			card: 'AnimationNode'
 		}
 	]

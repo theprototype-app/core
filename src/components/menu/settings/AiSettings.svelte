@@ -147,7 +147,7 @@
 	let aiFormStream = $state(true);
 	let aiFormPhysics = $state(false);
 	let aiFormTemp = $state('');
-	// 197-chat-wait: thinking and the first-reply wait, per provider
+	// 197-chat-wait: thinking and the silence limit, per provider
 	let aiFormThinking = $state('default');
 	let aiFormBudget = $state('');
 	let aiFormWait = $state('');
@@ -574,7 +574,7 @@
 			<!-- 197-chat-wait: the details line under each reply -->
 			<Section variant="card" label="Replies" badge="This device">
 				<SettingRow id="row-ai-reply-details" label="Always show details line" description="Under each reply and error: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, errors, the server and its status code. Off: press Details by a reply to see them, with the provider’s raw answer (keys removed).">
-					<Toggle id="ai-reply-details" label="Reply details" checked={$replyStats} onchange={(v) => replyStats.set(v)} />
+					<Toggle id="ai-reply-details" label="Always show details line" checked={$replyStats} onchange={(v) => replyStats.set(v)} />
 				</SettingRow>
 			</Section>
 			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->

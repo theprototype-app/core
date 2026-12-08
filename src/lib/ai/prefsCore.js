@@ -73,7 +73,7 @@ export const PREFS = Object.freeze(
 			values: ['default', 'off', 'low', 'medium', 'high'],
 			effect: 'How much the model of this person\'s own in-app chat thinks before it answers (their active chat provider only; nothing else of the provider changes). More is slower and spends more tokens on their own key; a model without the setting may refuse a value other than default.'
 		},
-		{ name: 'reply_details', group: 'controls', label: 'Reply details', where: 'Settings > AI', type: 'bool' },
+		{ name: 'reply_details', group: 'controls', label: 'Always show details line', where: 'Settings > AI', type: 'bool' },
 		{ name: 'node_editor_mouse', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
 		{
 			name: 'gizmo_style',

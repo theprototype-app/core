@@ -559,6 +559,9 @@ async function olderFrozenCase(label, A, others) {
 	const resumed = (P) => P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.resumedByOlder ?? null).catch(() => null);
 	const olderStart = (P, id) => sub(P.page, `get(s.peers).send({ type: 'simulate', running: true, peerId: ${JSON.stringify(id)} }); return true`);
 	const SAID = 'so the game is running again';
+	// the pages are in Play: the toast stack is hidden there and the line shows on the Play notice surface, so read the
+	// words from both (present in the page, visible or not), not `toastShown` (visible only: always false in Play)
+	const says = (P, text) => P.page.evaluate((t) => [...document.querySelectorAll('#play-notice, .tp-toast')].some((el) => (el.textContent || '').includes(t)), text).catch(() => false);
 
 	// 1. the higher id: A keeps its paused run, C goes on watching A, nobody says anything
 	await olderStart(B, '~older-build');
@@ -566,7 +569,7 @@ async function olderFrozenCase(label, A, others) {
 	const [a1, c1] = [await pausedState(A), await pausedState(C)];
 	h.check(a1.sim === true && a1.paused === true, `${label} higher id: A keeps the run, still paused (${JSON.stringify(a1)})`);
 	h.check(c1.remote === A.id && c1.remotePaused === true, `${label} higher id: C still watches A's paused run (${JSON.stringify(c1)})`);
-	h.check((await resumed(A)) === 0 && (await resumed(C)) === 0 && !(await h.toastShown(A.page, SAID)) && !(await h.toastShown(C.page, SAID)), `${label} higher id: nothing ran again, no notice`);
+	h.check((await resumed(A)) === 0 && (await resumed(C)) === 0 && !(await says(A, SAID)) && !(await says(C, SAID)), `${label} higher id: nothing ran again, no notice`);
 
 	// 2. the lower id: the room runs again under it, and the two newer pages say so
 	const low = B.id < A.id ? B.id : '!older-build';
@@ -574,11 +577,11 @@ async function olderFrozenCase(label, A, others) {
 	await h.eventually(() => pausedState(A), (r) => r.sim === false && r.remote === low && r.remotePaused === false, `${label} lower id (${low === B.id ? "B's own" : 'made up'}): A gives the run up and watches it running`, 10000);
 	await h.eventually(() => pausedState(C), (r) => r.remote === low && r.remotePaused === false, `${label} lower id: C watches it running`, 10000);
 	for (const P of [A, C]) {
-		await h.eventually(() => h.toastShown(P.page, SAID), (v) => v === true, `${label} lower id: ${P.name} says the game is running again`, 5000);
+		await h.eventually(() => says(P, SAID), (v) => v === true, `${label} lower id: ${P.name} says the game is running again`, 5000);
 		h.check((await resumed(P)) === 1, `${label} lower id: ${P.name} counted it once (resumedByOlder ${await resumed(P)})`);
 	}
-	h.check(!(await h.toastShown(A.page, 'is simulating too')), `${label} lower id: A does not call it a race ("is simulating too")`);
-	h.check(!(await h.toastShown(C.page, 'is simulating physics')), `${label} lower id: C shows no "is simulating physics" beside the notice`);
+	h.check(!(await says(A, 'is simulating too')), `${label} lower id: A does not call it a race ("is simulating too")`);
+	h.check(!(await says(C, 'is simulating physics')), `${label} lower id: C shows no "is simulating physics" beside the notice`);
 }
 
 /** host-away-cards (2): the stepper LEAVES (its away handoff off, so the successor rule picks) while the lower id of the

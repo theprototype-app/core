@@ -185,6 +185,15 @@ export function rateWaitMs(retryAfter, attempt, now = Date.now()) {
  * @property {number|null} [status] the last HTTP status (null = no response at all)
  * @property {string} [raw] the provider's error body, or the last response's id / model / finish reason / usage:
  *   plain JSON, keys redacted, capped (errorMap.redactRaw). Not written into a saved chat.
+ * @property {import('./chatActionsCore.js').SentParts} [sent] 197-chat-actions: the first request by part (estimate)
+ * @property {number} [sceneChars] characters of scene summary in front of the person's words (set by the caller)
+ * @property {string} [thinking] the provider row's thinking setting, in words
+ * @property {number} [thinkTokens] reasoning tokens, where the provider reports them
+ * @property {number} [streamMs] first byte -> end, summed over the requests
+ * @property {{name: string, ok: boolean, ms: number}[]} [tools] the tool calls in order
+ * @property {number} [cost] in dollars, only where the provider's usage carries one
+ * @property {string} [rawRequest] the newest request as JSON (session only, newest prompts only)
+ * @property {string} [rawTools] its tool schemas
  */
 
 /** @param {{label?: string, model?: string, baseUrl?: string}|null|undefined} config @returns {ReplyStats} */

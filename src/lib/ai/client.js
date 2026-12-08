@@ -11,6 +11,7 @@
 import { parseTextToolCalls, visiblePrefixLength } from './toolCallText.js';
 import { normalizeEndpointUrl, CHAT_TAILS, serverKind, corsHint } from './url.js'; // fix-batch-2: a leaf
 import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
+import { requestParts, rawRequest, addUsageExtras, addToolRun } from './chatActionsCore.js'; // 197-chat-actions: a leaf
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
 import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
@@ -150,8 +151,10 @@ export async function chatOnce(opts) {
 		if (opts.onPhase) opts.onPhase(shown, shown === 'sent' ? { idleMs: hardMs } : {});
 		if (softOn) armSoft();
 	};
+	let firstAt = 0;
 	const gotByte = () => {
 		anyByte = true;
+		if (!firstAt) firstAt = Date.now();
 		if (opts.stats && opts.stats.firstMs === null) opts.stats.firstMs = Date.now() - (opts.stats.t0 ?? Date.now());
 		alive();
 	};
@@ -166,6 +169,8 @@ export async function chatOnce(opts) {
 	} finally {
 		clearTimeout(soft);
 		clearTimeout(hard);
+		// 197-chat-actions: how long the answer took to arrive once it had started (tokens a second)
+		if (opts.stats && firstAt) opts.stats.streamMs = (opts.stats.streamMs ?? 0) + (Date.now() - firstAt);
 		if (opts.control) opts.control.keepWaiting = null;
 		signal?.removeEventListener('abort', onOuter);
 	}
@@ -184,6 +189,14 @@ async function chatCall(opts, signal, gotByte) {
 		body.tool_choice = 'auto';
 	}
 
+	if (stats) {
+		// 197-chat-actions: what the prompt's first request weighed by part, and the newest request as plain JSON
+		// (no headers, so no key; pictures as their size) for the Raw panel
+		if (!stats.sent) stats.sent = requestParts(body, stats.sceneChars);
+		const shown = rawRequest(body, redactRaw);
+		stats.rawRequest = shown.request;
+		stats.rawTools = shown.tools;
+	}
 	const wire = JSON.stringify(body);
 	// a rough size, four characters a token: only to warn that a big request takes a thinking model a while
 	const tokens = Math.round(wire.length / 4);
@@ -218,6 +231,7 @@ async function chatCall(opts, signal, gotByte) {
 		gotByte();
 		if (stats) {
 			addUsage(stats, json.usage);
+			addUsageExtras(stats, json.usage);
 			stats.finish = json.choices?.[0]?.finish_reason ?? null;
 			stats.raw = redactRaw({ id: json.id, model: json.model, finish_reason: json.choices?.[0]?.finish_reason ?? null, usage: json.usage ?? null });
 		}
@@ -346,6 +360,7 @@ async function chatCall(opts, signal, gotByte) {
 	} finally {
 		if (stats) {
 			addUsage(stats, usage);
+			addUsageExtras(stats, usage);
 			stats.finish = finishReason;
 			if (!errRaw) stats.raw = redactRaw({ ...head, finish_reason: finishReason, usage });
 		}
@@ -522,12 +537,14 @@ export async function runChat({
 					content: JSON.stringify(errResult)
 				});
 				if (stats) stats.errors++;
+				addToolRun(stats, call.name, false, 0);
 				if (onToolResult) onToolResult(call.name, errResult);
 				continue;
 			}
 			say('tool', { detail: call.name });
 			if (onToolStart) onToolStart(call.name, args);
 			let result;
+			const toolAt = Date.now();
 			try {
 				result = await executeTool(call.name, args);
 			} catch (err) {
@@ -536,7 +553,9 @@ export async function runChat({
 			toolRuns++;
 			if (stats) {
 				stats.toolCalls++;
-				if (result && typeof result === 'object' && result.error) stats.errors++;
+				const bad = !!(result && typeof result === 'object' && result.error);
+				if (bad) stats.errors++;
+				addToolRun(stats, call.name, !bad, Date.now() - toolAt);
 			}
 			messages.push({
 				role: 'tool',

@@ -34,7 +34,7 @@ function firstDiff(a, b, tol, at = '') {
 }
 
 /** one object row [x, y, z, qx, qy, qz, qw, visible] against another
- * @returns {{ pos: number, rot: number, vis: boolean }} */
+ * @param {any[]} a @param {any[]} b @returns {{ pos: number, rot: number, vis: boolean }} */
 function rowDelta(a, b) {
 	const pos = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 	// q and -q are the same rotation: 1 - |dot| is 0 for equal rotations. NORMALIZED: the physics
@@ -57,13 +57,13 @@ function compareTraces(a, b, tolerance = {}) {
 	const diffs = [];
 	let total = 0;
 	const max = { pos: 0, rot: 0 };
-	const add = (where, t, key, detail) => {
+	const add = (/** @type {string} */ where, /** @type {any} */ t, /** @type {string} */ key, /** @type {any} */ detail) => {
 		total++;
 		if (diffs.length < tol.maxDiffs) diffs.push({ where, t, key, detail });
 	};
 	let objectRows = 0;
 
-	const sample = (where, x, y) => {
+	const sample = (/** @type {string} */ where, /** @type {any} */ x, /** @type {any} */ y) => {
 		const t = x.t;
 		if (x.t !== y.t) add(where, t, 't', `${x.t} vs ${y.t}`);
 		for (const f of ['state', 'round', 'outcome', 'screen']) if ((x[f] ?? null) !== (y[f] ?? null)) add(where, t, f, `${x[f]} vs ${y[f]}`);

@@ -29,7 +29,8 @@ const moved = (/** @type {number} */ n, /** @type {number} */ by = 100) =>
 		image(100, 100, (x, y) => (y * 100 + x < n ? [50 + by, 50, 50] : [50, 50, 50]))
 	);
 
-/** an RGB (colour type 2) PNG whose rows use filter `f`, the way a browser writes them */
+/** an RGB (colour type 2) PNG whose rows use filter `f`, the way a browser writes them
+ * @param {number} w @param {number} h @param {any} rgb @param {number} f */
 function filteredRgbPng(w, h, rgb, f) {
 	const stride = w * 3;
 	const raw = Buffer.alloc((stride + 1) * h);

@@ -18,6 +18,7 @@ import { isConnectorLabel } from './connector/appName.js';
 import { mergeEntries, AGENT_LOG_HANDSHAKE } from './agentLogCore.js';
 import { noteAgentFocus } from './agentPresence.js';
 import { viewFocus } from './agentPresenceCore.js';
+import { privateSceneNow, holdAgentLine, isAgentLineHeld, takeHeldAgentLines } from './privateHold.js';
 
 // ---------------------------------------------------------------- A8 the log
 
@@ -92,6 +93,9 @@ export function onAgentLog(fn) {
 /** our own line (the agent page): keep it and broadcast it @param {any} entry */
 export function publishAgentEntry(entry) {
 	agentLog.set(mergeEntries(get(agentLog), [entry]));
+	// written in a privately opened scene: not in a late joiner's share either, until that scene is shared
+	const scene = privateSceneNow();
+	if (scene !== null) holdAgentLine(entry?.id, scene);
 	/** @type {any} */
 	const p = get(peers);
 	try {
@@ -101,9 +105,24 @@ export function publishAgentEntry(entry) {
 	}
 }
 
+/** Share: the shared scene's held lines go to the session now @param {string} scene @returns {number} */
+export function shareHeldAgentLines(scene) {
+	const ids = new Set(takeHeldAgentLines(scene));
+	const entries = get(agentLog).filter((e) => ids.has(e.id)).slice(-AGENT_LOG_HANDSHAKE);
+	if (!entries.length) return 0;
+	/** @type {any} */
+	const p = get(peers);
+	try {
+		p?.send?.({ type: 'agentlog', entries });
+	} catch {
+		/* not connected */
+	}
+	return entries.length;
+}
+
 /** the late joiner's share: the newest N lines, straight down the opening conn @param {any} conn */
 export function sendAgentLogTo(conn) {
-	const log = get(agentLog);
+	const log = get(agentLog).filter((e) => !isAgentLineHeld(e.id));
 	if (!log.length || !conn) return;
 	try {
 		conn.send({ type: 'agentlog', entries: log.slice(-AGENT_LOG_HANDSHAKE) });

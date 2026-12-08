@@ -38,6 +38,7 @@ import { peers } from '../stores/appStore';
 import { lockedObjects } from '../stores/sceneStore';
 import { myLockRows } from './lockHeld'; // 80a K3
 import { currentLevel } from './levels';
+import { setPrivateSceneProbe } from './privateHold.js';
 // R22 round 36 (rooms): WHOSE world the unnamed room IS. A store-only leaf (the
 // `peerApproval` precedent), so importing it closes no cycle — and it is the one fact
 // the resolver below cannot derive from the rows themselves.
@@ -83,6 +84,7 @@ export function myScene() {
 export function amPrivate() {
 	return get(currentLevel)?.private === true;
 }
+setPrivateSceneProbe(() => (amPrivate() ? String(get(currentLevel)?.name ?? '') : null));
 
 /**
  * WHAT `atscene` SAYS ABOUT US — the one place the outbound row is built, shared by the
@@ -655,6 +657,15 @@ ROOM_SCOPED.add('ytextaw');
 // 60 Q5: a shared reference image belongs to the scene it was laid in (its request rides the floor)
 ROOM_SCOPED.add('underlay');
 ROOM_SCOPED.add('underlaydelete');
+
+/**
+ * Mesh-wide types that still describe the scene being edited: a custom node's definition (a scene file
+ * carries the ones it runs, and a load merges them into the catalog) and the AI's activity lines (tool
+ * summaries with object names). They stay mesh-wide between rooms; a peer editing PRIVATELY sends none
+ * of them, by broadcast or as a reply. MUTABLE for the suite's counterfactual, like ROOM_SCOPED.
+ * @type {Set<string>}
+ */
+export const HELD_WHILE_PRIVATE = new Set(['nodedef', 'nodedefs', 'nodedefdelete', 'agentlog']);
 
 /**
  * THE ONE PREDICATE, used on both sides of the wire: `broadcast` will not SEND a

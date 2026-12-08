@@ -81,7 +81,7 @@ import { applyRemotePlayMode, dropPeerPlayMode, sendPlayModeState, peerPlayModes
 import { applyRemoteLookState, dropPeerLook, sendLookState } from '$lib/lookPresence';
 import { applyRemoteFilmPose, dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
 // P2b: which SCENE each peer is standing in — the gamePresence shape exactly
-import { applyRemotePeerScene, dropPeerScene, sendMySceneState, peerScenes, myScene, mySceneWire, amPrivate, privacySplit, elsewhereThan, sceneOfPeer, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown, myRoomLabel, roomLabelOf } from '$lib/peerScenes';
+import { applyRemotePeerScene, dropPeerScene, sendMySceneState, peerScenes, myScene, mySceneWire, amPrivate, HELD_WHILE_PRIVATE, privacySplit, elsewhereThan, sceneOfPeer, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown, myRoomLabel, roomLabelOf } from '$lib/peerScenes';
 // 21-G2: the project manifest — a latest-wins singleton like environment/scenephysics
 import { applyRemoteManifest, sendProjectManifest } from '$lib/projectManifest';
 // 21-G4: PEER-OWNED variables. The same three obligations as the mode above (dispatch,
@@ -2169,7 +2169,8 @@ export class PeerConnection {
 				} else if(data.type == 'nodedefs') {
 					applyNodeDefsSnapshot(data.defs);
 				} else if(data.type == 'getnodedefs') {
-					sendNodeDefs(data.sender);
+					// a direct reply never meets `withholdFrom`: while private the catalog holds the private scene's definitions
+					if (!(amPrivate() && HELD_WHILE_PRIVATE.has('nodedefs'))) sendNodeDefs(data.sender);
 				} else if(data.type == 'nodecreate') {
 					createFlowNode(data.node, data.graphId);
 				} else if(data.type == 'nodemove') {
@@ -2634,7 +2635,7 @@ export class PeerConnection {
 		// 80a R1
 		this.announceJoinedHost(get(sessionHost), conn);
 		// 55 A8: the newest agent log lines, so a late joiner's AI window shows what was built
-		sendAgentLogTo(conn);
+		if (!(hostsPrivate && HELD_WHILE_PRIVATE.has('agentlog'))) sendAgentLogTo(conn);
 		sendAgentChatBacklogTo(conn); // 56 C1: the agent chats so far
 		sendConnectorMutesTo(conn); // 113-final Q6b: whose connector lines the host hid
 		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
@@ -3651,6 +3652,7 @@ export class PeerConnection {
 		const roomScoped = ROOM_SCOPED.has(payload?.type);
 		const gated = STREAM_TYPES.has(payload?.type) || roomScoped;
 		if (roomScoped && amPrivate()) return true;
+		if (HELD_WHILE_PRIVATE.has(payload?.type) && amPrivate()) return true;
 		// R22 round 36 (rooms): THE HOST, because the unnamed world is a room with an
 		// identity now and only the host's row can say which. `null` is a real answer here
 		// (we are hosting, so the unnamed room is OURS) — it is OMITTING the argument that

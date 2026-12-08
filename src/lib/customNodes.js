@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { customNodeDefs, flowGraphs, updateGraph } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
 import { normalizeNodeDefs } from './sceneSchema.js';
+import { privateSceneNow, holdNodeDef, unholdNodeDef, isNodeDefHeld, takeHeldNodeDefs } from './privateHold.js';
 
 // User-designed node definitions ({id, name, params[], code}) — replicated
 // with the annotations pattern: CRUD broadcasts + full sync in the handshake.
@@ -81,6 +82,10 @@ export function applyNodeDefsSnapshot(defs) {
 /** Create or update a definition @param {any} def */
 export function saveNodeDef(def) {
 	applyNodeDef(def);
+	// saved in a privately opened scene: it stays out of every later snapshot until that scene is shared
+	const scene = privateSceneNow();
+	if (scene !== null) holdNodeDef(def?.id, scene);
+	else unholdNodeDef(def?.id);
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) peer.send({ type: 'nodedef', def: def });
@@ -89,6 +94,7 @@ export function saveNodeDef(def) {
 /** @param {string} id */
 export function deleteNodeDef(id) {
 	applyNodeDefDelete(id);
+	unholdNodeDef(id);
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) peer.send({ type: 'nodedefdelete', id: id });
@@ -103,7 +109,7 @@ export function sendNodeDefs(peerId, attempt = 0) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
-	const defs = get(customNodeDefs);
+	const defs = get(customNodeDefs).filter((d) => !isNodeDefHeld(d.id));
 	if (defs.length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
@@ -146,8 +152,35 @@ export function customNodeDefsRestore(list, replicate = false) {
 	if (dropped.length) console.warn('[nodeDefs] dropped while loading:', dropped);
 	if (!defs.length) return dropped;
 	applyNodeDefsSnapshot(defs);
+	const scene = privateSceneNow();
+	if (scene !== null) holdSceneNodeDefs(defs, scene);
+	else if (replicate) defs.forEach((d) => unholdNodeDef(d.id));
 	/** @type {any} */
 	const peer = get(peers);
 	if (replicate && peer) peer.send({ type: 'nodedefs', defs });
 	return dropped;
+}
+
+/**
+ * A scene was opened PRIVATELY: the definitions its file carried stay out of every snapshot this page
+ * sends, also after the person is back in the session. (The open marks the scene private after the
+ * load, so the load itself cannot know.) @param {any} list @param {string} scene
+ */
+export function holdSceneNodeDefs(list, scene) {
+	if (Array.isArray(list)) for (const d of list) holdNodeDef(d?.id, scene);
+}
+
+/** The same scene opened openly: its definitions are the session's again @param {any} list */
+export function unholdSceneNodeDefs(list) {
+	if (Array.isArray(list)) for (const d of list) unholdNodeDef(d?.id);
+}
+
+/** Share: the shared scene's held definitions go to the session now @param {string} scene @returns {number} */
+export function shareHeldNodeDefs(scene) {
+	const ids = new Set(takeHeldNodeDefs(scene));
+	const defs = get(customNodeDefs).filter((d) => ids.has(d.id));
+	/** @type {any} */
+	const peer = get(peers);
+	if (defs.length && peer) peer.send({ type: 'nodedefs', defs });
+	return defs.length;
 }

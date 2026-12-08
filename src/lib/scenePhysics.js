@@ -29,6 +29,8 @@ export const DEFAULT_GRAVITY = -9.81;
 
 /** The shipped default state — anything equal to this writes NO `physics` key
  * into a save, so an older build sees exactly the file it wrote before. */
+/** 197-int: where a walker's shown feet (and so its eye) stand: see `play.feet` in normalizeScenePhysics */
+export const PLAY_FEET = Object.freeze(['capsule', 'ground']);
 export const DEFAULT_SCENE_PHYSICS = Object.freeze({
 	gravity: DEFAULT_GRAVITY,
 	ground: { enabled: true, height: 0, friction: 0.6, restitution: 0 },
@@ -228,6 +230,11 @@ export function normalizeScenePhysics(raw) {
 				// jump, standing on boxes, climbing steps) — present only when on. A new scene has it (NEW_SCENE_PHYSICS);
 				// absent = the eye-height pin, every scene saved before 1.96 (a file that says nothing keeps its Play)
 				...(playRaw.walker === true ? { walker: true } : {}),
+				// 197-int (owner ruling, 8 Dec): READ OLD, WRITE NEW. Where the eye and the feet a walker shows stand:
+				// 'capsule' = on the capsule's bottom, a skin over the ground (every release to 1.96: a file that does not
+				// say keeps its eye height), 'ground' = on the ground under it (charController's rest gap; a new scene,
+				// NEW_SCENE_PHYSICS). ALWAYS present, so a file that did not say is saved with its old height written out.
+				feet: pick(playRaw.feet, PLAY_FEET, 'capsule'),
 				// 102b-play: the AUTHOR's touch-button layout, shipped with the scene — present only
 				// when one was saved (a player's own layout on their device still wins, item by item)
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
@@ -235,7 +242,7 @@ export function normalizeScenePhysics(raw) {
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
 				...optional('menus', normalizeGameMenus(playRaw.menus))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'touch', 'menus']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'walker', 'feet', 'touch', 'menus']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway
@@ -302,7 +309,7 @@ export function normalizeScenePhysics(raw) {
 /** the shared scene state (B1: the whole object, not just gravity) */
 /** walker-feet-above-ground: what a NEW scene starts with (the app's first scene, New scene, Clear everything): the
  * default walker on. DEFAULT_SCENE_PHYSICS stays what a file that says nothing means (an older scene: the pin). */
-export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true }) });
+export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true, feet: 'ground' }) });
 export const scenePhysicsState_ = writable(normalizeScenePhysics(NEW_SCENE_PHYSICS));
 
 /** convenience view: just the gravity number (physics + UI read this) */
@@ -405,7 +412,9 @@ export function scenePhysicsSetUp() {
 	if (!snap) return false;
 	const { changedAt: _s, ...rest } = snap;
 	const { changedAt: _d, ...fresh } = normalizeScenePhysics(NEW_SCENE_PHYSICS);
-	return JSON.stringify(rest) !== JSON.stringify(fresh);
+	// 197-int: a scene saved before `play.feet` existed loads with its old feet written out: that is not a setup either
+	const { changedAt: _o, ...older } = normalizeScenePhysics(null);
+	return JSON.stringify(rest) !== JSON.stringify(fresh) && JSON.stringify(rest) !== JSON.stringify(older);
 }
 
 /** Restore from a save. `replicate` re-broadcasts, so loading a scene into a

@@ -6,6 +6,11 @@
 // same clip of the Animation panel, where the person edits them by hand afterwards.
 // Tier: FREE (scene editing). Everything here is the same replicated, undoable write a person's edit takes.
 import { get } from 'svelte/store';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile: a hint names a tool as the caller's list has it
+const wordList = () => sayTool('list_scene');
+const wordPhoto = () => sayTool('take_photo');
+const wordDeform = () => sayCall('deform_shape', ' {object}');
+const wordKey = (/** @type {string} */ nm) => sayCall('key_object', ' {keys: [{t, form: "' + nm + '"}]}');
 import { objectsGroup } from '../../stores/sceneStore';
 
 export const LATTICE_TOOL_NAMES = ['deform_shape', 'shape_form'];
@@ -113,12 +118,13 @@ function cleanPoints(points, count) {
 export async function latticeTool(name, args) {
 	const a = args && typeof args === 'object' ? args : {};
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '": pass its uuid (list_scene) or exact name' };
+	if (!o) return { error: 'no object "' + a.object + '": pass its uuid (' + wordList() + ') or exact name' };
 	const L = await import('../lattice/latticeActions.js');
 	const C = await import('../lattice/latticeCore.js');
 	const uuid = o.uuid;
 	// a block this version cannot read is never touched from here (a newer app made it and will read it again)
-	if (C.latticeIsNewer(o.userData.lattice) && !(name === 'shape_form' && a.op === 'list')) return { error: '"' + o.name + '": ' + NEWER };
+	const onlyLists = name === 'shape_form' && a.op === 'list';
+	if (C.latticeIsNewer(o.userData.lattice) && !onlyLists) return { error: '"' + o.name + '": ' + NEWER };
 
 	if (name === 'deform_shape') {
 		if (a.remove === true) {
@@ -160,7 +166,7 @@ export async function latticeTool(name, args) {
 				if (!r.ok) return { ...describe(o, C), applied: false, why: r.why, note: 'shaped, not baked: the lattice is still on the object' };
 				return { object: uuid, applied: true, meshes: r.meshes, ...(leftOut ? { leftOut } : {}), note: 'shaped and baked into the mesh. One undo step.' };
 			}
-			return { ...describe(o, C), made: !had, ...(leftOut ? { leftOut } : {}), note: 'non-destructive: the mesh is untouched (apply: true bakes it). take_photo shows it. One undo step.' };
+			return { ...describe(o, C), made: !had, ...(leftOut ? { leftOut } : {}), note: 'non-destructive: the mesh is untouched (apply: true bakes it). ' + wordPhoto() + ' shows it. One undo step.' };
 		} finally {
 			if (own) H.endHistoryBatch('Deform');
 		}
@@ -169,7 +175,7 @@ export async function latticeTool(name, args) {
 	if (name === 'shape_form') {
 		const op = String(a.op ?? '');
 		if (op === 'list') return describe(o, C);
-		if (!o.userData.lattice) return { error: '"' + o.name + '" has no lattice yet: deform_shape {object} first' };
+		if (!o.userData.lattice) return { error: '"' + o.name + '" has no lattice yet: ' + wordDeform() + ' first' };
 		const lat = C.normalizeLattice(o.userData.lattice);
 		if (!lat) return { error: 'its lattice cannot be read' };
 		if (op === 'save') {
@@ -188,7 +194,7 @@ export async function latticeTool(name, args) {
 			}
 			const saved = L.saveLatticeForm(uuid, nm, offsets);
 			if (!saved) return { error: 'an object keeps at most ' + C.FORMS_MAX + ' forms' };
-			return { ...describe(o, C), saved: nm, note: 'apply it with op apply, or key it: key_object {keys: [{t, form: "' + nm + '"}]}' };
+			return { ...describe(o, C), saved: nm, note: 'apply it with op apply, or key it: ' + wordKey(nm) };
 		}
 		if (op === 'apply') {
 			const nm = String(a.name ?? '').trim().toLowerCase();

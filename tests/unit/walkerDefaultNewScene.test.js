@@ -41,3 +41,35 @@ describe('walker-feet-above-ground: play.walker', () => {
 		expect('walker' in normalizeScenePhysics({ play: { walker: 'yes' } }).play).toBe(false);
 	});
 });
+
+// 197-int (owner ruling, 8 Dec): read old, write new. A saved scene keeps the eye height it had.
+describe('play.feet: where the walker\'s shown feet and eye stand', () => {
+	it('an old file (no physics key, or a play block that does not say) loads with the old height, and a save writes it out', () => {
+		scenePhysicsRestore(null);
+		expect(get(scenePhysicsState_).play.feet).toBe('capsule');
+		expect(scenePhysicsSnapshot()?.play?.feet).toBe('capsule');
+		// ...which is not a setup for Clear to warn about
+		expect(scenePhysicsSetUp()).toBe(false);
+		scenePhysicsRestore({ gravity: -9.81, play: { interaction: 'grab', grounded: true, simOnPlay: true } });
+		expect(get(scenePhysicsState_).play.feet).toBe('capsule');
+		expect(scenePhysicsSnapshot()?.play?.feet).toBe('capsule');
+		// the saved value reads back the same
+		expect(normalizeScenePhysics(JSON.parse(JSON.stringify(scenePhysicsSnapshot()))).play.feet).toBe('capsule');
+	});
+	it('a new scene stands on the ground, and says so in its file', () => {
+		expect(NEW_SCENE_PHYSICS.play.feet).toBe('ground');
+		scenePhysicsRestore({ play: { ...NEW_SCENE_PHYSICS.play } });
+		expect(get(scenePhysicsState_).play.feet).toBe('ground');
+		expect(scenePhysicsSnapshot()?.play?.feet).toBe('ground');
+		expect(scenePhysicsSetUp()).toBe(false);
+	});
+	it('an unknown value is the old height, not a guess', () => {
+		expect(normalizeScenePhysics({ play: { feet: 'floor' } }).play.feet).toBe('capsule');
+		expect(normalizeScenePhysics({ play: { feet: true } }).play.feet).toBe('capsule');
+	});
+	it('the walker presents the rest gap only for a scene that says ground', () => {
+		const src = readFileSync(new URL('../../src/lib/charController.js', import.meta.url), 'utf8');
+		expect(src).toMatch(/play\?\.feet === 'ground'/);
+		expect(src).toMatch(/gapTarget = onGround \? restGapTarget\(feet, groundUnder, grounded\) : 0;/);
+	});
+});

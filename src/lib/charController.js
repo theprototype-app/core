@@ -2,7 +2,7 @@ import { writable, get } from 'svelte/store';
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { globalScene, globalCamera, isLocked } from '../stores/sceneStore';
-import { sceneGravity, scenePhysicsGround } from './scenePhysics';
+import { sceneGravity, scenePhysicsGround, scenePhysicsState_ } from './scenePhysics';
 import { dungeonData, slideMove } from './dungeonPlay';
 import { kitPlayRules } from './kit/runtime.js'; // 34 R2: kit.rules' jump height
 import { playerInteractionGroups } from './collisionGroups'; // 36 X5: a leaf
@@ -872,8 +872,11 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			source = 'rapier';
 			// walker-feet-above-ground: how far the capsule's bottom rests over the ground straight under its centre
 			const groundUnder = grounded ? surfaceUnder(built.world, rtNow.RAPIER, x, feet, z, REST_GAP_MAX) : null;
-			gapTarget = restGapTarget(feet, groundUnder, grounded);
-			gapNow = groundUnder === null ? null : feet - groundUnder;
+			// 197-int (owner ruling): only a scene that says `play.feet: 'ground'` (every new scene); a scene saved
+			// before keeps the eye height it had (no gap presented)
+			const onGround = get(scenePhysicsState_)?.play?.feet === 'ground';
+			gapTarget = onGround ? restGapTarget(feet, groundUnder, grounded) : 0;
+			gapNow = !onGround ? 0 : groundUnder === null ? null : feet - groundUnder;
 			// leave the collider where we actually ENDED UP, so the next frame's query
 			// starts from the truth rather than from where we asked to be
 			capsule.setTranslation({ x, y: feet + eyeHeight / 2, z });

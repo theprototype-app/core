@@ -257,6 +257,19 @@ const shortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128
 export const CHAT_TEXT_MAX = 4000;
 
 /**
+ * relay-hints-profile: the caller's tool listing on a relay request, strictly read. Only {profile: 'basic' | 'compact',
+ * tools: up to 500 tool-name strings} is accepted; a bad profile or list drops the whole field (null), a bad name is
+ * dropped from the list. @param {any} l @returns {{profile: 'basic' | 'compact', tools: string[]} | null}
+ */
+export function cleanListing(l) {
+	if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
+	if (l.profile !== 'basic' && l.profile !== 'compact') return null;
+	if (!Array.isArray(l.tools) || l.tools.length > 500) return null;
+	const tools = l.tools.filter((/** @type {any} */ n) => typeof n === 'string' && n.length <= 64 && /^[a-z0-9_]+$/i.test(n));
+	return { profile: l.profile, tools };
+}
+
+/**
  * Per-type shape tests. ABSENT MEANS ALLOW — see the header. Deliberately shallow: this
  * is the difference between "will this throw inside an applier" and "is this message
  * semantically right", and only the first is the dispatcher's business.
@@ -425,9 +438,11 @@ export const VALIDATORS = {
 		(d.name == null || typeof d.name === 'string') && (d.position == null || isVec3(d.position)),
 	meshgenack: (d) => typeof d.id === 'string' && typeof d.ok === 'boolean',
 	// 55: the agent sim relay (agent/simRelay.js) — the host checks the asker is an agent with edit rights
+	// relay-hints-profile: `listing` (the caller's short tool list) rides along, additive; it is read through cleanListing
+	// (a bad value is dropped there, the request still runs), and an old host ignores the field
 	agentsimreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.action === 'string' && d.action.length <= 16,
 	agentsimack: (d) =>
-		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
+		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.gap == null || typeof d.gap === 'boolean') && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
 	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)) && (d.own == null || d.own === 'chat') &&

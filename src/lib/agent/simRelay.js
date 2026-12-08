@@ -6,8 +6,8 @@
 // control_simulation travels to the host, which runs the very same tool on its own page.
 //
 // Two small messages, mesh-wide, lazily loaded by peerHandler (the meshRelay shape):
-//   agentsimreq  agent -> host  {id, action}
-//   agentsimack  host -> agent  {id, ok, result?, error?}
+//   agentsimreq  agent -> host  {id, action, listing?}   listing = the caller's short tool list (relay-hints-profile)
+//   agentsimack  host -> agent  {id, ok, result?, error?, gap?}   gap = the answer said "not in this profile"
 //
 // The host decides: only an AI agent's page may ask (a person runs the sim themselves), and a viewer
 // is refused on builds with roles.
@@ -16,6 +16,8 @@ import { get } from 'svelte/store';
 import { peers } from '../../stores/appStore.js';
 import { knownRoleOf } from '$lib/cloudHooks';
 import { isAgentPeer } from '$lib/inviteStore';
+import { cleanListing } from '$lib/wireValidate';
+import { withCallerListing, noteProfileGap, callerListing } from './toolFamilies.js';
 // started as this module loads (lazily, and warmed when an agent first asks the host anything —
 // meshRelay's meshgenask), so the tool's module graph is ready before the first control_simulation;
 // a cold dev server took longer than the agent waited
@@ -76,6 +78,7 @@ export async function handleSimRelay(from, data) {
 			const done = pending.get(String(data.id));
 			if (!done) return;
 			pending.delete(String(data.id));
+			if (data.gap === true) noteProfileGap();
 			done(data.ok === true ? { ...plain(data.result), onHost: true } : { error: 'the host refused: ' + String(data.error ?? 'no reason given') });
 		} else if (data.type === 'agentsimreq') {
 			const id = String(data.id ?? '');
@@ -91,9 +94,12 @@ export async function handleSimRelay(from, data) {
 				sendTo(from, { type: 'agentsimack', id, ok: false, error: 'the simulation tools did not load on the host' });
 				return;
 			}
-			const result = plain(await tools.controlSimulationTool({ action }));
-			if (result.error) sendTo(from, { type: 'agentsimack', id, ok: false, error: String(result.error) });
-			else sendTo(from, { type: 'agentsimack', id, ok: true, result });
+			// the hints in the answer are said for the asker's own tool list (strictly read; none = full wording)
+			const { value, gap } = await withCallerListing(cleanListing(data.listing), () => tools.controlSimulationTool({ action }));
+			const result = plain(value);
+			const g = gap ? { gap: true } : {};
+			if (result.error) sendTo(from, { type: 'agentsimack', id, ok: false, error: String(result.error), ...g });
+			else sendTo(from, { type: 'agentsimack', id, ok: true, result, ...g });
 		}
 	} catch (e) {
 		console.warn('sim relay', e);
@@ -106,7 +112,11 @@ export async function handleSimRelay(from, data) {
  */
 export function requestHostSim(host, action) {
 	const id = 's' + Date.now().toString(36) + '-' + ++seq;
-	if (!sendTo(host, { type: 'agentsimreq', id, action: String(action ?? '') }))
+	const l = callerListing();
+	/** @type {any} */
+	const msg = { type: 'agentsimreq', id, action: String(action ?? '') };
+	if (l) msg.listing = { profile: l.profile, tools: [...l.tools] };
+	if (!sendTo(host, msg))
 		return Promise.resolve({ error: 'the host is not connected' });
 	return new Promise((resolve) => {
 		pending.set(id, resolve);

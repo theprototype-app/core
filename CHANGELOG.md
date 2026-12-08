@@ -6,6 +6,58 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.96.0 — Variants, embeds and an AI that always answers
+
+### Agents and the connected AI
+- AI tools always answer. A tool that throws, fails with no words, or never finishes now answers `<tool>: <what failed> (<cause>)`; a call still running after 150 s answers with a time-out and says to read the scene before calling again. A hung call no longer blocks the calls queued behind it. <!-- #972 -->
+- set_material with image maps answers with the map and the cause when the image cannot be stored (seen on WebKit), instead of giving no answer. <!-- #969 -->
+- Agent package: a page that never answers a tool call gives a timed-out answer after 165 s (60 s for tools, status and system-prompt reads), and the next call runs. A late answer after the time-out is dropped and logged. <!-- #979 -->
+- A tool call with wrongly shaped arguments (wrong type, an object where a list belongs, a missing or unknown field, a name where a uuid belongs, an enum miss) now answers with the expected shape of the field and one example call that the tool accepts, built from the caller's own values. Nothing new is refused, and the connector listing is unchanged. <!-- #992 -->
+- edit_mesh reads common near-miss inputs (a direction word or a list for `select`, one op object instead of a list, `{type: "extrude"}` and similar) and says how it read them. Other wrong shapes (the object by name, an op it does not have, a group) are refused with the caller's input in the right shape. New recipe `describe_node_types {recipe: "undo-extrude"}` for taking back an extrude. <!-- #936 -->
+- create_flow_nodes reads a one-line graph text that uses the two characters `\n` instead of line breaks, and says it did. Edge ends written `<id>.<handle>` (e.g. `"<uuid>.hit"`) now connect. create_behaviour no longer goes missing from an agent's tool list while code behaviours are still loading: status says "loading" and the agent package waits up to 10 s for them. <!-- #938 -->
+- Agent package (`--tools basic` / `compact`): hints inside tool answers name only tools the caller was shown; a tool outside the profile is called "a tool that is not in this profile", with a one-time note to connect with `--tools full`. Answers to a person's tab, the connector and `--tools full` are unchanged. <!-- #943 -->
+- Agent status: an agent page that lost its tools shows "Stalled: tools unavailable" in the Activity tab and the Connect agent list, and its status answer says so. <!-- #975 -->
+- Activity tab: "Waiting for you" rows, one per decision card an agent is holding on you (Allow/Deny, questions, reference-image asks, the chat ask), each with "Go to it", plus a row per Stopped agent. <!-- #975 -->
+- Agents with no direct link to each other can now message through the host. The host passes the text on without showing, logging or saving it; it is not hidden from the host's tab. Muted agents, non-text messages and senders over 30 messages a minute are refused. <!-- #987 -->
+- When the host cannot pass an agent's message on (for example the other agent is on an older release), the sending agent is told: the message shows as not sent in its status and the next wait for messages returns a notice. <!-- #993 -->
+- The in-app Assistant and a connected AI app can build in the same tab at once. Each writer's tool calls take turns one at a time; the Assistant's prompt is still one undo step, each writer's undo takes back only its own work, and your own edits never wait. A call that waits more than 15 s is refused "busy" and changes nothing. The Assistant's status line reads "Waiting for the other writer…" while it waits. <!-- #995 -->
+- The host can let an invited agent make look changes (sky, light, post, bake, preset, or every look and shader change) without asking, for this task, 1 hour or this session, for one agent or for everyone an invite admitted. AI window > Activity shows what is allowed and the time left, with Revoke and a Trust log. Undo, plans, deleting many things, Chat and other people's reference images always ask. A reload of the host's tab goes back to asking for everyone. <!-- #996 -->
+- The connected AI's tool listing is about 3 KB smaller with nothing removed: no tool, action or field changed, and every shortened sentence is still in the tool's full text, which `what_can_you_do {tool, action}` answers. <!-- #1004 (supersedes #950) -->
+
+### Boot and loading
+- A flat-screen /play page and the editor no longer download the VR controls unless the device can enter VR or AR. A headset still gets them before the Enter VR press. <!-- #973 #978 #977 #990 -->
+- Editor boot: the debug hook table and four windows that are closed at boot (Sessions, Templates, Customize Character, Generate a 3D model) load on first open (editor boot -37.5 KB gz). If the window cannot load, the Reload card says so and the next press tries again. <!-- #983 -->
+- Editor boot: the Node editor's canvas loads the first time its panel shows, and is fetched quietly once the editor is idle (editor boot -136.6 KB gz). Until it arrives the panel says "Loading the Node editor…"; if it fails, the panel says so and the next open tries again. The AI's flow tools work without the canvas loaded. <!-- #985 -->
+- A tab left open across a release shows a "A new version is ready" card with Reload, instead of "500 Internal Error" or a page that does nothing. It never reloads by itself. <!-- #999 -->
+
+### Embed and material variants
+- Embed API: the page around an embedded scene can set public stored values, fire public events and hear both, through postMessage. Only pages listed in Publish > Settings > Embed can talk to the scene; with no page listed (the default and every older scene) nothing changes. New flow nodes On Page Event and Send to Page. The AI can set events and values, and can only prepare a page list that you Confirm. <!-- #952 -->
+- Material variants: an object or group holds named looks. Switch them in Inspector > Variants (one undo step), with the Set Variant flow node, in Play, or from an embed. glTF KHR_materials_variants is read on import and written on export. The Product shot template's knot has Red / Teal / Graphite. <!-- #952 -->
+- Clearing a scene (Clear objects, or a peer's clear) now also resets the embed page list, public events and values instead of saving them with the next scene. Undo of the clear brings them back. <!-- #955 -->
+- Publish check: a warning when the embed page list names a page on the viewer's own machine, and a row naming pages still waiting for Confirm (instead of a toast at load). Both offer "Open the embed settings". <!-- #955 -->
+- Set Variant, the variants message and the page nodes cost less at boot: their work moved into the lazy variants file. <!-- #956 -->
+- Stored Values belong to the scene, not its name: two scenes with the same name no longer share values, and a renamed scene keeps them. Existing values move once to the most recently opened scene with that name; a duplicated scene gets a copy. <!-- #984 -->
+
+### Multiplayer and late join
+- A joining peer's avatar shaders are prepared before it first shows, so that first frame stutters less (measured on a Mac at CPU x4: long task median 97 ms -> 62 ms). Re-landed after being reverted from 1.95. <!-- #920 -->
+- Late join: a big scene lands sooner, because the object list and the sidebar handles wait while objects are still arriving and textured parts are parsed in parallel. Measured, 500 objects at CPU x4: the wait from the last plain object to all 500 went from 4-11 s to 1-3 s. <!-- #991 -->
+- Late join on a slow device: a scene of kit pieces (the Tavern template) draws fewer frames while the pieces fill in. Measured, link open to all 419 meshes: 8.7-9.4 s -> 4.8-5.0 s at CPU x1 with the host's drawing held. <!-- #1000 -->
+- Meshes with several material slots now reach peers at any size. Before, a big one stopped with a stack overflow on the sender, and in a join every object after it was missing on the joiner. <!-- #998 -->
+- A shared game keeps running when its host's tab goes to the background (for example a phone host switching apps). The host hands the game to another peer as it leaves; if a host goes silent, the others take over after 5 s. The returning host joins the running game instead of taking it back. Older builds keep the old behaviour. <!-- #1001 -->
+- Fixed: the play-handoff vote now keeps the voter's device, so "a desktop first" applies when a host goes away. An away or frozen host also stands aside as the kit authority, and a paused run moves over still paused. <!-- #1003 -->
+- Fixed: a host whose game is paused and whose tab freezes now hands the paused game over (the new host can resume it), and a background page is never picked to take a game over. <!-- #1005 -->
+
+### Modelling
+- Modifiers: Mirror, Bevel and Solidify as a live stack on a mesh (up to 8), shown on every device and changed in a new Inspector > Modifiers section. The mesh itself changes only on Apply (one undo step). Saves keep the stack; file exports write the applied result. Boolean and Simplify ask you to apply the modifiers first. The AI uses it through edit_mesh. <!-- #997 -->
+
+### Settings
+- Settings > Account > Your settings: Export and Import all settings in one file, and Undo import. Keys are left out unless you choose Include keys, then protected with a password by default (or plain text, with a warning). Sign-in, invites, AI-app permissions and consent answers are never exported or imported. Import shows a preview per section, with Merge or Replace. <!-- #986 -->
+
+### Tests and tooling
+- Agent tooling: per-tool byte table when the listing is over budget, a session-end line from the agent package, a pinned answer shape, settings tier counts. <!-- #976 -->
+- Build: the Code window's kit sources load as one file (build files 896 -> 868); the first-use file holds only files nothing imports at boot. <!-- #988 #946 -->
+- e2e and unit fixes: throw-peer, production-gate suites, WebKit service-worker block, vr-laser-panels fixtures, share-download on Mac, agent-mesh-tools-tail, three load-sensitive rows. Batteries on a no-GPU PC run browsers only on GPU slots. <!-- #974 #959 #962 #966 #967 #968 #1002 #981 -->
+
 ## 1.95.0 — Meshes, cuts and a newer renderer
 
 ### Meshes

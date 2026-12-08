@@ -311,8 +311,44 @@ function CLOCK_SOURCE(cfg) {
 	const realRAF = window.requestAnimationFrame.bind(window);
 	const realCAF = window.cancelAnimationFrame.bind(window);
 	// held: performance.now() reads `t`, which creeps 1 µs per display frame; manual: frames run only from step()
-	const c = { held: false, manual: false, t: 0, queue: new Map(), id: 2 ** 30, frames: 0 };
-	performance.now = () => (c.held ? c.t : realNow());
+	const c = {
+		held: false,
+		manual: false,
+		stepping: false,
+		t: 0,
+		queue: new Map(),
+		id: 2 ** 30,
+		frames: 0,
+		reads: 0,
+		pushed: 0
+	};
+	// A HELD CLOCK MUST NOT BE ABLE TO HANG A WAIT. An app may wait on wall time between tasks, with no timer and
+	// no frame (`do await scheduler.yield(); while (performance.now() < end)`: the avatar shader warm when Play
+	// starts). On a clock that stands still that loop never ends, and its yields go ahead of everything else on the
+	// page, the tool's own next call included: the scene hung for hours. Two guards:
+	// 1. while the clock is held and no step() is running (only the tool's next call can move it: display frames
+	//    do arrive, but they creep it a microsecond each) scheduler.yield() is a timer task, so such a loop polls
+	//    instead of flooding, the tool's next step() gets in, and the wait ends on the stepped frames: the same
+	//    frames as in a run where the wait began inside a step, so the picture does not move;
+	// 2. a script that reads the clock SPIN_READS times inside ONE frame is spinning on it (a wait that does not
+	//    yield at all): every further read pushes the clock SPIN_PUSH_MS on until a frame comes (state().pushed,
+	//    shots.json `clock.pushed`).
+	const SPIN_READS = 100000;
+	const SPIN_PUSH_MS = 0.05;
+	performance.now = () => {
+		if (!c.held) return realNow();
+		if (++c.reads > SPIN_READS) {
+			c.t += SPIN_PUSH_MS;
+			c.pushed += SPIN_PUSH_MS;
+		}
+		return c.t;
+	};
+	const sched = /** @type {any} */ (globalThis).scheduler;
+	if (sched?.yield) {
+		const realYield = sched.yield.bind(sched);
+		sched.yield = () =>
+			c.held && !c.stepping ? new Promise((r) => setTimeout(r, 0)) : realYield();
+	}
 	// Date too: the session clock that phases shared animations (sessionClock.js) reads Date.now()
 	const RealDate = Date;
 	const EPOCH = 1767225600000; // 2026-01-01T00:00:00Z
@@ -335,6 +371,7 @@ function CLOCK_SOURCE(cfg) {
 		const native = realRAF((ts) => {
 			c.queue.delete(id);
 			if (c.manual) return void c.queue.set(id, cb); // went manual while this frame was pending: step() runs it
+			c.reads = 0;
 			if (c.held) c.t += 0.001;
 			cb(c.held ? c.t : ts);
 		});
@@ -367,8 +404,10 @@ function CLOCK_SOURCE(cfg) {
 		async step(/** @type {number} */ n, /** @type {number} */ dt) {
 			c.held = true;
 			c.manual = true;
+			c.stepping = true;
 			for (let i = 0; i < n; i++) {
 				await new Promise((r) => realRAF(r));
+				c.reads = 0;
 				c.t += dt;
 				const run = [...c.queue.entries()].filter(([, v]) => typeof v === 'function');
 				for (const [id] of run) c.queue.delete(id);
@@ -382,6 +421,7 @@ function CLOCK_SOURCE(cfg) {
 				c.frames++;
 			}
 			await new Promise((r) => realRAF(() => realRAF(r)));
+			c.stepping = false;
 			return c.frames;
 		},
 		state: () => ({
@@ -389,7 +429,8 @@ function CLOCK_SOURCE(cfg) {
 			manual: c.manual,
 			t: c.t,
 			frames: c.frames,
-			queued: c.queue.size
+			queued: c.queue.size,
+			pushed: Math.round(c.pushed * 1000) / 1000
 		})
 	};
 	if (cfg.seed) seed(cfg.seed);
@@ -427,6 +468,16 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			console.log(
 				`  test hook: holding ${scene.name} at ${stage}${TEST_HANG[2] ? ' (' + TEST_HANG[2] + ')' : ''}`
 			);
+			if (TEST_HANG[2] === 'wait')
+				// what an app does that waits on WALL time between tasks (the avatar shader warm): no timer, no frame
+				return void (await track.page.evaluate(() => {
+					(async () => {
+						const end = performance.now() + 400;
+						do await /** @type {any} */ (globalThis).scheduler.yield();
+						while (performance.now() < end);
+						/** @type {any} */ (window).__parityWaited = true;
+					})();
+				}));
 			if (TEST_HANG[2] === 'spin') await track.page.evaluate('for (;;) {}');
 			else await track.page.evaluate(() => new Promise(() => {}));
 		}
@@ -597,6 +648,10 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 		}
 		track.stage = 'done';
 		row.clock = await page.evaluate(() => /** @type {any} */ (window).__parityClock.state());
+		if (TEST_HANG[0] === scene.name && TEST_HANG[2] === 'wait')
+			console.log(
+				`  test hook: the wall-time wait ${(await page.evaluate(() => /** @type {any} */ (window).__parityWaited === true)) ? 'ended' : 'DID NOT END'}; clock pushed ${row.clock.pushed} ms`
+			);
 		row.app = await page
 			.evaluate(
 				() =>

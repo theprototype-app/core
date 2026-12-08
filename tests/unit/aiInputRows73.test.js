@@ -96,7 +96,7 @@ describe('73 AI7 + AI4 mesh jobs', async () => {
 		expect(ask?.link?.href).toBe(MESHY_PRIVACY_URL);
 		expect(pictureConsentFor({ kind: 'meshy', label: 'Meshy', mode: 'refine' })?.message).toMatch(/about 30 credits/);
 		expect(pictureConsentFor({ kind: 'comfyui', label: 'ComfyUI', baseUrl: 'http://127.0.0.1:8188' })).toBe(null);
-		expect(pictureConsentFor({ kind: 'comfyui', label: 'Box', baseUrl: 'http://192.168.50.10:8188' })).toBe(null);
+		expect(pictureConsentFor({ kind: 'comfyui', label: 'Box', baseUrl: 'http://192.168.1.20:8188' })).toBe(null);
 	});
 	it('a ComfyUI elsewhere, or a hosted preset, asks before the picture leaves', () => {
 		const remote = pictureConsentFor({ kind: 'comfyui', label: 'Rented GPU', baseUrl: 'https://gpu.example.com' });

@@ -166,8 +166,8 @@ describe('sw.js share inbox', () => {
 	it('197: a request to another origin is left to the browser (no respondWith, no fetch from the worker)', async () => {
 		const sw = loadWorker(fakeCaches());
 		for (const request of [
-			new Request('http://192.168.50.10:8000/v1/audio/speech', { method: 'POST', body: '{}' }),
-			new Request('http://192.168.50.10:11434/v1/chat/completions', { method: 'POST', body: '{}' }),
+			new Request('http://192.168.1.20:8000/v1/audio/speech', { method: 'POST', body: '{}' }),
+			new Request('http://192.168.1.20:11434/v1/chat/completions', { method: 'POST', body: '{}' }),
 			new Request('https://cdn.example/lib.js'),
 			// same host, another port = another origin (a server on this machine)
 			new Request('https://app.test:8443/v1/models'),

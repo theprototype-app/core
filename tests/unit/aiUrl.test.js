@@ -19,7 +19,7 @@ describe('B1 normalizeEndpointUrl', () => {
 		expect(chat('[::1]:8000/v1')).toBe('https://[::1]:8000/v1');
 	});
 	it('keeps a typed scheme, http included, and repairs a missing slash', () => {
-		expect(chat('http://192.168.50.10:8000/v1')).toBe('http://192.168.50.10:8000/v1');
+		expect(chat('http://192.168.1.20:8000/v1')).toBe('http://192.168.1.20:8000/v1');
 		expect(chat('HTTPS://Host.example/v1')).toBe('HTTPS://Host.example/v1');
 		expect(chat('https:/host.example/v1')).toBe('https://host.example/v1');
 		expect(chat('http:host.example/v1')).toBe('http://host.example/v1');

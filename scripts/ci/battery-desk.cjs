@@ -92,7 +92,7 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
  * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
- * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
+ * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[], notRun?: number }> }} Baseline
  */
 
 // ---------------------------------------------------------------- fingerprints
@@ -1557,7 +1557,9 @@ function baselineSave(tag, dirs) {
 			// a baseline remembers EVERY check it saw red, on either attempt: a flaky check on the tag is
 			// a known one on the union too
 			const fps = [...new Set([...s.first.fps, ...(s.retry?.fps || [])])].sort();
-			bl.suites[s.name] = { status: s.status, fps };
+			// 20-test-tidy (TEST-26): how many sections this suite left to another tier, so `diff` can compare the count
+			const notRun = ((s.retry ?? s.first)?.notRun ?? []).length;
+			bl.suites[s.name] = { status: s.status, fps, ...(notRun ? { notRun } : {}) };
 		}
 	}
 	const dir = path.join(STATE, 'baselines');
@@ -1621,6 +1623,35 @@ function classify(bl, runs) {
 	return out;
 }
 
+/**
+ * The HOLES of a set of runs against a baseline (20-test-tidy, TEST-26): a suite that stopped on FIXTURE MISSING ran
+ * no check, and a SECTION NOT RUN is a part of a suite this run did not make. `classify` files a fixture that is
+ * missing on both sides under "pre-existing", which reads as "the same checks are red"; no check ran at all. So the
+ * count is said on a line of its own, beside the baseline's, and it gates one way: MORE suites without their fixture
+ * than the baseline is red (rc 1). Sections are counted and compared, not gated here: sectionsGate already demands
+ * that each one ran in a tier, and a lane may add one. A baseline saved before 1.98 holds no section counts. Pure.
+ * @param {Baseline} bl @param {DeskRun[]} runs
+ * @returns {{ fixture: string[], baseFixture: string[], newFixture: string[], sections: number, baseSections: number|null, line: string, red: boolean }}
+ */
+function holesOf(bl, runs) {
+	// helpers.fixtureMissing prints `FIXTURE MISSING <what>` then `1 FAILURES (the suite ran no check: ...)` and exits 2;
+	// the fingerprint of such a run is its last line (fingerprints), so both wordings are read
+	const missing = (/** @type {string[]} */ fps) => fps.some((f) => /\bFIXTURE MISSING\b|the suite ran no check: nothing was proved/.test(f));
+	const fixture = [...new Set(runs.flatMap((r) => r.results.filter((s) => missing([...(s.first?.fps ?? []), ...(s.retry?.fps ?? [])]) && !attemptOk(s.retry ?? s.first)).map((s) => s.name)))].sort();
+	const baseFixture = Object.keys(bl.suites).filter((n) => missing(bl.suites[n].fps ?? [])).sort();
+	const newFixture = fixture.filter((n) => !baseFixture.includes(n));
+	const sections = notRunOf(runs.flatMap((r) => r.results)).length;
+	const recorded = Object.values(bl.suites).some((s) => typeof s.notRun === 'number');
+	const baseSections = recorded ? Object.values(bl.suites).reduce((n, s) => n + (s.notRun ?? 0), 0) : null;
+	const red = fixture.length > baseFixture.length;
+	const line =
+		`holes: ${fixture.length} suite(s) FIXTURE MISSING (baseline ${baseFixture.length})${fixture.length ? `: ${fixture.join(' ')}` : ''}` +
+		`${newFixture.length ? `; not missing on the baseline: ${newFixture.join(' ')}` : ''}` +
+		`; ${sections} section(s) not run (baseline ${baseSections === null ? 'not recorded' : baseSections})` +
+		`${red ? ' -- RED: more suites ran no check than on the baseline' : ''}`;
+	return { fixture, baseFixture, newFixture, sections, baseSections, line, red };
+}
+
 /** @param {string[]} argv */
 function diff(argv) {
 	const named = opt(argv, '--baseline');
@@ -1647,7 +1678,9 @@ function diff(argv) {
 		console.log(`  NEW ${f.name} — ${f.why}`);
 		for (const fp of f.fps) console.log(`      ${fp.split(' :: ')[1]}`);
 	}
-	process.exit(c.fresh.length ? 1 : 0);
+	const holes = holesOf(bl, runs);
+	if (holes.fixture.length || holes.baseFixture.length || holes.sections || holes.baseSections) console.log(`  ${holes.line}`);
+	process.exit(c.fresh.length || holes.red ? 1 : 0);
 }
 
 /** @param {string[]} argv */
@@ -2272,4 +2305,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { slotPlan, slotLines, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostPlatform, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { slotPlan, slotLines, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, holesOf, coverage, e2eFiles, deskEntries, half, pickSuites, hostPlatform, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

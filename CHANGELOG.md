@@ -6,6 +6,55 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.97.0 — Deform and forms
+
+### Deform
+- Deform: a lattice bends any object (a shape, a group, an imported or animated model) without editing its mesh. The Wireframe view, the selection outline, shadows, picking, Frame and array copies follow the bent shape, also on a subdivided object. Apply turns the shape into the mesh as one undo step, for everyone in the session. <!-- #785 -->
+- Deform in the Inspector: points per axis, presets, Edit points with the gizmo on one point, Reset, Apply, Remove. Forms: save a shape under a name, rename, delete, blend to it over seconds with easing. <!-- #795 -->
+- Deform on the timeline: rows for a form's weight and for control points, REC writes keys when a point is let go, a Set form node in flows. Keys can be absolute (default) or relative to where the object stands. <!-- #800 -->
+- Apply subdivision keeps the smooth look the live surface had; the switch to smooth shading is part of the same undo step. <!-- #1007 -->
+
+### The assistant chat
+- **The assistant while it waits**: the in-app chat now shows a running clock and what it is waiting on (request sent, thinking, a tool call, a retry after a rate limit), and says up front when it would stop. A limit never cuts a model off mid-thought: it counts silence only (3 minutes by default, per provider in Settings > AI > chat provider > Stop after silence). After 30 silent seconds you can Keep waiting, Stop or Switch model. <!-- 197-chat-wait -->
+- **Stop keeps what arrived**: the partial reply and the finished tool calls stay, with a line that says what was kept. <!-- 197-chat-wait -->
+- **Errors in plain words**: provider errors read as a sentence, for example "Too large for Groq on_demand tier: this request is 8,421 tokens, your limit is 7,000 tokens/min", a rate limit with the wait and the tries, a retired model with "Choose a model", a busy provider, an empty reply. <!-- 197-chat-wait -->
+- **Details on every reply and error**: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, the server and its status code, and the provider's raw answer with keys removed. Settings > AI > Always show details line prints the line under each reply. <!-- 197-chat-wait -->
+- **Thinking level per provider**: Default, Off, Low, Medium or High (and a token budget for Gemini) in the chat provider form. A connected AI can set the thinking level and the details line for you after asking. <!-- 197-chat-wait -->
+- **Actions under each chat message**: hover a message in the assistant chat (or tap it) for a small row of buttons. On every message: Copy, Details and Raw. On a message you sent: Resend, and Edit & resend (your words go back into the box; Send replaces that message and everything after it). On a reply: Retry, and Retry with another model. <!-- 197-chat-actions -->
+- **Details, both ways**: a sent message shows its words and characters, the tokens sent and an estimate by part (system, tools, history, scene, your message, pictures), the model, the endpoint and the thinking setting. A reply shows tokens out and thinking tokens, time to the first token, total time, tokens per second, each tool call with its result and time, retries, the stop reason, and a cost when the provider reports one. Copy details is inside the panel. <!-- 197-chat-actions -->
+- **Raw**: the request as plain JSON with keys removed, pictures as their size and the tool schemas folded, and the provider's raw answer or error on the reply. Copy raw is inside the panel. Raw JSON is kept for the session only, never in a saved chat. <!-- 197-chat-actions -->
+- **One summary line**: Settings > AI > Always show details line now prints a short line under each exchange, for example "78.4k in / 312 out · 12 s · 3 tools". <!-- 197-chat-actions -->
+- **Assistant on free and small providers**: the in-app assistant now sends a short tool list (about a tenth of the size) to providers with small limits, and looks up any other tool when it needs it, so a first message fits a free tier. Large-context providers keep the full list. Settings > AI > your provider > Tool list chooses Automatic, Short or Full. <!-- 197-chat-compact -->
+- **Anthropic (Claude) as a chat provider**: Settings > AI > Add provider now lists "Anthropic (Claude)". Paste a key from the Anthropic console and pick a model (the list comes from your account; Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 are offered before it loads). The app talks to the Anthropic API directly from your browser: streamed replies, the model's thinking in the status row, and scene tools, with the same Details line and plain-word errors as the other providers (a rejected key, no access to a model, a retired model, a rate limit with its wait, a busy service that is tried again, a request that is too large). <!-- 197-anthropic-provider -->
+- **Thinking for Claude models**: the provider's Thinking setting (Default, Off, Low, Medium, High) maps to each model's own control. On models that always think, Off means the lowest effort. <!-- 197-anthropic-provider -->
+
+### Voice
+- Voice and AI servers on your local network work in the installed app on Android: the browser now asks for local network access instead of failing with "Could not reach". <!-- #1017 -->
+- Hands-free says what is missing when there is no assistant to talk to, instead of starting and dropping what you say. <!-- #1017 -->
+- A spoken message that could not be sent shows "Not sent" with the reason; it is no longer reported as background noise. <!-- #1017 -->
+
+### Play
+- A new scene walks with gravity out of the box: in Play your character stands on the ground, takes steps and slopes, falls off edges and is stopped by walls, with no Character Controller node needed. Older scenes walk as before; the switch is Scene > Play > Walker. <!-- #1023 -->
+- Something hidden is no longer in your way in Play: a collected pickup, a gate opened by hiding it or an object someone deleted lets you walk through, and blocks you again when it is shown. <!-- #1023 -->
+- Scenes you already saved keep the eye height they had in Play. Standing exactly on the ground (about 2 cm lower on a flat floor, more on a slope) is for new scenes; a saved scene now writes its own value into the file the next time it is saved. <!-- 197-int, owner ruling -->
+- A paused shared game stays paused when its host leaves or hides the tab. When someone on an older version starts a held game running again, the others are told. <!-- #1009 #1018 -->
+
+### Agents and the connected AI
+- The connected AI can deform objects, save and blend forms, and key them on the timeline (edit_shape deform / form, timeline keys with form and deform, a Set form flow node). <!-- #785 #795 #800 -->
+- Agent package (`--tools basic` / `compact`): answers of tools that run on the host also name only the tools that profile lists, worded for each caller when two agents relay at once. <!-- #947 #948 -->
+- Agent package, wire engine (`--engine wire`): removing, hiding or moving away more than ten objects is refused whole with one line, and so is clear_scene, because this engine cannot ask the person; use the browser engine for that. <!-- #892 -->
+- Test with players: the role lists name only wire message types. <!-- #1015 -->
+
+### Fixes
+- The page-not-found page no longer raises an error in the console when another page replaces it. <!-- #1019 -->
+
+### Compatibility
+- **Sessions**: a peer on 1.96 joins and works with 1.97. It keeps a deformed object's lattice and saves it back untouched, but draws the plain mesh and does not hear lattice edits, so Apply is refused in words while one is linked.
+- **Scene files**: format 1.5, additive. A deformed object carries its lattice and forms; 1.96 and older open the file, draw the plain mesh and save the lattice back untouched. Scene settings gain `play.feet` (written on save; a file without it reads as before).
+
+### Tests and tooling
+- Template parity tool: fixed a hang on scenes that wait on wall time when Play starts (the starter game); every scene now has a time budget ("shot timed out after N s: <scene> <view>") and the whole run has one, so a browser slot is never held past it. <!-- #1025 -->
+
 ## 1.96.1 — Scene sharing
 
 - Custom nodes and AI activity now follow a scene's sharing choice.

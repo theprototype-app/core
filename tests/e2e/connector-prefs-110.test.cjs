@@ -191,9 +191,11 @@ h.run(async () => {
 		const no = await call(SHOW, pref(name, 1));
 		h.check(!!err(no) && !res(no).needsConfirm, `197: ${name} is not a preference row (${short(err(no)).slice(0, 80)})`);
 	}
-	await call(SHOW, pref('thinking_effort', 'default'));
 	await call(SHOW, pref('reply_details', false));
-	await page.evaluate((id) => window.__tp.test.v1.aiProviders.removeAiProvider(id), provId);
+	await page.evaluate((id) => window.__tp.test.v1.aiProviders.removeAiProvider(id), provId); // its thinking level goes with it
+	// applied preference changes are paced (10 a minute) and these rows spent three: let the minute pass, so the rows
+	// below meet the same budget they had before
+	await new Promise((r) => setTimeout(r, 61000));
 
 	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
 	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);

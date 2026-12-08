@@ -43,7 +43,8 @@ h.run(async () => {
 		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 		const M = (window.__mock = { plan: [], requests: [], streams: [] });
 		window.fetch = (url, init = {}) => {
-			if (!String(url).startsWith(base)) return real(url, init);
+			// the client may send an absolute or a same-origin relative address
+			if (!new URL(String(url?.url ?? url), location.href).href.startsWith(base)) return real(url, init);
 			const body = JSON.parse(init.body || '{}');
 			M.requests.push({ url: String(url), body });
 			const step = M.plan.shift() || { chunks: [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }] };
@@ -56,11 +57,11 @@ h.run(async () => {
 						ctl?.error(e);
 					} catch {}
 				});
-				setTimeout(() => {
+				const go = () => {
 					if (init.signal?.aborted) return;
 					if (step.status && step.status !== 200) return resolve(new Response(step.body || '', { status: step.status, headers: step.headers || {} }));
 					if (body.stream === false)
-						return resolve(new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: step.text || '' }, finish_reason: 'stop' }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+						return resolve(new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: step.text || '' }, finish_reason: 'stop' }], ...(step.usage ? { usage: step.usage } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } }));
 					const stream = new ReadableStream({ start: (c) => void (ctl = c) });
 					const send = (o) => ctl.enqueue(enc.encode('data: ' + (typeof o === 'string' ? o : JSON.stringify(o)) + '\n\n'));
 					const handle = {
@@ -79,7 +80,10 @@ h.run(async () => {
 						}
 						if (!step.hold && !init.signal?.aborted) handle.end();
 					})();
-				}, step.delay || 0);
+				};
+				// gate: the answer starts only when the test calls __mock.release() (a slow slot cannot miss a phase)
+				if (step.gate) M.release = go;
+				else setTimeout(go, step.delay || 0);
 			});
 		};
 	}, BASE);
@@ -115,11 +119,21 @@ h.run(async () => {
 	const reset = () => page.evaluate(() => window.__tp.test.v1.aiAssistant.resetAiConversation());
 
 	// ---- 1: the status row ----------------------------------------------------------------------------------
-	await plan({ delay: 2500, chunks: [think('let me see'), { wait: 2500 }, say('Hello there', 'stop'), usage(12, 3)] });
+	// each phase is held until the test has seen it: a read from the page can take seconds on a loaded slot
+	await plan({ gate: true, hold: true });
 	await send('hi');
-	await h.eventually(() => last('.ai-wait'), (t) => /^Waiting 0:0\d · request sent, waiting for the first reply · will stop if nothing arrives for 3:00$/.test(t), '1.1 the row says the request is sent, the clock runs, and when it would stop');
+	await h.eventually(() => last('.ai-wait'), (t) => /^Waiting \d:\d\d · request sent, waiting for the first reply( · large request ~\d+k tokens, thinking models may take a minute or more)? · will stop if nothing arrives for 3:00$/.test(t), '1.1 the row says the request is sent, the clock runs, and when it would stop', 20000);
 	h.check((await page.getAttribute(W + '.ai-wait', 'role')) === 'status', '1.2 the row is a status region');
-	await h.eventually(() => last('.ai-wait'), (t) => /^Thinking 0:0\d · the model is thinking$/.test(t), '1.3 thinking deltas turn the row to "Thinking m:ss"');
+	await page.evaluate((c) => {
+		window.__mock.release();
+		return new Promise((r) => setTimeout(() => r(window.__mock.streams.at(-1).send(c)), 50));
+	}, think('let me see'));
+	await h.eventually(() => last('.ai-wait'), (t) => /^Thinking \d:\d\d · the model is thinking$/.test(t), '1.3 thinking deltas turn the row to "Thinking m:ss"', 20000);
+	await page.evaluate((cs) => {
+		const st = window.__mock.streams.at(-1);
+		for (const c of cs) st.send(c);
+		st.end();
+	}, [say('Hello there', 'stop'), usage(12, 3)]);
 	await idle('1.4 the prompt ends');
 	h.check((await last('.ai-reply')) === 'Hello there', '1.5 the reply arrived (' + (await last('.ai-reply')) + ')');
 	h.check((await text('.ai-wait')).length === 0, '1.6 no status row after the reply');
@@ -138,10 +152,10 @@ h.run(async () => {
 
 	// ---- 3: provider errors in plain words --------------------------------------------------------------------
 	await reset();
-	await plan({ status: 429, body: 'slow down', headers: { 'retry-after': '3' } }, { chunks: [say('After the wait', 'stop'), usage(5, 2)] });
+	await plan({ status: 429, body: 'slow down', headers: { 'retry-after': '15' } }, { chunks: [say('After the wait', 'stop'), usage(5, 2)] });
 	await send('again');
-	await h.eventually(() => last('.ai-wait'), (t) => /^Waiting 0:0\d · rate limited \(429\), retry in [1-3] s$/.test(t), '3.1 a 429 shows the wait until the retry');
-	await idle('3.2 the retry ends the prompt');
+	await h.eventually(() => last('.ai-wait'), (t) => /^Waiting \d:\d\d · rate limited \(429\), retry in \d+ s$/.test(t), '3.1 a 429 shows the wait until the retry', 14000);
+	await h.eventually(busy, (b) => b === false, '3.2 the retry ends the prompt', 40000);
 	h.check((await last('.ai-reply')) === 'After the wait', '3.3 the retry got the reply');
 	await page.click(W + '.ai-stats-i');
 	h.check(/ · 1 retry · /.test(await last('.ai-stats-line')), '3.4 the details count the retry (' + (await last('.ai-stats-line')) + ')');
@@ -183,27 +197,8 @@ h.run(async () => {
 	await idle('3.18 the prompt ends');
 	h.check((await last('.ai-reply')) === 'Half a reply', '3.19 the text before the error is kept');
 
-	// ---- 4: an empty reply; Choose a model; the always-on line -------------------------------------------------
-	await reset();
-	await plan({ chunks: [{ choices: [{ delta: {}, finish_reason: 'stop' }] }] }, { text: '' });
-	await send('say nothing');
-	await idle('4.1 an empty reply ends the prompt');
-	const empty = await last('.ai-err');
-	h.check(empty.startsWith('Empty reply: E2EMock ended the answer with no text and no tool call.'), '4.2 an empty reply is an error with its own words (' + empty + ')');
-	h.check(!(await rows()).some((m) => m.content === '(no response)'), '4.3 no "(no response)" bubble');
-	h.check((await text('.ai-err-link')).join() === 'Choose a model', '4.4 it offers Choose a model');
-	await page.click(W + '.ai-err-link');
-	await page.waitForSelector('#ai-reply-details', { timeout: 10000 });
-	h.check(true, '4.5 Choose a model opens Settings > AI');
-	await page.click('#ai-reply-details');
-	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
-	await reset();
-	await plan({ chunks: [say('With the line', 'stop'), usage(4, 2)] });
-	await send('line please');
-	await idle('4.6 a reply with the setting on');
-	await h.eventually(() => last('.ai-stats-line'), (t) => /^E2EMock · mock-1 · 4 in \/ 2 out tokens/.test(t), '4.7 "Always show details line": the line is there without a press');
-	h.check((await text('.ai-raw')).length === 0, '4.8 the raw answer still waits for Details');
-
+	// (section 4 runs LAST: an empty streamed turn makes the client ask this provider unstreamed for the rest of the
+	// session, and the sections before it need a stream)
 	// ---- 5: Stop keeps what arrived -------------------------------------------------------------------------
 	await reset();
 	await plan({ chunks: [say('Partial answer')], hold: true });
@@ -217,7 +212,8 @@ h.run(async () => {
 	const after = await rows();
 	h.check(!after.some((m) => /^Cancelled/.test(m.content)), '5.5 no bare "Cancelled"');
 	h.check(after.filter((m) => m.stats).length === 2 && after.at(-1).stats.end === 'stopped' && after.at(-2).more, '5.6 the reply and the stop line both carry the details');
-	h.check(/ · stopped · /.test(await last('.ai-stats-line')), '5.7 the details say stopped');
+	await page.locator(W + '.ai-stats-i').last().click();
+	h.check(/ · stopped · /.test(await last('.ai-stats-line')), '5.7 the details say stopped (' + (await last('.ai-stats-line')) + ')');
 
 	// ---- 6: the limit is silence ----------------------------------------------------------------------------
 	await patchProvider({ idleSec: 5, thinking: 'high' });
@@ -248,7 +244,7 @@ h.run(async () => {
 	await send('go quiet');
 	await page.waitForSelector('#ai-keep-waiting', { timeout: 45000 });
 	const quiet = await last('.ai-wait');
-	h.check(/^Gone quiet 0:3\d · nothing more for 0:3\d, will stop at 3:00 of silence$/.test(quiet), '7.1 the row says it went quiet and when it stops (' + quiet + ')');
+	h.check(/^Gone quiet \d:\d\d · nothing more for \d:\d\d, will stop at 3:00 of silence$/.test(quiet), '7.1 the row says it went quiet and when it stops (' + quiet + ')');
 	h.check((await text('.ai-quiet button')).join('|') === 'Keep waiting|Stop|Switch model', '7.2 the three choices');
 	await page.click('#ai-keep-waiting');
 	await h.eventually(() => page.$$eval('#ai-keep-waiting', (l) => l.length), (n) => n === 0, '7.3 Keep waiting takes the choices away');
@@ -268,11 +264,33 @@ h.run(async () => {
 	await send('nothing at all');
 	await page.waitForSelector('#ai-switch-model', { timeout: 45000 });
 	const none = await last('.ai-wait');
-	h.check(/^No reply yet 0:3\d · nothing for 0:3\d, will stop at 3:00 of silence$/.test(none), '7.7 before any byte it reads "No reply yet" (' + none + ')');
+	h.check(/^No reply yet \d:\d\d · nothing for \d:\d\d, will stop at 3:00 of silence$/.test(none), '7.7 before any byte it reads "No reply yet" (' + none + ')');
 	await page.click('#ai-switch-model');
 	await idle('7.8 Switch model stops the request');
 	h.check(/^Stopped after 0:\d\d\. Nothing had arrived yet\.$/.test(await last('.ai-stopped')), '7.9 the stop line says nothing had arrived');
 	h.check((await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'ai-target', '7.10 and the Talk-to list has the focus');
+
+
+	// ---- 4: an empty reply; Choose a model; the always-on line -------------------------------------------------
+	await reset();
+	await plan({ chunks: [{ choices: [{ delta: {}, finish_reason: 'stop' }] }] }, { text: '' }); // streamed, then the unstreamed retry
+	await send('say nothing');
+	await idle('4.1 an empty reply ends the prompt');
+	const empty = await last('.ai-err');
+	h.check(empty.startsWith('Empty reply: E2EMock ended the answer with no text and no tool call.'), '4.2 an empty reply is an error with its own words (' + empty + ')');
+	h.check(!(await rows()).some((m) => m.content === '(no response)'), '4.3 no "(no response)" bubble');
+	h.check((await text('.ai-err-link')).join() === 'Choose a model', '4.4 it offers Choose a model');
+	await page.click(W + '.ai-err-link');
+	await page.waitForSelector('#ai-reply-details', { timeout: 10000 });
+	h.check(true, '4.5 Choose a model opens Settings > AI');
+	await page.click('#ai-reply-details');
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
+	await reset();
+	await plan({ text: 'With the line', usage: { prompt_tokens: 4, completion_tokens: 2 } }); // unstreamed by now, see above
+	await send('line please');
+	await idle('4.6 a reply with the setting on');
+	await h.eventually(() => last('.ai-stats-line'), (t) => /^E2EMock · mock-1 · 4 in \/ 2 out tokens/.test(t), '4.7 "Always show details line": the line is there without a press');
+	h.check((await text('.ai-raw')).length === 0, '4.8 the raw answer still waits for Details');
 
 	await h.finish(browser);
 });

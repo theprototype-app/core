@@ -40,6 +40,10 @@
 	import { openSettingsAt } from '$lib/settings/openSettingsAt.js';
 	/** 197-chat-wait: rows whose Details are open (the line, and the provider's raw answer) */
 	let statsOpen = $state<Record<number, boolean>>({});
+	// the open ones are kept by row number: a new or restored conversation starts with all of them closed
+	$effect(() => {
+		if ($aiMessages.length === 0) statsOpen = {};
+	});
 	/** an error that names a retired model: the model list is the provider's row in Settings ▸ AI */
 	const chooseModel = () => void openSettingsAt('ai');
 	/** "Switch model" on a silent request: stop it (what arrived is kept) and hand over the Talk-to list; with one

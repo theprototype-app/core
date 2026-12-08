@@ -73,13 +73,17 @@ export function nearNames(group, ref) {
 }
 
 /**
- * THE sentence for a reference nothing answers. Without near names it is the bare clause, so a caller that
- * prefixes its field ("parentUuid: ...") or the value reads naturally.
- * @param {any} group @param {any} ref @param {{list?: string}} [opts] list = the listing tool's name as the caller sees it
+ * THE sentence for a reference nothing answers: it quotes what was sent (60 characters of it), points at the listing
+ * and gives the near names. `bare` leaves the quote out, for a caller whose own words already hold the value.
+ * @param {any} group @param {any} ref @param {{list?: string, bare?: boolean}} [opts] list = the listing tool's name as the caller sees it
  */
 export function noObject(group, ref, opts) {
-	const near = nearNames(group, typeof ref === 'string' ? ref : '');
-	return 'no object with that uuid or name (' + (opts?.list ?? LIST) + ' lists them' + (near.length ? '; near names: ' + near.map((n) => '"' + n + '"').join(', ') : '') + ')';
+	const want = typeof ref === 'string' ? ref.trim() : '';
+	const near = nearNames(group, want);
+	return (
+		'no object ' + (want && !opts?.bare ? '"' + want.slice(0, 60) + '" ' : '') + 'has that uuid or name (' + (opts?.list ?? LIST) + ' lists them' +
+		(near.length ? '; near names: ' + near.map((n) => '"' + n + '"').join(', ') : '') + ')'
+	);
 }
 
 /** @param {string} want @param {any[]} pick */

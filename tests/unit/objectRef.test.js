@@ -55,11 +55,13 @@ describe('objectRef: one reading of an object field (AGEN-05)', () => {
 		expect(nodeOfRef(s, 'Hand').uuid).toBe(U2);
 	});
 	it('nothing answers: the one sentence, with the near names', () => {
-		expect(/** @type {any} */ (findRef(g, 'table')).error).toBe('no object with that uuid or name (list_scene lists them; near names: "Table")');
-		expect(noObject(g, 'Chiar')).toBe('no object with that uuid or name (list_scene lists them; near names: "Chair")');
-		expect(noObject(g, 'zzzzzz')).toBe('no object with that uuid or name (list_scene lists them)');
-		expect(noObject(g, U1.replace(/1/g, '9'))).toBe('no object with that uuid or name (list_scene lists them)');
-		expect(noObject(g, 'x', { list: 'scene {list}' })).toBe('no object with that uuid or name (scene {list} lists them)');
+		expect(/** @type {any} */ (findRef(g, 'table')).error).toBe('no object "table" has that uuid or name (list_scene lists them; near names: "Table")');
+		expect(noObject(g, 'Chiar')).toBe('no object "Chiar" has that uuid or name (list_scene lists them; near names: "Chair")');
+		expect(noObject(g, 'zzzzzz')).toBe('no object "zzzzzz" has that uuid or name (list_scene lists them)');
+		expect(noObject(g, 'zzzzzz', { bare: true })).toBe('no object has that uuid or name (list_scene lists them)');
+		expect(noObject(null, '')).toBe('no object has that uuid or name (list_scene lists them)');
+		expect(noObject(g, U1.replace(/1/g, '9'))).toMatch(/^no object "9{8}-[0-9-]+" has that uuid or name \(list_scene lists them\)$/);
+		expect(noObject(g, 'x', { list: 'scene {list}' })).toBe('no object "x" has that uuid or name (scene {list} lists them)');
 		expect(/** @type {any} */ (findRef(g, '')).error).toBe('name the object: its uuid (list_scene) or exact name');
 	});
 	it('near names: another case, one holding the other, a near spelling; at most three', () => {

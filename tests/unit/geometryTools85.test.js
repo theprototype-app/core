@@ -475,7 +475,7 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 	it('diorama2: a parentUuid that names nothing is an ERROR and nothing is made (it used to land at the root)', async () => {
 		const before = group.children.length;
 		const r = await call('create_mesh', { ...CUBE, parentUuid: 'nope' });
-		expect(r.error).toMatch(/parentUuid: no object with that uuid/);
+		expect(r.error).toMatch(/parentUuid: no object .*has that uuid or name/);
 		expect(group.children.length).toBe(before);
 		const t = await call('create_tube', { path: [[0, 0, 0], [0, 2, 0]], parentUuid: 'nope' });
 		expect(t.error).toMatch(/parentUuid/);

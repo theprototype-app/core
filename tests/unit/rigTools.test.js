@@ -204,7 +204,7 @@ describe('rig tool: kinds, changes, limits and atomic calls', () => {
 	it('explains every refusal in words', async () => {
 		arm();
 		const say = async (/** @type {any} */ c) => (await runRig({ action: 'set', constraints: [c] })).error;
-		expect(await say({ object: 'Nope', kind: 'limit', z: [0, 1] })).toMatch(/no object "Nope"/);
+		expect(await say({ object: 'Nope', kind: 'limit', z: [0, 1] })).toMatch(/no object "Nope" has that uuid or name/);
 		expect(await say({ object: 'Shoulder', kind: 'wiggle' })).toMatch(/kind: one of look_at, copy, parent, limit, two_bone_ik, ik_chain/);
 		expect(await say({ object: 'Shoulder', kind: 'limit' })).toMatch(/limit needs an axis/);
 		expect(await say({ object: 'Shoulder', kind: 'limit', z: [60, 0] })).toMatch(/min 60 is above max 0/);

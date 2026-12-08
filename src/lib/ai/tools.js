@@ -438,7 +438,7 @@ function nearObject(near) {
 	const group = get(objectsGroup);
 	const key = String(near.object ?? '');
 	const self = key ? (group?.getObjectByProperty('uuid', key) ?? group?.getObjectByName(key)) : null;
-	if (!self || self === group) return { error: 'near.object: no object "' + key.slice(0, 60) + '" (a uuid or exact name from ' + sayTool('list_scene') + ')' };
+	if (!self || self === group) return { error: 'near.object: ' + refProblem(key) };
 	const radius = near.radius === undefined ? 0.5 : Number(near.radius);
 	if (!Number.isFinite(radius) || radius < 0) return { error: 'near.radius: metres, 0 or more (with object: the gap; default 0.5)' };
 	group?.updateMatrixWorld(true);

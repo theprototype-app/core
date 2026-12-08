@@ -151,7 +151,7 @@ export function resolveThing(group, ref, env) {
 	const whole = findObject(group, ref);
 	const cut = whole ? -1 : ref.lastIndexOf(':');
 	const object = whole ?? (cut > 0 ? findObject(group, ref.slice(0, cut)) : undefined);
-	if (!object || object === group) return { error: '"' + ref + '": ' + noObject(group, ref) };
+	if (!object || object === group) return { error: '"' + ref + '": ' + noObject(group, ref, { bare: true }) };
 	const facts = objectFacts(object, group);
 	const name = object.name || object.type;
 	if (whole) return { facts, label: name };

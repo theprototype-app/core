@@ -168,7 +168,7 @@ sdkThing.surface = { registerThing: 'registers', onThing: 'registers', thingCoun
   import('../x').then((m) => { off = m.register(...); if (gone) off(); });`
 - A core subsystem acting FOR a module outside the api (kit entities, loaded models) records
   its undo with `trackModuleResource(moduleId, kind, undo)` from `moduleSDK.js`.
-- Debug: `__stores.moduleSDK.registrationsOf(id)` / `allRegistrations()` (live entries by
+- Debug: `__tp.test.v1.moduleSDK.registrationsOf(id)` / `allRegistrations()` (live entries by
   kind), `moduleScopeDebug()` (an installed module's tracked timers + listeners),
   `unloadModule(id)` returns what it disposed, by kind.
 - Tests: vitest `moduleLifecycle`; e2e `module-lifecycle` (the browser contract, an installed
@@ -847,7 +847,7 @@ if (api.locomotion?.boundedTeleport) {
   that group's local frame. Keep `max.y` just above the floor if box tops and ledges must
   not be landing spots.
 - `vrControls.teleportVerdict(from, to, normalY?)` (on the debug hook
-  `window.__stores.vrControls`) answers `{ok, reason}` — `ok` `steep` `outside` `off-floor`
+  `window.__tp.test.v1.vrControls`) answers `{ok, reason}` — `ok` `steep` `outside` `off-floor`
   `wall-cell` `blocked` — for your e2e; `from`/`to` are world FEET points `[x, y, z]`.
   `vrControls.teleportPreview()` reads the live arc (`{engaged, bounded, valid, reason, target}`).
 
@@ -1420,4 +1420,4 @@ the dev reload keep working on gallery installs.
 - [ ] `id` unique, node `type`s unique, version bumped on behavior changes.
 - [ ] Switch it off and on again in the Modules manager (or dev-reload it): no timer,
       listener, sound, overlay or scene object of the old instance is left, and the new one
-      works from scratch (`__stores.moduleSDK.registrationsOf(id)` is `{}` while it is off).
+      works from scratch (`__tp.test.v1.moduleSDK.registrationsOf(id)` is `{}` while it is off).

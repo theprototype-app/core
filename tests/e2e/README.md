@@ -14,8 +14,8 @@ npm run e2e -- ping drawing   # subset by name
   `C:\Windows\System32\drivers\etc\hosts`. Two-peer tests connect through the **public
   PeerJS cloud**, so they need internet and ~30-60 s per connection handshake.
   Override the URL with `APP_URL=https://localhost:5173/` for single-page suites.
-- `localStorage.debugStores = 'true'` (set by helpers) exposes `window.__stores`
-  (all stores + key modules) — the only sanctioned test API.
+- `localStorage.debugStores = 'true'` (set by helpers) exposes `window.__tp.test.v1`
+  (all stores + key modules, read-only) — the only sanctioned test API.
 - First run after new dependencies: vite re-optimizes and reloads once — rerun.
 - Never run suites in parallel (shared dev server + HMR) and never edit source files
   while a suite is running (HMR reloads the pages mid-test).

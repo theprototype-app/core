@@ -34,7 +34,7 @@ h.run(async () => {
 		}
 		return {
 			versions: w.__tp.test.versions,
-			same: t.isLocked === w.__tp.test.v1.isLocked && t.history === w.__tp.test.v1.history && t.renderSeam === w.__tp.test.v1.renderSeam,
+			same: t.isLocked === w.__tp.test.v1.isLocked && t.history === w.__tp.test.v1.history && t.renderSeam === w.__tp.test.v1.renderSeam && !('__stores' in w),
 			keys: Object.keys(t).length,
 			storeKeys: Object.keys(w.__tp?.test.v1).length,
 			frozenRoot: Object.isFrozen(w.__tp) && Object.isFrozen(w.__tp.test),
@@ -42,7 +42,7 @@ h.run(async () => {
 		};
 	});
 	h.check(facade.versions?.includes('v1'), `__tp.test lists v1 (${JSON.stringify(facade.versions)})`);
-	h.check(facade.same, 'the facade hands out the very objects __stores does (an alias, not a copy)');
+	h.check(facade.same, 'the facade hands out one stable object per hook, and the old __stores alias is gone');
 	h.check(facade.keys >= facade.storeKeys && facade.storeKeys > 400, `the facade lists every hook (${facade.keys} >= ${facade.storeKeys})`);
 	h.check(facade.frozenRoot && /read-only/.test(facade.threw), `read-only: a write throws (${facade.threw})`);
 	h.check((await T.get('isLocked')) === (await p.evaluate(() => { let v; /** @type {any} */ (window).__tp.test.v1.isLocked.subscribe((/** @type {any} */ x) => (v = x))(); return v; })), 'h.t(page).get reads a store through the facade');

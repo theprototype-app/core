@@ -27,6 +27,10 @@
 // for a tier that runs it (helpers.cjs SECTION_TIERS); a missing fixture is h.fixtureMissing. So every other skip
 // line is flagged wherever it sits: `console.log('SKIP ...')`, a skip dressed as a check (`h.check(true, 'SKIPPED
 // ...')`), a `NO VERDICT` line; and a sectionNotRun whose tier literal is not a tier. Pragma `skip-ok` as above.
+//
+// Rule stores-alias (20-test-tidy, 1.98): `window.__stores` is gone; a suite reads the app through the test facade
+// `window.__tp.test.v1` (helpers.cjs h.t(page)). A `<expr>.__stores` member read is flagged; move it with
+// `node scripts/e2e-facade-codemod.cjs --write <file>`. The word in a comment or a string is left alone.
 //   node scripts/check-e2e.cjs [file.cjs ...]   (default: tests/e2e/**/*.cjs)
 //   node scripts/check-e2e.cjs --self-test      (the counterfactuals: an unscoped line / a green skip is flagged)
 const fs = require('fs');
@@ -240,6 +244,18 @@ function scanSections(text, tiers = sectionTiers()) {
 }
 
 /** the counterfactual: each old shape is flagged, each right shape is not @returns {boolean} */
+/** `<expr>.__stores` member reads outside comments (the alias went in 1.98).
+ * @param {string} text @returns {{ line: number, what: string }[]} */
+function scanAlias(text) {
+	/** @type {{ line: number, what: string }[]} */
+	const out = [];
+	uncomment(text).split('\n').forEach((l, i) => {
+		const m = /[\w$)\]]\??\.__stores\b/.exec(l);
+		if (m) out.push({ line: i + 1, what: l.trim().slice(0, 80) });
+	});
+	return out;
+}
+
 function skipSelfTest() {
 	const bad = [
 		// scene-load before this lane: SKIP + a hand-printed ALL PASS + return
@@ -305,10 +321,12 @@ function main() {
 		console.log(`check:e2e self-test: ${copy.length} toast strings; unscoped probe flagged ${b.length}/3, scoped probe flagged ${g.length}/0`);
 		for (const x of b) console.log(`  flagged line ${x.line}: "${x.words}"`);
 		const skipsOk = skipSelfTest();
-		process.exit(b.length === 3 && g.length === 0 && skipsOk ? 0 : 1);
+		const al = scanAlias("const s = window.__stores;\nawait p.evaluate(() => w?.__stores.history.undo());\n// the __stores hook\nconst t = window.__tp.test.v1;\n");
+		console.log(`check:e2e self-test: removed-alias probe flagged ${al.length}/2`);
+		process.exit(b.length === 3 && g.length === 0 && skipsOk && al.length === 2 ? 0 : 1);
 	}
 	const files = args.length ? args.map((a) => path.resolve(a)) : walk(path.join(ROOT, 'tests', 'e2e'), /\.cjs$/);
-	let n = 0, k = 0, q = 0;
+	let n = 0, k = 0, q = 0, a = 0;
 	/** section-skip lines another lane owns (claude:9 ruling, 2 Dec): reported by name, not failed; drop the entry
 	 * when that lane lands (a clean file prints a notice saying so) */
 	// (menu-on-demand's entry dropped: #815 lands its detector + skips, claude:9 S6 on #814)
@@ -322,6 +340,10 @@ function main() {
 		for (const x of scan(text, copy)) {
 			n++;
 			console.log(`${path.relative(ROOT, f)}:${x.line}: page-wide text locator on toast copy "${x.words}" (toast: "${x.toast.slice(0, 60)}")`);
+		}
+		for (const x of scanAlias(text)) {
+			a++;
+			console.log(`${path.relative(ROOT, f)}:${x.line}: stores-alias: \`${x.what}\` reads the removed window.__stores alias`);
 		}
 		// helpers.cjs owns the one legitimate 'ALL PASS' (h.finish)
 		if (path.basename(f) === 'helpers.cjs') continue;
@@ -349,9 +371,10 @@ function main() {
 	if (n) console.log(`\ncheck:e2e: ${n} unscoped toast locator(s) — the words are also in the sr-only live region; use h.toast(page, text) / h.toastShown(page, text), or \`toast-scope-ok\` on the line when the page is meant`);
 	if (k) console.log(`\ncheck:e2e: ${k} green skip(s) — a missing fixture, build or env proved nothing: h.fixtureMissing('<what>') (FIXTURE MISSING, rc 2), or \`skip-ok\` on the line when it is meant`);
 	if (q) console.log(`\ncheck:e2e: ${q} section skip(s) not in the helper form — one rule for all (claude:9 1 Dec): h.sectionNotRun('<what>', '<tier>', why) for a section another tier runs, h.fixtureMissing('<what>') for a missing fixture, or \`skip-ok\` on the line when it is meant`);
-	if (n || k || q) process.exit(1);
-	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings, no green skip, no section skip outside h.sectionNotRun)`);
+	if (a) console.log(`\ncheck:e2e: ${a} read(s) of the removed window.__stores alias: node scripts/e2e-facade-codemod.cjs --write <file> moves them to window.__tp.test.v1`);
+	if (n || k || q || a) process.exit(1);
+	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings, no green skip, no section skip outside h.sectionNotRun, no __stores read)`);
 }
 
 if (require.main === module) main();
-module.exports = { toastCopy, scan, scanSkips, scanSections };
+module.exports = { toastCopy, scan, scanSkips, scanSections, scanAlias };

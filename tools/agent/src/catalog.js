@@ -8,11 +8,16 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { readFileSync } from 'node:fs';
+import { helpCall, sayToolNames, withAnswerFields, resolveFamilyCall, audienceOf, permissionOf } from './connectorCalls.js';
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
+// 2.0 AGEN-41: the call resolver and the name rewrite live in connectorCalls.js (import-free, so another runtime can
+// take the file as it is); the names stay exported here
+export { helpCall, sayToolNames, withAnswerFields, resolveFamilyCall, audienceOf, permissionOf };
+
 export const CATALOG_FORMAT = 2;
 
 /** @typedef {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>} FamilyTable */
@@ -281,10 +286,18 @@ export function guidanceGaps(catalog) {
 	return lines.filter((l) => !catalog.tools.some((t) => String(t.description ?? '').includes(l)));
 }
 
+/** a mark table in name order; with `known`, a row for a tool the catalog does not have fails the generator
+ * @param {Record<string, any>} marks @param {Set<string> | null} known */
+function sortedMarks(marks, known) {
+	const stray = known ? Object.keys(marks).filter((n) => !known.has(n)) : [];
+	if (stray.length) throw new Error('a permission row for a tool that does not exist (src/lib/agent/toolMarks.js): ' + stray.join(', '));
+	return Object.fromEntries(Object.keys(marks).sort().map((n) => [n, marks[n]]));
+}
+
 /**
  * Host tools (tpAgent.tools()'s shape) → the static catalog.
  * @param {any[]} hostTools
- * @param {{provenance?: Record<string, any>, connectorExcluded?: string[], families?: Record<string, Record<string, string>>, batch?: Record<string, string>}} [opts]
+ * @param {{provenance?: Record<string, any>, connectorExcluded?: string[], families?: Record<string, Record<string, string>>, batch?: Record<string, string>, audience?: Record<string, string>, permission?: Record<string, any>}} [opts]
  * families + batch = the app's own table (src/lib/agent/toolFamilies.js; AGEN-40), else the committed catalog's
  * @returns {{format: number, generator: Record<string, any>, instructions: string, tools: {name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]}}
  */
@@ -306,6 +319,10 @@ export function buildCatalog(hostTools, opts = {}) {
 		instructions: connectorInstructions(tools.map((t) => t.name)),
 		// mcp-fix: what the connector leaves out, on purpose (core's CONNECTOR_BLOCKED_TOOLS); the Worker checks against it
 		...(opts.connectorExcluded ? { connectorExcluded: [...opts.connectorExcluded].sort() } : {}),
+		// 2.0 AGEN-42: who each tool is for, when not the connector (`agent page`, `local`); the app's toolMarks.js
+		...(opts.audience ? { audience: sortedMarks(opts.audience, null) } : {}),
+		// 2.0 AGEN-49: what a call needs from the person, when not `free` (`ask once`, `prepare only`, or {default, cases})
+		...(opts.permission ? { permission: sortedMarks(opts.permission, new Set(tools.map((t) => t.name))) } : {}),
 		tools,
 		// 85a TB: what the claude.ai connector lists — the same tools, with the 85 ones grouped into families
 		...(connector ? { connector } : {})
@@ -479,28 +496,6 @@ export function sayFamilyNames(text, table = CONNECTOR_FAMILIES) {
 }
 
 /**
- * mcp-diorama2 (item 4) — THE ONE REWRITE RULE for "a fine tool name in a text → the connector's family wording",
- * shared by the catalog (descriptions) and the Worker (tool results; cloud worker-mcp/src/catalog.js keeps a copy and
- * a test pins the two). The 1.60 rewrite replaced every WORD that is also a tool name, so status answered a key named
- * "run {action: 'logs'}" and a tip said "a campfire with run {action: 'logs'}". It touches TOOL REFERENCES only:
- *   - a name with an underscore (set_geometry, create_mesh) is an identifier, never English — rewritten in prose;
- *   - a one-word name (logs, scatter, terrain, water, prefab) is rewritten only written as code: `logs`;
- *   - never a JSON key ("logs": …) and never a JSON string that IS the name ("tool": "create_mesh" is data).
- * @param {string} text @param {Map<string, string>} say fine name → wording
- */
-export function sayToolNames(text, say) {
-	if (!say.size) return text;
-	const re = new RegExp('\\b(' + [...say.keys()].sort((a, b) => b.length - a.length).join('|') + ')\\b', 'g');
-	return text.replace(re, (m, _name, at, whole) => {
-		const before = whole[at - 1];
-		const after = whole[at + m.length];
-		if (before === '"' && after === '"') return m; // a JSON key or a value that is exactly the name: data
-		if (!m.includes('_') && !(before === '`' && after === '`')) return m; // an English word
-		return say.get(m) ?? m;
-	});
-}
-
-/**
  * The connector's view of the catalog: standalone tools as they are, family members replaced by their family
  * (at the first member's place). Throws when a tool is in no list — the budget rule.
  * @param {{name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]} plain annotated, before guidance
@@ -584,9 +579,6 @@ export function compactView(fine) {
 	const v = connectorView(plain, loose);
 	return { tools: v.tools, families: v.families };
 }
-
-/** the call that answers a tool's full text (107 T0) @param {string} tool @param {string} [action] */
-export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + '"' + (action ? ', "action": "' + action + '"' : '') + '}';
 
 /**
  * 107 T0 — consent sentences are never shortened: every sentence of a tool's own description that tells the agent
@@ -730,42 +722,6 @@ function familyTool(family, f, actions, batch = null, say = sayFamilyNames) {
 		openWorldHint: all.some(([, t]) => t.annotations.openWorldHint === true)
 	};
 	return { name: family, title: f.title, description, inputSchema: { type: 'object', properties, ...(batch ? {} : { required: ['action'] }) }, annotations };
-}
-
-/**
- * mcp-diorama2 (item 17) — the question's fields travel with the action's object: an agent repeats
- * {action: 'sky', sky: {…}, confirmId, wait} as the needsConfirm note says, and keeping only `sky` dropped the
- * confirmId, so every repeat opened a NEW question and the host's Allow never reached the call.
- * @param {any} inner @param {any} args
- */
-export function withAnswerFields(inner, args) {
-	const out = { ...inner };
-	// fw-mcp-enhance M1: `verbose` (the full changed block) is written beside the action too
-	for (const k of ['confirmId', 'wait', 'verbose']) if (args?.[k] !== undefined && out[k] === undefined) out[k] = args[k];
-	return out;
-}
-
-/**
- * The Worker's half, kept here so core's unit tests cover it with the same tables: a family call → the fine tool
- * and its arguments. A missing per-action object falls back to the call's other fields (a model that flattened them).
- * @param {Record<string, Record<string, string>>} families @param {string} name @param {any} args
- * @returns {{tool: string, args: any} | {error: string} | null} null = not a family
- */
-export function resolveFamilyCall(families, name, args) {
-	const actions = families?.[name];
-	if (!actions) return null;
-	// mcp-shapes: a batch is called with its list and no action (create_shape {shapes: [...]})
-	const batchKey = typeof args?.action !== 'string' ? Object.keys(actions).find((k) => Array.isArray(args?.[k])) : undefined;
-	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey], ...(args.verbose === true ? { verbose: true } : {}) } };
-	const action = typeof args?.action === 'string' ? args.action : '';
-	const tool = actions[action];
-	// 107-int-2 (claude:9 Q5): the refusal names the help call; the Worker's resolveCall says the same, word for word
-	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
-	const inner = args[action];
-	if (inner && typeof inner === 'object' && !Array.isArray(inner)) return { tool, args: withAnswerFields(inner, args) };
-	const { action: _a, ...rest } = args;
-	for (const a of Object.keys(actions)) delete rest[a];
-	return { tool, args: rest };
 }
 
 /**

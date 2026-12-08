@@ -2,7 +2,7 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, LIKE_FIELDS, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, LIKE_FIELDS, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, audienceOf, permissionOf, familyTable, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
@@ -263,7 +263,37 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	// the committed catalog: the budget, and the contract (rule 5: nothing removed or renamed)
 	const v = committed.connector;
 	const fineBy = new Map(committed.tools.map((/** @type {any} */ t) => [t.name, t]));
-	const out = new Set([...(committed.connectorExcluded ?? []), 'generate_mesh', 'connect']);
+	// 2.0 AGEN-42: what the connector does not list is every tool with an audience mark; no list of its own here
+	const out = new Set(Object.keys(committed.audience ?? {}));
+	check('AGEN-42: the audience marks are the excluded tools + generate_mesh, each `agent page` or `local`', JSON.stringify([...out].sort()) === JSON.stringify([...committed.connectorExcluded, 'generate_mesh'].sort()) && Object.values(committed.audience).every((m) => m === 'agent page' || m === 'local') && audienceOf(committed, 'connect') === 'local' && audienceOf(committed, 'generate_mesh') === 'agent page' && audienceOf(committed, 'list_scene') === 'connector');
+	check('AGEN-42: no connector family reaches a marked tool', !Object.values(v.families).some((actions) => Object.values(actions).some((tool) => out.has(tool))));
+	// 2.0 AGEN-49: the permission tier per tool (the owner's tiers), read through the package
+	{
+		const perm = committed.permission ?? {};
+		const TIERS = ['free', 'ask once', 'prepare only'];
+		const tiersOf = (/** @type {any} */ row) => (typeof row === 'string' ? [row] : [row.default, ...Object.values(row.cases ?? {})]);
+		check('AGEN-49: the catalog has a permission table; every row is a tool that exists, with the three tiers only', Object.keys(perm).length > 20 && Object.entries(perm).every(([name, row]) => fineBy.has(name) && tiersOf(row).every((x) => TIERS.includes(x))));
+		check('AGEN-49: a tool with no row is free; clear_scene only prepares; this device\'s quality asks once', permissionOf(committed, 'create_objects') === 'free' && permissionOf(committed, 'clear_scene') === 'prepare only' && permissionOf(committed, 'set_quality') === 'ask once');
+		check('AGEN-49: a family is asked with its action (set_look quality / post / material)', permissionOf(committed, 'set_look', 'quality') === 'ask once' && permissionOf(committed, 'set_look', 'post') === 'prepare only' && permissionOf(committed, 'set_look', 'material') === 'free' && permissionOf(committed, 'run', 'play') === 'ask once');
+		check('AGEN-49: a tool whose calls differ answers its default, or the case asked for', permissionOf(committed, 'delete_objects') === 'free' && permissionOf(committed, 'delete_objects', 'more than 10') === 'prepare only' && permissionOf(committed, 'show') === 'ask once' && permissionOf(committed, 'show', 'publish') === 'prepare only' && permissionOf(committed, 'show', 'nothing like it') === 'ask once');
+		const asking = committed.tools.filter((/** @type {any} */ t) => JSON.stringify(t.inputSchema).includes('"confirmId"')).map((/** @type {any} */ t) => t.name);
+		check('AGEN-49: every tool that takes a confirmId has a row', asking.length > 20 && asking.every((/** @type {string} */ n) => n in perm));
+		check('AGEN-49: the marks are data beside the tools: no listed tool carries a permission or audience field', ![...committed.tools, ...v.tools].some((/** @type {any} */ t) => 'permission' in t || 'audience' in t));
+		check('AGEN-49: nothing left out of the connector is given a tier', !Object.keys(perm).some((n) => out.has(n)));
+	}
+	// 2.0 AGEN-40: the batch key is told apart from the actions
+	check('AGEN-40: connector.batch names each family\'s batch key, and the package\'s table is the catalog\'s', JSON.stringify(v.batch) === '{"create_shape":"shapes"}' && CONNECTOR_FAMILIES.create_shape.batch?.tool === v.families.create_shape.shapes && JSON.stringify(familyTable(v.families, v.batch)) === JSON.stringify(CONNECTOR_FAMILIES));
+	check('AGEN-40: buildCatalog takes the families it is handed (a family the app does not have is not listed)', (() => {
+		const { hud: _hud, ...rest } = v.families;
+		const built = buildCatalog(committed.tools.map((/** @type {any} */ t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })).filter((/** @type {any} */ t) => !Object.values(_hud).includes(t.function.name) && !BRIDGE_TOOL_NAMES.includes(t.function.name)), { connectorExcluded: committed.connectorExcluded, families: rest, batch: v.batch });
+		return !('hud' in (built.connector?.families ?? { hud: 1 })) && 'set_look' in built.connector.families;
+	})());
+	// 2.0 AGEN-41: the call half is one file another runtime can take as it is
+	{
+		const src = fs.readFileSync(new URL('../src/connectorCalls.js', import.meta.url), 'utf8');
+		check('AGEN-41: connectorCalls.js imports nothing and uses no node API', !/^\s*import\s|\brequire\(|\bprocess\.|\bBuffer\b|from\s+['"]node:/m.test(src));
+		check('AGEN-41: it holds the resolver, the name rewrite, the help call and the marks\' readers', ['resolveFamilyCall', 'sayToolNames', 'withAnswerFields', 'helpCall', 'audienceOf', 'permissionOf'].every((n) => new RegExp('^export (function|const) ' + n + '\\b', 'm').test(src)));
+	}
 	const list = v.tools.filter((/** @type {any} */ t) => !out.has(t.name));
 	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');

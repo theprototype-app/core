@@ -6,9 +6,9 @@
  * ("X is in play mode"): a viewer may play, it just cannot edit or move things */
 export const VIEWER_ALLOWED = new Set(['sent', 'info', 'ping', 'camera', 'specator', 'agentview', 'playmode']);
 /** what a player adds: being in Play and what Play itself sends — triggers, per-player variables, HUD values, game state */
-export const PLAYER_ALLOWED = new Set([...VIEWER_ALLOWED, 'nodetrigger', 'trigger', 'triggers', 'peervars', 'hudvalue', 'game', 'handmodel']);
+export const PLAYER_ALLOWED = new Set([...VIEWER_ALLOWED, 'nodetrigger', 'triggers', 'peervars', 'hudvalue', 'game', 'handmodel']);
 /** and only WHILE that player is in Play: what moves things (a grabbed or thrown body, a possessed object) */
-export const PLAYER_WHILE_PLAYING = new Set(['move', 'throw', 'possessnode', 'grabbable', 'simulate', 'transformset']);
+export const PLAYER_WHILE_PLAYING = new Set(['move', 'throw', 'simulate']);
 
 /** what any joiner sends by itself in its first seconds (its handshake pushes and its replies to our
  * full-state asks): a refusal of these is the role working, not the bot trying something, so the strip

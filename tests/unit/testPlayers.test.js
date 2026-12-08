@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LocalDataConnection, createBotPeer, LINK_TAG, HELLO_EVERY_MS, HELLO_TRIES } from '../../src/lib/testPlayers/localLink.js';
-import { botMayApply, VIEWER_ALLOWED } from '../../src/lib/testPlayers/roles.js';
+import { readFileSync } from 'node:fs';
+import { botMayApply, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '../../src/lib/testPlayers/roles.js';
 import { overlayStorage } from '../../src/lib/safeStorage.js';
 import { setFrameRefusalHandler } from '../../src/lib/peerCodec.js';
 
@@ -249,5 +250,25 @@ describe('bot hello', () => {
 			f.restore();
 			vi.useRealTimers();
 		}
+	});
+});
+
+// The role lists name WIRE message types. A string that the wire handler never dispatches (a flow node's
+// type, an old spelling) allows nothing and reads as if it did. Counterfactual: add 'transformset' back
+// to PLAYER_WHILE_PLAYING and the row is red.
+describe('every listed type is one the wire handler dispatches', () => {
+	const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+	const pluginSrc = readFileSync(new URL('../../src/lib/cloudPlugin.js', import.meta.url), 'utf8');
+	const dispatched = (/** @type {string} */ t) => new RegExp("data\\.type ?===? ?'" + t + "'").test(peerSrc);
+	const noRoles = pluginSrc.slice(pluginSrc.indexOf('const NO_ROLES_ALLOWED = new Set('));
+	const fallback = JSON.parse(noRoles.slice(noRoles.indexOf('['), noRoles.indexOf(']') + 1).replaceAll("'", '"'));
+	it.each([
+		['VIEWER_ALLOWED', [...VIEWER_ALLOWED]],
+		['PLAYER_ALLOWED', [...PLAYER_ALLOWED]],
+		['PLAYER_WHILE_PLAYING', [...PLAYER_WHILE_PLAYING]],
+		['NO_ROLES_ALLOWED', fallback]
+	])('%s', (_name, list) => {
+		expect(list.length).toBeGreaterThan(2);
+		expect(list.filter((/** @type {string} */ t) => !dispatched(t))).toEqual([]);
 	});
 });

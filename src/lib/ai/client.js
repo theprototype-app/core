@@ -107,13 +107,13 @@ export async function chatOnce(opts) {
 	let anyByte = false;
 	let quiet = false;
 	let lastByte = Date.now();
-	/** @type {string} */
+	/** @type {any} */
 	let shown = 'sent';
 	/** @type {any} */
 	let soft = null;
 	/** @type {any} */
 	let hard = null;
-	/** @param {string} phase @param {object} [more] */
+	/** @param {any} phase @param {object} [more] */
 	const phase = (phase, more) => {
 		shown = phase;
 		if (opts.onPhase) opts.onPhase(phase, phase === 'sent' ? { ...more, idleMs: hardMs } : more);
@@ -210,6 +210,7 @@ async function chatCall(opts, signal, gotByte) {
 		gotByte();
 		if (stats) {
 			addUsage(stats, json.usage);
+			stats.finish = json.choices?.[0]?.finish_reason ?? null;
 			stats.raw = redactRaw({ id: json.id, model: json.model, finish_reason: json.choices?.[0]?.finish_reason ?? null, usage: json.usage ?? null });
 		}
 		const message = (json.choices && json.choices[0] && json.choices[0].message) || {};
@@ -326,6 +327,7 @@ async function chatCall(opts, signal, gotByte) {
 	} finally {
 		if (stats) {
 			addUsage(stats, usage);
+			stats.finish = finishReason;
 			if (!errRaw) stats.raw = redactRaw({ ...head, finish_reason: finishReason, usage });
 		}
 		try {

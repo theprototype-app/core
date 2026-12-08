@@ -7,8 +7,10 @@ import { safeStorage } from '../safeStorage';
 import { registerAssistantState } from '../connector/connectorStore.js';
 
 /**
- * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary'|'stopped', content: string, streaming?: boolean, images?: {url: string, name: string}[], stats?: import('./chatWaitCore.js').ReplyStats}} UiMessage
- *   197-chat-wait: `stopped` = the line Stop leaves (what was kept); `stats` rides the LAST row of a prompt
+ * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary'|'stopped', content: string, streaming?: boolean, images?: {url: string, name: string}[], stats?: import('./chatWaitCore.js').ReplyStats, statsMore?: boolean, action?: 'models'}} UiMessage
+ *   197-chat-wait: `stopped` = the line Stop leaves (what was kept); `stats` rides EVERY reply, error and stop line of a prompt and its
+ *   last row (statsMore = a later row of the same prompt carries them too: the always-on line prints once);
+ *   `action` 'models' = an error that offers "Choose a model"
  */
 
 /** @type {import('svelte/store').Writable<UiMessage[]>} */
@@ -17,6 +19,8 @@ export const aiBusy = writable(false);
 /** Transient status while a run is in flight (reasoning models emit thinking tokens
  * for a long time before any content — without this the window looks frozen). */
 export const aiStatus = writable('');
+/** 197-chat-wait: the running request has sent nothing for 30 s — the window offers Keep waiting / Stop / Switch model */
+export const aiQuiet = writable(false);
 
 /** @type {Promise<typeof import('./assistant.js')> | null} */
 let loading = null;
@@ -92,6 +96,10 @@ export function setHandedRun(stop) {
 }
 
 /** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
+/** 197-chat-wait: "Keep waiting" — the running request's silence count starts again */
+export function keepWaitingAi() {
+	loaded?.keepWaitingAi();
+}
 export function stopAi() {
 	handedStop?.();
 	loaded?.stopAi();

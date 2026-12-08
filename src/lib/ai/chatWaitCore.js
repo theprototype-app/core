@@ -180,6 +180,7 @@ export function rateWaitMs(retryAfter, attempt, now = Date.now()) {
  * @property {number} retries
  * @property {number} errors failed tool calls + the error that ended the prompt
  * @property {'done'|'stopped'|'error'} end
+ * @property {string|null} [finish] the last response's finish reason
  * @property {string} [host] the endpoint's host (no path, no key)
  * @property {number|null} [status] the last HTTP status (null = no response at all)
  * @property {string} [raw] the provider's error body, or the last response's id / model / finish reason / usage:
@@ -236,6 +237,19 @@ export function statsLine(s) {
 	if (s.end === 'stopped') parts.push('stopped');
 	if (s.host) parts.push(s.host + (s.status ? ' (' + s.status + ')' : ''));
 	return parts.join(' · ');
+}
+
+/**
+ * A 200 that carried no text and no tool call: an error with its own words (it used to read "(no response)").
+ * @param {ReplyStats|null|undefined} s
+ */
+export function emptyReplyLine(s) {
+	const fin = s?.finish && s.finish !== 'stop' ? ' (finish reason: ' + s.finish + ')' : '';
+	const out = s?.outTokens ? ' It spent ' + thousands(s.outTokens) + ' output tokens, so it thought and then wrote nothing.' : '';
+	return (
+		'Empty reply: ' + (s?.provider || 'the provider') + ' ended the answer with no text and no tool call' + fin + '.' + out +
+		' Send it again, lower Thinking, or switch model.'
+	);
 }
 
 /**

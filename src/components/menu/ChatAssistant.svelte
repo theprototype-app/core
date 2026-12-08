@@ -35,10 +35,24 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
+	import { aiMessages, aiBusy, aiStatus, aiQuiet, keepWaitingAi, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
 	import { statsLine } from '$lib/ai/chatWaitCore.js'; // 197-chat-wait: a leaf
-	/** 197-chat-wait: rows whose details line was opened by its i (when "Reply details" is off) */
+	import { openSettingsAt } from '$lib/settings/openSettingsAt.js';
+	/** 197-chat-wait: rows whose Details are open (the line, and the provider's raw answer) */
 	let statsOpen = $state<Record<number, boolean>>({});
+	/** an error that names a retired model: the model list is the provider's row in Settings ▸ AI */
+	const chooseModel = () => void openSettingsAt('ai');
+	/** "Switch model" on a silent request: stop it (what arrived is kept) and hand over the Talk-to list; with one
+	 * provider there is nothing to switch to here, so Settings ▸ AI opens */
+	function switchModel() {
+		stopAi();
+		const pick = document.getElementById('ai-target') as HTMLSelectElement | null;
+		if (!pick || $aiProviders.length < 2) return void openSettingsAt('ai');
+		pick.focus();
+		try {
+			pick.showPicker?.();
+		} catch {}
+	}
 	import { sttConfig, sttReady } from '$lib/ai/stt';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
@@ -365,25 +379,40 @@
 							<li class="ai-note ai-stopped self-center text-center">{m.content}</li>
 						{:else if m.role === 'error'}
 							<li class="ai-msg ai-err inline-flex max-w-[90%] items-start gap-1.5 self-start">
-								<Icon name="triangle-alert" size={16} aria-hidden="true" /><span>{m.content}</span>
+								<Icon name="triangle-alert" size={16} aria-hidden="true" /><span
+									>{m.content}{#if m.action === 'models'}
+										<button type="button" class="ai-err-link" onclick={chooseModel}>Choose a model</button>{/if}</span
+								>
 							</li>
 						{/if}
 						{#if m.stats}
-							<!-- 197-chat-wait: what the prompt cost, on its last row -->
-							{#if $replyStats || statsOpen[i]}
+							<!-- 197-chat-wait: what the prompt cost. A Details button on every reply, error and stop line; the
+							     line itself always under the prompt's last row when "Always show details line" is on -->
+							{#if statsOpen[i] || ($replyStats && !m.statsMore)}
 								<li class="ai-stats self-start">
-									{statsLine(m.stats)}
-									{#if !$replyStats}<button type="button" class="ai-stats-i" aria-label="Hide reply details" onclick={() => (statsOpen[i] = false)}>×</button>{/if}
+									<span class="ai-stats-line">{statsLine(m.stats)}</span>
+									<button type="button" class="ai-stats-i" aria-expanded={!!statsOpen[i]} onclick={() => (statsOpen[i] = !statsOpen[i])}>{statsOpen[i] ? 'Hide details' : 'Details'}</button>
 								</li>
+								{#if statsOpen[i] && m.stats.raw}
+									<li class="ai-stats ai-raw-row self-start"><pre class="ai-raw" aria-label="Raw provider answer, keys removed">{m.stats.raw}</pre></li>
+								{/if}
 							{:else}
 								<li class="ai-stats self-start">
-									<button type="button" class="ai-stats-i" aria-label="Reply details" title="Reply details" onclick={() => (statsOpen[i] = true)}>i</button>
+									<button type="button" class="ai-stats-i" aria-expanded="false" onclick={() => (statsOpen[i] = true)}>Details</button>
 								</li>
 							{/if}
 						{/if}
 					{/each}
 					{#if $aiBusy && $aiStatus}
 						<li class="ai-note ai-wait self-center text-center" role="status">{$aiStatus}</li>
+					{/if}
+					{#if $aiBusy && $aiQuiet}
+						<!-- 197-chat-wait: thirty silent seconds: the person decides, nothing is cut off before the limit -->
+						<li class="ai-quiet inline-flex flex-wrap items-center justify-center gap-1.5 self-center">
+							<Button id="ai-keep-waiting" variant="outline" size="sm" onclick={keepWaitingAi}>Keep waiting</Button>
+							<Button id="ai-quiet-stop" variant="outline" size="sm" onclick={stopAi}>Stop</Button>
+							<Button id="ai-switch-model" variant="outline" size="sm" onclick={switchModel}>Switch model</Button>
+						</li>
 					{/if}
 				</ul>
 			</div>
@@ -678,8 +707,9 @@
 		padding-inline: 2px;
 	}
 	.ai-stats-i {
-		min-width: 18px;
-		height: 18px;
+		min-height: 18px;
+		padding: 0 6px;
+		margin-inline-start: 4px;
 		border-radius: 9px;
 		border: 1px solid currentColor;
 		font-size: 11px;
@@ -687,11 +717,33 @@
 		opacity: 0.75;
 		cursor: pointer;
 	}
+	.ai-stats > .ai-stats-i:first-child {
+		margin-inline-start: 0;
+	}
+	.ai-raw {
+		/* no scroller of its own: the body is capped (errorMap.redactRaw) and the message list scrolls */
+		max-width: 100%;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font-family: var(--font-mono, ui-monospace, monospace);
+		user-select: text;
+	}
+	.ai-raw-row {
+		max-width: 90%;
+	}
+	.ai-err-link {
+		text-decoration: underline;
+		cursor: pointer;
+		font: inherit;
+	}
 	@media (pointer: coarse) {
 		.ai-stats-i {
-			min-width: 32px;
-			height: 32px;
+			min-height: 32px;
+			padding: 0 12px;
 			border-radius: 16px;
+		}
+		.ai-err-link {
+			min-height: 32px;
 		}
 	}
 	/* the streaming caret: a thin bar, not a glyph */

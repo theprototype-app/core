@@ -137,6 +137,11 @@ export function splitAiImages(messages) {
 		const { streaming: _s, images: pics, ...rest } = m;
 		/** @type {any} */
 		const rec = { ...rest, content: typeof m.content === 'string' ? m.content.slice(0, 100_000) : '' };
+		// 197-chat-wait: the provider's raw answer (Details) lives for the session only, never in a saved chat
+		if (rec.stats && typeof rec.stats === 'object' && 'raw' in rec.stats) {
+			const { raw: _raw, ...stats } = rec.stats;
+			rec.stats = stats;
+		}
 		if (Array.isArray(pics) && pics.length) {
 			rec.images = [];
 			for (const p of pics) {

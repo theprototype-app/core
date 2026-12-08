@@ -13,6 +13,7 @@ import {
 	addUsage,
 	statsLine,
 	stoppedLine,
+	emptyReplyLine,
 	RATE_WAIT_MAX_MS
 } from '../../src/lib/ai/chatWaitCore.js';
 import {
@@ -22,6 +23,7 @@ import {
 	AiHttpError,
 	describeAiError
 } from '../../src/lib/ai/client.js';
+import { splitAiImages } from '../../src/lib/chat/chatSavesCore.js';
 
 describe('197 core: the status row, the waits, the details line', () => {
 	it('elapsed time is m:ss, h:mm:ss past the hour', () => {
@@ -117,6 +119,19 @@ describe('197 core: the status row, the waits, the details line', () => {
 			'Gemini · gemini-flash-latest · 2,500 in / 40 out tokens · first reply 1.4 s · total 102 s · 2 tool calls · 1 retry · 1 error · stopped'
 		);
 		expect(statsLine(null)).toBe('');
+	});
+	it('an empty reply is an error with its own words; the raw answer never goes into a saved chat', () => {
+		expect(emptyReplyLine({ ...newStats({ label: 'Gemini (Google)' }), finish: 'stop' })).toBe(
+			'Empty reply: Gemini (Google) ended the answer with no text and no tool call. Send it again, lower Thinking, or switch model.'
+		);
+		expect(emptyReplyLine({ ...newStats({ label: 'Gemini (Google)' }), finish: 'length', outTokens: 4096 })).toBe(
+			'Empty reply: Gemini (Google) ended the answer with no text and no tool call (finish reason: length). It spent 4,096 output tokens, so it thought and then wrote nothing. Send it again, lower Thinking, or switch model.'
+		);
+		const stats = { ...newStats({ label: 'Mock', baseUrl: 'https://mock.example/v1' }), status: 503, raw: '{"error":"busy"}' };
+		const { messages } = splitAiImages([{ role: 'error', content: 'busy', stats, action: 'models' }]);
+		expect(messages[0].stats).toMatchObject({ host: 'mock.example', status: 503 });
+		expect('raw' in messages[0].stats).toBe(false);
+		expect(stats.raw).toBe('{"error":"busy"}'); // the live row keeps it
 	});
 	it('Stop says what was kept, never a bare Cancelled', () => {
 		expect(stoppedLine({ text: true, toolCalls: 2, applied: 3, ms: 42000 })).toBe(

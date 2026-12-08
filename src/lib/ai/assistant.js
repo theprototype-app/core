@@ -4,11 +4,11 @@ import { showToast } from '../../stores/appStore.js';
 import { activeAiConfig } from './providers.js';
 import { explainMissing } from '../tools/toolLinks.js';
 // sk3-int: the chat client loads on the first prompt (~5 KB gz off the editor boot); the error half is a leaf
-import { describeAiError, AiHttpError } from './aiErrors.js';
+import { describeAiError, explainAiError, AiHttpError } from './aiErrors.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, setTurnPictures } from './tools.js';
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
-import { newStats, waitLine, stoppedLine } from './chatWaitCore.js'; // 197-chat-wait: a leaf
+import { newStats, waitLine, stoppedLine, emptyReplyLine } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
@@ -18,7 +18,7 @@ import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, 
 /** @typedef {import('./aiState.js').UiMessage} UiMessage */
 
 // 2.0-int: the stores live in the aiState leaf (the chat UI reads them on boot; this module loads on the first prompt)
-import { aiMessages, aiBusy, aiStatus, replySpeech, speakReplies, speaking, ttsHint } from './aiState.js';
+import { aiMessages, aiBusy, aiStatus, aiQuiet, replySpeech, speakReplies, speaking, ttsHint } from './aiState.js';
 export { aiMessages, aiBusy, aiStatus };
 // fw-voice-replies: spoken replies ride THIS lazy chunk (the build is at its file ceiling, and both boots are at their
 // size budget: a chunk of their own would be a new build file). aiState `loadSpeech()` is the one way to them; nothing
@@ -41,7 +41,15 @@ const paintWait = () => aiStatus.set(waitLine(wait, Date.now()));
 function setWait(next) {
 	if (!wait) return;
 	wait = { ...next, since: wait.since };
+	aiQuiet.set(next.phase === 'quiet');
 	paintWait();
+}
+/** the running request's own handle (client.js chatOnce fills keepWaiting while it runs) */
+/** @type {{keepWaiting?: (() => void) | null}} */
+const control = {};
+/** "Keep waiting": the silence count of the running request starts again */
+export function keepWaitingAi() {
+	if (control.keepWaiting) control.keepWaiting();
 }
 /** Full API transcript (system + user/assistant/tool turns) kept across prompts. */
 /** @type {any[]} */
@@ -291,6 +299,7 @@ export async function runPrompt(text, images = []) {
 			},
 			onPhase: (w) => setWait(w),
 			stats,
+			control,
 			onNotice: (text) => push({ role: 'tool-status', content: text }),
 			onTurnText: (text) => replaceStreaming(text),
 			onToolStart: (name, args) => {
@@ -311,7 +320,12 @@ export async function runPrompt(text, images = []) {
 			signal: controller.signal
 		});
 		endStreaming();
-		if (!result.content && !appliedCount() && !failed) push({ role: 'assistant', content: '(no response)' });
+		if (!result.content && !appliedCount() && !failed) {
+			// a 200 with no text and no tool call (Gemini does this at times): an error that says so, not "(no response)"
+			stats.end = 'error';
+			stats.errors++;
+			push({ role: 'error', content: emptyReplyLine(stats), action: 'models' });
+		}
 	} catch (error) {
 		endStreaming();
 		if (error instanceof Error && error.name === 'AbortError') {
@@ -322,23 +336,32 @@ export async function runPrompt(text, images = []) {
 		} else {
 			stats.end = 'error';
 			stats.errors++;
-			push({ role: 'error', content: pictureFailure(error, config) ?? describeAiError(error, config) });
+			const said = explainAiError(error, config);
+			push({ role: 'error', content: pictureFailure(error, config) ?? said.text, ...(said.action ? { action: said.action } : {}) });
 		}
 	} finally {
 		clearInterval(ticker);
 		wait = null;
+		aiQuiet.set(false);
 		setTurnPictures([]);
 		// the commit waits for the other writer's running call too (its log line counts the steps made while it ran);
 		// never lost: after the wait it lands anyway
 		await writerTurn(ASSISTANT_WRITER, () => closeHistoryLane(ASSISTANT_WRITER, 'AI: ' + trimmed.slice(0, 40)), { force: true });
 		const applied = appliedCount();
 		if (applied) push({ role: 'summary', content: 'Applied ' + applied + ' action(s) — undo (Ctrl+Z) reverts them together' });
-		// the prompt's details ride its last row (a reply, an error, the stop line, the summary)
+		// the prompt's details ride every reply, error and stop line of it, and its last row (the summary): each has a
+		// Details button; the always-on line prints under the last one only (statsMore on the others)
 		stats.totalMs = Date.now() - stats.t0;
 		const { t0: _t0, ...kept } = stats;
 		aiMessages.update((list) => {
-			const last = list[list.length - 1];
-			return last && last.role !== 'user' ? [...list.slice(0, -1), { ...last, stats: kept }] : list;
+			let from = list.length;
+			while (from > 0 && list[from - 1].role !== 'user') from--;
+			const last = list.length - 1;
+			return list.map((m, i) =>
+				i >= from && (i === last || m.role === 'assistant' || m.role === 'error' || m.role === 'stopped')
+					? { ...m, stats: kept, ...(i === last ? {} : { statsMore: true }) }
+					: m
+			);
 		});
 		aiStatus.set('');
 		aiBusy.set(false);

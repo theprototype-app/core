@@ -164,6 +164,54 @@ function updateOne(bridge, u) {
 	return { uuid: id, ok: true };
 }
 
+// The removal count (core #866's rule, here without its card): this engine has no page, so it cannot show the person
+// a card. Past REMOVE_N objects removed on one bridge (deleted, hidden, scaled to nothing, moved far away; what is
+// inside each counts), and for clear_scene, the call is refused whole and the answer names the browser engine.
+const REMOVE_N = 10;
+const SCALE_GONE = 0.001;
+const AWAY_M = 100;
+/** objects this bridge has removed on the agent's own word @type {WeakMap<object, number>} */
+const removed = new WeakMap();
+
+/** how many objects go: these and every known object inside one of them @param {any} bridge @param {string[]} ids */
+function countWithInside(bridge, ids) {
+	const set = new Set(ids);
+	const at = (/** @type {any} */ id) => bridge.registry.objects.get(id);
+	for (const o of bridge.registry.list())
+		for (let p = o, hops = 0; p?.parent && hops < 64; p = at(p.parent), hops++)
+			if (set.has(p.parent)) {
+				set.add(o.uuid);
+				break;
+			}
+	return set.size;
+}
+
+/** does this update_objects row take an object that is in view out of view? (as updateOne will send it) @param {any} bridge @param {any} u */
+function takesOut(bridge, u) {
+	if (!u || typeof u.uuid !== 'string') return false;
+	const now = bridge.registry.objects.get(u.uuid) || {};
+	if (now.visible === false) return false; // already out of view: nothing more goes
+	if (u.visible === false) return true;
+	if (!(u.position || u.rotation || u.scale)) return false;
+	const v3 = (/** @type {any} */ v, /** @type {number[]} */ d) => (Array.isArray(v) && v.length >= 3 ? v.slice(0, 3).map(Number) : d);
+	const tiny = (/** @type {number[]} */ s) => s.some((c) => Math.abs(c) < SCALE_GONE);
+	if (!tiny(v3(now.scale, [1, 1, 1])) && tiny(v3(u.scale, [1, 1, 1]))) return true;
+	const to = v3(u.position, [0, 0, 0]);
+	const from = v3(now.pos, [0, 0, 0]);
+	return Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) > AWAY_M;
+}
+
+/** null = within the count (and counted); else the answer: nothing was sent @param {any} bridge @param {number} n @param {boolean} [always] */
+function removalRefused(bridge, n, always) {
+	const before = removed.get(bridge) ?? 0;
+	if (!always && before + n <= REMOVE_N) {
+		if (n > 0) removed.set(bridge, before + n);
+		return null;
+	}
+	const what = always ? 'clearing the scene needs their press' : 'removing more than ' + REMOVE_N + ' objects in all (delete, hide, scale 0, move far away; ' + before + ' so far, ' + n + ' in this call) needs their press';
+	return { error: 'the wire engine cannot ask the person, and ' + what + ': nothing changed. Use the browser engine (the default: start without --engine wire).' };
+}
+
 /**
  * Execute a tool call against the bridge. Never throws.
  * @param {import('./peerBridge.js').PeerBridge} bridge
@@ -186,13 +234,19 @@ export function executeTool(bridge, name, args) {
 			case 'update_objects': {
 				const ups = Array.isArray(args?.updates) ? args.updates : [];
 				if (!ups.length) return { error: 'no updates provided' };
+				const no = removalRefused(bridge, countWithInside(bridge, ups.filter((u) => takesOut(bridge, u)).map((u) => u.uuid)));
+				if (no) return no;
 				return { updated: ups.map((u) => updateOne(bridge, u)) };
 			}
 			case 'delete_objects': {
 				const uuids = Array.isArray(args?.uuids) ? args.uuids : [];
+				const no = removalRefused(bridge, countWithInside(bridge, uuids.filter((/** @type {any} */ u) => typeof u === 'string' && !/^(joint|note|layer):/.test(u))));
+				if (no) return no;
 				for (const id of uuids) bridge.broadcast(deleteMsg(id, bridge.agentId));
 				return { deleted: uuids.length };
 			}
+			case 'clear_scene':
+				return removalRefused(bridge, 0, true);
 			case 'group_objects': {
 				const members = Array.isArray(args?.memberUuids) ? args.memberUuids : [];
 				const id = uuid();
@@ -232,6 +286,7 @@ export function systemPrompt() {
 		'Rotations are Euler radians; colors are hex like #cc4422; keep scenes human-scaled.',
 		'Primitives: ' + PRIMITIVES.join(', ') + '. Lights: ' + LIGHTS.join(', ') + '.',
 		'Call list_scene before editing existing objects and use the real uuids it returns.',
+		'Removing more than ' + REMOVE_N + ' objects in all (delete, hide, scale 0, move far away) is refused here: the wire engine cannot ask the person.',
 		'Prefer batching many objects into one create_objects call. When done, reply with a',
 		'short plain-text summary — do not narrate tool calls.'
 	].join('\n');

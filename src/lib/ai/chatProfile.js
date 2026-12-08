@@ -15,6 +15,9 @@ import {
 	fieldsOf
 } from '../../../tools/agent/src/toolProfile.js';
 import { brief, dietSchema } from '../../../tools/agent/src/listingDiet.js';
+// the per-provider choice lives in url.js (a leaf the settings panel already loads), so this module stays in the
+// assistant's own chunk and adds no build file
+export { TOOL_LIST_SETTINGS, toolListSetting, chatProfileFor } from './url.js';
 
 /** @typedef {'full' | 'compact'} ChatProfile */
 /** @typedef {{type: 'function', function: {name: string, description: string, parameters: any}}} ChatTool */
@@ -22,53 +25,11 @@ import { brief, dietSchema } from '../../../tools/agent/src/listingDiet.js';
 export const CHAT_PROFILES = /** @type {readonly ChatProfile[]} */ (
 	Object.freeze(['full', 'compact'])
 );
-/** a provider's "Tool list" setting: auto = by host (chatProfileFor) */
-export const TOOL_LIST_SETTINGS = Object.freeze(['auto', 'compact', 'full']);
 /** the budget scripts/chat-turn-size.cjs --check holds the compact first turn to (estimated tokens) */
 export const COMPACT_FIRST_TURN_TOKENS = 8000;
 export const HELP_TOOL = 'what_can_you_do';
 /** tools asked about stay listed (short) for the conversation; the oldest leaves after this many */
 export const MAX_REVEALED = 6;
-
-/** hosts whose models read the full list in one request and whose limits allow it every turn */
-const LARGE_HOSTS = Object.freeze([
-	'api.anthropic.com',
-	'api.openai.com',
-	'api.x.ai',
-	'generativelanguage.googleapis.com'
-]);
-/** the same makers' models behind a router (openrouter.ai), paid routes only */
-const LARGE_ROUTED = /^(anthropic|openai|google|x-ai)\//;
-
-/** @param {unknown} v @returns {'auto' | 'compact' | 'full'} */
-export function toolListSetting(v) {
-	return v === 'compact' || v === 'full' ? v : 'auto';
-}
-
-/**
- * The profile a provider gets: its own setting, else by host: full for the large-context hosts, compact for every
- * other one (free tiers, routers' free routes, a self-hosted or local server).
- * @param {{baseUrl?: string, model?: string, toolList?: string} | null | undefined} config @returns {ChatProfile}
- */
-export function chatProfileFor(config) {
-	const set = toolListSetting(config?.toolList);
-	if (set !== 'auto') return set;
-	let host = '';
-	try {
-		host = new URL(String(config?.baseUrl ?? '')).hostname.toLowerCase();
-	} catch {
-		host = '';
-	}
-	if (LARGE_HOSTS.includes(host)) return 'full';
-	const model = String(config?.model ?? '').toLowerCase();
-	if (
-		(host === 'openrouter.ai' || host.endsWith('.openrouter.ai')) &&
-		LARGE_ROUTED.test(model) &&
-		!model.endsWith(':free')
-	)
-		return 'full';
-	return 'compact';
-}
 
 /** the rarely used, deeply nested fields of a listed tool, listed as their bare kind (an array, an object); their
  * shape is the help tool's answer for that tool (as the connector lists create_objects: catalog.js LEAN_FIELDS) */

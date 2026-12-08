@@ -27,7 +27,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  *   create_joints / control_simulation) to this provider. Off by default —
  *   multi-step physics is hard for small local models (see the docs page).
  * @property {'auto' | 'compact' | 'full'} [toolList] 197 chat-compact: the tool list a turn sends. compact =
- *   the everyday tools plus a lookup of the rest; full = every tool; auto / unset = by host (chatProfile.js)
+ *   the everyday tools plus a lookup of the rest; full = every tool; auto / unset = by host (url.js chatProfileFor)
  * @property {string[]} [models]   model ids the endpoint reported on the last
  *   successful Test connection (GET /models) — Settings' model-picker suggestions.
  *   Persisted so the picker still works after a reload without re-fetching.

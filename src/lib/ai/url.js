@@ -80,3 +80,46 @@ export function corsHint(kind) {
 	if (kind === 'llamacpp') return 'allow this site as an origin on the llama.cpp server';
 	return 'the server must allow this site as an origin (CORS)';
 }
+
+// 197 chat-compact — which tool list the in-app assistant sends a provider (the lists themselves: chatProfile.js)
+/** a provider's "Tool list" setting: auto = by host (chatProfileFor) */
+export const TOOL_LIST_SETTINGS = Object.freeze(['auto', 'compact', 'full']);
+/** hosts whose models read the full list in one request and whose limits allow it every turn */
+const LARGE_HOSTS = Object.freeze([
+	'api.anthropic.com',
+	'api.openai.com',
+	'api.x.ai',
+	'generativelanguage.googleapis.com'
+]);
+/** the same makers' models behind a router (openrouter.ai), paid routes only */
+const LARGE_ROUTED = /^(anthropic|openai|google|x-ai)\//;
+
+/** @param {unknown} v @returns {'auto' | 'compact' | 'full'} */
+export function toolListSetting(v) {
+	return v === 'compact' || v === 'full' ? v : 'auto';
+}
+
+/**
+ * The profile a provider gets: its own setting, else by host: full for the large-context hosts, compact for every
+ * other one (free tiers, routers' free routes, a self-hosted or local server).
+ * @param {{baseUrl?: string, model?: string, toolList?: string} | null | undefined} config @returns {'full' | 'compact'}
+ */
+export function chatProfileFor(config) {
+	const set = toolListSetting(config?.toolList);
+	if (set !== 'auto') return set;
+	let host = '';
+	try {
+		host = new URL(String(config?.baseUrl ?? '')).hostname.toLowerCase();
+	} catch {
+		host = '';
+	}
+	if (LARGE_HOSTS.includes(host)) return 'full';
+	const model = String(config?.model ?? '').toLowerCase();
+	if (
+		(host === 'openrouter.ai' || host.endsWith('.openrouter.ai')) &&
+		LARGE_ROUTED.test(model) &&
+		!model.endsWith(':free')
+	)
+		return 'full';
+	return 'compact';
+}

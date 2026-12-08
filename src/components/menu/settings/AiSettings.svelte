@@ -93,7 +93,7 @@
 		aiAutoUnwrap,
 		setAiAutoUnwrap
 	} from '$lib/ai/providers';
-	import { chatProfileFor, toolListSetting } from '$lib/ai/chatProfile.js';
+	import { chatProfileFor, toolListSetting } from '$lib/ai/url.js'; // 197 chat-compact
 	// sk3-int: the chat client is loaded by the Test / model-list actions, not by the Settings boot
 	const aiClient = () => import('$lib/ai/client');
 	import {

@@ -62,10 +62,16 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {
 	const { request } = event;
-	if (request.method === 'POST' && new URL(request.url).pathname === SHARE_PATH) {
+	const url = new URL(request.url);
+	// 197: another origin (a voice or AI server on the local network, a CDN, the signalling host) is NOT
+	// re-fetched here: the browser fetches it itself. A request re-issued by a service worker is the worker's,
+	// not the page's, so Chrome on Android never shows the page its Local Network Access prompt and every
+	// LAN server answers "Could not reach". No respondWith = the default network path, prompts included.
+	if (url.origin !== self.location.origin) return;
+	if (request.method === 'POST' && url.pathname === SHARE_PATH) {
 		event.respondWith(receiveShare(request));
 		return;
 	}
-	// straight to the network — no caches.match, no caches.put
+	// same origin: straight to the network — no caches.match, no caches.put
 	event.respondWith(fetch(request));
 });

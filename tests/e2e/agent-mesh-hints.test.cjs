@@ -96,7 +96,10 @@ h.run(async () => {
 	h.check(Array.isArray(a1?.read) && a1.read.length === 2 && a1.read.some((l) => l === 'select: "top" read as {"normal":"top"}') && a1.read.some((l) => /^ops: one op read as a list of one/.test(l)), 'A1. the answer says how both were read (' + short(a1?.read) + ')');
 	const a2 = await call('edit_mesh', { object: block, select: ['top', 'bottom'], ops: [] });
 	h.check(a2?.picked?.count === 2 && /read as \[\{"normal":"top"\},\{"normal":"bottom"\}\]/.test(String(a2?.read?.[0])), 'A2. a list of words previews the union: 2 faces (' + short(a2?.error ?? { n: a2?.picked?.count, read: a2?.read }) + ')');
-	const a3 = await call('edit_mesh', { object: 'block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
+	// the name in another case is not the exact name: refused with the uuid to pass, nothing changed
+	const a3c = await call('edit_mesh', { object: 'block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
+	h.check(/is the object's name; pass its uuid/.test(String(a3c?.error)) && String(a3c?.error).includes(block), 'A3. the name in another case is refused and names the uuid (' + short(a3c?.error ?? 'ran') + ')');
+	const a3 = await call('edit_mesh', { object: 'Block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
 	// AGEN-05: an object field takes the object's uuid or its exact name (one object has it), so the call runs
 	h.check(a3?.updated?.[0]?.ok === true, 'A3. the object by name runs: the name is read as its uuid (' + short(a3?.error ?? 'ok') + ')');
 	const m3 = await mesh(page, block);

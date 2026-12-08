@@ -3509,7 +3509,7 @@ let queryScatterAsked = false;
  * the query world, built and brought up to date here at most once a frame. Null when no world exists anywhere.
  * The walker and the built-in flier ask through this; `ask: false` (a pack door's leaf) reads it without
  * creating or keeping it. @param {{ask?: boolean}} [opts]
- * @returns {{world: any, RAPIER: any, steps: number, query?: boolean} | null}
+ * @returns {{world: any, RAPIER: any, steps: number, query?: boolean, solid?: (collider: any) => boolean} | null}
  */
 export function playerWorldRuntime(opts = {}) {
 	if (world && RAPIER) {

@@ -30,7 +30,7 @@ export const DEFAULT_GRAVITY = -9.81;
 /** The shipped default state — anything equal to this writes NO `physics` key
  * into a save, so an older build sees exactly the file it wrote before. */
 /** 197-int: where a walker's shown feet (and so its eye) stand: see `play.feet` in normalizeScenePhysics */
-export const PLAY_FEET = Object.freeze(['capsule', 'ground']);
+export const PLAY_FEET = ['capsule', 'ground'];
 export const DEFAULT_SCENE_PHYSICS = Object.freeze({
 	gravity: DEFAULT_GRAVITY,
 	ground: { enabled: true, height: 0, friction: 0.6, restitution: 0 },

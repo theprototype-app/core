@@ -70,6 +70,9 @@ function authHeaders(config) {
 	return h;
 }
 
+/** how long an error response's body is read before the status alone is the error */
+const ERROR_BODY_MS = 3000;
+
 /**
  * One streamed chat-completions call. Accumulates assistant text (via onDelta) and
  * tool_calls (index-keyed — providers stream `function.arguments` in fragments).
@@ -100,9 +103,6 @@ function authHeaders(config) {
  *   self-hosted servers only parse tool calls correctly when NOT streaming
  * @returns {Promise<{content: string, toolCalls: ToolCall[], finishReason: string|null, fromText: boolean}>}
  */
-/** how long an error response's body is read before the status alone is the error */
-const ERROR_BODY_MS = 3000;
-
 export async function chatOnce(opts) {
 	const { config, signal, stream = true } = opts;
 	// 197-chat-wait: THE IDLE WAIT. A limit never cuts a model off mid-thinking: the clock is the time since the LAST

@@ -15,23 +15,23 @@ import {
 	redactRaw
 } from '../../src/lib/ai/errorMap.js';
 
-const GROQ = {
+const GROQ = /** @type {any} */ ({
 	baseUrl: 'https://api.groq.com/openai/v1',
 	model: 'qwen/qwen3.8-27b',
 	label: 'Groq'
-};
-const GEMINI = {
+});
+const GEMINI = /** @type {any} */ ({
 	baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
 	model: 'gemini-2.0-flash-exp',
 	label: 'Gemini (Google)'
-};
-const OPENAI = { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', label: 'OpenAI' };
-const ANTHROPIC = {
+});
+const OPENAI = /** @type {any} */ ({ baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', label: 'OpenAI' });
+const ANTHROPIC = /** @type {any} */ ({
 	baseUrl: 'https://api.anthropic.com/v1',
 	model: 'claude-3-sonnet-20240229',
 	label: 'Anthropic'
-};
-const LOCAL = { baseUrl: 'http://localhost:8000/v1', model: 'qwen', label: 'My vLLM' };
+});
+const LOCAL = /** @type {any} */ ({ baseUrl: 'http://localhost:8000/v1', model: 'qwen', label: 'My vLLM' });
 
 /** the owner's screen, verbatim: the body is cut off after "Requested 8" */
 const GROQ_413_CUT =

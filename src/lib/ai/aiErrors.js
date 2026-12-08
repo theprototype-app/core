@@ -8,9 +8,10 @@ import { normalizeEndpointUrl, serverKind } from './url.js'; // fix-batch-2: a l
 /** 197-chat-wait: the provider error tables (errorMap.js) are handed in by the chat client when it loads, never
  * imported here: this file is in the play boot (through stt.js) and the tables are not worth 4 KB there. Before the
  * client has loaded, an error reads with the plain hints below.
- * @type {null | ((x: any) => {id: string, text: string, action?: 'models'} | null)} */
+ * @type {ErrorMapper | null} */
 let mapProviderError = null;
-/** @param {typeof mapProviderError} fn */
+/** @typedef {(x: any) => {id: string, text: string, action?: 'models'} | null} ErrorMapper */
+/** @param {ErrorMapper | null} fn */
 export function setErrorMapper(fn) {
 	mapProviderError = fn;
 }

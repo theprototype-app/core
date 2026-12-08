@@ -1256,9 +1256,11 @@ const nestedWords = (list) =>
  * history entry of its own here (stopSimulation's transformSet matches manual
  * behavior — undoing the AI batch never stops a running sim).
  * @param {any} args {action: 'start'|'stop'|'pause'|'resume'|'reset'}
+ * @param {{sayTool: (t: string) => string}} [ctx] a relayed caller's own listing (callListing); none = this page's
  * @returns {Promise<any>}
  */
-export async function controlSimulationTool(args) {
+export async function controlSimulationTool(args, ctx) {
+	const say = ctx ? ctx.sayTool : sayTool;
 	const action = String(args?.action ?? '').toLowerCase();
 	if (action === 'start') {
 		if (get(simulating)) return { simulating: true, note: 'already running' };
@@ -1271,7 +1273,7 @@ export async function controlSimulationTool(args) {
 		if (!on) {
 			if (inGroups) return { error: 'simulation did not start: ' + inGroups };
 			if (gaps.lockedOut.length) return { error: 'simulation did not start: another person is editing ' + gaps.lockedOut.join(', ') + ', and those are the only objects with dynamic physics.' };
-			return { error: 'simulation did not start — no object has dynamic physics yet (use ' + sayTool('set_physics') + ' or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };
+			return { error: 'simulation did not start — no object has dynamic physics yet (use ' + say('set_physics') + ' or a mass node first). A level of only static objects runs by itself when someone presses Play, or here once the scene has a Character Controller node.' };
 		}
 		// mcp-fix: a joint that was not built holds nothing, so never let that pass as a clean start
 		const unbuilt = unbuiltJointIds();
@@ -1295,7 +1297,7 @@ export async function controlSimulationTool(args) {
 			warnings.push(
 				others.slice(0, 8).map(said).join(', ') + (others.length > 8 ? ' and ' + (others.length - 8) + ' more' : '') +
 					(others.length > 1 ? ' have' : ' has') + ' flow motion (Spin, Orbit …) AND dynamic physics: while the simulation runs, physics moves ' +
-					(others.length > 1 ? 'them' : 'it') + ' and the flow motion is paused. To see the flow motion, stop the simulation (flows run without it), or ' + sayTool('set_physics') + ' mode "static" (it then moves as a kinematic platform that pushes bodies).'
+					(others.length > 1 ? 'them' : 'it') + ' and the flow motion is paused. To see the flow motion, stop the simulation (flows run without it), or ' + say('set_physics') + ' mode "static" (it then moves as a kinematic platform that pushes bodies).'
 			);
 			madeBodies.overridesFlowMotion = others;
 		}

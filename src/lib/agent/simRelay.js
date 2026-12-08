@@ -17,7 +17,7 @@ import { peers } from '../../stores/appStore.js';
 import { knownRoleOf } from '$lib/cloudHooks';
 import { isAgentPeer } from '$lib/inviteStore';
 import { cleanListing } from '$lib/wireValidate';
-import { withCallerListing, noteProfileGap, callerListing } from './toolFamilies.js';
+import { callListing, noteProfileGap, callerListing } from './toolFamilies.js';
 // started as this module loads (lazily, and warmed when an agent first asks the host anything —
 // meshRelay's meshgenask), so the tool's module graph is ready before the first control_simulation;
 // a cold dev server took longer than the agent waited
@@ -95,9 +95,10 @@ export async function handleSimRelay(from, data) {
 				return;
 			}
 			// the hints in the answer are said for the asker's own tool list (strictly read; none = full wording)
-			const { value, gap } = await withCallerListing(cleanListing(data.listing), () => tools.controlSimulationTool({ action }));
-			const result = plain(value);
-			const g = gap ? { gap: true } : {};
+			// relay-listing-percall: the asker's listing travels WITH the call (never swapped into shared state)
+			const ctx = callListing(cleanListing(data.listing));
+			const result = plain(await tools.controlSimulationTool({ action }, ctx));
+			const g = ctx.gap() ? { gap: true } : {};
 			if (result.error) sendTo(from, { type: 'agentsimack', id, ok: false, error: String(result.error), ...g });
 			else sendTo(from, { type: 'agentsimack', id, ok: true, result, ...g });
 		}

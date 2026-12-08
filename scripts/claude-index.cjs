@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CLAUDE-index.md — A TABLE OF CONTENTS FOR CLAUDE.md, BY LINE.
 //
-// CLAUDE.md is ~7,000 lines (500 KB) of architecture map and gotchas, and an agent is shown only its
+// CLAUDE.md is thousands of lines of architecture map and gotchas, and an agent is shown only its
 // first screen. Nobody reads it whole, so what it knows is found by luck or by an expensive grep across
 // the whole file. The index is one line per entry — every `## ` section, every top-level `- ` bullet and
 // every bold sub-entry (`  · **…**`, `  **…**`) — with the line it starts on, so a reader greps the

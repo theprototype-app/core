@@ -10,12 +10,9 @@
 //   7  feature unused = no change: a delete of 3 and an undo_last {count: 1} with no plan run as before, no card
 // Run: e2e-slot --dev <tree> 8044 -- node tests/e2e/agent-plan-102b.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const CAP_MS = 12 * 60 * 1000;
 setTimeout(() => {
@@ -36,23 +33,6 @@ const hostNames = (page) =>
 		return (g?.children ?? []).map((c) => c.name).sort();
 	});
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 
 /** the host's real prompt, a real click @param {any} page @param {RegExp} text @param {'Allow'|'Deny'} word */

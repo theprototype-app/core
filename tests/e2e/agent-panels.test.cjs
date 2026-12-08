@@ -19,13 +19,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
-const { pathToFileURL } = require('url');
 const { AxeBuilder } = require('@axe-core/playwright');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const PIX = path.join(__dirname, 'fixtures', 'pixling');
 

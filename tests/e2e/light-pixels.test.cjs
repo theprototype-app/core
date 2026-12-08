@@ -33,7 +33,7 @@ setTimeout(() => {
 
 const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const OUT = process.env.OUT || '';
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 /** @param {string} name @param {number[]} params @param {number[]} position @param {string} [color] */
 const box = (name, params, position, color = '#c8c8c8') => ({ kind: 'primitive', primitive: 'Box', name, params, position, color });

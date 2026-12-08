@@ -24,7 +24,7 @@ const VIEW = { width: 960, height: 600 };
 const DISTANCES = [1, 20, 200];
 const SUN = [6, 8, -10];
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 /** page side: the synthetic scene + helpers on window.__t106 */
 const SETUP = () => {

@@ -12,13 +12,10 @@
 //      a late Allow applies; a history cleared without a press answers dismissed
 // Run: e2e-slot --dev <tree> 7240 -- node tests/e2e/agent-fixes-1921.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; PKH110) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36' };

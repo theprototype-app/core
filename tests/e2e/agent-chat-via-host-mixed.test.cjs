@@ -14,12 +14,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk } = require('./lib/agentBridge.cjs');
 const BASE = (process.env.APP_URL || 'https://localhost:' + (process.env.E2E_PORT || '5173')).replace(/\/$/, '');
 
 const CAP_MS = 12 * 60 * 1000;

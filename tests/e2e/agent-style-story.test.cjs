@@ -13,12 +13,9 @@
 //      what the last list made; style: null brings the keys back as written
 // Run: e2e-slot --dev <tree> 6060 -- node tests/e2e/agent-style-story.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 const read = (page, expr) =>
@@ -29,18 +26,6 @@ const read = (page, expr) =>
 const clipsOnHost = async (page, uuid) => Object.values((await read(page, 'animationPreview.animations'))?.[uuid]?.clips ?? {});
 const seqsOnHost = async (page) => Object.values((await read(page, 'sequences.sequences')) ?? {});
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 
 const CAP_MS = 12 * 60 * 1000;
@@ -48,7 +33,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-style-story passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 const SNAPPY = { format: 'tp-anim-style', version: 1, name: 'snappy cartoon', timing: { scale: 0.8 }, phases: { anticipation: { amount: 0.2, share: 0.15 }, overshoot: { amount: 0.12 }, settle: { share: 0.2, bounces: 1 } }, squash: { amount: 0.25 }, arc: { lift: 0.1 } };
 const HOP = [{ t: 0, position: [0, 0.5, 0], ease: 'anticipate' }, { t: 1, position: [2, 0.5, 0], ease: 'ease-in' }, { t: 2, position: [4, 0.5, 0] }];

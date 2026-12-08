@@ -10,13 +10,10 @@
 //   5. owner Q6a: reply {to: "chat"} asks the person who invited the agent (pending, asked); the host's card, Allow, posted
 const path = require('path');
 const { spawn } = require('child_process');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
+const { agentDir, sdk, json } = require('./lib/agentBridge.cjs');
 const cli = path.join(agentDir, 'src/cli.js');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** read a store off window.__tp.test.v1; 'mod.store' reaches into a lazily imported module */
@@ -39,7 +36,6 @@ async function startMcp(link, clientName) {
 }
 
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 async function waitJoined(client, ms = 120000) {
 	const t0 = Date.now();

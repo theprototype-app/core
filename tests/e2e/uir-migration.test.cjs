@@ -20,7 +20,7 @@ const h = require('./helpers.cjs');
 const OUT = process.env.EVIDENCE_DIR || path.join(__dirname, '..', '..', 'test-results', 'uir-migration');
 fs.mkdirSync(OUT, { recursive: true });
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const s = path.split('.').reduce((o, k) => o?.[k], window.__tp?.test.v1);

@@ -5,7 +5,7 @@
 // point and selects nothing).
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const capturing = (page) =>
 	S(page, () => new Promise((r) => window.__tp.test.v1.pathCapture.pathCaptureNode.subscribe(r)()));
 const pointCount = (page, uuid) =>

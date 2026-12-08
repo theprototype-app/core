@@ -12,12 +12,9 @@
 //      (d) describe_node_types toggleanim says what poses hold; (e) inset {distance: 0.25} on a 2 m top = 1.5 m inside
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-arrange-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one object @param {any} page @param {string} uuid */
@@ -55,23 +52,6 @@ const hostEdges = (page) =>
 		return JSON.parse(JSON.stringify((gs?.scene?.edges ?? []).map((e) => ({ s: e.source, t: e.target, h: e.targetHandle }))));
 	});
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 200);
 const near = (a, b, eps = 0.01) => Math.abs(a - b) < eps;
 
@@ -80,7 +60,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-arrange-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();

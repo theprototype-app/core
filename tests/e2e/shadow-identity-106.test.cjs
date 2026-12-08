@@ -305,7 +305,7 @@ function stillDiff(a1, a2, b1, b2) {
 	}
 	return { share: still ? n / still : 1, still: still / (a1.length / 4) };
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 h.run(async () => {
 	if (!BASE_URL) {

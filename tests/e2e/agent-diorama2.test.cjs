@@ -17,12 +17,10 @@
 // Run: e2e-slot --dev <tree> 5971 -- node tests/e2e/agent-diorama2.test.cjs
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const outDir = path.join(root, 'test-results/mcp-diorama2');
 fs.mkdirSync(outDir, { recursive: true });
@@ -73,8 +71,6 @@ async function startBridge(args, onChanged) {
 	await client.connect(transport);
 	return { client, transport };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 const near = (a, b, eps = 0.01) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
 const b64 = (s) => Buffer.from(s).toString('base64');
@@ -84,7 +80,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-diorama2 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** the host's real prompt, a real click @param {any} page @param {RegExp} text @param {string} word */
 async function answer(page, text, word) {

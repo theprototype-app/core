@@ -22,7 +22,7 @@
 // Run: APP_URL='https://localhost:7380/' npm run e2e -- connector-guide-marks
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 const marksUp = (page) => page.evaluate(() => !!document.querySelector('[data-guide-marks]'));
 const dbg = (page) => page.evaluate(() => window.__tp.test.v1.showTool.guideMarksDebug());

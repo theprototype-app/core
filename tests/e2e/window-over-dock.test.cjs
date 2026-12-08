@@ -14,7 +14,7 @@
 const h = require('./helpers.cjs');
 
 const DESK = { viewport: { width: 1440, height: 900 } };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const rectOf = (page, sel) =>
 	S(page, (sel) => {
 		const r = document.querySelector(sel).getBoundingClientRect();

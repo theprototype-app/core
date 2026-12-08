@@ -41,7 +41,7 @@ const shoot = async (page, name) => {
 
 // OPPO Find N6 folded (the touch suite's researched CSS viewport)
 const N6_FOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 380, height: 792 } };
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 async function loadScene(page, file) {
 	await page.evaluate(async (arr) => {

@@ -16,12 +16,10 @@
 // clip: rows 6, 8-11, 13 red; 12 green).
 // Run: e2e-slot --dev <tree> 6150 -- node tests/e2e/agent-build-one-call.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 async function startBridge(args, onChanged) {
@@ -36,7 +34,6 @@ async function startBridge(args, onChanged) {
 	if (process.env.AGENT_STDERR) transport.stderr?.pipe(require('fs').createWriteStream(process.env.AGENT_STDERR));
 	return { client, transport };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 /** the answer as data; an error answer of the agent package is text + isError: kept as {error: text} */
 const json = (r) => {
 	const text = r.content?.find((c) => c.type === 'text')?.text ?? '';
@@ -54,7 +51,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-build-one-call passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 const NAMES = ['base', 'arm', 'shade', 'head', 'lamp'];
 const LAMP = () => ({

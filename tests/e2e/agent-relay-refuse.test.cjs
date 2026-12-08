@@ -16,12 +16,9 @@
 // On a tree without #866 (main at 1.93) rows 1-3 fail: the scene is emptied by the first call.
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot --dev <tree> <port> -- node tests/e2e/agent-relay-refuse.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const CAP_MS = 12 * 60 * 1000;
 setTimeout(() => {
@@ -45,8 +42,6 @@ async function startMcp(link, clientName) {
 	await client.connect(transport);
 	return { client, transport };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 
 async function waitJoined(client, ms = 120000) {

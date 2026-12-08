@@ -26,7 +26,7 @@ const DEVICES = [
 ];
 const STORAGE = { explorerDocked: 'false', statsDocked: 'false', chatDocked: 'false', aiAssistantDocked: 'false', 'sidebar:inspectorSide': 'right' };
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 /** reset to "nothing open": no columns, no dock, no menus, no floating windows */
 async function reset(page) {

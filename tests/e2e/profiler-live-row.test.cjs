@@ -10,7 +10,7 @@
 // Run: APP_URL=https://theprototype.app:6995/ npm run e2e -- profiler-live-row
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const state = (page) =>
 	S(page, () => {
 		let live, closed;

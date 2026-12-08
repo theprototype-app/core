@@ -19,12 +19,9 @@
 //   7  the picture fallbacks answer a picture AND their numbers (dims, projection, shading, only, selection)
 // Run: e2e-slot --dev <tree> 8058 -- node tests/e2e/agent-data-eyes-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one object: its position, its world box, its triangles, a measurement's points
@@ -57,18 +54,6 @@ const onHost = (page, uuid) =>
 		return { name: o.name, position: o.position.toArray().map(r), min: min.map(r), max: max.map(r), triangles, measure: o.userData?.measure?.points ?? null, slots: Array.isArray(o.material) ? o.material.length : 1 };
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a, b, eps = 0.002) => typeof a === 'number' && Math.abs(a - b) <= eps;
@@ -80,7 +65,6 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();

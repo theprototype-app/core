@@ -9,13 +9,10 @@
 //      other agent edited after is refused in words (or done), never silent; the history list is inside 50 steps
 // Run: APP_URL=https://theprototype.app:<port>/ e2e-slot -- node tests/e2e/agent-mesh-undo-budget.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
+const { agentDir, sdk, bounded } = require('./lib/agentBridge.cjs');
 const cli = path.join(agentDir, 'src/cli.js');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
 const BASE = h.URL.replace(/\/+$/, '');
 const FLOOD = Number(process.env.UNDO_FLOOD || 20);
 const MIB = 1024 * 1024;
@@ -55,7 +52,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-mesh-undo-budget passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();

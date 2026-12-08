@@ -14,7 +14,9 @@ import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
 import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
-export { AiHttpError, TEST_TIMEOUT_MS, serverErrorHint, describeAiError } from './aiErrors.js';
+export { AiHttpError, AiFirstByteTimeout, TEST_TIMEOUT_MS, serverErrorHint, describeAiError } from './aiErrors.js';
+import { AiFirstByteTimeout } from './aiErrors.js';
+import { thinkingBody, firstByteMs, rateWaitMs, addUsage, RATE_RETRIES } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 
 /**
  * @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig

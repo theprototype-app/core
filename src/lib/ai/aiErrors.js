@@ -13,6 +13,18 @@ export class AiHttpError extends Error {
 		this.name = 'AiHttpError';
 		this.status = status;
 		this.body = body;
+		/** 197-chat-wait: the response's Retry-After header, when it had one @type {string|null} */
+		this.retryAfter = null;
+	}
+}
+
+/** 197-chat-wait: the stream sent nothing at all for the provider's first-byte wait (chatWaitCore.firstByteMs) */
+export class AiFirstByteTimeout extends Error {
+	/** @param {number} ms */
+	constructor(ms) {
+		super('No reply started within ' + Math.round(ms / 1000) + ' s');
+		this.name = 'AiFirstByteTimeout';
+		this.ms = ms;
 	}
 }
 
@@ -55,6 +67,8 @@ export function describeAiError(error, config) {
 		const snippet = (error.body || '').slice(0, 200);
 		return 'Request failed (' + error.status + ')' + (snippet ? ': ' + snippet : '');
 	}
+	if (error instanceof AiFirstByteTimeout)
+		return error.message + ' — the server sent nothing at all. Send it again; for a model that thinks for a long time, lower Thinking or raise the wait in Settings ▸ AI.';
 	if (error instanceof Error) {
 		if (error.name === 'AbortError') return 'Cancelled';
 		if (error.name === 'TimeoutError') return 'No answer within ' + TEST_TIMEOUT_MS / 1000 + ' s — the server is slow or unreachable';

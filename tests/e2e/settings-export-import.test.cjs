@@ -77,12 +77,33 @@ h.run(async () => {
 		P.locator('#sx-import-file').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 
 	// ---- 0. chunk fail ---------------------------------------------------------------------------------------------
-	await P.route(/SettingsBackupDialog/, (r) => r.abort());
+	// The dialog is a lazy file. On a dev server it is asked for by its source name, on a built site by a hashed
+	// chunk name, so the block is keyed by the SHAPE of the request, not by a file name: every same-origin code
+	// request (script or style) that starts between the press and the toast. Before the press the Account page is
+	// open and idle, so the only code the press asks for is the dialog and what it imports. `blocked` proves the
+	// block saw a request: a service worker that answers first would leave it empty (run a deployed site with
+	// E2E_BLOCK_SW=1).
+	const origin = new URL(h.URL).origin;
+	/** @type {string[]} */
+	const blocked = [];
+	const isCode = (/** @type {import('playwright').Request} */ req) => {
+		const u = new URL(req.url());
+		if (u.origin !== origin) return false;
+		return ['script', 'stylesheet'].includes(req.resourceType()) || /\.(m?js|ts|svelte|css)$/.test(u.pathname) || u.pathname.includes('/_app/immutable/');
+	};
+	const blockCode = (/** @type {import('playwright').Route} */ route) => {
+		if (!isCode(route.request())) return route.fallback();
+		blocked.push(new URL(route.request().url()).pathname);
+		return route.abort();
+	};
 	await openAccount();
+	await P.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+	await P.route('**/*', blockCode);
 	await P.locator('#settings-export-btn').click();
 	h.check(await waitToast('Could not load settings export', 8000), 'chunk fail: the toast says the export could not load');
 	h.check((await P.locator('#sx-export').count()) === 0, 'chunk fail: no dialog');
-	await P.unroute(/SettingsBackupDialog/);
+	await P.unroute('**/*', blockCode);
+	h.check(blocked.length >= 1, `chunk fail: the block saw the dialog's code request, whatever its file name (${blocked.length}: ${blocked.slice(0, 3).map((f) => f.split('/').pop()).join(', ')})`);
 
 	// ---- 1. without keys -------------------------------------------------------------------------------------------
 	await reboot(SEED, 'seed');

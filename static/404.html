@@ -47,8 +47,12 @@
     let colorIndex = 0;
     
     function changeBackgroundColor() {
+        // the box can be gone while this timer lives on: a page that replaces this document (document.open, as a
+        // test's setContent does to frame /play from the app's own origin) keeps the window and its timers
+        const box = document.getElementById("morph");
+        if (!box) return;
         colorIndex = (colorIndex + 1) % colors.length;
-        document.getElementById("morph").style.backgroundColor = colors[colorIndex];
+        box.style.backgroundColor = colors[colorIndex];
     }
 
     setInterval(changeBackgroundColor, 3000);

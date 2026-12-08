@@ -178,6 +178,9 @@ h.run(async () => {
 	const send = (msg) => page.evaluate((m) => document.getElementById('f').contentWindow.postMessage(m, '*'), msg);
 	const frame = page.frames().find((f) => f.url().includes('/play'));
 	const knotIn = () => (frame ? stateOf(frame, KNOT) : Promise.resolve({ colour: null }));
+	// /play publishes the debug hook from a lazy import (PlayApp), after "loaded": wait for it before the first read,
+	// or a slow page (a dev server) fails the read itself with "__tp.test is undefined"
+	await h.eventually(() => (frame ? frame.evaluate(() => !!(/** @type {any} */ (window).__tp?.test?.v1?.objectsGroup)).catch(() => false) : Promise.resolve(false)), (v) => v === true, '3. the frame published its test hook', 60000);
 	await send({ type: 'tp-embed', v: 1, op: 'hello' });
 	await h.eventually(() => page.evaluate(() => window.__embed), (v) => v.some((m) => m.op === 'ready'), '3. hello -> ready');
 	await h.eventually(knotIn, (s) => s.colour === 'c1272d', '3. the knot starts Red in Play');

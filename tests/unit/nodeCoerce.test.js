@@ -6,6 +6,7 @@ import { num, bool } from '../../src/lib/nodes/coerce.js';
 import { NUM, BOOL } from '../../src/lib/nodes/reference.js';
 import { coerceInput } from '../../src/lib/scriptIO.js';
 
+/** @type {any[]} */
 const GRID = [
 	undefined, null, true, false, 0, -0, 1, -1, 2.5, NaN, Infinity, -Infinity, 1e308,
 	'', ' ', '0', '1', '2.5', '-3', 'abc', '1e3', 'Infinity', 'true',

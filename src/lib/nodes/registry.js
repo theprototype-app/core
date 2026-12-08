@@ -241,11 +241,13 @@ export function registryErrors(families) {
 					else aliasOf.set(alias, where);
 				}
 			if (def.flags !== undefined && !Array.isArray(def.flags)) errors.push(`${where}: flags is not an array`);
-			else
-				for (const flag of def.flags ?? []) {
+			else {
+				const flags = def.flags ?? [];
+				for (const flag of flags) {
 					if (!NODE_FLAGS.includes(flag)) errors.push(`${where}: flag "${flag}" is not one of NODE_FLAGS`);
-					else if (def.flags.indexOf(flag) !== def.flags.lastIndexOf(flag)) errors.push(`${where}: flag "${flag}" is given twice`);
+					else if (flags.indexOf(flag) !== flags.lastIndexOf(flag)) errors.push(`${where}: flag "${flag}" is given twice`);
 				}
+			}
 			if (def.referenceJs !== undefined && def.referenceJs !== true)
 				errors.push(`${where}: referenceJs must be true (the flag; the body lives in nodes/reference.js)`);
 			// 2.0-n3c: `v` = the definition's version (absent = 1); bump it when a saved node of this type

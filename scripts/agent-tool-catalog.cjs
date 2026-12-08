@@ -39,6 +39,8 @@ async function hostTools() {
 		const tp = await server.ssrLoadModule('/src/lib/agent/tpAgent.js');
 		const { MESH_TOOL } = await server.ssrLoadModule('/src/lib/ai/tools.js');
 		const protocol = await server.ssrLoadModule('/src/lib/connector/protocol.js');
+		// 2.0 AGEN-40: the family table is the app's (it owns the tools); the package reads it from the catalog
+		const fam = await server.ssrLoadModule('/src/lib/agent/toolFamilies.js');
 		const names = (/** @type {any[]} */ list) => list.map((t) => t?.function?.name ?? t?.name);
 		// generate_mesh needs a provider, which a generator has none of, but a static list must name it (mcp-fix)
 		const base = tp.createTpAgent().agent.tools();
@@ -51,7 +53,9 @@ async function hostTools() {
 			tabTools: names(tab),
 			conditional: ['generate_mesh'],
 			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
-			excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS]
+			excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
+			families: JSON.parse(JSON.stringify(fam.FAMILY_ACTIONS)),
+			batch: { ...fam.FAMILY_BATCH }
 		};
 	} finally {
 		await server.close();
@@ -61,7 +65,7 @@ async function hostTools() {
 async function main() {
 	const { buildCatalog, guidanceGaps, connectorToolGaps } = await import(pathToFileURL(path.join(ROOT, 'tools', 'agent', 'src', 'catalog.js')).href);
 	const host = await hostTools();
-	const catalog = buildCatalog(host.tools, { connectorExcluded: host.excluded });
+	const catalog = buildCatalog(host.tools, { connectorExcluded: host.excluded, families: host.families, batch: host.batch });
 	// mcp-fix: every tool the connector's tab answers is listed or left out on purpose
 	const toolGaps = connectorToolGaps({ tabTools: host.tabTools, own: host.own, conditional: host.conditional, catalogTools: catalog.tools.map((/** @type {any} */ t) => t.name), excluded: host.excluded });
 	if (toolGaps.length) {

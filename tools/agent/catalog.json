@@ -11187,6 +11187,9 @@
 				"open": "show_timeline"
 			}
 		},
+		"batch": {
+			"create_shape": "shapes"
+		},
 		"tools": [
 			{
 				"name": "list_scene",

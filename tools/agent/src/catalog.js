@@ -7,12 +7,15 @@
 // the bridge tools a tab answers itself. Nobody hand-writes a tool. The instructions (86 T3) are built
 // from the same list, so a line about a tool appears only while that tool exists.
 
+import { readFileSync } from 'node:fs';
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
+
+/** @typedef {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>} FamilyTable */
 
 /**
  * Per tool: a human title, whether it only reads, and whether an edit may overwrite or remove what is
@@ -281,7 +284,8 @@ export function guidanceGaps(catalog) {
 /**
  * Host tools (tpAgent.tools()'s shape) → the static catalog.
  * @param {any[]} hostTools
- * @param {{provenance?: Record<string, any>, connectorExcluded?: string[]}} [opts]
+ * @param {{provenance?: Record<string, any>, connectorExcluded?: string[], families?: Record<string, Record<string, string>>, batch?: Record<string, string>}} [opts]
+ * families + batch = the app's own table (src/lib/agent/toolFamilies.js; AGEN-40), else the committed catalog's
  * @returns {{format: number, generator: Record<string, any>, instructions: string, tools: {name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]}}
  */
 export function buildCatalog(hostTools, opts = {}) {
@@ -290,7 +294,7 @@ export function buildCatalog(hostTools, opts = {}) {
 	// the bridge tools a page answers itself; `connect` is the agent CLI's (the Worker drops it, serve keeps it)
 	const plain = [...mapped.tools, ...bridgeTools('browser'), ...connectorOnlyTools()].map(annotate);
 	const tools = withGuidance(plain);
-	const connector = opts.connectorExcluded ? connectorView(plain, opts.connectorExcluded) : undefined;
+	const connector = opts.connectorExcluded ? connectorView(plain, opts.connectorExcluded, opts.families ? familyTable(opts.families, opts.batch) : CONNECTOR_FAMILIES) : undefined;
 	return {
 		format: CATALOG_FORMAT,
 		generator: {
@@ -321,54 +325,24 @@ export function buildCatalog(hostTools, opts = {}) {
  * set_look sky / light / environment (environment = the read), hud and game_setup (85-scene). Reserved, not built
  * yet: none (110 row 3 built create_shape from_image = create_vector {trace}: the app follows a reference image's edge; 73's
  * image-to-3D is generate_mesh, which the connector leaves out).
- * @type {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>}
+ * The table below holds each family's title and summary; its actions come from the app (familyTable).
  */
-export const CONNECTOR_FAMILIES = Object.freeze({
+const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: string}>>} */ (Object.freeze({
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft', from_image: 'create_vector' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name; 110 row 3: from_image = create_vector's trace (the reserved name)
-		batch: { key: 'shapes', tool: 'create_shapes' }
+			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.'
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
 			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = reshape with a lattice (the mesh stays), form = named shapes to blend.',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes', bones: 'create_bones', deform: 'deform_shape', form: 'shape_form' } // 108 M3: check (a read); 96 R1: bones; 111: deform, form
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.',
-		actions: {
-			material: 'set_material',
-			list_materials: 'list_materials',
-			get_material: 'get_material',
-			shader: 'create_shader',
-			edit_shader: 'edit_shader',
-			assign_shader: 'assign_shader',
-			shader_nodes: 'describe_shader_nodes',
-			shader_preview: 'preview_shader', // 108 M2
-			shader_code: 'shader_code',
-			shader_glsl: 'shader_glsl',
-			post: 'set_post',
-			get_post: 'get_post',
-			post_graph: 'create_post_graph',
-			unwrap: 'uv_unwrap',
-			uv: 'set_uv',
-			// 108 V1 (lane 108-uv): UV islands in counts and bounds; move / rotate / scale / flip faces or islands
-			uv_islands: 'uv_islands',
-			uv_transform: 'transform_uv',
-			sky: 'set_sky',
-			light: 'set_light',
-			environment: 'get_environment',
-			quality: 'set_quality',
-			preset: 'set_look_preset',
-			// 98 P1: a new ACTION on set_look, no new connector tool name
-			bake: 'bake_light'
-		}
+			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.'
 	},
 	// 85b R1-R4 (lane 85-runtime): playtest is agent-page only (B4b), so the connector's `run` has no playtest;
 	// play / stop stay control_simulation's (K1: start Play only when the person asks)
@@ -380,21 +354,18 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
 		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
 		// 113-consent row 5: say {to: "chat", text} = one line in the session's Chat (flag ai-together-3; the `chat` kind)
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task', say: 'chat_say' }
 	},
 	assets: {
 		title: 'Images and assets',
 		summary:
 			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
 		// 110 reference-trace: reference = edit_reference (a reference image's place, scale and level; no new tool name)
-		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts', reference: 'edit_reference' }
 	},
 	// 85b (1.60, the tool budget's effects row)
 	effects: {
 		title: 'Terrain, scatter, water, particles and sound',
 		summary:
-			'The world around the build: terrain, scatter (many trees, rocks or flowers over a terrain or mesh), water, particles (fire, smoke, rain … by preset), a positional sound, the scene\'s background music.',
-		actions: { terrain: 'terrain', scatter: 'scatter', water: 'water', particles: 'create_particles', sound: 'place_sound', music: 'set_music' }
+			'The world around the build: terrain, scatter (many trees, rocks or flowers over a terrain or mesh), water, particles (fire, smoke, rain … by preset), a positional sound, the scene\'s background music.'
 	},
 	// 85-scene (85b): 85 H1 / H2 + the panel shape 67's scene panels reuse
 	hud: {
@@ -402,24 +373,56 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		summary:
 			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person\'s HUD Editor on a screen.',
 		// 107b-nodes: select = the person's HUD Editor on a screen with elements picked
-		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }
 	},
 	// 85-scene (85b): 85 H3 + H6; levels / portal / loading / checkpoint join with 91 / 93
 	game_setup: {
 		title: 'Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue',
 		summary:
-			'How the game starts and runs: where Play starts, the play camera and the editor\'s opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.',
-		actions: { spawn: 'place_spawn', play_camera: 'set_play_camera', levels: 'set_levels', portal: 'set_portal', checkpoint: 'set_checkpoint', loading: 'set_loading', npc: 'set_npc', title: 'set_title_screen', pause: 'set_pause_menu', saves: 'set_save_slots', dialogue: 'set_dialogue' }
+			'How the game starts and runs: where Play starts, the play camera and the editor\'s opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.'
 	},
 	// 107b-timeline (roadmap 107 part 2 T1, owner-approved name; + owner 29 Nov: .tpanim viewing and editing, custom
 	// animations by tool). One new connector name; every action is the editor's own setter, one undo step a call.
 	timeline: {
 		title: 'Timeline, clips and keys',
 		summary:
-			"Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.",
-		actions: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
+			"Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen."
 	}
-});
+}));
+
+/**
+ * 2.0 AGEN-40 — ONE FAMILY TABLE, THE APP'S. Which action runs which tool is written once, in the app
+ * (src/lib/agent/toolFamilies.js FAMILY_ACTIONS + FAMILY_BATCH: the app owns the tools). The generator hands that
+ * map to buildCatalog, which writes it into catalog.json (connector.families, connector.batch); this package, and
+ * the Worker, read it there. Only the words a family is listed with (FAMILY_TEXT) are written in this file.
+ * @param {Record<string, Record<string, string>>} families family → action → fine tool (a batch key is one of them)
+ * @param {Record<string, string>} [batch] family → its batch key
+ * @returns {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>}
+ */
+export function familyTable(families, batch = {}) {
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [family, all] of Object.entries(families ?? {})) {
+		const text = FAMILY_TEXT[family];
+		if (!text) throw new Error('family ' + family + ' has no title and summary (tools/agent/src/catalog.js FAMILY_TEXT)');
+		const key = batch?.[family];
+		const actions = Object.fromEntries(Object.entries(all).filter(([action]) => action !== key));
+		out[family] = Object.freeze({ ...text, actions: Object.freeze(actions), ...(key && all[key] ? { batch: Object.freeze({ key, tool: all[key] }) } : {}) });
+	}
+	return Object.freeze(out);
+}
+
+/** the committed catalog's table (this file's neighbour; a checkout whose catalog is not generated yet has none) */
+function committedTable() {
+	try {
+		const c = JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
+		return familyTable(c?.connector?.families ?? {}, c?.connector?.batch ?? {});
+	} catch {
+		return familyTable({});
+	}
+}
+
+/** The connector's families as the committed catalog has them: title, summary, actions, batch. */
+export const CONNECTOR_FAMILIES = committedTable();
 
 /** Connector tools that are not in a family: the 22 published ones + undo_last (1.56). A tool in none of these,
  * no family and not left out on purpose fails the generator: a new connector name needs an owner row. */
@@ -459,10 +462,10 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 	'generate_mesh'
 ]);
 
-/** fine tool → `family {action}` wording, for text the connector's model reads @returns {Map<string, string>} */
-export function familyNames() {
+/** fine tool → `family {action}` wording, for text the connector's model reads @param {FamilyTable} [table] @returns {Map<string, string>} */
+export function familyNames(table = CONNECTOR_FAMILIES) {
 	const out = new Map();
-	for (const [family, f] of Object.entries(CONNECTOR_FAMILIES)) {
+	for (const [family, f] of Object.entries(table)) {
 		// 110 row 3: from_image is a second action of create_vector; a tool's name in a text says its FIRST action (vector)
 		for (const [action, tool] of Object.entries(f.actions)) if (!out.has(tool)) out.set(tool, family + " {action: '" + action + "'}");
 		if (f.batch) out.set(f.batch.tool, family + ' {' + f.batch.key + ': […]}');
@@ -470,9 +473,9 @@ export function familyNames() {
 	return out;
 }
 
-/** a text with every fine family-member name said the connector's way @param {string} text */
-export function sayFamilyNames(text) {
-	return sayToolNames(String(text), familyNames());
+/** a text with every fine family-member name said the connector's way @param {string} text @param {FamilyTable} [table] */
+export function sayFamilyNames(text, table = CONNECTOR_FAMILIES) {
+	return sayToolNames(String(text), familyNames(table));
 }
 
 /**
@@ -502,18 +505,22 @@ export function sayToolNames(text, say) {
  * (at the first member's place). Throws when a tool is in no list — the budget rule.
  * @param {{name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]} plain annotated, before guidance
  * @param {string[]} excluded core's CONNECTOR_BLOCKED_TOOLS
+ * @param {FamilyTable} [table] the families (the generator's come from the app; else the committed catalog's)
  */
-export function connectorView(plain, excluded) {
+export function connectorView(plain, excluded, table = CONNECTOR_FAMILIES) {
 	const byName = new Map(plain.map((t) => [t.name, t]));
 	const familyOf = new Map();
-	for (const [family, f] of Object.entries(CONNECTOR_FAMILIES)) for (const tool of [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]) familyOf.set(tool, family);
+	const say = (/** @type {string} */ text) => sayFamilyNames(text, table);
+	for (const [family, f] of Object.entries(table)) for (const tool of [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]) familyOf.set(tool, family);
 	const stray = plain.map((t) => t.name).filter((n) => !CONNECTOR_STANDALONE.includes(n) && !familyOf.has(n) && !excluded.includes(n));
 	if (stray.length)
-		throw new Error('tools with no place in the connector (tools/agent/src/catalog.js CONNECTOR_FAMILIES / CONNECTOR_STANDALONE / CONNECTOR_BLOCKED_TOOLS): ' + stray.join(', '));
+		throw new Error('tools with no place in the connector (src/lib/agent/toolFamilies.js FAMILY_ACTIONS, tools/agent/src/catalog.js CONNECTOR_STANDALONE, or its audience in src/lib/agent/toolMarks.js): ' + stray.join(', '));
 	/** @type {any[]} */
 	const list = [];
 	/** @type {Record<string, Record<string, string>>} */
 	const families = {};
+	/** @type {Record<string, string>} family → its batch key (AGEN-40: told apart from the actions) */
+	const batches = {};
 	let placed = false;
 	for (const t of plain) {
 		if (!familyOf.has(t.name)) {
@@ -523,24 +530,26 @@ export function connectorView(plain, excluded) {
 		if (placed) continue;
 		// every family at the place of the first member, in the table's order
 		placed = true;
-		for (const [family, f] of Object.entries(CONNECTOR_FAMILIES)) {
+		for (const [family, f] of Object.entries(table)) {
 			const actions = Object.entries(f.actions).filter(([, tool]) => byName.has(tool));
 			if (!actions.length) continue;
 			const batch = f.batch && byName.has(f.batch.tool) ? f.batch : null;
 			families[family] = { ...Object.fromEntries(actions), ...(batch ? { [batch.key]: batch.tool } : {}) };
+			if (batch) batches[family] = batch.key;
 			list.push(
 				familyTool(
 					family,
 					f,
 					actions.map(([action, tool]) => [action, /** @type {any} */ (byName.get(tool))]),
-					batch ? { key: batch.key, tool: /** @type {any} */ (byName.get(batch.tool)) } : null
+					batch ? { key: batch.key, tool: /** @type {any} */ (byName.get(batch.tool)) } : null,
+					say
 				)
 			);
 		}
 	}
 	// listing-diet (1.95): a nested object's `properties` say it is one (impliedObjects); the root keeps its type
 	const tools = withGuidance(withoutRepeats(list.map((t) => ({ ...t, inputSchema: impliedObjects(t.inputSchema) }))));
-	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
+	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, batch: batches, tools };
 }
 
 /** listing-headroom (1.95): a standalone tool whose fields are the same as another tool's (same name, same text)
@@ -672,9 +681,9 @@ function listedActionSchema(t) {
  * One family as one MCP tool. `{action, <action>: {...}}`; the per-action object has the fine tool's own schema.
  * A batch (mcp-shapes) adds its list at the top level — `{<key>: [...]}`, no action — so `action` is then optional.
  * @param {string} family @param {{title: string, summary: string}} f @param {[string, any][]} actions
- * @param {{key: string, tool: any} | null} [batch]
+ * @param {{key: string, tool: any} | null} [batch] @param {(text: string) => string} [say] fine names said the listing's way
  */
-function familyTool(family, f, actions, batch = null) {
+function familyTool(family, f, actions, batch = null, say = sayFamilyNames) {
 	/** @type {Record<string, any>} */
 	const properties = {
 		// 110: no description here; the family's own text says it once ("Call it as {"action": …, "<action>": {…}}")
@@ -683,11 +692,11 @@ function familyTool(family, f, actions, batch = null) {
 	// 107 T0: each action's object carries ONE line and its fields with short descriptions; a field that means the
 	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
 	/** @param {any} t */
-	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
+	const line = (t) => say(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
 	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
 	// 110 row 3: an action that is a second door into a fine tool (from_image) has its own line, keyed family.action
 	const ownLine = (/** @type {string} */ action) => /** @type {Record<string, string>} */ (ACTION_BRIEF)[family + '.' + action];
-	const lineOf = new Map(actions.map(([action, t]) => [action, ownLine(action) ? sayFamilyNames(ownLine(action)) : line(t)]));
+	const lineOf = new Map(actions.map(([action, t]) => [action, ownLine(action) ? say(ownLine(action)) : line(t)]));
 	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
 	for (const [action, schema] of dieted.actions) {
 		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)

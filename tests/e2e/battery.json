@@ -3,7 +3,7 @@
 	"refs": {
 		"modules": {"repo":"theprototype-app/modules","ref":"8c0fa0bf2c9e8790541fbea1f7b1e2f6d5a44ce8"},
 		"packs": {"repo":"theprototype-app/packs","ref":"360f31686652f0f9c7e240ff09785c6b6c60d678"},
-		"scenes": {"repo":"theprototype-app/scenes","ref":"d8b64cddf9d873003771affd227ba69c93bf2945"}
+		"scenes": {"repo":"theprototype-app/scenes","ref":"347389570a9d6a3bb0f8269d0111403842256319"}
 	},
 	"shards": {"target_minutes":28,"max":20,"min":4,"par":1},
 	"pc": {"games":["jam-room","race","dungeon-realms","escape-room","waves"],"levels":["tavern-interior","castle-courtyard","forest-clearing","wizards-tower","market-square"]},

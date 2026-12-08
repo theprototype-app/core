@@ -14,7 +14,13 @@ const h = require('./helpers.cjs');
 const { zipSync, unzipSync, strToU8, strFromU8 } = require('fflate');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 
-const TPSCENE = process.env.PRODUCT_TPSCENE || path.join(process.env.HOME, '.code/theprototype-app/wt-mac-102b-embed-scenes/templates/product-shot/scene.tpscene');
+// 197-int: the battery's scenes checkout (battery.json refs.scenes = scenes main with the product-shot variants) is the
+// fixture; PRODUCT_TPSCENE still wins
+const TPSCENE =
+	process.env.PRODUCT_TPSCENE ||
+	(process.env.SCENES_DIR
+		? path.join(process.env.SCENES_DIR, 'templates/product-shot/scene.tpscene')
+		: path.join(process.env.HOME, '.code/theprototype-app/wt-mac-102b-embed-scenes/templates/product-shot/scene.tpscene'));
 
 /** the colour (hex) an object's first material wears, and its variants list @param {any} page @param {string} uuid */
 const stateOf = (page, uuid) =>

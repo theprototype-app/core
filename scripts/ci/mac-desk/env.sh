@@ -20,7 +20,8 @@ for _g in dungeon-realms:DUNGEON_REALMS escape-room:ESCAPE football:FOOTBALL jam
          mini-golf:MINIGOLF sky-run:SKY_RUN stars-room:STARS_ROOM target-toss:TARGET_TOSS towers:TOWERS \
          untangle:UNTANGLE waves:WAVES race:RACE; do export "${_g#*:}_TPSCENE=$_G/${_g%%:*}/scene.tpscene"; done
 export JELLY_TPSCENE=$_S/examples/jelly-room/scene.tpscene TANK_TPSCENE=$_S/examples/fluid-tank-toy/scene.tpscene \
-       POOL_TPSCENE=$_S/examples/pool-party/scene.tpscene
+       POOL_TPSCENE=$_S/examples/pool-party/scene.tpscene \
+       PRODUCT_TPSCENE=$_S/templates/product-shot/scene.tpscene
 # desk.peer-self: the self-hosted signaling box the tree's .env names (built from it, never printed)
 PEER_CONFIG_SELF="$(node -e '
 const f=process.argv[1];if(!require("fs").existsSync(f))process.exit(0);

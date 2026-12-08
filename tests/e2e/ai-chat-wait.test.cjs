@@ -314,6 +314,11 @@ h.run(async () => {
 		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => ((window.__copied = t), Promise.resolve()) } });
 	});
 	const copied = () => page.evaluate(() => window.__copied);
+	// a resend starts a moment after the press (it loads its helper first): wait for the answer, then for the end
+	const arrived = async (reply, label) => {
+		await h.eventually(() => last('.ai-reply'), (t) => t === reply, label, 20000);
+		await h.eventually(busy, (b) => b === false, label + ' (ended)', 20000);
+	};
 
 	h.check((await acts('sent')).join('|') === 'copy,details,raw,resend,edit', '8.1 a sent message: Copy, Details, Raw, Resend, Edit & resend (' + (await acts('sent')).join('|') + ')');
 	h.check((await acts('reply')).join('|') === 'copy,details,raw,retry,model', '8.2 a reply: Copy, Details, Raw, Retry, Retry with another model; no Copy raw in the row (' + (await acts('reply')).join('|') + ')');
@@ -347,15 +352,15 @@ h.run(async () => {
 
 	await plan(ans('Second try', 5, 2));
 	await act('reply', 'retry');
-	await idle('8.14 Retry runs the prompt again');
+	await arrived('Second try', '8.14 Retry runs the prompt again');
 	h.check((await users()).join('|') === 'line please' && (await last('.ai-reply')) === 'Second try', '8.15 the reply is replaced, the sent message stays once (' + (await users()).join('|') + ' / ' + (await last('.ai-reply')) + ')');
 	h.check((await sentTurns()) === 1, '8.16 the model got the message once, not twice (' + (await sentTurns()) + ' user turns)');
 
 	await act('sent', 'edit');
-	h.check((await page.inputValue(W + 'input[type="text"]')) === 'line please' && (await text('#ai-editing')).length === 1, '8.17 Edit & resend puts the words back in the composer and says so');
+	await h.eventually(async () => [await page.inputValue(W + 'input[type="text"]'), (await text('#ai-editing')).length].join('|'), (v) => v === 'line please|1', '8.17 Edit & resend puts the words back in the composer and says so', 20000);
 	await plan(ans('Edited answer', 6, 2));
 	await send('line two');
-	await idle('8.18 the edited message is sent');
+	await arrived('Edited answer', '8.18 the edited message is sent');
 	h.check((await users()).join('|') === 'line two' && (await last('.ai-reply')) === 'Edited answer' && (await text('#ai-editing')).length === 0, '8.19 it replaces the message it came from (' + (await users()).join('|') + ')');
 	h.check(/Request: line two$/.test(String((await requests()).at(-1).messages.at(-1).content)) && (await sentTurns()) === 1, '8.20 the model sees the new words only');
 
@@ -364,7 +369,7 @@ h.run(async () => {
 	await idle('8.21 a second exchange');
 	await plan(ans('From the first again', 8, 3));
 	await act('sent', 'resend', 0);
-	await idle('8.22 Resend on the first sent message');
+	await arrived('From the first again', '8.22 Resend on the first sent message');
 	h.check((await users()).join('|') === 'line two' && (await last('.ai-reply')) === 'From the first again' && (await sentTurns()) === 1, '8.23 the conversation is cut there: later turns are gone from the window and from the request (' + (await users()).join('|') + ')');
 
 	const otherId = await page.evaluate(([base, key, back]) => {
@@ -380,7 +385,7 @@ h.run(async () => {
 	h.check((await text('[data-panel="model"] .ai-model-pick')).join('|') === 'E2EOther · mock-2', '8.24 Retry with another model lists the other models (' + (await text('[data-panel="model"] .ai-model-pick')).join('|') + ')');
 	await plan(ans('From the other model', 9, 4));
 	await page.click(W + '[data-panel="model"] .ai-model-pick');
-	await idle('8.25 the retry runs');
+	await arrived('From the other model', '8.25 the retry runs');
 	h.check((await requests()).at(-1).model === 'mock-2' && (await activeId()) === otherId, '8.26 it went to the other model, which is now the one talked to (' + (await requests()).at(-1).model + ')');
 	h.check((await last('.ai-reply')) === 'From the other model' && (await users()).join('|') === 'line two', '8.27 and its answer replaced the reply');
 	h.check(/^9 in \/ 4 out · /.test(await last('.ai-sum')), '8.28 the summary line is the new reply’s (' + (await last('.ai-sum')) + ')');

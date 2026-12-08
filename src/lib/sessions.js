@@ -256,7 +256,8 @@ export async function loadSessions() {
 		const keys = await idbKeys();
 		const list = [];
 		for (const key of keys.filter((/** @type {any} */ k) => String(k).startsWith(KEY))) {
-			const payload = await readPayload(String(key));
+			// the list reads a row's name, date and stored size only: the record as stored, not opened
+			const payload = await readStored(String(key));
 			if (payload) list.push(metaOf(payload));
 		}
 		list.sort((a, b) => b.createdAt - a.createdAt);
@@ -634,15 +635,20 @@ async function storablePayload(payload) {
 }
 
 /** A stored payload with its library files as Blobs again, whichever shape they were kept in. @param {string} key */
-async function readPayload(key) {
+async function readStored(key) {
 	const payload = await idbGet(key);
 	const items = payload?.library?.items;
 	if (Array.isArray(items) && items.some((r) => r?.blob && !(r.blob instanceof Blob))) {
 		const { unpackRowBlobs } = await import('./explorer');
 		unpackRowBlobs(items);
 	}
-	// 2.0: a record stored by an older build comes back in the newest shape
-	return openPayload(payload);
+	return payload;
+}
+
+/** A stored session, opened: a record stored by an older build comes back in the newest shape (2.0, the one door).
+ * @param {string} key */
+async function readPayload(key) {
+	return openPayload(await readStored(key));
 }
 
 /** @param {string} id */

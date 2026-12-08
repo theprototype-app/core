@@ -239,7 +239,8 @@ describe('every reader goes through the door', () => {
 	test('the file, project, stored-session and checkpoint readers call openPayload; every apply upgrades', () => {
 		const sessions = read('sessions.js');
 		expect(sessions).toMatch(/function parseSessionJson\(json\) \{[^}]*return openPayload\(json\);/);
-		expect(sessions).toMatch(/async function readPayload\(key\) \{[\s\S]{0,500}?return openPayload\(payload\);/);
+		expect(sessions).toMatch(/async function readPayload\(key\) \{\s+return openPayload\(await readStored\(key\)\);/);
+		expect(sessions).toMatch(/return readPayload\(KEY \+ id\);/); // getSession
 		expect(sessions).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload\);/);
 		expect(read('projectFile.js')).toMatch(/payload = openPayload\(strFromU8\(json\)\)/);
 		expect(read('checkpoints.js').match(/openPayload\b/g)?.length).toBe(3); // the import + the restore + the compare view

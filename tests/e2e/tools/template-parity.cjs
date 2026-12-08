@@ -16,6 +16,13 @@
 //        shot) and <shot>-diff.png. Exit 1 when a shot moved past its limit or was not shot.
 //   common: --only a,b (slug or group-slug)  --part k/n  --no-play  --scenes <dir>  --modules <dir>
 //
+// BUDGETS: no wait in here is open-ended. A scene has PARITY_SHOT_TIMEOUT seconds (`shotTimeoutS`, 180) from its
+// boot to its last shot: past it the scene FAILS with "shot timed out after N s: <scene> <view> (at <stage>; what
+// the page was doing)", it is not tried again, and the run goes on. The whole process has PARITY_RUN_TIMEOUT
+// seconds (`runTimeoutS`, 5400; a baseline is two sets of about 15 minutes): past it the scenes left are reported
+// as not shot, shots.json is still written and the exit code is 1; a minute later the process ends whatever it
+// is doing (exit 3). A browser slot is never held past the run budget.
+//
 // FIXED CAMERA. The edit shot uses the editor camera the file opens on (a save stores it; the defs' `view`),
 // or `camera` of that scene in template-parity.json; the tool writes it back after the load so orbit damping
 // cannot drift, and records it in shots.json. The play shot is the player's first view from the spawn.
@@ -702,28 +709,7 @@ async function hangReport(page) {
 				.split('\n')[0]
 				.slice(0, 80)
 	);
-	if (alive === TIMED_OUT) {
-		// a script that never yields: ask the debugger where it is
-		let where = '';
-		try {
-			const cdp = await capped(page.context().newCDPSession(page), 3000);
-			if (cdp !== TIMED_OUT) {
-				const paused = new Promise((r) => cdp.once('Debugger.paused', r));
-				cdp.send('Debugger.enable').catch(() => {});
-				cdp.send('Debugger.pause').catch(() => {});
-				const ev = await capped(paused, 4000);
-				if (ev !== TIMED_OUT)
-					where = (ev.callFrames ?? [])
-						.slice(0, 6)
-						.map(
-							(/** @type {any} */ f) =>
-								`${f.functionName || '(anonymous)'} ${String(f.url).split('/').pop()?.split('?')[0]}:${f.location.lineNumber + 1}`
-						)
-						.join(' < ');
-			}
-		} catch {}
-		return 'the page does not answer (its main thread is busy)' + (where ? ' in ' + where : '');
-	}
+	if (alive === TIMED_OUT) return 'the page does not answer (its main thread is busy)';
 	if (typeof alive === 'string') return 'the page is gone: ' + alive;
 	const frame = await capped(
 		page.evaluate(
@@ -891,6 +877,13 @@ async function shoot(url, out, o = {}) {
 	);
 	fs.writeFileSync(file, JSON.stringify(meta, null, 1));
 	if (B.own) await capped(B.browser.close(), 15000).catch(() => {});
+	// the scenes that were not shot, each with its reason (a caller's list: the battery row prints one check each)
+	if (Array.isArray(o.failures))
+		o.failures.push(
+			...rows.filter((r) =>
+				r.errors.some((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))
+			)
+		);
 	const failed = rows.filter((r) =>
 		r.errors.some((/** @type {string} */ e) => e.startsWith('SHOOT FAILED'))
 	).length;
@@ -1061,6 +1054,8 @@ module.exports = {
 	limits,
 	CONFIG,
 	CLOCK_SOURCE,
+	capped,
+	TIMED_OUT,
 	repoScenes,
 	scenesSource,
 	pick

@@ -1,6 +1,7 @@
 // template-parity (TEMP-08 = TEST-20): the parts of tests/e2e/tools/template-parity.cjs that need no browser:
-// its PNG codec, the pixel compare, the noise floor and the per-shot limit.
-import { describe, it, expect } from 'vitest';
+// its PNG codec, the pixel compare, the noise floor, the per-shot limit, the budget helper and the page clock's
+// two guards against a wait that a held clock would never end.
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -200,5 +201,83 @@ describe('template parity: compare', () => {
 		expect(parity.pick(list, { part: '2/2' }).map((/** @type {any} */ s) => s.name)).toEqual([
 			'games-g'
 		]);
+	});
+});
+
+describe('template parity: budgets', () => {
+	it('capped() gives the value in time, TIMED_OUT past the budget, and passes a rejection on', async () => {
+		expect(await parity.capped(Promise.resolve(7), 200)).toBe(7);
+		expect(await parity.capped(new Promise(() => {}), 20)).toBe(parity.TIMED_OUT);
+		await expect(parity.capped(Promise.reject(new Error('x')), 200)).rejects.toThrow('x');
+	});
+});
+
+describe('template parity: a held clock cannot hang a wait', () => {
+	const real = { now: performance.now, random: Math.random };
+	/** the page the clock source runs in: frames come only from frame() */
+	function page() {
+		/** @type {Map<number, (t: number) => void>} */
+		const raf = new Map();
+		let id = 0;
+		let yields = 0;
+		const win = {
+			Date,
+			requestAnimationFrame: (/** @type {(t: number) => void} */ cb) => (raf.set(++id, cb), id),
+			cancelAnimationFrame: (/** @type {number} */ n) => void raf.delete(n)
+		};
+		vi.stubGlobal('window', win);
+		vi.stubGlobal('scheduler', { yield: () => (yields++, new Promise((r) => setImmediate(r))) });
+		parity.CLOCK_SOURCE({ hold: true, seed: 20 });
+		const frame = () => {
+			const run = [...raf.values()];
+			raf.clear();
+			for (const cb of run) cb(0);
+		};
+		return { clock: /** @type {any} */ (win).__parityClock, frame, yields: () => yields };
+	}
+	afterEach(() => {
+		performance.now = real.now;
+		Math.random = real.random;
+		vi.unstubAllGlobals();
+	});
+
+	it('stands still under ordinary reads, and a script that spins on it inside one frame is let through', () => {
+		const { clock } = page();
+		const t0 = performance.now();
+		for (let i = 0; i < 1000; i++) performance.now();
+		expect(performance.now()).toBe(t0);
+		expect(clock.state().pushed).toBe(0);
+		// `while (performance.now() < end);` with no yield at all: it ends, and the push is on the record
+		const end = performance.now() + 16;
+		let reads = 0;
+		while (performance.now() < end && reads < 1e6) reads++;
+		expect(performance.now()).toBeGreaterThanOrEqual(end);
+		expect(reads).toBeLessThan(1e6);
+		expect(clock.state().pushed).toBeGreaterThan(15);
+	});
+
+	it('scheduler.yield is a timer task while no step runs (a wall-time wait polls), the real one inside a step', async () => {
+		const { clock, frame, yields } = page();
+		const timers = vi.spyOn(globalThis, 'setTimeout');
+		await /** @type {any} */ (globalThis).scheduler.yield();
+		expect(yields()).toBe(0);
+		expect(timers).toHaveBeenCalled();
+		timers.mockRestore();
+		// a wait that began before the step ends ON the stepped frames
+		let waited = false;
+		(async () => {
+			const end = performance.now() + 40;
+			do await /** @type {any} */ (globalThis).scheduler.yield();
+			while (performance.now() < end);
+			waited = true;
+		})();
+		const pump = setInterval(frame, 1);
+		await clock.step(3, 1000 / 60);
+		await new Promise((r) => setTimeout(r, 20));
+		clearInterval(pump);
+		expect(waited).toBe(true);
+		expect(yields()).toBeGreaterThan(0);
+		expect(clock.state().pushed).toBe(0);
+		expect(clock.state().frames).toBe(3);
 	});
 });

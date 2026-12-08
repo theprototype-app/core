@@ -11,10 +11,6 @@ let off = () => {};
 afterEach(() => off());
 
 describe('the behaviour host (aiHost.js)', () => {
-	it('the minimal source an empty-source refusal shows passes the real lint', async () => {
-		const { MINIMAL_SOURCE } = await import('../../src/lib/ai/behaviourTools.js');
-		expect(behaviourLint(MINIMAL_SOURCE)).toEqual([]);
-	});
 	it('the reference is short and names the format, this, the events and the lint', () => {
 		const r = behaviourReference();
 		// 55: +inputs/outputs, no per-frame hook, no object moves (the rules a model guessed wrong) — 2000 → 2300

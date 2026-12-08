@@ -128,11 +128,6 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 			const n = byName(name);
 			return n ? errorsOf(statusOf()[n.id], liveOf(n.id)) : [];
 		},
-		/** the behaviour's node id, for a refusal that names it @param {string} name */
-		find(name) {
-			const n = byName(name);
-			return n ? { id: n.id } : null;
-		},
 		/** @param {string} name */
 		read(name) {
 			const n = byName(name);
@@ -140,7 +135,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 		},
 		/** @param {string} name @param {string} source @param {{target?: string}} [opts] */
 		async create(name, source, opts = {}) {
-			if (byName(name)) return { error: 'a behaviour named "' + name + '" exists — use edit_behaviour (id ' + byName(name).id + ')' };
+			if (byName(name)) return { error: 'a behaviour named "' + name + '" exists — use edit_behaviour' };
 			const m = analyze(source, specs());
 			if (!m.ok) return { error: m.errors.map((/** @type {any} */ e) => 'line ' + e.line + ': ' + e.message).join('; ') };
 			const graphId = opts.target && opts.target !== 'scene' ? opts.target : 'scene';

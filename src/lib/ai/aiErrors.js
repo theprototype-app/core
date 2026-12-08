@@ -21,13 +21,16 @@ export class AiHttpError extends Error {
 	}
 }
 
-/** 197-chat-wait: the stream sent nothing at all for the provider's first-byte wait (chatWaitCore.firstByteMs) */
-export class AiFirstByteTimeout extends Error {
-	/** @param {number} ms */
-	constructor(ms) {
-		super('No reply started within ' + Math.round(ms / 1000) + ' s');
-		this.name = 'AiFirstByteTimeout';
+/** 197-chat-wait: nothing at all arrived (no token, no thinking, no keepalive) for the provider's silence limit
+ * (chatWaitCore.idleMs). `started` = some of the reply had come before it went silent. */
+export class AiIdleTimeout extends Error {
+	/** @param {number} ms @param {boolean} [started] */
+	constructor(ms, started = false) {
+		const s = Math.round(ms / 1000);
+		super(started ? 'The reply went silent for ' + s + ' s' : 'No reply started within ' + s + ' s');
+		this.name = 'AiIdleTimeout';
 		this.ms = ms;
+		this.started = started;
 	}
 }
 
@@ -96,8 +99,13 @@ function describePlain(error, config) {
 		const snippet = (error.body || '').slice(0, 200);
 		return 'Request failed (' + error.status + ')' + (snippet ? ': ' + snippet : '');
 	}
-	if (error instanceof AiFirstByteTimeout)
-		return error.message + ' — the server sent nothing at all. Send it again; for a model that thinks for a long time, lower Thinking or raise the wait in Settings ▸ AI.';
+	if (error instanceof AiIdleTimeout)
+		return (
+			error.message +
+			(error.started
+				? ' — the connection stopped sending, so the request was ended; what arrived is kept. Send it again, or switch model.'
+				: ' — the server sent nothing at all (no text, no thinking). Send it again or switch model; a slow server can be given longer in Settings ▸ AI ▸ Stop after silence.')
+		);
 	if (error instanceof Error) {
 		if (error.name === 'AbortError') return 'Cancelled';
 		if (error.name === 'TimeoutError') return 'No answer within ' + TEST_TIMEOUT_MS / 1000 + ' s — the server is slow or unreachable';

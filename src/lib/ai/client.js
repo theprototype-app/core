@@ -14,9 +14,10 @@ import { wireMessages } from './visionParts.js'; // 73 AI2: a leaf
 // sk3-int: the error half lives in a leaf so the boot paths that only NAME an AI error (stt.js, in the
 // play boot) stop pulling this whole client in; re-exported, so every import of client.js is unchanged
 import { AiHttpError, TEST_TIMEOUT_MS, describeAiError } from './aiErrors.js';
-export { AiHttpError, AiFirstByteTimeout, TEST_TIMEOUT_MS, serverErrorHint, describeAiError, explainAiError } from './aiErrors.js';
-import { AiFirstByteTimeout } from './aiErrors.js';
-import { thinkingBody, firstByteMs, rateWaitMs, addUsage, RATE_RETRIES } from './chatWaitCore.js'; // 197-chat-wait: a leaf
+export { AiHttpError, AiIdleTimeout, TEST_TIMEOUT_MS, serverErrorHint, describeAiError, explainAiError } from './aiErrors.js';
+import { AiIdleTimeout } from './aiErrors.js';
+import { thinkingBody, idleMs, rateWaitMs, addUsage, RATE_RETRIES, IDLE_SOFT_MS, LARGE_REQUEST_TOKENS } from './chatWaitCore.js';
+import { redactRaw } from './errorMap.js'; // 197-chat-wait: a leaf // 197-chat-wait: a leaf
 
 /**
  * @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig
@@ -78,7 +79,10 @@ function authHeaders(config) {
  * @param {(text: string) => void} [opts.onDelta]
  * @param {(text: string) => void} [opts.onReasoning]
  * @param {AbortSignal} [opts.signal]
- * @param {(phase: 'sent'|'thinking'|'streaming') => void} [opts.onPhase] 197-chat-wait: what the request waits on
+ * @param {(phase: 'sent'|'thinking'|'streaming'|'quiet', more?: object) => void} [opts.onPhase] 197-chat-wait: what
+ *   the request waits on ('sent' carries idleMs and, for a large request, tokens; 'quiet' = nothing for 30 s)
+ * @param {{keepWaiting?: (() => void) | null}} [opts.control] 197-chat-wait: while the request runs, keepWaiting()
+ *   starts its silence clock again (the person pressed "Keep waiting")
  * @param {import('./chatWaitCore.js').ReplyStats & {t0?: number}} [opts.stats] 197-chat-wait: usage and the
  *   time of the first byte are added to it
  * @param {{content: string}} [opts.kept] 197-chat-wait: the visible text so far, also when the call throws (Stop,
@@ -89,32 +93,75 @@ function authHeaders(config) {
  */
 export async function chatOnce(opts) {
 	const { config, signal, stream = true } = opts;
-	// 197-chat-wait: THE FIRST-BYTE WAIT. A stream that has sent nothing at all (no headers, or headers and then
-	// silence) is given up after the provider's wait; any byte (a thinking delta, a keepalive) ends the wait. An
-	// unstreamed call has no first byte before its last, so it gets three times as long.
-	const waitMs = firstByteMs(config) * (stream ? 1 : 3);
+	// 197-chat-wait: THE IDLE WAIT. A limit never cuts a model off mid-thinking: the clock is the time since the LAST
+	// byte (a token, a reasoning delta, an SSE keepalive: any chunk at all) and every byte starts it again; the total
+	// time has no limit. After IDLE_SOFT_MS of silence the caller is told ('quiet': the chat offers Keep waiting /
+	// Stop / Switch model); after the provider's wait (default 3:00, 0 = for ever) the request is given up. An
+	// unstreamed call sends nothing before its whole answer, so its wait is three times as long.
+	const hardMs = idleMs(config) * (stream ? 1 : 3);
 	const inner = new AbortController();
 	const onOuter = () => inner.abort(signal?.reason);
 	if (signal?.aborted) onOuter();
 	else signal?.addEventListener('abort', onOuter, { once: true });
 	let timedOut = false;
-	const timer = waitMs
-		? setTimeout(() => {
-				timedOut = true;
-				inner.abort();
-			}, waitMs)
-		: null;
-	const gotByte = () => {
-		if (timer) clearTimeout(timer);
-		if (opts.stats && opts.stats.firstMs === null) opts.stats.firstMs = Date.now() - (opts.stats.t0 ?? Date.now());
+	let anyByte = false;
+	let quiet = false;
+	let lastByte = Date.now();
+	/** @type {string} */
+	let shown = 'sent';
+	/** @type {any} */
+	let soft = null;
+	/** @type {any} */
+	let hard = null;
+	/** @param {string} phase @param {object} [more] */
+	const phase = (phase, more) => {
+		shown = phase;
+		if (opts.onPhase) opts.onPhase(phase, phase === 'sent' ? { ...more, idleMs: hardMs } : more);
 	};
+	// one timer each, set again only when it fires early: a byte costs one Date.now(), not two timers
+	const softOn = !hardMs || hardMs > IDLE_SOFT_MS;
+	const armSoft = (ms = IDLE_SOFT_MS) => {
+		soft = setTimeout(() => {
+			const left = lastByte + IDLE_SOFT_MS - Date.now();
+			if (left > 0) return armSoft(left);
+			quiet = true;
+			if (opts.onPhase)
+				opts.onPhase('quiet', { idleSince: lastByte, until: hardMs ? lastByte + hardMs : undefined, started: anyByte });
+		}, ms);
+	};
+	const armHard = (/** @type {number} */ ms) => {
+		hard = setTimeout(() => {
+			const left = lastByte + hardMs - Date.now();
+			if (left > 0) return armHard(left);
+			timedOut = true;
+			inner.abort();
+		}, ms);
+	};
+	/** anything arrived (or the person said "keep waiting"): the silence starts again */
+	const alive = () => {
+		lastByte = Date.now();
+		if (!quiet) return;
+		quiet = false;
+		if (opts.onPhase) opts.onPhase(shown, shown === 'sent' ? { idleMs: hardMs } : {});
+		if (softOn) armSoft();
+	};
+	const gotByte = () => {
+		anyByte = true;
+		if (opts.stats && opts.stats.firstMs === null) opts.stats.firstMs = Date.now() - (opts.stats.t0 ?? Date.now());
+		alive();
+	};
+	if (softOn) armSoft();
+	if (hardMs) armHard(hardMs);
+	if (opts.control) opts.control.keepWaiting = alive;
 	try {
-		return await chatCall(opts, inner.signal, gotByte);
+		return await chatCall({ ...opts, onPhase: phase }, inner.signal, gotByte);
 	} catch (err) {
-		if (timedOut && !signal?.aborted) throw new AiFirstByteTimeout(waitMs);
+		if (timedOut && !signal?.aborted) throw new AiIdleTimeout(hardMs, anyByte);
 		throw err;
 	} finally {
-		if (timer) clearTimeout(timer);
+		clearTimeout(soft);
+		clearTimeout(hard);
+		if (opts.control) opts.control.keepWaiting = null;
 		signal?.removeEventListener('abort', onOuter);
 	}
 }
@@ -132,13 +179,17 @@ async function chatCall(opts, signal, gotByte) {
 		body.tool_choice = 'auto';
 	}
 
-	if (onPhase) onPhase('sent');
+	const wire = JSON.stringify(body);
+	// a rough size, four characters a token: only to warn that a big request takes a thinking model a while
+	const tokens = Math.round(wire.length / 4);
+	if (onPhase) onPhase('sent', tokens >= LARGE_REQUEST_TOKENS ? { tokens } : undefined);
 	const res = await fetch(endpoint(config, '/chat/completions'), {
 		method: 'POST',
 		headers: authHeaders(config),
-		body: JSON.stringify(body),
+		body: wire,
 		signal
 	});
+	if (stats) stats.status = res.status;
 
 	if (!res.ok) {
 		const text = await res.text().catch(() => '');
@@ -147,6 +198,7 @@ async function chatCall(opts, signal, gotByte) {
 			noStreamUsage.add(providerKey(config));
 			return chatCall(opts, signal, gotByte);
 		}
+		if (stats) stats.raw = redactRaw(text);
 		const error = new AiHttpError(res.status, text);
 		error.retryAfter = res.headers?.get?.('retry-after') ?? null;
 		throw error;
@@ -156,7 +208,10 @@ async function chatCall(opts, signal, gotByte) {
 		/** @type {any} */
 		const json = await res.json();
 		gotByte();
-		if (stats) addUsage(stats, json.usage);
+		if (stats) {
+			addUsage(stats, json.usage);
+			stats.raw = redactRaw({ id: json.id, model: json.model, finish_reason: json.choices?.[0]?.finish_reason ?? null, usage: json.usage ?? null });
+		}
 		const message = (json.choices && json.choices[0] && json.choices[0].message) || {};
 		const reasoning = message.reasoning_content ?? message.reasoning;
 		if (typeof reasoning === 'string' && reasoning && onReasoning) onReasoning(reasoning);
@@ -191,16 +246,19 @@ async function chatCall(opts, signal, gotByte) {
 	let emitted = 0;
 	/** @param {boolean} final */
 	const flushVisible = (final) => {
-		if (!onDelta) return;
+		if (!onDelta && !kept) return;
 		const upto = visiblePrefixLength(content, final);
 		if (upto > emitted) {
-			onDelta(content.slice(emitted, upto));
+			if (onDelta) onDelta(content.slice(emitted, upto));
 			emitted = upto;
 			if (kept) kept.content = content.slice(0, emitted);
 		}
 	};
 	/** the LAST usage object of the stream (some servers repeat a running total on every chunk) @type {any} */
 	let usage = null;
+	/** the last chunk's id and model, for the Details view @type {{id?: string, model?: string}} */
+	let head = {};
+	let errRaw = false;
 
 	/** @param {string} payload */
 	const handlePayload = (payload) => {
@@ -213,6 +271,11 @@ async function chatCall(opts, signal, gotByte) {
 			return; // skip partial/keepalive lines
 		}
 		if (json.usage) usage = json.usage;
+		if (json.id || json.model) head = { id: json.id, model: json.model };
+		if (json.error && stats) {
+			stats.raw = redactRaw(json);
+			errRaw = true;
+		}
 		const choice = json.choices && json.choices[0];
 		if (!choice) return;
 		const delta = choice.delta || {};
@@ -261,7 +324,10 @@ async function chatCall(opts, signal, gotByte) {
 		if (tail.startsWith('data:')) handlePayload(tail.slice(5).trim());
 		flushVisible(true);
 	} finally {
-		if (stats) addUsage(stats, usage);
+		if (stats) {
+			addUsage(stats, usage);
+			if (!errRaw) stats.raw = redactRaw({ ...head, finish_reason: finishReason, usage });
+		}
 		try {
 			// a rejected cancel (the stream already errored by Stop) is not an unhandled rejection
 			Promise.resolve(reader.cancel()).catch(() => {});
@@ -325,8 +391,9 @@ function turnUnusable(content, calls, tools) {
  * @param {(name: string, args: any) => void} [opts.onToolStart]
  * @param {(name: string, result: any) => void} [opts.onToolResult]
  * @param {(text: string) => void} [opts.onNotice] non-fatal diagnostics for the UI
- * @param {(w: {phase: import('./chatWaitCore.js').WaitPhase, detail?: string, until?: number, status?: number}) => void} [opts.onPhase]
+ * @param {(w: import('./chatWaitCore.js').WaitStep) => void} [opts.onPhase]
  *   197-chat-wait: what the prompt waits on right now (request sent / thinking / streaming / tool call / retry)
+ * @param {{keepWaiting?: (() => void) | null}} [opts.control] 197-chat-wait: see chatOnce
  * @param {import('./chatWaitCore.js').ReplyStats & {t0?: number}} [opts.stats] 197-chat-wait: filled as the prompt runs,
  *   so the caller has it when the run throws too (Stop, an error)
  * @param {AbortSignal} [opts.signal]
@@ -345,6 +412,7 @@ export async function runChat({
 	onToolResult,
 	onNotice,
 	onPhase,
+	control,
 	stats,
 	signal,
 	maxIterations = 12
@@ -370,7 +438,7 @@ export async function runChat({
 			const kept = { content: '' };
 			if (stats) stats.requests++;
 			try {
-				return await chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream: streamed, stats, kept, onPhase: say });
+				return await chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream: streamed, stats, kept, control, onPhase: say });
 			} catch (err) {
 				if (err instanceof AiHttpError && err.status === 429 && attempt < RATE_RETRIES) {
 					if (stats) stats.retries++;

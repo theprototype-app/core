@@ -6,8 +6,8 @@
 		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis'],
 		// 113-show-pace (row 9)
 		thinking: ['reasoning', 'reasoning effort', 'thinking budget', 'think', 'slow reply'],
-		'wait for the first reply': ['timeout', 'first byte', 'hang', 'no answer', 'give up'],
-		'reply details': ['tokens', 'stats', 'usage', 'time to first token', 'model', 'cost', 'retries'],
+		'stop after silence': ['timeout', 'first byte', 'hang', 'no answer', 'give up', 'idle', 'wait for the first reply'],
+		'always show details line': ['reply details', 'tokens', 'stats', 'usage', 'time to first token', 'model', 'cost', 'retries'],
 		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
 		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
 		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh']
@@ -241,7 +241,7 @@
 		aiFormTemp = typeof p.temperature === 'number' ? String(p.temperature) : '';
 		aiFormThinking = p.thinking ?? 'default';
 		aiFormBudget = typeof p.thinkingBudget === 'number' ? String(p.thinkingBudget) : '';
-		aiFormWait = typeof p.firstByteSec === 'number' ? String(p.firstByteSec) : '';
+		aiFormWait = typeof p.idleSec === 'number' ? String(p.idleSec) : '';
 		aiTestResult = null;
 		aiFormModels = Array.isArray(p.models) ? p.models : [];
 		aiModelListOpen = false;
@@ -267,7 +267,7 @@
 			temperature: Number.isFinite(temp) ? temp : undefined,
 			thinking: /** @type {any} */ (aiFormThinking),
 			thinkingBudget: aiFormIsGemini && aiFormBudget.trim() !== '' && Number.isFinite(Number(aiFormBudget)) ? Number(aiFormBudget) : undefined,
-			firstByteSec: aiFormWait.trim() !== '' && Number.isFinite(Number(aiFormWait)) ? Number(aiFormWait) : undefined,
+			idleSec: aiFormWait.trim() !== '' && Number.isFinite(Number(aiFormWait)) ? Number(aiFormWait) : undefined,
 			models: aiFormModels
 		};
 		if (aiEditId) updateAiProvider(aiEditId, config);
@@ -471,8 +471,8 @@
 					<input id="ai-form-thinking-budget" class="settings-num" inputmode="numeric" placeholder="—" bind:value={aiFormBudget} />
 				</SettingRow>
 			{/if}
-			<SettingRow id="row-ai-first-wait" label="Wait for the first reply" description="Seconds without anything from the server before the request is given up. Blank is 120; 0 waits for ever.">
-				<input id="ai-form-first-wait" class="settings-num" inputmode="numeric" placeholder="120" bind:value={aiFormWait} />
+			<SettingRow id="row-ai-idle-wait" label="Stop after silence" description="Seconds with nothing at all from the server (no text, no thinking) before the request is ended. Anything that arrives starts the count again, so a model that is thinking is never cut off; the total time has no limit. Blank is 180; 0 waits for ever.">
+				<input id="ai-form-idle-wait" class="settings-num" inputmode="numeric" placeholder="180" bind:value={aiFormWait} />
 			</SettingRow>
 		</Section>
 		<div class="ai-actions">
@@ -573,7 +573,7 @@
 			</ToolsHub>
 			<!-- 197-chat-wait: the details line under each reply -->
 			<Section variant="card" label="Replies" badge="This device">
-				<SettingRow id="row-ai-reply-details" label="Reply details" description="Under each reply: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries and errors. Off: tap the small i by a reply to see them.">
+				<SettingRow id="row-ai-reply-details" label="Always show details line" description="Under each reply and error: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, errors, the server and its status code. Off: press Details by a reply to see them, with the provider’s raw answer (keys removed).">
 					<Toggle id="ai-reply-details" label="Reply details" checked={$replyStats} onchange={(v) => replyStats.set(v)} />
 				</SettingRow>
 			</Section>

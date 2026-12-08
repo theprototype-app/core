@@ -7,8 +7,8 @@ import {
 	rateWaitMs,
 	thinkingBody,
 	thinkingLevel,
-	firstByteMs,
-	FIRST_BYTE_MS,
+	idleMs,
+	IDLE_MS,
 	newStats,
 	addUsage,
 	statsLine,
@@ -18,7 +18,7 @@ import {
 import {
 	runChat,
 	chatOnce,
-	AiFirstByteTimeout,
+	AiIdleTimeout,
 	AiHttpError,
 	describeAiError
 } from '../../src/lib/ai/client.js';
@@ -88,13 +88,14 @@ describe('197 core: the status row, the waits, the details line', () => {
 		); // the budget is Gemini's
 		expect(thinkingLevel('HIGH')).toBe('default');
 	});
-	it('the first-byte wait: the default, a clamped own value, 0 = for ever', () => {
-		expect(firstByteMs({})).toBe(FIRST_BYTE_MS);
+	it('the silence limit: three minutes by default, a clamped own value, 0 = for ever', () => {
+		expect(idleMs({})).toBe(IDLE_MS);
+		expect(IDLE_MS).toBe(180000);
 		expect([
-			firstByteMs({ firstByteSec: 30 }),
-			firstByteMs({ firstByteSec: 1 }),
-			firstByteMs({ firstByteSec: 99999 }),
-			firstByteMs({ firstByteSec: 0 })
+			idleMs({ idleSec: 30 }),
+			idleMs({ idleSec: 1 }),
+			idleMs({ idleSec: 99999 }),
+			idleMs({ idleSec: 0 })
 		]).toEqual([30000, 5000, 900000, 0]);
 	});
 	it('the details line says only what is known', () => {
@@ -243,7 +244,7 @@ describe('197 client against a mock provider', () => {
 		vi.useFakeTimers();
 		mockFetch(() => new Promise(() => {})); // headers never come
 		const p = chatOnce({
-			config: { ...cfg, firstByteSec: 20 },
+			config: { ...cfg, idleSec: 20 },
 			messages: [{ role: 'user', content: 'hi' }]
 		});
 		const seen = p.catch((e) => e);
@@ -251,27 +252,156 @@ describe('197 client against a mock provider', () => {
 		expect(requests[0].signal.aborted).toBe(false);
 		await vi.advanceTimersByTimeAsync(1500);
 		const err = await seen;
-		expect(err).toBeInstanceOf(AiFirstByteTimeout);
+		expect(err).toBeInstanceOf(AiIdleTimeout);
 		expect(describeAiError(err)).toMatch(/^No reply started within 20 s/);
 		expect(requests[0].signal.aborted).toBe(true);
 	});
 
-	it('headers, then silence: the same wait; one byte ends the wait for good', async () => {
+	it('the limit is SILENCE, not total time: every byte starts it again, a long thinking run is never cut', async () => {
 		vi.useFakeTimers();
 		let s = /** @type {any} */ (null);
 		mockFetch((n, req) => (s = streamed(req.signal)).res);
-		const silent = chatOnce({ config: { ...cfg, firstByteSec: 20 }, messages: [] }).catch((e) => e);
+		const silent = chatOnce({ config: { ...cfg, idleSec: 20 }, messages: [] }).catch((e) => e);
 		await vi.advanceTimersByTimeAsync(20500);
-		expect(await silent).toBeInstanceOf(AiFirstByteTimeout);
+		const none = await silent;
+		expect(none).toBeInstanceOf(AiIdleTimeout);
+		expect(none.started).toBe(false);
 
-		const alive = chatOnce({ config: { ...cfg, firstByteSec: 20 }, messages: [] });
+		// five minutes of thinking, a byte every 15 s (under the 20 s limit): it runs to its end
+		const alive = chatOnce({ config: { ...cfg, idleSec: 20 }, messages: [] });
 		await vi.advanceTimersByTimeAsync(10);
-		s.send(delta({ reasoning_content: 'thinking' }));
-		await vi.advanceTimersByTimeAsync(300000); // five silent minutes AFTER a byte: still waiting, no timeout
+		for (let i = 0; i < 20; i++) {
+			s.send(i % 2 ? ': keepalive' : delta({ reasoning_content: 'hm' }));
+			await vi.advanceTimersByTimeAsync(15000);
+		}
 		s.send(delta({ content: 'late' }, 'stop'));
 		s.end();
 		await vi.advanceTimersByTimeAsync(10);
 		expect((await alive).content).toBe('late');
+	});
+
+	it('a reply that goes silent mid-stream is ended at the limit, says so, and its text is kept', async () => {
+		vi.useFakeTimers();
+		let s = /** @type {any} */ (null);
+		mockFetch((n, req) => (s = streamed(req.signal)).res);
+		const messages = [{ role: 'user', content: 'hi' }];
+		const p = runChat({ config: { ...cfg, idleSec: 40 }, messages, tools: [], executeTool: async () => ({}) }).catch((e) => e);
+		await vi.advanceTimersByTimeAsync(10);
+		s.send(delta({ content: 'Half an ans' }));
+		await vi.advanceTimersByTimeAsync(39000);
+		expect(requests[0].signal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1500);
+		const err = await p;
+		expect(err).toBeInstanceOf(AiIdleTimeout);
+		expect(err.started).toBe(true);
+		expect(describeAiError(err)).toMatch(/^The reply went silent for 40 s — .*what arrived is kept/);
+		expect(messages.at(-1)).toEqual({ role: 'assistant', content: 'Half an ans' });
+	});
+
+	it('30 s of silence: the row is told (quiet, with when it stops); a byte or "Keep waiting" starts the count again', async () => {
+		vi.useFakeTimers();
+		let s = /** @type {any} */ (null);
+		mockFetch((n, req) => (s = streamed(req.signal)).res);
+		/** @type {any[]} */
+		const seen = [];
+		const control = /** @type {any} */ ({});
+		const t0 = Date.now();
+		const p = runChat({
+			config: cfg, // the default limit: 3:00
+			messages: [{ role: 'user', content: 'hi' }],
+			tools: [],
+			executeTool: async () => ({}),
+			control,
+			onPhase: (w) => seen.push(w)
+		});
+		await vi.advanceTimersByTimeAsync(10);
+		expect(seen.at(-1)).toEqual({ phase: 'sent', idleMs: 180000 });
+		await vi.advanceTimersByTimeAsync(29000);
+		expect(seen.length).toBe(1);
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(seen.at(-1)).toMatchObject({ phase: 'quiet', started: false, until: t0 + 180000 });
+		expect(waitLine({ ...seen.at(-1), since: t0 }, t0 + 30000)).toBe('No reply yet 0:30 · nothing for 0:30, will stop at 3:00 of silence');
+
+		// Keep waiting: back to the phase it was in, and the three minutes start from the press
+		expect(typeof control.keepWaiting).toBe('function');
+		control.keepWaiting();
+		expect(seen.at(-1)).toEqual({ phase: 'sent', idleMs: 180000 });
+		await vi.advanceTimersByTimeAsync(160000); // 3:10 after the send, 2:40 after the press: still running
+		expect(requests[0].signal.aborted).toBe(false);
+		expect(seen.at(-1).phase).toBe('quiet');
+
+		// a byte ends the notice; thirty more silent seconds bring it back, now as "gone quiet"
+		s.send(delta({ reasoning_content: 'hm' }));
+		await vi.advanceTimersByTimeAsync(10);
+		expect(seen.at(-1).phase).toBe('thinking');
+		await vi.advanceTimersByTimeAsync(31000);
+		expect(seen.at(-1)).toMatchObject({ phase: 'quiet', started: true });
+		expect(waitLine({ ...seen.at(-1), since: t0 }, Date.now())).toMatch(/^Gone quiet 3:\d\d · nothing more for 0:3\d, will stop at 3:00 of silence$/);
+		s.send(delta({ content: 'ok' }, 'stop'));
+		s.end();
+		await vi.advanceTimersByTimeAsync(10);
+		expect((await p).content).toBe('ok');
+		expect(control.keepWaiting).toBe(null);
+	});
+
+	it('a limit of 30 s or less has no notice before it; 0 = for ever still gets the notice, with no stop named', async () => {
+		vi.useFakeTimers();
+		mockFetch(() => new Promise(() => {}));
+		/** @type {any[]} */
+		const seen = [];
+		const short = chatOnce({ config: { ...cfg, idleSec: 30 }, messages: [], onPhase: (p, m) => seen.push({ phase: p, ...m }) }).catch((e) => e);
+		await vi.advanceTimersByTimeAsync(31000);
+		expect(await short).toBeInstanceOf(AiIdleTimeout);
+		expect(seen.map((w) => w.phase)).toEqual(['sent']);
+
+		const ac = new AbortController();
+		const forever = chatOnce({ config: { ...cfg, idleSec: 0 }, messages: [], signal: ac.signal, onPhase: (p, m) => seen.push({ phase: p, ...m }) }).catch((e) => e);
+		await vi.advanceTimersByTimeAsync(1000000);
+		expect(seen.at(-1)).toMatchObject({ phase: 'quiet', until: undefined });
+		expect(waitLine({ ...seen.at(-1), since: seen.at(-1).idleSince }, seen.at(-1).idleSince + 45000)).toBe('No reply yet 0:45 · nothing for 0:45');
+		ac.abort();
+		expect((await forever).name).toBe('AbortError');
+	});
+
+	it('a large request says so in the row (characters / 4, from 50k tokens); a small one does not', async () => {
+		mockFetch(() => whole([delta({ content: 'ok' }, 'stop')]));
+		/** @type {any[]} */
+		const seen = [];
+		await chatOnce({ config: cfg, messages: [{ role: 'user', content: 'x'.repeat(320000) }], onPhase: (p, m) => seen.push({ phase: p, ...m }) });
+		expect(seen[0]).toMatchObject({ phase: 'sent', idleMs: 180000 });
+		expect(seen[0].tokens).toBeGreaterThan(80000);
+		expect(waitLine({ ...seen[0], since: 0 }, 5000)).toBe(
+			'Waiting 0:05 · request sent, waiting for the first reply · large request ~80k tokens, thinking models may take a minute or more · will stop if nothing arrives for 3:00'
+		);
+		seen.length = 0;
+		await chatOnce({ config: { ...cfg, idleSec: 0 }, messages: [{ role: 'user', content: 'hi' }], onPhase: (p, m) => seen.push({ phase: p, ...m }) });
+		expect(seen[0]).toEqual({ phase: 'sent', idleMs: 0 });
+		expect(waitLine({ ...seen[0], since: 0 }, 5000)).toBe('Waiting 0:05 · request sent, waiting for the first reply');
+	});
+
+	it('Details: the host and status code ride the stats; the raw answer is there with keys removed', async () => {
+		mockFetch(() => whole([{ id: 'cmpl-1', model: 'mock-1-0520', ...delta({ content: 'ok' }, 'stop') }, { choices: [], usage: { prompt_tokens: 7, completion_tokens: 2 } }]));
+		const ok = newStats(cfg);
+		await runChat({ config: cfg, messages: [{ role: 'user', content: 'hi' }], tools: [], executeTool: async () => ({}), stats: ok });
+		expect(ok).toMatchObject({ host: 'mock.example', status: 200 });
+		expect(JSON.parse(ok.raw)).toEqual({ id: 'cmpl-1', model: 'mock-1-0520', finish_reason: 'stop', usage: { prompt_tokens: 7, completion_tokens: 2 } });
+		expect(statsLine({ ...ok, totalMs: 1200 })).toMatch(/ · mock\.example \(200\)$/);
+
+		mockFetch(() => new Response(JSON.stringify({ error: { message: 'Incorrect API key provided: sk-abcdefgh12345678', code: 'invalid_api_key' } }), { status: 401 }));
+		const bad = newStats(cfg);
+		const err = await runChat({ config: cfg, messages: [{ role: 'user', content: 'hi' }], tools: [], executeTool: async () => ({}), stats: bad }).catch((e) => e);
+		expect(err).toBeInstanceOf(AiHttpError);
+		expect(bad.status).toBe(401);
+		expect(bad.raw).toMatch(/invalid_api_key/);
+		expect(bad.raw).not.toMatch(/sk-abcdefgh/);
+
+		// no response at all: no status, no raw
+		mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+		const none = newStats(cfg);
+		await runChat({ config: cfg, messages: [{ role: 'user', content: 'hi' }], tools: [], executeTool: async () => ({}), stats: none }).catch((e) => e);
+		expect(none.status).toBe(null);
+		expect(none.raw).toBeUndefined();
+		expect(statsLine({ ...none, totalMs: 300 })).toMatch(/ · mock\.example$/);
 	});
 
 	it('429: waits Retry-After, says so, asks again; the third 429 is the error', async () => {
@@ -311,6 +441,11 @@ describe('197 client against a mock provider', () => {
 		expect(err).toBeInstanceOf(AiHttpError);
 		expect(err.status).toBe(429);
 		expect(requests.length).toBe(3);
+		// the FINAL 429 names the wait and the tries, not a bare "Rate limited"
+		expect(err.retried).toBe(2);
+		expect(describeAiError(Object.assign(err, { retryAfter: '4' }), cfg)).toBe(
+			'Rate limited (429). Mock asks to wait 4 s. Tried again 2 times and it is still limited. Wait a little and send again, or switch model.'
+		);
 	});
 
 	it('Stop during the 429 wait ends it at once', async () => {
@@ -354,7 +489,7 @@ describe('197 client against a mock provider', () => {
 		ac.abort();
 		const err = await p;
 		expect(err.name).toBe('AbortError');
-		expect(err).not.toBeInstanceOf(AiFirstByteTimeout);
+		expect(err).not.toBeInstanceOf(AiIdleTimeout);
 		expect(shown).toBe('Half an ans');
 		expect(messages.at(-1)).toEqual({ role: 'assistant', content: 'Half an ans' });
 		expect(stats.firstMs).not.toBeNull();
@@ -391,13 +526,13 @@ describe('197 client against a mock provider', () => {
 	it('an unstreamed provider: usage from the JSON, three times the wait', async () => {
 		vi.useFakeTimers();
 		mockFetch(() => new Promise(() => {}));
-		const p = chatOnce({ config: { ...cfg, firstByteSec: 10 }, messages: [], stream: false }).catch(
+		const p = chatOnce({ config: { ...cfg, idleSec: 10 }, messages: [], stream: false }).catch(
 			(e) => e
 		);
 		await vi.advanceTimersByTimeAsync(29000);
 		expect(requests[0].signal.aborted).toBe(false);
 		await vi.advanceTimersByTimeAsync(1500);
-		expect(await p).toBeInstanceOf(AiFirstByteTimeout);
+		expect(await p).toBeInstanceOf(AiIdleTimeout);
 		vi.useRealTimers();
 		mockFetch(
 			() =>
@@ -430,18 +565,18 @@ describe('197 settings: the provider fields and the two preference rows', () => 
 			apiKey: 'k',
 			thinking: 'high',
 			thinkingBudget: 99999999,
-			firstByteSec: 2
+			idleSec: 2
 		});
 		const row = () => get(aiProviders).find((p) => p.id === id);
-		expect(row()).toMatchObject({ thinking: 'high', thinkingBudget: 32768, firstByteSec: 5 });
+		expect(row()).toMatchObject({ thinking: 'high', thinkingBudget: 32768, idleSec: 5 });
 		updateAiProvider(id, {
 			thinking: /** @type {any} */ ('default'),
 			thinkingBudget: undefined,
-			firstByteSec: undefined
+			idleSec: undefined
 		});
-		expect(['thinking', 'thinkingBudget', 'firstByteSec'].filter((k) => k in row())).toEqual([]);
-		updateAiProvider(id, { firstByteSec: 0, thinking: /** @type {any} */ ('nonsense') });
-		expect(row().firstByteSec).toBe(0);
+		expect(['thinking', 'thinkingBudget', 'idleSec'].filter((k) => k in row())).toEqual([]);
+		updateAiProvider(id, { idleSec: 0, thinking: /** @type {any} */ ('nonsense') });
+		expect(row().idleSec).toBe(0);
 		expect('thinking' in row()).toBe(false);
 		removeAiProvider(id);
 	});

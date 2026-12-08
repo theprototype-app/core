@@ -1,4 +1,4 @@
-import { thinkingLevel, THINKING_BUDGET_MAX, FIRST_BYTE_MIN_SEC, FIRST_BYTE_MAX_SEC } from './chatWaitCore.js'; // 197-chat-wait: a leaf
+import { thinkingLevel, THINKING_BUDGET_MAX, IDLE_MIN_SEC, IDLE_MAX_SEC } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
@@ -27,7 +27,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  * @property {'off'|'low'|'medium'|'high'} [thinking] 197-chat-wait: how much the model thinks before it answers
  *   (chatWaitCore.thinkingBody: `reasoning_effort`); absent = the server's default, nothing is sent
  * @property {number} [thinkingBudget] 197-chat-wait: Gemini only, thinking tokens (`thinking_budget`); wins over a level
- * @property {number} [firstByteSec] 197-chat-wait: give a request up when nothing at all arrived for this long
+ * @property {number} [idleSec] 197-chat-wait: give a request up when nothing at all arrived for this long
  *   (absent = 120 s, 0 = wait for ever)
  * @property {boolean} [physicsTools] offer the physics tool set (set_physics /
  *   create_joints / control_simulation) to this provider. Off by default —
@@ -191,7 +191,7 @@ function newId() {
 	return 'ai-' + idCounter + '-' + get(aiProviders).length;
 }
 
-const WAIT_KEYS = /** @type {const} */ (['thinking', 'thinkingBudget', 'firstByteSec']);
+const WAIT_KEYS = /** @type {const} */ (['thinking', 'thinkingBudget', 'idleSec']);
 /** 197-chat-wait: the three waiting fields, only when set to something (a saved list never carries a default)
  * @param {Partial<AiProviderConfig>} config @returns {Partial<AiProviderConfig>} */
 function waitFields(config) {
@@ -201,8 +201,8 @@ function waitFields(config) {
 	if (level !== 'default') out.thinking = level;
 	const budget = config.thinkingBudget;
 	if (typeof budget === 'number' && Number.isFinite(budget) && budget >= 0) out.thinkingBudget = Math.min(THINKING_BUDGET_MAX, Math.round(budget));
-	const wait = config.firstByteSec;
-	if (typeof wait === 'number' && Number.isFinite(wait) && wait >= 0) out.firstByteSec = wait === 0 ? 0 : Math.min(FIRST_BYTE_MAX_SEC, Math.max(FIRST_BYTE_MIN_SEC, Math.round(wait)));
+	const wait = config.idleSec;
+	if (typeof wait === 'number' && Number.isFinite(wait) && wait >= 0) out.idleSec = wait === 0 ? 0 : Math.min(IDLE_MAX_SEC, Math.max(IDLE_MIN_SEC, Math.round(wait)));
 	return out;
 }
 

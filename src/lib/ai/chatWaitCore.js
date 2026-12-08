@@ -1,12 +1,18 @@
-// 197-chat-wait — THE CHAT WHILE IT WAITS, the pure half (a LEAF: imports nothing). The client (client.js) reports
-// what a request is waiting on, the orchestrator (assistant.js) turns that into the one status row, and the chat
+// 197-chat-wait — THE CHAT WHILE IT WAITS, the pure half (a LEAF: it imports only the error map, a leaf
+// too). The client (client.js) reports what a request is waiting on, the orchestrator (assistant.js) turns that into the one status row, and the chat
 // window prints the per-reply details line. Everything a test wants to pin lives here.
 
-/** a stream that sent nothing at all for this long is given up (a thinking model may be silent for minutes; a dead
- * connection is silent for ever). Per provider: `firstByteSec` (0 = wait for ever). */
-export const FIRST_BYTE_MS = 120000;
-export const FIRST_BYTE_MIN_SEC = 5;
-export const FIRST_BYTE_MAX_SEC = 900;
+import { hostOf } from './errorMap.js';
+
+/** a request that has sent nothing at all for this long is given up: SILENCE, not total time (every byte starts it
+ * again). Per provider: `idleSec` (0 = wait for ever). */
+export const IDLE_MS = 180000;
+/** this long without a byte and the row says so, with Keep waiting / Stop / Switch model */
+export const IDLE_SOFT_MS = 30000;
+/** a request estimated (characters / 4) at this many tokens or more gets the "large request" note */
+export const LARGE_REQUEST_TOKENS = 50000;
+export const IDLE_MIN_SEC = 5;
+export const IDLE_MAX_SEC = 900;
 /** a 429 is tried again this many times, then it is the turn's error */
 export const RATE_RETRIES = 2;
 /** the longest one wait after a 429, whatever Retry-After says */
@@ -21,12 +27,12 @@ export function thinkingLevel(v) {
 	return /** @type {any} */ (THINKING_LEVELS).includes(v) ? /** @type {any} */ (v) : 'default';
 }
 
-/** the per-provider first-byte wait in ms (0 = none) @param {{firstByteSec?: number}|null|undefined} config */
-export function firstByteMs(config) {
-	const s = config?.firstByteSec;
-	if (typeof s !== 'number' || !Number.isFinite(s)) return FIRST_BYTE_MS;
+/** the per-provider first-byte wait in ms (0 = none) @param {{idleSec?: number}|null|undefined} config */
+export function idleMs(config) {
+	const s = config?.idleSec;
+	if (typeof s !== 'number' || !Number.isFinite(s)) return IDLE_MS;
 	if (s <= 0) return 0;
-	return Math.min(FIRST_BYTE_MAX_SEC, Math.max(FIRST_BYTE_MIN_SEC, s)) * 1000;
+	return Math.min(IDLE_MAX_SEC, Math.max(IDLE_MIN_SEC, s)) * 1000;
 }
 
 /** @param {string} [baseUrl] */
@@ -84,9 +90,13 @@ export function formatElapsed(ms) {
 }
 
 /**
- * @typedef {'sent'|'thinking'|'streaming'|'tool'|'retry'|'writer'} WaitPhase
- * @typedef {{phase: WaitPhase, since: number, detail?: string, until?: number, status?: number}} WaitState
- *   since = when the PROMPT started (the clock the row shows); until = when a retry fires; detail = the tool's words
+ * @typedef {'sent'|'thinking'|'streaming'|'tool'|'retry'|'writer'|'quiet'} WaitPhase
+ * @typedef {{phase: WaitPhase, detail?: string, until?: number, status?: number, idleMs?: number, tokens?: number,
+ *   idleSince?: number, started?: boolean}} WaitStep
+ * @typedef {WaitStep & {since: number}} WaitState
+ *   since = when the PROMPT started (the clock the row shows); until = when a retry fires / when a quiet request is
+ *   given up; detail = the tool's words; idleMs = the provider's silence limit (0 = none); tokens = a large request's
+ *   estimated size; idleSince = when the last byte came; started = some of the reply had arrived before it went quiet
  */
 
 /**
@@ -98,7 +108,27 @@ export function waitLine(w, now) {
 	const t = formatElapsed(now - w.since);
 	switch (w.phase) {
 		case 'sent':
-			return 'Waiting ' + t + ' · request sent, waiting for the first reply';
+			return (
+				'Waiting ' +
+				t +
+				' · request sent, waiting for the first reply' +
+				(w.tokens
+					? ' · large request ~' + Math.round(w.tokens / 1000) + 'k tokens, thinking models may take a minute or more'
+					: '') +
+				(w.idleMs ? ' · will stop if nothing arrives for ' + formatElapsed(w.idleMs) : '')
+			);
+		case 'quiet': {
+			const idle = formatElapsed(now - (w.idleSince ?? now));
+			return (
+				(w.started ? 'Gone quiet ' : 'No reply yet ') +
+				t +
+				' · nothing ' +
+				(w.started ? 'more ' : '') +
+				'for ' +
+				idle +
+				(w.until ? ', will stop at ' + formatElapsed(w.until - (w.idleSince ?? now)) + ' of silence' : '')
+			);
+		}
 		case 'thinking':
 			return 'Thinking ' + t + ' · the model is thinking';
 		case 'streaming':
@@ -150,9 +180,13 @@ export function rateWaitMs(retryAfter, attempt, now = Date.now()) {
  * @property {number} retries
  * @property {number} errors failed tool calls + the error that ended the prompt
  * @property {'done'|'stopped'|'error'} end
+ * @property {string} [host] the endpoint's host (no path, no key)
+ * @property {number|null} [status] the last HTTP status (null = no response at all)
+ * @property {string} [raw] the provider's error body, or the last response's id / model / finish reason / usage:
+ *   plain JSON, keys redacted, capped (errorMap.redactRaw). Not written into a saved chat.
  */
 
-/** @param {{label?: string, model?: string}|null|undefined} config @returns {ReplyStats} */
+/** @param {{label?: string, model?: string, baseUrl?: string}|null|undefined} config @returns {ReplyStats} */
 export function newStats(config) {
 	return {
 		provider: String(config?.label || 'AI'),
@@ -165,7 +199,9 @@ export function newStats(config) {
 		toolCalls: 0,
 		retries: 0,
 		errors: 0,
-		end: 'done'
+		end: 'done',
+		host: hostOf(config?.baseUrl),
+		status: null
 	};
 }
 
@@ -198,6 +234,7 @@ export function statsLine(s) {
 	if (s.retries) parts.push(s.retries + (s.retries === 1 ? ' retry' : ' retries'));
 	if (s.errors) parts.push(s.errors + (s.errors === 1 ? ' error' : ' errors'));
 	if (s.end === 'stopped') parts.push('stopped');
+	if (s.host) parts.push(s.host + (s.status ? ' (' + s.status + ')' : ''));
 	return parts.join(' · ');
 }
 

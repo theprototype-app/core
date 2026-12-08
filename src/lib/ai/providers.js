@@ -2,7 +2,7 @@ import { thinkingLevel, THINKING_BUDGET_MAX, IDLE_MIN_SEC, IDLE_MAX_SEC } from '
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
-import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-batch-2 B1: a leaf
+import { normalizeEndpointUrl, CHAT_TAILS, willCall, hostOf } from './url.js'; // fix-batch-2 B1: a leaf
 
 // AI provider settings (roadmap #10, A1). A LOCAL per-device preference — the
 // only credentials the app stores. Keys live in PLAINTEXT localStorage (there is
@@ -14,7 +14,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
 /**
  * @typedef {Object} AiProviderConfig
  * @property {string} id       stable local id
- * @property {string} preset   preset key ('grok' | 'gemini' | 'custom')
+ * @property {string} preset   preset key ('grok' | 'gemini' | 'anthropic' | 'custom')
  * @property {string} label    display name
  * @property {string} baseUrl  OpenAI-compatible base (no trailing /chat/completions)
  * @property {string} apiKey   bearer token (plaintext)
@@ -44,7 +44,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
 /**
  * Built-in presets. Grok + Gemini expose OpenAI-compatible endpoints; "custom"
  * is a blank template for a self-hosted vLLM / OpenAI-compatible server.
- * @type {{preset: string, label: string, baseUrl: string, defaultModel: string}[]}
+ * @type {{preset: string, label: string, baseUrl: string, defaultModel: string, models?: string[]}[]}
  */
 export const PROVIDER_PRESETS = [
 	{
@@ -60,6 +60,15 @@ export const PROVIDER_PRESETS = [
 		defaultModel: 'gemini-flash-latest'
 	},
 	{
+		// 197-anthropic-provider: the native Messages API (anthropicWire.js), straight from the browser
+		preset: 'anthropic',
+		label: 'Anthropic (Claude)',
+		baseUrl: 'https://api.anthropic.com/v1',
+		defaultModel: 'claude-opus-5-5',
+		// offered before the models call has answered (it needs the key): the newest of each line
+		models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']
+	},
+	{
 		preset: 'custom',
 		label: 'Custom (vLLM / OpenAI-compatible)',
 		baseUrl: '',
@@ -69,7 +78,7 @@ export const PROVIDER_PRESETS = [
 
 /** @param {string} preset */
 export function presetFor(preset) {
-	return PROVIDER_PRESETS.find((p) => p.preset === preset) ?? PROVIDER_PRESETS[2];
+	return PROVIDER_PRESETS.find((p) => p.preset === preset) ?? /** @type {any} */ (PROVIDER_PRESETS.find((p) => p.preset === 'custom'));
 }
 
 /**
@@ -91,6 +100,8 @@ export function normalizeBaseUrl(baseUrl) {
 /** fix-batch-2 B1: the chat endpoint a typed base URL resolves to ("Will call …").
  * @param {string} baseUrl */
 export function chatEndpointFor(baseUrl) {
+	// 197-anthropic-provider: that host speaks its own Messages API
+	if (/(^|\.)anthropic\.com$/.test(hostOf(baseUrl))) return willCall(normalizeEndpointUrl(baseUrl, { tails: [...CHAT_TAILS, '/messages'] }).replace(/^(https?:\/\/[^/]+)$/, '$1/v1'), '/messages');
 	return willCall(normalizeBaseUrl(baseUrl), '/chat/completions');
 }
 

@@ -158,6 +158,8 @@
 		{ value: 'medium', label: 'Medium' },
 		{ value: 'high', label: 'High' }
 	];
+	// 197-anthropic-provider: the Messages API takes no temperature
+	const aiFormIsAnthropic = $derived(aiFormPreset === 'anthropic' || /^(https?:\/\/)?([^/]*\.)?anthropic\.com(\/|$)/i.test(aiFormBaseUrl.trim()));
 	const aiFormIsGemini = $derived(/generativelanguage\.googleapis\.com/i.test(aiFormBaseUrl));
 	let aiTesting = $state(false);
 	/** @type {{ ok: boolean, detail: string, modelOk?: boolean | null, model?: string } | null} */
@@ -204,7 +206,7 @@
 		aiFormKeys[aiFormPresetPrev] = aiFormKey;
 		aiApplyPreset();
 		aiFormKey = aiFormKeys[aiFormPreset] ?? '';
-		aiFormModels = [];
+		aiFormModels = presetFor(aiFormPreset).models ?? [];
 		aiModelListOpen = false;
 		aiTestResult = null;
 		aiFormPresetPrev = aiFormPreset;
@@ -264,7 +266,7 @@
 			model: aiFormModel,
 			stream: aiFormStream,
 			physicsTools: aiFormPhysics,
-			temperature: Number.isFinite(temp) ? temp : undefined,
+			temperature: aiFormIsAnthropic ? undefined : Number.isFinite(temp) ? temp : undefined,
 			thinking: /** @type {any} */ (aiFormThinking),
 			thinkingBudget: aiFormIsGemini && aiFormBudget.trim() !== '' && Number.isFinite(Number(aiFormBudget)) ? Number(aiFormBudget) : undefined,
 			idleSec: aiFormWait.trim() !== '' && Number.isFinite(Number(aiFormWait)) ? Number(aiFormWait) : undefined,
@@ -459,9 +461,11 @@
 				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation — best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}
 				<Toggle id="ai-physics-tools" label="Physics tools" bind:checked={aiFormPhysics} />
 			</SettingRow>
+{#if !aiFormIsAnthropic}
 			<SettingRow id="row-ai-temp" label="Temperature" description="Blank uses the server’s default.">
 				<input id="ai-form-temp" class="settings-num" placeholder="—" bind:value={aiFormTemp} />
 			</SettingRow>
+			{/if}
 			<!-- 197-chat-wait -->
 			<SettingRow id="row-ai-thinking" label="Thinking" description="How much the model thinks before it answers. More is slower and uses more tokens. Default sends nothing; a model without the setting may refuse another value.">
 				<Segmented id="ai-form-thinking" label="Thinking" options={THINKING_OPTIONS} value={aiFormThinking} onchange={(v) => (aiFormThinking = v)} />

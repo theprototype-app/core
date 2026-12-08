@@ -307,6 +307,35 @@ registerErrorRules('anthropic', [
 		match: (e) => /credit balance is too low/i.test(e.message),
 		text: () =>
 			'Out of credit on this Anthropic key — add credit in the Anthropic console, or switch provider.'
+	},
+	// 197-anthropic-provider: the rest of the API's error table (401, 402, 403, the spend cap); 413, 429 and 529 are the shared rows
+	{
+		id: 'key',
+		// also what the API answers a browser request that lacks its direct-browser-access header
+		match: (e) => e.status === 401,
+		text: () =>
+			'Anthropic rejected the key (401) — check that it was pasted whole and is still active in the Anthropic console. From a browser the API also needs its browser access header: the Anthropic (Claude) provider sends it.'
+	},
+	{
+		id: 'credit',
+		match: (e) => e.status === 402 || e.type === 'billing_error',
+		text: () =>
+			'Anthropic refused the request for billing (402) — check the payment details in the Anthropic console, or switch provider.'
+	},
+	{
+		id: 'spend-limit',
+		match: (e) => e.status === 429 && /enforced_spend_limit_reached|spend limit/i.test(e.body),
+		text: () =>
+			'This Anthropic key reached its spend limit (429) — raise the limit in the Anthropic console, or switch provider. Waiting does not help.'
+	},
+	{
+		id: 'permission',
+		match: (e) => e.status === 403,
+		text: (e) =>
+			'This Anthropic key may not use ' +
+			(e.model ? e.model : 'this model') +
+			' (403) — pick another model, or check the key’s workspace and permissions in the Anthropic console.',
+		action: 'models'
 	}
 ]);
 

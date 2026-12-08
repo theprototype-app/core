@@ -8,6 +8,7 @@ import { describeAiError, AiHttpError } from './aiErrors.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, setTurnPictures } from './tools.js';
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
+import { chatProfileFor, chatTools, chatSystemPrompt, chatHelp, revealTool, withFields, HELP_TOOL } from './chatProfile.js'; // 197 chat-compact
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
@@ -33,6 +34,14 @@ let controller = null;
 /** Full API transcript (system + user/assistant/tool turns) kept across prompts. */
 /** @type {any[]} */
 let apiHistory = [];
+/** 197 chat-compact: the tools this conversation asked about (what_can_you_do), listed short from then on
+ * @type {string[]} */
+let revealed = [];
+
+/** the system prompt as the active provider's tool list needs it @param {import('./chatProfile.js').ChatProfile} profile */
+function systemPrompt(profile) {
+	return chatSystemPrompt(buildSystemPrompt({ compact: profile === 'compact' }), getAiTools({ person: true }), profile);
+}
 
 const MAX_TRANSCRIPT = 40; // cap API turns so long sessions don't balloon tokens
 
@@ -46,6 +55,7 @@ export function stopAi() {
 export function resetAiConversation() {
 	stopAi();
 	apiHistory = [];
+	revealed = [];
 	aiMessages.set([]);
 }
 
@@ -58,7 +68,8 @@ export function resetAiConversation() {
 export function restoreAiConversation(list, turns) {
 	stopAi();
 	aiMessages.set(list);
-	apiHistory = turns.length ? [{ role: 'system', content: buildSystemPrompt() }, ...turns.slice(-(MAX_TRANSCRIPT - 1))] : [];
+	revealed = [];
+	apiHistory = turns.length ? [{ role: 'system', content: systemPrompt(chatProfileFor(activeAiConfig())) }, ...turns.slice(-(MAX_TRANSCRIPT - 1))] : [];
 }
 
 /** @param {UiMessage} msg */
@@ -238,7 +249,14 @@ export async function runPrompt(text, images = []) {
 
 	// Seed / refresh the API transcript: system prompt + a fresh scene summary each
 	// turn (so "make them taller" resolves against current uuids), then this prompt.
-	if (!apiHistory.length) apiHistory.push({ role: 'system', content: buildSystemPrompt() });
+	// 197 chat-compact: the provider decides the tool list (and may have changed since the last prompt), so the
+	// system message is this turn's
+	const profile = chatProfileFor(config);
+	const system = { role: 'system', content: systemPrompt(profile) };
+	if (apiHistory.length) apiHistory[0] = system;
+	else apiHistory.push(system);
+	/** the names the last request listed (a failed call to any other tool answers with its fields) @type {string[]} */
+	let listedNames = [];
 	apiHistory.push({
 		role: 'user',
 		content: userContent('Current scene:\n' + JSON.stringify(summarizeScene()) + '\n\nRequest: ' + (trimmed || 'See the attached picture.'), pictures)
@@ -265,8 +283,24 @@ export async function runPrompt(text, images = []) {
 			config,
 			messages: apiHistory,
 			// 104: the person's own assistant also works their Explorer, interface and scenes
-			tools: getAiTools({ person: true }),
-			executeTool: (name, args) => assistantCall(name, args),
+			tools: () => {
+				const list = chatTools(getAiTools({ person: true }), profile, revealed);
+				listedNames = list.map((t) => t.function.name);
+				return list;
+			},
+			// a short list still knows every name: an unlisted tool called with no arguments is a call, and one written
+			// as text is recovered
+			known: profile === 'compact' ? [...getAiTools({ person: true }).map((t) => t.function.name), HELP_TOOL] : undefined,
+			executeTool: async (name, args) => {
+				if (profile !== 'compact') return assistantCall(name, args);
+				const all = getAiTools({ person: true });
+				if (name === HELP_TOOL) {
+					const help = chatHelp(all, args);
+					if (help.reveal) revealed = revealTool(revealed, help.reveal);
+					return help.answer;
+				}
+				return withFields(all, listedNames, repairToolCall(name, {}).name, await assistantCall(name, args));
+			},
 			onDelta: (t) => {
 				aiStatus.set('');
 				streamInto(t);
@@ -276,6 +310,8 @@ export async function runPrompt(text, images = []) {
 			onTurnText: (text) => replaceStreaming(text),
 			onToolStart: (name, args) => {
 				aiStatus.set('');
+				// 197 chat-compact: the lookup is not a scene tool (repairToolCall would guess one from its arguments)
+				if (profile === 'compact' && name === HELP_TOOL) return push({ role: 'tool-status', content: 'Looking up ' + String(args?.tool ?? 'a tool') });
 				const call = repairToolCall(name, args);
 				push({ role: 'tool-status', content: toolStatusLabel(call.name, call.args) });
 			},
@@ -285,7 +321,7 @@ export async function runPrompt(text, images = []) {
 					failed++;
 					push({ role: 'error', content: String(error).slice(0, 300) });
 				} else {
-					tallyChanges(repairToolCall(name, {}).name, res, tally);
+					if (!(profile === 'compact' && name === HELP_TOOL)) tallyChanges(repairToolCall(name, {}).name, res, tally);
 				}
 			},
 			signal: controller.signal

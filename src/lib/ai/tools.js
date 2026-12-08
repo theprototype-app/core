@@ -1336,7 +1336,7 @@ export function repairToolCall(rawName, rawArgs) {
 const PHYSICS_DISABLED =
 	'physics tools are disabled — enable "Physics tools" for this provider in Settings → AI';
 
-/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string, personTab?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
+/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string, personTab?: boolean, compact?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
  * provider's checkbox says (86-fix B1: the Claude connector; the person's own assistant keeps its setting).
  * `by` (78-int PL13): who the scene panel says made the edit ("Claude" for the connector; absent = "AI assistant").
  * `person` (104): the caller sits in the person's own tab (the in-app assistant), so it gets files / show / scene.
@@ -2745,7 +2745,7 @@ export function buildSystemPrompt(opts) {
 				'control_simulation action "start" so it comes alive (undo will not stop a running sim).'
 			].join('\n')
 		: '';
-	return [
+	const core = [
 		'You are a 3D scene-building assistant embedded in a collaborative prototyping app.',
 		'You build scenes by calling tools that create and arrange objects. Everything you do is',
 		'replicated live to other people in the session and is undoable as a single step.',
@@ -2769,6 +2769,9 @@ export function buildSystemPrompt(opts) {
 		"an object's name as the tool name — the name of a thing you create belongs in that object's",
 		'`name` field inside create_objects. Every call takes effect immediately, so never repeat a',
 		'call that already came back without an error — once the scene matches the request, stop',
-		'calling tools and write the summary.' + meshLine + toolsLine + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + LOFT_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + RIG_PROMPT + BONES_PROMPT + TIMELINE_PROMPT + flowBlock + extraBlock + physicsBlock
+		'calling tools and write the summary.' + meshLine + toolsLine
 	].join('\n');
+	// 197 chat-compact: the core alone for a short tool list; each tool's own guidance comes with what_can_you_do
+	if (opts?.compact) return core;
+	return core + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + LOFT_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + RIG_PROMPT + BONES_PROMPT + TIMELINE_PROMPT + flowBlock + extraBlock + physicsBlock;
 }

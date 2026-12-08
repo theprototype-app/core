@@ -93,6 +93,7 @@
 		aiAutoUnwrap,
 		setAiAutoUnwrap
 	} from '$lib/ai/providers';
+	import { chatProfileFor, toolListSetting } from '$lib/ai/url.js'; // 197 chat-compact
 	// sk3-int: the chat client is loaded by the Test / model-list actions, not by the Settings boot
 	const aiClient = () => import('$lib/ai/client');
 	import {
@@ -142,6 +143,9 @@
 	let aiFormModel = $state('');
 	let aiFormStream = $state(true);
 	let aiFormPhysics = $state(false);
+	/** 197 chat-compact: 'auto' | 'compact' | 'full' */
+	let aiFormToolList = $state('auto');
+	const aiFormAutoList = $derived(chatProfileFor({ baseUrl: aiFormBaseUrl, model: aiFormModel }));
 	let aiFormTemp = $state('');
 	let aiTesting = $state(false);
 	/** @type {{ ok: boolean, detail: string, modelOk?: boolean | null, model?: string } | null} */
@@ -201,6 +205,7 @@
 		aiFormKey = '';
 		aiFormStream = true;
 		aiFormPhysics = false;
+		aiFormToolList = 'auto';
 		aiFormTemp = '';
 		aiTestResult = null;
 		aiFormModels = [];
@@ -219,6 +224,7 @@
 		aiFormModel = p.model;
 		aiFormStream = p.stream !== false;
 		aiFormPhysics = p.physicsTools === true;
+		aiFormToolList = toolListSetting(p.toolList);
 		aiFormTemp = typeof p.temperature === 'number' ? String(p.temperature) : '';
 		aiTestResult = null;
 		aiFormModels = Array.isArray(p.models) ? p.models : [];
@@ -242,6 +248,7 @@
 			model: aiFormModel,
 			stream: aiFormStream,
 			physicsTools: aiFormPhysics,
+			toolList: toolListSetting(aiFormToolList),
 			temperature: Number.isFinite(temp) ? temp : undefined,
 			models: aiFormModels
 		};
@@ -429,6 +436,19 @@
 			</SettingRow>
 			<SettingRow id="row-ai-stream" label="Stream responses" description="Turn off for a self-hosted server whose tool calls only work unstreamed. The assistant also falls back by itself.">
 				<Toggle id="ai-form-stream" label="Stream responses" bind:checked={aiFormStream} />
+			</SettingRow>
+			<SettingRow
+				id="row-ai-tool-list"
+				label="Tool list"
+				description={'Short sends the everyday tools and lets the assistant look up the rest: about a tenth of the size, for free tiers and small models. Full sends every tool each turn. Automatic is ' +
+					(aiFormAutoList === 'full' ? 'Full' : 'Short') +
+					' for this address.'}
+			>
+				<select id="ai-form-tool-list" class="settings-text" bind:value={aiFormToolList}>
+					<option value="auto">Automatic</option>
+					<option value="compact">Short</option>
+					<option value="full">Full</option>
+				</select>
 			</SettingRow>
 			<SettingRow id="row-ai-physics" label="Physics tools" badge="Advanced">
 				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation — best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}

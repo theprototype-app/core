@@ -70,6 +70,7 @@ function authHeaders(config) {
  * @param {AiProviderConfig} opts.config
  * @param {ChatMessage[]} opts.messages
  * @param {any[]} [opts.tools]
+ * @param {string[]} [opts.known] every tool name that exists, when `tools` lists only some (197 chat-compact)
  * @param {(text: string) => void} [opts.onDelta]
  * @param {(text: string) => void} [opts.onReasoning]
  * @param {AbortSignal} [opts.signal]
@@ -77,7 +78,7 @@ function authHeaders(config) {
  *   self-hosted servers only parse tool calls correctly when NOT streaming
  * @returns {Promise<{content: string, toolCalls: ToolCall[], finishReason: string|null, fromText: boolean}>}
  */
-export async function chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream = true }) {
+export async function chatOnce({ config, messages, tools, known, onDelta, onReasoning, signal, stream = true }) {
 	/** @type {any} */
 	const body = { model: config.model, messages: wireMessages(messages), stream };
 	if (typeof config.temperature === 'number') body.temperature = config.temperature;
@@ -112,7 +113,7 @@ export async function chatOnce({ config, messages, tools, onDelta, onReasoning, 
 					extra: c.extra_content
 				}))
 			: [];
-		const settled = finalizeTurn(String(message.content || ''), rawCalls, tools);
+		const settled = finalizeTurn(String(message.content || ''), rawCalls, tools, known);
 		// no SSE, so feed the whole visible answer at once
 		if (onDelta && settled.content) onDelta(settled.content);
 		const finish = (json.choices && json.choices[0] && json.choices[0].finish_reason) || null;
@@ -200,7 +201,7 @@ export async function chatOnce({ config, messages, tools, onDelta, onReasoning, 
 	}
 
 	const calls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-	return { ...finalizeTurn(content, calls, tools), finishReason };
+	return { ...finalizeTurn(content, calls, tools, known), finishReason };
 }
 
 /** @param {any[]} [tools] @returns {string[]} */
@@ -211,12 +212,12 @@ function toolNames(tools) {
 /**
  * Settle one turn: when the server produced no tool_calls but the TEXT carries one
  * (endpoint without a tool-call parser), recover it and strip the markup.
- * @param {string} content @param {ToolCall[]} calls @param {any[]} [tools]
+ * @param {string} content @param {ToolCall[]} calls @param {any[]} [tools] @param {string[]} [known]
  * @returns {{content: string, toolCalls: ToolCall[], fromText: boolean}}
  */
-function finalizeTurn(content, calls, tools) {
+function finalizeTurn(content, calls, tools, known) {
 	if (!calls.length && content) {
-		const recovered = parseTextToolCalls(content, toolNames(tools));
+		const recovered = parseTextToolCalls(content, known ?? toolNames(tools));
 		if (recovered.calls.length) {
 			return { content: recovered.text, toolCalls: recovered.calls, fromText: true };
 		}
@@ -231,10 +232,12 @@ function finalizeTurn(content, calls, tools) {
  * arguments (the parser swallowed the real call). Non-streaming is unaffected, so the
  * turn is worth one retry. An unknown name WITH arguments is repairable — not this.
  * @param {string} content @param {ToolCall[]} calls @param {any[]} [tools]
+ * @param {string[]} [all] every name that exists when the list is short: a real tool called with no arguments
+ *   (play_mode {}) is a call, not a swallowed one
  */
-function turnUnusable(content, calls, tools) {
+function turnUnusable(content, calls, tools, all) {
 	if (!content.trim() && !calls.length) return true;
-	const known = toolNames(tools);
+	const known = all ?? toolNames(tools);
 	return calls.some((c) => {
 		const args = (c.arguments || '').trim();
 		return !known.includes(c.name) && (!args || args === '{}');
@@ -247,7 +250,9 @@ function turnUnusable(content, calls, tools) {
  * @param {Object} opts
  * @param {AiProviderConfig} opts.config
  * @param {ChatMessage[]} opts.messages   seeded conversation (mutated: turns appended)
- * @param {any[]} opts.tools
+ * @param {any[] | (() => any[])} opts.tools the list, or a function read before each request (197 chat-compact:
+ *   a short list grows by the tools the model asked about)
+ * @param {string[]} [opts.known] every tool name that exists, when `tools` lists only some
  * @param {(name: string, args: any) => Promise<any>} opts.executeTool
  * @param {(text: string) => void} [opts.onDelta]
  * @param {(text: string) => void} [opts.onReasoning]
@@ -263,7 +268,8 @@ function turnUnusable(content, calls, tools) {
 export async function runChat({
 	config,
 	messages,
-	tools,
+	tools: toolList,
+	known,
 	executeTool,
 	onDelta,
 	onReasoning,
@@ -279,17 +285,18 @@ export async function runChat({
 	let stream = !streamingDisabled(config);
 	let i = 0;
 	for (; i < maxIterations; i++) {
-		let turn = await chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream });
+		const tools = typeof toolList === 'function' ? toolList() : toolList;
+		let turn = await chatOnce({ config, messages, tools, known, onDelta, onReasoning, signal, stream });
 		// Streamed turn came back unusable? The endpoint's streaming tool-call parser
 		// is mismatched — redo this turn unstreamed and stay unstreamed from here.
-		if (stream && turnUnusable(turn.content, turn.toolCalls, tools)) {
+		if (stream && turnUnusable(turn.content, turn.toolCalls, tools, known)) {
 			stream = false;
 			brokenStreaming.add(providerKey(config));
 			// drop the dead turn's bubble FIRST — onTurnText only rewrites the LAST
 			// message, and a notice pushed ahead of it would shadow the bubble
 			if (onTurnText) onTurnText('');
 			if (onNotice) onNotice('Streamed tool calls came back empty — retrying without streaming');
-			turn = await chatOnce({ config, messages, tools, onDelta, onReasoning, signal, stream });
+			turn = await chatOnce({ config, messages, tools, known, onDelta, onReasoning, signal, stream });
 		}
 		const { content, toolCalls, fromText } = turn;
 		finalContent = content;

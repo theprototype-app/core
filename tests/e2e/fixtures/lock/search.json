@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-07T10:48:30.424Z",
+	"recordedAt": "2026-12-08T15:30:08.610Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -3352,6 +3352,7 @@
 		},
 		"llm": {
 			"rows": [
+				"Always show details line",
 				"Blender and other 3D tools",
 				"Camera moves",
 				"Coding agents",
@@ -3407,6 +3408,7 @@
 		},
 		"model": {
 			"rows": [
+				"Always show details line",
 				"Blender and other 3D tools",
 				"Camera moves",
 				"Coding agents",
@@ -4037,6 +4039,7 @@
 		"assistant": {
 			"rows": [
 				"AI assistant",
+				"Always show details line",
 				"Apply a look preset",
 				"Bake the lighting",
 				"Blender and other 3D tools",
@@ -4105,6 +4108,7 @@
 		},
 		"server": {
 			"rows": [
+				"Always show details line",
 				"Apply changes",
 				"Caption engine",
 				"Hide my IP",
@@ -4119,6 +4123,7 @@
 			],
 			"sections": [
 				"Accessibility",
+				"AI",
 				"Connection",
 				"Privacy"
 			]
@@ -4219,6 +4224,7 @@
 				"Add object at the cursor (enable in Settings)",
 				"Align the selection into a column (left edges)",
 				"Align the selection into a row (top edges)",
+				"Always show details line",
 				"Animation: show / bring to front / hide",
 				"Arm Bisect (faces): two clicks draw the plane, Enter cuts",
 				"Arm Extrude (faces)",
@@ -4378,6 +4384,7 @@
 			],
 			"sections": [
 				"Shortcuts",
+				"AI",
 				"Privacy",
 				"Account"
 			]
@@ -5189,6 +5196,7 @@
 		"ai": {
 			"rows": [
 				"AI assistant",
+				"Always show details line",
 				"Apply a look preset",
 				"Bake the lighting",
 				"Blender and other 3D tools",
@@ -5352,11 +5360,17 @@
 			"array": [
 				"Array"
 			],
+			"deform": [
+				"Deform"
+			],
 			"geometry": [
 				"Geometry"
 			],
 			"subdivision": [
 				"Subdivision"
+			],
+			"modifiers": [
+				"Modifiers"
 			],
 			"tags": [
 				"Tags"
@@ -5397,6 +5411,9 @@
 				"Material",
 				"Shadow",
 				"Texture"
+			],
+			"variants": [
+				"Variants"
 			],
 			"physics": [
 				"Physics",

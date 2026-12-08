@@ -14,6 +14,8 @@
 //      7  headphones: 320 ms of voice while Speaking stops it and the words are sent
 //      8  headphones, the microphone "hears" the app's own sentence twice: the switch turns itself off
 //      9  noise (5 dropped turns) and a lost microphone turn it off with their messages
+//     9b  (197) no chat target: a heard turn says "Not sent. <why>" (not noise), three end it with that reason,
+//         and it does not start again until there is an assistant to talk to
 //     10  the button, a hidden tab and closing the AI window each release the track; a reload starts with it off
 //     11  voice chat with push-to-talk: hands-free works on a clone, the voice-chat track's `enabled` is untouched
 //   B  through the AGENT PACKAGE (a real MCP stdio client spawns tools/agent/src/cli.js mcp <link>): the spoken
@@ -144,7 +146,10 @@ const TEXT = {
 	guard: 'Voice interruption turned off: the assistant was hearing itself. It needs headphones.',
 	hidden: 'Hands-free turned off: the tab was hidden.',
 	noise: 'Hands-free turned off: too much background noise.',
-	mic: 'Hands-free turned off: the microphone was lost.'
+	mic: 'Hands-free turned off: the microphone was lost.',
+	needsChat: 'Hands-free needs an assistant to talk to. Turn on the assistant and add a provider in Settings > AI, or choose a connected agent.',
+	notSent: 'Not sent. ',
+	unsent: 'Hands-free turned off: your messages could not be sent.'
 };
 
 h.run(async () => {
@@ -353,6 +358,37 @@ h.run(async () => {
 	await liveTrack(page);
 	await page.evaluate(() => /** @type {any} */ (window).__lastTrack.dispatchEvent(new Event('ended')));
 	await h.eventually(() => hfState(page), (s) => s.state === 'off' && s.notice === TEXT.mic, 'the microphone track ending turns it off: "' + TEXT.mic + '"', 5000);
+
+	// ================= 9b. (197) a turn that cannot be sent =================
+	// the phone repro: voice typing and the speech server are set up, the assistant has no usable provider. Before,
+	// every turn was heard, transcribed and silently dropped, and after five the mode ended with the NOISE text.
+	await page.locator('#ai-handsfree').click();
+	await listening('premise: on again (the assistant is set up)');
+	await liveTrack(page);
+	await settle();
+	const hfProviderId = (await store(page, 'aiProviders.aiProviders'))[0].id;
+	await page.evaluate((id) => window.__tp.test.v1.aiProviders.updateAiProvider(id, { model: '' }), hfProviderId);
+	h.check((await page.evaluate(() => window.__tp.test.v1.aiProviders.aiReady())) === false && (await hfState(page)).state === 'listening', 'premise: the assistant lost its model while hands-free is on; it still listens');
+	sttTexts = ['add a blue ball'];
+	const unsentUsers = (await messages(page)).filter((m) => m.role === 'user').length;
+	const unsentStt = sttCalls.length;
+	await say(page, 900);
+	await h.eventually(() => hfState(page), (s) => s.notice === TEXT.notSent + TEXT.needsChat && s.state === 'listening', 'a heard turn with no chat target: "' + TEXT.notSent + '<what is missing>" and it listens on', 15000);
+	h.check(sttCalls.length === unsentStt + 1 && (await messages(page)).filter((m) => m.role === 'user').length === unsentUsers, 'premise: the turn was transcribed and no message was added');
+	h.check(await h.toastShown(page, TEXT.notSent + TEXT.needsChat), 'the same words are a toast');
+	h.check((await page.locator('#ai-handsfree-notice').innerText()) === TEXT.notSent + TEXT.needsChat, 'and the line shows in the AI window');
+	await sleep(1200);
+	await say(page, 900);
+	await sleep(2500);
+	h.check((await hfState(page)).state === 'listening', 'a second not-sent turn: still on');
+	await say(page, 900);
+	await h.eventually(() => hfState(page), (s) => s.state === 'off' && s.notice === TEXT.unsent + ' ' + TEXT.needsChat, 'three not-sent turns in a row turn it off with their own reason, not "' + TEXT.noise + '"', 15000);
+	h.check((await lastTrackState(page)) === 'ended' && (await liveTrack(page)) === null, 'the microphone was released');
+	await page.locator('#ai-handsfree').click();
+	await h.eventually(() => hfState(page), (s) => s.state === 'off' && s.notice === TEXT.needsChat, 'pressing the button with no chat target: it does not start and says "' + TEXT.needsChat + '"', 10000);
+	h.check((await liveTrack(page)) === null, 'no microphone was opened');
+	await page.evaluate((id) => window.__tp.test.v1.aiProviders.updateAiProvider(id, { model: 'mock' }), hfProviderId);
+	sttTexts = ['add a red cube'];
 
 	// ================= 10. every end releases the track =================
 	await page.locator('#ai-handsfree').click();

@@ -163,6 +163,24 @@ describe('sw.js share inbox', () => {
 		expect(caches.stores.size).toBe(0);
 	});
 
+	it('197: a request to another origin is left to the browser (no respondWith, no fetch from the worker)', async () => {
+		const sw = loadWorker(fakeCaches());
+		for (const request of [
+			new Request('http://192.168.1.20:8000/v1/audio/speech', { method: 'POST', body: '{}' }),
+			new Request('http://192.168.1.20:11434/v1/chat/completions', { method: 'POST', body: '{}' }),
+			new Request('https://cdn.example/lib.js'),
+			// same host, another port = another origin (a server on this machine)
+			new Request('https://app.test:8443/v1/models'),
+			// the share path on another origin is not a share
+			new Request('https://other.test/share-target', { method: 'POST', body: 'x' })
+		])
+			expect(await dispatch(sw.fetch, request), request.url).toBe(null);
+		expect(sw.fetched()).toBe(0);
+		// the counterfactual: the same paths on the app's own origin are answered by the worker
+		const own = await dispatch(sw.fetch, new Request('https://app.test/v1/models'));
+		expect(await own.text()).toBe('net');
+		expect(sw.fetched()).toBe(1);
+	});
 	it('the round trip: what the worker parks, the app reads back once', async () => {
 		const caches = fakeCaches();
 		const sw = loadWorker(caches);

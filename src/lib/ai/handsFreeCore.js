@@ -54,6 +54,8 @@ const HF_VALUES = {
 	idleMs: 300000,
 	/** ... and after this many dropped turns in a row (noise) */
 	maxDrops: 5,
+	/** ... and after this many messages in a row that were heard but could not be sent (197: counted apart from noise) */
+	maxUnsent: 3,
 	/** after a reply's run ends, wait this long for its voice before saying Listening */
 	settleMs: 300
 };
@@ -343,12 +345,13 @@ export function pcmToWav(chunks, sampleRate = 16000) {
 
 /**
  * @typedef {'off'|'listening'|'hearing'|'sending'|'thinking'|'speaking'} HandsFreeState
- * @typedef {'idle'|'noise'} HandsFreeEnd why the core ended the mode itself
+ * @typedef {'idle'|'noise'|'unsent'} HandsFreeEnd why the core ended the mode itself
  * @typedef {object} HandsFreeFx what the core asks its host to do
  * @property {(state: HandsFreeState) => void} state the state changed
  * @property {(enabled: boolean) => void} mic enable or disable the microphone clone (never the voice-chat track)
  * @property {(id: number, pcm: Int16Array[], voiceMs: number) => void} transcribe put an utterance into words; answer with `transcribed(id, text)`
  * @property {(text: string) => boolean} send the message, as typing it would; false = it could not be sent
+ * @property {(text: string) => void} [notSent] a heard message that `send` refused (197): the host says so; not noise
  * @property {() => boolean} [canSend] false = a message cannot go right now (the model is still answering): the text waits
  * @property {() => void} stopSpeech cut the voice now
  * @property {(reason: HandsFreeEnd) => void} end the mode ends (the host releases the microphone)
@@ -388,6 +391,8 @@ export function createHandsFreeCore(fx, opts = {}) {
 	let settleAt = -1;
 	let lastActive = 0;
 	let drops = 0;
+	/** messages in a row that `send` refused (197): their own count, never mixed into `drops` */
+	let unsent = 0;
 	/** @type {number[]} */
 	let strikes = [];
 	/** what the app spoke lately @type {{t: number, text: string}[]} */
@@ -470,12 +475,17 @@ export function createHandsFreeCore(fx, opts = {}) {
 		lastActive = now;
 		if (fx.send(text)) {
 			drops = 0;
+			unsent = 0;
 			busy = true; // until the host says otherwise: a reply is expected
 			settleAt = -1;
 			go('thinking');
 		} else {
-			dropped(false, 'not sent');
-			if (/** @type {HandsFreeState} */ (state) !== 'off') go(rest());
+			// 197: the words were heard and understood, so this is not noise. The host shows "not sent" each time;
+			// a few in a row end the mode with that reason (it was 5 silent drops and "too much background noise").
+			trace('not sent', unsent + 1);
+			fx.notSent?.(text);
+			if (++unsent >= p.maxUnsent) end('unsent');
+			else go(rest());
 		}
 	}
 
@@ -530,6 +540,7 @@ export function createHandsFreeCore(fx, opts = {}) {
 			now = 0;
 			lastActive = 0;
 			drops = 0;
+			unsent = 0;
 			strikes = [];
 			spokenLog = [];
 			ring = [];
@@ -655,4 +666,29 @@ export function createHandsFreeCore(fx, opts = {}) {
 			if (state === 'hearing') go(rest());
 		}
 	};
+}
+
+/**
+ * 197: where a spoken message would go. `agent` = the session agent this AI window is set to (null = the app's own
+ * assistant); `aiReady` = the app's own assistant is on and has a provider with a model.
+ * @typedef {{agent: null | {name?: string, present: boolean, muted?: boolean}, aiReady: boolean}} ChatTarget
+ */
+export const HF_NEEDS_CHAT =
+	'Hands-free needs an assistant to talk to. Turn on the assistant and add a provider in Settings > AI, or choose a connected agent.';
+/**
+ * Why a spoken message has nowhere to go ('' = it has a target). Hands-free does not start without one, and a
+ * turn that was not sent says the same words.
+ * @param {ChatTarget | null | undefined} target
+ */
+export function chatTargetMissing(target) {
+	const agent = target?.agent;
+	if (agent) {
+		const name = agent.name || 'The agent';
+		if (!agent.present)
+			return `Hands-free needs an assistant to talk to: ${name} has left this session.`;
+		if (agent.muted)
+			return `Hands-free needs an assistant to talk to: ${name} is muted by the host.`;
+		return '';
+	}
+	return target?.aiReady === true ? '' : HF_NEEDS_CHAT;
 }

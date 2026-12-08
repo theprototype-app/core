@@ -20,7 +20,8 @@ import { storeFaces, storeEdges } from './meshTopology';
 import { evaluate, computeNormals, refinerBytesEstimate } from './meshKernel/subdiv.js';
 import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
 import { session as editSession } from './editSessionState';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, registerHistoryKind } from './history';
+import { peers } from '../stores/appStore';
 
 // Stage 2 (DESIGN 4.2 Edit Mesh, 8.2 step 2): LIVE CAGE EDITING. A change of the cage's POSITIONS only (a grab, a
 // vertex drag, a scrub writing in place) re-reads the moved cage columns, evaluates only the rows that read them
@@ -865,6 +866,28 @@ export function viewState() {
 
 // ---- Apply and file export: the editor-only half of subdivProp.js, kept off the boot path ---------------------------
 
+/** set (or clear, null) the object's shading flag and re-derive its normals with the one routine
+ * @param {any} object @param {string | null} value */
+function setShadingFlag(object, value) {
+	if (value) object.userData.shading = value;
+	else delete object.userData.shading;
+	const g = object.geometry;
+	if (!g?.attributes?.normal) return;
+	g.computeVertexNormals();
+	if (value === 'smooth') shadeTools?.smoothWeldedNormals(g);
+	g.attributes.normal.needsUpdate = true;
+}
+/** faceEdit, once an Apply has loaded it (the undo of that Apply is the only caller that needs it) @type {any} */
+let shadeTools = null;
+
+registerHistoryKind('subdivShading', (entry, state) => {
+	const object = get(deps.objectsGroup)?.getObjectByProperty('uuid', entry.uuid);
+	if (!object) return false;
+	setShadingFlag(object, state ?? null);
+	/** @type {any} */ (get(peers))?.send({ type: 'objectParameters', parameter: 'shading', uuid: entry.uuid, shading: state ?? 'flat' });
+	return true;
+});
+
 /**
  * Apply: today's destructive Catmull-Clark (subdivide_smooth, the kernel's one implementation) at the stored level,
  * then the property off: ONE undo step (a batch unless the caller already holds one).
@@ -876,6 +899,7 @@ export async function applySubdivision(uuid) {
 	const sd = object ? deps.subdivOf(object) : null;
 	if (!object || !sd) return { ok: false, error: 'this object has no subdivision to apply' };
 	const fe = await deps.loadFaceEdit();
+	shadeTools = fe;
 	const own = !historyBatchOpen();
 	if (own) beginHistoryBatch();
 	try {
@@ -887,8 +911,21 @@ export async function applySubdivision(uuid) {
 		const geo = object.geometry;
 		const triCount = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
 		const all = Array.from({ length: triCount }, (_, i) => i);
+		// The live surface is drawn smooth (limit-surface normals); the baked mesh takes its normals from the object's
+		// shading rule, which is flat by default. Switch the object to 'smooth' first so the commit welds the new
+		// vertices' normals: the look stays what the live view showed. One undo step with the Apply.
+		const shadingBefore = object.userData.shading ?? null;
+		const switchShading = shadingBefore !== 'smooth';
+		if (switchShading) setShadingFlag(object, 'smooth');
 		const r = fe.faceOpOnObject(uuid, 'subdivide_smooth', all, { levels: sd.levels });
-		if (!r.ok) return r;
+		if (!r.ok) {
+			if (switchShading) setShadingFlag(object, shadingBefore);
+			return r;
+		}
+		if (switchShading) {
+			recordEntry({ kind: 'subdivShading', uuid, before: shadingBefore, after: 'smooth' });
+			/** @type {any} */ (get(peers))?.send({ type: 'objectParameters', parameter: 'shading', uuid, shading: 'smooth' });
+		}
 		deps.setSubdivision(uuid, null);
 		return { ok: true, triangles: r.triangles };
 	} finally {

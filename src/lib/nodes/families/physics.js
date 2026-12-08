@@ -75,6 +75,7 @@ export default {
 			defaults: { kg: 1 },
 			params: [{ key: 'kg', kind: 'range', min: 0.1, max: 100, step: 0.1 }],
 			sockets: { out: 'effect' },
+			aliases: ['weight'],
 			card: 'AnimationNode'
 		},
 		{
@@ -83,6 +84,7 @@ export default {
 			defaults: { value: 0.3 },
 			params: [{ key: 'value', kind: 'range', min: 0, max: 1, step: 0.05 }],
 			sockets: { out: 'effect' },
+			aliases: ['restitution'],
 			card: 'AnimationNode'
 		},
 		{
@@ -104,6 +106,7 @@ export default {
 				{ key: 'speed', kind: 'range', min: -10, max: 10, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
+			aliases: ['torque'],
 			card: 'AnimationNode'
 		},
 		// CL-C C1: collider shape override (wins over the Inspector pick, the

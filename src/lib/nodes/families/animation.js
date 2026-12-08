@@ -81,6 +81,7 @@ export default {
 				{ key: 'speed', kind: 'range', min: 1, max: 30, step: 1 }
 			],
 			sockets: { out: 'effect' },
+			aliases: ['wobble'],
 			card: 'AnimationNode'
 		},
 		{
@@ -92,6 +93,7 @@ export default {
 				{ key: 'speed', kind: 'range', min: -5, max: 5, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
+			aliases: ['rotate', 'rotation', 'rotator'],
 			card: 'AnimationNode'
 		},
 		// 36-fb F25: a real axle — a LOCAL axis (a tilted wheel turns about its own hub), the
@@ -140,6 +142,7 @@ export default {
 				{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }
 			],
 			sockets: { out: 'effect' },
+			aliases: ['jump', 'hop'],
 			card: 'AnimationNode'
 		},
 		{
@@ -177,6 +180,7 @@ export default {
 			// hand-driven amount and goal (a point, or an object off a selector); the light switch
 			sockets: { out: 'effect', in: { trigger: 'event', amplitude: 'number', period: 'number', phase: 'number', damping: 'number' } },
 			// 85 N1
+			aliases: ['swing', 'sway', 'pendulum', 'oscillator'],
 			card: 'AnimationNode'
 		},
 		// 85 N2: the TWEENS — go to a goal over a duration with easing, and back. Every peer computes
@@ -199,6 +203,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'vector3', x: 'number', y: 'number', z: 'number', duration: 'number' } },
 			// 85 N2
+			aliases: ['tween'],
 			card: 'AnimationNode'
 		},
 		{
@@ -217,6 +222,7 @@ export default {
 			],
 			note: 'A door: pivot left (or right), axis y, angle 90 — wire On Click into toggle.',
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', angle: 'number', duration: 'number' } },
+			aliases: ['opendoor', 'door', 'turnto'],
 			card: 'AnimationNode'
 		},
 		{
@@ -234,6 +240,7 @@ export default {
 				{ key: 'repeat', kind: 'select', options: ['none', 'pingpong', 'loop'] }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', factor: 'number', duration: 'number' } },
+			aliases: ['grow'],
 			card: 'AnimationNode'
 		},
 		{
@@ -248,6 +255,7 @@ export default {
 			inputLabels: { path: 'path — a Path object', trigger: 'trigger — starts a Once walk' },
 			// 78 F4: the Path object it walks
 			sockets: { out: 'effect', in: { path: 'object' } },
+			aliases: ['patrol', 'path', 'waypoints', 'walk', 'move'],
 			card: 'PathPatrolNode'
 		},
 		{
@@ -350,6 +358,7 @@ export default {
 			// 85 N3
 			sockets: { out: 'effect', in: { area: 'object', speed: 'number' } },
 			// 85 N3
+			aliases: ['animal', 'ambient', 'critter', 'pet', 'graze', 'cat', 'dog', 'fish', 'bird', 'deer'],
 			card: 'AnimationNode'
 		},
 		{
@@ -420,6 +429,7 @@ export default {
 			// 85 N5
 			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number' } },
 			// 85 N5
+			aliases: ['wind'],
 			card: 'AnimationNode'
 		},
 		// 85 N5: FLOWING WATER — the material's maps scroll with the current and the surface swells;
@@ -437,6 +447,7 @@ export default {
 			],
 			note: 'Best on the Water material preset; the look only (physics keeps the flat surface).',
 			sockets: { out: 'effect', in: { speed: 'number', swell: 'number' } },
+			aliases: ['water', 'river', 'flowingwater'],
 			card: 'AnimationNode'
 		},
 		{
@@ -546,6 +557,7 @@ export default {
 			// 17-E A5: the trigger that starts/stops an authored clip, plus a wired speed
 			sockets: { out: 'effect', in: { trigger: 'event', speed: 'number' } },
 			// 17-E A5
+			aliases: ['playanimation', 'play_animation', 'startanimation', 'start_animation', 'stopanimation', 'animate'],
 			card: 'PlayAnimNode'
 		},
 		{

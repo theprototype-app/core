@@ -52,12 +52,16 @@
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
  * `tick` / `trigger` / `wire` / `referenceJs` are the optional slots N3 fills (the effect APPLY
  * path still lives in flowRuntime; `wire` validates a node's data on `nodecreate` when present).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: string, v?: number }} NodeDef
+ * `aliases` = the near-miss names an agent reaches for instead of `type` ("rotate" for spin). A name is
+ * looked up only after the exact, case-only and flattened matches against the real types failed
+ * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
+ * is written flattened, and it may not be a real type's name (the type would always win).
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: string, v?: number, aliases?: string[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v', 'aliases'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -132,9 +136,11 @@ export function specOf(def) {
 /**
  * Build the registry from the families, in order.
  * @param {NodeFamily[]} families
- * @returns {{ defs: Map<string, NodeDef & { group: string }>, groups: { group: string, items: NodeSpec[] }[], specs: Map<string, NodeSpec> }}
+ * @returns {{ defs: Map<string, NodeDef & { group: string }>, groups: { group: string, items: NodeSpec[] }[], specs: Map<string, NodeSpec>, aliases: Record<string, string> }}
  */
 export function buildRegistry(families) {
+	/** alias -> type (no prototype: `constructor` is not an alias) @type {Record<string, string>} */
+	const aliases = Object.create(null);
 	/** @type {Map<string, NodeDef & { group: string }>} */
 	const defs = new Map();
 	/** @type {Map<string, NodeSpec>} */
@@ -148,11 +154,12 @@ export function buildRegistry(families) {
 			defs.set(def.type, Object.assign(Object.create(null), def, { group: family.group }));
 			const spec = specOf(def);
 			specs.set(def.type, spec);
+			for (const alias of def.aliases ?? []) aliases[alias] ??= def.type;
 			items.push(spec);
 		}
 		groups.push({ group: family.group, items });
 	}
-	return { defs, groups, specs };
+	return { defs, groups, specs, aliases };
 }
 
 /**
@@ -165,6 +172,8 @@ export function registryErrors(families) {
 	/** @type {string[]} */
 	const errors = [];
 	const seen = new Map();
+	/** alias -> where it was first given @type {Map<string, string>} */
+	const aliasOf = new Map();
 	for (const family of families) {
 		if (!family || typeof family.group !== 'string' || !family.group) {
 			errors.push('a family has no group name');
@@ -207,6 +216,13 @@ export function registryErrors(families) {
 				errors.push(`${where}: eval is not a function`);
 			if (def.wire != null && typeof def.wire !== 'function')
 				errors.push(`${where}: wire is not a function`);
+			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
+			else
+				for (const alias of def.aliases ?? []) {
+					if (typeof alias !== 'string' || !/^[a-z0-9_]+$/.test(alias)) errors.push(`${where}: alias "${alias}" must be lowercase letters/digits`);
+					else if (aliasOf.has(alias)) errors.push(`${where}: alias "${alias}" is also given by ${aliasOf.get(alias)}`);
+					else aliasOf.set(alias, where);
+				}
 			if (def.referenceJs != null && typeof def.referenceJs !== 'string')
 				errors.push(`${where}: referenceJs is not a string`);
 			// 2.0-n3c: `v` = the definition's version (absent = 1); bump it when a saved node of this type
@@ -215,5 +231,6 @@ export function registryErrors(families) {
 				errors.push(`${where}: v must be an integer >= 1`);
 		}
 	}
+	for (const [alias, where] of aliasOf) if (seen.has(alias)) errors.push(`${where}: alias "${alias}" is a node type (the type always wins)`);
 	return errors;
 }

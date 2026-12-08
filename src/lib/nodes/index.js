@@ -45,6 +45,11 @@ export function nodeDef(type) {
 	return registry.defs.get(type);
 }
 
+/** near-miss name -> core type, from each definition's `aliases` (the agent's type matcher) @returns {Record<string, string>} */
+export function coreNodeAliases() {
+	return registry.aliases;
+}
+
 /** every core node type, in palette order */
 export function coreNodeTypes() {
 	return [...registry.defs.keys()];

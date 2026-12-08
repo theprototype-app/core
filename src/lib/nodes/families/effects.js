@@ -26,6 +26,7 @@ export default {
 			defaults: { speed: 2 },
 			params: [{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }],
 			sockets: { out: 'effect' },
+			aliases: ['flash'],
 			card: 'AnimationNode'
 		},
 		// 85 N4: LIGHT CONTROL — a lamp you switch, a light that fades, a colour cycle. Drives every
@@ -44,6 +45,7 @@ export default {
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', on: 'boolean', fade: 'number' } },
 			// 85 N4
+			aliases: ['lighttoggle', 'lightonoff', 'lamp'],
 			card: 'AnimationNode'
 		},
 		{
@@ -56,6 +58,7 @@ export default {
 				{ key: 'glow', kind: 'toggle', label: 'dim glowing parts too' }
 			],
 			sockets: { out: 'effect', in: { level: 'number', fade: 'number' } },
+			aliases: ['dim', 'dimmer', 'lightfade'],
 			card: 'AnimationNode'
 		},
 		{
@@ -71,6 +74,7 @@ export default {
 				{ key: 'glow', kind: 'toggle', label: 'tint glowing parts too' }
 			],
 			sockets: { out: 'effect', in: { period: 'number', saturation: 'number' } },
+			aliases: ['colorcycle', 'colourcycle', 'disco'],
 			card: 'AnimationNode'
 		},
 		// 85 I2: a HOVER HIGHLIGHT and a PRESS BUTTON. Highlight glows while this person points at
@@ -92,6 +96,7 @@ export default {
 			// 85 I2
 			sockets: { out: 'effect', in: { on: 'boolean', strength: 'number', fade: 'number' } },
 			// 85 I2
+			aliases: ['hover', 'hoverhighlight', 'glow'],
 			card: 'AnimationNode'
 		},
 		{
@@ -108,6 +113,7 @@ export default {
 				{ key: 'up', kind: 'range', min: 0.05, max: 2, step: 0.05, doc: 'seconds to spring back' }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', depth: 'number' } },
+			aliases: ['button', 'press', 'pushbutton'],
 			card: 'AnimationNode'
 		},
 		{
@@ -144,6 +150,7 @@ export default {
 			// PFX-B: drive emission from flow — density, tint, spawn offset, motion, and
 			// a burst fired from any event (On Click / Key Press / On Impact)
 			sockets: { out: 'effect', in: { count: 'number', color: 'color', offset: 'vector3', speed: 'number', gravity: 'number', size: 'number', trigger: 'event' } },
+			aliases: ['particles', 'emitter'],
 			card: 'ParticleNode'
 		},
 		// 36-sim U2b: secondary motion + soft-body wobble on the connected object (or the

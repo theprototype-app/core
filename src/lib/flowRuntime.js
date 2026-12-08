@@ -17,6 +17,7 @@ import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTrigger
 import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
+import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
 import { nodeEvalOf, coreTypesFlagged } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
@@ -3602,18 +3603,6 @@ function mulberry32(seed) {
 	t = Math.imul(t ^ (t >>> 15), t | 1);
 	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-/** @param {any} v -> number */
-function num(v) {
-	if (Array.isArray(v)) return Number(v[0]) || 0;
-	if (typeof v === 'boolean') return v ? 1 : 0;
-	const n = Number(v);
-	return Number.isFinite(n) ? n : 0;
-}
-/** @param {any} v -> boolean */
-function bool(v) {
-	if (Array.isArray(v)) return v.length > 0;
-	return typeof v === 'number' ? v !== 0 : !!v;
 }
 /** 4.1: a wired "point" — an object uuid (looked up) OR a vector3 literal array.
  * @param {any} v @param {any} ctx @returns {any} THREE.Vector3 | null */

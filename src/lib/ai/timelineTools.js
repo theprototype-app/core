@@ -22,7 +22,7 @@ const PROP_TEXT =
 	'A property track {kind: "property", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: ' + EASE.join(', ') + ' (default smooth).';
 
 const KEY_TEXT =
-	'keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color "#rrggbb", visible, light (intensity), fov (a camera\'s lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: ' + EASE.join(', ') + ' or four numbers [x1, y1, x2, y2] (default ease-in-out).';
+	'keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color "#rrggbb", visible, light (intensity), fov (a camera\'s lens, degrees), metalness, roughness, emissive, and the SHAPE: deform "squash" | "stretch" | "bend" | "twist" | "taper" | "skew" | "rest" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form\'s name, "rest" = undeformed); a bouncing ball = position keys with deform "stretch" in the air and "squash" at each landing, in ONE call; ease = the curve to the next key: ' + EASE.join(', ') + ' or four numbers [x1, y1, x2, y2] (default ease-in-out).';
 
 // 110: the style sheet, said once in the fine text (the connector's short form points at what_can_you_do)
 const STYLE_TEXT =

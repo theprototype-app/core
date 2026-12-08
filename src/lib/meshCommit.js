@@ -8,7 +8,10 @@
 //   built by hand before K2 (faceEdit's broadcastMeshGeo, the meshgeo history replay,
 //   uvEditor's broadcastUvGeo, terrainSculpt's index conversion and its stroke preview): raw
 //   Float32 BYTES (binarypack recurses per element and blows the call stack on a big plain
-//   array), optional fields only when present, the same key order. No new message, no new field.
+//   array), optional fields only when present, the same key order. No new message. One field
+//   added since (111 deform-core-2): `normals`, the normals the sender wants KEPT (Apply of a
+//   deformation); absent = the receiver recomputes, as every mesh edit did, and an older peer
+//   ignores it and recomputes too.
 // - `compactMeshState`: what history KEEPS for one side of a `meshgeo` entry. Typed arrays
 //   (positions / uvs / colours Float32, the face partition packed as meshTopology's CSR Int32
 //   pair, the kernel's optional ID channels Int32), so `meshBudget.entryBytes` counts the bytes
@@ -32,6 +35,7 @@ import { stampMeshCommit } from './meshGeoApply';
  *   groups?: any[] | null,
  *   uvs?: ArrayLike<number> | null,
  *   colors?: ArrayLike<number> | null,
+ *   normals?: ArrayLike<number> | null,
  *   faces?: number[][] | null,
  *   faceCounts?: ArrayBuffer | ArrayBufferView,
  *   faceTris?: ArrayBuffer | ArrayBufferView,
@@ -59,11 +63,12 @@ function wireColors(colors, count) {
  * The `meshgeo` wire message.
  * @param {string} uuid
  * @param {ArrayLike<number>} positions
- * @param {{ groups?: any[] | null, uvs?: ArrayLike<number> | null, colors?: ArrayLike<number> | null, faceFields?: Partial<FaceFields> | null }} [fields]
+ * @param {{ groups?: any[] | null, uvs?: ArrayLike<number> | null, colors?: ArrayLike<number> | null, normals?: ArrayLike<number> | null, faceFields?: Partial<FaceFields> | null }} [fields]
  *   `faceFields` = the CSR topology to send (absent = none); each sender decides where it comes from.
+ *   `normals` (3 per vertex, same count as positions) = keep these normals (absent = recompute).
  */
 export function meshGeoMessage(uuid, positions, fields = {}) {
-	const { groups, uvs, colors, faceFields } = fields;
+	const { groups, uvs, colors, normals, faceFields } = fields;
 	return {
 		type: 'meshgeo',
 		uuid: uuid,
@@ -73,6 +78,7 @@ export function meshGeoMessage(uuid, positions, fields = {}) {
 		...(groups?.length ? { groups } : {}),
 		...(uvs?.length ? { uvs: new Float32Array(/** @type {any} */ (uvs)).buffer } : {}),
 		...(colors?.length ? { colors: wireColors(colors, positions.length / 3).buffer } : {}),
+		...(normals?.length ? { normals: new Float32Array(/** @type {any} */ (normals)).buffer } : {}),
 		...(faceFields ?? {})
 	};
 }
@@ -145,6 +151,7 @@ export function compactMeshState(state) {
 	const out = { ...state, positions: f32(state.positions) };
 	if (isNumbers(state.uvs)) out.uvs = f32(state.uvs);
 	if (isNumbers(state.colors)) out.colors = f32(state.colors);
+	if (isNumbers(state.normals)) out.normals = f32(state.normals);
 	if ('faces' in state) {
 		delete out.faces;
 		const packed = Array.isArray(state.faces) && state.faces.length ? packFaces(state.faces) : null;

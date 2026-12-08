@@ -1,5 +1,7 @@
 import { writeUniformSlot } from './uniformWrite.js';
 import * as THREE from 'three';
+import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // 111 deform: Set form
+import { blendLatticeTo } from './lattice/latticeRuntime.js';
 // `{v}` labels for the HUD — 'Gems: {v}' needs no string node and no string socket type
 import { hudFormat } from './hudFormat.js';
 import { gameValueOf, gameValueMax } from './gameValues.js';
@@ -2366,7 +2368,7 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'setvariant' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
+		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'setform' && type !== 'travel' && type !== 'storevalue' && type !== 'sendtopage' && type !== 'setvariant' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
 			continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -2462,6 +2464,16 @@ function updateGameNodes(time, ctx) {
 		} else if (type === 'setcamera') {
 			const uuid = typeof data.camera === 'string' ? data.camera : '';
 			if (uuid) lookThroughCamera(uuid);
+		} else if (type === 'setform') {
+			// 111 deform (Set form: 111-deform-motion finishes the card and the reset): "Set form" for games. The wired object, else the graph's owner,
+			// blends to one of its named forms over `seconds`. LOCAL per peer and RUNTIME only, the setlook rule: the
+			// trigger is already replicated, so every peer runs the same blend and no message is needed; it moves the
+			// DRAWN pose, never the authored block, so a game cannot leave a squashed crate in the save.
+			const uuid = typeof data.object === 'string' && data.object ? data.object : node.__graph && node.__graph !== 'scene' ? node.__graph : '';
+			const target = uuid ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
+			const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
+			const offsets = lat ? formOffsets(lat, String(data.form ?? 'rest').trim().toLowerCase()) : null;
+			if (target && offsets) blendLatticeTo(target, offsets, Math.min(60, Math.max(0, Number(data.seconds ?? 0.4) || 0)), String(data.ease ?? 'inout'));
 		} else if (type === 'setlook') {
 			// which document: the wired camera's, or the scene's when nothing is wired
 			const target = typeof data.camera === 'string' && data.camera ? data.camera : 'scene';

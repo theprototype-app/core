@@ -46,7 +46,7 @@ export function createFxCover(o) {
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
-		smoothstep, fract, step, uv, normalize, reflect
+		smoothstep, fract, step, uv, normalize, reflect, uniformArray, abs, sign
 	} = T;
 
 	/** the scene pass's depth (the pipeline hands its texture over: setSceneDepth), for the twins' own depth test */
@@ -85,7 +85,7 @@ export function createFxCover(o) {
 	const bridgeAll = (holders) => {
 		/** @type {Record<string, any>} */
 		const out = {};
-		for (const [k, v] of Object.entries(holders)) if (v && typeof v === 'object' && 'value' in v && !v.value?.isTexture) out[k] = bridge(v);
+		for (const [k, v] of Object.entries(holders)) if (v && typeof v === 'object' && 'value' in v && !v.value?.isTexture && !ArrayBuffer.isView(v.value)) out[k] = bridge(v); // a typed array (the lattice's pose) is bridged by its own node
 		return out;
 	};
 	/** GLSL mod (floored), not WGSL's truncated `%` @param {any} x @param {any} y */
@@ -408,8 +408,48 @@ export function createFxCover(o) {
 
 	// ---- deformers: vertexDeform.js specs as one positionNode ---------------------------------------------------
 
-	/** @type {Record<string, (u: Record<string, any>, p: any) => any>} each GLSL block, the same maths */
+	const BINOM = [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1]];
+	/** x^e as a product (e a small JS integer) @param {any} x @param {number} e */
+	const ipow = (x, e) => {
+		/** @type {any} */
+		let r = float(1);
+		for (let i = 0; i < e; i++) r = r.mul(x);
+		return r;
+	};
+
+	/** @type {Record<string, (u: Record<string, any>, p: any, raw: Record<string, any>) => any>} each GLSL block, the same maths */
 	const DEFORM = {
+		// 111 deform: latticeCore.latticeGlsl as nodes. The sum over the control points is unrolled here
+		// (the counts are fixed per material), with hat weights for trilinear and Bernstein weights for Bezier, so one
+		// body serves both. POSITION ONLY: the normal is not corrected in this view yet (said in the report).
+		lattice(u, p, raw) {
+			const info = raw.latInfo;
+			const [nx, ny, nz] = info.n;
+			const count = nx * ny * nz;
+			// the pose buffer as vec3s the uniform array can read; refilled every frame by the scan (info.syncTsl)
+			const pts = Array.from({ length: count }, () => new W.Vector3());
+			info.syncTsl = () => {
+				const src = raw.latPts.value;
+				for (let i = 0; i < count; i++) pts[i].set(src[i * 3], src[i * 3 + 1], src[i * 3 + 2]);
+			};
+			info.syncTsl();
+			const arr = uniformArray(pts, 'vec3');
+			const c = clamp(u.latToUvw.mul(vec4(p, 1)).xyz, 0, 1);
+			/** one axis's weights @param {any} t @param {number} n */
+			const weights = (t, n) => {
+				const out = [];
+				for (let i = 0; i < n; i++) {
+					if (info.mode === 'bez') out.push(ipow(t, i).mul(ipow(float(1).sub(t), n - 1 - i)).mul(BINOM[n - 1][i]));
+					else out.push(max(float(1).sub(abs(t.mul(n - 1).sub(i))), 0));
+				}
+				return out;
+			};
+			const wu = weights(c.x, nx), wv = weights(c.y, ny), ww = weights(c.z, nz);
+			/** @type {any} */
+			let d = vec3(0, 0, 0);
+			for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) d = d.add(arr.element(i + nx * (j + ny * k)).mul(wu[i].mul(wv[j]).mul(ww[k])));
+			return p.add(u.latFromOwner.mul(d).mul(u.latMix));
+		},
 		jiggle(u, p) {
 			const rel = p.sub(u.jPivot);
 			const w = pow(clamp(length(rel).div(max(u.jRadius, 1e-4)), 0, 1), u.jFalloff);
@@ -447,7 +487,7 @@ export function createFxCover(o) {
 	function deformNode(specs) {
 		/** @type {any} */
 		let p = T.positionLocal;
-		for (let i = specs.length - 1; i >= 0; i--) p = DEFORM[specs[i].kind](bridgeAll(specs[i].uniforms), p);
+		for (let i = specs.length - 1; i >= 0; i--) p = DEFORM[specs[i].kind](bridgeAll(specs[i].uniforms), p, specs[i].uniforms);
 		const deformed = p;
 		// The velocity target compares this position with `positionPrevious`, which is the UNDEFORMED geometry (moved
 		// by last frame's instance / batch matrix): without this every deformed vertex reported its displacement as
@@ -575,7 +615,7 @@ export function createFxCover(o) {
 	/** @param {any} mesh @param {any} m */
 	function coverDeform(mesh, m) {
 		const specs = deformSpecsOf(mesh);
-		const sig = specs.map((s) => s.kind + s.slot).join('|');
+		const sig = specs.map((s) => s.kind + s.slot + (s.uniforms.latInfo?.key ?? '')).join('|'); // a lattice's counts and mode are part of its program
 		const rec = deforms.get(m);
 		if (rec && rec.sig === sig) return;
 		if (!specs.length || !specs.every((s) => DEFORM_COVERED.includes(s.kind))) {
@@ -622,7 +662,11 @@ export function createFxCover(o) {
 			if (!kind) return;
 			if (kind === 'deform') {
 				coverDeform(obj, m);
-				if (deforms.has(m)) liveDeform.add(m);
+				if (deforms.has(m)) {
+					liveDeform.add(m);
+					// 111 deform: this frame's control points into the node's vec3 array
+					for (const s of deformSpecsOf(obj)) s.uniforms.latInfo?.syncTsl?.();
+				}
 				return;
 			}
 			try {

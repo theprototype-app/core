@@ -36,6 +36,7 @@ export const NODE_DOCS = {
 	setgamestate: "Switches the shared game state (menu, playing, paused, over) when a pulse arrives - every peer follows the same state.",
 	ongamestate: "Fires a pulse when the shared game state becomes the one you pick - the hook for \"when the round starts\".",
 	setcamera: "Makes a camera object the active view for every player when a pulse arrives.",
+	setform: "Blends a deformed object (one with a lattice) to one of its named forms over the seconds given when a pulse arrives; 'rest' is the undeformed shape. Each player's screen runs the blend; the saved shape is not changed.",
 	setlook: "Switches a camera's look (its post-processing) on or off when a pulse arrives, and by default looks through that camera too.",
 	gamestart: "Start camera: the camera every player looks through when the game state becomes playing (a late joiner too). A setting, not an event - it never pulses; use On Play start or On Game State to react.",
 	onplaystart: "Fires once when Play begins - by default when the first player presses Play (every peer pulses), or with who: me when you press Play. The place to reset the score, spawn the gems and arm timers.",

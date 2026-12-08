@@ -148,6 +148,18 @@ export default {
 		// first user wired it expecting: R -> that camera, with its grade. A camera look
 		// only composes while you are LOOKING THROUGH that camera, so a node that sets
 		// the look without moving the view is silent — measured, and reported.
+		// 111 deform (Set form: 111-deform-motion finishes the card and the reset): a deformed object goes to one of its named forms when a pulse arrives
+		{
+			type: 'setform', label: 'Set form', defaults: { form: 'rest', seconds: 0.4, ease: 'inout' },
+			params: [
+				{ key: 'form', kind: 'text', placeholder: 'rest', maxLength: 32 },
+				{ key: 'seconds', kind: 'range', min: 0, max: 10, step: 0.05 },
+				{ key: 'ease', kind: 'select', options: ['linear', 'in', 'out', 'inout', 'spring'] }
+			],
+			inputs: ['trigger', 'object'],
+			sockets: { out: 'effect', in: { trigger: 'event', object: 'object' } },
+			card: 'AnimationNode' // the generic parameter card: form (text), seconds, ease
+		},
 		{
 			type: 'setlook', label: 'Set Look', defaults: { camera: '', on: true, activate: true },
 			sockets: { out: 'effect', in: { trigger: 'event', camera: 'object', on: 'boolean' } },

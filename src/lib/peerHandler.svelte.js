@@ -5,6 +5,7 @@ import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healO
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
+import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
@@ -1700,6 +1701,7 @@ export class PeerConnection {
 						if (made) {
 							const { __localOnly, ...rows } = data.userData; // whether it is a draft is ours to say
 							made.userData = { ...made.userData, ...rows };
+							if (rows.lattice) markLatticesDirty(); // 111 deform: a group's lattice bends its members as they land
 							pokeScene();
 						}
 					}
@@ -2350,7 +2352,7 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges);
+						receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges, data.normals);
 					}
 				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
 					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint

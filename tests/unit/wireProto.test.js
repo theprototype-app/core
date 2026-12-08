@@ -58,8 +58,8 @@ describe('wireProto', () => {
 	it('caps: the flags that exist today, fc only when the fast channel is on', () => {
 		// 105-slots: slots2 = per-slot material values + the slot draw layer
 		// 105-slot-shaders: slotShaders = a `<uuid>/<slotId>` shader document draws on that slot
-		expect(myCaps()).toEqual({ wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, af: 1 }); // 64-extrude: vs = vector shapes; 108 M3: lf = sweep and loft; 108 clip-keys: ck = node keys
-		expect(myCaps({ fc: true })).toEqual({ wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, af: 1, fc: 1 });
+		expect(myCaps()).toEqual({ wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, af: 1, lat: 1 }); // 111: lat = lattice deformations // 64-extrude: vs = vector shapes; 108 M3: lf = sweep and loft; 108 clip-keys: ck = node keys
+		expect(myCaps({ fc: true })).toEqual({ wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, af: 1, lat: 1, fc: 1 });
 		expect(capsOf(undefined)).toEqual({});
 		expect(capsOf([1])).toEqual({});
 		expect(capsOf({ wb: 1, future: 'x' })).toEqual({ wb: 1, future: 'x' });

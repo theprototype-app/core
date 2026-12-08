@@ -17,7 +17,7 @@ describe('2.0 N1: every core node type has exactly one definition', () => {
 	});
 	test('153 core types, each defined once, in palette order', () => {
 		const all = NODE_FAMILIES.flatMap((f) => f.nodes.map((n) => n.type));
-		expect(all.length).toBe(161); // 102b-embed onpageevent + sendtopage + setvariant (row 16) + 65 walkonlegs + 65-servo jointtarget + jointreached + int-102-1 148 + 102 M3 decalstamp + 102 M7 constraintweight, constrainttarget + 102b-flows firedobject + 92 dialogue + 103 (H6) vibrate + 64-2d follow2d
+		expect(all.length).toBe(162); // 111 deform setform + 102b-embed onpageevent + sendtopage + setvariant (row 16) + 65 walkonlegs + 65-servo jointtarget + jointreached + int-102-1 148 + 102 M3 decalstamp + 102 M7 constraintweight, constrainttarget + 102b-flows firedobject + 92 dialogue + 103 (H6) vibrate + 64-2d follow2d
 		expect(new Set(all).size).toBe(all.length);
 		expect(coreNodeTypes()).toEqual(all);
 	});

@@ -16,7 +16,13 @@ import * as THREE from 'three';
 // A leaf: three only.
 
 /**
- * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>}} DeformSpec
+ * @typedef {{key: string, vertex: string, extra?: {anchor: string, code: string}[]}} DeformVariant
+ * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>, extra?: {anchor: string, code: string}[], variant?: (material: any) => DeformVariant}} DeformSpec
+ * 111 deform: `extra` = further `#include <anchor>` replacements (each keeps the include inside its code), for a
+ * deformer that must run after skinning or correct the normal; `variant` = the key / vertex / extra for ONE material
+ * (a lit slot and an unlit slot of one mesh need different code). Both absent = exactly as before.
+ * A mesh with a material ARRAY (several slots) is cloned slot by slot when a deformer asks with `slots: true`; the
+ * deformers written before that (Body Wave, Jiggle) still get null for such a mesh, as they always did.
  * @typedef {{original: any, clone: any, deformers: Map<string, DeformSpec & {slot: number}>}} DeformRecord
  */
 
@@ -29,48 +35,87 @@ function suffixed(source, prefix, slot) {
 	return source.replace(new RegExp('\\b' + prefix + '([A-Z]\\w*)', 'g'), (_, rest) => prefix + rest + '_' + slot);
 }
 
+/** clone -> the material it was cloned from: a mesh copied while deformed (Object3D.clone shares the material) asks
+ * with somebody else's clone on it, and must clone the ORIGINAL, or it would inherit that mesh's deformers
+ * @type {WeakMap<any, any>} */
+const origins = new WeakMap();
+
 /** @param {DeformRecord} record */
 function compose(record) {
-	const { original, clone } = record;
-	const previous = original.onBeforeCompile;
 	const list = [...record.deformers.values()];
-	clone.onBeforeCompile = (/** @type {any} */ shader, /** @type {any} */ renderer) => {
-		if (typeof previous === 'function' && previous !== THREE.Material.prototype.onBeforeCompile) previous(shader, renderer);
-		let decl = '';
-		for (const d of list) {
-			for (const [name, uniform] of Object.entries(d.uniforms)) shader.uniforms[suffixed(name, d.prefix, d.slot)] = uniform;
-			decl += suffixed(d.decl, d.prefix, d.slot);
-			shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', suffixed(d.vertex, d.prefix, d.slot));
-		}
-		shader.vertexShader = decl + shader.vertexShader;
-	};
-	const baseKey = original.customProgramCacheKey?.() ?? '';
-	const key = list.map((d) => '|' + d.key + (d.slot ? '_' + d.slot : '')).join('');
-	clone.customProgramCacheKey = () => baseKey + key;
-	clone.needsUpdate = true;
+	const originals = Array.isArray(record.original) ? record.original : [record.original];
+	const clones = Array.isArray(record.clone) ? record.clone : [record.clone];
+	clones.forEach((/** @type {any} */ clone, /** @type {number} */ index) => {
+		const original = originals[index];
+		const previous = original.onBeforeCompile;
+		/** @type {(DeformSpec & {slot: number})[]} */
+		const mine = list.map((d) => (d.variant ? { ...d, ...d.variant(original) } : d));
+		clone.onBeforeCompile = (/** @type {any} */ shader, /** @type {any} */ renderer) => {
+			if (typeof previous === 'function' && previous !== THREE.Material.prototype.onBeforeCompile) previous(shader, renderer);
+			let decl = '';
+			for (const d of mine) {
+				for (const [name, uniform] of Object.entries(d.uniforms)) shader.uniforms[suffixed(name, d.prefix, d.slot)] = uniform;
+				decl += suffixed(d.decl, d.prefix, d.slot);
+				shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', suffixed(d.vertex, d.prefix, d.slot));
+				for (const x of d.extra ?? []) shader.vertexShader = shader.vertexShader.replace('#include <' + x.anchor + '>', suffixed(x.code, d.prefix, d.slot));
+			}
+			shader.vertexShader = decl + shader.vertexShader;
+		};
+		const baseKey = original.customProgramCacheKey?.() ?? '';
+		const key = mine.map((d) => '|' + d.key + (d.slot ? '_' + d.slot : '')).join('');
+		clone.customProgramCacheKey = () => baseKey + key;
+		clone.needsUpdate = true;
+	});
 }
 
-/** the record for a mesh, if its CURRENT material is still our clone @param {any} mesh */
+/** the record for a mesh, if its CURRENT material is still our clone (slot for slot, for an array) @param {any} mesh */
 function liveRecord(mesh) {
 	const record = records.get(mesh);
-	return record && mesh.material === record.clone ? record : null;
+	if (!record || mesh.material !== record.clone) return null;
+	if (Array.isArray(record.clone) && record.clone.some((/** @type {any} */ c) => !origins.has(c))) return null; // a slot was replaced in place
+	return record;
+}
+
+/** @param {any} material */
+function cloneOne(material) {
+	const clone = material.clone();
+	// the SAME uuid: a save taken mid-deform serializes a material identical to the original
+	clone.uuid = material.uuid;
+	origins.set(clone, material);
+	return clone;
+}
+
+/** @param {any} original @param {any} clone */
+function restoreOne(original, clone) {
+	const { onBeforeCompile, customProgramCacheKey, uuid } = original;
+	original.copy(clone);
+	original.uuid = uuid;
+	original.onBeforeCompile = onBeforeCompile;
+	original.customProgramCacheKey = customProgramCacheKey;
+	original.userData = { ...(clone.userData ?? {}) };
+	original.needsUpdate = true;
+	origins.delete(clone);
+	clone.dispose();
 }
 
 /**
  * Add (or replace) deformer `id` on `mesh`. Returns the material now on the mesh (the
  * shared clone), or null for a mesh with no single material.
- * @param {any} mesh @param {string} id @param {DeformSpec} spec
+ * @param {any} mesh @param {string} id @param {DeformSpec} spec @param {{slots?: boolean}} [opts] `slots` = take a
+ *   mesh with a material array too (each slot cloned)
  */
-export function addDeformer(mesh, id, spec) {
+export function addDeformer(mesh, id, spec, opts = {}) {
 	let record = liveRecord(mesh);
 	if (!record) {
 		const material = mesh?.material;
-		if (!material || Array.isArray(material)) return null;
-		const clone = material.clone();
-		// the SAME uuid: a save taken mid-deform serializes a material identical to the original
-		clone.uuid = material.uuid;
+		if (!material) return null;
+		if (Array.isArray(material) && (!opts.slots || !material.length || material.some((m) => !m))) return null;
+		// what is on the mesh may be another mesh's clone (a copy made while deformed): go back to its original
+		const base = (/** @type {any} */ m) => origins.get(m) ?? m;
+		const original = Array.isArray(material) ? material.map(base) : base(material);
+		const clone = Array.isArray(original) ? original.map(cloneOne) : cloneOne(original);
 		/** @type {DeformRecord} */
-		const fresh = { original: material, clone, deformers: new Map() };
+		const fresh = { original, clone, deformers: new Map() };
 		// the material was swapped under a record (an Inspector edit): its deformers carry
 		// over onto the new one rather than silently dropping off
 		const stale = records.get(mesh);
@@ -109,15 +154,9 @@ export function removeDeformer(mesh, id) {
 	}
 	records.delete(mesh);
 	const { original, clone } = record;
-	const { onBeforeCompile, customProgramCacheKey, uuid } = original;
-	original.copy(clone);
-	original.uuid = uuid;
-	original.onBeforeCompile = onBeforeCompile;
-	original.customProgramCacheKey = customProgramCacheKey;
-	original.userData = { ...(clone.userData ?? {}) };
-	original.needsUpdate = true;
+	if (Array.isArray(clone)) clone.forEach((/** @type {any} */ c, /** @type {number} */ i) => restoreOne(original[i], c));
+	else restoreOne(original, clone);
 	mesh.material = original;
-	clone.dispose();
 }
 
 /** Is `id` deforming `mesh` through its current material? (re-wrap checks, tests) @param {any} mesh @param {string} id */

@@ -790,6 +790,8 @@ function liveAndVisible(object, group) {
 	return n === group ? (visible ? 1 : 0) : -1;
 }
 
+const hasOwn = Object.prototype.hasOwnProperty;
+
 /** @param {any} _r @param {any} scene */
 function beforeRender(_r, scene) {
 	prevBefore?.apply(scene, arguments);
@@ -817,6 +819,20 @@ function beforeRender(_r, scene) {
 		s.castShadow = object.castShadow;
 		s.receiveShadow = object.receiveShadow;
 		s.renderOrder = object.renderOrder;
+		// ORDER: stored mesh -> subdivision -> deform. The surface is what is drawn, so whatever bends the cage's draw
+		// (a lattice: its material clone above, and here its shadow materials and its per-draw hooks for override
+		// passes) bends the surface; a bent cage keeps its own bounds, which are not this geometry's: never culled
+		s.customDepthMaterial = object.customDepthMaterial;
+		s.customDistanceMaterial = object.customDistanceMaterial;
+		const bent = hasOwn.call(object, 'onBeforeRender');
+		if (bent) {
+			s.onBeforeRender = object.onBeforeRender;
+			s.onAfterRender = object.onAfterRender;
+		} else if (hasOwn.call(s, 'onBeforeRender')) {
+			delete s.onBeforeRender;
+			delete s.onAfterRender;
+		}
+		s.frustumCulled = !bent && object.frustumCulled;
 		const dr = object.geometry.drawRange;
 		hidden.push(object.geometry, dr.count);
 		dr.count = 0;

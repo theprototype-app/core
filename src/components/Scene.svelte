@@ -72,6 +72,9 @@
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
 	import { underlayGizmo, underlayCalibrate, underlayTrace, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4; 110 row 3 trace (boot-diet-191: the gizmo loads with its window)
+	// 111 deform: the lattice deformer's frame tick + its control-point proxy
+	import { tickLattices } from '$lib/lattice/latticeRuntime.js';
+	import { updateLatticeEdit, onLatticeProxyMoved, onLatticeProxyDragChanged } from '$lib/lattice/latticeEdit.js';
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -486,6 +489,8 @@
 		tickTextPathsLazy($objectsGroup, performance.now()); // 64 D2: letters follow their carriers (and linked paths)
 		tickSprites2dLazy($objectsGroup, camera.current, renderer, performance.now()); // 64-2d (frames + the parallax view camera)
 		tickAnimationPreview(); // Animation window: local transform preview (not synced)
+		tickLattices($objectsGroup); // 111 deform: after every clip writer above (blends, keyed forms, matrices)
+		updateLatticeEdit(); // the cage follows the drawn pose
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
 		// keyed weights) and before physics reads the poses; a no-op when no object has constraints
@@ -535,7 +540,7 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isLatticeProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
 				beginSnapDrag([object.uuid]);
 			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
 			if (object.userData?.isUnderlayProxy) {
@@ -567,6 +572,11 @@
 			// 33: one LOD level's offset — ONE lod write per drag, never a move
 			if (object.userData?.isLodLevelProxy) {
 				onLodProxyDragChanged(event.value);
+				return;
+			}
+			// 111 deform: one control point: ONE lattice write per drag, never a move
+			if (object.userData?.isLatticeProxy) {
+				onLatticeProxyDragChanged(event.value);
 				return;
 			}
 			// the multi-select pivot records per-member entries (multiTransform)
@@ -1984,6 +1994,12 @@
 		if ($TControls.object?.userData?.isLodLevelProxy) {
 			$TControls.visible = true;
 			onLodProxyMoved();
+			return;
+		}
+		// 111 deform: a control point's proxy: the pose follows locally; the release commits
+		if ($TControls.object?.userData?.isLatticeProxy) {
+			$TControls.visible = true;
+			onLatticeProxyMoved();
 			return;
 		}
 		// multi-select pivot: multiTransform drives + broadcasts the members,

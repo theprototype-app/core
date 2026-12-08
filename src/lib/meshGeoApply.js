@@ -423,8 +423,11 @@ export const staleMeshStepWords = (undoing) => (undoing ? 'Undo' : 'Redo') + ' s
  *   count is unchanged, else the parts are marked lost
  * @param {any} [edges] K9 edge marks (meshTopology `applyEdges`): undefined = carry when the triangle count is
  *   unchanged; null / an empty channel = none; `{at, val}` lists or the wire's buffers = these
+ * @param {any} [normals] 111 deform-core-2: the normals to KEEP (3 per vertex, same wire shapes as positions; Apply of a
+ *   deformation sends the bent source normals, so hard and smooth edges stay as they were). Absent, or not exactly
+ *   one per vertex = recompute, as every mesh edit does (and as an older peer does with this message)
  */
-export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts, edges) {
+export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts, edges, normals) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;
 	const floats = toFloats(positions);
@@ -434,11 +437,16 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	geometry.setAttribute('position', new THREE.BufferAttribute(floats, 3));
 	const previous = object.geometry;
 	const smooth = smoothShaded(object);
+	// 111 deform-core-2: normals the sender asked to keep win over every recompute below
+	const kept = normals == null ? null : toFloats(normals);
 	// 99 K5: a MOVE (same triangles, some corners elsewhere) updates only the touched normals, from the previous
 	// geometry's — the live grab's own policy (triFrame.normalPlan), so a peer and an undo land the same normals as
 	// the editor that made the move, authored normals elsewhere stay byte-identical, and a stroke on a dense mesh
 	// skips the full recompute. Anything else recomputes in full, as before.
-	const incremental = incrementalNormals(geometry, previous, smooth);
+	// 111 deform-core-2: kept normals count as done (no incremental plan, no full recompute below)
+	const keep = !!kept && kept.length > 0 && kept.length === floats.length;
+	if (keep) geometry.setAttribute('normal', new THREE.BufferAttribute(/** @type {Float32Array} */ (kept), 3));
+	const incremental = keep || incrementalNormals(geometry, previous, smooth);
 	geometry.computeBoundingSphere();
 	preserveMaterialGroups(geometry, previous, object, groups);
 	preserveUVs(geometry, previous, uvs == null ? null : Array.from(toFloats(uvs)));

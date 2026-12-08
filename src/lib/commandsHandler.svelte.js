@@ -34,6 +34,8 @@ import { withTwins, attachTwinsFromGltf } from '$lib/ktx2Twins'
 import { restoreGltfNames } from '$lib/gltfNames'
 import { normalizeLodGroup } from '$lib/lodGroupCore'
 import { normalizeFluid } from '$lib/sim/fluidCore.js'; // 36-sim
+import { applyLatticeMessage } from '$lib/lattice/latticeActions.js'; // 111 deform
+import { markLatticesDirty } from '$lib/lattice/latticeRuntime.js';
 import { normalizeEmitter, normalizeInteraction } from '$lib/sim/fluidEmitterCore.js'; // 36-fb F23
 import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
@@ -723,11 +725,14 @@ export async function objectParameters(data, from = 'peer') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh?.geometry) {
             mesh.userData.shading = data.shading;
+            const geometry = mesh.geometry;
             if (data.shading === 'smooth') {
                 // DYNAMIC import: a static commandsHandler -> faceEdit edge would
                 // be a new arc into the history.js cycle family (CLAUDE.md)
                 const { smoothWeldedNormals } = await import('$lib/meshGeoApply');
-                smoothWeldedNormals(mesh.geometry);
+                // 111 deform-core-2: a meshgeo that landed while the import loaded (Apply sends the flag and the mesh in
+                // one batch) built its own normals with the flag already set, or carried them: leave that geometry alone
+                if (mesh.geometry === geometry) smoothWeldedNormals(geometry);
             } else mesh.geometry.computeVertexNormals();
             mesh.geometry.attributes.normal.needsUpdate = true;
             pokeScene();
@@ -761,6 +766,10 @@ export async function objectParameters(data, from = 'peer') {
             markConstraintsDirty();
             pokeScene();
         }
+    } else if (data.parameter == 'lattice' || data.parameter == 'latticePt' || data.parameter == 'latticeForm') {
+        // 111 deform: the block, one dragged point, a form change (normalized in latticeActions)
+        let object = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (object) applyLatticeMessage(object, data);
     } else if (data.parameter == 'fluid') {
         // 36-sim U2b: a fluid tank's settings (the particles are each peer's own).
         // Normalized here — the one boundary a peer's bytes go through.
@@ -1257,6 +1266,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     clearInboundDraftFlags(mesh);
     // the objects group itself is never an object to replace or to double
     if (mesh.uuid === sceneObjects.uuid) throw refusedObject(from, 'names the objects group');
+    markLatticesDirty(); // 111 deform: an arriving object may carry a lattice, bent on the first frame it is drawn
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
     if (existing) {
         // replace IN PLACE, under the same parent. The gizmo has to let go first or it
@@ -1322,6 +1332,7 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
               disposeTree(existing, { keep: keepExisting });
           }
           sceneObjects.add(mesh)
+          markLatticesDirty(); // 111 deform
             if (groupuuid){
                 let group = sceneObjects.getObjectByProperty('uuid', groupuuid)
                 if (group) group.attach(mesh)

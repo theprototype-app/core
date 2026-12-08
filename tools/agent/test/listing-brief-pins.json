@@ -115,6 +115,14 @@
 		"description": "865211637282",
 		"brief": "c23969c87244"
 	},
+	"deform_shape": {
+		"description": "99a77b1c3639",
+		"brief": "dff389cd55dd"
+	},
+	"shape_form": {
+		"description": "43d0510ac1a0",
+		"brief": "15bf752a408e"
+	},
 	"check_shapes": {
 		"description": "c1434e33e2ef",
 		"brief": "73d8e2891edf"
@@ -216,8 +224,8 @@
 		"brief": "95d0774f6d33"
 	},
 	"key_object": {
-		"description": "c5e765a5a4f9",
-		"brief": "e63b9494bcff"
+		"description": "5fb9a5b1dab3",
+		"brief": "e482542209c5"
 	},
 	"list_clips": {
 		"description": "15924db5b60a",

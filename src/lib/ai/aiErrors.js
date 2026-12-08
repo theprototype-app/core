@@ -2,6 +2,7 @@
 // `instanceof AiHttpError` is one class everywhere. It exists so a boot-path module that only names an
 // AI error (stt.js, in the play boot) does not pull the whole chat client (~5 KB gz) in with it.
 import { normalizeEndpointUrl, serverKind } from './url.js'; // fix-batch-2: a leaf
+import { mapProviderError } from './errorMap.js'; // 197-chat-wait: a leaf
 
 /** @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig */
 
@@ -15,6 +16,8 @@ export class AiHttpError extends Error {
 		this.body = body;
 		/** 197-chat-wait: the response's Retry-After header, when it had one @type {string|null} */
 		this.retryAfter = null;
+		/** 197-chat-wait: how many times the request was already tried again before this error left */
+		this.retried = 0;
 	}
 }
 
@@ -57,11 +60,37 @@ export function serverErrorHint(status, body) {
  * @returns {string}
  */
 export function describeAiError(error, config) {
+	return explainAiError(error, config).text;
+}
+
+/**
+ * 197-chat-wait: the message plus what the chat may offer next to it ('models' = "Choose a model").
+ * @param {unknown} error @param {AiProviderConfig} [config]
+ * @returns {{text: string, action?: 'models'}}
+ */
+export function explainAiError(error, config) {
+	if (error instanceof AiHttpError) {
+		// the provider tables first (too large, rate limit, busy, a retired model), then the server hints
+		const mapped = mapProviderError({
+			status: error.status,
+			body: error.body,
+			retryAfter: error.retryAfter,
+			retried: error.retried,
+			baseUrl: config?.baseUrl,
+			model: config?.model,
+			label: config?.label
+		});
+		if (mapped) return mapped;
+	}
+	return { text: describePlain(error, config) };
+}
+
+/** @param {unknown} error @param {AiProviderConfig} [config] @returns {string} */
+function describePlain(error, config) {
 	if (error instanceof AiHttpError) {
 		const hint = serverErrorHint(error.status, error.body);
 		if (hint) return hint;
 		if (error.status === 401 || error.status === 403) return 'Invalid API key or unauthorized';
-		if (error.status === 429) return 'Rate limited — slow down or check your quota';
 		if (error.status === 404) return 'Endpoint not found — check the base URL';
 		if (error.status >= 500) return 'Provider server error (' + error.status + ')';
 		const snippet = (error.body || '').slice(0, 200);

@@ -72,6 +72,8 @@ opens the Settings window, and it changes at most 10 a minute.
 | Stick deadzone | Controls | Settings ▸ Input | 0.05 to 0.4 |
 | Look sensitivity | Controls | Settings ▸ Input | 0.5 to 3 |
 | Speak replies | Controls | Settings ▸ AI ▸ Voice | on, off |
+| Thinking | Controls | Settings ▸ AI ▸ Chat providers | default, off, low, medium, high |
+| Reply details | Controls | Settings ▸ AI | on, off |
 | Node editor mouse | Controls | Settings ▸ Input | classic, select |
 | Gizmo style | Gizmo | Settings ▸ Scene ▸ Gizmo | auto, separate, all in one, touch puck, box |
 | Handle size | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large |

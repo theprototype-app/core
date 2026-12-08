@@ -8,6 +8,7 @@ import { describeAiError, AiHttpError } from './aiErrors.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, setTurnPictures } from './tools.js';
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
+import { newStats, waitLine, stoppedLine } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
@@ -30,6 +31,18 @@ export const speech = { tts, ttsPlayback, handsFree, state: { speakReplies, spea
 
 /** @type {AbortController|null} */
 let controller = null;
+// 197-chat-wait: THE STATUS ROW. While a prompt runs, `wait` says what it waits on and since when; the row is repainted
+// on every change and once a second, so the window (and the VR panel, which mirrors aiStatus) shows a running clock:
+// "Thinking 1:42 · the model is thinking". Null between prompts.
+/** @type {import('./chatWaitCore.js').WaitState|null} */
+let wait = null;
+const paintWait = () => aiStatus.set(waitLine(wait, Date.now()));
+/** @param {Partial<import('./chatWaitCore.js').WaitState> & {phase: import('./chatWaitCore.js').WaitPhase}} next */
+function setWait(next) {
+	if (!wait) return;
+	wait = { ...next, since: wait.since };
+	paintWait();
+}
 /** Full API transcript (system + user/assistant/tool turns) kept across prompts. */
 /** @type {any[]} */
 let apiHistory = [];
@@ -251,7 +264,12 @@ export async function runPrompt(text, images = []) {
 	setTurnPictures(pictures);
 
 	controller = new AbortController();
-	aiStatus.set('');
+	/** @type {import('./chatWaitCore.js').ReplyStats & {t0: number}} */
+	const stats = { ...newStats(config), t0: Date.now() };
+	wait = { phase: 'sent', since: stats.t0 };
+	paintWait();
+	const ticker = setInterval(paintWait, 1000);
+	let gotText = false;
 	// two-writers: the prompt's step is a lane of its own, so a connected AI app's call (or the person's own edit)
 	// between two of its tool calls makes its own step and takes nothing of this one
 	openHistoryLane(ASSISTANT_WRITER);
@@ -268,16 +286,18 @@ export async function runPrompt(text, images = []) {
 			tools: getAiTools({ person: true }),
 			executeTool: (name, args) => assistantCall(name, args),
 			onDelta: (t) => {
-				aiStatus.set('');
+				gotText = true;
 				streamInto(t);
 			},
-			onReasoning: () => aiStatus.set('Thinking…'),
+			onPhase: (w) => setWait(w),
+			stats,
 			onNotice: (text) => push({ role: 'tool-status', content: text }),
 			onTurnText: (text) => replaceStreaming(text),
 			onToolStart: (name, args) => {
-				aiStatus.set('');
 				const call = repairToolCall(name, args);
-				push({ role: 'tool-status', content: toolStatusLabel(call.name, call.args) });
+				const label = toolStatusLabel(call.name, call.args);
+				setWait({ phase: 'tool', detail: label });
+				push({ role: 'tool-status', content: label });
 			},
 			onToolResult: (name, res) => {
 				const error = res && typeof res === 'object' ? res.error : null;
@@ -294,14 +314,32 @@ export async function runPrompt(text, images = []) {
 		if (!result.content && !appliedCount() && !failed) push({ role: 'assistant', content: '(no response)' });
 	} catch (error) {
 		endStreaming();
-		push({ role: 'error', content: pictureFailure(error, config) ?? describeAiError(error, config) });
+		if (error instanceof Error && error.name === 'AbortError') {
+			// Stop keeps whatever arrived: the bubble stays as it is (and is in the transcript, client.js), the finished
+			// tool calls stay applied, and the line says so
+			stats.end = 'stopped';
+			push({ role: 'stopped', content: stoppedLine({ text: gotText, toolCalls: stats.toolCalls, applied: appliedCount(), ms: Date.now() - stats.t0 }) });
+		} else {
+			stats.end = 'error';
+			stats.errors++;
+			push({ role: 'error', content: pictureFailure(error, config) ?? describeAiError(error, config) });
+		}
 	} finally {
+		clearInterval(ticker);
+		wait = null;
 		setTurnPictures([]);
 		// the commit waits for the other writer's running call too (its log line counts the steps made while it ran);
 		// never lost: after the wait it lands anyway
 		await writerTurn(ASSISTANT_WRITER, () => closeHistoryLane(ASSISTANT_WRITER, 'AI: ' + trimmed.slice(0, 40)), { force: true });
 		const applied = appliedCount();
 		if (applied) push({ role: 'summary', content: 'Applied ' + applied + ' action(s) — undo (Ctrl+Z) reverts them together' });
+		// the prompt's details ride its last row (a reply, an error, the stop line, the summary)
+		stats.totalMs = Date.now() - stats.t0;
+		const { t0: _t0, ...kept } = stats;
+		aiMessages.update((list) => {
+			const last = list[list.length - 1];
+			return last && last.role !== 'user' ? [...list.slice(0, -1), { ...last, stats: kept }] : list;
+		});
 		aiStatus.set('');
 		aiBusy.set(false);
 		controller = null;
@@ -325,7 +363,10 @@ function assistantCall(name, args) {
 			}
 		},
 		{
-			onWait: (waiting) => aiStatus.set(waiting ? WAITING_WRITER : ''),
+			onWait: (waiting) => {
+				if (wait) setWait(waiting ? { phase: 'writer', detail: 'the other writer' } : { phase: 'tool', detail: name });
+				else aiStatus.set(waiting ? WAITING_WRITER : '');
+			},
 			busy: (other) => ({ error: 'busy: ' + otherWriterWords(other) + ' is still in the middle of a step, so ' + name + ' was not run and nothing was changed. Try it again.', busy: true })
 		}
 	);

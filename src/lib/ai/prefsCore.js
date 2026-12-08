@@ -60,6 +60,20 @@ export const PREFS = Object.freeze(
 			type: 'bool',
 			effect: 'On: replies to this person are read aloud on this device, by the voice engine they chose in Settings > AI > Voice (a server engine receives the text of each reply). Off: silent.'
 		},
+		// 197-chat-wait (lane brief, 8 Dec 2026: "per-provider thinking control ... AI-settable per the prefs rules"): how much
+		// the person's own in-app chat model thinks, on the ACTIVE chat provider, and the details line under replies. Only
+		// these two values: the provider's address, key and model stay refused by name (NEVER: provider, key, model list).
+		// The level changes time and tokens on the person's own key, so the answer says so (`effect`).
+		{
+			name: 'thinking_effort',
+			group: 'controls',
+			label: 'Thinking',
+			where: 'Settings > AI > Chat providers',
+			type: 'enum',
+			values: ['default', 'off', 'low', 'medium', 'high'],
+			effect: 'How much the model of this person\'s own in-app chat thinks before it answers (their active chat provider only; nothing else of the provider changes). More is slower and spends more tokens on their own key; a model without the setting may refuse a value other than default.'
+		},
+		{ name: 'reply_details', group: 'controls', label: 'Reply details', where: 'Settings > AI', type: 'bool' },
 		{ name: 'node_editor_mouse', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
 		{
 			name: 'gizmo_style',

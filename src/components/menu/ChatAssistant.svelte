@@ -35,7 +35,10 @@
 	import AiWelcome from './AiWelcome.svelte'; // 86-fix N1
 	import { aiEnabled, aiProviders, aiActiveProvider, setAiActiveProvider, aiReady } from '$lib/ai/providers';
 	import { visionSupport } from '$lib/ai/visionLimits.js'; // 73 AI8 + AI11
-	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech } from '$lib/ai/aiState.js'; // + fw-voice-replies
+	import { aiMessages, aiBusy, aiStatus, runPrompt, stopAi, speakReplies, speaking, ttsHint, loadSpeech, replyStats } from '$lib/ai/aiState.js'; // + fw-voice-replies
+	import { statsLine } from '$lib/ai/chatWaitCore.js'; // 197-chat-wait: a leaf
+	/** 197-chat-wait: rows whose details line was opened by its i (when "Reply details" is off) */
+	let statsOpen = $state<Record<number, boolean>>({});
 	import { sttConfig, sttReady } from '$lib/ai/stt';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 59 T5
 	import { derived } from 'svelte/store';
@@ -358,14 +361,29 @@
 							</li>
 						{:else if m.role === 'summary'}
 							<li class="ai-note ai-ok self-center text-center">{m.content}</li>
+						{:else if m.role === 'stopped'}
+							<li class="ai-note ai-stopped self-center text-center">{m.content}</li>
 						{:else if m.role === 'error'}
 							<li class="ai-msg ai-err inline-flex max-w-[90%] items-start gap-1.5 self-start">
 								<Icon name="triangle-alert" size={16} aria-hidden="true" /><span>{m.content}</span>
 							</li>
 						{/if}
+						{#if m.stats}
+							<!-- 197-chat-wait: what the prompt cost, on its last row -->
+							{#if $replyStats || statsOpen[i]}
+								<li class="ai-stats self-start">
+									{statsLine(m.stats)}
+									{#if !$replyStats}<button type="button" class="ai-stats-i" aria-label="Hide reply details" onclick={() => (statsOpen[i] = false)}>×</button>{/if}
+								</li>
+							{:else}
+								<li class="ai-stats self-start">
+									<button type="button" class="ai-stats-i" aria-label="Reply details" title="Reply details" onclick={() => (statsOpen[i] = true)}>i</button>
+								</li>
+							{/if}
+						{/if}
 					{/each}
 					{#if $aiBusy && $aiStatus}
-						<li class="ai-note self-center text-center">{$aiStatus}</li>
+						<li class="ai-note ai-wait self-center text-center" role="status">{$aiStatus}</li>
 					{/if}
 				</ul>
 			</div>
@@ -647,6 +665,34 @@
 		align-items: center;
 		gap: 0.25rem;
 		white-space: nowrap;
+	}
+	/* 197-chat-wait: the running clock keeps its width; the details line is small print */
+	.ai-wait {
+		font-variant-numeric: tabular-nums;
+	}
+	.ai-stats {
+		font-size: var(--text-xs, 11px);
+		line-height: 1.35;
+		opacity: 0.7;
+		font-variant-numeric: tabular-nums;
+		padding-inline: 2px;
+	}
+	.ai-stats-i {
+		min-width: 18px;
+		height: 18px;
+		border-radius: 9px;
+		border: 1px solid currentColor;
+		font-size: 11px;
+		line-height: 1;
+		opacity: 0.75;
+		cursor: pointer;
+	}
+	@media (pointer: coarse) {
+		.ai-stats-i {
+			min-width: 32px;
+			height: 32px;
+			border-radius: 16px;
+		}
 	}
 	/* the streaming caret: a thin bar, not a glyph */
 	.ai-caret {

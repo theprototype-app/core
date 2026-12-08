@@ -32,7 +32,10 @@ export function firstByteMs(config) {
 /** @param {string} [baseUrl] */
 const isGemini = (baseUrl) => /generativelanguage\.googleapis\.com/i.test(baseUrl || '');
 /** self-hosted servers that read the chat template's own switch @param {string} [baseUrl] */
-const isLocalTemplate = (baseUrl) => /vllm|ollama|llama|lmstudio|lm-studio|localhost|127\.0\.0\.1|\[::1\]|:(8000|11434|1234)(\/|$)/i.test(baseUrl || '');
+const isLocalTemplate = (baseUrl) =>
+	/vllm|ollama|llama|lmstudio|lm-studio|localhost|127\.0\.0\.1|\[::1\]|:(8000|11434|1234)(\/|$)/i.test(
+		baseUrl || ''
+	);
 
 /**
  * The request-body fields for a provider's thinking setting. 'default' (or nothing set) adds NOTHING: a model that
@@ -47,12 +50,27 @@ const isLocalTemplate = (baseUrl) => /vllm|ollama|llama|lmstudio|lm-studio|local
 export function thinkingBody(config) {
 	const level = thinkingLevel(config?.thinking);
 	const budget = config?.thinkingBudget;
-	if (isGemini(config?.baseUrl) && typeof budget === 'number' && Number.isFinite(budget) && budget >= 0 && level !== 'off') {
+	if (
+		isGemini(config?.baseUrl) &&
+		typeof budget === 'number' &&
+		Number.isFinite(budget) &&
+		budget >= 0 &&
+		level !== 'off'
+	) {
 		if (level === 'default' && budget === 0) return {};
-		return { extra_body: { google: { thinking_config: { thinking_budget: Math.min(THINKING_BUDGET_MAX, Math.round(budget)) } } } };
+		return {
+			extra_body: {
+				google: {
+					thinking_config: { thinking_budget: Math.min(THINKING_BUDGET_MAX, Math.round(budget)) }
+				}
+			}
+		};
 	}
 	if (level === 'default') return {};
-	if (level === 'off') return isLocalTemplate(config?.baseUrl) ? { chat_template_kwargs: { enable_thinking: false } } : { reasoning_effort: 'none' };
+	if (level === 'off')
+		return isLocalTemplate(config?.baseUrl)
+			? { chat_template_kwargs: { enable_thinking: false } }
+			: { reasoning_effort: 'none' };
 	return { reasoning_effort: level };
 }
 
@@ -91,7 +109,15 @@ export function waitLine(w, now) {
 			return 'Waiting ' + t + ' · ' + (w.detail || 'another writer');
 		case 'retry': {
 			const left = Math.max(0, Math.ceil(((w.until ?? now) - now) / 1000));
-			return 'Waiting ' + t + ' · ' + (w.status === 429 ? 'rate limited (429)' : 'no answer') + ', retry in ' + left + ' s';
+			return (
+				'Waiting ' +
+				t +
+				' · ' +
+				(w.status === 429 ? 'rate limited (429)' : 'no answer') +
+				', retry in ' +
+				left +
+				' s'
+			);
 		}
 	}
 	return '';
@@ -128,7 +154,19 @@ export function rateWaitMs(retryAfter, attempt, now = Date.now()) {
 
 /** @param {{label?: string, model?: string}|null|undefined} config @returns {ReplyStats} */
 export function newStats(config) {
-	return { provider: String(config?.label || 'AI'), model: String(config?.model || ''), inTokens: null, outTokens: null, firstMs: null, totalMs: 0, requests: 0, toolCalls: 0, retries: 0, errors: 0, end: 'done' };
+	return {
+		provider: String(config?.label || 'AI'),
+		model: String(config?.model || ''),
+		inTokens: null,
+		outTokens: null,
+		firstMs: null,
+		totalMs: 0,
+		requests: 0,
+		toolCalls: 0,
+		retries: 0,
+		errors: 0,
+		end: 'done'
+	};
 }
 
 /** add one response's `usage` (OpenAI names) @param {ReplyStats} stats @param {any} usage */
@@ -152,7 +190,8 @@ const seconds = (ms) => (ms < 9950 ? (ms / 1000).toFixed(1) : String(Math.round(
 export function statsLine(s) {
 	if (!s) return '';
 	const parts = [s.model ? s.provider + ' · ' + s.model : s.provider];
-	if (s.inTokens !== null || s.outTokens !== null) parts.push(thousands(s.inTokens ?? 0) + ' in / ' + thousands(s.outTokens ?? 0) + ' out tokens');
+	if (s.inTokens !== null || s.outTokens !== null)
+		parts.push(thousands(s.inTokens ?? 0) + ' in / ' + thousands(s.outTokens ?? 0) + ' out tokens');
 	if (s.firstMs !== null) parts.push('first reply ' + seconds(s.firstMs));
 	parts.push('total ' + seconds(s.totalMs));
 	if (s.toolCalls) parts.push(s.toolCalls + (s.toolCalls === 1 ? ' tool call' : ' tool calls'));
@@ -169,7 +208,16 @@ export function statsLine(s) {
 export function stoppedLine(kept) {
 	const bits = [];
 	if (kept.text) bits.push('the reply so far');
-	if (kept.toolCalls) bits.push(kept.toolCalls + (kept.toolCalls === 1 ? ' finished tool call' : ' finished tool calls'));
+	if (kept.toolCalls)
+		bits.push(
+			kept.toolCalls + (kept.toolCalls === 1 ? ' finished tool call' : ' finished tool calls')
+		);
 	const what = bits.length ? 'Kept ' + bits.join(' and ') + '.' : 'Nothing had arrived yet.';
-	return 'Stopped after ' + formatElapsed(kept.ms) + '. ' + what + (kept.applied ? ' What it changed stays in the scene (Ctrl+Z undoes it).' : '');
+	return (
+		'Stopped after ' +
+		formatElapsed(kept.ms) +
+		'. ' +
+		what +
+		(kept.applied ? ' What it changed stays in the scene (Ctrl+Z undoes it).' : '')
+	);
 }

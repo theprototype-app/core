@@ -4743,6 +4743,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (`CHUNK_LOAD_RE`) no error card; the error report still files it.
   · 110-boot-diet (1.92): play 1732.5 -> 1728.3 KB, editor 2626.8 -> 2622.8 KB via the meshPartsBase, chipDock and
   photoWire splits; no line raised.
+  · **A lazy group (vite.config `priority: 50`) must hold only modules nothing imports statically**: one static import from another file loads the whole group early (first-use-chunk, #946). `node scripts/check-lazy-groups.cjs` (CI, after boot-size) fails on a group in a boot set or imported statically by a file not listed in its `ALLOWED` doors, and names that file.
 - **SVELTEKIT 3 SHALLOW ENTRIES ARE ASYNC, AND THEIR STATE IS A STRING (sk3).** Both history markers
   (play's `tpPlay`, the Back stack's `tpBack`) go through `src/lib/shallowHistory.js` and nowhere else.
   `goto(url, {shallow, state})` (and the deprecated `pushState`) push the entry only after an awaited route

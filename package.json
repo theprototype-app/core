@@ -28,6 +28,7 @@
 		"check:emoji": "node scripts/check-emoji.cjs",
 		"check:browser-floor": "node scripts/check-browser-floor.cjs",
 		"check:e2e": "node scripts/check-e2e.cjs",
+		"check:lazy-groups": "node scripts/check-lazy-groups.cjs",
 		"check:prerender-toasts": "node scripts/check-prerender-toasts.cjs",
 		"gen:settings-index": "node scripts/gen-settings-index.cjs",
 		"check:loaders": "node scripts/check-loaders.cjs",

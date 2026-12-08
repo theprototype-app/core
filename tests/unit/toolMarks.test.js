@@ -7,7 +7,7 @@ import { CONNECTOR_STANDALONE, permissionOf as catalogPermission, audienceOf as 
 import catalogJson from '../../tools/agent/catalog.json';
 
 const tools = new Map(catalogJson.tools.map((t) => [t.name, t]));
-const takesConfirm = (name) => JSON.stringify(tools.get(name)?.inputSchema ?? {}).includes('"confirmId"');
+const takesConfirm = (/** @type {string} */ name) => JSON.stringify(tools.get(name)?.inputSchema ?? {}).includes('"confirmId"');
 
 describe('toolMarks: audience (AGEN-42)', () => {
 	it('the tab refuses exactly the twelve it always did', () => {

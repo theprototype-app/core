@@ -48,9 +48,8 @@ export const tabRefuses = () => Object.keys(TOOL_AUDIENCE).filter((t) => !TAB_DE
  * tool takes one), so a new question cannot ship unmarked.
  * @typedef {'free' | 'ask once' | 'prepare only'} PermissionTier
  * @typedef {PermissionTier | {default: PermissionTier, cases: Record<string, PermissionTier>}} ToolPermission
- * @type {Readonly<Record<string, ToolPermission>>}
  */
-export const TOOL_PERMISSION = Object.freeze({
+export const TOOL_PERMISSION = /** @type {Readonly<Record<string, ToolPermission>>} */ (Object.freeze({
 	// delete many / clear
 	clear_scene: 'prepare only',
 	delete_objects: { default: 'free', cases: { 'more than 10 objects in all, counting what is inside each': 'prepare only' } },
@@ -104,7 +103,7 @@ export const TOOL_PERMISSION = Object.freeze({
 	},
 	// another session
 	join_session: 'prepare only'
-});
+}));
 
 /** the tools with a row whose schema takes no confirmId: the person's press is on a card, not a repeated call */
 export const PRESSED_IN_TAB = Object.freeze(['join_session']);

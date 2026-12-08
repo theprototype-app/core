@@ -325,7 +325,9 @@ also sits here. Writes `vrBindings` (unchanged).
 
 **Submenu — AI › ‹Provider›** (and "AI › Add provider"): Preset (select), Label (text), Base URL (text), API key
 (password), Model (text + suggestions), Stream responses (toggle), Physics tools (toggle + "Local & small models guide"
-link), Temperature (text). The actions row has Save (primary), Test connection, Cancel, plus **Use this provider** (=
+link), Temperature (text; not shown for an Anthropic address, whose API takes none). Preset **Anthropic (Claude)**
+(1.97) fills `https://api.anthropic.com/v1` and calls the native Messages API straight from the browser (key in
+`x-api-key`, stored in `aiProviders` like every provider key); any provider on that host is treated the same. The actions row has Save (primary), Test connection, Cancel, plus **Use this provider** (=
 the old radio) and **Remove** (= the old ✕) on an existing one. The test result line goes under the actions. Writes
 `addAiProvider` / `updateAiProvider` / `removeAiProvider` / `setAiActiveProvider` (unchanged).
 

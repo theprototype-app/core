@@ -19,7 +19,7 @@ import {
 	describeAiError,
 	AiHttpError
 } from '../../src/lib/ai/client.js';
-import { newStats } from '../../src/lib/ai/chatWaitCore.js';
+import { newStats, waitLine } from '../../src/lib/ai/chatWaitCore.js';
 import { presetFor, chatEndpointFor, PROVIDER_PRESETS } from '../../src/lib/ai/providers.js';
 
 const KEY = 'sk-ant-test-0000';
@@ -747,6 +747,12 @@ describe('197 anthropic: errors, in the same words as the other providers', () =
 		expect(err.status).toBe(529);
 		expect(calls.length).toBeGreaterThan(1);
 		expect(describeAiError(err, cfg)).toMatch(/is busy \(529\)/);
+		expect(
+			waitLine(
+				{ phase: 'retry', status: 529, t0: Date.now(), until: Date.now() + 2000 },
+				Date.now()
+			)
+		).toMatch(/provider busy \(529\), retry in/);
 		fake(
 			() => new Response(errorBody('overloaded_error', 'Overloaded'), { status: 529 }),
 			() => sse(textTurn('back'))

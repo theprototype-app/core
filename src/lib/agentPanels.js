@@ -404,9 +404,6 @@ export function retryWaiting() {
 	for (const p of get(agentPanels)) if (!p.live) askToTake(p);
 }
 
-/** is this Explorer item a saved panel? @param {any} item */
-export const isTppanelItem = (item) => !!item && String(item.name ?? '').toLowerCase().endsWith(TPPANEL_EXT);
-
 // a new agent in the roster (a reconnect, another agent with the same tool) may take the waiting panels
 userdata.subscribe(() => queueMicrotask(retryWaiting));
 

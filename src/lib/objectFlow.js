@@ -47,11 +47,6 @@ export function interfaceOf(graphId) {
 	return { inputs, outputs };
 }
 
-/** Objects that HAVE a flow document (for the embed node's picker). */
-export function graphsAvailableToEmbed() {
-	return Object.keys(get(flowGraphs)).filter((id) => id !== SCENE_GRAPH);
-}
-
 /**
  * Prune edges wired to embed sockets that the target flow no longer declares
  * (renamed/retyped/deleted interface nodes). Pure function of graph state —

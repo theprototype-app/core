@@ -89,8 +89,3 @@ export function installModuleJob(id, url) {
 	running.set(id, job);
 	return job;
 }
-
-/** Forget a failed job (the card goes back to Install) @param {string} id */
-export function dismissInstallJob(id) {
-	if (!running.has(id)) put(id, null);
-}

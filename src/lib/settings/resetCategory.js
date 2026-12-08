@@ -347,9 +347,6 @@ export function resetAllSettings() {
 	safeStorage.clear();
 }
 
-/** the section keys a reset exists for (the unit test walks them) */
-export const RESETTABLE = Object.keys(RESETS);
-
 /**
  * The footer link: ask, then reset one category. Resolves true when it reset.
  * @param {string} key the section key @param {string} label its title ("Interface")

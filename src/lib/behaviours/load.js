@@ -52,9 +52,6 @@ export function loadAnalyzer() {
 		}));
 }
 
-/** has app.js loaded? */
-export const behavioursLoaded = () => !!mod;
-
 /** flowRuntime: what to do with the module once it is in (runs at once when it already is) @param {(m: any) => void} fn */
 export function onBehavioursLoad(fn) {
 	starter = fn;

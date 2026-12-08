@@ -2123,10 +2123,6 @@ export function effectTime(time) {
 	return (pauseFrozeAt !== null ? pauseFrozeAt : time) - pauseOffset;
 }
 
-export function gamePausedNow() {
-	return get(gameState).state === 'paused';
-}
-
 /** 36 (U10): `<node>|<input>` -> the stamp a behaviour input last acted on @type {Map<string, number>} */
 const behaviourActed = new Map();
 /** 36 (U10): what the input pass did (the debug hook / suites) */
@@ -3228,12 +3224,6 @@ function noteFired(node, uuid) {
 /** the object that fired a trigger node last (the Fired Object node; debug / tests) @param {string} nodeId */
 export function firedObjectOf(nodeId) {
 	return firedObjects.get(nodeId) ?? null;
-}
-
-/** 102b-flows test / debug view: what a selector resolves to now @param {string} nodeId @returns {string[] | null} */
-export function selectorSetOf(nodeId) {
-	const node = nodeById(nodes, nodeId);
-	return node?.type === 'objectselector' ? [...selectorTargets(node)] : null;
 }
 
 /**

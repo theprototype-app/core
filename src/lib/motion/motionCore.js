@@ -18,9 +18,6 @@
 
 /** @typedef {[number, number, number]} V3 */
 
-export const MOTION_VERSION = 1;
-/** where the forward axis of a model can point; Path patrol's convention (+Z) is the default */
-export const FORWARD_AXES = ['+z', '-z', '+x', '-x'];
 /** samples per control-point span when a path is densified */
 export const SAMPLES_PER_SPAN = 16;
 /** the most control points a path keeps (the spline tool's own cap) */
@@ -339,20 +336,6 @@ export function waveOffset(u, phase, drive, shape) {
 	const wave = Math.sin(Math.PI * 2 * (u * k - dir * phase));
 	// a turn bends the body like a bow: no lean at the head, most at the tail (u²)
 	return drive.amplitude * env * wave + drive.bend * u * u;
-}
-
-/** the unit vector of a forward-axis name @param {string} name @returns {V3} */
-export function forwardVector(name) {
-	switch (name) {
-		case '-z':
-			return [0, 0, -1];
-		case '+x':
-			return [1, 0, 0];
-		case '-x':
-			return [-1, 0, 0];
-		default:
-			return [0, 0, 1];
-	}
 }
 
 /**

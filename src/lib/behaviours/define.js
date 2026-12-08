@@ -193,8 +193,3 @@ export function behaviour(def) {
 	Object.defineProperty(def, BEHAVIOUR_MARK, { value: true, enumerable: false });
 	return def;
 }
-
-/** @param {any} v */
-export function isBehaviour(v) {
-	return !!v && typeof v === 'object' && v[BEHAVIOUR_MARK] === true;
-}

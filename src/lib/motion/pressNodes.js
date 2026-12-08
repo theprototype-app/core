@@ -109,11 +109,6 @@ export function prunePressNodes(liveKeys) {
 	}
 }
 
-export function resetPressNodes() {
-	for (const s of live.values()) for (const m of s.targets) restore(m);
-	live.clear();
-}
-
 /** debug: the live highlights and their levels */
 export function pressNodesDebug() {
 	return Object.fromEntries([...live].map(([k, s]) => [k, { level: s.level, materials: s.targets.length }]));

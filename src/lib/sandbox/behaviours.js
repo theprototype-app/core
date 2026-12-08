@@ -187,9 +187,6 @@ export async function compileBehaviourInGuest(source) {
 	}
 }
 
-/** parse helper re-exported for tests @param {string} text */
-export const parseGuestJson = (text) => fromGuestJson(text);
-
 // ---- guest side ------------------------------------------------------------------------------
 // The scope the prologue destructures lives at globalThis.__tpBehaviourScope[token] (source.js's
 // SCOPE_GLOBAL) — the guest's own global, one file per context, so any token resolves to it.

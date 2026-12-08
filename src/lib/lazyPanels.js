@@ -75,6 +75,3 @@ export function mark(key, what) {
 export function loadAllPanels() {
 	return Promise.all(Object.keys(LOADERS).map((k) => loadPanel(k).catch(() => {}))).then(() => {});
 }
-
-/** the keys this registry loads (the dock-on-demand suite reads it) */
-export const LAZY_PANEL_KEYS = Object.freeze(Object.keys(LOADERS));

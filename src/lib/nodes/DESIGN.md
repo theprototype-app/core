@@ -68,8 +68,7 @@ locals: `d`, `input`, `time`, `ctx`, graph arrays, and `rt`, flowRuntime's helpe
 family file stays a LEAF and the tick model is untouched). Kit nodes are already generated
 (`kit/catalog.js`) and module nodes keep `registerNodeDefs / registerValueNode / registerEffect` as
 adapters onto the same lookups. A def missing `spec`, `group`, `out` or `card`, or a non-effect
-`out` with no `eval`, fails `npm run build` (vite plugin `node-registry-check`). No wire row is
-per type today (`nodecreate/nodedata` validate shape only), so `wire` stays an optional hook.
+`out` with no `eval`, fails `npm run build` (vite plugin `node-registry-check`). There is no per-type wire row (`nodecreate/nodedata` validate shape only).
 
 ## 4. What an agent writes (N3, not built here)
 

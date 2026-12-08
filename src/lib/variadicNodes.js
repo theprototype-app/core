@@ -26,9 +26,6 @@ export const MAX_SOCKETS = INPUT_LETTERS.length;
 /** the switcher's item cap: one socket per item, 16 keeps the card on one screen */
 export const MAX_SWITCHER_ITEMS = 16;
 
-/** the per-socket type of each variadic node family @type {Record<string, string>} */
-export const VARIADIC_TYPES = Object.freeze({ math: 'number', gate: 'boolean' });
-
 /** ops that fold over every input. sub/div fold LEFT (a - b - c), as a calculator does @type {readonly string[]} */
 export const FOLD_MATH = Object.freeze(['add', 'sub', 'mul', 'div', 'min', 'max']);
 /** xor over N inputs = an ODD number of them true (parity), the chained-XOR reading @type {readonly string[]} */

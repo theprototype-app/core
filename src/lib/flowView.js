@@ -35,12 +35,6 @@ export function normalizeOpens(value) {
 export const nodeEditorOpens = writable(normalizeOpens(safeStorage.getItem(KEY)));
 nodeEditorOpens.subscribe((value) => safeStorage.setItem(KEY, normalizeOpens(value)));
 
-/** the choices, as DATA, so the Settings row and the docs cannot drift */
-export const NODE_EDITOR_OPENS = [
-	{ value: 'left', name: 'Where it was left (framed when new)' },
-	{ value: 'framed', name: 'Framed — every node in view' }
-];
-
 /** the zoom range the editor allows (Nodes.svelte minZoom / maxZoom) */
 export const VIEW_ZOOM = { min: 0.2, max: 1 };
 

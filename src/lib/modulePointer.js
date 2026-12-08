@@ -164,8 +164,3 @@ export function modulePointerCancel(ray, event) {
 export function modulePointerDebug() {
 	return { handlers: entries.length, modes: entries.map((e) => [...e.modes]), owned: !!owner };
 }
-
-/** a scratch Raycaster for callers that have none @returns {THREE.Raycaster} */
-export function freshRay() {
-	return new THREE.Raycaster();
-}

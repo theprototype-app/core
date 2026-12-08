@@ -34,11 +34,6 @@ export function setNodeTypesEnabled(types, enabled) {
 	});
 }
 
-/** @param {string} type */
-export function nodeTypeEnabled(type) {
-	return !get(disabledNodeTypes).includes(type);
-}
-
 /**
  * A palette/menu catalog without the disabled types (empty groups dropped).
  * @template {{group: string, items: {type: string}[]}} G

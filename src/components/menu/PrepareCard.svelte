@@ -55,8 +55,4 @@
 		border-color: var(--accent);
 		color: var(--color-on-accent);
 	}
-	/* phones: a touch target is at least 44 x 44 (layout only) */
-	@media (pointer: coarse) {
-		.pc-btn { min-height: 44px; min-width: 44px; }
-	}
 </style>

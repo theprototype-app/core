@@ -6,7 +6,7 @@
 //   1.x one peer, its own stepping world: shown -> stopped; the eye in the object list -> through; shown -> stopped;
 //       a Visibility node off / on; a hidden LAYER is shown in Play (layers are an editor view) -> stopped;
 //       deleted while playing -> through
-//   2.x two peers, A steps the world and B is a guest (the query world): A hides -> B through; A shows -> B stopped;
+//   2.x two peers, A steps the world and B is a guest (the default walker is the stepping peer's; a guest walks the eye-height pin against the query world): A hides -> B through; A shows -> B stopped;
 //       B hides -> A through (a peer's edit on the stepping side); B shows -> A stopped; A deletes -> B through
 //   APP_URL=https://localhost:7810/ node tests/e2e/walker-hidden.test.cjs   (GPU slot: e2e-slot --remote-only)
 const h = require('./helpers.cjs');
@@ -130,10 +130,9 @@ const play = async (P, label, guest = false) => {
 	await h.eventually(
 		() => read(P.page),
 		(r) =>
-			r.from === 'default' &&
-			r.source === 'rapier' &&
-			r.grounded &&
-			(guest ? r.query && !r.initiator : r.world),
+			guest
+				? r.query && !r.initiator
+				: r.from === 'default' && r.source === 'rapier' && r.grounded && r.world,
 		label,
 		30000
 	);

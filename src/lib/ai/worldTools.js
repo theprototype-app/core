@@ -12,6 +12,7 @@
 // behave as for the panels, and ONE undo takes a call back (the caller's history batch). Everything heavy loads on
 // first use: this module is reached from tools.js by a dynamic import.
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, showToast } from '../../stores/appStore.js';
@@ -630,7 +631,7 @@ async function createParticlesTool(args, createBase) {
 	let made = false;
 	if (args.object !== undefined) {
 		object = objectOf(String(args.object));
-		if (!object) return { error: 'object: no object with that uuid' };
+		if (!object) return { error: 'object: ' + refProblem(args.object) };
 		const lock = lockSkip(object.uuid, object);
 		if (lock) return { error: String(lock) };
 	} else {
@@ -910,7 +911,7 @@ function avoidRectsOf(surface, list) {
 			let at;
 			if (entry.uuid !== undefined) {
 				const o = objectOf(String(entry.uuid));
-				if (!o) return { error: 'avoid: no object with the uuid ' + String(entry.uuid).slice(0, 40) };
+				if (!o) return { error: 'avoid: ' + refProblem(String(entry.uuid)) };
 				o.updateWorldMatrix(true, false);
 				at = o.getWorldPosition(new THREE.Vector3());
 			} else {
@@ -925,7 +926,7 @@ function avoidRectsOf(surface, list) {
 		const id = isObj ? entry.uuid : entry;
 		if (id === undefined || (isObj && entry.position !== undefined)) return { error: SAY };
 		const o = objectOf(String(id));
-		if (!o) return { error: 'avoid: no object with the uuid ' + String(id).slice(0, 40) };
+		if (!o) return { error: 'avoid: ' + refProblem(String(id)) };
 		o.updateWorldMatrix(true, true);
 		const box = new THREE.Box3().setFromObject(o, true);
 		if (box.isEmpty()) box.setFromCenterAndSize(o.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
@@ -947,7 +948,7 @@ function avoidRectsOf(surface, list) {
  */
 async function scatterCopies(surface, args, avoid) {
 	const source = objectOf(String(args.source));
-	if (!source) return { error: 'source: no object with that uuid' };
+	if (!source) return { error: 'source: ' + refProblem(args.source) };
 	if (source === surface) return { error: 'source: an object cannot be scattered over itself' };
 	const made = scatterSetOf(args, [{ kind: 'primitive', type: 'Box' }]);
 	if ('error' in made) return made;
@@ -1056,7 +1057,7 @@ async function waterTool(args, createBase) {
 	let made = false;
 	if (args.uuid !== undefined) {
 		object = objectOf(String(args.uuid));
-		if (!object) return { error: 'uuid: no object with that uuid' };
+		if (!object) return { error: 'uuid: ' + refProblem(args.uuid) };
 		const lock = lockSkip(object.uuid, object);
 		if (lock) return { error: String(lock) };
 		if (args.remove === true) {
@@ -1291,7 +1292,7 @@ async function placeSoundTool(args, createBase) {
 	let made = false;
 	if (args.object !== undefined) {
 		owner = objectOf(String(args.object));
-		if (!owner) return { error: 'object: no object with that uuid' };
+		if (!owner) return { error: 'object: ' + refProblem(args.object) };
 		const lock = lockSkip(owner.uuid, owner);
 		if (lock) return { error: String(lock) };
 	} else {

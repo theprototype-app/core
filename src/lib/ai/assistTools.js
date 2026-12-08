@@ -9,6 +9,7 @@
 // bridge and the connector catalog list one definition. Everything behind them loads on first use:
 // this module is part of the assistant's static graph and of the catalog generator's SSR load.
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, lockedObjects, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
@@ -50,7 +51,7 @@ const lockedByPeer = (uuid) => get(lockedObjects).some((/** @type {any} */ l) =>
 function setPivotOne(u) {
 	const uuid = String(u?.uuid ?? '');
 	const object = uuid && objectOf(uuid);
-	if (!object) return { uuid, error: 'no object with that uuid' };
+	if (!object) return { uuid, error: refProblem(uuid) };
 	if (lockedByPeer(uuid)) return { uuid, error: String(lockSkip(uuid, object)) };
 	const given = ['at', 'local', 'preset', 'reset'].filter((k) => u[k] !== undefined && u[k] !== false);
 	if (given.length !== 1) return { uuid, error: 'give exactly one of at (world point), local (object-space point), preset or reset: true' };
@@ -109,7 +110,7 @@ function createPivotTool(args) {
 	const skippedWhy = [];
 	for (const uuid of ids) {
 		const o = objectOf(uuid);
-		if (!o) skippedWhy.push(uuid + ': no object with that uuid');
+		if (!o) skippedWhy.push(uuid + ': ' + refProblem(uuid));
 		else if (lockedByPeer(uuid)) skippedWhy.push(String(lockSkip(uuid, o)));
 		else members.push(o);
 	}

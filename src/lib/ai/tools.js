@@ -1,6 +1,8 @@
 import { parentTarget } from './parentTarget.js';
 import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
+import { nodeOfRef, resolveArgRefs } from './objectRef.js';
+import { refProblem } from './objectRefScene.js';
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
@@ -662,8 +664,8 @@ function lookAtTarget(object, target, front) {
 	/** @type {THREE.Vector3} */
 	let point;
 	if (typeof target === 'string') {
-		const other = objectOf(target);
-		if (!other) return 'lookAt: no object with that uuid';
+		const other = nodeOfRef(root, target);
+		if (!other) return 'lookAt: ' + refProblem(target);
 		if (other === object) return 'lookAt: an object cannot look at itself';
 		point = other.getWorldPosition(new THREE.Vector3());
 	} else if (Array.isArray(target) && target.length === 3 && target.every((n) => typeof n === 'number' && Number.isFinite(n))) point = new THREE.Vector3().fromArray(target);
@@ -683,9 +685,9 @@ function lookAtTarget(object, target, front) {
  * @param {any} args @returns {any}
  */
 function duplicateFrom(args) {
-	const uuid = String(args.from);
-	const source = objectOf(uuid);
-	if (!source) return { error: 'from: no object with that uuid' };
+	const source = nodeOfRef(get(objectsGroup), String(args.from));
+	if (!source) return { error: 'from: ' + refProblem(args.from) };
+	const uuid = source.uuid;
 	const plan = duplicatePlan(args, {
 		position: source.position.toArray(),
 		rotation: [source.rotation.x, source.rotation.y, source.rotation.z],
@@ -891,7 +893,7 @@ async function noteOrLayerRow(u, opts) {
 	if (u.uuid.startsWith('note:')) return NL.updateNote(u, by);
 	if (u.uuid.startsWith('layer:')) return NL.updateLayerRow(u);
 	const { note, ...rest } = u;
-	const row = Object.keys(rest).length > 1 ? await updateOne(rest) : objectOf(u.uuid) ? { uuid: u.uuid, ok: true } : { uuid: u.uuid, error: 'no object with that uuid' };
+	const row = Object.keys(rest).length > 1 ? await updateOne(rest) : objectOf(u.uuid) ? { uuid: u.uuid, ok: true } : { uuid: u.uuid, error: refProblem(u.uuid) };
 	if (row.error || row.skipped) return row;
 	const made = await NL.addNote(u.uuid, note, by);
 	return made.error ? { ...row, ok: false, errors: [...(row.errors ?? []), 'note: ' + made.error] } : { ...row, ...made };
@@ -949,7 +951,7 @@ async function updateOne(spec) {
 	spec = rad.spec;
 	const uuid = spec.uuid;
 	const object = objectOf(uuid);
-	if (!object) return { uuid, error: 'no object with that uuid' };
+	if (!object) return { uuid, error: refProblem(uuid) };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { uuid, skipped: lock };
 	// 108 C1: a plain move on a BONE of a rigged character used to be a silent no-op (its clips pose it every frame and
@@ -1505,7 +1507,10 @@ async function runBuildCall(args, opts) {
 
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function runAiTool(rawName, rawArgs, opts) {
-	const { name, args } = repairToolCall(rawName, rawArgs);
+	const { name, args: sent } = repairToolCall(rawName, rawArgs);
+	// AGEN-05: every object field takes the object's uuid or its exact name (one reading, objectRef.js); a name one
+	// object has is its uuid from here on, so the gates, the change probe and the tool all read the same call
+	const { args } = resolveArgRefs(name, sent, get(objectsGroup));
 	// a confirmId is read only by the call whose question it is: another caller's (or one never asked) reads as unknown
 	// here, before a standing answer of the caller's own could run the change without reading the question at all
 	const foreign = await foreignConfirm(name, args, opts);
@@ -1684,7 +1689,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			const skipped = uuids.filter((/** @type {string} */ u) => !allowed.includes(u));
 			const count = deleteObjectsByUuid(allowed);
 			// 55 (1.48.1 b): why each was skipped — gone, or locked by whom
-			const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': no object with that uuid'));
+			const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': ' + refProblem(u)));
 			/** @type {string[]} */
 			const jointsGone = [];
 			for (const ref of jointRefs) {
@@ -1733,7 +1738,7 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 				if (objectOf(uuid) && !lockedByPeer(uuid)) {
 					moveObjectToGroup(uuid, groupUuid);
 					moved.push(uuid);
-				} else skippedWhy.push(objectOf(uuid) ? String(lockSkip(uuid, objectOf(uuid))) : uuid + ': no object with that uuid');
+				} else skippedWhy.push(objectOf(uuid) ? String(lockSkip(uuid, objectOf(uuid))) : uuid + ': ' + refProblem(uuid));
 			}
 			return { groupUuid, name: group.name, members: moved, ...(skippedWhy.length ? { skippedWhy } : {}) };
 		}

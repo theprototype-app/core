@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph } from '../../stores/flowStore';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
@@ -1142,7 +1143,7 @@ export function setPhysicsTool(args) {
 		};
 	const results = updates.map((/** @type {any} */ u) => {
 		const uuid = u?.uuid;
-		if (!uuid || !objectOf(uuid)) return { uuid, error: 'no object with that uuid' };
+		if (!uuid || !objectOf(uuid)) return { uuid, error: refProblem(uuid) };
 		const lock = lockSkip(uuid, objectOf(uuid));
 		if (lock) return { uuid, skipped: lock };
 		/** @type {any} */ const patch = {};

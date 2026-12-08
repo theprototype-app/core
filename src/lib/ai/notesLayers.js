@@ -13,6 +13,7 @@
 // addLayer / updateLayer / removeLayer (the scenePhysics singleton + the `layertable` undo kind), exactly what the
 // note card and Configure Scene ▸ Layers do, so a 1.84 peer applies every write.
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 
@@ -81,7 +82,7 @@ export async function readNotes(which) {
  */
 export async function addNote(uuid, raw, by) {
 	const object = objectOf(uuid);
-	if (!object) return { error: 'no object with that uuid' };
+	if (!object) return { error: refProblem(uuid) };
 	const f = noteFields(raw);
 	if ('error' in f) return { error: f.error };
 	if (!f.text && !f.name) return { error: 'note: give it some text (or a title)' };

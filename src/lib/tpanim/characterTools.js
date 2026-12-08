@@ -14,6 +14,7 @@
 //   · joints    = a read: the humanoid joints, what rest looks like, the clips.
 
 import { get } from 'svelte/store';
+import { refProblem } from '../ai/objectRefScene.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import {
 	animatedObjects,
@@ -49,7 +50,7 @@ const label = (root) => '"' + (root?.name || 'the model') + '"';
  */
 async function humanoid(want) {
 	const root = rootOf(want);
-	if (!root) return { error: 'no object "' + String(want ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(want) };
 	if (!hasAnimatedImport(root.uuid))
 		return { error: label(root) + ' is not a rigged character (no skeleton). Named parts of a model: animate_parts {object, clip, tracks}; joints of a built object: rig.' };
 	const hr = await import('../humanoid/humanoidRig.js');
@@ -187,7 +188,7 @@ export async function applyCharacterClip(spec) {
 	let fromName = '';
 	if (spec.from !== undefined && spec.from !== '') {
 		const source = rootOf(spec.from);
-		if (!source) return { error: 'from: no object "' + String(spec.from).slice(0, 60) + '" — the character whose clip to use (uuid or exact name)' };
+		if (!source) return { error: 'from: ' + refProblem(spec.from) };
 		if (source.uuid === root.uuid) return { error: 'from is the same character: its clips already play on it (animate_parts is for another character\'s clip)' };
 		const names = /** @type {string[]} */ (/** @type {any} */ (get(animatedObjects))[source.uuid]?.clips ?? clipInfo(source.uuid).map((c) => c.name));
 		if (!names.length) return { error: label(source) + ' has no clips to give' };
@@ -285,7 +286,7 @@ export async function locomotionFor(uuid) {
 /** locomotion: the preset on a character by tool @param {any} spec {object} */
 export async function characterLocomotion(spec) {
 	const root = rootOf(spec?.object);
-	if (!root) return { error: 'no object "' + String(spec?.object ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' is not a rigged character (no clips to blend)' };
 	const out = await locomotionFor(root.uuid);
 	if ('error' in out) return out;
@@ -311,7 +312,7 @@ export async function characterLocomotion(spec) {
  */
 export async function characterClipRead(spec) {
 	const root = rootOf(spec?.object);
-	if (!root) return { error: 'no object "' + String(spec?.object ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(spec?.object) };
 	const ap = await import('../animationPreview');
 	const own = clipInfo(root.uuid).map((c) => c.name);
 	const keyed = ap.clipList(root.uuid).map((c) => c.name);

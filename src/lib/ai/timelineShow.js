@@ -16,6 +16,7 @@
 // while they record or film. Playing a sequence for EVERYONE stays the game's (autoplay, a Play Sequence node).
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { isLocked, objectsGroup } from '../../stores/sceneStore';
 import { sequences } from '../sequences';
 import { attempt, sequenceRef } from './timelineCore.js';
@@ -40,7 +41,7 @@ export async function showTimeline(args, ctx = {}) {
 	if (a.object !== undefined) {
 		const group = /** @type {any} */ (get(objectsGroup));
 		const o = group?.getObjectByProperty('uuid', String(a.object)) ?? group?.children.find((/** @type {any} */ c) => c.name === a.object);
-		if (!o) return { error: 'no object "' + a.object + '"' };
+		if (!o) return { error: refProblem(a.object) };
 		const sel = await showTool(answer({ action: 'select', uuids: [o.uuid] }), { by, owner: ctx.owner });
 		if (stopped(sel)) return repeat(sel);
 		const panel = await showTool({ action: 'panel', name: 'Animation', state: 'open' }, { by, owner: ctx.owner });

@@ -9,6 +9,7 @@
 // so a 1.84 peer in the session applies all of it, and two edits of one sequence at once: the later wins.
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import { sequences, setSequence, sequenceList } from '../sequences';
 import { getProp } from '../propTracks.js';
@@ -330,7 +331,7 @@ async function editSequence(a) {
 async function listClips(a) {
 	if (a.file !== undefined) return clipFileView(a);
 	const o = findObject(a.object);
-	if (!o) return { error: a.object ? 'no object "' + a.object + '": pass its uuid (list_scene) or exact name' : 'object (whose clips), or file (a .tpanim in the Library)' };
+	if (!o) return { error: a.object ? refProblem(a.object) : 'object (whose clips), or file (a .tpanim in the Library)' };
 	const ap = await import('../animationPreview');
 	const ai = await import('../animatedImports');
 	const set = ap.getAnimSet(o.uuid);
@@ -414,7 +415,7 @@ async function resolveClip(o, clip) {
 /** @param {any} a */
 async function playClip(a) {
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '"' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const state = String(a.state ?? 'play');
 	if (!['play', 'pause', 'stop'].includes(state)) return { error: 'state: play, pause or stop' };
@@ -515,7 +516,7 @@ function styleRead(c, o, ap) {
 /** @param {any} a */
 async function keyObject(a) {
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '": pass its uuid (list_scene) or exact name' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const ap = await import('../animationPreview');
 	const set = ap.getAnimSet(o.uuid);
@@ -590,7 +591,7 @@ async function editClip(a) {
 	// a file on its own (no object): the edit writes a NEW file beside it; the original stays
 	if (a.object === undefined) return editClipFile(a, op);
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '"' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const CA = await import('../tpanim/clipAssets.js');
 	const ai = await import('../animatedImports');

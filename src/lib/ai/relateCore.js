@@ -18,6 +18,7 @@
 // its front, edit_mesh's rule), top its own axis nearest to up: `side` names the own axis in the answer, so a model that faces another way can still be read.
 
 import * as THREE from 'three';
+import { noObject } from './objectRef.js';
 
 /** two things closer than this touch (metres) */
 export const TOUCH = 0.005;
@@ -150,7 +151,7 @@ export function resolveThing(group, ref, env) {
 	const whole = findObject(group, ref);
 	const cut = whole ? -1 : ref.lastIndexOf(':');
 	const object = whole ?? (cut > 0 ? findObject(group, ref.slice(0, cut)) : undefined);
-	if (!object || object === group) return { error: '"' + ref + '": no object with that uuid or name' };
+	if (!object || object === group) return { error: '"' + ref + '": ' + noObject(group, ref) };
 	const facts = objectFacts(object, group);
 	const name = object.name || object.type;
 	if (whole) return { facts, label: name };

@@ -14,6 +14,7 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import { refProblem } from '../ai/objectRefScene.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { simulating } from '../physics';
@@ -184,7 +185,7 @@ export async function createBones(args, opts = {}) {
 	void opts;
 	const ref = String(args?.object ?? args?.uuid ?? '');
 	const root = objectOf(ref);
-	if (!root) return { error: 'no object "' + ref.slice(0, 80) + '": pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(ref) };
 	const uuid = root.uuid;
 	const why = bonesBlocker(root);
 	if (why) return { error: why };

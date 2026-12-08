@@ -13,6 +13,7 @@
 // "rigged root?" predicate, so tests/unit/rigTools.test.js drives it with three only.
 
 import { get } from 'svelte/store';
+import { findRef } from './objectRef.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import { normalizeConstraint, normalizeConstraints, makeConstraint, chainAbove, captureOffset, MAX_CONSTRAINTS, CONSTRAINT_KINDS } from '../rig/constraintCore.js';
 import { setConstraintsFor } from '../rig/constraintEdit.js';
@@ -104,23 +105,8 @@ function riggedRootOf(node, group, rigged) {
  * @param {any} group @param {any} ref @returns {{node: any} | {error: string}}
  */
 export function findObject(group, ref) {
-	const want = typeof ref === 'string' ? ref.trim() : '';
-	if (!want) return { error: 'name the object: its uuid (' + sayTool('list_scene') + ') or exact name' };
-	/** @type {any} */
-	let byId = null;
-	/** @type {any[]} */
-	const named = [];
-	group.traverse((/** @type {any} */ n) => {
-		if (n === group || isHelper(n)) return;
-		if (n.uuid === want) byId = n;
-		else if (n.name === want) named.push(n);
-	});
-	if (byId) return { node: byId };
-	if (!named.length) return { error: 'no object "' + want + '": pass its uuid (' + sayTool('list_scene') + ') or exact name' };
-	const top = named.filter((n) => n.parent === group);
-	const pick = top.length ? top : named;
-	if (pick.length > 1) return { error: pick.length + ' objects are named "' + want + '": pass the uuid of the one you mean (' + pick.slice(0, 4).map((n) => n.uuid).join(', ') + ')' };
-	return { node: pick[0] };
+	// AGEN-05: the one reading every tool shares (objectRef.js)
+	return findRef(group, ref, { list: sayTool('list_scene') });
 }
 
 /** named nodes inside an object, bones first (the Inspector's picker) @param {any} o @returns {{bones: string[], parts: string[]}} */

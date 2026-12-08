@@ -15,6 +15,7 @@
 // and playMode are history-family; this module sits in the assistant's static graph and the catalog's SSR load).
 import { isManySelector, resolveSelector } from '../selectorCore.js'; // 102b-flows
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { objectsGroup, isLocked, globalCamera } from '../../stores/sceneStore.js';
 import { notifications } from '../../stores/appStore.js';
 import { allNodes, allEdges, flowTriggers, scriptErrors } from '../../stores/flowStore.js';
@@ -226,7 +227,7 @@ async function inspectRuntime(args) {
 		const ref = String(args.motion.object ?? args.motion.uuid ?? '').trim();
 		if (!ref) return { error: 'motion: name the character (motion.object, its uuid or exact name)' };
 		const o = objectOf(ref) ?? (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => c.name === ref);
-		if (!o) return { error: 'motion: no object "' + ref.slice(0, 64) + '" (' + sayTool('list_scene') + ' gives the uuid)' };
+		if (!o) return { error: 'motion: ' + refProblem(ref) };
 		const motion = await watchMotion(o, { seconds: args.motion.seconds, feet: Array.isArray(args.motion.feet) ? args.motion.feet : undefined });
 		if ('error' in motion) return { error: motion.error };
 		return { playingHere: base.playingHere, motion };
@@ -378,7 +379,7 @@ async function playtest(args) {
 				const uuid = s.click ?? s.grab;
 				const o = objectOf(uuid);
 				if (!o) {
-					log.push({ did: s.click ? 'click' : 'grab', error: 'no object with that uuid' });
+					log.push({ did: s.click ? 'click' : 'grab', error: refProblem(uuid) });
 					continue;
 				}
 				const reached = s.click ? flow.fireObjectClick(uuid) : flow.fireObjectGrab(uuid);

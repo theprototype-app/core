@@ -19,6 +19,7 @@
 import { LOFT_GTYPE, loadVectorCore, isVectorObject } from '$lib/vector/vectorGate.js'; // 108 M3; 110-defects (2)
 import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
+import { refProblem } from './objectRefScene.js';
 import { get } from 'svelte/store';
 import { aiAutoUnwrap, readAutoUnwrapOff } from './providers.js'; // fw-mesh-features stage 4: auto unwrap of created meshes
 import * as THREE from 'three';
@@ -221,7 +222,7 @@ function shapeOf(object) {
 async function setGeometryOne(u) {
 	const uuid = String(u?.uuid ?? '');
 	const object = objectOf(uuid);
-	if (!object) return { uuid, error: 'no object with that uuid' };
+	if (!object) return { uuid, error: refProblem(uuid) };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { uuid, skipped: lock };
 	// 64-text TX7: a text's shape IS its record (words, font, depth, bevel …) — textTools edits it
@@ -2167,7 +2168,7 @@ function alongOf(args, al) {
 	let ref = null;
 	if (typeof along === 'string') {
 		const o = objectOf(along);
-		if (!o) return { error: 'along: no object with that uuid (list_scene lists them)' };
+		if (!o) return { error: 'along: ' + refProblem(along) };
 		line = al.lineOfObject(o);
 		if (!line) return { error: 'along: that object has no length on the ground (it stands straight up, or is empty)' };
 		ref = along;
@@ -2247,7 +2248,7 @@ async function alignObjectsTool(args) {
 	const { ok, skipped, missing } = editableOf(to ? [...(args.objects ?? []).filter((/** @type {any} */ u) => String(u) !== to)] : args.objects);
 	if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
 	// the object lined up WITH stays where it is (alignSelection's "to active": the last of the list)
-	if (to && !objectOf(to)) return { error: 'to: no object with that uuid' };
+	if (to && !objectOf(to)) return { error: 'to: ' + refProblem(to) };
 	const uuids = to ? [...ok, to] : ok;
 	const need = distribute ? 3 : 2;
 	if (uuids.length < need) return { error: (distribute ? 'distribute needs three or more objects' : 'align needs two or more objects (or one and to)') + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
@@ -2287,8 +2288,8 @@ async function booleanObjectsTool(args) {
 	if (!['union', 'subtract', 'intersect'].includes(op)) return { error: 'op: union, subtract or intersect' };
 	const target = String(args.object ?? '');
 	const cutter = String(args.cutter ?? '');
-	if (!objectOf(target)) return { error: 'object: no object with that uuid' };
-	if (!objectOf(cutter)) return { error: 'cutter: no object with that uuid' };
+	if (!objectOf(target)) return { error: 'object: ' + refProblem(target) };
+	if (!objectOf(cutter)) return { error: 'cutter: ' + refProblem(cutter) };
 	// 110-defects (2): two flat vector shapes are combined as a Shape op (fill and stroke kept, still a vector shape);
 	// a mesh boolean on one gave open edges, lost its colours and left it typed Vector
 	const vecT = isVectorObject(objectOf(target));
@@ -2484,7 +2485,7 @@ async function updateMeshTool(args) {
 	args = lin.args;
 	const uuid = String(args.uuid ?? args.object ?? '');
 	const object = uuid && objectOf(uuid);
-	if (!object) return { error: 'uuid: no object with that uuid' };
+	if (!object) return { error: 'uuid: ' + refProblem(args.uuid) };
 	if (!isDataMesh(object)) return { error: 'update_mesh changes meshes made with create_mesh; for a primitive use set_geometry, to model any mesh use edit_mesh' };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { error: String(lock) };
@@ -2633,7 +2634,7 @@ const poseOf = (o) => ({ pos: o.position.toArray(), rot: [o.rotation.x, o.rotati
 async function duplicateTool(args) {
 	const uuid = String(args.uuid ?? args.object ?? '');
 	const source = uuid && objectOf(uuid);
-	if (!source) return { error: 'uuid: no object with that uuid (list_scene lists them)' };
+	if (!source) return { error: 'uuid: ' + refProblem(args.uuid) };
 	if (source.isLight || source.isCamera) return { error: 'duplicate copies shapes and models; for a light or a camera, create a new one' };
 	// 110-arrange: a LIVE array instead of real copies (the Inspector's Array section)
 	if (args.array !== undefined) return liveArrayTool(source, args);

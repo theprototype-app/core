@@ -22,6 +22,7 @@
 // and never uses a stored one (104-int: 89's app names x 104's show).
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { showToastById, specatorMode, peers as peersStore } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson, askKnown, personQuestionOpen, personQuestionOwner, withdrawPersonQuestion } from './personAsk.js';
@@ -1666,7 +1667,7 @@ export async function lockObjectsTool(args, ctx, applyRows) {
 		const skipped = [];
 		for (const u of uuids) {
 			const obj = get(objectsGroup)?.getObjectByProperty?.('uuid', u);
-			const no = !obj ? 'no object with that uuid' : heldByOther(u) ? '' : pinAgentLock(u, by, clock());
+			const no = !obj ? refProblem(u) : heldByOther(u) ? '' : pinAgentLock(u, by, clock());
 			if (obj && heldByOther(u)) skipped.push(ctx.lockSkip?.(u, obj) ?? u + ': locked by someone else');
 			else if (no) skipped.push(u + ': ' + no);
 			else locked.push(u);

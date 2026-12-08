@@ -7,6 +7,7 @@
 // like. One order, always: the filters AND together into a pick, then linked, loop / ring, border, grow, shrink,
 // invert. The pick is answered back as data (count, bounds, area or length, the loops it holds), never as a dump.
 import { vertexKey, directionOf, facesOf, verticesOf, applySelect, parseSelect, DIRECTION_WORDS } from './meshSelectCore.js';
+import { noObject } from './objectRef.js';
 import { narrowAnswer, NARROW_ITEMS, NARROW_ITEMS_MAX } from '../agent/narrowAnswer.js';
 
 /** the element kinds edit_mesh selects */
@@ -1356,5 +1357,5 @@ export function objectNameRefusal(raw, named) {
 	if (named.length === 1 && meshes.length === 1) return 'object: "' + shown + '" is the object\'s name; pass its uuid, object: "' + named[0].uuid + '"';
 	if (named.length === 1) return 'object: "' + shown + '" is the name of ' + named[0].uuid + ', which is not a mesh (a group or a light has no faces); pass the uuid of one of its child meshes';
 	if (named.length > 1) return 'object: ' + named.length + ' objects are named "' + shown + '" (' + named.slice(0, 4).map((o) => o.uuid + (o.mesh ? '' : ' (not a mesh)')).join(', ') + '); pass one uuid';
-	return 'object: no object with that uuid (list_scene lists them; object takes the uuid, not the name)';
+	return 'object: ' + noObject(null, '');
 }

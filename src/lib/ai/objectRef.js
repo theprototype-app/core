@@ -1,5 +1,5 @@
 // One reading of "which object?" for every tool field that names one (AGEN-05): its uuid, or its exact name when
-// one object has it, and ONE sentence when nothing answers. Import-free (a scene group is handed in), so the app,
+// one object has it, and ONE sentence when nothing answers. No app imports (a scene group is handed in; the one import is the import-free callRepair.js), so the app,
 // the agent package and the connector path read a reference the same way and the unit tests need no scene.
 //
 //   findRef(group, ref)            the node, or { error } in the one sentence (missing / two with the name / empty)
@@ -7,6 +7,9 @@
 //   resolveArgRefs(name, args, g)  a call's arguments with every object field that holds a unique exact name
 //                                  rewritten to that object's uuid (a field nothing answers is left as sent: the
 //                                  tool refuses it in its own place, with noObject's words)
+
+// AGEN-06: the edit distance is the agent package's (one import-free module for the app and the package)
+import { distance } from '../../../tools/agent/src/callRepair.js';
 
 /** the uuid shape the app makes: a value of this shape is never looked up as a name */
 export const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,18 +29,6 @@ function each(group, fn) {
 	group?.traverse?.((/** @type {any} */ n) => {
 		if (n !== group && !isHelper(n)) fn(n);
 	});
-}
-
-/** @param {string} a @param {string} b @returns {number} edit distance */
-function distance(a, b) {
-	if (a === b) return 0;
-	let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-	for (let i = 1; i <= a.length; i++) {
-		const row = [i];
-		for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-		prev = row;
-	}
-	return prev[b.length];
 }
 
 /**

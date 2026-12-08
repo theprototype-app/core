@@ -3,6 +3,7 @@ import { setObjectTags } from '../objectTags.js'; // 102b-flows
 import { get } from 'svelte/store';
 import { nodeOfRef, resolveArgRefs } from './objectRef.js';
 import { refProblem } from './objectRefScene.js';
+import { nameKey } from '../../../tools/agent/src/callRepair.js'; // AGEN-06: one reading of a nearly-right tool name
 import { agentByOf } from '../agentLocks.js'; // 113-consent row 6
 import { scenePhysicsState_ } from '../scenePhysics'; // 102b-arrange: layer names for list_scene
 import * as THREE from 'three';
@@ -1285,9 +1286,12 @@ export function repairToolCall(rawName, rawArgs) {
 	const hasHost = !!behaviourHost();
 
 	// `functions.create_objects`, `tool:create_objects`, "Create Objects", camelCase…
+	// AGEN-06: the name is read by the one module the agent package reads it with (callRepair.js nameKey). `key` is
+	// the reading this function always had (camelCase run together: the alias table holds those spellings);
+	// `snake` is the shared one, which splits camelCase (the old line lower-cased first and never split it)
 	const bare = original.split(/[.:]/).pop() || original;
 	const key = bare.trim().toLowerCase().replace(/[\s-]+/g, '_');
-	const snake = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+	const snake = nameKey(original);
 	for (const candidate of [key, snake]) {
 		if (TOOL_NAMES.includes(candidate)) return { name: candidate, args, repaired: true };
 		// a behaviour spelling carrying FLOW-NODE arguments (`nodes` / graph `text`) still means flow

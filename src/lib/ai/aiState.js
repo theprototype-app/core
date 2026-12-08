@@ -7,7 +7,10 @@ import { safeStorage } from '../safeStorage';
 import { registerAssistantState } from '../connector/connectorStore.js';
 
 /**
- * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary', content: string, streaming?: boolean, images?: {url: string, name: string}[]}} UiMessage
+ * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary'|'stopped', content: string, streaming?: boolean, images?: {url: string, name: string}[], stats?: import('./chatWaitCore.js').ReplyStats, statsMore?: boolean, action?: 'models'}} UiMessage
+ *   197-chat-wait: `stopped` = the line Stop leaves (what was kept); `stats` rides EVERY reply, error and stop line of a prompt and its
+ *   last row (statsMore = a later row of the same prompt carries them too: the always-on line prints once);
+ *   `action` 'models' = an error that offers "Choose a model"
  */
 
 /** @type {import('svelte/store').Writable<UiMessage[]>} */
@@ -16,6 +19,8 @@ export const aiBusy = writable(false);
 /** Transient status while a run is in flight (reasoning models emit thinking tokens
  * for a long time before any content — without this the window looks frozen). */
 export const aiStatus = writable('');
+/** 197-chat-wait: the running request has sent nothing for 30 s — the window offers Keep waiting / Stop / Switch model */
+export const aiQuiet = writable(false);
 
 /** @type {Promise<typeof import('./assistant.js')> | null} */
 let loading = null;
@@ -53,6 +58,17 @@ export const replySpeech = {
 		loaded?.speech.ttsPlayback.stopSpeaking();
 	}
 };
+// 197-chat-wait: "Reply details" — the line under each reply (provider and model, tokens, times, tool calls) shown
+// always; off, a tap on the small i shows it. This device, key aiReplyStats.
+const statsOn = writable(safeStorage.getItem('aiReplyStats') === '1');
+export const replyStats = {
+	subscribe: statsOn.subscribe,
+	/** @param {boolean} on */
+	set(on) {
+		statsOn.set(on === true);
+		safeStorage.setItem('aiReplyStats', on === true ? '1' : '0');
+	}
+};
 /** the "Speak replies" switch. On fetches the queue (on the press, so the first reply is not kept waiting); off cuts the voice */
 export const speakReplies = {
 	subscribe: speakOn.subscribe,
@@ -80,6 +96,10 @@ export function setHandedRun(stop) {
 }
 
 /** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
+/** 197-chat-wait: "Keep waiting" — the running request's silence count starts again */
+export function keepWaitingAi() {
+	loaded?.keepWaitingAi();
+}
 export function stopAi() {
 	handedStop?.();
 	loaded?.stopAi();

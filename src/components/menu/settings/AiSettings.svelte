@@ -5,6 +5,9 @@
 		'add chat provider': ['provider', 'api key', 'model', 'ai', 'llm', 'claude', 'openai', 'assistant', 'prompt'],
 		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis'],
 		// 113-show-pace (row 9)
+		thinking: ['reasoning', 'reasoning effort', 'thinking budget', 'think', 'slow reply'],
+		'stop after silence': ['timeout', 'first byte', 'hang', 'no answer', 'give up', 'idle', 'wait for the first reply'],
+		'always show details line': ['reply details', 'tokens', 'stats', 'usage', 'time to first token', 'model', 'cost', 'retries'],
 		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
 		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
 		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh']
@@ -79,6 +82,7 @@
 	const OTHER = ['desktop'];
 	import { NAV_CONTEXT } from '$lib/settingsNav';
 	import { showToast } from '../../../stores/appStore.js';
+	import { replyStats } from '$lib/ai/aiState.js'; // 197-chat-wait
 	import {
 		aiProviders,
 		aiActiveProvider,
@@ -147,6 +151,18 @@
 	let aiFormToolList = $state('auto');
 	const aiFormAutoList = $derived(chatProfileFor({ baseUrl: aiFormBaseUrl, model: aiFormModel }));
 	let aiFormTemp = $state('');
+	// 197-chat-wait: thinking and the silence limit, per provider
+	let aiFormThinking = $state('default');
+	let aiFormBudget = $state('');
+	let aiFormWait = $state('');
+	const THINKING_OPTIONS = [
+		{ value: 'default', label: 'Default' },
+		{ value: 'off', label: 'Off' },
+		{ value: 'low', label: 'Low' },
+		{ value: 'medium', label: 'Medium' },
+		{ value: 'high', label: 'High' }
+	];
+	const aiFormIsGemini = $derived(/generativelanguage\.googleapis\.com/i.test(aiFormBaseUrl));
 	let aiTesting = $state(false);
 	/** @type {{ ok: boolean, detail: string, modelOk?: boolean | null, model?: string } | null} */
 	let aiTestResult = $state(null);
@@ -207,6 +223,9 @@
 		aiFormPhysics = false;
 		aiFormToolList = 'auto';
 		aiFormTemp = '';
+		aiFormThinking = 'default';
+		aiFormBudget = '';
+		aiFormWait = '';
 		aiTestResult = null;
 		aiFormModels = [];
 		aiModelListOpen = false;
@@ -226,6 +245,9 @@
 		aiFormPhysics = p.physicsTools === true;
 		aiFormToolList = toolListSetting(p.toolList);
 		aiFormTemp = typeof p.temperature === 'number' ? String(p.temperature) : '';
+		aiFormThinking = p.thinking ?? 'default';
+		aiFormBudget = typeof p.thinkingBudget === 'number' ? String(p.thinkingBudget) : '';
+		aiFormWait = typeof p.idleSec === 'number' ? String(p.idleSec) : '';
 		aiTestResult = null;
 		aiFormModels = Array.isArray(p.models) ? p.models : [];
 		aiModelListOpen = false;
@@ -250,6 +272,9 @@
 			physicsTools: aiFormPhysics,
 			toolList: toolListSetting(aiFormToolList),
 			temperature: Number.isFinite(temp) ? temp : undefined,
+			thinking: /** @type {any} */ (aiFormThinking),
+			thinkingBudget: aiFormIsGemini && aiFormBudget.trim() !== '' && Number.isFinite(Number(aiFormBudget)) ? Number(aiFormBudget) : undefined,
+			idleSec: aiFormWait.trim() !== '' && Number.isFinite(Number(aiFormWait)) ? Number(aiFormWait) : undefined,
 			models: aiFormModels
 		};
 		if (aiEditId) updateAiProvider(aiEditId, config);
@@ -457,6 +482,18 @@
 			<SettingRow id="row-ai-temp" label="Temperature" description="Blank uses the server’s default.">
 				<input id="ai-form-temp" class="settings-num" placeholder="—" bind:value={aiFormTemp} />
 			</SettingRow>
+			<!-- 197-chat-wait -->
+			<SettingRow id="row-ai-thinking" label="Thinking" description="How much the model thinks before it answers. More is slower and uses more tokens. Default sends nothing; a model without the setting may refuse another value.">
+				<Segmented id="ai-form-thinking" label="Thinking" options={THINKING_OPTIONS} value={aiFormThinking} onchange={(v) => (aiFormThinking = v)} />
+			</SettingRow>
+			{#if aiFormIsGemini}
+				<SettingRow id="row-ai-thinking-budget" label="Thinking budget" description="Gemini: thinking tokens, used in place of the level. Blank uses the level.">
+					<input id="ai-form-thinking-budget" class="settings-num" inputmode="numeric" placeholder="—" bind:value={aiFormBudget} />
+				</SettingRow>
+			{/if}
+			<SettingRow id="row-ai-idle-wait" label="Stop after silence" description="Seconds with nothing at all from the server (no text, no thinking) before the request is ended. Anything that arrives starts the count again, so a model that is thinking is never cut off; the total time has no limit. Blank is 180; 0 waits for ever.">
+				<input id="ai-form-idle-wait" class="settings-num" inputmode="numeric" placeholder="180" bind:value={aiFormWait} />
+			</SettingRow>
 		</Section>
 		<div class="ai-actions">
 			<Button id="ai-form-save" variant="primary" size="sm" onclick={aiSaveProvider}>Save</Button>
@@ -554,6 +591,12 @@
 					</Section>
 				{/snippet}
 			</ToolsHub>
+			<!-- 197-chat-wait: the details line under each reply -->
+			<Section variant="card" label="Replies" badge="This device">
+				<SettingRow id="row-ai-reply-details" label="Always show details line" description="Under each reply and error: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, errors, the server and its status code. Off: press Details by a reply to see them, with the provider’s raw answer (keys removed).">
+					<Toggle id="ai-reply-details" label="Always show details line" checked={$replyStats} onchange={(v) => replyStats.set(v)} />
+				</SettingRow>
+			</Section>
 			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
 			<Section variant="card" label="Meshes the assistant builds" badge="This device">
 				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh the app's assistant builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped. An AI app working from outside the app unwraps too, unless it asks not to.">

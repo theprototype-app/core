@@ -123,3 +123,11 @@ export function chatProfileFor(config) {
 		return 'full';
 	return 'compact';
 }
+
+/** 197-chat-wait: the host of a base URL, without a port ('' when it does not parse) @param {string|undefined|null} baseUrl */
+export function hostOf(baseUrl) {
+	const m = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#\s]*)/i.exec(
+		String(baseUrl || '')
+	);
+	return m ? m[1].toLowerCase() : '';
+}

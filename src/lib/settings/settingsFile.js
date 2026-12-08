@@ -150,7 +150,7 @@ export const SECTIONS = [
 		id: 'ai',
 		label: 'AI',
 		keys: [
-			'aiEnabled', 'aiProviders', 'aiActiveProvider', 'aiAutoUnwrap', 'aiSpeak', 'aiTts', 'aiStt', 'meshGenEnabled',
+			'aiEnabled', 'aiProviders', 'aiActiveProvider', 'aiAutoUnwrap', 'aiSpeak', 'aiReplyStats', 'aiTts', 'aiStt', 'meshGenEnabled',
 			'meshProviders', 'meshActiveProvider', 'ai:peerMeshLimit', 'tools:blender', 'tp:ai:camera-speed', 'tp:ai:show-pace'
 		]
 	},

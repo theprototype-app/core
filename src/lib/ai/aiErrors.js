@@ -5,6 +5,16 @@ import { normalizeEndpointUrl, serverKind } from './url.js'; // fix-batch-2: a l
 
 /** @typedef {import('./providers.js').AiProviderConfig} AiProviderConfig */
 
+/** 197-chat-wait: the provider error tables (errorMap.js) are handed in by the chat client when it loads, never
+ * imported here: this file is in the play boot (through stt.js) and the tables are not worth 4 KB there. Before the
+ * client has loaded, an error reads with the plain hints below.
+ * @type {null | ((x: any) => {id: string, text: string, action?: 'models'} | null)} */
+let mapProviderError = null;
+/** @param {typeof mapProviderError} fn */
+export function setErrorMapper(fn) {
+	mapProviderError = fn;
+}
+
 /** Raised when the API responds non-OK; carries status for describeAiError. */
 export class AiHttpError extends Error {
 	/** @param {number} status @param {string} body */
@@ -13,6 +23,25 @@ export class AiHttpError extends Error {
 		this.name = 'AiHttpError';
 		this.status = status;
 		this.body = body;
+		/** 197-chat-wait: the response's Retry-After header, when it had one @type {string|null} */
+		this.retryAfter = null;
+		/** 197-chat-wait: how many times the request was already tried again before this error left */
+		this.retried = 0;
+		/** 197-chat-wait: the error came inside a 200 stream (an error line), not as the response's status */
+		this.inStream = false;
+	}
+}
+
+/** 197-chat-wait: nothing at all arrived (no token, no thinking, no keepalive) for the provider's silence limit
+ * (chatWaitCore.idleMs). `started` = some of the reply had come before it went silent. */
+export class AiIdleTimeout extends Error {
+	/** @param {number} ms @param {boolean} [started] */
+	constructor(ms, started = false) {
+		const s = Math.round(ms / 1000);
+		super(started ? 'The reply went silent for ' + s + ' s' : 'No reply started within ' + s + ' s');
+		this.name = 'AiIdleTimeout';
+		this.ms = ms;
+		this.started = started;
 	}
 }
 
@@ -45,6 +74,33 @@ export function serverErrorHint(status, body) {
  * @returns {string}
  */
 export function describeAiError(error, config) {
+	return explainAiError(error, config).text;
+}
+
+/**
+ * 197-chat-wait: the message plus what the chat may offer next to it ('models' = "Choose a model").
+ * @param {unknown} error @param {AiProviderConfig} [config]
+ * @returns {{text: string, action?: 'models'}}
+ */
+export function explainAiError(error, config) {
+	if (error instanceof AiHttpError && mapProviderError) {
+		// the provider tables first (too large, rate limit, busy, a retired model), then the server hints
+		const mapped = mapProviderError({
+			status: error.status,
+			body: error.body,
+			retryAfter: error.retryAfter,
+			retried: error.retried,
+			baseUrl: config?.baseUrl,
+			model: config?.model,
+			label: config?.label
+		});
+		if (mapped) return mapped;
+	}
+	return { text: describePlain(error, config) };
+}
+
+/** @param {unknown} error @param {AiProviderConfig} [config] @returns {string} */
+function describePlain(error, config) {
 	if (error instanceof AiHttpError) {
 		const hint = serverErrorHint(error.status, error.body);
 		if (hint) return hint;
@@ -55,6 +111,13 @@ export function describeAiError(error, config) {
 		const snippet = (error.body || '').slice(0, 200);
 		return 'Request failed (' + error.status + ')' + (snippet ? ': ' + snippet : '');
 	}
+	if (error instanceof AiIdleTimeout)
+		return (
+			error.message +
+			(error.started
+				? ' — the connection stopped sending, so the request was ended; what arrived is kept. Send it again, or switch model.'
+				: ' — the server sent nothing at all (no text, no thinking). Send it again or switch model; a slow server can be given longer in Settings ▸ AI ▸ Stop after silence.')
+		);
 	if (error instanceof Error) {
 		if (error.name === 'AbortError') return 'Cancelled';
 		if (error.name === 'TimeoutError') return 'No answer within ' + TEST_TIMEOUT_MS / 1000 + ' s — the server is slow or unreachable';

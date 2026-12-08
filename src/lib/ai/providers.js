@@ -1,3 +1,4 @@
+import { thinkingLevel, THINKING_BUDGET_MAX, IDLE_MIN_SEC, IDLE_MAX_SEC } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { registerSecretSource } from '../diagnostics';
@@ -23,6 +24,11 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  *   (vLLM 0.26 + Qwen3.5 swallows the call and streams an invented tool name);
  *   ai/client.js also detects that at runtime and falls back for the session.
  * @property {number} [temperature] sampling temperature; omitted = server default
+ * @property {'off'|'low'|'medium'|'high'} [thinking] 197-chat-wait: how much the model thinks before it answers
+ *   (chatWaitCore.thinkingBody: `reasoning_effort`); absent = the server's default, nothing is sent
+ * @property {number} [thinkingBudget] 197-chat-wait: Gemini only, thinking tokens (`thinking_budget`); wins over a level
+ * @property {number} [idleSec] 197-chat-wait: give a request up when nothing at all arrived for this long
+ *   (absent = 120 s, 0 = wait for ever)
  * @property {boolean} [physicsTools] offer the physics tool set (set_physics /
  *   create_joints / control_simulation) to this provider. Off by default —
  *   multi-step physics is hard for small local models (see the docs page).
@@ -187,6 +193,32 @@ function newId() {
 	return 'ai-' + idCounter + '-' + get(aiProviders).length;
 }
 
+const WAIT_KEYS = /** @type {const} */ (['thinking', 'thinkingBudget', 'idleSec']);
+/** 197-chat-wait: the three waiting fields, only when set to something (a saved list never carries a default)
+ * @param {Partial<AiProviderConfig>} config @returns {Partial<AiProviderConfig>} */
+function waitFields(config) {
+	/** @type {Partial<AiProviderConfig>} */
+	const out = {};
+	const level = thinkingLevel(config.thinking);
+	if (level !== 'default') out.thinking = level;
+	const budget = config.thinkingBudget;
+	if (typeof budget === 'number' && Number.isFinite(budget) && budget >= 0) out.thinkingBudget = Math.min(THINKING_BUDGET_MAX, Math.round(budget));
+	const wait = config.idleSec;
+	if (typeof wait === 'number' && Number.isFinite(wait) && wait >= 0) out.idleSec = wait === 0 ? 0 : Math.min(IDLE_MAX_SEC, Math.max(IDLE_MIN_SEC, Math.round(wait)));
+	return out;
+}
+
+/** 197-chat-wait: the ACTIVE chat provider's thinking level, for the `thinking_effort` preference row ('default' when
+ * none is set, or no provider) @returns {'default'|'off'|'low'|'medium'|'high'} */
+export function activeThinking() {
+	return thinkingLevel(activeAiConfig()?.thinking);
+}
+/** @param {string} level one of chatWaitCore.THINKING_LEVELS; changes ONLY that field of the active provider */
+export function setActiveThinking(level) {
+	const active = activeAiConfig();
+	if (active) updateAiProvider(active.id, { thinking: /** @type {any} */ (thinkingLevel(level)) });
+}
+
 /**
  * Add a provider config. Missing label/model fall back to the preset.
  * @param {Partial<AiProviderConfig>} config
@@ -207,6 +239,7 @@ export function addAiProvider(config) {
 	if (config.physicsTools === true) entry.physicsTools = true;
 	if (config.toolList === 'compact' || config.toolList === 'full') entry.toolList = config.toolList;
 	if (typeof config.temperature === 'number') entry.temperature = config.temperature;
+	Object.assign(entry, waitFields(config));
 	if (Array.isArray(config.models) && config.models.length) {
 		entry.models = config.models.map(String).slice(0, 500);
 	}
@@ -228,6 +261,8 @@ export function updateAiProvider(id, patch) {
 	const list = get(aiProviders).map((p) => {
 		if (p.id !== id) return p;
 		const next = { ...p, ...patch };
+		for (const k of WAIT_KEYS) delete next[k];
+		Object.assign(next, waitFields({ ...p, ...patch }));
 		if (typeof next.baseUrl === 'string') next.baseUrl = normalizeBaseUrl(next.baseUrl);
 		if (typeof next.label === 'string') next.label = next.label.trim();
 		if (typeof next.apiKey === 'string') next.apiKey = next.apiKey.trim();

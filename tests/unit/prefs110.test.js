@@ -47,12 +47,14 @@ const FROZEN_PREFS = Object.freeze([
 	'quality', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
 	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse', 'speak_replies',
 	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button',
-	'vertex_dot_size', 'triangulation_wire'
+	'vertex_dot_size', 'triangulation_wire',
+	// 197-chat-wait (lane brief, 8 Dec 2026): added with the lane; claude:9's read of these two rows is asked for in the PR
+	'thinking_effort', 'reply_details'
 ]);
 
 describe('110: the allow-list', () => {
-	it('the rows are exactly the 23 frozen names (a new row needs claude:9\'s read)', () => {
-		expect(FROZEN_PREFS).toHaveLength(23);
+	it('the rows are exactly the 25 frozen names (a new row needs claude:9\'s read)', () => {
+		expect(FROZEN_PREFS).toHaveLength(25);
 		expect(PREFS.map((p) => p.name).sort()).toEqual([...FROZEN_PREFS].sort());
 	});
 	it('every row has its own binding and nothing else is bound', () => {
@@ -98,7 +100,7 @@ describe('110: the allow-list', () => {
 	it('the list is a narrow answer and hides values until the person has allowed changes', () => {
 		const hidden = prefsList('');
 		expect(hidden).toMatchObject({ count: PREFS.length, more: 0 });
-		expect(hidden.count).toBeLessThanOrEqual(23);
+		expect(hidden.count).toBeLessThanOrEqual(25);
 		expect(hidden.items.every((i) => !('value' in i))).toBe(true);
 		expect(hidden.summary.never).toMatch(/privacy, safety/);
 		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : p.name === 'vertex_dot_size' ? 1.5 : p.name === 'triangulation_wire' ? true : 'M'));
@@ -245,7 +247,7 @@ describe('fable-read-193: speak_replies is the switch only, and says what it doe
 		const row = findPref('speak_replies');
 		expect(row.effect).toMatch(/read aloud on this device/);
 		expect(row.effect).toMatch(/a server engine receives the text of each reply/);
-		expect(PREFS.filter((p) => p.effect).map((p) => p.name)).toEqual(['speak_replies']);
+		expect(PREFS.filter((p) => p.effect).map((p) => p.name)).toEqual(['speak_replies', 'thinking_effort']);
 		expect(prefsList('').items.find((i) => i.name === 'speak_replies').effect).toBe(row.effect);
 		expect(prefChanged(row, false, true).say).not.toMatch(/nothing was sent/);
 		expect(prefChanged(findPref('gizmo_style'), 'auto', 'box').say).toMatch(/nothing was sent/);

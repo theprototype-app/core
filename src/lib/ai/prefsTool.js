@@ -22,6 +22,8 @@ import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
 import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
 import { qualityPreset } from '../qualityGovernor';
+import { replyStats } from './aiState.js'; // 197-chat-wait: the details-line switch
+import { activeThinking, setActiveThinking } from './providers.js'; // 197-chat-wait: ONE field of the active chat provider
 import { speakReplies } from './aiState.js'; // fw-voice-replies: the switch only (a boot leaf: no speech code, no engine config)
 import { vertexHandleScale } from '../meshEdit';
 import { meshEditTriWire } from '../faceEditState';
@@ -49,6 +51,8 @@ export const PREF_BINDINGS = {
 	stick_deadzone: ofGamepad('deadzone'),
 	look_sensitivity: ofGamepad('lookSensitivity'),
 	speak_replies: ofStore(/** @type {any} */ (speakReplies)),
+	thinking_effort: { read: () => activeThinking(), write: (v) => setActiveThinking(v) },
+	reply_details: ofStore(/** @type {any} */ (replyStats)),
 	node_editor_mouse: ofStore(flowMouseBindings),
 	gizmo_style: ofStore(gizmoStyle),
 	gizmo_size: ofStore(gizmoSize),

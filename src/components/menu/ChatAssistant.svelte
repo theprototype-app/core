@@ -391,31 +391,31 @@
 	{@const side = sent ? 'self-end' : m.role === 'stopped' || m.role === 'summary' ? 'self-center' : 'self-start'}
 	<li class="ai-acts {side}" class:ai-acts-on={actsFor === i || !!open} data-row={i} data-side={sent ? 'sent' : 'reply'}>
 		<button type="button" class="ai-act" data-act="copy" title="Copy" aria-label="Copy message" onclick={() => copyText(String(m.content ?? ''), 'Message')}
-			><Icon name="copy" size={14} aria-hidden="true" /></button
+			><Icon name="copy" size={16} aria-hidden="true" /></button
 		>
 		{#if m.stats}
 			<button type="button" class="ai-act" class:ai-stats-i={!sent} data-act="details" title="Details" aria-expanded={open === 'details'} onclick={() => togglePanel(i, 'details')}
-				><Icon name="info" size={14} aria-hidden="true" /><span class="ai-sr">{open === 'details' ? 'Hide details' : 'Details'}</span></button
+				><Icon name="info" size={16} aria-hidden="true" /><span class="ai-sr">{open === 'details' ? 'Hide details' : 'Details'}</span></button
 			>
 			{#if sent ? m.stats.rawRequest : m.stats.raw}
 				<button type="button" class="ai-act ai-raw-i" data-act="raw" title={sent ? 'Raw request' : 'Raw answer'} aria-expanded={open === 'raw'} onclick={() => togglePanel(i, 'raw')}
-					><Icon name="braces" size={14} aria-hidden="true" /><span class="ai-sr">{open === 'raw' ? 'Hide raw' : 'Raw'}</span></button
+					><Icon name="braces" size={16} aria-hidden="true" /><span class="ai-sr">{open === 'raw' ? 'Hide raw' : 'Raw'}</span></button
 				>
 			{/if}
 		{/if}
 		{#if sent}
 			<button type="button" class="ai-act" data-act="resend" title="Resend" aria-label="Resend" disabled={$aiBusy} onclick={() => resend(i)}
-				><Icon name="repeat" size={14} aria-hidden="true" /></button
+				><Icon name="repeat" size={16} aria-hidden="true" /></button
 			>
 			<button type="button" class="ai-act" data-act="edit" title="Edit & resend" aria-label="Edit and resend" disabled={$aiBusy} onclick={() => editResend(i)}
-				><Icon name="pencil" size={14} aria-hidden="true" /></button
+				><Icon name="pencil" size={16} aria-hidden="true" /></button
 			>
 		{:else}
 			<button type="button" class="ai-act" data-act="retry" title="Retry" aria-label="Retry" disabled={$aiBusy} onclick={() => resend(i)}
-				><Icon name="rotate-cw" size={14} aria-hidden="true" /></button
+				><Icon name="rotate-cw" size={16} aria-hidden="true" /></button
 			>
 			<button type="button" class="ai-act" data-act="model" title="Retry with another model" aria-label="Retry with another model" aria-expanded={open === 'model'} disabled={$aiBusy} onclick={() => togglePanel(i, 'model')}
-				><Icon name="arrow-left-right" size={14} aria-hidden="true" /></button
+				><Icon name="arrow-left-right" size={16} aria-hidden="true" /></button
 			>
 		{/if}
 	</li>

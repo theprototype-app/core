@@ -7,7 +7,7 @@ import { FAMILY_ACTIONS, FAMILY_BATCH } from '../../src/lib/agent/toolFamilies.j
 import { BRIDGE_HELP } from '../../src/lib/connector/bridgeHelp.js';
 import { WHAT_CAN_YOU_DO_SCHEMA } from '../../src/lib/agent/voiceHelp.js';
 import { helpHint, BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from '../../src/lib/connector/dispatcher.js';
-import { CONNECTOR_FAMILIES, familyTable, HELPED, sayToolNames, familyNames, actionTier } from '../../tools/agent/src/catalog.js';
+import { CONNECTOR_FAMILIES, familyTable, HELPED, sayToolNames, familyNames, actionDetailLevel } from '../../tools/agent/src/catalog.js';
 import { bridgeTools, connectorOnlyTools } from '../../tools/agent/src/mcpTools.js';
 import { DESCRIBED_ACTIONS } from '../../tools/agent/src/listingBriefs.js';
 import { validateArgs } from '../../src/lib/connector/argsSchema.js';
@@ -49,7 +49,7 @@ describe('toolHelp (107 T0)', () => {
 	it('107b-tier3: every third-tier action (no fields in the listing) answers its whole schema in one help call', () => {
 		const fine = catalogJson.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
 		const byName = new Map(catalogJson.tools.map((t) => [t.name, t]));
-		const tier3 = Object.entries(catalogJson.connector.families).flatMap(([family, actions]) => Object.entries(actions).filter(([, tool]) => byName.has(tool) && actionTier(byName.get(tool)) === 3).map(([action, tool]) => [family, action, tool]));
+		const tier3 = Object.entries(catalogJson.connector.families).flatMap(([family, actions]) => Object.entries(actions).filter(([, tool]) => byName.has(tool) && actionDetailLevel(byName.get(tool)) === 3).map(([action, tool]) => [family, action, tool]));
 		expect(tier3.length).toBeGreaterThan(10);
 		for (const [family, action, tool] of tier3) {
 			const listed = catalogJson.connector.tools.find((t) => t.name === family).inputSchema.properties[action];

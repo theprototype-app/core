@@ -651,22 +651,26 @@ export function listedTool(t) {
 }
 
 /**
- * The tier of a family action in the connector listing: 1 = its fields with short text (DESCRIBED_ACTIONS), 2 = field
+ * The DETAIL LEVEL of a family action in the connector listing (2.0 AGEN-49: "tier" now means only the permission
+ * tier, catalog.json `permission`): 1 = its fields with short text (DESCRIBED_ACTIONS), 2 = field
  * names, structure, enums only (leanSchema), 3 = no fields (askFirstSchema) when the names alone would cost
- * DIET.askFirst bytes or more and FIELDS_KEPT does not hold it in tier 2 (107b-tier3).
+ * DIET.askFirst bytes or more and FIELDS_KEPT does not hold it at level 2 (107b-tier3, the lane's name then).
  * @param {{name: string, inputSchema: any}} t the fine tool @returns {1 | 2 | 3}
  */
-export function actionTier(t) {
+export function actionDetailLevel(t) {
 	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
 	if (FIELDS_KEPT.has(t.name)) return 2;
 	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
 	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
 }
 
-/** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
+/** the name this had through 1.97, kept so nothing that imports it breaks */
+export const actionTier = actionDetailLevel;
+
+/** a family action's schema in the listing, by its detail level @param {{name: string, inputSchema: any}} t */
 function listedActionSchema(t) {
-	const tier = actionTier(t);
-	return tier === 1 ? slimSchema(dietSchema(t.inputSchema, DIET.field, '', DIET.inner)) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
+	const level = actionDetailLevel(t);
+	return level === 1 ? slimSchema(dietSchema(t.inputSchema, DIET.field, '', DIET.inner)) : level === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
 }
 
 /**
@@ -689,11 +693,11 @@ function familyTool(family, f, actions, batch = null, say = sayFamilyNames) {
 	// 110 row 3: an action that is a second door into a fine tool (from_image) has its own line, keyed family.action
 	const ownLine = (/** @type {string} */ action) => /** @type {Record<string, string>} */ (ACTION_BRIEF)[family + '.' + action];
 	const lineOf = new Map(actions.map(([action, t]) => [action, ownLine(action) ? say(ownLine(action)) : line(t)]));
-	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
+	const levelOf = new Map(actions.map(([action, t]) => [action, actionDetailLevel(t)]));
 	for (const [action, schema] of dieted.actions) {
-		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)
+		// a level-3 action with no consent field lists no `properties` at all (shareFields hands back an empty one)
 		const { properties: own, ...rest } = schema;
-		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
+		const keep = levelOf.get(action) !== 3 || Object.keys(own ?? {}).length;
 		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
 	}
 	// 110 (listing-diet): the answer to a question is repeated as {action, <action>: {…}, confirmId, wait} (the needsConfirm
@@ -702,7 +706,7 @@ function familyTool(family, f, actions, batch = null, say = sayFamilyNames) {
 	// 29 refused calls of the tool-choice eval (20 of 34 with the diet). Its type is declared where the agent writes it.
 	if (actions.some(([, t]) => t.inputSchema?.properties?.wait)) properties.wait = { type: 'number' };
 	const example = actions[0][0];
-	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
+	// 107b-tier3: one sentence for the three detail levels (fields with text / names only / none) and the help call
 	let description =
 		f.summary +
 		'\nCall it as {"action": "' + example + '", "' + example + '": {…}}. An action with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: its full schema.';

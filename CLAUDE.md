@@ -3237,7 +3237,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   library; the `music` history kind registers lazily on the first set_music) and `runtimeTools` (inspect_runtime /
   validate_scene / logs / playtest — playtest runs only on an agent page and is `connectorExcluded` in core AND
   `EXCLUDED_TOOLS` in the Worker). Every new read must join THREE sets by hand (agentCore READ_ONLY_TOOLS, agentLogCore
-  READ_ONLY, viewerGate VIEWER_SAFE_TOOLS) and `tools/agent/src/catalog.js` CONNECTOR_FAMILIES maps it to a connector family
+  READ_ONLY, viewerGate VIEWER_SAFE_TOOLS) and `src/lib/agent/toolFamilies.js` FAMILY_ACTIONS maps it to a connector family (2.0 AGEN-40: the ONE table; the generator writes it into catalog.json, the package's CONNECTOR_FAMILIES reads it there; a tool's audience and permission tier are `src/lib/agent/toolMarks.js`, generated as catalog `audience` / `permission`)
   (`hud`, `game_setup`, `effects`, `run`; set_look sky / light / environment; assets search / place / prefab). Regenerate
   `tools/agent/catalog.json` with `npm run catalog:agent`, never hand-merge it. Pings (`pingCore` / `pingLog`) carry an
   object-local `on` and are logged 2 min, throttled 250 ms both ways, sender = `conn.peer`; placement params (`at`, `align`,
@@ -3277,7 +3277,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
   automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
   crate-guard partial 3 of 3 until its ACTION_BRIEF).
-  · **107b-tier3 — THE THIRD TIER.** `catalog.js actionTier(t)`: 1 = DESCRIBED_ACTIONS, 2 = lean, 3 = a lean action
+  · **107b-tier3 — THE THIRD TIER.** `catalog.js actionDetailLevel(t)` ("detail level" since 2.0 AGEN-49; "tier" = the permission tier only): 1 = DESCRIBED_ACTIONS, 2 = lean, 3 = a lean action
   whose names alone would cost `DIET.askFirst` (150) bytes or more: `listingDiet.askFirstSchema` lists NO fields, only
   its `required` names and any consent field (word for word); its line stays. AUTOMATIC, so a new long rare action
   lands there by itself; `listingBriefs.FIELDS_KEPT` holds a named fine tool in tier 2 when the eval shows a first call

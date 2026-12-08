@@ -2,7 +2,7 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, LIKE_FIELDS, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, audienceOf, permissionOf, familyTable, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, LIKE_FIELDS, helpCall, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS, CONSENT_TOOLS, resolveFamilyCall, audienceOf, permissionOf, familyTable, actionTier, sayFamilyNames, sayToolNames, familyNames, actionDetailLevel } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
@@ -221,8 +221,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('tier3: an ask-first schema keeps the consent field word for word and required, nothing else', Object.keys(ask.properties).join() === 'confirmId' && ask.properties.confirmId.description === schema.properties.confirmId.description && ask.required.join() === 'at');
 	check('tier3: an ask-first schema with no consent field and nothing required is a bare object', JSON.stringify(askFirstSchema({ type: 'object', properties: { x: { type: 'number', description: 'x' } } })) === '{"type":"object"}');
 	const longLean = { name: 'rare_tool', inputSchema: { type: 'object', properties: Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['field' + i, { type: 'object', properties: { a: { enum: ['one', 'two'] } } }])) } };
-	check('tier3: a rarer action whose names cost >= DIET.askFirst is tier 3; a short one stays tier 2', actionTier(longLean) === 3 && actionTier({ name: 'rare_small', inputSchema: { type: 'object', properties: { x: { type: 'number' } } } }) === 2);
-	check('tier3: a described action is tier 1 whatever its size', actionTier({ ...longLean, name: [...DESCRIBED_ACTIONS][0] }) === 1);
+	check('tier3: a rarer action whose names cost >= DIET.askFirst is tier 3; a short one stays tier 2', actionDetailLevel(longLean) === 3 && actionDetailLevel({ name: 'rare_small', inputSchema: { type: 'object', properties: { x: { type: 'number' } } } }) === 2);
+	check('tier3: a described action is tier 1 whatever its size', actionDetailLevel({ ...longLean, name: [...DESCRIBED_ACTIONS][0] }) === 1);
 	const sh = shareFields([['a', { type: 'object', properties: { color: { type: 'string', description: 'hex' }, x: { type: 'number', description: 'only a' } } }], ['b', { type: 'object', properties: { color: { type: 'string', description: 'hex' } } }]]);
 	check('diet: a field described the same in two actions is written once', JSON.stringify(sh.shared) === '[["color","hex"]]' && sh.actions[0][1].properties.color.description === undefined && sh.actions[0][1].properties.color.type === 'string' && sh.actions[0][1].properties.x.description === 'only a');
 	check('diet: withConsent appends a consent sentence the short form left out, word for word', withConsent('Sets the sky. It answers needsConfirm, then repeat with confirmId. One undo step.', 'Sets the sky.') === 'Sets the sky. It answers needsConfirm, then repeat with confirmId.');
@@ -281,6 +281,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		check('AGEN-49: the marks are data beside the tools: no listed tool carries a permission or audience field', ![...committed.tools, ...v.tools].some((/** @type {any} */ t) => 'permission' in t || 'audience' in t));
 		check('AGEN-49: nothing left out of the connector is given a tier', !Object.keys(perm).some((n) => out.has(n)));
 	}
+	check('AGEN-49: the listing\'s three steps are detail levels; the old name still answers', actionTier === actionDetailLevel);
 	// 2.0 AGEN-40: the batch key is told apart from the actions
 	check('AGEN-40: connector.batch names each family\'s batch key, and the package\'s table is the catalog\'s', JSON.stringify(v.batch) === '{"create_shape":"shapes"}' && CONNECTOR_FAMILIES.create_shape.batch?.tool === v.families.create_shape.shapes && JSON.stringify(familyTable(v.families, v.batch)) === JSON.stringify(CONNECTOR_FAMILIES));
 	check('AGEN-40: buildCatalog takes the families it is handed (a family the app does not have is not listed)', (() => {
@@ -351,7 +352,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 			if (batch?.key === action) same(fineBy.get(fine).inputSchema.properties[action], t.inputSchema.properties[action], t.name + '.' + action);
 			// 107b-tier3: a third-tier action lists no fields; its required names and consent fields stay whole, and
 			// what_can_you_do {tool, action} answers the fine tool's own schema (toolHelp.test.js)
-			else if (actionTier(fineBy.get(fine)) === 3) {
+			else if (actionDetailLevel(fineBy.get(fine)) === 3) {
 				const shown = t.inputSchema.properties[action];
 				const fs0 = fineBy.get(fine).inputSchema;
 				if ((fs0.required ?? []).join() !== (shown.required ?? []).join()) lost.push(t.name + '.' + action + '#required');

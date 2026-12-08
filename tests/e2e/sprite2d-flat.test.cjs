@@ -192,12 +192,19 @@ h.run(async () => {
 	const P = await h.setupPage(browser, 'P');
 	await P.page.evaluate(() => import('/src/lib/sprite2d/template2d.js').then((m) => m.open2dTemplate()));
 	await h.eventually(() => state(P.page), (r) => r.on && !!r.view?.active, '5.0 premise: a non-touch page opened the flat view', 90000);
-	const pill = await P.page.evaluate(() => !!document.querySelector('#cinematic-toggle'));
+	// the pill grows its Cinematic word only once the WebGPU adapter has answered (cinematicState.offered), which can
+	// be after the flat view opens: wait for it as cinematic-view does, never read it at one instant
+	const pill = await P.page.waitForSelector('#cinematic-toggle', { timeout: 20000 }).then(() => true, () => false);
 	if (pill) {
 		await P.page.click('#cinematic-toggle');
 		await P.page.waitForTimeout(2500);
-		const mode = await P.page.evaluate(() => document.querySelector('#cinematic-switch')?.getAttribute('data-mode'));
-		h.check(mode === 'on' || mode === 'entering' || mode === 'fallback', `5.1 the Preview pill answers in the flat view (${mode})`);
+		// 103 H11 moved data-mode from #cinematic-switch up to the one Preview pill that now wraps it.
+		const mode = await P.page.evaluate(() => document.querySelector('#cinematic-switch')?.closest('[data-mode]')?.getAttribute('data-mode'));
+		// a graphics path the view cannot run on (Direct3D 11: its lighting does not compile) answers too: the view goes
+		// back off AND says why (cinematicState.disabled). An `off` with no reason is the pill doing nothing: red.
+		const refused = await P.page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((/** @type {any} */ v) => (s = v))(); return String(s?.disabled ?? ''); });
+		const saidWhy = mode === 'off' && /graphics path/.test(refused);
+		h.check(mode === 'on' || mode === 'entering' || mode === 'fallback' || saidWhy, `5.1 the Preview pill answers in the flat view (${mode}${refused ? ': ' + refused : ''})`);
 		await P.page.click('#cinematic-toggle').catch(() => {});
 		await P.page.waitForTimeout(1500);
 		h.check((await state(P.page)).view?.active, '5.2 ...and the flat view is still there after it');

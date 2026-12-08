@@ -8,7 +8,19 @@
 //   4  a viewer's forged role on the wire changes nothing
 // A build with no roles plugin (rolesInfo null) has nothing to prove: it is RED (FIXTURE MISSING, rc 2), never a pass.
 // Run: APP_URL=https://preview-N.theprototype.pages.dev/ E2E_BLOCK_SW=1 npm run e2e -- agent-chat-roles
+// ON A DEV SERVER (the battery): the roles plugin build (cloud client-plugin, `npm run build` -> dist/cloud-plugin.js) is
+// served to the pages on a made-up same-origin URL, as play-viewer-plays does: E2E_LANE_PLUGIN=<file> names the build,
+// else a sibling cloud checkout (CLOUD_DIR, else <core>/../cloud). With neither, rolesInfo stays null: FIXTURE MISSING.
+const fs = require('fs');
+const path = require('path');
+const PLUGIN_FILE = process.env.E2E_LANE_PLUGIN || path.join(process.env.CLOUD_DIR || path.resolve(__dirname, '..', '..', '..', 'cloud'), 'client-plugin', 'dist', 'cloud-plugin.js');
+const ON_CLOUD_BUILD = /\.pages\.dev\b/.test(process.env.APP_URL || '');
+const PLUGIN_SRC = !ON_CLOUD_BUILD && fs.existsSync(PLUGIN_FILE) ? fs.readFileSync(PLUGIN_FILE, 'utf8') : '';
+const PLUGIN_URL = PLUGIN_SRC ? new URL('__lane/cloud-plugin.js', process.env.APP_URL || 'https://theprototype.app:5173/').href : '';
+if (PLUGIN_URL) process.env.E2E_CLOUD_PLUGIN = PLUGIN_URL; // helpers reads it at require time
 const h = require('./helpers.cjs');
+/** the page options that serve the plugin build (none on a cloud build, which carries its own) */
+const plugin = PLUGIN_URL ? { route: [PLUGIN_URL, (/** @type {any} */ route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: PLUGIN_SRC })] } : {};
 
 const inPage = (peer, body, arg) =>
 	peer.page.evaluate(
@@ -38,15 +50,15 @@ const take = (B) => B.page.evaluate(() => window.tpAgent.nextMessage(60000, 'pro
 h.run(async () => {
 	const browser = await h.launch();
 	const parked = { 'win:aiAssistant': JSON.stringify({ left: 380, top: 140 }) };
-	const A = await h.setupPage(browser, 'A', { storage: parked });
-	const B = await h.setupPage(browser, 'B', { storage: { agentApi: '1' } });
+	const A = await h.setupPage(browser, 'A', { storage: parked, ...plugin });
+	const B = await h.setupPage(browser, 'B', { storage: { agentApi: '1' }, ...plugin });
 	await h.connect(B, A);
 	await until(() => B.page.evaluate(() => !!window.tpAgent?.status?.().joined), (v) => v === true, 40000);
 
 	if ((await roleOf(A, A.id)) == null) {
 		h.fixtureMissing('a roles plugin (rolesInfo is null): run it on a cloud build, APP_URL=https://preview-N.theprototype.pages.dev/ (agent-chat / agent-chat-window cover the fake-role rule)');
 	}
-	const C = await h.setupPageQuiet(browser, 'C', [A, B], { storage: parked });
+	const C = await h.setupPageQuiet(browser, 'C', [A, B], { storage: parked, ...plugin });
 	await h.connect(C, A);
 	await inPage(A, 'let r; s.cloudHooks.rolesInfo.subscribe((v) => (r = v))(); r.setRole(arg, "viewer");', C.id);
 	h.check((await until(() => roleOf(C, C.id), (r) => r === 'viewer', 20000)) === 'viewer', 'the host made C a viewer, and C knows');

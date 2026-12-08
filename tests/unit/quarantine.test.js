@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { load, validate, failedChecks, classify, warnings } = require('../../scripts/ci/quarantine.cjs');
+const { load, validate, failedChecks, classify, warnings, overdue, REVIEW_GRACE_DAYS } = require('../../scripts/ci/quarantine.cjs');
 
 const entry = (/** @type {Record<string, string>} */ over = {}) => ({
 	suite: 'ui-fixes',
@@ -64,7 +64,21 @@ describe('quarantine.json: the file', () => {
 		expect(validate(q({ ...entry(), note: 'x' }))[0]).toContain('unknown key note');
 		expect(validate(q(entry(), entry()))[0]).toContain('duplicate');
 	});
-	it('warns (never fails) on a past review date and on a suite that ran green', () => {
+	it('a review date warns for the grace, then the entry is overdue', () => {
+		// review 2026-11-07, grace 14 days: still a warning on the 21st, overdue from the 22nd
+		expect(REVIEW_GRACE_DAYS).toBe(14);
+		expect(overdue(q(entry()), '2026-11-07')).toEqual([]);
+		expect(overdue(q(entry()), '2026-11-21')).toEqual([]);
+		expect(overdue(q(entry()), '2026-11-22')).toEqual([expect.stringContaining('ui-fixes "toast burst": review date 2026-11-07 passed more than 14 days ago')]);
+		expect(overdue(q(entry({ review: '2027-01-01' })), '2026-12-31')).toEqual([]);
+	});
+	it('no committed entry is overdue TODAY (fix it, delete the check, or re-read the red and re-date it)', () => {
+		// The one calendar-bound row in the unit build, on purpose: before it, all 39 entries sat past
+		// review and 30 of them covered suites that had long been green. A red here is not about your
+		// change: read the entry's red again and act on it in its own commit.
+		expect(overdue(load())).toEqual([]);
+	});
+	it('warns on a past review date and on a suite that ran green', () => {
 		const w = warnings(q(entry()), [{ name: 'ui-fixes', status: 'pass' }], ['ui-fixes'], '2026-12-01');
 		expect(w.some((x) => x.includes('review date 2026-11-07 has passed'))).toBe(true);
 		expect(w.some((x) => x.includes('ran green'))).toBe(true);

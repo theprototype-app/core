@@ -263,17 +263,22 @@ h.run(async () => {
 
 	// --- two-peer connected + Disconnect (env-gated) ----------------------------
 	if (process.env.TWO_PEER) {
+		// A FRESH dialler: the first A had its peer.connect replaced by a stub conn (the pending section above), its id
+		// overwritten with "abc12" and its server status set to the public cloud, so a real dial from it never left the
+		// page and the approver waited for a request that could not arrive ("could not approve the request").
+		await h.closePeer(A);
+		const D = await h.setupPage(browser, 'D');
 		const B = await h.setupPage(browser, 'B');
-		await h.connect(A, B);
+		await h.connect(D, B);
 		h.check(
-			(await A.page.locator('.connect-pill').getAttribute('data-state')) === 'connected',
+			(await D.page.locator('.connect-pill').getAttribute('data-state')) === 'connected',
 			'CN: dialer pill shows connected'
 		);
 		h.check(
 			(await B.page.locator('.connect-pill').getAttribute('data-state')) === 'connected',
 			'CN: approver pill shows connected'
 		);
-		const hosts = await Promise.all([A, B].map((P) =>
+		const hosts = await Promise.all([D, B].map((P) =>
 			P.page.evaluate(() => {
 				let v;
 				window.__tp.test.v1.connectionState.sessionHost.subscribe((x) => (v = x))();
@@ -283,12 +288,12 @@ h.run(async () => {
 		h.check(hosts[0] === B.id, 'CN: dialer sessionHost = approver id');
 		h.check(hosts[1] === null, 'CN: approver sessionHost = null (hosting)');
 		// 1.92.1 (owner): ONE connected bar — no chip to expand, no collapse button; Disconnect is on it
-		h.check((await A.page.locator('.connect-pill .cx-collapse, .connect-pill.compact').count()) === 0, '1.92.1: connected has no chip/full-bar switch');
-		h.check(await A.page.locator('#disconnect-button').first().isVisible(), 'CN: Disconnect visible on the connected bar');
-		await A.page.locator('#disconnect-button').click();
-		await A.page.waitForTimeout(1500);
+		h.check((await D.page.locator('.connect-pill .cx-collapse, .connect-pill.compact').count()) === 0, '1.92.1: connected has no chip/full-bar switch');
+		h.check(await D.page.locator('#disconnect-button').first().isVisible(), 'CN: Disconnect visible on the connected bar');
+		await D.page.locator('#disconnect-button').click();
+		await D.page.waitForTimeout(1500);
 		h.check(
-			(await A.page.locator('.connect-pill').getAttribute('data-state')) === 'idle',
+			(await D.page.locator('.connect-pill').getAttribute('data-state')) === 'idle',
 			'CN: Disconnect returns the dialer to idle'
 		);
 		await h.eventually(

@@ -21,7 +21,26 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const MOCK = 'https://perf.mock.test/api/collections/perf_reports/records?fields=id';
-const PREVIEW_HOST = 'preview-1-20.theprototype.pages.dev';
+// A preview-shaped name UNDER .localhost (isPreviewHost: /^preview[-.]/; C0b asks the host rule itself about the
+// real preview and production names): a remote slot's browser is on another machine and only loopback names are tunnelled back to this dev
+// server, so the pages.dev name timed out there (it is in no hosts file, and the resolver rule pointed it at the
+// browser machine's own localhost).
+const PREVIEW_HOST = 'preview-1-20.localhost';
+// ...and the tunnel opens the name from THIS process, whose resolver (glibc, no systemd-resolved) does not know that
+// *.localhost is loopback (ENOTFOUND, measured: ERR_SOCKS_CONNECTION_FAILED). Answer it here, both families, because
+// the dev server may listen on ::1 alone. A local slot never asks: its Chromium resolves the name itself.
+{
+	const dns = require('node:dns');
+	const realLookup = dns.promises.lookup;
+	dns.promises.lookup = function (host, opts, ...rest) {
+		const fam = opts && typeof opts === 'object' ? opts.family : opts;
+		if (host === PREVIEW_HOST && (fam === 4 || fam === 6)) {
+			const one = { address: fam === 6 ? '::1' : '127.0.0.1', family: fam };
+			return Promise.resolve(opts && opts.all ? [one] : one);
+		}
+		return realLookup.call(this, host, opts, ...rest);
+	};
+}
 
 /** naive multipart parser: {field: string} (the screenshot part is kept as its byte length) @param {Buffer} buf @param {string} type */
 function parseMultipart(buf, type) {
@@ -220,6 +239,11 @@ h.run(async () => {
 		await page.waitForFunction(() => window.__tp?.test.v1?.perfBeacon, null, { timeout: 60000 });
 		await page.waitForTimeout(1500);
 		h.check((await page.evaluate(() => location.hostname)) === PREVIEW_HOST, 'C0 premise: the page runs on the preview host');
+		const rule = await page.evaluate(() => {
+			const f = window.__tp.test.v1.perfBeacon.isPreviewHost;
+			return [f('preview-1-20.theprototype.pages.dev'), f('theprototype.pages.dev'), f('theprototype.app'), f('localhost')];
+		});
+		h.check(JSON.stringify(rule) === '[true,false,false,false]', `C0b the host rule: a Pages preview name is a preview, production and local dev are not (${rule})`);
 		h.check((await toastIds(page)).includes('perf-reports-offer'), 'C1 a preview build offers reports once');
 		h.check(!(await page.evaluate(() => window.__tp.test.v1.perfBeacon.beaconDebug().running)), 'C2 ...and sends nothing before the answer');
 		await page.getByRole('button', { name: 'Send reports' }).first().click();

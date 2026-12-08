@@ -47,14 +47,15 @@
 // --local-slot (default below). Such a worker gives its slot back when its suites are done.
 // On pc and remote slots a queue run renders on the machine's GPU (E2E_GPU_ALL, default on here), except desk.software.
 //
-// HOST SKIP (107b-mac-desk). tests/e2e/battery-host-skip.json lists, per host platform (process.platform: `darwin`),
+// HOST SKIP (107b-mac-desk). tests/e2e/battery-host-skip.json lists, per host platform (process.platform: `darwin`;
+// `wsl` = a Linux under Windows, whose browsers all render through Direct3D: hostPlatform()),
 // the suites that are red on that kind of host for a reason that is the host's (WebGPU on Metal, a dev-server desk
 // with no built app), each with its one-line why. `run` and `queue` on such a host do not run them, and say so: the
 // line `host-skip (darwin): N suites: …` in the summary and in `diff`, and state `host-skip` in <name>.json. A name
 // the list holds that the battery does not fails the run (no stale entries). --no-host-skip runs everything;
 // --dry-run prints what would run and the host-skip line, and runs nothing. A platform with no key (linux: every
-// Deck and PC desk) picks exactly what it picked before. A skipped suite is still owed a green on a Deck or PC
-// cover run of the same union: a host skip is never a release gate change by itself.
+// Deck desk) picks exactly what it picked before. A skipped suite is still owed a green on a cover run of the same
+// union on a host that does not skip it (a Deck for the wsl list): a host skip is never a release gate change by itself.
 // BATTERY_HOST_PLATFORM=darwin reads another platform's list (a dry run on a Deck, the unit tests).
 // HOST ONLY (mac-safari): the file's `hostOnly` list is the other direction, suites that run ONLY on the platforms
 // they name ({ suite, platforms, why }: safari-smoke and safari-links need Safari, so darwin). On any other host
@@ -225,9 +226,16 @@ function deskEntries(b) {
 	return /** @type {[string, number][]} */ ([...Object.entries(b.suites), ...Object.entries(b.modules || {}).map(([m, s]) => [`MOD:${m}`, s])]);
 }
 
-/** the platform whose host-skip list applies: this machine's, unless BATTERY_HOST_PLATFORM names another */
-function hostPlatform() {
-	return process.env.BATTERY_HOST_PLATFORM || process.platform;
+/**
+ * The platform whose host-skip list applies: this machine's, unless BATTERY_HOST_PLATFORM names another. A Linux
+ * that runs under Windows (WSL: the kernel release says microsoft) is its own platform, `wsl`: such a desk has no
+ * GPU slot of its own, every browser it books renders through Direct3D on the Windows side, so the suites that need
+ * the machine's own GPU path (desk.local) or frames recorded on Linux/Vulkan are red there for the host's reason.
+ * @param {NodeJS.ProcessEnv} [env] @param {string} [platform] @param {string} [release]
+ */
+function hostPlatform(env = process.env, platform = process.platform, release = os.release()) {
+	if (env.BATTERY_HOST_PLATFORM) return env.BATTERY_HOST_PLATFORM;
+	return platform === 'linux' && /microsoft/i.test(release) ? 'wsl' : platform;
 }
 
 /**
@@ -265,7 +273,7 @@ function loadHostSkip(argv) {
 
 /** the one line a run, its summary and `diff` print for its host skips @param {string} platform @param {string[]} names */
 function hostSkipLine(platform, names) {
-	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a Deck or PC cover run of the same union` : ''}`;
+	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a cover run of the same union on a host that runs it` : ''}`;
 }
 
 /** the line for the hostOnly suites a run left out on this host, printed beside the host-skip line @param {string} platform @param {string[]} names */
@@ -2264,4 +2272,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { slotPlan, slotLines, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { slotPlan, slotLines, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostPlatform, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

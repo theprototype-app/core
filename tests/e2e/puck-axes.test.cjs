@@ -100,7 +100,7 @@ const discAt = (page) =>
  * the axis colour in a screenshot (a 7x7 window each; the visible flag alone once passed with a blank line)
  * @param {any} page @param {string} axis */
 async function linePixels(page, axis) {
-	const pts = await page.evaluate(async (ax) => {
+	const probe = await page.evaluate(async (ax) => {
 		let tc, at;
 		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
 		(await window.__tp.test.v1.gizmoOrientation).gizmoChipAt.subscribe((v) => (at = v))();
@@ -115,14 +115,22 @@ async function linePixels(page, axis) {
 		const e = proj(tc.worldPosition.clone().add(dir.multiplyScalar(0.5)));
 		const len = Math.hypot(e.x - c.x, e.y - c.y) || 1;
 		const ux = (e.x - c.x) / len, uy = (e.y - c.y) / len;
-		const out = [];
+		const out = [], why = [];
 		for (const sgn of [1, -1])
-			for (const k of [1.4, 1.8]) {
+			// four distances past the puck's reach: on the 353 px fold (reach 116 px) the 1.8 points are off screen on both
+			// sides and a toast covers one of the 1.4 points, which left ONE point to read (measured gc1, PC GPU slot)
+			for (const k of [1.2, 1.4, 1.6, 1.8]) {
 				const x = Math.round(c.x + sgn * ux * (at?.reach ?? 100) * k), y = Math.round(c.y + sgn * uy * (at?.reach ?? 100) * k);
-				if (x > 4 && y > 4 && x < innerWidth - 4 && y < innerHeight - 4 && tc.domElement.contains(document.elementFromPoint(x, y))) out.push({ x, y });
+				const on = x > 4 && y > 4 && x < innerWidth - 4 && y < innerHeight - 4;
+				const top = on ? document.elementFromPoint(x, y) : null;
+				if (on && tc.domElement.contains(top)) out.push({ x, y });
+				else why.push(`${sgn * k}: ${x},${y} ${on ? 'under ' + (top?.id || top?.className || top?.tagName) + ' < ' + (top?.closest?.('[id]')?.id ?? '') : 'off screen'}`);
 			}
-		return out;
+		const note = !why.length ? '' : (`linePixels probe: centre ${Math.round(c.x)},${Math.round(c.y)} reach ${at?.reach} view ${innerWidth}x${innerHeight} dpr ${devicePixelRatio}; left out: ${why.join(' | ')}`);
+		return { out, note };
 	}, axis);
+	if (probe.note) console.log('  ' + probe.note);
+	const pts = probe.out;
 	const png = (await page.screenshot()).toString('base64');
 	const hits = await page.evaluate(
 		async ([b64, list, ax]) => {

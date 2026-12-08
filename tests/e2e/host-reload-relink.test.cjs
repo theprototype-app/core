@@ -180,7 +180,9 @@ h.run(async () => {
 	// ---- 1. the host reloads: restore accepted, then dismissed, then a quick second reload ----
 	for (const [i, choice] of /** @type {const} */ ([['a', 'restore'], ['b', 'dismiss'], ['c', 'restore']])) {
 		await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
-		const t0 = Date.now();
+		// B's OWN clock: a note carries the browser's time, and on a remote slot the browser runs on another machine than
+		// this process (a process clock a little ahead hid the "is reloading" note, which lands right after this line)
+		const t0 = await B.page.evaluate(() => Date.now());
 		await reload(A, choice);
 		const a = await stateOf(A);
 		h.check(a.id === A.id, `1${i}.1 (${choice}) the host is back on its own id (${a.id})`);

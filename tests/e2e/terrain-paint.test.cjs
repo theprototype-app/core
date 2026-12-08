@@ -149,8 +149,10 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => digest(A.page, uuid), (d) => d === null, 'one undo removes the stroke on A (back to unpainted)');
 	await h.eventually(() => digest(B.page, uuid), (d) => d === null, '...and on B', 10000);
-	const undoneMag = await magentaShare(B);
-	h.check(undoneMag < 0.05, `B's canvas is back to the material (${undoneMag.toFixed(3)})`);
+	// the bytes land first and the splat texture is redrawn on a later frame: one read at that instant caught the
+	// stroke half gone (0.21-0.23 magenta in two batteries). The row is that the canvas FOLLOWS, so it waits for it;
+	// a canvas that keeps the stroke is still red after 5 s
+	await h.eventually(() => magentaShare(B), (m) => m < 0.05, "B's canvas is back to the material", 5000);
 	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => digest(B.page, uuid), (d) => d === aDigest, 'redo brings the same bytes back on B', 10000);
 

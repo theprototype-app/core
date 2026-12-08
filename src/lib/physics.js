@@ -68,6 +68,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
 // Physics preview (P-A rework): the INITIATOR runs rapier and broadcasts plain
@@ -203,7 +204,7 @@ const PLAY_NOTICE_PAUSE = /** @type {any} */ ({ play: 'pause' });
 // stepping peer has a world) and replicate through the existing shared-stamp
 // paths: applyNodeTrigger for On Impact nodes, particleburst for emitters.
 /** @type {any} */ let eventQueue = null;
-/** @type {Map<number, {uuid: string, entry: BodyEntry | null, sensor: boolean}>} collider handle -> owner */
+/** @type {Map<number, {uuid: string, entry: BodyEntry | null, sensor: boolean, object?: any}>} collider handle -> owner */
 let colliderOwner = new Map();
 let groundHandle = -1;
 /** B4: the live ground collider, so a config change can swap it mid-sim */
@@ -1037,7 +1038,7 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		desc.setCollisionGroups(interactionGroups(p?.group ?? 'default', p?.collidesWith));
 		const collider = world.createCollider(desc, body);
 		colliders.push(collider);
-		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor });
+		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor, object });
 	});
 	// write-back bookkeeping, generalized to any body pose: at sim start (body
 	// world-aligned) these equal the classic values (objPos-center / objQuat)
@@ -1517,7 +1518,7 @@ function syncScatterColliders() {
 			desc.setCollisionGroups(groups);
 			const collider = world.createCollider(desc, body);
 			// a hit reads as the TERRAIN (On Impact / impacts name the object the rock belongs to)
-			colliderOwner.set(collider.handle, { uuid: o.uuid, entry: null, sensor: false });
+			colliderOwner.set(collider.handle, { uuid: o.uuid, entry: null, sensor: false, object: o });
 		}
 		scatterBodies.set(o.uuid, { body, block, pending: waiting, count: descs.length });
 	});
@@ -3401,6 +3402,10 @@ export function physicsRuntime() {
 	return world && RAPIER ? { world, RAPIER, steps: worldSteps } : null;
 }
 
+/** 197-walker-hidden: the stepping world keeps the collider of an object that was hidden or deleted mid-run; the
+ * player's own queries pass this (sim/playerSolid.js) so the player does not walk into what is not there */
+const stepSolid = playerSolidFilter((handle) => colliderOwner.get(handle));
+
 // ---- mac-play-walls-guest: THE PLAYER'S WORLD ON A PEER THAT DOES NOT STEP --------------------------------
 //
 // Only the stepping peer has `world`, so a guest's player had no walls (sim/queryWorld.js says why and what).
@@ -3418,8 +3423,8 @@ let queryAskedAt = 0;
 let queryOwnerLeft = false;
 let querySyncAt = 0;
 let queryScanAt = 0;
-/** @type {{graphs: any, revision: any, locked: any}} */
-let queryScanFor = { graphs: null, revision: null, locked: null };
+/** @type {{graphs: any, revision: any, locked: any, hidden: string}} */
+let queryScanFor = { graphs: null, revision: null, locked: null, hidden: '' };
 /** @type {ReturnType<typeof setInterval> | null} */
 let queryReaper = null;
 const QUERY_SCAN_MS = 250; // a fixed collider moved in the editor reaches the query world within this
@@ -3445,6 +3450,7 @@ function queryRows(/** @type {any} */ group) {
 	group.children.forEach((/** @type {any} */ object) => {
 		const p = params[object.uuid];
 		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
+		if (object.visible === false) return; // 197-walker-hidden: a hidden object is not there for the player
 		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
 		const moving = dynamic || isAnimatedTarget(object.uuid);
 		const pose = moving
@@ -3508,7 +3514,7 @@ let queryScatterAsked = false;
 export function playerWorldRuntime(opts = {}) {
 	if (world && RAPIER) {
 		if (queryWorld) dropQueryWorld();
-		return { world, RAPIER, steps: worldSteps };
+		return { world, RAPIER, steps: worldSteps, solid: stepSolid };
 	}
 	// the level's walls do not leave with a player: a world whose stepping peer LEFT the room stays up for our
 	// player until Play ends (its bodies hold their last replicated poses). A run that STOPPED takes it away, as
@@ -3545,9 +3551,11 @@ export function playerWorldRuntime(opts = {}) {
 		const revision = get(sceneRevision);
 		const locked = get(lockedObjects);
 		const f = queryScanFor;
-		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked) {
+		// 197-walker-hidden: a hide or a show (a collected pickup, an opened gate) is a rescan THIS frame
+		const hidden = hiddenKey(group.children);
+		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked || f.hidden !== hidden) {
 			queryScanAt = now;
-			queryScanFor = { graphs, revision, locked };
+			queryScanFor = { graphs, revision, locked, hidden };
 			const s0 = performance.now();
 			scanQueryWorld(group);
 			const sm = performance.now() - s0;

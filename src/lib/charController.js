@@ -336,6 +336,10 @@ let physicsPrimed = false;
  * set when the capsule is built — the flag lives on the lazily loaded RAPIER module)
  * @type {number | undefined} */
 let sensorsExcluded = undefined;
+/** 197-walker-hidden: which colliders are there for the player (physics' `solid` of the world the capsule is in: a
+ * hidden or deleted object's collider is not; sim/playerSolid.js). Undefined = every collider (the query world holds
+ * no hidden object at all). Set with the capsule, every frame. @type {((collider: any) => boolean) | undefined} */
+let solid = undefined;
 let capsuleKey = '';
 
 /** The live world + rapier module, or null when no simulation is running. Primed
@@ -386,6 +390,7 @@ function ensureCapsule(rt, eyeHeight) {
 	const RAPIER = rt.RAPIER;
 	if (!world || !RAPIER) return null;
 	if (capsuleWorld && world !== capsuleWorld) dropCapsule();
+	solid = typeof rt.solid === 'function' ? rt.solid : undefined; // 197-walker-hidden
 	// total capsule height = 2*half + 2*radius, so it spans feet -> eye
 	const half = Math.max(0.05, eyeHeight / 2 - CAPSULE_RADIUS);
 	const key = CAPSULE_RADIUS + '|' + half.toFixed(3);
@@ -442,7 +447,7 @@ function surfaceUnder(world, RAPIER, x, feet, z, drop) {
 	try {
 		const up = 0.05;
 		// mac-walker-upkick-2: the SAME ray, with the hit's normal and collider for the up-kick cap (castRay's cost + a normal)
-		const hit = world.castRayAndGetNormal(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
+		const hit = world.castRayAndGetNormal(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule, undefined, solid);
 		if (!hit) return null;
 		under.collider = hit.collider;
 		under.ny = Number(hit.normal?.y ?? 1);
@@ -582,14 +587,15 @@ export function easeRestGap(gap, target, dt) {
  * @param {any} world @param {any} collider the walker's capsule (excluded from its own query)
  * @param {{x: number, y: number, z: number}} centre where the capsule's centre starts
  * @param {number} offset the controller's skin @param {number} [flags] @param {number} [groups]
+ * @param {(collider: any) => boolean} [solid] 197-walker-hidden: which colliders are there for the player
  * @returns {number} how far to lift the feet (0 = nothing to climb out of, or a wall)
  */
-export function startLift(world, collider, centre, offset, flags, groups) {
+export function startLift(world, collider, centre, offset, flags, groups, solid) {
 	const shape = collider.shape;
-	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider)) return 0;
+	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
 	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
-	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider)) return 0;
-	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider);
+	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider, undefined, solid)) return 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider, undefined, solid);
 	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
 }
 
@@ -769,7 +775,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			// mac-sun-creep: a START (the capsule is not where it was left) inside a floor stands on it now
 			const was = capsule.translation();
 			if (Math.hypot(was.x - x, was.y - (feet + eyeHeight / 2), was.z - z) > START_JUMP) {
-				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups());
+				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups(), solid);
 				feet += up;
 				lift += up;
 				startLifts.checks++;
@@ -790,7 +796,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
-				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
 				let moved = controller.computedMovement();
 				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
@@ -807,7 +813,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
 					controller.disableSnapToGround?.();
 					try {
-						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups(), solid);
 						moved = controller.computedMovement();
 					} finally {
 						controller.enableSnapToGround?.(SNAP_TO_GROUND);
@@ -1010,7 +1016,7 @@ export function collideRigStep(rig, before, opts = {}) {
 	if (Math.abs(d.x) + Math.abs(d.y) + Math.abs(d.z) < 1e-7) return false;
 	try {
 		capsule.setTranslation({ x: before.x, y: before.y - FLY_BODY / 2, z: before.z });
-		controller.computeColliderMovement(capsule, d, sensorsExcluded, playerInteractionGroups());
+		controller.computeColliderMovement(capsule, d, sensorsExcluded, playerInteractionGroups(), solid);
 		const moved = controller.computedMovement();
 		_target.set(before.x + moved.x, before.y + moved.y, before.z + moved.z);
 		capsule.setTranslation({ x: _target.x, y: _target.y - FLY_BODY / 2, z: _target.z });

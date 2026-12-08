@@ -31,6 +31,7 @@
 		"stale-chunk": "needs the built app (scripts/serve-build.cjs): vite's preload helper is build-only, so it only SKIPs on a dev server",
 		"stale-boot-card": "needs the built app: it serves build/ itself and drops its route and entry chunks (stale-tab-500); SKIPs without a build",
 		"stale-deploy-swap": "needs the built app: it serves build/ itself through a symlink it swaps (80a-fix4-ui aa); SKIPs without a build",
+		"template-parity": "2.0 gate G3 (TEMP-08 = TEST-20): needs TEMPLATE_PARITY_BASELINE, a baseline shot on the SAME GPU host with tests/e2e/tools/template-parity.cjs baseline (PNG sets live outside the repo), and the scenes tree + module zips; without the baseline FIXTURE MISSING, rc 2; a public runner draws on SwiftShader and has no baseline",
 		"text-export": "needs the built app (scripts/serve-build.cjs): the exporter reads build/export-manifest.json, so it only SKIPs on a dev server",
 		"timeline-export": "needs the built app (scripts/serve-build.cjs), not the dev server",
 		"vector-2d-export": "needs the built app (scripts/serve-build.cjs): the exporter reads build/export-manifest.json, so it only SKIPs on a dev server (64-int: a 2D scene and vector + extruded shapes export and run)"
@@ -1375,6 +1376,7 @@
 		"tab-strip-zorder": 12,
 		"tablet-controls": 28,
 		"tank-water-splash": 70,
+		"template-parity": 0,
 		"templates-modal": 306,
 		"terrain-carve": 295,
 		"terrain-paint": 554,

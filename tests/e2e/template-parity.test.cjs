@@ -1,0 +1,62 @@
+// template-parity — 2.0 gate G3 (TEMP-08 = TEST-20) as a battery row: every built-in scene and in-app starter is
+// shot at its fixed camera, settings and time (tests/e2e/tools/template-parity.cjs) and compared with a stored
+// BASELINE of the base build; one check per shot. A shot fails when more of it changed than
+// max(1.5 x the baseline's own base-vs-base noise, the shot's limit in tools/template-parity.json).
+//
+//   TEMPLATE_PARITY_BASELINE=<dir>   the baseline (made by `tools/template-parity.cjs baseline <base-url> <dir>` on
+//                                    the SAME GPU host); without it: FIXTURE MISSING, rc 2
+//   TEMPLATE_PARITY_OUT=<dir>        where the head shots, report.md and index.html go (default: a temp folder)
+//   TEMPLATE_PARITY_ONLY=a,b         some scenes only; TEMPLATE_PARITY_PART=k/n one part of n (parallel slots)
+//   SCENES_DIR / PARITY_SCENES_DIR   the scenes repo tree (else a sibling checkout at origin/main)
+//   MODULES_REPO / PARITY_MODULES_DIR  the packed module zips the games need
+// A scene a PR MEANS to change is named in the PR and its baseline is shot again from the PR: the row stays red
+// until then, which is the point.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const h = require('./helpers.cjs');
+const parity = require('./tools/template-parity.cjs');
+
+h.run(async () => {
+	const base = process.env.TEMPLATE_PARITY_BASELINE;
+	if (
+		!base ||
+		!fs.existsSync(path.join(base, 'run1')) ||
+		!fs.existsSync(path.join(base, 'floor.json'))
+	)
+		h.fixtureMissing(
+			'TEMPLATE_PARITY_BASELINE: a baseline folder (run1/, run2/, floor.json) made by tests/e2e/tools/template-parity.cjs baseline on this GPU host'
+		);
+	const out =
+		process.env.TEMPLATE_PARITY_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'template-parity-'));
+	const o = { only: process.env.TEMPLATE_PARITY_ONLY, part: process.env.TEMPLATE_PARITY_PART };
+	const browser = await h.launch({ args: h.GPU_ARGS });
+	const notShot = await parity.shoot(h.URL, path.join(out, 'head'), { ...o, browser });
+	h.check(
+		notShot === 0,
+		`every scene was shot (${notShot} failed to load or shoot: see shots.json in ${path.join(out, 'head')})`
+	);
+	const shot = fs.readdirSync(path.join(out, 'head')).filter((n) => n.endsWith('.png'));
+	if (o.only || o.part)
+		process.env.PARITY_ONLY_SHOT =
+			'^(' + shot.map((n) => n.replace(/-(edit|play)\.png$/, '')).join('|') + ')-';
+	const r = parity.compare(
+		/** @type {string} */ (base),
+		path.join(out, 'head'),
+		path.join(out, 'diff')
+	);
+	h.check(r.rows.length > 0, `the baseline holds shots to compare with (${r.rows.length})`);
+	const pct = (/** @type {number} */ f) => (f * 100).toFixed(3) + ' %';
+	for (const row of r.rows) {
+		if (row.missing) h.check(false, `${row.name}: not shot on this build (the baseline has it)`);
+		else
+			h.check(
+				!row.fail,
+				`${row.name}: ${pct(/** @type {number} */ (row.fraction))} of the frame changed (limit ${pct(row.limit)}, base vs base ${pct(row.floor)})`
+			);
+	}
+	if (r.extra.length)
+		console.log(`note: not in the baseline (new on this build): ${r.extra.join(', ')}`);
+	console.log(`report: ${path.join(out, 'diff', 'index.html')}`);
+	await h.finish(browser);
+});

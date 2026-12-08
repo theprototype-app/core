@@ -1,0 +1,27 @@
+{
+	"default": { "max": 0.002, "channel": 16 },
+	"hold": "boot",
+	"editFrames": 30,
+	"playFrames": 180,
+	"settleMs": 1500,
+	"storage": {},
+	"scenes": {
+		"examples-fluid-tank-toy": {
+			"editMax": 0.12,
+			"playMax": 0.06,
+			"why": "the fluid simulation does not run on the page clock: two runs of one build were 6.3 % (edit) and 2.4 % (play) apart on v1.95.0 and on 196-int"
+		},
+		"games-sky-run": {
+			"editMax": 0.006,
+			"why": "the horizon line moves by a pixel in some runs of one build: two v1.95.0 runs were 0 px apart, a third was 0.284 % from both"
+		},
+		"games-target-toss": {
+			"editMax": 0.03,
+			"why": "a band at the horizon (far floor against the sky) flips between two runs of one build: 1.338 % on v1.95.0 and on 196-int"
+		},
+		"templates-wizards-tower": {
+			"playMax": 0.004,
+			"why": "play frame 0.126 % apart between two runs of v1.95.0"
+		}
+	}
+}

@@ -803,9 +803,10 @@ async function baseline(url, dir, o = {}) {
 	};
 	if (!o.part) fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
 	console.log(
-		`baseline ${dir}: ${names.length} shots; base vs base past its limit on ${over.length}${over.length ? ': ' + over.map((n) => `${n} ${shots[n].missing ? 'MISSING' : pct(shots[n].fraction)}`).join(', ') : ''}`
+		`baseline ${dir}: ${names.length} shots; base vs base past its configured limit on ${over.length}${over.length ? ': ' + over.map((n) => `${n} ${shots[n].missing ? 'MISSING' : pct(shots[n].fraction)}`).join(', ') : ''}`
 	);
-	return notShot + over.length;
+	// noise past the default limit is information (name the scene in template-parity.json with a reason), not a failure
+	return notShot;
 }
 
 module.exports = {

@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { sessionPeople } from '$lib/sessionPeople';
 	import Icon from '../../ui/Icon.svelte';
@@ -292,7 +293,7 @@
 					{/each}
 					<!-- 71 AS4: the collapsed failed-invite row (lazy) -->
 					{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}
-						<li class="cxd-toast cxd-live" data-kind="request">{#await import('../FailedInviteJoins.svelte') then m}<m.default inDrawer />{/await}</li>
+						<li class="cxd-toast cxd-live" data-kind="request"><Lazy load={() => import('../FailedInviteJoins.svelte')} inDrawer={true} /></li>
 					{/if}
 					{#each pendingOut as w (w[0])}
 						<li class="cxd-toast cxd-live" data-kind="waiting">

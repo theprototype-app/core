@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// 29-E + 36-export — THE PLAYER'S CHROME on a play link, an embed and an exported game (all
 	// three are `embedMode`). The editor chrome is gone for the page's life; what a player needs
 	// instead is drawn here:
@@ -69,8 +70,8 @@
 
 {#if $embedMode && !$isVRMode}
 	<div id="embed-chrome" class="embed-chrome" data-play-chrome>
-		{#if $momentStatus.loaded}{#await import('../moment/MomentButton.svelte') then m}<m.default id="embed-moment" variant="embed" />{/await}{/if}
-		{#if hasInfoPoints}{#await import('./InfoPoints.svelte') then m}<m.default />{/await}{/if}
+		{#if $momentStatus.loaded}<Lazy load={() => import('../moment/MomentButton.svelte')} id="embed-moment" variant="embed" />{/if}
+		{#if hasInfoPoints}<Lazy load={() => import('./InfoPoints.svelte')} />{/if}
 		{#if canFullscreen}
 			<button
 				id="embed-fullscreen"

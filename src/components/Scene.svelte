@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from './shared/Lazy.svelte';
 	import * as THREE from 'three';
 	import { mainPixelRatio, watchContextLoss } from '$lib/render/mainRenderer.js';
 	import { mainContextReleased } from '$lib/render/view.js';
@@ -2117,7 +2118,7 @@
 	<UnderlayLayer />
 
 	<CameraPreview />
-	{#if $view2d.on}{#await import('./sprite2d/Editor2dView.svelte') then m}<m.default />{/await}{/if}<!-- 64-2d: the local flat 2D view (lazy) -->
+	{#if $view2d.on}<Lazy load={() => import('./sprite2d/Editor2dView.svelte')} />{/if}<!-- 64-2d: the local flat 2D view (lazy) -->
 
 	<!-- CO4: no virtual ground in AR — the grid stands down over passthrough
 	     (LOCAL: showGrid itself is untouched, so it returns on session end) -->
@@ -2172,30 +2173,30 @@ position={[0, 2, 3]}
      headset, the phone's AR walk): Film's own DOM controls are the whole UI, and a head-locked panel
      would be filmed (on a phone's AR framebuffer it smeared across every frame) -->
 {#if !$vrUiHidden}
-{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="menu" />{/await}{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="menu" />{/if}
 <!-- 94 SP1: the editor's VR panels load when they open, never with a play link's boot. Each one's
      markup sat entirely inside its own open store already, and none has script side effects, so
      mounting it on open is the same panel. -->
-{#if $vrObjectsPanelOpen}{#await import('./play/VRObjectsPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPaletteOpen}{#await import('./play/VRColorPalette.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPropsPanelOpen}{#await import('./play/VRPropertiesPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPrefabsPanelOpen}{#await import('./play/VRPrefabsPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="panels" />{/await}{/if}
+{#if $vrObjectsPanelOpen}<Lazy load={() => import('./play/VRObjectsPanel.svelte')} />{/if}
+{#if $vrPaletteOpen}<Lazy load={() => import('./play/VRColorPalette.svelte')} />{/if}
+{#if $vrPropsPanelOpen}<Lazy load={() => import('./play/VRPropertiesPanel.svelte')} />{/if}
+{#if $vrPrefabsPanelOpen}<Lazy load={() => import('./play/VRPrefabsPanel.svelte')} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="panels" />{/if}
 <!-- 94 SP1 (94-routes Q2 F2): the VR AI panel is an editing tool — a lazy chunk in the editor (it still
      mounts at boot: it registers the VR menu's AI entry) and absent from the play entry, whose boot it
      filled with the whole AI stack (providers, speech-to-text) -->
-{#if !playEntry && $vrControlsModule}{#await import('./play/VRAiPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrEditMenuOpen}{#await import('./play/VREditMenu.svelte') then m}<m.default />{/await}{/if}
-{#if $vrSnapMenuOpen}{#await import('./play/VRSnapMenu.svelte') then m}<m.default />{/await}{/if}
+{#if !playEntry && $vrControlsModule}<Lazy load={() => import('./play/VRAiPanel.svelte')} />{/if}
+{#if $vrEditMenuOpen}<Lazy load={() => import('./play/VREditMenu.svelte')} />{/if}
+{#if $vrSnapMenuOpen}<Lazy load={() => import('./play/VRSnapMenu.svelte')} />{/if}
 <!-- 92-dialogue (GC6): an open talk in a headset is a world-locked panel (lazy) -->
-{#if $isVRMode && $dialogueView}{#await import('./play/VRDialoguePanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrControlsModule}{#await import('./play/VRPanels.svelte') then m}<m.default part="keyboard" />{/await}{/if}
+{#if $isVRMode && $dialogueView}<Lazy load={() => import('./play/VRDialoguePanel.svelte')} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="keyboard" />{/if}
 <VRSelectionShell />
 <!-- the wrist Asset Browser (52) and the logic panel (74 VH1) only add radial entries + their
      planes inside an XR session, so they mount with the session -->
 {#if $isVRMode}
-	{#await import('./play/VRAssetBrowser.svelte') then m}<m.default />{/await}
-	{#await import('./play/VRLogicPanel.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./play/VRAssetBrowser.svelte')} />
+	<Lazy load={() => import('./play/VRLogicPanel.svelte')} />
 {/if}
 {/if}
 

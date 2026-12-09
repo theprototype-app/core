@@ -23,7 +23,9 @@
   // 101 F3: the main renderer comes from the renderer seam (see App.svelte)
   import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js';
   import Scene from './components/Scene.svelte';
-  import ConfirmModal from './components/menu/dialogs/ConfirmModalLazy.svelte'; // boot-diet-190: loaded on the first confirm
+  import Lazy from './components/shared/Lazy.svelte'; // 2.0 EDIT-06: every part that loads on first need
+  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts';
+  import { confirmDialog, resolveConfirm } from '$lib/confirmDialog';
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte';
@@ -38,7 +40,9 @@
   import HudLayer from './components/hud/HudLayer.svelte';
   import PlayNotices from './components/play/PlayNotices.svelte'; // mac-play-notices: what a player must read (no toasts here)
   import LevelTransition from './components/hud/LevelTransition.svelte'; // 93 LP1/LP2
-  import GameShellMenu from './components/hud/GameShellMenuLazy.svelte'; // 92-int: loaded on first need
+  import { isLocked, editorMode } from './stores/sceneStore';
+  import { shellMenu } from '$lib/gameShell';
+  import { titleScreen } from '$lib/gameMenus';
   import CaptionOverlay from './components/play/CaptionOverlay.svelte';
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte';
   import FpsCounter from './components/hud/FpsCounter.svelte';
@@ -181,7 +185,8 @@
 <EmbedChrome />
 <XrButtons />
 <MadeWithBadge />
-<ConfirmModal />
+<!-- the confirm dialog, on the first question; a load that fails answers the asker false (the cancel path) -->
+<Lazy load={loadConfirmModal} when={!!$confirmDialog} keep close={() => resolveConfirm(false)} />
 <ContextLostOverlay />
 <RenderPausedOverlay />
 <DungeonMinimap />
@@ -195,7 +200,13 @@
 <LevelTransition />
 <LiveRegions />
 <AutoQualityNotice />
-<GameShellMenu />
+<!-- the pause menu (its pages, the corner Menu button, the join card, the title over editor Play), the moment a
+     game can want it, so the first Escape finds it loaded -->
+<Lazy
+  load={loadGameShellMenu}
+  when={$isLocked === true || $editorMode === 'interact' || $shellMenu.open || $titleScreen.open}
+  keep
+/>
 <CaptionOverlay />
 <PlayerColorFilter />
 <FpsCounter />

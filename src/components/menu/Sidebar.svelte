@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
@@ -532,7 +533,7 @@
 <SaveOptionsModal />
 <!-- 56 C13: the "Save which libraries?" dialog, mounted only while it is open (lazy chunk) -->
 {#if $saveManyDialog}
-	{#await import('./dialogs/SaveManyDialog.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./dialogs/SaveManyDialog.svelte')} />
 {/if}
 <!-- showhide-v8 §6: the burger's Windows ▸ and Save as… menus, at the root for the same backdrop-filter reason -->
 {#if windowsMenu}<ContextMenu x={windowsMenu.x} y={windowsMenu.y} items={windowsItems()} sizeKey="burger-windows" onclose={() => (windowsMenu = null)} />{/if}

@@ -427,7 +427,7 @@ h.run(async () => {
 	const noted = await toastTexts(A);
 	h.check(read === 'Scene export', `an interim-build file still LOADS its session.json (${read})`);
 	h.check(
-		noted.some((t) => /also carries 2 saved versions/.test(t) && /unzip/.test(t)),
+		noted.some((t) => /also carries 2 saved versions/.test(t) && /unzip/i.test(t)),
 		`the honesty toast is KEPT and names the count ("${noted.find((t) => /also carries/.test(t)) ?? '—'}")`
 	);
 	h.check(

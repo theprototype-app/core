@@ -44,6 +44,8 @@ import { peers, showToast, showInfoToast, dismissToastById } from '../stores/app
 import { isMultiMaterial, serializeMeshWithGroups } from './materialsHandler';
 import { lightsSnapshot, restoreLights, withoutPunctualLights } from './lightSnapshot';
 import { idbGet, idbPut, idbDelete } from './idb';
+import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
+import { APP_VERSION } from './version.js';
 // 27-B: recovery paths report through the diagnostics ring instead of console.log,
 // so a user can hand over what happened (hardening audit H4). A zero-import leaf.
 import { log, registerDiagnosticsSection } from './diagnostics';
@@ -332,6 +334,11 @@ async function writeSnapshot() {
 	const controls = get(orbitControls);
 	const snapshot = {
 		ts: Date.now(),
+		// 2.0: the same stamp a saved scene carries, so a snapshot left by an older build can be told from a
+		// new one (a snapshot without it is from before 1.98 = formatMinor 0)
+		format: SESSION_FORMAT,
+		formatMinor: SESSION_FORMAT_MINOR,
+		appVersion: APP_VERSION,
 		// B7: the count has to agree with what `scene` actually holds, or the restore
 		// prompt offers "42 objects" and hands back 2
 		objects: (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length,

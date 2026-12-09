@@ -152,10 +152,12 @@ function layer(name, z, parallax) {
 
 /**
  * The template as a session payload (the objects as toJSON, the graphs, an editor camera).
- * @param {{format: number, formatMinor: number, appVersion: string}} version the running app's
+ * It starts from the app's empty payload (`sessions.emptySessionPayload`), so the format stamp and every
+ * field a save carries come from the one place that knows them; only what the template adds is listed here.
+ * @param {any} base an empty session payload (handed in: this file does not load the sessions module)
  * @returns {{payload: any, cameraUuid: string, playerUuid: string}}
  */
-export function build2dTemplate(version) {
+export function build2dTemplate(base) {
 	const sky = layer('Sky (parallax 0)', -10, 0);
 	sky.add(spriteMesh('Sky', skyArt(), { ppu: 0.8 }, [0, 0, 0]));
 	const hills = layer('Far hills (parallax 0.3)', -6, 0.3);
@@ -255,22 +257,18 @@ export function build2dTemplate(version) {
 	// time — without this every layer, sprite and the camera would load at the origin
 	for (const o of roots) o.updateMatrixWorld(true);
 	const payload = {
-		id: crypto.randomUUID(),
+		...base,
 		name: '2D scene',
-		createdAt: Date.now(),
-		format: version.format,
-		formatMinor: version.formatMinor,
-		appVersion: version.appVersion,
 		count: roots.length,
-		thumbnail: null,
 		objects: roots.map((o) => o.toJSON()),
-		animated: [],
-		animations: {},
 		graphs,
 		nodes: graphs.scene.nodes,
 		edges: graphs.scene.edges,
 		camera: { position: [0, 1, 16], target: [0, 1, 0] }
 	};
+	// a side-view scene has no ground to walk on: it keeps the walker a file without the key has always had
+	// (the empty payload's `physics` is the 3D new-scene default)
+	delete payload.physics;
 	for (const o of roots)
 		o.traverse((/** @type {any} */ n) => {
 			n.geometry?.dispose?.();
@@ -293,8 +291,8 @@ export async function open2dTemplate() {
 		warnViewerReadOnly('View-only — ask an editor to load a scene.');
 		return false;
 	}
-	const [sessions, { APP_VERSION }] = await Promise.all([import('../sessions'), import('../version.js')]);
-	const { payload } = build2dTemplate({ format: sessions.SESSION_FORMAT, formatMinor: sessions.SESSION_FORMAT_MINOR, appVersion: APP_VERSION });
+	const sessions = await import('../sessions');
+	const { payload } = build2dTemplate(sessions.emptySessionPayload('2D scene'));
 	// the author edits it in the 2D view, framed on the template camera (Game Start looks
 	// through that camera when a game starts)
 	const view = import('./view2d.js');

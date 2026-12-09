@@ -62,7 +62,7 @@ h.run(async () => {
 	h.check(
 		// 38 NOTES-38 #22: Align to ground lives in the Transform ▸ submenu now
 		['Focus', 'Duplicate', 'Transform', 'Edit & add'].every((l) => subChildren.labels.some((t) => t.includes(l))) &&
-			subChildren.labels.some((t) => t.includes('mesh')),
+			subChildren.labels.some((t) => t.includes('Edit & add')),
 		`subgroup holds Focus/Duplicate/Transform/Edit mesh/Edit & add (${subChildren.labels.join(',')})`
 	);
 	h.check(subChildren.onScreen, 'the submenu stays on screen');

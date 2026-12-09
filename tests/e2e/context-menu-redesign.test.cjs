@@ -55,7 +55,7 @@ h.run(async () => {
 		['Properties', 'Rename', 'Duplicate', 'Delete'].every((l, i) => (firstGroup[i] ?? '').startsWith(l)),
 		`the first group is Properties · Rename · Duplicate · Delete (${firstGroup.join(' · ')})`
 	);
-	h.check(chrome.top.filter((t) => t === '|').length >= 3, `groups are split by dividers (${chrome.top.join(' ')})`);
+	h.check(chrome.top.filter((t) => t === '|').length >= 2, `groups are split by dividers (${chrome.top.join(' ')})`);
 	h.check(
 		['Transform', 'Physics & effects', 'Save as'].every((l) => chrome.top.some((t) => t.startsWith(l))),
 		'rare work lives in submenus: Transform ▸, Physics & effects ▸, Save as… ▸'

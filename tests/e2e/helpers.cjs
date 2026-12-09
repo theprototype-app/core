@@ -100,8 +100,10 @@ if (COVERAGE) {
 }
 
 /** @param {boolean} ok @param {string} label */
-function check(ok, label) {
-	console.log((ok ? 'PASS ' : 'FAIL ') + label);
+/** A row. `detail` (the measured value) is printed on a FAIL only, so a PASS label stays the same text run to run.
+ * @param {any} ok @param {string} label @param {any} [detail] */
+function check(ok, label, detail) {
+	console.log((ok ? 'PASS ' : 'FAIL ') + label + (!ok && detail !== undefined && detail !== '' ? ' :: ' + String(detail).slice(0, 400) : ''));
 	if (!ok) failures++;
 }
 

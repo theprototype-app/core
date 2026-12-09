@@ -179,13 +179,26 @@ h.run(async () => {
 		window.__realOpen = window.open;
 		let spent = true;
 		window.addEventListener('pointerdown', () => (spent = false), true);
-		window.open = (...a) => (spent ? null : ((spent = true), window.__realOpen(...a)));
+		window.__openLog = [];
+		window.addEventListener('pointerdown', () => window.__openLog.push('down'), true);
+		window.addEventListener('click', () => window.__openLog.push('click'), true);
+		window.open = (...a) => {
+			if (spent) return window.__openLog.push('open refused'), null;
+			spent = true;
+			const w = window.__realOpen(...a);
+			window.__openLog.push(w ? 'open ok' : 'open null');
+			return w;
+		};
 		window.__tp.test.v1.panelHost.restoreQueue.set({ windows: saved.windows, total: saved.windows.length });
 	}, saved);
 	const bar = page.locator('#restore-windows-open');
 	await bar.waitFor({ timeout: 10000 });
 	h.check((await bar.innerText()).includes(`Open ${saved.windows.length} windows`), 'the restore bar offers "Open N windows" (' + (await bar.innerText()) + ')');
-	await popupFrom(page, () => bar.click());
+	await popupFrom(page, () => bar.click()).catch(async (e) => {
+		// which step did not happen: the press, the click, the app's open, or the browser's window
+		console.log('  no window after the click: events ' + JSON.stringify(await page.evaluate(() => window.__openLog)) + ', bar "' + (await bar.innerText().catch(() => 'gone')) + '"');
+		throw e;
+	});
 	h.check((await bar.innerText()).includes(`Open window 2 of ${saved.windows.length}`), 'a click opens ONE window, then "Open window 2 of N" (' + (await bar.innerText()) + ')');
 	await popupFrom(page, () => bar.click());
 	await h.eventually(() => page.locator('#restore-windows-bar').count(), (n) => n === 0, 'the last click opens the last window and the bar goes', 10000);

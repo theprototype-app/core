@@ -19,7 +19,7 @@ import { messages, peers, username, userdata } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
 import { idbGet, idbPut, idbDelete } from '../idb.js';
 import { mergeChat } from '../chatTokens';
-import { normalizeChat } from './tpchatCore.js';
+import { normalizeChat, serializeTpchat } from './tpchatCore.js';
 import { saveChat, downloadDocMarkdown, downloadDocTpchat } from './tpchatStore.js';
 import {
 	roomOf,
@@ -251,6 +251,36 @@ async function aiChatDoc(id) {
 	const bytes = {};
 	for (const key of imageKeysOf([rec])) bytes[key] = await safeGet(IMG_PREFIX + key);
 	return normalizeChat(aiChatToTpchat(rec, (k) => bytes[k]));
+}
+
+/**
+ * chat-export-s2: the Assistant chats a .tp save may carry. `mode` 'all' = every stored chat, 'pick' = the
+ * ids given. Returns each as a self-contained .tpchat text (pictures joined) plus how many chats this device
+ * holds, so the file can say how many it left out. Read from the store, so it works before the chat opened.
+ * @param {'none' | 'all' | 'pick'} mode @param {string[]} [ids]
+ * @returns {Promise<{total: number, chats: {id: string, title: string, text: string}[]}>}
+ */
+export async function deviceChatsForProject(mode, ids = []) {
+	const index = await safeGet(AI_INDEX);
+	const rows = Array.isArray(index) ? index.filter((/** @type {any} */ r) => r && typeof r.id === 'string') : [];
+	if (mode === 'none') return { total: rows.length, chats: [] };
+	const want = mode === 'all' ? rows : rows.filter((/** @type {any} */ r) => ids.includes(r.id));
+	/** @type {{id: string, title: string, text: string}[]} */
+	const chats = [];
+	for (const r of want) {
+		const doc = await aiChatDoc(r.id);
+		const text = doc ? serializeTpchat(doc) : '';
+		if (text) chats.push({ id: r.id, title: doc.title, text });
+	}
+	return { total: rows.length, chats };
+}
+
+/** the stored Assistant chats, newest first, for Save options' picker @returns {Promise<{id: string, title: string}[]>} */
+export async function listDeviceChats() {
+	const index = await safeGet(AI_INDEX);
+	return (Array.isArray(index) ? index : [])
+		.filter((/** @type {any} */ r) => r && typeof r.id === 'string')
+		.map((/** @type {any} */ r) => ({ id: r.id, title: String(r.title || 'Chat') }));
 }
 
 /** Download as > Markdown (.md) @param {string} id @returns {Promise<boolean>} */

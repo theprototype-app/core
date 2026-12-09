@@ -62,6 +62,7 @@ import { ensureScenesFolder, currentLevel, travelToScene } from './levels';
 import { sceneAtRisk } from './sceneOpenGuard';
 import { sceneBytesForDoor as sceneBytesForDoorRaw } from './chat/tpchatDoor.js';
 import { safeStorage } from './safeStorage';
+import { readSaveOptions } from './saveOptions';
 import { containerType } from './download/containerType.js';
 
 /** V4's gating pattern with its own int: a NEWER format ASKS before importing, an
@@ -200,13 +201,15 @@ function remapManifestHashes(manifest, remap) {
  * which every reader has handled since 21-G3, so trimming a history would throw away
  * pins and version names to solve a problem the format does not have.
  *
- * @param {{versions?: boolean, folderId?: string | null, chats?: 'all' | 'published'}} [opts] `versions` overrides
+ * @param {{versions?: boolean, folderId?: string | null, chats?: 'all' | 'published', deviceChats?: {total: number, chats: {id: string, title: string, text: string}[]}}} [opts] `versions` overrides
  *   the stored preference; `folderId` scopes the whole export to one folder's subtree; 56 C10 `chats`:
  *   absent = an outward door (scene files drop chats without "Include when publishing"), 'all' = the
  *   project's own save (a cloud room keeper)
+ *   chat-export-s2 `deviceChats`: the Assistant chats (History, kept on this device) this file carries as
+ *   chats/<id>.tpchat, with how many the device holds; absent = none (the cloud keeper never passes it)
  * @returns {Promise<{bytes: Uint8Array, scenes: number, assets: number, items: number,
  *   folder: string | null, skippedScenes: number, skippedAssets: number,
- *   omittedVersions: number, omittedScenes: number, privateChats: number}>}
+ *   omittedVersions: number, omittedScenes: number, privateChats: number, deviceChats: number, deviceChatsLeftOut: number}>}
  */
 export async function exportProject(opts = {}) {
 	const { zipSync, strToU8 } = await import('fflate');
@@ -384,6 +387,19 @@ export async function exportProject(opts = {}) {
 		hashRemap
 	);
 
+	// chat-export-s2: Assistant chats picked in Save options travel as plain .tpchat files; project.json lists
+	// them and says how many this device holds that the file left out (a reader that ignores `chats` loses nothing)
+	const deviceChatTotal = opts.deviceChats?.total ?? 0;
+	/** @type {{id: string, title: string, file: string}[]} */
+	const chatRows = [];
+	for (const c of opts.deviceChats?.chats ?? []) {
+		const file = 'chats/' + String(c.id).replace(/[^A-Za-z0-9_-]/g, '_') + '.tpchat';
+		if (files[file]) continue;
+		files[file] = strToU8(c.text);
+		chatRows.push({ id: c.id, title: c.title, file });
+	}
+	const deviceChatsLeftOut = Math.max(0, deviceChatTotal - chatRows.length);
+
 	files['project.json'] = strToU8(
 		JSON.stringify({
 			format: PROJECT_FORMAT,
@@ -399,13 +415,14 @@ export async function exportProject(opts = {}) {
 			assets,
 			folders,
 			items,
+			...(chatRows.length ? { chats: chatRows } : {}),
 			// what this file could NOT carry, so the other end can say so too.
 			// 21-I5: `omittedVersions` is the other kind — versions this file could carry
 			// and was told not to. Additive; a reader that does not know the key sees the
 			// pruned counts exactly as before.
 			// 21-I4: `omittedScenes` is the THIRD kind — project scenes that are simply
 			// not in this folder. Recorded so the file itself says it is a slice.
-			skipped: { scenes: skippedScenes, assets: skippedAssets, omittedVersions, omittedScenes }
+			skipped: { scenes: skippedScenes, assets: skippedAssets, omittedVersions, omittedScenes, ...(deviceChatTotal ? { deviceChats: deviceChatsLeftOut } : {}) }
 		})
 	);
 	return {
@@ -418,7 +435,9 @@ export async function exportProject(opts = {}) {
 		skippedAssets,
 		omittedVersions,
 		omittedScenes,
-		privateChats
+		privateChats,
+		deviceChats: chatRows.length,
+		deviceChatsLeftOut
 	};
 }
 
@@ -656,7 +675,10 @@ export async function downloadProject(opts = {}) {
 			return null;
 		}
 	}
-	const result = await exportProject({ folderId: opts.folderId ?? null });
+	// chat-export-s2: Save options > A project (.tp) includes > Assistant and agent chats (OFF by default)
+	const { tpChats, tpChatIds } = readSaveOptions();
+	const deviceChats = await import('./chat/chatSaves.js').then((m) => m.deviceChatsForProject(tpChats, tpChatIds)).catch(() => undefined);
+	const result = await exportProject({ folderId: opts.folderId ?? null, ...(deviceChats ? { deviceChats } : {}) });
 	// zipSync's Uint8Array is typed over ArrayBufferLike; BlobPart wants ArrayBuffer
 	const blob = new Blob([/** @type {BlobPart} */ (result.bytes)], { type: containerType('.tp') });
 	const a = document.createElement('a');
@@ -697,7 +719,10 @@ export async function downloadProject(opts = {}) {
 			// 56 C10: the fourth fact — chats are private unless switched to "Include when publishing"
 			(result.privateChats
 				? ' — ' + plural(result.privateChats, 'private AI chat') + ' left out'
-				: '')
+				: '') +
+			// chat-export-s2: Assistant chats kept on this device — carried only when Save options says so
+			(result.deviceChats ? ' — ' + plural(result.deviceChats, 'Assistant chat') + ' included' : '') +
+			(result.deviceChatsLeftOut ? ' — ' + plural(result.deviceChatsLeftOut, 'Assistant chat') + ' left out' : '')
 	);
 	return result;
 }

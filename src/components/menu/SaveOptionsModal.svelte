@@ -13,6 +13,7 @@
 	import SettingRow from '../ui/SettingRow.svelte';
 	import Segmented from '../ui/Segmented.svelte';
 	import Toggle from '../ui/Toggle.svelte';
+	import Checkbox from '../ui/Checkbox.svelte';
 	import Button from '../ui/Button.svelte';
 	import { get } from 'svelte/store';
 	import { saveOptions, saveOptionsOpen, setSaveOptions, visibleFormat, SAVE_FORMATS, EXPORT_PRESET_OPTIONS } from '$lib/saveOptions';
@@ -27,6 +28,23 @@
 		if (open && !wasOpen) draft = { ...get(saveOptions) };
 		wasOpen = open;
 	});
+
+	// chat-export-s2: the Assistant chats this device holds, for the "pick" list (read when the dialog opens)
+	/** @type {{id: string, title: string}[]} */
+	let deviceChats = $state([]);
+	$effect(() => {
+		if ($saveOptionsOpen) void import('$lib/chat/chatSaves.js').then((m) => m.listDeviceChats()).then((l) => (deviceChats = l)).catch(() => {});
+	});
+	const CHAT_MODES = [
+		{ value: 'none', label: 'None', title: 'The .tp carries no Assistant or agent chats' },
+		{ value: 'pick', label: 'Pick', title: 'Choose which chats go in the .tp' },
+		{ value: 'all', label: 'All', title: 'Every Assistant and agent chat on this device' }
+	];
+	/** @param {string} id @param {boolean} on */
+	function pickChat(id, on) {
+		const ids = draft.tpChatIds.filter((x) => x !== id);
+		edit({ tpChatIds: on ? [...ids, id] : ids });
+	}
 
 	const formats = $derived(
 		SAVE_FORMATS.filter((f) => (f.value === 'gltf' ? draft.showGltf : f.value === 'json' ? draft.showJson : true)).map((f) => ({
@@ -98,6 +116,21 @@
 			<SettingRow id="row-tp-project-versions" label="Scene version history" description="Every kept version of every scene. Off exports each scene's current version only.">
 				<Toggle id="tp-project-versions" label="Scene version history" checked={draft.tpProjectVersions} onchange={(v) => edit({ tpProjectVersions: v })} />
 			</SettingRow>
+			<SettingRow id="row-tp-chats" label="Assistant and agent chats" description="Chats kept on this device (History). Off by default; the .tp says how many it left out." wide>
+				<Segmented id="tp-chats" label="Assistant and agent chats" options={CHAT_MODES} value={draft.tpChats} onchange={(v) => edit({ tpChats: /** @type {any} */ (v) })} />
+			</SettingRow>
+			{#if draft.tpChats === 'pick'}
+				<div id="tp-chats-list" class="so-pick">
+					{#each deviceChats as c (c.id)}
+						<label class="so-pick-row">
+							<Checkbox id={'tp-chat-' + c.id} label={c.title} checked={draft.tpChatIds.includes(c.id)} onchange={(v) => pickChat(c.id, v)} />
+							<span>{c.title}</span>
+						</label>
+					{:else}
+						<p class="so-pick-empty">No Assistant chats on this device yet.</p>
+					{/each}
+				</div>
+			{/if}
 		</Section>
 		<Section variant="card" label="More formats">
 			<SettingRow id="row-show-gltf" label="Offer GLTF" description="Exports the selection for other tools — not a way to keep your work.">
@@ -115,6 +148,23 @@
 </ModalDialog>
 
 <style>
+	.so-pick {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		max-height: 12rem;
+		overflow-y: auto;
+		padding: var(--space-2) var(--space-3);
+	}
+	.so-pick-row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.so-pick-empty {
+		margin: 0;
+		opacity: 0.7;
+	}
 	.so-body {
 		display: flex;
 		flex-direction: column;

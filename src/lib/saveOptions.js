@@ -10,7 +10,7 @@ import { safeStorage } from './safeStorage';
 // 56 C13 (addendum 2026-10-28f): "When several libraries are open" — Ask (default) / Save the active one / Save all I can
 import { normalizeSaveMany, SAVE_MANY_KEY } from './sessionVolumeCore';
 
-/** @typedef {{format: string, showGltf: boolean, showJson: boolean, tpAssets: boolean, tpPacks: boolean, tpFlow: boolean, tpProjectVersions: boolean, exportPreset: 'full' | 'quest', saveMany: 'ask' | 'active' | 'all', bakeConstraints: boolean}} SaveOptions */
+/** @typedef {{format: string, showGltf: boolean, showJson: boolean, tpAssets: boolean, tpPacks: boolean, tpFlow: boolean, tpProjectVersions: boolean, tpChats: 'none' | 'all' | 'pick', tpChatIds: string[], exportPreset: 'full' | 'quest', saveMany: 'ask' | 'active' | 'all', bakeConstraints: boolean}} SaveOptions */
 
 /** 46 P3: the export presets a GLTF / .tpscene save (and the Publish / Export bundle) is made with.
  * `exportPreset` is the LAST CHOICE, remembered on this device. */
@@ -43,6 +43,21 @@ function readBool(key, dflt) {
 	return v === null ? dflt : v === 'true';
 }
 
+/** chat-export-s2: which Assistant chats (device-only, History) a .tp carries; absent = none @param {unknown} v @returns {'none' | 'all' | 'pick'} */
+export function normalizeTpChats(v) {
+	return v === 'all' || v === 'pick' ? v : 'none';
+}
+
+/** @param {unknown} raw a stored JSON list of chat ids @returns {string[]} */
+function readIds(raw) {
+	try {
+		const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
+		return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 200) : [];
+	} catch {
+		return [];
+	}
+}
+
 /** @returns {SaveOptions} */
 export function readSaveOptions() {
 	const showJson = readBool('showJsonFormat', false);
@@ -56,6 +71,8 @@ export function readSaveOptions() {
 		tpPacks: readBool('tpscenePacks', false),
 		tpFlow: readBool('tpsceneFlow', true),
 		tpProjectVersions: readBool('tpProjectVersions', true),
+		tpChats: normalizeTpChats(typeof localStorage !== 'undefined' ? safeStorage.getItem('tpProjectChats') : null),
+		tpChatIds: readIds(typeof localStorage !== 'undefined' ? safeStorage.getItem('tpProjectChatIds') : null),
 		exportPreset: (typeof localStorage !== 'undefined' ? safeStorage.getItem('exportPreset') : null) === 'quest' ? 'quest' : 'full',
 		// absent (every device before 56) = Ask, the default — no migration step
 		saveMany: normalizeSaveMany(typeof localStorage !== 'undefined' ? safeStorage.getItem(SAVE_MANY_KEY) : null),
@@ -84,6 +101,10 @@ export function setSaveOptions(patch) {
 	safeStorage.setItem('tpscenePacks', String(next.tpPacks));
 	safeStorage.setItem('tpsceneFlow', String(next.tpFlow));
 	safeStorage.setItem('tpProjectVersions', String(next.tpProjectVersions));
+	next.tpChats = normalizeTpChats(next.tpChats);
+	next.tpChatIds = readIds(next.tpChatIds);
+	safeStorage.setItem('tpProjectChats', next.tpChats);
+	safeStorage.setItem('tpProjectChatIds', JSON.stringify(next.tpChatIds));
 	next.exportPreset = next.exportPreset === 'quest' ? 'quest' : 'full';
 	safeStorage.setItem('exportPreset', next.exportPreset);
 	next.saveMany = normalizeSaveMany(next.saveMany);

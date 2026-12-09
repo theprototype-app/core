@@ -88,9 +88,11 @@ h.run(async () => {
 		h.check(!byName.error && (byName.errors ?? []).length === 0, '2. the name given as the graph is read as the button\'s uuid and accepted: ' + short(byName));
 		const wired = () =>
 			A.page.evaluate(
-				async ([g, b]) => {
-					const F = await import('/src/stores/flowStore.js');
-					const graph = F.graphOf(g);
+				([g, b]) => {
+					// the test facade, not a /src import: a built site has no /src path (1.98.0 production check)
+					let all = null;
+					window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))();
+					const graph = all?.[g] ?? null;
 					return (graph?.edges ?? []).some((e) => e.target === b && (e.targetHandle ?? '') === 'hit');
 				},
 				[btn, bid]

@@ -3,7 +3,7 @@ import * as core from '../../src/lib/ai/panelsCore.js';
 import { planStep, ARRANGE_MAX } from '../../src/lib/ai/showLayout.js';
 import { registerSection, findSection, sectionList, sectionsIn, scopeOf } from '../../src/lib/inspectorSections.js';
 import { PERSON_AI_TOOLS } from '../../src/lib/ai/personTools.js';
-import { CONNECTOR_BRIEF } from '../../tools/agent/src/listingBriefs.js';
+import { TOOL_BRIEF } from '../../src/lib/agent/toolBriefs.js';
 
 // 107b L1 (roadmap 107 part 2, Layouts and docking): the arrange planner reads every step before anything moves,
 // and the Inspector's sections answer by their own label inside the Inspector only.
@@ -88,7 +88,10 @@ describe('107b L1 the listing', () => {
 		for (const f of ['moves', 'section', 'filter']) expect(s.parameters.properties[f]).toBeTruthy();
 		expect(s.description).toMatch(/all or nothing/);
 		expect(s.description).toMatch(/Lock layout/);
-		expect(CONNECTOR_BRIEF.show).toMatch(/arrange = several moves in ONE call and ONE Back/);
-		expect(CONNECTOR_BRIEF.show).toMatch(/needs their click/);
+		// 2.0 AGEN-03: the listed text names the action and the call that answers its rules; the rules are the full text's
+		expect(TOOL_BRIEF.show).toMatch(/\| arrange \|/);
+		expect(TOOL_BRIEF.show).toMatch(/what_can_you_do \{"tool": "show", "action": /);
+		expect(s.description).toMatch(/arrange = several moves in ONE call and ONE Back/);
+		expect(s.description).toMatch(/needs their click/);
 	});
 });

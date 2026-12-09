@@ -68,7 +68,7 @@ describe('listedTool', () => {
 
 	it('anything that is not a tool comes back as it is', () => {
 		expect(listedTool(null)).toBe(null);
-		expect(listedTools(undefined)).toEqual([]);
+		expect(listedTools(/** @type {any} */ (undefined))).toEqual([]);
 	});
 });
 

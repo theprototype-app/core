@@ -38,6 +38,7 @@ function commitSha(): string {
 // fix-export-files: TP_BOOT_CHUNKS=0 builds the old split (an A/B lever, not a mode anyone ships)
 // @ts-ignore -- same node-types caveat
 const bootChunks = process.env.TP_BOOT_CHUNKS === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').bootChunkGroups;
+const lazyLeafGroup = process.env.TP_BOOT_CHUNKS === '0' || process.env.TP_LAZY_LEAVES === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').lazyLeafGroup;
 
 // The guardThrelteXr transform plugin (Cardboard/gaze `stores[handedness]` crash in
 // @threlte/xr 1.0.0-next.15) was DELETED with the 1.6 stable upgrade: the package's
@@ -411,6 +412,8 @@ export default defineConfig({
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
 						...(bootChunks ? bootChunks() : []),
+						// 20-file-diet (EDIT-10): the tiny lazy leaves one module loads ride ONE file per importer (classifyLazyLeaves); lowest group
+						...(lazyLeafGroup ? [lazyLeafGroup()] : []),
 						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
 						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
 						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.

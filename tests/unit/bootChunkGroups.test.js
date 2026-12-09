@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { classifyBootModules, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
+const { classifyBootModules, classifyLazyLeaves, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
 
 const N = (n) => `/r/.svelte-kit/generated/build/client-optimized/nodes/${n}.js`;
 const START = '/r/node_modules/@sveltejs/kit/src/runtime/client/entry.js';
@@ -359,5 +359,26 @@ describe('player primes: one list for the build and play-entry', () => {
 		const decls = src.split('\n').filter((l) => /\bRUNTIME_PRIMES\s*=/.test(l));
 		expect(decls).toHaveLength(1);
 		expect(decls[0]).toMatch(/require\(['"]\.\.\/\.\.\/scripts\/boot-chunk-groups\.cjs['"]\)\.runtimePrimesPattern\(\)/);
+	});
+});
+
+// 20-file-diet (EDIT-10): tiny lazy leaves of ONE importer share one file
+describe('classifyLazyLeaves', () => {
+	const X = '/r/src/lib/hooks.js';
+	const mod = (imports = [], dynamicImports = [], size = 300, isEntry = false) => ({ imports, dynamicImports, isEntry, size });
+	const g = (extra) => ({ modules: new Map(Object.entries({ [X]: mod([], ['/r/src/a.js', '/r/src/b.js', '/r/src/c.js']), '/r/src/a.js': mod(), '/r/src/b.js': mod(), '/r/src/c.js': mod([], [], 9000), ...extra })) });
+	it('groups the small single-importer siblings, not the big one', () => {
+		const n = classifyLazyLeaves(g(), new Map());
+		expect(n.get('/r/src/a.js')).toBe(n.get('/r/src/b.js'));
+		expect(n.has('/r/src/c.js')).toBe(false);
+		expect(n.has(X)).toBe(false);
+	});
+	it('leaves a lone leaf, a statically imported leaf and boot code alone', () => {
+		expect(classifyLazyLeaves(g(), new Map([['/r/src/a.js', 'boot']])).size).toBe(0);
+		expect(classifyLazyLeaves(g({ '/r/src/z.js': mod(['/r/src/b.js']) }), new Map()).has('/r/src/b.js')).toBe(false);
+	});
+	it('never takes ?raw, node_modules or an entry', () => {
+		const q = { modules: new Map([[X, mod([], ['/r/src/a.js?raw', '/r/node_modules/p/i.js', '/r/src/e.js'])], ['/r/src/a.js?raw', mod()], ['/r/node_modules/p/i.js', mod()], ['/r/src/e.js', mod([], [], 300, true)]]) };
+		expect(classifyLazyLeaves(q, new Map()).size).toBe(0);
 	});
 });

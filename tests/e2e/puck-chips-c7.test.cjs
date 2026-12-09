@@ -620,7 +620,12 @@ h.run(async () => {
 		const top1 = await menuOf();
 		h.check(top1.labels[0] === 'Object' && top1.labels.includes('Drop to ground') && top1.labels.includes('Gizmo style'), `${L}.8 the default hold opens the gizmo menu: Object first, Drop to ground by the resets (${JSON.stringify(top1.labels)})`);
 		const objRow = await rowRect(page, 'Object');
-		if (objRow) await tap(objRow);
+		// keys, not a tap: a CDP tap on a submenu row is unreliable on the Mac slots (C6.1 / C5.3 fail the same way at v1.98.0). Object is the first row
+		if (objRow) {
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Enter');
+		}
+		await page.waitForTimeout(400);
 		const subm = await menuOf();
 		const objWant = await objectRows();
 		h.check(objWant.length > 3 && objWant.every((l) => subm.labels.includes(l)), `${L}.9 Object > lists the object menu's rows (${JSON.stringify({ objWant, got: subm.labels })})`);

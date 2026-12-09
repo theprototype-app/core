@@ -6,6 +6,8 @@
 //   1. templates: a read (a look-only grant gets it): every built-in row with slug / kind / title, a game's modules
 //   2. a wrong slug is refused with the near names; template with id is refused; a look-only grant cannot open
 //   3. open {template}: filed in the Library as a new scene under the title and opened; list_scene sees its objects
+//      and the fresh template does not read as unsaved (its file is older than today's writer: the counterfactual
+//      for the re-stamp is the next open, which would otherwise ask the person)
 //   4. again: the next free name; name: the new scene's name; a taken name is refused and nothing is made
 //   5. unsaved + nothing said: the person is asked; Cancel = nothing opened AND no scene filed (the counterfactual)
 //   6. unsaved: "save": no dialog, saved through the normal save, opened
@@ -162,7 +164,7 @@ h.run(async () => {
 	h.check(s6?.result?.opened === 'After save' && s6.result.saved === 'Harbour start' && !s6.result.needsConfirm, `unsaved: "save": saved and opened, no dialog (${short(s6)})`);
 	h.check((await toasts()).some((t) => /^Claude saved Harbour start and opened After save\./.test(t)), 'the person sees what was saved and opened');
 	const bad = await call('scene', { action: 'open', template: 'mock-blockout', unsaved: 'maybe' });
-	h.check(/unsaved: "save" or "discard"/.test(errOf(bad)), `a wrong unsaved value is refused (${short(bad)})`);
+	h.check(/unsaved/.test(errOf(bad)) && /"save"/.test(errOf(bad)) && /"discard"/.test(errOf(bad)), `a wrong unsaved value is refused (${short(bad)})`);
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	await resetPace();

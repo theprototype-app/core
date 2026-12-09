@@ -542,8 +542,9 @@ function findTemplate(rows, want) {
  * Make a scene file and open it, with the unsaved-changes rule: `new` and `open {template}`. The file is made by
  * `target` only once the person said yes (or nothing needed asking), so a No leaves no scene behind.
  * @param {any} a @param {string} by @param {string | undefined} owner
- * @param {{summary: string, lead: string, go: string, target: () => Promise<any>, extra?: Record<string, any>}} q
- *   `lead`: the question's first sentence; `go`: the yes button when nothing is unsaved; `extra`: added to the answer
+ * @param {{summary: string, lead: string, go: string, target: () => Promise<any>, extra?: Record<string, any>, settle?: (t: any) => Promise<void>}} q
+ *   `lead`: the question's first sentence; `go`: the yes button when nothing is unsaved; `extra`: added to the answer;
+ *   `settle`: runs once the new scene is open
  */
 async function makeAndOpen(a, by, owner, q) {
 	const refused = switchRefusal();
@@ -552,7 +553,11 @@ async function makeAndOpen(a, by, owner, q) {
 	if (busy) return fail(busy, { refused: true, busy: true });
 	const now = await current();
 	/** @param {any} r @param {any} t */
-	const answer = (r, t) => ('error' in r ? r : { ...r, created: t.name, ...(q.extra ?? {}) });
+	const answer = async (r, t) => {
+		if ('error' in r) return r;
+		if (q.settle) await q.settle(t);
+		return { ...r, created: t.name, ...(q.extra ?? {}) };
+	};
 	const asks = others() > 0 || (now.unsaved && !(a.unsaved === 'save' || a.unsaved === 'discard'));
 	if (asks)
 		return askPerson('scene', a, {
@@ -583,6 +588,22 @@ async function makeAndOpen(a, by, owner, q) {
 	const t = await q.target();
 	if ('error' in t) return fail(t.error);
 	return answer(await doSwitch(t, now.unsaved ? a.unsaved : 'none', by), t);
+}
+
+/**
+ * A template's file was written by an older build, and the scene it loads to serializes differently today (measured
+ * on the bundled Level Blockout: `objects` only, the newer writer's extra material fields). The dirty check would
+ * read that as unsaved work the moment the template opened, and the next open would ask the person about changes
+ * nobody made. Nothing of theirs is unsaved, so the signature is re-stamped from what is on screen
+ * (applySceneRenames' rule: the signature is content identity). @param {{name: string}} t
+ */
+async function restampOpened(t) {
+	const { currentLevel, liveSceneSignature } = await import('../levels');
+	const at = /** @type {any} */ (get(currentLevel));
+	if (at?.name !== t.name || typeof at.signature !== 'string') return;
+	try {
+		currentLevel.set({ ...at, signature: liveSceneSignature(at.name) });
+	} catch {}
 }
 
 /** `open {template}`: the template becomes a new Library scene, then that scene opens @param {any} a @param {string} by @param {string} [owner] */
@@ -625,6 +646,7 @@ async function openTemplate(a, by, owner) {
 		lead: by + ' wants to open the ' + kind + ' "' + entry.title + '" as a new scene "' + name + '".',
 		go: 'Open',
 		target,
+		settle: restampOpened,
 		extra: { template: entry.slug, kind, ...(entry.modules?.length ? { modules: entry.modules.map((/** @type {any} */ m) => m.id) } : {}) }
 	});
 }

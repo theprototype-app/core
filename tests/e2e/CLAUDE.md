@@ -181,7 +181,7 @@ Files: `tests/e2e/vr-hud.test.cjs:78`
 
 ## Vite HMR module identity: reach singletons through the debug hook
 Files: `src/lib/debugHooks.js:1`
-- A page-side `import('/src/lib/x.js')` can bind a second module instance once vite timestamps the app's copy (empty stores, false fails). Use the `window.__stores` debug hook; add a row to `$lib/debugHooks.js` when a test needs a new module.
+- A page-side `import('/src/lib/x.js')` can bind a second module instance once vite timestamps the app's copy (empty stores, false fails). Use the debug hook table through the test facade (`window.__tp.test.v1`, never `window.__stores`); add a row to `$lib/debugHooks.js` when a test needs a new module.
 
 ## A phone layout bug needs an isMobile context
 Files: `tests/e2e/toolbar-edit-positions.test.cjs:213`

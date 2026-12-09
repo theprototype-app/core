@@ -99,7 +99,7 @@ Files: `src/components/menu/Inspector.svelte:1189` (`material`), `src/components
 - Icon-only buttons need `aria-label` (an a11y warning counts against the baseline).
 - THREE object trees are not reactive: after mutating `.children` / `.userData` poke `objectsGroup.update(v=>v)`, and rendered components must derive from `$objectsGroup`, or a keyed each on the same ref does not re-render.
 - `$derived` compares with `===`: returning the same in-place-mutated THREE object never propagates. Return a fresh snapshot object per poke (the Inspector `material` derived is the reference); adding the store as a dependency alone does not fix it.
-- svelte-check baseline: 385 errors / 62 warnings. Hold it, ratchet it down when a change removes errors, and move the numbers hardcoded in the release.yml gate with it.
+- svelte-check baseline: the floor is `check-baseline.json` (errors and warnings), read only by `scripts/check-ratchet.cjs`; CI and the release gate both read it there. Hold it, and ratchet it down (`--update`) when a change removes errors. Never hardcode the numbers anywhere else.
 - Svelte 5.5x: an intentional one-time prop read takes `// svelte-ignore state_referenced_locally` (WindowShell is the reference); `<svelte:self>` is deprecated, use a self-import.
 
 ## Multi-code `svelte-ignore` needs commas; synthetic events must bubble

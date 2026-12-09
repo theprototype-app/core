@@ -60,11 +60,11 @@ Files: `src/lib/chunkReload.js:34` (`retryImport`), `src/lib/confirmDialog.js:37
 - C3: a failed layout editor chunk calls `closeTouchLayoutEditor()`.
 - `playGuestGate.js` loads when this peer enters Play with a policy installed (`cloudHooks.playGuestPolicyInstalled`, or the policy arrives during Play), never on a message. Not loaded = dropped (no queue, no default allow); a failed load stays closed until the next Play; a Stop during the load means it never opens.
 - Not lazy on purpose: `exportView` (no await before the view), `playHere.js` (`registerEditorStart`), the drag-time frame maths.
-- Boot lines (`perf/boot-budget.json`): play 1730.0 KB, editor 2625.0 KB.
+- Boot lines: `maxJsGzBytes` per page (play, editor) in `perf/boot-budget.json`, held by `node scripts/boot-size.cjs --check` after a build. Read the numbers there; a raise goes in the same PR with a reason in `history`.
 - Tests hold or fail a chunk with CDP `Fetch`, not `page.route`. Suites: e2e `lazy-ui-held`, `gizmo-orientations` B0; vitest `playGuestLoad`.
 - Stale deploy: `chunkReload.noteStaleCode` uses `showInfoToast('stale-code', ...)`, a sticky card outside the 3-card cap, once per page, never an automatic reload. `diagnostics.toastsUncaught` gives a chunk-load failure (`CHUNK_LOAD_RE`) no error card; the error report still files it.
 - A lazy group (vite.config `priority: 50`) holds only modules nothing imports statically: one static import loads the whole group early. `node scripts/check-lazy-groups.cjs` (CI, after boot-size) fails on a group in a boot set or imported statically by a file not in its `ALLOWED` doors, and names the file.
 
 ## Prime a dynamically imported module before the first click
 Files: `src/components/menu/Inspector.svelte`
-- Both carve entry points import `carveActions` on demand (no static edge into history's subtree); the Inspector primes the import while a road is selected (the moduleSDK idiom). Why: a cold fetch measured ~1.2s in dev, which looks like a dead button and lets a 900ms test wait pass with nothing run.
+- Both carve entry points import `flattenActions` on demand (no static edge into history's subtree); the Inspector primes the import while a road is selected (the moduleSDK idiom). Why: a cold fetch measured ~1.2s in dev, which looks like a dead button and lets a 900ms test wait pass with nothing run.

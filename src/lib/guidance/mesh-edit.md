@@ -210,7 +210,7 @@ Files: `src/lib/faceEditState.js:165`, `src/lib/meshEdit.js:84`, `src/lib/terrai
 
 ## One cap can hide another: `vrFaceCap` gates `enterFaceEdit`
 Files: `src/lib/faceEditState.js:35` (`vrFaceCap`), `src/lib/faceEdit.js:5620` (`enterFaceEdit`)
-- `vrFaceCap` (1000 triangles, Settings, VR) is the tighter gate; raising the commit ceiling does not make a dense GLB face-editable.
+- `vrFaceCap` (default `VR_FACE_CAP` = 2500 triangles in `src/lib/faceEditState.js`; Settings, VR) is the tighter gate; raising the commit ceiling does not make a dense GLB face-editable.
 - A suite must check the session opened. Why: on a 19k-triangle sphere it did not, and "no preview was streamed" passed vacuously.
 
 ## Screen gesture to geometry: weld per edge, correct for perspective

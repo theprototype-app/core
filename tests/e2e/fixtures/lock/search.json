@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-08T15:30:08.610Z",
+	"recordedAt": "2026-12-09T16:55:06.952Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -553,7 +553,7 @@
 		"Move (translate)": {
 			"rows": [
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP"
+				"Move (translate): in the viewport PiP"
 			],
 			"sections": [
 				"Shortcuts"
@@ -571,8 +571,8 @@
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Theme",
 				"World grab snapping"
 			],
@@ -589,9 +589,9 @@
 				"Grab style",
 				"Phone selection toolbar",
 				"Pivot point",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Theme",
 				"UI scale",
 				"World grab snapping"
@@ -603,9 +603,9 @@
 				"VR"
 			]
 		},
-		"Move (grab) — same as 1": {
+		"Move (grab): same as 1": {
 			"rows": [
-				"Move (grab) — same as 1"
+				"Move (grab): same as 1"
 			],
 			"sections": [
 				"Shortcuts"
@@ -748,9 +748,9 @@
 				"Shortcuts"
 			]
 		},
-		"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points": {
+		"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points": {
 			"rows": [
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points"
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points"
 			],
 			"sections": [
 				"Shortcuts"
@@ -1148,15 +1148,15 @@
 		"Add a node at the cursor (search)": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space"
+				"Add a node at the cursor (search): Space"
 			],
 			"sections": [
 				"Shortcuts"
 			]
 		},
-		"Add a node at the cursor (search) — Space": {
+		"Add a node at the cursor (search): Space": {
 			"rows": [
-				"Add a node at the cursor (search) — Space"
+				"Add a node at the cursor (search): Space"
 			],
 			"sections": [
 				"Shortcuts"
@@ -1228,8 +1228,8 @@
 				"Group the selection",
 				"Grow the selection (faces)",
 				"Invert the selection (any mode)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the selection follows the pointer",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Nudge the selection down",
 				"Nudge the selection down ×5",
@@ -3156,8 +3156,8 @@
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Theme",
 				"World grab snapping"
 			],
@@ -3496,7 +3496,7 @@
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
 				"Lift the toolbar above docked panels",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 				"Music",
 				"Object search in the right-click menu",
 				"Offer Enter VR in a headset browser",
@@ -3644,7 +3644,7 @@
 		"keyboard": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -3663,7 +3663,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -3690,7 +3690,7 @@
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
 				"Editor tour",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -3703,7 +3703,7 @@
 				"Fly down / up",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -3732,13 +3732,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -3759,7 +3759,7 @@
 				"Pen: remove the last point",
 				"Pinch zoom",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -3774,18 +3774,18 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Reverse trackpad pan",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4218,7 +4218,7 @@
 		"keys": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -4238,7 +4238,7 @@
 				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4263,7 +4263,7 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -4277,7 +4277,7 @@
 				"Fly down / up",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4304,13 +4304,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -4329,7 +4329,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4344,17 +4344,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4392,7 +4392,7 @@
 		"hotkey": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -4410,7 +4410,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4435,7 +4435,7 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -4448,7 +4448,7 @@
 				"Fly down / up",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4475,13 +4475,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -4500,7 +4500,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4515,17 +4515,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4560,7 +4560,7 @@
 		"binding": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -4578,7 +4578,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4603,7 +4603,7 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -4616,7 +4616,7 @@
 				"Fly down / up",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4643,13 +4643,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor mouse",
@@ -4669,7 +4669,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4684,17 +4684,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -5028,7 +5028,7 @@
 				"Left sidebar: show / hide",
 				"Lift the corner buttons above docked panels",
 				"Lift the toolbar above docked panels",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 				"Move my view",
 				"Node editor mouse",
 				"Node editor opens",
@@ -5213,7 +5213,7 @@
 				"Dim the handles at rest",
 				"Download shared files automatically",
 				"Fly direction",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"GPU fluid",
 				"Ghost hands",
 				"Give tasks to my Assistant",
@@ -5634,11 +5634,11 @@
 			],
 			"scene look": [
 				"Baked light",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Scene look",
 				"Shader materials",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"baked light": [
 				"Baked light",
@@ -5707,7 +5707,7 @@
 				"Baked light",
 				"Camera",
 				"Orbit feel",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Play",
 				"Saved views",
 				"Scene look",
@@ -5718,20 +5718,20 @@
 				"Snapping",
 				"Start view",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"camera": [
 				"Baked light",
 				"Camera",
 				"Grid",
 				"Orbit feel",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Saved views",
 				"Scene look",
 				"Shader materials",
 				"Start view",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"grid": [
 				"Grid",
@@ -5778,12 +5778,12 @@
 			],
 			"material": [
 				"Baked light",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Physics",
 				"Scene look",
 				"Shader materials",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"intensity": [],
 			"water": [
@@ -5794,9 +5794,9 @@
 				"Level of detail"
 			],
 			"render": [
-				"Overrides — this device",
+				"Overrides (this device)",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"light": [
 				"Background",
@@ -5806,13 +5806,13 @@
 				"Fog",
 				"Level of detail",
 				"Lights",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Quality",
 				"Scene look",
 				"Shader materials",
 				"Sky image",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"sky": [
 				"Background",
@@ -5864,12 +5864,12 @@
 			],
 			"this device": [
 				"Music",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Quality",
 				"Scene track (shared)",
 				"This device",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"zz-no-match": []
 		}

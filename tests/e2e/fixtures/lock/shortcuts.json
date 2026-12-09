@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-25T18:42:41.710Z",
+	"recordedAt": "2026-12-09T16:56:09.412Z",
 	"registry": [
 		{
 			"id": "transform.move",
@@ -37,7 +37,7 @@
 			"defaultKeys": "G",
 			"group": "Transform",
 			"scope": "viewport",
-			"label": "Move (grab) — same as 1",
+			"label": "Move (grab): same as 1",
 			"kind": "action",
 			"when": false
 		},
@@ -47,7 +47,7 @@
 			"defaultKeys": "",
 			"group": "Transform",
 			"scope": "viewport",
-			"label": "Move now — the selection follows the pointer",
+			"label": "Move now: the selection follows the pointer",
 			"kind": "action",
 			"when": true
 		},
@@ -57,7 +57,7 @@
 			"defaultKeys": "",
 			"group": "Transform",
 			"scope": "viewport",
-			"label": "Rotate now — turns with the pointer",
+			"label": "Rotate now: turns with the pointer",
 			"kind": "action",
 			"when": true
 		},
@@ -67,7 +67,7 @@
 			"defaultKeys": "",
 			"group": "Transform",
 			"scope": "viewport",
-			"label": "Resize now — scales with the pointer",
+			"label": "Resize now: scales with the pointer",
 			"kind": "action",
 			"when": true
 		},
@@ -117,7 +117,7 @@
 			"defaultKeys": "",
 			"group": "UV editor",
 			"scope": "uv",
-			"label": "Move now (in the UV editor) — the selection follows the pointer",
+			"label": "Move now (in the UV editor): the selection follows the pointer",
 			"kind": "external",
 			"when": false
 		},
@@ -247,7 +247,7 @@
 			"defaultKeys": "F6",
 			"group": "Navigation",
 			"scope": "global",
-			"label": "Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+			"label": "Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 			"kind": "fixed",
 			"when": false
 		},
@@ -357,7 +357,7 @@
 			"defaultKeys": "Tab",
 			"group": "Objects",
 			"scope": "viewport",
-			"label": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+			"label": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 			"kind": "action",
 			"when": true
 		},
@@ -657,7 +657,7 @@
 			"defaultKeys": "Ctrl+Shift+Enter",
 			"group": "Scene",
 			"scope": "global",
-			"label": "Play here — start from the editor camera",
+			"label": "Play here: start from the editor camera",
 			"kind": "action",
 			"when": false
 		},
@@ -707,7 +707,7 @@
 			"defaultKeys": "Ctrl+Space",
 			"group": "View",
 			"scope": "global",
-			"label": "Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+			"label": "Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 			"kind": "action",
 			"when": false
 		},
@@ -727,7 +727,7 @@
 			"defaultKeys": "W",
 			"group": "Viewport picture-in-picture",
 			"scope": "pip",
-			"label": "Move (translate) — in the viewport PiP",
+			"label": "Move (translate): in the viewport PiP",
 			"kind": "action",
 			"when": true
 		},
@@ -737,7 +737,7 @@
 			"defaultKeys": "E",
 			"group": "Viewport picture-in-picture",
 			"scope": "pip",
-			"label": "Rotate — in the viewport PiP",
+			"label": "Rotate: in the viewport PiP",
 			"kind": "action",
 			"when": true
 		},
@@ -747,7 +747,7 @@
 			"defaultKeys": "R",
 			"group": "Viewport picture-in-picture",
 			"scope": "pip",
-			"label": "Scale — in the viewport PiP",
+			"label": "Scale: in the viewport PiP",
 			"kind": "action",
 			"when": true
 		},
@@ -977,7 +977,7 @@
 			"defaultKeys": "",
 			"group": "Mesh edit",
 			"scope": "mesh",
-			"label": "Move now — the picked vertices / edges / faces follow the pointer",
+			"label": "Move now: the picked vertices / edges / faces follow the pointer",
 			"kind": "external",
 			"when": false
 		},
@@ -1047,7 +1047,7 @@
 			"defaultKeys": "Space",
 			"group": "Node editor",
 			"scope": "nodes",
-			"label": "Add a node at the cursor (search) — Space",
+			"label": "Add a node at the cursor (search): Space",
 			"kind": "action",
 			"when": true
 		},
@@ -1377,7 +1377,7 @@
 			"defaultKeys": "Ctrl+K",
 			"group": "Help",
 			"scope": "global",
-			"label": "Command palette — search every command and setting",
+			"label": "Command palette: search every command and setting",
 			"kind": "action",
 			"when": false
 		},

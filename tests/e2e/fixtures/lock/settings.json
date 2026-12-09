@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-25T22:36:14.497Z",
+	"recordedAt": "2026-12-09T16:51:57.090Z",
 	"viewport": {
 		"width": 1440,
 		"height": 900
@@ -902,12 +902,12 @@
 							"state": "Reset",
 							"effects": {
 								"storage": {
-									"notifications": "notified: [\"Tours reset — each one shows again the first time it applies.\"]",
+									"notifications": "notified: [\"Tours reset. Each one shows again the first time it applies.\"]",
 									"tour.editor": null,
 									"tour.first-win": null
 								},
 								"stores": {
-									"a11yAnnounce.politeAnnouncement": "Tours reset — each one shows again the first time it applies.",
+									"a11yAnnounce.politeAnnouncement": "Tours reset. Each one shows again the first time it applies.",
 									"notifications": "<object>",
 									"notificationsUnread": "<changed>",
 									"toastStore": "<object>",
@@ -3496,12 +3496,12 @@
 					]
 				},
 				{
-					"name": "Move (grab) — same as 1",
+					"name": "Move (grab): same as 1",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Move (grab) — same as 1",
+							"label": "Rebind Move (grab): same as 1",
 							"where": "control",
 							"default": "G",
 							"disabled": false,
@@ -3521,12 +3521,12 @@
 					]
 				},
 				{
-					"name": "Move now — the selection follows the pointer",
+					"name": "Move now: the selection follows the pointer",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Move now — the selection follows the pointer",
+							"label": "Rebind Move now: the selection follows the pointer",
 							"where": "control",
 							"default": "Not set",
 							"disabled": false,
@@ -3546,12 +3546,12 @@
 					]
 				},
 				{
-					"name": "Rotate now — turns with the pointer",
+					"name": "Rotate now: turns with the pointer",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Rotate now — turns with the pointer",
+							"label": "Rebind Rotate now: turns with the pointer",
 							"where": "control",
 							"default": "Not set",
 							"disabled": false,
@@ -3571,12 +3571,12 @@
 					]
 				},
 				{
-					"name": "Resize now — scales with the pointer",
+					"name": "Resize now: scales with the pointer",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Resize now — scales with the pointer",
+							"label": "Rebind Resize now: scales with the pointer",
 							"where": "control",
 							"default": "Not set",
 							"disabled": false,
@@ -3696,12 +3696,12 @@
 					]
 				},
 				{
-					"name": "Move now (in the UV editor) — the selection follows the pointer",
+					"name": "Move now (in the UV editor): the selection follows the pointer",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Move now (in the UV editor) — the selection follows t",
+							"label": "Rebind Move now (in the UV editor): the selection follows th",
 							"where": "control",
 							"default": "Not set",
 							"disabled": false,
@@ -3987,7 +3987,7 @@
 					]
 				},
 				{
-					"name": "Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+					"name": "Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 					"controls": []
 				},
 				{
@@ -4295,7 +4295,7 @@
 					]
 				},
 				{
-					"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+					"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 					"controls": [
 						{
 							"kind": "button",
@@ -4845,12 +4845,12 @@
 					]
 				},
 				{
-					"name": "Play here — start from the editor camera",
+					"name": "Play here: start from the editor camera",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Play here — start from the editor camera",
+							"label": "Rebind Play here: start from the editor camera",
 							"where": "control",
 							"default": "Ctrl+Shift+Enter",
 							"disabled": false,
@@ -5049,12 +5049,12 @@
 					]
 				},
 				{
-					"name": "Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+					"name": "Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Focus mode — maximize the area under the pointer (the",
+							"label": "Rebind Focus mode: maximize the area under the pointer (the ",
 							"where": "control",
 							"default": "Ctrl+Space",
 							"disabled": false,
@@ -5078,12 +5078,12 @@
 					"controls": []
 				},
 				{
-					"name": "Move (translate) — in the viewport PiP",
+					"name": "Move (translate): in the viewport PiP",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Move (translate) — in the viewport PiP",
+							"label": "Rebind Move (translate): in the viewport PiP",
 							"where": "control",
 							"default": "W",
 							"disabled": false,
@@ -5103,12 +5103,12 @@
 					]
 				},
 				{
-					"name": "Rotate — in the viewport PiP",
+					"name": "Rotate: in the viewport PiP",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Rotate — in the viewport PiP",
+							"label": "Rebind Rotate: in the viewport PiP",
 							"where": "control",
 							"default": "E",
 							"disabled": false,
@@ -5128,12 +5128,12 @@
 					]
 				},
 				{
-					"name": "Scale — in the viewport PiP",
+					"name": "Scale: in the viewport PiP",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Scale — in the viewport PiP",
+							"label": "Rebind Scale: in the viewport PiP",
 							"where": "control",
 							"default": "R",
 							"disabled": false,
@@ -5682,12 +5682,12 @@
 					]
 				},
 				{
-					"name": "Move now — the picked vertices / edges / faces follow the pointer",
+					"name": "Move now: the picked vertices / edges / faces follow the pointer",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Move now — the picked vertices / edges / faces follow",
+							"label": "Rebind Move now: the picked vertices / edges / faces follow ",
 							"where": "control",
 							"default": "Not set",
 							"disabled": false,
@@ -5857,12 +5857,12 @@
 					]
 				},
 				{
-					"name": "Add a node at the cursor (search) — Space",
+					"name": "Add a node at the cursor (search): Space",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Add a node at the cursor (search) — Space",
+							"label": "Rebind Add a node at the cursor (search): Space",
 							"where": "control",
 							"default": "Space",
 							"disabled": false,
@@ -6682,12 +6682,12 @@
 					]
 				},
 				{
-					"name": "Command palette — search every command and setting",
+					"name": "Command palette: search every command and setting",
 					"controls": [
 						{
 							"kind": "button",
 							"id": "",
-							"label": "Rebind Command palette — search every command and setting",
+							"label": "Rebind Command palette: search every command and setting",
 							"where": "control",
 							"default": "Ctrl+K",
 							"disabled": false,
@@ -11477,11 +11477,11 @@
 							"state": true,
 							"effects": {
 								"storage": {
-									"notifications": "notified: [\"Passthrough on — takes effect on the next VR entry\"]",
+									"notifications": "notified: [\"Passthrough on. Takes effect on the next VR entry\"]",
 									"vrPassthrough": "true"
 								},
 								"stores": {
-									"a11yAnnounce.politeAnnouncement": "Passthrough on — takes effect on the next VR entry",
+									"a11yAnnounce.politeAnnouncement": "Passthrough on. Takes effect on the next VR entry",
 									"notifications": "<object>",
 									"notificationsUnread": "<changed>",
 									"vrPassthrough": true,
@@ -11496,7 +11496,7 @@
 							"scope": "device",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1795644571053_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1795644571053,\"kind\":\"action\"},{\"id\":\"n1795644581618_2\",\"text\":\"Tours reset — each one shows again the first time it applies.\",\"ts\":1795644581618,\"kind\":\"info\"},{\"id\":\"n1795644588368_3\",\"text\":\"Window positions reset\",\"ts\":1795644588368,\"kind\":\"info\"},{\"id\":\"n1795644665865_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1795644665865,\"kind\":\"info\"},{\"id\":\"n1795645132212_5\",\"text\":\"Line colors reset\",\"ts\":1795645132212,\"kind\":\"info\"},{\"id\":\"n1795645260158_6\",\"text\":\"Passthrough on — takes effect on the next VR entry\",\"ts\":1795645260158,\"kind\":\"info\"},{\"id\":\"n1795645260705_7\",\"text\":\"Passthrough off — takes effect on the next VR entry\",\"ts\":1795645260705,\"kind\":\"info\"}]",
+								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"}]",
 								"vrPassthrough": "false"
 							},
 							"exercise": "done"
@@ -12089,7 +12089,7 @@
 							"state": "Probe AR capabilities",
 							"effects": {
 								"storage": {
-									"arprobe-findings-v1": "[{\"step\":\"navigator.xr\",\"ok\":true,\"detail\":\"present\"},{\"step\":\"XRAnchor\",\"ok\":true,\"detail\":\"constructor present\"},{\"step\":\"XRAnchor.requestPersistentHandle\",\"ok\":false,\"detail\":\"absent — anchors would be session-only\"},{\"step\":\"XRSession.restorePersistentAnchor\",\"ok\":false,\"detail\":\"absent\"},{\"step\":\"XRSession.deletePersistentAnchor\",\"ok\":false,\"detail\":\"absent\"},{\"step\":\"XRSession.persistentAnchors\",\"ok\":false,\"detail\":\"not declared\"},{\"step\":\"stored handle\",\"ok\":false,\"detail\":\"none — this run only creates one (restart the browser, then run again to test restore)\"},{\"step\":\"isSessionSupported('immersive-ar')\",\"ok\":false,\"detail\":\"NOT supported\"},{\"step\":\"session\",\"ok\":false,\"detail\":\"NotSupportedError: The specified session configuration is not supported.\"},{\"step\":\"isSessionSupported('immersive-vr')\",\"ok\":false,\"detail\":\"NOT supported\"}]"
+									"arprobe-findings-v1": "[{\"step\":\"navigator.xr\",\"ok\":true,\"detail\":\"present\"},{\"step\":\"XRAnchor\",\"ok\":true,\"detail\":\"constructor present\"},{\"step\":\"XRAnchor.requestPersistentHandle\",\"ok\":false,\"detail\":\"absent: anchors would be session-only\"},{\"step\":\"XRSession.restorePersistentAnchor\",\"ok\":false,\"detail\":\"absent\"},{\"step\":\"XRSession.deletePersistentAnchor\",\"ok\":false,\"detail\":\"absent\"},{\"step\":\"XRSession.persistentAnchors\",\"ok\":false,\"detail\":\"not declared\"},{\"step\":\"stored handle\",\"ok\":false,\"detail\":\"none: this run only creates one (restart the browser, then run again to test restore)\"},{\"step\":\"isSessionSupported('immersive-ar')\",\"ok\":false,\"detail\":\"NOT supported\"},{\"step\":\"session\",\"ok\":false,\"detail\":\"NotSupportedError: The specified session configuration is not supported.\"},{\"step\":\"isSessionSupported('immersive-vr')\",\"ok\":false,\"detail\":\"NOT supported\"}]"
 								},
 								"stores": {},
 								"html": [],
@@ -12398,7 +12398,7 @@
 							"scope": "shared",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1795644571053_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1795644571053,\"kind\":\"action\"},{\"id\":\"n1795644581618_2\",\"text\":\"Tours reset — each one shows again the first time it applies.\",\"ts\":1795644581618,\"kind\":\"info\"},{\"id\":\"n1795644588368_3\",\"text\":\"Window positions reset\",\"ts\":1795644588368,\"kind\":\"info\"},{\"id\":\"n1795644665865_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1795644665865,\"kind\":\"info\"},{\"id\":\"n1795645132212_5\",\"text\":\"Line colors reset\",\"ts\":1795645132212,\"kind\":\"info\"},{\"id\":\"n1795645260158_6\",\"text\":\"Passthrough on — takes effect on the next VR entry\",\"ts\":1795645260158,\"kind\":\"info\"},{\"id\":\"n1795645260705_7\",\"text\":\"Passthrough off — takes effect on the next VR entry\",\"ts\":1795645260705,\"kind\":\"info\"},{\"id\":\"n1795645264241_8\",\"text\":\"VR panel positions reset\",\"ts\":1795645264241,\"kind\":\"info\"},{\"id\":\"n1795645284091_9\",\"text\":\"Colocated — room room-b2b82\",\"ts\":1795645284091,\"kind\":\"info\"},{\"id\":\"n1795645312688_10\",\"text\":\"This room locks an object only while someone is editing it\",\"ts\":1795645312688,\"kind\":\"info\"},{\"id\":\"n1795645313238_11\",\"text\":\"This room locks an object while someone has it selected\",\"ts\":1795645313238,\"kind\":\"info\"}]"
+								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"},{\"id\":\"n1796833966867_8\",\"text\":\"VR panel positions reset\",\"ts\":1796833966867,\"kind\":\"info\"},{\"id\":\"n1796833988839_9\",\"text\":\"Colocated: room room-bc1e2\",\"ts\":1796833988839,\"kind\":\"info\"},{\"id\":\"n1796834030282_10\",\"text\":\"This room locks an object only while someone is editing it\",\"ts\":1796834030282,\"kind\":\"info\"},{\"id\":\"n1796834030864_11\",\"text\":\"This room locks an object while someone has it selected\",\"ts\":1796834030864,\"kind\":\"info\"}]"
 							},
 							"exercise": "done"
 						}
@@ -12707,10 +12707,10 @@
 							"state": "Apply",
 							"effects": {
 								"storage": {
-									"notifications": "notified: [\"Connected to self-hosted — your session id is unchanged.\"]"
+									"notifications": "notified: [\"Connected to self-hosted. Your session id is unchanged.\"]"
 								},
 								"stores": {
-									"a11yAnnounce.politeAnnouncement": "Connected to self-hosted — your session id is unchanged.",
+									"a11yAnnounce.politeAnnouncement": "Connected to self-hosted. Your session id is unchanged.",
 									"notifications": "<object>",
 									"notificationsUnread": "<changed>"
 								},
@@ -13861,7 +13861,7 @@
 				]
 			},
 			{
-				"name": "Move (grab) — same as 1",
+				"name": "Move (grab): same as 1",
 				"controls": [
 					{
 						"kind": "button",
@@ -13871,7 +13871,7 @@
 				]
 			},
 			{
-				"name": "Move now — the selection follows the pointer",
+				"name": "Move now: the selection follows the pointer",
 				"controls": [
 					{
 						"kind": "button",
@@ -13881,7 +13881,7 @@
 				]
 			},
 			{
-				"name": "Rotate now — turns with the pointer",
+				"name": "Rotate now: turns with the pointer",
 				"controls": [
 					{
 						"kind": "button",
@@ -13891,7 +13891,7 @@
 				]
 			},
 			{
-				"name": "Resize now — scales with the pointer",
+				"name": "Resize now: scales with the pointer",
 				"controls": [
 					{
 						"kind": "button",
@@ -13941,7 +13941,7 @@
 				]
 			},
 			{
-				"name": "Move now (in the UV editor) — the selection follows the pointer",
+				"name": "Move now (in the UV editor): the selection follows the pointer",
 				"controls": [
 					{
 						"kind": "button",
@@ -14067,7 +14067,7 @@
 				]
 			},
 			{
-				"name": "Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"name": "Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 				"controls": []
 			},
 			{
@@ -14195,7 +14195,7 @@
 				]
 			},
 			{
-				"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"controls": [
 					{
 						"kind": "button",
@@ -14415,7 +14415,7 @@
 				]
 			},
 			{
-				"name": "Play here — start from the editor camera",
+				"name": "Play here: start from the editor camera",
 				"controls": [
 					{
 						"kind": "button",
@@ -14499,7 +14499,7 @@
 				]
 			},
 			{
-				"name": "Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"name": "Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"controls": [
 					{
 						"kind": "button",
@@ -14513,7 +14513,7 @@
 				"controls": []
 			},
 			{
-				"name": "Move (translate) — in the viewport PiP",
+				"name": "Move (translate): in the viewport PiP",
 				"controls": [
 					{
 						"kind": "button",
@@ -14523,7 +14523,7 @@
 				]
 			},
 			{
-				"name": "Rotate — in the viewport PiP",
+				"name": "Rotate: in the viewport PiP",
 				"controls": [
 					{
 						"kind": "button",
@@ -14533,7 +14533,7 @@
 				]
 			},
 			{
-				"name": "Scale — in the viewport PiP",
+				"name": "Scale: in the viewport PiP",
 				"controls": [
 					{
 						"kind": "button",
@@ -14757,7 +14757,7 @@
 				]
 			},
 			{
-				"name": "Move now — the picked vertices / edges / faces follow the pointer",
+				"name": "Move now: the picked vertices / edges / faces follow the pointer",
 				"controls": [
 					{
 						"kind": "button",
@@ -14827,7 +14827,7 @@
 				]
 			},
 			{
-				"name": "Add a node at the cursor (search) — Space",
+				"name": "Add a node at the cursor (search): Space",
 				"controls": [
 					{
 						"kind": "button",
@@ -15157,7 +15157,7 @@
 				]
 			},
 			{
-				"name": "Command palette — search every command and setting",
+				"name": "Command palette: search every command and setting",
 				"controls": [
 					{
 						"kind": "button",

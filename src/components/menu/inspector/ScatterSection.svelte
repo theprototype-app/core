@@ -177,7 +177,7 @@
 					<ThemedSelect
 						id={`terrain-scatter-add-${s.id}`}
 						class="min-w-0"
-						title="Mix another model into this set — a primitive, a Library model, a pack item, a prefab (its look) or the brush's current source"
+						title="Mix another model into this set: a primitive, a Library model, a pack item, a prefab (its look) or the brush's current source"
 						placeholder={preparing === s.id ? 'Preparing…' : 'Add a model to the mix…'}
 						clip={false}
 						items={notInSet(s)}
@@ -237,7 +237,7 @@
 		<p id="terrain-scatter-total" class="text-[length:var(--fs-badge)] text-text-muted">{total} of {MAX_INSTANCES} instances</p>
 	{:else}
 		<p class="text-[length:var(--fs-badge)] text-text-muted">
-			{terrain ? 'No scattered models yet.' : 'Scatter models over this object’s surface — they move, turn and scale with it.'}
+			{terrain ? 'No scattered models yet.' : 'Scatter models over this object’s surface. They move, turn and scale with it.'}
 		</p>
 	{/if}
 	<div class="flex flex-wrap gap-2">

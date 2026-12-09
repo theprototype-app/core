@@ -118,7 +118,7 @@
 	<SettingRow
 		id="row-import-compress"
 		label="Compress textures (KTX2)"
-		description="The GPU holds a Basis-compressed copy — about a sixth of the memory. Saves and peers still get an ordinary picture."
+		description="The GPU holds a Basis-compressed copy, about a sixth of the memory. Saves and peers still get an ordinary picture."
 	>
 		<Toggle
 			id="import-compress"

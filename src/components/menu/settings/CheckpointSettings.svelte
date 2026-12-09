@@ -24,7 +24,7 @@
 		<Toggle id="checkpoints-auto" label="Keep automatic checkpoints" bind:checked={$autoCheckpoints} />
 	</SettingRow>
 	<!-- 50-window (C2) -->
-	<SettingRow id="row-checkpoints-large" label="Auto checkpoints on large scenes" description="Off: a very large scene (over the budget meter's desktop line for triangles or texture memory) skips automatic checkpoints — each one copies the whole scene. Named checkpoints always work.">
+	<SettingRow id="row-checkpoints-large" label="Auto checkpoints on large scenes" description="Off: a very large scene (over the budget meter's desktop line for triangles or texture memory) skips automatic checkpoints, since each one copies the whole scene. Named checkpoints always work.">
 		<Toggle id="checkpoints-auto-large" label="Auto checkpoints on large scenes" bind:checked={$autoCheckpointsLarge} disabled={!$autoCheckpoints} />
 	</SettingRow>
 	<SettingRow id="row-checkpoints-every" label="Automatic checkpoint every" description="The shortest gap between two automatic checkpoints." wide>

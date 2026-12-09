@@ -106,7 +106,7 @@
 	const FORMATS = [
 		{ id: 'stl', label: 'STL', tip: 'Binary STL (1): one mesh in millimetres that every slicer reads. No colour.' },
 		{ id: '3mf', label: '3MF', tip: '3MF (2): millimetres, one object per part with its colour, for multi-colour printers and modern slicers.' },
-		{ id: 'usdz', label: 'USDZ (AR)', tip: 'USDZ (3): for AR Quick Look on iPhone and iPad — place it in your room. Textures capped at 2048 px.' }
+		{ id: 'usdz', label: 'USDZ (AR)', tip: 'USDZ (3): for AR Quick Look on iPhone and iPad. Place it in your room. Textures capped at 2048 px.' }
 	];
 </script>
 

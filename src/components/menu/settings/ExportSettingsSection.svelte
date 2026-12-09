@@ -49,7 +49,7 @@
 	</SettingRow>
 	<!-- 46 P3: the deferred "Compress textures" row became the export PRESET — one choice for this
 	     bundle's scene, a Scene (.tpscene) save and a GLTF export, remembered on this device -->
-	<SettingRow id="row-export-optimize" label="Optimize for" description="For Quest / web: KTX2-compressed textures at most 2048 px and an LOD chain — a smaller download and a fraction of the GPU memory on a headset." wide>
+	<SettingRow id="row-export-optimize" label="Optimize for" description="For Quest / web: KTX2-compressed textures at most 2048 px and an LOD chain. A smaller download and a fraction of the GPU memory on a headset." wide>
 		<Segmented id="export-optimize" label="Optimize for" options={EXPORT_PRESET_OPTIONS} value={$saveOptions.exportPreset} onchange={(v) => setSaveOptions({ exportPreset: /** @type {any} */ (v) })} />
 	</SettingRow>
 </div>

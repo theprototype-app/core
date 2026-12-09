@@ -124,7 +124,7 @@
 	{#if $nonLatinLayoutSeen && !layoutLabels}
 		<!-- 24-A1: the browser cannot tell us the printed labels, but a keydown already showed a
 		     non-Latin layout — say how letters resolve -->
-		<p id="shortcut-layout-note" class="sc-note">Letter shortcuts use the physical key position on this layout — the key where the letter sits on a QWERTY keyboard.</p>
+		<p id="shortcut-layout-note" class="sc-note">Letter shortcuts use the physical key position on this layout: the key where the letter sits on a QWERTY keyboard.</p>
 	{/if}
 	<!-- 103 H5: the keymap preset + the two fly prefs, a LAZY card (the boot rule: the preset tables
 	     load only when this page or a stored preset needs them) -->

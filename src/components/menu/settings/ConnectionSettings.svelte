@@ -54,7 +54,7 @@
 		applyingServer = true;
 		const ok = await p.switchServer(null);
 		applyingServer = false;
-		if (ok) showToast('Connected to ' + ($peerServerStatus?.label ?? 'the peer server') + ' — your session id is unchanged.');
+		if (ok) showToast('Connected to ' + ($peerServerStatus?.label ?? 'the peer server') + '. Your session id is unchanged.');
 	}
 	/** @param {any} v */
 	function setPeerMode(v) {

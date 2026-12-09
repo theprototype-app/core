@@ -94,7 +94,7 @@
 			</div>
 			{#if !rig.ok}
 				<p id="character-missing" class="text-ink-warn">
-					Not a full humanoid yet — missing {rig.missingText}. Fix the map in Skeleton…
+					Not a full humanoid yet: missing {rig.missingText}. Fix the map in Skeleton…
 				</p>
 			{/if}
 			{#if rig.clips.length}

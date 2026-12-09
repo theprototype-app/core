@@ -37,7 +37,7 @@
 				</label>
 			{/each}
 			{#if !rows.length}
-				<p class="text-text-faint">No fill and no stroke — set Fill or Stroke above.</p>
+				<p class="text-text-faint">No fill and no stroke. Set Fill or Stroke above.</p>
 			{/if}
 		</div>
 		<UiButton

@@ -87,7 +87,7 @@
 	<InsToggle id="game-menus-pause" checked={pauseOn} {disabled} onchange={(e) => setGameMenus({ pause: { on: e.currentTarget.checked } })}>
 		The menu pauses the game
 	</InsToggle>
-	<p class="text-[length:var(--fs-desc)] text-text-muted">Only when nobody else is playing — a shared game keeps running for the others.</p>
+	<p class="text-[length:var(--fs-desc)] text-text-muted">Only when nobody else is playing. A shared game keeps running for the others.</p>
 
 	<InsToggle id="game-menus-saves" checked={savesOn} {disabled} onchange={(e) => setGameMenus({ saves: e.currentTarget.checked ? { on: true } : null })}>
 		Three save slots

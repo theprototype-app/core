@@ -156,13 +156,13 @@
 		<SettingRow id="row-scene-shadow-quality" label="Scene shadow quality" description="What the open scene asks for, for everyone: Off, Basic, Soft or Far. Set in Configure Scene ▸ Lights; this device draws it within the cap above.">
 			<Button id="open-scene-shadow-quality" size="sm" variant="outline" text="Open" title="Configure Scene ▸ Lights ▸ Shadow quality" onclick={() => { settingsOpen.set(false); openSceneSection('Lights'); }} />
 		</SettingRow>
-		<SettingRow id="row-auto-quality" label="Reduce quality when the scene is heavy" description="Below 30 frames a second, drops shadows, then resolution, then effects — and gives them back.">
+		<SettingRow id="row-auto-quality" label="Reduce quality when the scene is heavy" description="Below 30 frames a second, drops shadows, then resolution, then effects, and gives them back.">
 			<Toggle id="auto-quality" label="Reduce quality when the scene is heavy" bind:checked={$autoQuality} />
 		</SettingRow>
 		<SettingRow id="row-lod" label="Simplify distant models" description="Draws a lighter version of a dense model when it is far away. The scene itself never changes.">
 			<Toggle id="lod-enabled" label="Simplify distant models" bind:checked={$lodEnabled} />
 		</SettingRow>
-		<SettingRow id="row-kit-instancing" label="Draw repeated kit pieces together" description="Every copy of one pack piece is drawn in one go — what keeps a kit level inside a headset’s budget.">
+		<SettingRow id="row-kit-instancing" label="Draw repeated kit pieces together" description="Every copy of one pack piece is drawn in one go. That is what keeps a kit level inside a headset’s budget.">
 			<Toggle id="kit-instancing" label="Draw repeated kit pieces together" bind:checked={$kitInstancingEnabled} />
 		</SettingRow>
 		<ScatterDetailSetting />
@@ -206,7 +206,7 @@
 		<SettingRow id="row-autosave" label="Autosave" description="Keeps a copy of your work on this device, offered back after a crash or reload.">
 			<Toggle id="autosave" label="Autosave" bind:checked={$autosaveEnabled} />
 		</SettingRow>
-		<SettingRow id="row-auto-restore" label="Auto-restore on load" description="Restores that copy at startup instead of asking — only into an empty scene.">
+		<SettingRow id="row-auto-restore" label="Auto-restore on load" description="Restores that copy at startup instead of asking, and only into an empty scene.">
 			<Toggle id="auto-restore" label="Auto-restore on load" bind:checked={$autoRestoreEnabled} />
 		</SettingRow>
 		<CheckpointSettings />
@@ -240,7 +240,7 @@
 		<SettingRow id="row-dup-shader" label="Carry shader graph" description="A copy of a shader-driven object gets its own graph to edit.">
 			<Toggle id="dup-carry-shader" label="Carry shader graph" bind:checked={$duplicateCarriesShader} />
 		</SettingRow>
-		<SettingRow id="row-share-materials" label="Share materials" badge="Shared" description="A copy and its original share one material, so an edit to either changes both — for everyone.">
+		<SettingRow id="row-share-materials" label="Share materials" badge="Shared" description="A copy and its original share one material, so an edit to either changes both, for everyone.">
 			<Toggle id="share-materials" label="Share materials" bind:checked={$shareDuplicatedMaterials} />
 		</SettingRow>
 	</Section>

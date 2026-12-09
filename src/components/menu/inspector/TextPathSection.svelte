@@ -219,7 +219,7 @@
 					class="tp-seg-btn"
 					aria-pressed={solid}
 					disabled={!block}
-					title={block ? 'Solid 3D letters with depth and a bevel' : 'Solid text cannot follow a path — set Follows to None first'}
+					title={block ? 'Solid 3D letters with depth and a bevel' : 'Solid text cannot follow a path. Set Follows to None first'}
 					onclick={() => setMode('extruded')}>Solid</button
 				>
 			</span>
@@ -249,7 +249,7 @@
 				<p id="text-font-noembed" class="text-[length:var(--fs-badge)] text-warn-text">This font’s licence does not allow embedding it: exporting a game that uses it will warn you.</p>
 			{/if}
 			<div class="flex flex-wrap items-center gap-2">
-				<label class="ui-chip cursor-pointer text-text-2" title="A TTF, OTF, WOFF or WOFF2 file — it joins your Library and travels with the scene">
+				<label class="ui-chip cursor-pointer text-text-2" title="A TTF, OTF, WOFF or WOFF2 file. It joins your Library and travels with the scene">
 					<input id="text-font-upload" type="file" class="sr-only" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" disabled={fontBusy} onchange={onFontFile} />
 					Upload a font…
 				</label>
@@ -392,9 +392,9 @@
 			{#if r.path.kind === 'object'}
 				<p id="text-path-linked-note" class="text-[length:var(--fs-badge)] text-text-muted">
 					{#if linked}
-						Follows {linked.name} and moves with it — edit or move the {linked.kind.toLowerCase()} to reshape the text.
+						Follows {linked.name} and moves with it. Edit or move the {linked.kind.toLowerCase()} to reshape the text.
 					{:else}
-						Waiting for its path (deleted, or not arrived yet) — the letters sit on a straight line meanwhile.
+						Waiting for its path (deleted, or not arrived yet). The letters sit on a straight line meanwhile.
 					{/if}
 				</p>
 			{:else if r.path.kind === 'line'}

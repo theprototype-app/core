@@ -21,7 +21,7 @@
 			variant="outline"
 			icon="folder-input"
 			disabled={locked}
-			title="Pick a model file — this object keeps its place, name, links, flows, physics and behaviours (one undo)"
+			title="Pick a model file. This object keeps its place, name, links, flows, physics and behaviours (one undo)"
 			onclick={() => import('$lib/modelReplace').then((m) => m.pickReplacementFile(object.uuid))}>Replace model…</UiButton
 		>
 		<UiButton

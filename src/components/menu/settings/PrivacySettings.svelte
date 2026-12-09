@@ -57,13 +57,13 @@
 				keywords="crash telemetry privacy"
 			>
 				{#snippet desc()}
-					When something breaks, sends what went wrong — the error, where in the app, this app version, the device type and browser. No account, no IP address, no scene content. Up to five per visit.
+					When something breaks, sends what went wrong: the error, where in the app, this app version, the device type and browser. No account, no IP address, no scene content. Up to five per visit.
 					<a class="settings-link" href="/privacy" target="_blank" rel="noopener">Privacy</a>
 				{/snippet}
 				<Toggle id="send-error-reports" label="Send anonymous error reports" bind:checked={$errorReportsOn} />
 			</SettingRow>
 		{:else}
-			<SettingRow id="row-error-reports" label="Error reports" description="This build sends no error reports — nothing leaves this device." keywords="crash telemetry privacy" />
+			<SettingRow id="row-error-reports" label="Error reports" description="This build sends no error reports, so nothing leaves this device." keywords="crash telemetry privacy" />
 		{/if}
 	</Section>
 	<Section variant="card" label="Usage counts" badge="This device">
@@ -76,7 +76,7 @@
 				<Toggle id="send-usage-counts" label="Count my visits anonymously" bind:checked={$funnelOn} />
 			</SettingRow>
 		{:else}
-			<SettingRow id="row-usage-counts" label="Usage counts" description="This build counts nothing — nothing leaves this device." keywords="analytics telemetry privacy" />
+			<SettingRow id="row-usage-counts" label="Usage counts" description="This build counts nothing, so nothing leaves this device." keywords="analytics telemetry privacy" />
 		{/if}
 	</Section>
 </div>

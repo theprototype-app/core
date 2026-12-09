@@ -42,21 +42,21 @@
 		return pickCaptionEngine({ serverReady: serverOk });
 	});
 	const pickedText = $derived(
-		picked ? (picked.local ? `${picked.label} — on this device` : `your speech-to-text server (${$sttConfig.model})`) : 'nothing yet — install the Captions module or set up a speech-to-text server'
+		picked ? (picked.local ? `${picked.label} (on this device)` : `your speech-to-text server (${$sttConfig.model})`) : 'nothing yet. Install the Captions module or set up a speech-to-text server'
 	);
 
 	// 77 C3: who transcribes the session's voices right now, in words
 	const me = $derived(/** @type {any} */ ($peers)?.peer?.id ?? '');
 	const transcriberText = $derived(
 		!$transcriberId
-			? 'Nobody in the session can transcribe yet — a desktop with the Captions module installed does it.'
+			? 'Nobody in the session can transcribe yet. A desktop with the Captions module installed does it.'
 			: $transcriberId === me
 				? `This device transcribes for the session${$consentingSpeakers.length ? ` (${$consentingSpeakers.length} ${$consentingSpeakers.length === 1 ? 'voice' : 'voices'})` : ''}.`
 				: `${/** @type {any[]} */ ($userdata).find((u) => u[0] === $transcriberId)?.[1] || 'Another peer'} transcribes for the session.`
 	);
 	const TRANSCRIBE = [
 		{ value: 'auto', label: 'Auto', title: 'Volunteer when this is a desktop with the Captions module (audio stays on this device)' },
-		{ value: 'on', label: 'On', title: 'Volunteer with any engine — the speech-to-text server included (voices are sent to it)' },
+		{ value: 'on', label: 'On', title: 'Volunteer with any engine, the speech-to-text server included (voices are sent to it)' },
 		{ value: 'off', label: 'Off' }
 	];
 
@@ -104,7 +104,7 @@
 		<SettingRow
 			id="row-live-consent"
 			label="Let others caption my voice"
-			description="While on, what you say in voice chat is turned into text and shown to the session — under your avatar and at the bottom of the screen — and a CC mark shows beside your name. Off by default; turning it off stops it at once."
+			description="While on, what you say in voice chat is turned into text and shown to the session (under your avatar and at the bottom of the screen), and a CC mark shows beside your name. Off by default; turning it off stops it at once."
 			keywords="consent caption my voice live subtitles cc privacy"
 		>
 			<Toggle id="live-caption-consent" label="Let others caption my voice" bind:checked={$liveCaptionConsent} />

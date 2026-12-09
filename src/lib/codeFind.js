@@ -25,7 +25,7 @@ export function findPattern(query, opts = {}) {
 	try {
 		const re = new RegExp(body, opts.caseSensitive ? 'g' : 'gi');
 		// a pattern that matches the empty string would never advance
-		if (re.test('')) return { error: 'This pattern matches nothing at all — add a character' };
+		if (re.test('')) return { error: 'This pattern matches nothing at all. Add a character' };
 		re.lastIndex = 0;
 		return { re };
 	} catch (e) {

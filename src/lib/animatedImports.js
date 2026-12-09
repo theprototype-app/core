@@ -736,7 +736,7 @@ function noteBuiltBones(root) {
 	const v = Number(root?.userData?.builtBones?.v);
 	if (!(v > BUILT_BONES_KNOWN) || saidNewerBones) return;
 	saidNewerBones = true;
-	showToast('A skeleton in this scene was made with a newer version of theprototype.app — it is kept as it is, and may move differently here. Reload to update.');
+	showToast('A skeleton in this scene was made with a newer version of theprototype.app. It is kept as it is, and may move differently here. Reload to update.');
 }
 
 /**
@@ -1667,7 +1667,7 @@ export async function animatedImportsRestore(entries, replicate = true, live = (
 						showToast(
 							'Could not load "' +
 								(entry.animRef.item || entry.name || 'a pack piece') +
-								'" — its pack is unreachable.'
+								'": its pack is unreachable.'
 						);
 					}
 					throw error;

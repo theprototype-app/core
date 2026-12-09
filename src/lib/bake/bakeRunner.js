@@ -74,7 +74,7 @@ export function cancelBake() {
 	workers = [];
 	// a terminated worker never answers: settle every pending ask so runBake() returns `cancelled`
 	for (const fail of [...pending]) fail(new Error('cancelled'));
-	job({ running: false, phase: '', progress: 0, error: '', notes: ['Bake cancelled — nothing changed.'] });
+	job({ running: false, phase: '', progress: 0, error: '', notes: ['Bake cancelled. Nothing changed.'] });
 	return true;
 }
 

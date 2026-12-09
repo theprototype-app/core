@@ -137,7 +137,7 @@ export async function prepareFiles(files, room = MAX_ATTACHMENTS) {
 		if ('error' in r) errors.push(r.error);
 		else ready.push(r);
 	}
-	if (skipped) errors.push(`At most ${MAX_ATTACHMENTS} pictures per message — ${skipped} left out`);
+	if (skipped) errors.push(`At most ${MAX_ATTACHMENTS} pictures per message, ${skipped} left out`);
 	return { ready, errors };
 }
 

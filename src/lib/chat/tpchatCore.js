@@ -359,7 +359,7 @@ export function chatToMarkdown(doc, opts = {}) {
 		for (const img of m.images ?? []) {
 			const label = img.name || 'image';
 			if (inline && img.data) body.push('', '![' + label + '](data:' + img.mimeType + ';base64,' + img.data + ')');
-			else if (img.ref) body.push('', '_[picture: ' + label + ' — kept in the scene’s References]_');
+			else if (img.ref) body.push('', '_[picture: ' + label + ', kept in the scene’s References]_');
 			else body.push('', '_[picture: ' + label + (img.thumb ? ', thumbnail' : '') + ']_');
 		}
 		rows.push({ at: m.at, md: body.join('\n') });

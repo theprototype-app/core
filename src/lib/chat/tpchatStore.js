@@ -343,7 +343,7 @@ function bytesOf(b64) {
  */
 export async function keepImage(image, ctx = {}) {
 	if (viewer()) {
-		showToast('View-only — ask an editor to keep this picture.');
+		showToast('View-only. Ask an editor to keep this picture.');
 		return null;
 	}
 	const img = normalizeImage(image);

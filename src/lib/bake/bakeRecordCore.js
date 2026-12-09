@@ -58,7 +58,7 @@ export function bakeErrorText(message, tier, quality = 'normal') {
 	const bigger = quality !== 'high' && t.maxAtlas > t.atlas;
 	const steps = [];
 	if (bigger) steps.push('pick Quality ▸ High (a bigger lightmap) and bake again');
-	if (tier !== 'pc') steps.push('bake on a computer in this session — this device then shows the baked light too');
+	if (tier !== 'pc') steps.push('bake on a computer in this session, so this device then shows the baked light too');
 	else if (!bigger) steps.push('use fewer, larger objects (join small pieces together)');
 	return 'Too many objects for one lightmap on this device. To bake it, ' + steps.join(', or ') + '.';
 }

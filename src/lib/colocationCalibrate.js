@@ -223,7 +223,7 @@ export function samplePoint(pos) {
 		}
 	}
 	calibrating.set('aim');
-	showToast('Point set — now aim the controller along the agreed edge and pull the trigger');
+	showToast('Point set. Now aim the controller along the agreed edge and pull the trigger');
 	return true;
 }
 
@@ -238,13 +238,13 @@ export function sampleAim(dir) {
 	if (get(calibrating) !== 'aim' || !session?.point) return null;
 	const alignment = alignmentFromPointAim(session.point, dir);
 	if (!alignment) {
-		showToast('That aim is too vertical to give a heading — hold the controller level along the edge and pull the trigger again');
+		showToast('That aim is too vertical to give a heading. Hold the controller level along the edge and pull the trigger again');
 		return null;
 	}
 	const record = setRoomAlignment(alignment, { roomKey: session.roomKey, source: 'calibration' });
 	applyRoomAlignment();
 	endSession();
-	showToast('Colocated — room ' + (record?.roomKey ?? ''));
+	showToast('Colocated: room ' + (record?.roomKey ?? ''));
 	hapticPulse(0.4, 60);
 	return record;
 }
@@ -272,7 +272,7 @@ function endSession() {
 export function colocateHere(headPos, headQuat, opts = {}) {
 	const alignment = alignmentFromSpot(headPos, headQuat);
 	if (!alignment) {
-		showToast('Could not read a heading — look level and try again');
+		showToast('Could not read a heading. Look level and try again');
 		return null;
 	}
 	const key =
@@ -282,7 +282,7 @@ export function colocateHere(headPos, headQuat, opts = {}) {
 	if (get(calibrating)) endSession();
 	const record = setRoomAlignment(alignment, { roomKey: key, source: 'spot' });
 	applyRoomAlignment();
-	showToast('Colocated — room ' + (record?.roomKey ?? ''));
+	showToast('Colocated: room ' + (record?.roomKey ?? ''));
 	return record;
 }
 
@@ -315,7 +315,7 @@ export function stopColocation() {
 	const was = !!get(roomAlignment);
 	clearAlignment();
 	roomKey.set(null);
-	if (was) showToast('Colocation stopped — the world moves freely again');
+	if (was) showToast('Colocation stopped. The world moves freely again');
 }
 
 // ---- the colocated world-grab divert (plan option (a)) ------------------------
@@ -393,7 +393,7 @@ export function colocatedWorldGrab(grab) {
 	const next = colocatedGrabRig(grab.start, grab.now, grab.rig0);
 	if (Math.abs(next.stretch - 1) > 0.2 && Date.now() - scaleToastAt > 8000) {
 		scaleToastAt = Date.now();
-		showToast('World scale is locked 1:1 while colocated — Stop colocating to zoom');
+		showToast('World scale is locked 1:1 while colocated. Stop colocating to zoom');
 	}
 	const anchor = anchorFromRig(next, alignment);
 	if (anchor) setRoomAnchor(anchor);

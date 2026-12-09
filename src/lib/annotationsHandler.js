@@ -584,7 +584,7 @@ export function startNoteFollow(id) {
 	followingNote.set({ id });
 	showInfoToast(
 		FOLLOW_TOAST,
-		'Following note #' + noteNumber(id) + ' — the camera rides it as it moves (Esc to stop)',
+		'Following note #' + noteNumber(id) + ': the camera rides it as it moves (Esc to stop)',
 		[{ label: 'Stop following', action: () => stopNoteFollow() }],
 		() => stopNoteFollow()
 	);

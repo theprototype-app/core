@@ -110,7 +110,7 @@ function onVisibility() {
 			if (visible() || client?.state().phase !== 'connected') return;
 			view({ throttled: true });
 			// lands in the notification history, so the person sees it on their way back
-			showToast(who() + ': this tab has been in the background for a while, so the browser slows it down — ' + who() + '’s calls may lag and screenshots are refused. Bring the tab back to the front.');
+			showToast(who() + ': this tab has been in the background for a while, so the browser slows it down. ' + who() + '’s calls may lag and screenshots are refused. Bring the tab back to the front.');
 		}, HIDDEN_THROTTLE_MS);
 }
 

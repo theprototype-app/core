@@ -295,7 +295,7 @@ export function toggleCameraControl() {
 		scale: object.scale.toArray()
 	};
 	cameraPreview.set({ ...current, controlling: true });
-	showToast('Flying the camera — WASD to move, drag to look, Exit when done');
+	showToast('Flying the camera: WASD to move, drag to look, Exit when done');
 }
 
 /**

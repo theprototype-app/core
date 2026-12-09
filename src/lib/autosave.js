@@ -774,7 +774,7 @@ async function applyRestore(snapshot, offer = null) {
 			onCancel(() => {
 				void import('./commandsHandler.svelte').then((m) => m.sceneCommand('/clear all'));
 				if (offer) restoreAvailable.set(offer);
-				showToast('Stopped restoring — your last session is still saved; press Restore to try again.');
+				showToast('Stopped restoring. Your last session is still saved; press Restore to try again.');
 			});
 			const poke = throttledPoke(pokeScene);
 			beginSceneBatch();

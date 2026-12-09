@@ -347,7 +347,7 @@ export function drawAgentPanel(g, panel, opts = {}) {
 	g.fillRect(PAD, fy, W - PAD * 2, 2);
 	g.fillStyle = panel.live === false ? C.warn : C.dim;
 	g.font = '22px system-ui, sans-serif';
-	const note = panel.live === false ? panel.waiting || 'The agent is not here — changes wait for it' : 'Changes go to the agent; it answers with its tools';
+	const note = panel.live === false ? panel.waiting || 'The agent is not here. Changes wait for it' : 'Changes go to the agent; it answers with its tools';
 	g.fillText(fit(g, note, W - PAD * 2 - 260), PAD, fy + FOOT_H / 2);
 	if (layout.pages.length > 1) {
 		if (page > 0) button('page:prev', '▲', W - PAD - 250, fy + 12, 80, FOOT_H - 24);

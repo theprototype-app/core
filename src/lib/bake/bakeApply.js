@@ -195,7 +195,7 @@ async function applyNow(record) {
 	if (!newerNoticed && isNewerBakeRecord(record)) {
 		// 98-int (old-scene rule): drawn with what this build knows; the newer fields stay in the record
 		newerNoticed = true;
-		showToast('The baked light in this scene was made with a newer version of theprototype.app — it may look different here. Reload to update.');
+		showToast('The baked light in this scene was made with a newer version of theprototype.app. It may look different here. Reload to update.');
 	}
 	const choice = mapChoice(record, tier);
 	if (!choice) {

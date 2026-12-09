@@ -155,7 +155,7 @@ export async function autoCaption(seqId, opts = {}) {
 	if (!seq) return { added: 0, trackId: null, engine: null, failed: 0 };
 	const items = opts.itemIds ? opts.itemIds.map((id) => findItem(seq, id)?.item).filter((it) => it?.sound) : audioItemsOf(seq);
 	if (!items.length) {
-		showToast('Add an audio clip to the timeline first — captions are made from its speech');
+		showToast('Add an audio clip to the timeline first. Captions are made from its speech');
 		return { added: 0, trackId: null, engine: null, failed: 0 };
 	}
 	if (running.has(seqId)) return { added: 0, trackId: null, engine: null, failed: 0 };
@@ -253,6 +253,6 @@ export function importSubtitleText(seqId, trackId, text, fileName = '') {
  * @param {string} seqId @param {string|null} trackId @param {File} file
  */
 export async function importSubtitleFile(seqId, trackId, file) {
-	if (file.size > 2_000_000) return showToast('That subtitle file is over 2 MB — is it really an .srt or .vtt?');
+	if (file.size > 2_000_000) return showToast('That subtitle file is over 2 MB. Is it really an .srt or .vtt?');
 	return importSubtitleText(seqId, trackId, await file.text(), file.name);
 }

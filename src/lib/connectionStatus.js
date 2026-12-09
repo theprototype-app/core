@@ -25,7 +25,7 @@ export function connectionStatusOf(s) {
 	const peersWord = (/** @type {number} */ n) => n + ' peer' + (n === 1 ? '' : 's');
 	const server = s.retrying
 		? s.attempt >= GIVE_UP_ATTEMPTS
-			? "can't reach the peer server — still retrying"
+			? "can't reach the peer server, still retrying"
 			: 'reconnecting to the peer server…'
 		: '';
 	if (s.open > 0) {
@@ -33,7 +33,7 @@ export function connectionStatusOf(s) {
 		const who = s.hosting ? 'Hosting ' + peersWord(s.open) : 'Connected to ' + peersWord(s.open);
 		return { tone: 'connected', words: who + (server ? ' — ' + server : '') };
 	}
-	if (s.retrying && s.attempt >= GIVE_UP_ATTEMPTS) return { tone: 'failed', words: "Can't reach the peer server — still retrying" };
+	if (s.retrying && s.attempt >= GIVE_UP_ATTEMPTS) return { tone: 'failed', words: "Can't reach the peer server, still retrying" };
 	if (s.retrying) return { tone: 'connecting', words: 'Reconnecting to the peer server…' };
 	if (s.pending) return { tone: 'connecting', words: 'Connecting… waiting for ' + s.pending + ' to approve' };
 	if (!s.signalingOpen) return { tone: 'connecting', words: 'Connecting to the peer server…' };

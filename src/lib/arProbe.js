@@ -186,7 +186,7 @@ function xrSystem() {
 export async function probeSupport() {
 	resetFindings();
 	const xr = xrSystem();
-	add('navigator.xr', !!xr, xr ? 'present' : 'absent — this browser has no WebXR at all');
+	add('navigator.xr', !!xr, xr ? 'present' : 'absent: this browser has no WebXR at all');
 
 	const anchorProto = /** @type {any} */ (globalThis).XRAnchor?.prototype;
 	const sessionProto = /** @type {any} */ (globalThis).XRSession?.prototype;
@@ -194,14 +194,14 @@ export async function probeSupport() {
 	add(
 		'XRAnchor',
 		!!/** @type {any} */ (globalThis).XRAnchor,
-		/** @type {any} */ (globalThis).XRAnchor ? 'constructor present' : 'absent — no anchor module'
+		/** @type {any} */ (globalThis).XRAnchor ? 'constructor present' : 'absent: no anchor module'
 	);
 	add(
 		'XRAnchor.requestPersistentHandle',
 		typeof anchorProto?.requestPersistentHandle === 'function',
 		typeof anchorProto?.requestPersistentHandle === 'function'
-			? 'present — anchors can be persisted'
-			: 'absent — anchors would be session-only'
+			? 'present: anchors can be persisted'
+			: 'absent: anchors would be session-only'
 	);
 	add(
 		'XRSession.restorePersistentAnchor',
@@ -363,10 +363,10 @@ function runFrameLoop(session, refSpace, stored) {
 				if (pose) {
 					const p = pose.transform.position;
 					headPos = { x: p.x, y: p.y, z: p.z };
-					add('viewer pose', true, `available on frame ${frames} — head at ${fmt(headPos)}`);
+					add('viewer pose', true, `available on frame ${frames}, head at ${fmt(headPos)}`);
 					poseDone = true;
 				} else if (frames >= POSE_DEADLINE) {
-					add('viewer pose', false, `none after ${frames} frames — tracking never established`);
+					add('viewer pose', false, `none after ${frames} frames: tracking never established`);
 					poseDone = true;
 				}
 			}
@@ -414,8 +414,8 @@ function runFrameLoop(session, refSpace, stored) {
 						'restore delta',
 						Number.isFinite(d),
 						Number.isFinite(d)
-							? `now ${fmt(p)} vs persisted ${fmt(stored?.pose)} — delta ${d.toFixed(3)} m`
-							: `now ${fmt(p)} — no persisted pose to compare against`
+							? `now ${fmt(p)} vs persisted ${fmt(stored?.pose)}, delta ${d.toFixed(3)} m`
+							: `now ${fmt(p)}, no persisted pose to compare against`
 					);
 				} else if (frames >= ANCHOR_POSE_DEADLINE) {
 					restoreDeltaDone = true;
@@ -462,7 +462,7 @@ function runFrameLoop(session, refSpace, stored) {
 					const p = pose.transform.position;
 					createdPos = { x: p.x, y: p.y, z: p.z };
 					createPoseDone = true;
-					add('anchor pose', true, `anchorSpace resolves — anchor at ${fmt(createdPos)}`);
+					add('anchor pose', true, `anchorSpace resolves, anchor at ${fmt(createdPos)}`);
 				} else if (frames >= ANCHOR_POSE_DEADLINE) {
 					createPoseDone = true;
 					add('anchor pose', false, 'anchorSpace never resolved to a pose (keeping the requested position)');
@@ -474,7 +474,7 @@ function runFrameLoop(session, refSpace, stored) {
 				persistStarted = true;
 				if (typeof createdAnchor.requestPersistentHandle !== 'function') {
 					persistSettled = true;
-					add('anchor persist', false, 'anchor.requestPersistentHandle is not a function — no persistence');
+					add('anchor persist', false, 'anchor.requestPersistentHandle is not a function: no persistence');
 				} else {
 					try {
 						createdAnchor
@@ -485,7 +485,7 @@ function runFrameLoop(session, refSpace, stored) {
 								add(
 									'anchor persist',
 									true,
-									`handle ${short(handle)}${wrote ? '' : ' (localStorage write FAILED)'} — restart the browser and probe again`
+									`handle ${short(handle)}${wrote ? '' : ' (localStorage write FAILED)'}. Restart the browser and probe again`
 								);
 							})
 							.catch((/** @type {any} */ err) => {
@@ -522,7 +522,7 @@ function runFrameLoop(session, refSpace, stored) {
 export async function runArProbe() {
 	const xr = xrSystem();
 	if (!xr || typeof xr.requestSession !== 'function') {
-		add('session', false, 'navigator.xr.requestSession is unavailable — nothing to probe on this device');
+		add('session', false, 'navigator.xr.requestSession is unavailable: nothing to probe on this device');
 		return;
 	}
 	// read BEFORE the session exists: the create-and-persist step below overwrites this
@@ -533,7 +533,7 @@ export async function runArProbe() {
 		!!stored,
 		stored
 			? `handle ${short(stored.handle)} from ${ago(Date.now() - (stored.createdAt || 0))} ago at ${fmt(stored.pose)}`
-			: 'none — this run only creates one (restart the browser, then run again to test restore)'
+			: 'none: this run only creates one (restart the browser, then run again to test restore)'
 	);
 
 	probeRunning.set(true);
@@ -557,7 +557,7 @@ export async function runArProbe() {
 		// (b) what did we actually get
 		const enabled = /** @type {any} */ (session).enabledFeatures;
 		if (enabled === undefined) {
-			add('enabledFeatures', false, 'undefined on this build — cannot tell which features are on');
+			add('enabledFeatures', false, 'undefined on this build: cannot tell which features are on');
 		} else {
 			const list = Array.from(enabled || []).join(', ') || '(empty)';
 			add('enabledFeatures', true, list);
@@ -610,7 +610,7 @@ export async function clearProbeState() {
 		'cleared',
 		true,
 		stored
-			? `dropped stored handle ${short(stored.handle)} (the runtime may still hold the anchor — no session to delete it through)`
+			? `dropped stored handle ${short(stored.handle)} (the runtime may still hold the anchor: no session to delete it through)`
 			: 'nothing was stored'
 	);
 }

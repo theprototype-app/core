@@ -77,7 +77,7 @@ function announce(peerId, agent = true) {
 	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === peerId);
 	const name = String((row && row[1]) || '').trim().slice(0, 32);
 	const who = agent ? name || 'An AI agent' : name ? 'An AI app connected by ' + name : 'An AI app';
-	showToast(who + ' is building in this session — every step shows in the AI assistant.', [
+	showToast(who + ' is building in this session. Every step shows in the AI assistant.', [
 		{ label: 'Show', action: () => aiAssistantHidden.set('') }
 	]);
 }

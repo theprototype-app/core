@@ -175,7 +175,7 @@ export function problems(def) {
 	}
 	for (const n of inputsOf(def)) {
 		// the runtime's own events keep their names (`on.start` runs once when the behaviour starts)
-		if (RESERVED_INPUTS.includes(n)) out.push('input "' + n + '" is a built-in event name — call it e.g. "' + n + 'Pressed"');
+		if (RESERVED_INPUTS.includes(n)) out.push('input "' + n + '" is a built-in event name. Call it e.g. "' + n + 'Pressed"');
 		else if (typeof def.on?.[n] !== 'function') out.push('input "' + n + '" has no on.' + n + ' handler');
 	}
 	for (const [name, fn] of Object.entries(def.on ?? {})) if (typeof fn !== 'function') out.push('on.' + name + ' is not a function');

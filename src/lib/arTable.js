@@ -564,7 +564,7 @@ export function roomTap() {
 	}
 	const alignment = rt.roomA ? alignmentFromTwoPoints(rt.roomA, rt.hit) : null;
 	if (!alignment) {
-		patch({ note: `Too close to the first point — tap a point at least ${Math.round(MIN_TAP_SPAN * 100)} cm away along the edge` });
+		patch({ note: `Too close to the first point. Tap a point at least ${Math.round(MIN_TAP_SPAN * 100)} cm away along the edge` });
 		return 'too-close';
 	}
 	// the key is decided at the tap that joins: a headset that colocated meanwhile wins

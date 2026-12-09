@@ -6,6 +6,10 @@ import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidan
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
+// 2.0 AGEN-03: an app tool's short text is the app's own (a module that imports nothing)
+import { TOOL_BRIEF } from '../../../src/lib/agent/toolBriefs.js';
+import { TOOL_CAP, listedCatalogTools, listedBridgeTools, bridgeHelp, appTexts } from '../src/catalog.js';
+import { bridgeTools } from '../src/mcpTools.js';
 
 let pass = 0;
 let fail = 0;
@@ -384,7 +388,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const fineCo = fineBy.get('create_objects')?.inputSchema?.properties ?? {};
 		const fineAp = fineBy.get('animate_parts')?.inputSchema?.properties ?? {};
 		const lean = Object.fromEntries(['groups', 'rig', 'clip', 'onError'].map((k) => [k, co?.inputSchema?.properties?.[k]]));
-		const sentence = String(CONNECTOR_BRIEF.create_objects).match(/ A whole build in one call[^.]*\./)?.[0] ?? '';
+		const sentence = String(committed.listed?.create_objects?.description).match(/ A whole build in one call[^.]*\./)?.[0] ?? '';
 		console.log('     build-one-call: listed ' + (size(JSON.stringify(lean)) - 2 + size(sentence)) + ' bytes (fields ' + (size(JSON.stringify(lean)) - 2) + ' + sentence ' + size(sentence) + ')');
 		check('build-one-call: create_objects lists groups / rig / clip / onError lean, and the brief names the build', JSON.stringify(lean) === '{"groups":{"type":"array"},"rig":{"type":"array"},"clip":{"type":"object"},"onError":{"enum":["skip","stop","rollback"]}}' && co.description.includes(sentence.trim()) && /\[\{name, members, pivot\}\]/.test(sentence));
 		check('build-one-call: the fine rig items deep-equal rig set\'s constraint items', JSON.stringify(fineCo.rig?.items) === JSON.stringify(fineBy.get('rig')?.inputSchema?.properties?.constraints?.items) && !!fineCo.rig?.items?.properties?.target);
@@ -477,15 +481,15 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	})());
 	// 110 row 3: an ACTION_BRIEF key may also be family.action (its own line for a second action of a tool): that action exists
 	const isAction = (/** @type {string} */ n) => { const [fam, act] = n.split('.'); return !!act && !!(/** @type {any} */ (CONNECTOR_FAMILIES))[fam]?.actions?.[act]; };
-	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n) || isAction(n)));
-	// 107-int-2 (claude:9 Q6): a hand-written brief (listingBriefs.js) is pinned to the description it was written
+	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(TOOL_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n) || isAction(n)));
+	// 107-int-2 (claude:9 Q6): a hand-written brief (listingBriefs.js, and since 2.0 the app's toolBriefs.js) is pinned to the description it was written
 	// from. A tool's own description that changed while its brief did not = a stale listing: fix the brief, then
 	// refresh the pins with UPDATE_BRIEF_PINS=1 node test/catalog.test.mjs (it rewrites test/listing-brief-pins.json).
 	{
 		const PINS = new URL('./listing-brief-pins.json', import.meta.url);
 		const h = (/** @type {string} */ s) => createHash('sha256').update(String(s)).digest('hex').slice(0, 12);
 		const now = Object.fromEntries(
-			[...Object.entries(CONNECTOR_BRIEF), ...Object.entries(ACTION_BRIEF)].map(([n, b]) => [n, { description: h(own(fineBy.get(n) ?? { description: '' })), brief: h(String(b)) }])
+			[...Object.entries(CONNECTOR_BRIEF), ...Object.entries(TOOL_BRIEF), ...Object.entries(ACTION_BRIEF)].map(([n, b]) => [n, { description: h(own(fineBy.get(n) ?? { description: '' })), brief: h(String(b)) }])
 		);
 		if (process.env.UPDATE_BRIEF_PINS) fs.writeFileSync(PINS, JSON.stringify(now, null, '\t') + '\n');
 		const pins = JSON.parse(fs.readFileSync(PINS, 'utf8'));
@@ -519,7 +523,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		check('102b ' + label + ': show publish fills text only (no visibility, licence, contest, publish or unpublish field)', !['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish', 'confirmPublish'].some((k) => k in props) && ['title', 'summary', 'tags'].every((k) => k in props));
 		check('102b ' + label + ': the wording says the person presses Publish and Unpublish', /cannot publish, update or unpublish|Publish, update and Unpublish are the person/i.test(show?.description ?? ''));
 	}
-	check('102b: the listing brief says it too', /Unpublish are the person/i.test(CONNECTOR_BRIEF.show ?? ''));
+	check('102b: the short text the app lists says it too', /Unpublish are the person/i.test(committed.listed?.show?.description ?? ''));
 }
 
 // 113 (agents together): the connector listing carries files append + ifVersion and wait_for_edit {path}, no new name
@@ -532,11 +536,43 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113: the find detail is in the full text (what_can_you_do), not the listing', !/every node's code, the \.js files/.test(files.description));
 }
 
+// 2.0 AGEN-03 / AGEN-46: the list an agent is sent carries the app's short text; the full text is one help call away
+{
+	const bytes = (/** @type {any} */ t) => new TextEncoder().encode(JSON.stringify(t)).length;
+	const full = committed.tools;
+	const sent = listedCatalogTools(committed);
+	const fullBy = new Map(full.map((/** @type {any} */ t) => [t.name, t]));
+	const over = sent.filter((/** @type {any} */ t) => bytes(t) > TOOL_CAP).map((/** @type {any} */ t) => t.name + ' ' + bytes(t));
+	const total = (/** @type {any[]} */ l) => l.reduce((n, t) => n + bytes(t), 0);
+	console.log('     AGEN-03: the list a bridge sends: ' + sent.length + ' tools, ' + total(sent) + ' bytes (their full form ' + total(full) + '), heaviest ' + Math.max(...sent.map(bytes)) + ' (cap ' + TOOL_CAP + ')');
+	check('AGEN-03: no tool in the list is over ' + TOOL_CAP + ' bytes (over: ' + (over.join(', ') || 'none') + ')', over.length === 0);
+	check('AGEN-03: the cap check can fail: the full forms hold tools over it', full.filter((/** @type {any} */ t) => bytes(t) > TOOL_CAP).length >= 5);
+	check('AGEN-03: the catalog keeps every tool\'s full text and fields beside the listed form', sent.length === full.length && Object.keys(committed.listed).every((n) => fullBy.has(n) && bytes(fullBy.get(n)) > bytes(sent.find((/** @type {any} */ t) => t.name === n))));
+	check('AGEN-03: a listed form keeps the name, the title, the annotations and every top-level field', sent.every((/** @type {any} */ t) => { const f = fullBy.get(t.name); return t.title === f.title && JSON.stringify(t.annotations) === JSON.stringify(f.annotations) && JSON.stringify(Object.keys(t.inputSchema.properties ?? {})) === JSON.stringify(Object.keys(f.inputSchema.properties ?? {})) && JSON.stringify(t.inputSchema.required ?? []) === JSON.stringify(f.inputSchema.required ?? []); }));
+	check('AGEN-03: every shortened tool names the call that answers its full text', Object.entries(committed.listed).every(([n, t]) => /** @type {any} */ (t).description.includes('what_can_you_do {"tool": "' + n + '"')));
+	check('AGEN-03: consent sentences are in the listed form word for word', Object.entries(committed.listed).every(([n, t]) => consentSentences(fullBy.get(n).description).every((s) => /** @type {any} */ (t).description.includes(s))));
+	check('AGEN-03: every app brief is listed as written', Object.entries(TOOL_BRIEF).every(([n, b]) => committed.listed[n]?.description.startsWith(b)));
+	// the connector takes the app's text and keeps its own field diet
+	const conn = new Map(committed.connector.tools.map((/** @type {any} */ t) => [t.name, t]));
+	check('AGEN-46: the connector lists the app\'s short text for an app tool', Object.keys(TOOL_BRIEF).filter((n) => conn.has(n)).length >= 14 && Object.entries(TOOL_BRIEF).every(([n, b]) => !conn.has(n) || conn.get(n).description.startsWith(b)));
+	check('AGEN-46: the package writes briefs only for its own tools', JSON.stringify(Object.keys(CONNECTOR_BRIEF)) === JSON.stringify(HELPED) && !Object.keys(TOOL_BRIEF).some((n) => n in CONNECTOR_BRIEF));
+	check('AGEN-46: appTexts = the descriptions that differ', (() => { const m = appTexts([{ name: 'a', description: 'short' }, { name: 'b', description: 'same' }], [{ name: 'a', description: 'long' }, { name: 'b', description: 'same' }]); return m.size === 1 && m.get('a') === 'short'; })());
+	check('AGEN-46: a description that already names its help call is listed whole (a list that came from a page)', (() => { const d = 'x'.repeat(900) + ' More: ' + helpCall('long_one') + '.'; return listedTool(annotate({ name: 'long_one', description: d, inputSchema: { type: 'object', properties: {} } })).description === d; })());
+	// the bridge's own tools
+	const own = bridgeTools('browser');
+	const shown = listedBridgeTools(own);
+	const shot = shown.find((t) => t.name === 'screenshot');
+	const fullShot = own.find((t) => t.name === 'screenshot');
+	check('AGEN-03: the bridge lists its screenshot short and its other tools as they are', !!shot && !!fullShot && shot.description !== fullShot.description && shot.description.includes(helpCall('screenshot')) && shown.every((t, i) => t.name === 'screenshot' || t === own[i]));
+	const help = bridgeHelp({ tool: 'screenshot' }, own, shown);
+	check('AGEN-03: the bridge answers screenshot\'s full text itself, and leaves every other tool to the page', help?.help === fullShot?.description && help?.fields === fullShot?.inputSchema && bridgeHelp({ tool: 'status' }, own, shown) === null && bridgeHelp({ tool: 'create_objects' }, own, shown) === null && bridgeHelp({}, own, shown) === null);
+}
+
 // 114 (114-settings-map): every Settings row has one tier; the listing keeps one clause, the rows and tiers are one help call away
 {
 	const { toolHelp } = await import('../../../src/lib/agent/toolHelp.js');
 	const listedShow = committed.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
-	check('114: the listing says preference in one short clause, without the row examples', /preference = a Settings row by name; name \+ value changes it if its tier allows;/.test(listedShow.description) && !/quality, controls, gizmo, layout rows/.test(listedShow.description));
+	check('114: the listing says preference in one short clause, without the row examples', /preference \(a Settings row by name; name \+ value changes it if its tier allows\)/.test(listedShow.description) && !/quality, controls, gizmo, layout rows/.test(listedShow.description));
 	const help = toolHelp(committed.tools, { tool: 'show', action: 'preference' });
 	check('114: what_can_you_do {tool: "show", action: "preference"} answers the tiers and nothing of show\'s other actions', help.action === 'preference' && /^preference = one Settings row by name; every row has ONE tier: ask once/.test(help.help) && /prepare \(you fill it, a card asks the person, only their Apply changes it/.test(help.help) && /never \(refused by name with its reason/.test(help.help) && /5 nearest rows/.test(help.help) && !/back = |guide_marks = /.test(help.help) && !!help.fields?.properties?.value);
 	const whole = toolHelp(committed.tools, { tool: 'show' });
@@ -550,7 +586,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 {
 	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const show = cat.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
-	check('114: show\'s listing does not name the flagged "all" (the preference clause ends at the single change)', /changes it if its tier allows; publish = /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''));
+	check('114: show\'s listing does not name the flagged "all" (the preference clause ends at the single change)', /changes it if its tier allows\) \| publish /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''));
 	check('114: show still has the preference action and the name field, and no new tool name', show.inputSchema.properties.action.enum.includes('preference') && !!show.inputSchema.properties.name && !cat.connector.tools.some((/** @type {any} */ t) => /allow/i.test(t.name)));
 	const r = resolveFamilyCall(cat.connector.families, 'show', { action: 'preference', name: 'all' });
 	check('114: the agent package sends show {preference, name: "all"} as it is', r === null || (r.tool === 'show' && r.args.name === 'all' && r.args.action === 'preference'));

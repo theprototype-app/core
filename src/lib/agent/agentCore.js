@@ -14,6 +14,7 @@
 
 import { TP_AGENT_VERSION } from './contract.js';
 import { takeProfileGap, NOT_IN_PROFILE } from './toolFamilies.js';
+import { listedTools } from './toolListing.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 import { coerceArgs, textProblems, hasText, wrongInputHelp } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
@@ -358,10 +359,16 @@ export function createAgentCore(deps) {
 		}
 	}
 
-	function tools() {
+	/**
+	 * 2.0 AGEN-03: `tools()` is every tool with its full text and schema (what calls are checked against and what
+	 * what_can_you_do answers); `tools({listing: true})` is the list an agent is SENT: the short text and, for a
+	 * heavy tool, shorter field texts (toolListing.js).
+	 * @param {{listing?: boolean}} [opts]
+	 */
+	function tools(opts) {
 		const list = (deps.getTools() ?? []).filter((t) => !extra[toolName(t)]);
 		for (const [name, spec] of Object.entries(extra)) list.push({ type: 'function', function: { name, ...spec.schema } });
-		return list;
+		return opts?.listing ? listedTools(list) : list;
 	}
 
 	/** 1.2: the host-away state, or null @returns {any} */

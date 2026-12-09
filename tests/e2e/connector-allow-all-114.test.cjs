@@ -98,7 +98,7 @@ h.run(async () => {
 	const show = catalog.connector.tools.find((t) => t.name === 'show');
 	// 857 follow-up: the listing does not name it (the flag is off as shipped); the tab's preference list does, while it is on
 	// (1.94 union: the preference clause is 1.93's tier wording, 'name + value changes it if its tier allows')
-	h.check(/name \+ value changes it if its tier allows; publish = /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''), 'show\'s listing does not name the flagged `all` under preference');
+	h.check(/name \+ value changes it if its tier allows\) \| publish /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''), 'show\'s listing does not name the flagged `all` under preference');
 	const listOff = (await call('show', { action: 'preference' })).result;
 	h.check(/^Change one: /.test(listOff?.note ?? '') && !/"all"/.test(JSON.stringify(listOff ?? {})), 'flag off: the preference list says no word of `all`: ' + String(listOff?.note).slice(0, 120));
 	h.check(!catalog.connector.tools.some((t) => /allow/i.test(t.name)), 'no new tool name');

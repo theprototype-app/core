@@ -99,7 +99,8 @@ h.run(async () => {
 		const listed = JSON.parse(require('fs').readFileSync(path.join(agentDir, 'catalog.json'), 'utf8'));
 		const listedShot = listed.tools.find((/** @type {any} */ t) => t.name === 'screenshot');
 		h.check(/answer's `changed`/.test(listedShot?.description ?? '') && /answer's `changed`/.test(listed.instructions ?? ''), '1. the connector\'s screenshot text and instructions (catalog.json) carry the data-first line, naming changed');
-		h.check(String(listedShot?.description ?? '').startsWith(tool('screenshot')?.description ?? '?'), '1. … and the bridge\'s own screenshot text is that text\'s start (one source)');
+		// 2.0 AGEN-03: the bridge lists the short form (catalog.json `listed`); its full text is what_can_you_do's answer
+		h.check(String(listed.listed?.screenshot?.description ?? '').startsWith(tool('screenshot')?.description ?? '?'), '1. … and the bridge\'s own screenshot text is that text\'s start (one source)');
 
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {

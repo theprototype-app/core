@@ -1,0 +1,2 @@
+- Animation: keys on a part of an imported animated model (a lid, a wheel, a door) are still there after you save the scene and open it again, and they now reach everyone in the session. Before, they were lost at the next open, also when the connected AI had made them.
+- Animation: a model inside a group keeps the clips made for its parts after save and open, and a downloaded .tpscene now carries those clip files.

@@ -518,7 +518,7 @@ export async function armSaveIntoProject(name) {
 			if (at?.name !== scene || !at?.unsaved) return;
 			showInfoToast(
 				'save-into-project',
-				'"' + scene + '" is not part of your project yet — your edits live only in the autosave.',
+				'"' + scene + '" is not part of your project yet. Your edits live only in the autosave.',
 				[
 					{
 						label: 'Save into project',
@@ -862,7 +862,7 @@ export async function restoreSceneVersion(name, hash) {
 	const loaded = await travelToLevel(key, scene);
 	if (!loaded) return false;
 	hideOldVersions(scene);
-	showToast('Restored an earlier version of ' + scene + ' — peers can travel to it too.');
+	showToast('Restored an earlier version of ' + scene + '. Peers can travel to it too.');
 	return true;
 }
 
@@ -967,7 +967,7 @@ export function renameScene(from, to) {
 	if (a === b) return { ok: true, reason: 'same' };
 	// a change of CASE only is the same key to `sceneNameTaken` and a real rename to a person
 	if (a.toLowerCase() !== b.toLowerCase() && sceneNameTaken(b)) {
-		showToast('A scene called "' + b + '" already exists — choose another name');
+		showToast('A scene called "' + b + '" already exists. Choose another name');
 		return { ok: false, reason: 'taken' };
 	}
 	if (sceneEntry(a)) {
@@ -976,7 +976,7 @@ export function renameScene(from, to) {
 		else if (verdict !== 'ok') showToast('Could not rename "' + a + '" (' + verdict + ')');
 		if (verdict !== 'ok') return { ok: false, reason: verdict };
 		applySceneRenames();
-		showToast('Renamed "' + a + '" to "' + b + '" — its files follow');
+		showToast('Renamed "' + a + '" to "' + b + '". Its files follow');
 		return { ok: true, reason: 'project' };
 	}
 	const at = get(currentLevel);
@@ -1101,7 +1101,7 @@ export async function addSceneFromBytes(buffer, name, folderId = null, opts = {}
 	const scene = levelSceneName(name);
 	if (!scene) return null;
 	if (sceneNameTaken(scene)) {
-		showToast('A scene called "' + scene + '" already exists — choose another name');
+		showToast('A scene called "' + scene + '" already exists. Choose another name');
 		return null;
 	}
 	const bytes = await sceneCopyBytes(buffer, scene, { workspace: false });
@@ -1473,7 +1473,7 @@ async function announceSceneName(cameFrom, name, hash, opts) {
 	if (!here.length || !shared) return { told: 0, note: '' };
 	// the note is about SHARING and not about naming, so it rides every consented save
 	// made with company — a re-save publishes this version to the room just the same
-	const note = ' — shared with this session.';
+	const note = ', shared with this session.';
 	if (!wasUnnamed) return { told: 0, note };
 	try {
 		/** @type {any} */

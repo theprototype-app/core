@@ -371,7 +371,7 @@ export function dissolveEdges(om, pairs, partner) {
 	if (!dissolved)
 		return {
 			error:
-				'Nothing to dissolve — an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
+				'Nothing to dissolve: an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
 		};
 	const keep = new Set(fans.flatMap((f) => f.ring));
 	removeTriangles(om, [...drop], keep);
@@ -524,7 +524,7 @@ export function dissolveEdgeRegions(om, pairs) {
 	if (!plans.length)
 		return {
 			error: corner
-				? 'Nothing to dissolve — an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
+				? 'Nothing to dissolve: an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
 				: outline
 					? 'Nothing to dissolve: the faces those edges join would make one face with a hole in it (leave one edge of the ring)'
 					: 'Nothing to dissolve: an edge must have a face on BOTH sides (a border edge has nothing to join)'

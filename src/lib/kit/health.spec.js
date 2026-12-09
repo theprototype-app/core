@@ -23,7 +23,7 @@ export default {
 			name: 'damageArea',
 			kind: 'action',
 			label: 'Damage in area',
-			doc: 'Damage every living entity of a KIND (empty = all) within RADIUS of a place — a blast, a stomp, a sweep.',
+			doc: 'Damage every living entity of a KIND (empty = all) within RADIUS of a place: a blast, a stomp, a sweep.',
 			authority: true,
 			args: [
 				{ key: 'at', type: 'vector3' },

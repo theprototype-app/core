@@ -79,7 +79,7 @@ export async function watchHandle(uuid, handle, opts = {}) {
  */
 export async function watchModelFile(uuid) {
 	if (!canWatchFiles()) {
-		showToast('This browser cannot watch a file — drop the exported file onto the model instead.');
+		showToast('This browser cannot watch a file. Drop the exported file onto the model instead.');
 		return false;
 	}
 	/** @type {any} */
@@ -94,7 +94,7 @@ export async function watchModelFile(uuid) {
 		return false; // cancelled
 	}
 	const ok = await watchHandle(uuid, handle);
-	if (ok) showToast('Watching ' + handle.name + ' — save it again in your tool and "' + (objectOf(uuid)?.name ?? 'the model') + '" offers to reload.');
+	if (ok) showToast('Watching ' + handle.name + '. Save it again in your tool and "' + (objectOf(uuid)?.name ?? 'the model') + '" offers to reload.');
 	return ok;
 }
 
@@ -152,7 +152,7 @@ export async function pollAll() {
 			file = await w.handle.getFile();
 		} catch {
 			stopWatching(uuid);
-			showToast('Stopped watching ' + (w.handle.name ?? 'the file') + ' — it can no longer be read.');
+			showToast('Stopped watching ' + (w.handle.name ?? 'the file') + '. It can no longer be read.');
 			continue;
 		}
 		if (file.lastModified === w.lastModified && file.size === w.size) continue;
@@ -174,7 +174,7 @@ export async function pollAll() {
 			continue;
 		}
 		const name = live.name || 'the model';
-		showInfoToast(toastId(uuid), (w.handle.name ?? 'The file') + ' changed — reload "' + name + '"?', [
+		showInfoToast(toastId(uuid), (w.handle.name ?? 'The file') + ' changed. Reload "' + name + '"?', [
 			{ label: 'Reload', action: () => void reloadWatched(uuid) },
 			{
 				label: 'Always reload',

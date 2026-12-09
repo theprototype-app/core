@@ -160,7 +160,7 @@ export async function resolveDuplicates(dupes, context = {}) {
 				stuck +
 					' file' +
 					(stuck === 1 ? ' was' : 's were') +
-					' already in your library — identical files of that kind are the same file, so nothing was added'
+					' already in your library. Identical files of that kind are the same file, so nothing was added'
 			);
 	} else {
 		/** @type {any} */

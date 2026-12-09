@@ -159,6 +159,6 @@ export async function deleteAllMeasurements() {
 	if (own) beginHistoryBatch();
 	deleteObjectsByUuid(uuids);
 	if (own) endHistoryBatch('Delete measurements');
-	showToast(`Deleted ${uuids.length} measurement${uuids.length === 1 ? '' : 's'} — Ctrl+Z brings them back`);
+	showToast(`Deleted ${uuids.length} measurement${uuids.length === 1 ? '' : 's'}. Ctrl+Z brings them back`);
 	return uuids.length;
 }

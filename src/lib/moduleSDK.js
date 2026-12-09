@@ -207,7 +207,7 @@ export function checkModuleVersions(remote, peerId) {
 	remote.forEach((r) => {
 		const local = loadedModules.find((m) => m.id === r.id);
 		if (!local)
-			showToast('Peer uses module "' + r.id + '" you do not have — things may look different', openManager);
+			showToast('Peer uses module "' + r.id + '" you do not have. Things may look different', openManager);
 		else if (local.version !== r.version)
 			showToast(
 				'Module "' + r.id + '" version differs (you ' + local.version + ', peer ' + r.version + ')',

@@ -110,7 +110,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		csg = await loadCsg();
 	} catch (error) {
 		console.log('three-bvh-csg failed to load', error);
-		return { ok: false, error: 'The boolean tool could not load — check the connection and try again' };
+		return { ok: false, error: 'The boolean tool could not load. Check the connection and try again' };
 	}
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
@@ -120,7 +120,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op);
 	} catch (error) {
 		console.log('boolean failed', error);
-		return { ok: false, error: 'The boolean failed on these shapes — try closed meshes (no holes)' };
+		return { ok: false, error: 'The boolean failed on these shapes. Try closed meshes (no holes)' };
 	}
 	const inputTris = readTriangles(target.geometry);
 	let tris = readTriangles(result);
@@ -233,7 +233,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		ok: true,
 		note:
 			LABEL[op] +
-			' done — ' +
+			' done: ' +
 			tris.length +
 			' triangles' +
 			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : '') +

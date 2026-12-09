@@ -101,13 +101,13 @@ export function carveTerrainAlong(splineUuid, terrainUuid, options = {}) {
 		const reached = /** @type {any} */ (after).touched ?? 0;
 		showToast(
 			reached
-				? `${terrain.name || 'That terrain'} is already flat along this spline — nothing to change`
-				: `${terrain.name || 'That terrain'} is not under this spline — nothing changed`
+				? `${terrain.name || 'That terrain'} is already flat along this spline. Nothing to change`
+				: `${terrain.name || 'That terrain'} is not under this spline. Nothing changed`
 		);
 		return false;
 	}
 	const ok = fe.commitMeshGeoSnapshot(terrainUuid, before, Array.from(after));
-	if (ok) showToast(`Carved ${moved} vertices of ${terrain.name || 'the terrain'} — Ctrl+Z to undo`);
+	if (ok) showToast(`Carved ${moved} vertices of ${terrain.name || 'the terrain'}. Ctrl+Z to undo`);
 	return ok;
 }
 
@@ -188,15 +188,15 @@ export function drapeSplineOnto(splineUuid, targetUuid, options = {}) {
 	});
 
 	if (!landed) {
-		showToast(`${target.name || 'That object'} is not under this spline — nothing moved`);
+		showToast(`${target.name || 'That object'} is not under this spline. Nothing moved`);
 		return false;
 	}
 	const ok = commitSplineEdit(splineUuid, before, { ...data, points });
 	if (ok)
 		showToast(
 			landed === points.length
-				? `Laid ${landed} points onto ${target.name || 'the surface'} — Ctrl+Z to undo`
-				: `Laid ${landed} of ${points.length} points onto ${target.name || 'the surface'} — the rest had nothing under them`
+				? `Laid ${landed} points onto ${target.name || 'the surface'}. Ctrl+Z to undo`
+				: `Laid ${landed} of ${points.length} points onto ${target.name || 'the surface'}. The rest had nothing under them`
 		);
 	return ok;
 }
@@ -292,12 +292,12 @@ export function flattenPickClick(raycaster) {
 		return true;
 	}
 	if (target.uuid === armed.spline) {
-		showToast('That is the spline itself — click the ground');
+		showToast('That is the spline itself. Click the ground');
 		return true; // still armed
 	}
 	if (armed.kind === 'carve' && !target.userData?.terrain) {
 		showToast(
-			`${target.name || 'That'} is not a terrain — click a Terrain, or use “Lay this spline onto…” instead`
+			`${target.name || 'That'} is not a terrain. Click a Terrain, or use “Lay this spline onto…” instead`
 		);
 		return true; // still armed
 	}

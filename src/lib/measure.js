@@ -88,7 +88,7 @@ export function startMeasure() {
 	if (get(measureMode)) return;
 	measureMode.set(true);
 	measurement.set(null);
-	showToast('Measure: click points — ✓ or Enter keeps the measurement, Backspace removes the last point, Esc cancels');
+	showToast('Measure: click points. ✓ or Enter keeps the measurement, Backspace removes the last point, Esc cancels');
 	// CAPTURE phase: a key this tool answers (Backspace, Delete, Enter, Tab) must not ALSO reach
 	// the shortcut registry, which would delete the selection or enter Edit Mesh
 	window.addEventListener('keydown', onKeydown, true);
@@ -262,8 +262,8 @@ function keepChain(points, closing = false) {
 	if (item)
 		showToast(
 			closing
-				? 'Measurement kept — it is in the object list; select it and press Tab to edit its points'
-				: 'Measurement kept — click to start the next one'
+				? 'Measurement kept. It is in the object list; select it and press Tab to edit its points'
+				: 'Measurement kept. Click to start the next one'
 		);
 	return item;
 }
@@ -383,7 +383,7 @@ export function removeEditPoint() {
 	if (!editing || !object) return false;
 	const points = object.userData.measure.points;
 	if (points.length <= 2) {
-		showToast('A measurement keeps at least two points — delete the item to remove it');
+		showToast('A measurement keeps at least two points. Delete the item to remove it');
 		return false;
 	}
 	const index = editing.active >= 0 ? editing.active : points.length - 1;

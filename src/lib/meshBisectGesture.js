@@ -79,7 +79,7 @@ function placePlane(object, a, b) {
 	proxyFor = object.uuid;
 	seatGizmo();
 	bisectPlaced.set(true);
-	showToast('Bisect: drag the gizmo to adjust the plane, then Apply (Enter) — Esc cancels');
+	showToast('Bisect: drag the gizmo to adjust the plane, then Apply (Enter). Esc cancels');
 	return true;
 }
 

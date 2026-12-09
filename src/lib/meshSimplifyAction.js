@@ -98,7 +98,7 @@ export function simplifyBlocker(uuid) {
 	const facts = simplifyFacts(object);
 	const why = simplifyRefusal({ ...facts, parametric: false });
 	if (why) return { why, parametric: false };
-	if (modelLockedByOther(uuid)) return { why: '"' + (object.name || 'This object') + '" is being edited by someone else — ask for control first.', parametric: false };
+	if (modelLockedByOther(uuid)) return { why: '"' + (object.name || 'This object') + '" is being edited by someone else. Ask for control first.', parametric: false };
 	if (get(simulating)) return { why: 'Stop the simulation to simplify a model.', parametric: false };
 	/** @type {any} */
 	const editing = get(editingObject) ?? get(faceEditObject);
@@ -361,7 +361,7 @@ export async function applySimplify(uuid, want, opts = {}) {
 	const reuse = preview && preview.uuid === uuid && JSON.stringify(preview.want) === JSON.stringify(want) ? preview.result : null;
 	endSimplifyPreview(!reuse);
 	const result = reuse ?? (await computeSimplify(live, want));
-	if (objectOf(uuid) !== live) return { refused: 'That object changed while it was being simplified — try again.' };
+	if (objectOf(uuid) !== live) return { refused: 'That object changed while it was being simplified. Try again.' };
 	if (!result.geometries.some(Boolean)) return { refused: result.nothing ? NOTHING_TO_REMOVE : simplifyRefusal({ mesh: true, triangles: 0 }) };
 	const animated = hasAnimatedImport(uuid);
 	/** @type {any} */
@@ -372,7 +372,7 @@ export async function applySimplify(uuid, want, opts = {}) {
 		console.error('Simplify: rebuild failed', error);
 		return { refused: 'Could not rebuild this model for simplifying: ' + String(/** @type {any} */ (error)?.message ?? error) };
 	}
-	if (objectOf(uuid) !== live) return { refused: 'That object changed while it was being simplified — try again.' };
+	if (objectOf(uuid) !== live) return { refused: 'That object changed while it was being simplified. Try again.' };
 	const stamp = {
 		simplified: { trianglesBefore: result.before, trianglesAfter: result.after, at: Date.now() },
 		...(parametric ? { faceEdited: true } : {})
@@ -395,7 +395,7 @@ export async function askBakeFirst(name) {
 	const answer = await showChoiceEx({
 		id: 'simplify-bake',
 		title: 'Simplify "' + name + '"?',
-		message: 'This shape is still parametric: its Geometry settings (size, segments …) rebuild it. Bake it to a mesh first — those settings lock, like after a mesh edit.',
+		message: 'This shape is still parametric: its Geometry settings (size, segments …) rebuild it. Bake it to a mesh first. Those settings lock, like after a mesh edit.',
 		choices: [{ value: 'bake', label: 'Bake and simplify' }],
 		cancelLabel: 'Cancel'
 	});

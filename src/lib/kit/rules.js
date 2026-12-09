@@ -151,7 +151,7 @@ export default {
 					const reach = req.reach === undefined ? s().reach : req.reach;
 					/** @type {{ok: boolean, reason?: string, distance: number}} */
 					let verdict = { ok: true, distance };
-					if (reach != null && distance > reach + 1e-6) verdict = { ok: false, reason: 'Too far — get closer', distance };
+					if (reach != null && distance > reach + 1e-6) verdict = { ok: false, reason: 'Too far. Get closer', distance };
 					else
 						for (const fn of [...vetoes]) {
 							/** @type {string | null} */

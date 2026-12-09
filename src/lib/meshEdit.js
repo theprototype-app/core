@@ -480,7 +480,7 @@ export function enterEditMode(uuid) {
 	if (!object || !object.geometry?.attributes?.position) {
 		// D7: a multi-mesh GROUP is the common blocker for imports — say so
 		if (object?.type === 'Group')
-			showToast('A group can’t be mesh-edited — Ungroup it first, then edit each mesh');
+			showToast('A group can’t be mesh-edited. Ungroup it first, then edit each mesh');
 		else showToast('Only meshes can be edited');
 		return;
 	}
@@ -1383,7 +1383,7 @@ function proxyLocal() {
 		// silently doing nothing was the only real problem — say so, once a session.
 		if (get(vertexSlide) && slideStart && VS.selection.size <= 1 && !slidePivotTold && hasMeshPivot(VS.object.uuid)) {
 			slidePivotTold = true;
-			showToast('Vertex slide is off while a custom pivot is placed — the slide measures from the gizmo, and the pivot moved it off the vertex. Reset the pivot to slide.');
+			showToast('Vertex slide is off while a custom pivot is placed. The slide measures from the gizmo, and the pivot moved it off the vertex. Reset the pivot to slide.');
 		}
 		return local;
 	}

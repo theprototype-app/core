@@ -95,7 +95,7 @@ export function previewReplicable(floats) {
 export function tooLargeMessage(floats, noun = 'edit') {
 	const verts = Math.round(floats / 3).toLocaleString();
 	const max = Math.round(MAX_SNAPSHOT / 3).toLocaleString();
-	return `That ${noun} is too large to sync — ${verts} vertices, and the limit is ${max}`;
+	return `That ${noun} is too large to sync: ${verts} vertices, and the limit is ${max}`;
 }
 
 /** Byte cost of one history entry — what `HISTORY_BYTES` counts: its geometry payload, plus (141.17 follow-up)

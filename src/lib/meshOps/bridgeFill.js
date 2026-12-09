@@ -194,7 +194,7 @@ export function bridgeRegions(om, setA, setB, options = {}) {
 	const invert = !!options.invert;
 	// one piece as both ends would bridge a loop to itself: every wall collapses and the face is lost
 	const inA = new Set(setA);
-	if (setB.some((t) => inA.has(t))) return { error: 'Bridge needs two separate pieces — pick a different face for each end' };
+	if (setB.some((t) => inA.has(t))) return { error: 'Bridge needs two separate pieces. Pick a different face for each end' };
 	const loopA = boundaryLoopOf(om, setA);
 	const loopB = boundaryLoopOf(om, setB);
 	if (!loopA || !loopB) return { error: 'Bridge pieces need one closed boundary each' };
@@ -379,7 +379,7 @@ export function fillHole(om, edges) {
 	if (picked.some((k) => uses.get(k)?.n !== 1))
 		return {
 			error:
-				'Fill needs BORDER edges — a picked edge has faces on both sides (or none). Pick the rim of a hole.'
+				'Fill needs BORDER edges. A picked edge has faces on both sides (or none). Pick the rim of a hole.'
 		};
 	/** the border side as its one triangle winds it @param {number} k */
 	const directed = (k) => {
@@ -393,7 +393,7 @@ export function fillHole(om, edges) {
 			material: m.fMat[view.tFace[t]]
 		};
 	};
-	const notLoop = 'That border edge does not close a loop — pick the whole rim';
+	const notLoop = 'That border edge does not close a loop. Pick the whole rim';
 	if (picked.length === 1) {
 		/** @type {Map<number, number>} border from -> its pair key (a later side replaces an earlier one) */
 		const byFrom = new Map();
@@ -417,7 +417,7 @@ export function fillHole(om, edges) {
 	let material = 0;
 	for (const k of picked) {
 		const d = directed(k);
-		if (capNext.has(d.to)) return { error: 'The picked edges branch at a vertex — they must form ONE simple loop' };
+		if (capNext.has(d.to)) return { error: 'The picked edges branch at a vertex. They must form ONE simple loop' };
 		capNext.set(d.to, d.from);
 		if (!corner.has(d.from)) corner.set(d.from, d.uvA);
 		if (!corner.has(d.to)) corner.set(d.to, d.uvB);
@@ -431,7 +431,7 @@ export function fillHole(om, edges) {
 	do {
 		loop.push(/** @type {number} */ (at));
 		at = capNext.get(/** @type {number} */ (at));
-		if (at === undefined) return { error: 'The picked edges do not close — they must form ONE loop' };
+		if (at === undefined) return { error: 'The picked edges do not close. They must form ONE loop' };
 	} while (at !== startV && loop.length <= picked.length);
 	if (at !== startV || loop.length !== picked.length)
 		return {
@@ -609,7 +609,7 @@ export function solidifyRegion(om, triIndices, options = {}) {
 			if (e !== NONE && m.edgeFaces(e).length > 2)
 				return {
 					error:
-						'Solidify needs a surface where every edge has at most two faces — an edge in this selection has three or more (a fin). Split the faces off that edge or select one side, then Solidify.'
+						'Solidify needs a surface where every edge has at most two faces. An edge in this selection has three or more (a fin). Split the faces off that edge or select one side, then Solidify.'
 				};
 		}
 	}
@@ -622,7 +622,7 @@ export function solidifyRegion(om, triIndices, options = {}) {
 			if (!faces.has(f))
 				return {
 					error:
-						'Solidify thickens an OPEN surface — this selection’s border is shared with faces you did not pick. Select the whole piece (Shell), or delete a face to open the mesh first.'
+						'Solidify thickens an OPEN surface. This selection’s border is shared with faces you did not pick. Select the whole piece (Shell), or delete a face to open the mesh first.'
 				};
 	}
 	// area-weighted vertex normals over the selection (un-normalised cross = 2x area along the normal)

@@ -879,7 +879,7 @@ export async function beginStroke(opts) {
 	}
 	const material = materialAt(object, slot);
 	if (!material || (sp !== 'vtx' && !(channelOf(ch).map in material))) {
-		showToast('This material has no ' + channelOf(ch).label.toLowerCase() + ' — switch it to Standard in the Inspector to paint it.');
+		showToast('This material has no ' + channelOf(ch).label.toLowerCase() + '. Switch it to Standard in the Inspector to paint it.');
 		return false;
 	}
 	const pending = { opening: true, queue: /** @type {any[]} */ ([]), ending: false, cancelled: false };

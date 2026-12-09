@@ -42,7 +42,7 @@ function put(id, job) {
 export function installFailureReason(message) {
 	const text = String(message ?? '');
 	if (/Failed to fetch|NetworkError|Load failed|CORS/i.test(text))
-		return 'Could not reach the module server — check your connection and retry.';
+		return 'Could not reach the module server. Check your connection and retry.';
 	const http = text.match(/^(\S+) returned (\d{3})/);
 	if (http) return 'Download failed: ' + http[1] + ' (HTTP ' + http[2] + ').';
 	if (/manifest/i.test(text) && /id, name and version|JSON|Unexpected token/i.test(text))

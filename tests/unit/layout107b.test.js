@@ -26,7 +26,10 @@ describe('107b L1 arrange: the plan', () => {
 		expect(bad.error).toMatch(/Explorer/);
 		const refused = /** @type {any} */ (planStep({ name: 'Settings', to: 'left' }, core));
 		expect(refused.error).toMatch(/not something show opens \(settings\)/);
-		expect(/** @type {any} */ (planStep({ group: ['Statistics', 'Publish'] }, core)).error).toMatch(/publishing/);
+		expect(/** @type {any} */ (planStep({ group: ['Statistics', 'Share a moment'] }, core)).error).toMatch(/sharing/);
+		// 2.0 EDIT-07: a dialog (Publish / Export, Sessions, Film mode...) opens and closes; it is no part of a layout
+		expect(/** @type {any} */ (planStep({ group: ['Statistics', 'Publish'] }, core)).error).toMatch(/dialog over the app/);
+		expect(/** @type {any} */ (planStep({ name: 'Sessions', to: 'left' }, core)).error).toMatch(/dialog over the app/);
 	});
 	it('refuses malformed steps', () => {
 		expect(/** @type {any} */ (planStep({ name: 'Explorer', to: 'top' }, core)).error).toMatch(/to: dock, left, right or floating/);

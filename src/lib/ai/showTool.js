@@ -356,6 +356,9 @@ function hiddenWhy(st) {
 	return '';
 }
 
+/** 2.0 EDIT-07: a prepare-only window: the AI opens it, the person presses @param {string} id */
+const prepareNote = (id) => (SHOW_PANELS[id]?.prepare ? 'You opened it for the person: every button inside it is theirs to press. Say what you checked and what they should press.' : '');
+
 /** @param {string} id */
 const readOnlyNote = (id) => (SHOW_PANELS[id]?.readOnly ? { readOnly: true, note: 'A read-only panel: it shows figures; it changes nothing in the scene.' } : {});
 
@@ -468,6 +471,13 @@ async function panelAction(args, by) {
 	const P = await import('./panels.js');
 	const STATES = ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout'];
 	if (!STATES.includes(state)) return fail('state: ' + STATES.join(', '));
+	// 2.0 EDIT-07: a dialog over the app opens and closes; it has no dock tab, no place to move to, no panes
+	if (p.via === 'dialog') {
+		if (!['open', 'close', 'focus', 'toggle'].includes(state) || args.to !== undefined || args.pane !== undefined)
+			return fail(label + ' is a dialog over the app: it opens and closes (state: open, close, focus, toggle). It does not dock, move, maximize or pop out.');
+		const whyNot = state === 'close' ? '' : await P.dialogWhyNot(p);
+		if (whyNot) return fail(whyNot + '. Nothing was opened.');
+	}
 	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click
 	if ((p.via === 'inspector' || p.via === 'scene') && (args.section !== undefined || args.filter !== undefined))
 		return L1M.inspectorAction(p, args, layoutCtx(by));
@@ -608,7 +618,7 @@ async function panelAction(args, by) {
 	if (changed) line(by + (was ? ' brought ' + label + ' forward' : ' opened ' + label));
 	const why = st.visible ? '' : hiddenWhy(st);
 	const ro = readOnlyNote(id);
-	const notes = [ro.note, behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
+	const notes = [ro.note, prepareNote(id), behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
 	return {
 		panel: label,
 		...sameAs,
@@ -616,6 +626,7 @@ async function panelAction(args, by) {
 		changed,
 		...st,
 		...(ro.readOnly ? { readOnly: true } : {}),
+		...(SHOW_PANELS[id]?.prepare ? { prepareOnly: true } : {}),
 		...(notes.length ? { note: notes.join(' ') } : {})
 	};
 }

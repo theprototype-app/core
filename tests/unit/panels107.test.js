@@ -61,9 +61,13 @@ describe('107 panel registry: the block list (exact surfaces, never substrings)'
 		expect(blockedReason('Profile')).toBe('sign-in and account');
 		expect(blockedReason('Settings')).toBe('settings');
 		expect(blockedReason('Sign in')).toBe('sign-in and account');
-		expect(blockedReason('Publish')).toBe('publishing');
-		expect(blockedReason('Export')).toBe('publishing');
-		expect(blockedReason('Publish / Export')).toBe('publishing');
+		// 2.0 EDIT-07 (owner Q10): Publish / Export is a prepare-only panel now (show opens it, the person presses)
+		for (const n of ['Publish', 'Export', 'Publish / Export']) {
+			expect(blockedReason(n), n).toBe(null);
+			expect(panelOf(n), n).toBe('publish');
+		}
+		expect(PANEL_BY_ID.publish.tier).toBe('prepare');
+		expect(blockedReason('Share a moment')).toBe('sharing');
 		expect(blockedReason('Connected apps')).toBe('connected apps');
 		expect(blockedReason('Generate 3D')).toBe('connected apps');
 		expect(blockedReason('Billing')).toBe('payment');
@@ -87,18 +91,19 @@ describe('107 panel registry: the block list (exact surfaces, never substrings)'
 			expect(blockedReason(s), s).toBe(b.reason);
 		}
 	});
-	it('the publishing refusal says publishing stays refused', () => {
-		const e = blockedError('Export');
-		expect(e?.reason).toBe('publishing');
-		expect(e?.surface).toBe('Publish / Export');
-		expect(e?.error).toMatch(/not something show opens \(publishing\): publishing and export stay refused/);
+	it('the sharing refusal says why a moment stays the person\'s', () => {
+		const e = blockedError('Share');
+		expect(e?.reason).toBe('sharing');
+		expect(e?.surface).toBe('Share a moment');
+		expect(e?.error).toMatch(/not something show opens \(sharing\): sharing a moment sends the person's work out of the app/);
+		expect(blockedError('Export')).toBe(null);
 		expect(blockedError('Profiler')).toBe(null);
 	});
 	it('the unknown-name error lists every valid name and the refused surfaces by reason', () => {
 		const e = unknownPanelError('Animations');
 		expect(e.error).toMatch(/^no panel "Animations": nothing was opened/);
 		for (const t of ['Animation', 'UV editor', 'Shader editor', 'HUD editor', 'Statistics', 'Profiler', 'Dock', 'Left sidebar']) expect(e.valid).toContain(t);
-		expect(e.blocked.map((b) => b.reason)).toEqual(['sign-in and account', 'consent and privacy', 'publishing', 'connected apps', 'payment', 'settings', 'session access', 'sends data out']);
+		expect(e.blocked.map((b) => b.reason)).toEqual(['sign-in and account', 'consent and privacy', 'sharing', 'connected apps', 'payment', 'settings', 'session access', 'sends data out']);
 		expect(e.error).toMatch(/settings \(Settings\)/);
 		expect(validNames().length).toBe(PANELS.length + 3);
 		expect(blockedList()[0]).toEqual({ reason: 'sign-in and account', names: ['Sign in', 'Account'] });

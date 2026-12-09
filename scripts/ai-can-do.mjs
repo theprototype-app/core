@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PREFS, PREF_GROUPS, PREFS_PER_MINUTE, NEVER_SURFACES } from '../src/lib/ai/prefsCore.js';
 import { KIND_WORDS, PACES, PACE_ORDER, DEFAULT_PACE, CAMERA_SPEEDS, DEFAULT_CAMERA_SPEED, STEPS_MAX, isFreeShow } from '../src/lib/ai/showCore.js';
-import { BLOCKED } from '../src/lib/ai/panelsCore.js';
+import { BLOCKED, PANELS } from '../src/lib/ai/panelsCore.js';
 import { LOOK_GRANT_KINDS, LOOK_KIND_WORDS } from '../src/lib/agent/confirmCore.js';
 
 /** where the page lives in core (the docs repo holds the same text at docs/ai/what-an-ai-can-do.md) */
@@ -143,6 +143,13 @@ export function renderAiCanDo(d = aiCanDoData()) {
 		'your presses, in your tab; an AI cannot press them. Visibility, licence and contest entry are never filled in.',
 		''
 	);
+	// 2.0 EDIT-07: the prepare-only windows are the window table's (tier 'prepare')
+	const prepared = PANELS.filter((p) => p.tier === 'prepare').map((p) => p.title);
+	L.push(
+		'An AI may also open these windows for you, and close them again: ' + prepared.join(', ') + '. It opens the window and',
+		'tells you what to press. Every button inside is yours: an AI cannot press one.',
+		''
+	);
 
 	L.push('## ' + t.never, '');
 	L.push('No question and no setting lets an AI do these, not even prepared:', '');
@@ -152,6 +159,7 @@ export function renderAiCanDo(d = aiCanDoData()) {
 	L.push('| Part of the app | Why |', '| --- | --- |');
 	for (const b of d.blocked) L.push('| ' + b.titles.join(', ') + ' | ' + cap(b.reason) + ' |');
 	L.push('');
+	L.push('In the windows it only prepares (' + prepared.join(', ') + ') it never presses a button.', '');
 	L.push('And these rows in Settings ▸ AI are yours only: ' + d.personOnly.join(' and ') + '. An AI may slow itself down, never speed up.', '');
 
 	L.push('## Pacing', '');

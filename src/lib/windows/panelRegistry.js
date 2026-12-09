@@ -1,3 +1,6 @@
+// 2.0 EDIT-07: the rows (key, title, icon, `pop`) are the window table's (windowTable.js) and the open state is
+// windowState.js's; this module adds what only the editor may hold: the component loaders and the Debugger's state.
+//
 // 70 W2 — THE PANELS THAT CAN POP OUT, as data: what each is called, its icon, how its component
 // loads, and the store that says (and sets) whether it is open. $lib/windows/panelHost mounts a
 // registered panel in a pop-out window with `popped: true`; every component listed here takes that
@@ -8,22 +11,12 @@
 // phone content tabs, file previews and the Image editor (one per opened file) — they stay in the
 // main window.
 import { derived, get } from 'svelte/store';
-import {
-	flowGraphClose,
-	animationClose,
-	uvEditorClose,
-	shaderEditorClose,
-	hudEditorClose,
-	timelineClose,
-	explorerClose,
-	profilerClose,
-	codeWorkspaceClose,
-	inspectorClose,
-	chatHidden
-} from '../../stores/appStore';
 import { debugOpen, setDebugOpen } from '../flowDebug';
-import { DOCK_TITLES, DOCK_ICONS } from '../bottomDock';
+import { DOCK_TITLES } from '../bottomDock';
 import { inspectorPanelTitle } from '../sidebars';
+import { LOADERS as LAZY } from '../lazyPanels.js';
+import { WINDOWS, WINDOW_BY_KEY } from './windowTable.js';
+import { WINDOW_STATE } from './windowState.js';
 
 /**
  * @typedef {{
@@ -38,36 +31,37 @@ import { inspectorPanelTitle } from '../sidebars';
  * }} PanelEntry
  */
 
-/** a panel whose open state is an inverted `…Close` store @param {import('svelte/store').Writable<boolean>} store */
-const closeStore = (store) => ({ isOpen: derived(store, (v) => !v), open: () => store.set(false), close: () => store.set(true) });
-/** a panel whose open state is a `''|'hidden'` class @param {import('svelte/store').Writable<string>} store */
-const hiddenClass = (store) => ({ isOpen: derived(store, (v) => v === ''), open: () => store.set(''), close: () => store.set('hidden') });
-/** @param {string} key */
-const dockTitle = (key) => () => DOCK_TITLES[key] ?? key;
+/** how each pop-out's component loads. The dock windows that load on first open share lazyPanels' loaders (one
+ * import() per body); the rest are named here, where only the editor reaches them.
+ * @type {Record<string, () => Promise<any>>} */
+const LOADERS = {
+	...LAZY,
+	flow: () => import('../../components/Flow.svelte'),
+	explorer: () => import('../../components/editors/Explorer.svelte'),
+	profiler: () => import('../../components/editors/Profiler.svelte'),
+	code: () => import('../../components/editors/CodeWorkspace.svelte'),
+	inspector: () => import('../../components/menu/Inspector.svelte'),
+	debugger: () => import('../../components/editors/FlowDebugger.svelte'),
+	chat: () => import('../../components/menu/chat/Chat.svelte') // uir-chat: Session | Assistant
+};
+
+/** the open state of a pop-out: windowState's, and the Debugger's own @param {string} key */
+function stateOf(key) {
+	if (key === 'debugger') return { isOpen: debugOpen, open: () => setDebugOpen(true), close: () => setDebugOpen(false) };
+	const st = WINDOW_STATE[key];
+	return { isOpen: derived(st.store, (v) => st.isOpen(v)), open: st.open, close: st.close };
+}
 
 /** @type {PanelEntry[]} */
-const ENTRIES = [
-	{ key: 'flow', title: dockTitle('flow'), icon: DOCK_ICONS.flow, load: () => import('../../components/Flow.svelte'), ...closeStore(flowGraphClose) },
-	{ key: 'animation', title: dockTitle('animation'), icon: DOCK_ICONS.animation, load: () => import('../../components/editors/AnimationWindow.svelte'), ...closeStore(animationClose) },
-	{ key: 'uv', title: dockTitle('uv'), icon: DOCK_ICONS.uv, load: () => import('../../components/editors/UvEditor.svelte'), ...closeStore(uvEditorClose) },
-	{ key: 'shader', title: dockTitle('shader'), icon: DOCK_ICONS.shader, load: () => import('../../components/editors/ShaderEditor.svelte'), wrap: 'flow', ...closeStore(shaderEditorClose) },
-	{ key: 'hud', title: dockTitle('hud'), icon: DOCK_ICONS.hud, load: () => import('../../components/editors/HudEditor.svelte'), ...closeStore(hudEditorClose) },
-	{ key: 'timeline', title: dockTitle('timeline'), icon: DOCK_ICONS.timeline, load: () => import('../../components/editors/TimelineEditor.svelte'), ...closeStore(timelineClose) },
-	{ key: 'explorer', title: dockTitle('explorer'), icon: DOCK_ICONS.explorer, load: () => import('../../components/editors/Explorer.svelte'), ...closeStore(explorerClose) },
-	{ key: 'profiler', title: dockTitle('profiler'), icon: DOCK_ICONS.profiler, load: () => import('../../components/editors/Profiler.svelte'), ...closeStore(profilerClose) },
-	{ key: 'code', title: dockTitle('code'), icon: DOCK_ICONS.code, load: () => import('../../components/editors/CodeWorkspace.svelte'), ...closeStore(codeWorkspaceClose) },
-	{ key: 'inspector', title: () => get(inspectorPanelTitle), icon: 'sliders-horizontal', load: () => import('../../components/menu/Inspector.svelte'), ...closeStore(inspectorClose) },
-	{
-		key: 'debugger',
-		title: () => 'Debugger',
-		icon: 'bug',
-		load: () => import('../../components/editors/FlowDebugger.svelte'),
-		isOpen: debugOpen,
-		open: () => setDebugOpen(true),
-		close: () => setDebugOpen(false)
-	},
-	{ key: 'chat', title: dockTitle('chat'), icon: DOCK_ICONS.chat, load: () => import('../../components/menu/chat/Chat.svelte'), ...hiddenClass(chatHidden) } // uir-chat: Session | Assistant
-];
+const ENTRIES = WINDOWS.filter((w) => w.pop).map((w) => ({
+	key: w.key,
+	// the Inspector's name is live (Properties / Configure Scene / File)
+	title: w.key === 'inspector' ? () => get(inspectorPanelTitle) : () => w.title,
+	icon: w.icon,
+	load: LOADERS[w.key],
+	...(w.lazy?.flow ? { wrap: /** @type {'flow'} */ ('flow') } : {}),
+	...stateOf(w.key)
+}));
 
 /** key -> entry */
 export const PANELS = /** @type {Record<string, PanelEntry>} */ (Object.fromEntries(ENTRIES.map((e) => [e.key, e])));
@@ -85,7 +79,7 @@ export const panelTitles = derived(inspectorPanelTitle, () => /** @type {Record<
 
 /** the panel's name (a tab label, a window title) @param {string} key */
 export function panelTitle(key) {
-	return PANELS[key]?.title() ?? DOCK_TITLES[key] ?? key;
+	return PANELS[key]?.title() ?? DOCK_TITLES[key] ?? WINDOW_BY_KEY[key]?.title ?? key;
 }
 
 /** is the panel open (anywhere)? @param {string} key */

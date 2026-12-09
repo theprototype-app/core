@@ -547,11 +547,11 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <!-- 70 W2: a panel in a pop-out window is unmounted here (one panel, one place); it remounts in its
      own last dock / float mode when it comes back -->
 {#if !$panelAway.flow}<Flow />{/if}
-{#if !$panelAway.animation}<LazyDockWindow key="animation" closed={$animationClose} defaultSize={{ w: 660, h: 460 }} defaultRect={{ left: 200, top: 120 }} />{/if}
-{#if !$panelAway.uv}<LazyDockWindow key="uv" closed={$uvEditorClose} defaultSize={{ w: 640, h: 460 }} defaultRect={{ left: 220, top: 140 }} />{/if}
-{#if !$panelAway.shader}<LazyDockWindow key="shader" flow closed={$shaderEditorClose} defaultSize={{ w: 720, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
-{#if !$panelAway.hud}<LazyDockWindow key="hud" closed={$hudEditorClose} defaultSize={{ w: 680, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
-{#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} defaultSize={{ w: 760, h: 380 }} defaultRect={{ left: 220, top: 170 }} />{/if}
+{#if !$panelAway.animation}<LazyDockWindow key="animation" closed={$animationClose} />{/if}
+{#if !$panelAway.uv}<LazyDockWindow key="uv" closed={$uvEditorClose} />{/if}
+{#if !$panelAway.shader}<LazyDockWindow key="shader" closed={$shaderEditorClose} />{/if}
+{#if !$panelAway.hud}<LazyDockWindow key="hud" closed={$hudEditorClose} />{/if}
+{#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} />{/if}
 {#if !$panelAway.explorer}<Explorer />{/if}
 {#if !$profilerClose && !$panelAway.profiler}
 <Lazy load={() => import('./components/editors/Profiler.svelte')} />

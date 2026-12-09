@@ -734,6 +734,7 @@ Grep this file for a word. A numbered line is in the root: read CLAUDE.md from t
 - An attribute index from before a meshgeo commit is stale
 
 ### src/lib/guidance/modules-sdk.md
+- One source: MODULES.md
 - Module SDK and installs
 - Module node IO
 - Module toolboxes and cloudMount

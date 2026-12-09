@@ -44,20 +44,20 @@ function withAbsent(node, key, value) {
  */
 export const CORE_NODE_VERSIONS = Object.freeze({
 	// v2 (2.0): `direction` is always written. A node from before the key fired on landings only
-	onimpact: Object.freeze({ v: 2, upgrade: { 1: (node) => withAbsent(node, 'direction', 'down') } }),
+	onimpact: Object.freeze({ v: 2, upgrade: { 1: (/** @type {any} */ node) => withAbsent(node, 'direction', 'down') } }),
 	// v2 (2.0): `who` is always written. A node from before the key answered to objects and the player
-	onenter: Object.freeze({ v: 2, upgrade: { 1: (node) => withAbsent(node, 'who', 'any') } }),
-	onexit: Object.freeze({ v: 2, upgrade: { 1: (node) => withAbsent(node, 'who', 'any') } }),
+	onenter: Object.freeze({ v: 2, upgrade: { 1: (/** @type {any} */ node) => withAbsent(node, 'who', 'any') } }),
+	onexit: Object.freeze({ v: 2, upgrade: { 1: (/** @type {any} */ node) => withAbsent(node, 'who', 'any') } }),
 	// v2 (2.0): `pick` is always written. A selector from before the key picks its one `selected` object
-	objectselector: Object.freeze({ v: 2, upgrade: { 1: (node) => withAbsent(node, 'pick', 'object') } }),
+	objectselector: Object.freeze({ v: 2, upgrade: { 1: (/** @type {any} */ node) => withAbsent(node, 'pick', 'object') } }),
 	// v2 (2.0): `to` is always written. A node from before the key measures to the object wired into b
-	proximity: Object.freeze({ v: 2, upgrade: { 1: (node) => withAbsent(node, 'to', 'object') } }),
+	proximity: Object.freeze({ v: 2, upgrade: { 1: (/** @type {any} */ node) => withAbsent(node, 'to', 'object') } }),
 	// v2 (2.0): `items` + `index` are the choice. A node from before them said it with `shape`
 	// ('cube' | 'pyramid'), which stays in the data untouched
 	switcher: Object.freeze({
 		v: 2,
 		upgrade: {
-			1: (node) => {
+			1: (/** @type {any} */ node) => {
 				const data = node.data && typeof node.data === 'object' ? node.data : {};
 				const hasItems = Array.isArray(data.items) && data.items.length > 0;
 				if (hasItems && data.index !== undefined && data.index !== null) return node;

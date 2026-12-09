@@ -126,7 +126,7 @@
 						value: 'a',
 						label: 'One GLB',
 						title:
-							'The model with the ticked clips embedded — what Blender, Unity, Unreal and Godot expect'
+							'The model with the ticked clips embedded, as Blender, Unity, Unreal and Godot expect it'
 					},
 					{
 						value: 'b',
@@ -143,7 +143,7 @@
 					{#each plans as p (p.uuid)}
 						{#if plans.length > 1}<span class="dl-obj">{p.name}</span>{/if}
 						{#if !p.clips.length}<span class="dl-none"
-								>No clips — apply some with Character ▸ Apply clip…</span
+								>No clips. Apply some with Character ▸ Apply clip…</span
 							>{/if}
 						{#each p.clips as c (c.name)}
 							<label class="dl-row" data-clip={c.name}>
@@ -190,7 +190,7 @@
 					>
 						<input type="radio" name="dl-format" disabled />
 						<span
-							>{f.label} — needs an AI box with the <i>convert</i> capability; use .glb or .bvh meanwhile</span
+							>{f.label}: needs an AI box with the <i>convert</i> capability; use .glb or .bvh meanwhile</span
 						>
 					</label>
 				{/each}
@@ -198,7 +198,7 @@
 		{/if}
 		{#if single && mode === 'model' && !single.glb}
 			<p class="text-text-muted text-xs">
-				This model was a {single.kind.toUpperCase()} file — it downloads as glTF (materials may look simpler).
+				This model was a {single.kind.toUpperCase()} file. It downloads as glTF (materials may look simpler).
 			</p>
 		{/if}
 	</div>

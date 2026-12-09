@@ -1,4 +1,4 @@
-// 40 F5 — "Something went wrong: ResizeObserver loop completed with undelivered notifications"
+// 40 F5 — "Unexpected error: ResizeObserver loop completed with undelivered notifications"
 // (feedback-1.31/resizeobserver.jpg, errorobserver.json: a phone with Explorer + Animation docked).
 // Cause: ui/ScrollStrip watched every child and never stopped watching a REMOVED one. The docked
 // Explorer's header measures itself inside a resize pass, finds it is narrow and unmounts its
@@ -81,7 +81,7 @@ h.run(async () => {
 		}
 		await P.waitForTimeout(1200);
 		h.check((await roErrors(P)) === 0, `${theme}: Explorer + Animation (Graph) docked, tabs switched, dock resized: still no loop error (${await roErrors(P)})`);
-		h.check(!(await crashToast(P)), `${theme}: ...and no "Something went wrong: ResizeObserver" toast`);
+		h.check(!(await crashToast(P)), `${theme}: ...and no "Unexpected error: ResizeObserver" toast`);
 		await A.ctx.close();
 	}
 

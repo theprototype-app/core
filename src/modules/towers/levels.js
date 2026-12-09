@@ -74,7 +74,7 @@ export const LEVELS = [
 		id: 3, name: 'Climb', zone: 'pad', supply: [{ shape: 'cube', count: 5 }, { shape: 'cube', count: 3, rack: 'ledge' }],
 		goal: { type: 'height', height: 3.6 }, par: { pieces: 6, time: 120 }, limit: 240, lost: 2,
 		rule: 'Above your reach: build steps and climb them. Jump (Space / A) to grab from the ledge.',
-		intro: 'The ring is higher than you can reach. Build a step, climb it — and jump for the ledge.'
+		intro: 'The ring is higher than you can reach. Build a step, climb it, and jump for the ledge.'
 	},
 	{
 		id: 4, name: 'Wedges', zone: 'pad', supply: [{ shape: 'wedge', count: 8 }, { shape: 'cube', count: 2 }],
@@ -85,7 +85,7 @@ export const LEVELS = [
 	{
 		id: 5, name: 'Barrels', zone: 'pad', supply: [{ shape: 'barrel', count: 6 }, { shape: 'plank', count: 2 }],
 		goal: { type: 'height', height: 2.4 }, par: { pieces: 5, time: 90 }, limit: 210, lost: 2,
-		rule: 'Barrels roll — stand them up.',
+		rule: 'Barrels roll, so stand them up.',
 		intro: 'Barrels stand on their ends and roll on their sides. Keep them upright.'
 	},
 	{
@@ -96,26 +96,26 @@ export const LEVELS = [
 	{
 		id: 7, name: 'Narrow base', zone: 'pedestal', supply: [{ shape: 'cube', count: 3 }, { shape: 'plank', count: 3 }, { shape: 'beam', count: 1 }],
 		goal: { type: 'height', height: 2.6 }, par: { pieces: 4, time: 90 }, limit: 210, lost: 2,
-		rule: 'The pedestal is small — balance every overhang.',
+		rule: 'The pedestal is small, so balance every overhang.',
 		intro: 'Build on the little pedestal. Every piece hangs over the edge.'
 	},
 	{
 		id: 8, name: 'Gusts', zone: 'pad', supply: [{ shape: 'cube', count: 4 }, { shape: 'plank', count: 3 }, { shape: 'wedge', count: 2 }],
 		goal: { type: 'height', height: 3.0 }, wind: { first: 8, every: 9, strength: 2 },
 		par: { pieces: 7, time: 120 }, limit: 240, lost: 3,
-		rule: 'A gust every 9 s — hold the top piece through it, and build wide.',
+		rule: 'A gust every 9 s. Hold the top piece through it, and build wide.',
 		intro: 'The wind is up. A gust every few seconds pushes the top of your tower.'
 	},
 	{
 		id: 9, name: 'Balls', zone: 'pad', supply: [{ shape: 'ball', count: 3 }, { shape: 'wedge', count: 4 }, { shape: 'plank', count: 2 }, { shape: 'cube', count: 2 }],
 		goal: { type: 'height', height: 2.4 }, par: { pieces: 6, time: 140 }, limit: 270, lost: 3,
-		rule: 'Balls roll off anything flat — cradle them.',
+		rule: 'Balls roll off anything flat, so cradle them.',
 		intro: 'Hard one. Balls will not sit still: make a cradle for each one.'
 	},
 	{
 		id: 10, name: 'Wobble', zone: 'wobble', supply: [{ shape: 'base', count: 1 }, { shape: 'cube', count: 4 }, { shape: 'plank', count: 2 }],
 		goal: { type: 'height', height: 2.4 }, par: { pieces: 5, time: 100 }, limit: 240, lost: 3,
-		rule: 'The plate rocks — start with the heavy base.',
+		rule: 'The plate rocks, so start with the heavy base.',
 		intro: 'The wobble plate never stops rocking. A heavy base steadies it.'
 	},
 	{

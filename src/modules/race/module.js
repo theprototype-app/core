@@ -48,7 +48,7 @@ export default {
 	id: 'race',
 	name: 'Race',
 	version: '1.0.0',
-	description: 'The Race game: drive a car round the circuit — laps, a race clock, a leaderboard. The road is a spline you can edit; the laps follow it.',
+	description: 'The Race game: drive a car round the circuit: laps, a race clock, a leaderboard. The road is a spline you can edit; the laps follow it.',
 
 	/** @param {any} api */
 	register(api) {
@@ -204,7 +204,7 @@ export default {
 				const next = holder === me() ? '' : me();
 				claim(car.uuid, next);
 				api.playSound('click');
-				api.toast(next ? car.name + ' is yours — W/S drive, A/D steer, R puts you back on the road' : 'You left the car');
+				api.toast(next ? car.name + ' is yours. W/S drive, A/D steer, R puts you back on the road' : 'You left the car');
 				return true;
 			},
 			{ modes: ['interact', 'play'] }
@@ -513,7 +513,7 @@ export default {
 				}
 				case 'status':
 					if (!myCar()) return cars().length ? 'Click a car to take the wheel' : '';
-					if (ph === 'menu' || ph === 'results') return 'In the car — press Start';
+					if (ph === 'menu' || ph === 'results') return 'In the car. Press Start';
 					return '';
 				case 'standings': {
 					// one line per place: the HUD text wraps on its own
@@ -596,7 +596,7 @@ export default {
 			'Race round the circuit: the first driver to finish every lap wins.',
 			'Click a car to take the wheel (Start seats everyone still on foot). W / S drive and brake, A / D steer, R puts you back on the road.',
 			'On a phone the stick steers and Gas / Brake sit under your right thumb. In VR you sit in the car: the left stick drives and steers.',
-			'A lap only counts when you have driven all of it — cutting across or reversing over the line does nothing.',
+			'A lap only counts when you have driven all of it. Cutting across or reversing over the line does nothing.',
 			'Change the laps, top speed or grip on the Race rules node in the Main graph; move the road\'s points and the race follows.'
 		];
 		/** @type {null | (() => void)} */ let helpOff = null;

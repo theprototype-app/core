@@ -205,7 +205,7 @@
 
 	<h4 class="mt-2 text-[11px] font-semibold text-text-2">Waves</h4>
 	{#if look.frozen}
-	<p class="text-[10px] text-text-faint">Frozen: the surface holds still — no waves, foam or ripple motion. Untick Frozen (under Underwater) to use these.</p>
+	<p class="text-[10px] text-text-faint">Frozen: the surface holds still, with no waves, foam or ripple motion. Untick Frozen (under Underwater) to use these.</p>
 	{/if}
 	<!-- 36-fb-water F13: Frozen locks these (resolveLook) — say so instead of a dead slider -->
 	<div class="contents" inert={look.frozen} class:frozen-locked={look.frozen}>

@@ -14,7 +14,7 @@
 
 	/** @typedef {'player' | 'editor' | 'viewer'} Role */
 	const ROLE_HINT = {
-		player: 'Joins and enters Play: walks, presses, scores — cannot edit the scene',
+		player: 'Joins and enters Play: walks, presses, scores (cannot edit the scene)',
 		editor: 'Joins as an editor: everything it does changes the scene for everyone',
 		viewer: 'Watches only: anything it tries to change is refused'
 	};
@@ -57,7 +57,7 @@
 		driving = null;
 		try {
 			await stopTestPlayers();
-			showToast('Test stopped — the players left and nothing they did was saved.');
+			showToast('Test stopped. The players left and nothing they did was saved.');
 		} finally {
 			stopping = false;
 		}

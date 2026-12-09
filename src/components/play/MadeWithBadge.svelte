@@ -65,7 +65,7 @@
 		target={noLink ? undefined : '_blank'}
 		rel={noLink ? undefined : 'noopener'}
 		data-link={noLink ? 'off' : 'on'}
-		aria-label={noLink ? BADGE_TEXT : BADGE_TEXT + ' — opens theprototype.app in a new tab'}
+		aria-label={noLink ? BADGE_TEXT : BADGE_TEXT + ' (opens theprototype.app in a new tab)'}
 		title={BADGE_TEXT}
 		style:--badge-lift="{lift}px"
 	>

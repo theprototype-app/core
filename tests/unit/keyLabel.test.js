@@ -15,7 +15,7 @@ afterEach(() => setMacKeysForTest(null));
 const PROSE = [
 	'Save "Level 1" (Ctrl+S)',
 	'Select 3 or 4 vertices (Ctrl+click adds) to create a face',
-	'Click again to select behind — or Alt+click to cycle through everything here',
+	'Click again to select behind, or Alt+click to cycle through everything here',
 	'Snapping on (Alt drags freely)',
 	'Everyone sees a pulse here (Ctrl+Alt+click pings anywhere)',
 	'Redo (Ctrl+Shift+Z)',

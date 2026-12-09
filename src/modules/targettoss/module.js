@@ -62,7 +62,7 @@ export default {
 	id: 'targettoss',
 	name: 'Target Toss',
 	version: '2.0.0',
-	description: 'The Target Toss game: throw balls at tin-can pyramids, swinging targets, pop-ups and a moving cart — five stages, combos, stars saved on this device.',
+	description: 'The Target Toss game: throw balls at tin-can pyramids, swinging targets, pop-ups and a moving cart. Five stages, combos, stars saved on this device.',
 
 	/** @param {any} api */
 	register(api) {
@@ -166,7 +166,7 @@ export default {
 				piece: 'toss',
 				group: 'Target Toss (engine)',
 				calls: [
-					{ name: 'setStage', kind: 'action', label: 'Set the stage up', doc: 'The stage definition to deal (cans on their tables, swingers, pop-ups, the cart) — every peer draws from it.', args: [{ key: 'stage', type: 'object' }], node: false },
+					{ name: 'setStage', kind: 'action', label: 'Set the stage up', doc: 'The stage definition to deal (cans on their tables, swingers, pop-ups, the cart). Every peer draws from it.', args: [{ key: 'stage', type: 'object' }], node: false },
 					{ name: 'setVars', kind: 'action', label: 'Write the stage state', doc: 'Writes these fields (stage, status, cans, swing, pops, popDown, cart, combo, stars, time, score) into the replicated game variables.', args: [{ key: 'patch', type: 'object' }], node: false },
 					{ name: 'tell', kind: 'action', label: 'Tell every player', doc: 'A banner on every screen.', args: [{ key: 'text', type: 'string' }, { key: 'sub', type: 'string' }], node: false },
 					{ name: 'vars', kind: 'value', label: 'The stage state', vtype: 'any', node: false },

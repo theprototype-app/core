@@ -71,7 +71,7 @@
 			for (const r of refused)
 				showToast(
 					(targets.find((t) => t.uuid === r.uuid)?.name ?? 'A character') +
-						': not applied — ' +
+						': not applied. ' +
 						r.why
 				);
 			if (applied.length) close();
@@ -103,7 +103,7 @@
 			<ThemedSelect id="apply-clip-source" {items} bind:value={sourceKey} />
 		{:else}
 			<p id="apply-clip-nosource" class="text-text-muted text-xs">
-				No clips yet — import an animated model or a clip file.
+				No clips yet. Import an animated model or a clip file.
 			</p>
 		{/if}
 		<span class="text-text-muted text-xs">Characters</span>

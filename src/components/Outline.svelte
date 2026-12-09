@@ -457,7 +457,7 @@
 				postGateToasted = true;
 				showToast(
 					subject +
-						' stays off — this browser build (Chromium ' +
+						' stays off because this browser build (Chromium ' +
 						engineMajor +
 						') has a rendering bug with fullscreen effects. It returns after a browser update.'
 				);
@@ -466,7 +466,7 @@
 				postMobileToasted = true;
 				showToast(
 					subject +
-						' is heavy on mobile GPUs, and some drivers render it wrong — if the viewport stops updating as you move, switch the view mode back to Shaded.'
+						' is heavy on mobile GPUs, and some drivers render it wrong. If the viewport stops updating as you move, switch the view mode back to Shaded.'
 				);
 			}
 		});

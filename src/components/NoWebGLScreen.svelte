@@ -24,7 +24,7 @@
 		<ul>
 			<li>Turn on <strong>hardware acceleration</strong> (also called graphics acceleration) in your browser's settings, then restart the browser.</li>
 			<li><strong>Update your browser</strong> and, on a computer, your graphics drivers.</li>
-			<li><strong>Try another browser</strong> — a current Chrome, Edge, Firefox or Safari.</li>
+			<li><strong>Try another browser</strong>: a current Chrome, Edge, Firefox or Safari.</li>
 		</ul>
 		<div class="no-gl-actions">
 			<Button variant="ghost" href={NO_WEBGL_DOCS} target="_blank" rel="noopener" iconRight="external-link">Help</Button>

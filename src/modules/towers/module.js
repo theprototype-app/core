@@ -77,7 +77,7 @@ export default {
 	name: 'Towers',
 	version: '2.0.0',
 	description:
-		'The Towers game: twelve levels of stacking with different shapes, limited reach, jumping, wind and a wobbling plate — stars and unlocks saved on this device.',
+		'The Towers game: twelve levels of stacking with different shapes, limited reach, jumping, wind and a wobbling plate. Stars and unlocks saved on this device.',
 
 	/** @param {any} api */
 	register(api) {
@@ -456,7 +456,7 @@ export default {
 				const next = nextLevelId(level);
 				if (next && isUnlocked(prog(), next)) return startLevel(next);
 				if (!next) {
-					api.announce('That was the last level', { sub: 'Every level is yours — try for three stars', ms: 2400, color: '#ffd45e' });
+					api.announce('That was the last level', { sub: 'Every level is yours. Try for three stars', ms: 2400, color: '#ffd45e' });
 					return toMenu();
 				}
 				api.announce('Level ' + next + ' is locked', { sub: 'Win this level to open it', ms: 2200, color: '#ffb86b' });
@@ -605,14 +605,14 @@ export default {
 					return n > 0 ? 'Hold steady… ' + n : '';
 				}
 				case 'rule':
-					return level.rule ?? 'Reach is limited to your arm — carry pieces close. Jump: Space / A.';
+					return level.rule ?? 'Reach is limited to your arm. Carry pieces close. Jump: Space / A.';
 				case 'result':
 					return verdictTitle(statusName(v(V.status)));
 				case 'resultStars':
 					return v(V.status) === STATUS.won ? starsText(v(V.stars)) : '☆☆☆';
 				case 'resultLine': {
 					if (v(V.status) !== STATUS.won) {
-						const why = { time: 'The clock ran out.', fell: 'It came down — build wider at the bottom.', lost: 'Too many pieces fell outside the yard.', star: 'The star fell outside the yard.' }[statusName(v(V.status))] ?? '';
+						const why = { time: 'The clock ran out.', fell: 'It came down. Build wider at the bottom.', lost: 'Too many pieces fell outside the yard.', star: 'The star fell outside the yard.' }[statusName(v(V.status))] ?? '';
 						return why + '  Best tower ' + (v(V.peak) / 100).toFixed(1) + ' m.';
 					}
 					return 'Time ' + formatTime(v(V.time) / 10) + ' (par ' + formatTime(level.par.time) + ')   ·   ' + v(V.used) + ' pieces (par ' + level.par.pieces + ')';

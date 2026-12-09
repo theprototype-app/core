@@ -155,7 +155,7 @@ export default {
 				piece: 'golf',
 				group: 'Mini golf (engine)',
 				calls: [
-					{ name: 'hit', kind: 'action', label: 'Hit the ball', doc: 'Gives the ball this velocity (m/s) — the putt itself.', args: [{ key: 'velocity', type: 'vector3' }], node: false },
+					{ name: 'hit', kind: 'action', label: 'Hit the ball', doc: 'Gives the ball this velocity (m/s). This is the putt itself.', args: [{ key: 'velocity', type: 'vector3' }], node: false },
 					{ name: 'placeBall', kind: 'action', label: 'Place the ball', doc: 'Puts the ball here, at rest, on its body.', args: [{ key: 'position', type: 'vector3' }], node: false },
 					{ name: 'pocketBall', kind: 'action', label: 'Drop the ball in the cup', doc: 'Parks the ball here with no body (it sits in the cup).', args: [{ key: 'position', type: 'vector3' }], node: false },
 					{ name: 'slow', kind: 'action', label: 'Slow the ball', doc: 'Keeps this share of its speed (sand, a slow roll).', args: [{ key: 'factor', type: 'number', default: 0.9, min: 0, max: 1, step: 0.01 }], node: false },
@@ -393,7 +393,7 @@ export default {
 		// ---- the frame ----------------------------------------------------------------------------
 		const HELP = [
 			'Sink the ball in as few strokes as you can. Six holes; par is shown for each.',
-			'Desktop: press on the ball, drag BACK (away from where you want it to go) and let go — the further you drag, the harder the putt. WASD walks.',
+			'Desktop: press on the ball, drag BACK (away from where you want it to go) and let go. The further you drag, the harder the putt. WASD walks.',
 			'VR: pick up the putter lying beside the tee (grip) and swing it through the ball. Or knock the ball with your hand.',
 			'Out of bounds costs a stroke and puts the ball back where it last stopped. The rules (strokes, par, shot power) are the "Mini Golf rules" node on the Main graph.'
 		];

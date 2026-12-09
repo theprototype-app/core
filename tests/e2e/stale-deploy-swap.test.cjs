@@ -15,7 +15,7 @@
 //      0), then ONE sticky "A new version is ready – Reload" — no crash (nothing uncaught but the chunk's own failure,
 //      errorReportCore's CHUNK_LOAD_RE), no reload (the window this test marked is still the same one), editor works
 //   3  the tab comes back to the foreground (the update check polls version.json): still ONE reload prompt in all,
-//      20 s after it showed (110: it stays until the person acts), and no "Something went wrong" card beside it
+//      20 s after it showed (110: it stays until the person acts), and no "Unexpected error" card beside it
 //   4  Reload: the page is deployment B (its renamed chunks), boots, and the Profiler opens
 //
 // Run (after `npm run build`; the suite starts its own server on APP_URL's port):
@@ -259,8 +259,8 @@ h.run(async () => {
 		console.log(`  ${Math.round((Date.now() - noticeAt) / 1000)} s after the notice: cards ${JSON.stringify(cards)}`);
 		h.check(prompts === 1, `3 one deploy, ONE reload prompt on screen, still there ${Math.round((Date.now() - noticeAt) / 1000)} s after it showed (${prompts})`);
 		// 110: a lazy chunk's failed CSS preload IS the stale-deploy case: no generic error card beside the notice
-		const generic = cards.filter((t) => /Something went wrong/i.test(t));
-		h.check(generic.length === 0, `3 the chunk's own failure raises no "Something went wrong" card (${JSON.stringify(generic)})`);
+		const generic = cards.filter((t) => /Unexpected error/i.test(t));
+		h.check(generic.length === 0, `3 the chunk's own failure raises no "Unexpected error" card (${JSON.stringify(generic)})`);
 
 		// ---- 4. Reload is deployment B
 		const reload = page.locator('.tp-toast', { hasText: /new version/i }).getByRole('button', { name: 'Reload' }).first();

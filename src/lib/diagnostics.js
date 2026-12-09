@@ -352,7 +352,7 @@ export function copyDiagnostics() {
 }
 
 /**
- * Does an uncaught error earn the "Something went wrong" toast? The browser's own benign
+ * Does an uncaught error earn the "Unexpected error" toast? The browser's own benign
  * warnings (ResizeObserver loop, cross-origin "Script error.", an interrupted play()) do not:
  * the SAME list the error reports skip (errorReportCore's IGNORE), so the two never disagree.
  * The line still goes into the ring, so Copy diagnostics keeps it.

@@ -48,7 +48,7 @@ export default {
 	name: 'Sky Run',
 	version: '2.0.0',
 	description:
-		'The Sky Run game: three stages of floating platforms — moving platforms, vanishing tiles, spinners, checkpoints, coins and a finish portal. Best times saved on this device.',
+		'The Sky Run game: three stages of floating platforms: moving platforms, vanishing tiles, spinners, checkpoints, coins and a finish portal. Best times saved on this device.',
 
 	/** @param {any} api */
 	register(api) {
@@ -405,7 +405,7 @@ export default {
 			'Run and jump from platform to platform to the glowing portal at the end of the stage.',
 			'Desktop: WASD to move, Space to jump, mouse to look. Touch: the left stick walks, drag on the right to look, the Jump button jumps. VR: left stick walks, A jumps (turn on the Comfort vignette in Settings if motion bothers you).',
 			'Touch a flag to save your spot: fall off, or get hit by a spinner, and you start again from the last flag.',
-			'Tiles that shake are about to vanish — keep moving. Collect every coin and beat the par time for three stars.'
+			'Tiles that shake are about to vanish, so keep moving. Collect every coin and beat the par time for three stars.'
 		];
 		/** @type {null | (() => void)} */ let helpOff = null;
 		/** 36 U8: the touch buttons (a stick and Jump) @type {null | (() => void)} */ let touchOff = null;

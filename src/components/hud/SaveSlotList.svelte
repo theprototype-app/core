@@ -140,7 +140,7 @@
 					{#if !slot.empty}
 						<span class="ss-meta">{[slot.levelLabel, when(slot.at)].filter(Boolean).join(' · ')}</span>
 					{/if}
-					{#if slot.newer}<span class="ss-warn">Made with a newer version — update to load it</span>{/if}
+					{#if slot.newer}<span class="ss-warn">Made with a newer version. Update to load it</span>{/if}
 					{#if slot.legacy}<span class="ss-meta">From before save slots</span>{/if}
 				</span>
 				<span class="ss-action">{actionLabel(slot)}</span>

@@ -170,7 +170,7 @@ const seenFallback = (page) => page.evaluate(() => /** @type {any} */ (window)._
 
 /**
  * G30: the fallback after a dropped instance / lost device, as the user sees it: the view's own note (never
- * "Something went wrong"), the switch still on screen, disabled, with the reason, no unhandled rejection,
+ * "Unexpected error"), the switch still on screen, disabled, with the reason, no unhandled rejection,
  * and the WebGL view drawing again.
  * @param {any} P a peer from setupPage @param {string} label @param {RegExp} [re] the reason (141.991: an invalid canvas has its own)
  */
@@ -184,7 +184,7 @@ async function assertFallback(P, label, re = /lost/) {
 	const seen = await seenFallback(page);
 	const t = [...new Set([...(await toasts(page)), ...seen.toasts])];
 	h.check(t.some((m) => /Cinematic view is off: /.test(m) && re.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
-	h.check(!t.some((m) => /Something went wrong/i.test(m)), '   and no "Something went wrong" toast');
+	h.check(!t.some((m) => /Unexpected error/i.test(m)), '   and no "Unexpected error" toast');
 	await page.waitForSelector('#cinematic-toggle', { timeout: 10000 }).catch(() => null);
 	const sw = await page.evaluate(() => {
 		const b = document.getElementById('cinematic-toggle');

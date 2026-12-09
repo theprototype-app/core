@@ -85,7 +85,7 @@
 				{ action: 'collider:add:box', label: '+ Box piece' },
 				{ action: 'collider:add:sphere', label: '+ Sphere piece' },
 				{ action: 'collider:decompose', label: 'Decompose (auto)' },
-				{ action: 'collider:done', label: 'Done — save collider', active: true },
+				{ action: 'collider:done', label: 'Done: save collider', active: true },
 				{ action: 'collider:cancel', label: 'Cancel', danger: true }
 			)
 		return list

@@ -39,7 +39,7 @@ describe('selectionPhrase', () => {
 
 describe('isErrorText', () => {
 	it('catches the app’s error wording', () => {
-		for (const t of ['Could not load the scene', 'Upload failed', 'Something went wrong: x is undefined', "Couldn't reach the server", 'Cannot delete a locked object', 'Permission denied'])
+		for (const t of ['Could not load the scene', 'Upload failed', 'Unexpected error: x is undefined', "Couldn't reach the server", 'Cannot delete a locked object', 'Permission denied'])
 			expect(isErrorText(t), t).toBe(true);
 	});
 	it('leaves ordinary toasts polite', () => {

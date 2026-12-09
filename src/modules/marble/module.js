@@ -48,7 +48,7 @@ const HELP = [
 	'Tilt the board to roll the marble to the gold ring.',
 	'Desktop: WASD or the arrow keys tilt the board; or hold the mouse button and drag.',
 	'VR: grip both handles and twist or tip the board (one hand works too), or tilt with the left stick.',
-	'A hole sends the marble back to the start and puts the coins back. Gates on mazes 4 and 5 rise and sink — time your run.',
+	'A hole sends the marble back to the start and puts the coins back. Gates on mazes 4 and 5 rise and sink, so time your run.',
 	'Stars: one for reaching the goal, one for all three coins, one for beating the par time.'
 ];
 
@@ -68,7 +68,7 @@ export default {
 	id: 'marble',
 	name: 'Marble Maze',
 	version: '2.0.0',
-	description: 'The Marble Maze game: tilt the board and roll the marble to the goal — five mazes, holes, coins, gates and stars saved on this device.',
+	description: 'The Marble Maze game: tilt the board and roll the marble to the goal. Five mazes, holes, coins, gates and stars saved on this device.',
 
 	/** @param {any} api */
 	register(api) {
@@ -500,7 +500,7 @@ export default {
 			if (falls > lastFalls && playingNow()) {
 				api.playSound('fail');
 				api.hapticPattern?.('fail');
-				api.announce('Into the hole!', { sub: 'Back to the start — the coins are back too', ms: 1600, color: '#ff9a7a' });
+				api.announce('Into the hole!', { sub: 'Back to the start, and the coins are back too', ms: 1600, color: '#ff9a7a' });
 			}
 			lastFalls = falls;
 			const status = v(V.status);
@@ -515,7 +515,7 @@ export default {
 			if (g?.state === 'playing' && status === STATUS.playing && announcedRound !== g.round) {
 				announcedRound = g.round;
 				const m = currentMaze();
-				if (m) api.announce('Maze ' + m.id, { sub: m.name + ' — roll to the gold ring, par ' + formatTime(m.par), ms: 2400, color: '#ffd45e' });
+				if (m) api.announce('Maze ' + m.id, { sub: m.name + ': roll to the gold ring, par ' + formatTime(m.par), ms: 2400, color: '#ffd45e' });
 				api.playSound('whistle');
 				aimDesktopCamera();
 			}
@@ -624,7 +624,7 @@ export default {
 		// a marble you GRAB is no marble maze: refuse it (and the boards) on every grab path
 		kit.rules.onGrabRequest?.((/** @type {any} */ req) => {
 			if (!active()) return;
-			if (/^(Marble|Maze \d|Gate \d)/.test(String(req.name ?? ''))) req.refuse('Tilt the board — grip the handles');
+			if (/^(Marble|Maze \d|Gate \d)/.test(String(req.name ?? ''))) req.refuse('Tilt the board by gripping the handles');
 		});
 
 		// ---- the frame --------------------------------------------------------------------------

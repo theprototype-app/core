@@ -82,7 +82,7 @@
 	const markTitle = $derived(
 		(resetLabel ? `Differs from the ${resetLabel} preset` : 'Changed from its default') +
 			(resetValue !== undefined ? ` (${Number(resetValue.toFixed(Math.max(0, Math.min(6, decimals))))})` : '') +
-			' — press to reset'
+			'. Press to reset'
 	);
 	function resetRow() {
 		if (onreset) onreset();

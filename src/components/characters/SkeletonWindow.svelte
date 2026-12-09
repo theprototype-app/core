@@ -213,12 +213,12 @@
 				<p class="text-text-muted">
 					{human?.ok
 						? 'A full humanoid'
-						: 'Missing: ' + (human?.missing ?? REQUIRED_BONES).map(boneLabel).join(', ')} — {Object.keys(
+						: 'Missing: ' + (human?.missing ?? REQUIRED_BONES).map(boneLabel).join(', ')}. {Object.keys(
 						human?.map ?? {}
 					).length} of 55 bones mapped ({human?.via === 'file'
 						? 'from the file'
 						: human?.via === 'structure'
-							? 'from its shape — check it'
+							? 'from its shape, so check it'
 							: 'from bone names'}). A fix here changes no file.
 				</p>
 				<div id="skeleton-map" class="sk-list" use:minimalScroll>
@@ -385,7 +385,7 @@
 							bind:checked={brushOn}
 							disabled={!$pickedBone}
 						/>
-						<span>Weight brush for {$pickedBone || '(pick a bone)'} — paint on the model</span>
+						<span>Weight brush for {$pickedBone || '(pick a bone)'}: paint on the model</span>
 					</label>
 					{#if brushOn}
 						<div class="flex items-center gap-2">

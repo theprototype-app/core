@@ -231,7 +231,7 @@
 					<p class="gs-sub">{page === 'access' ? gameName + ' · saved on this device for this game' : gameName}</p>
 					{#if page === 'main' && $pauseRefused}
 						<!-- 92 (GC2): with someone else in the game, the menu does not pause it -->
-						<p class="gs-sub gs-running" id="game-shell-running">Others are playing — the game keeps running.</p>
+						<p class="gs-sub gs-running" id="game-shell-running">Others are playing, so the game keeps running.</p>
 					{:else if page === 'main' && $menuPause}
 						<p class="gs-sub" id="game-shell-paused">The game is paused.</p>
 					{/if}

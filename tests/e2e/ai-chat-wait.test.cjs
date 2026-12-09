@@ -368,9 +368,19 @@ h.run(async () => {
 	await send('and another');
 	await idle('8.21 a second exchange');
 	await plan(ans('From the first again', 8, 3));
+	const preCut = (await rows()).map((r) => r.role + ':' + r.content).join('\n');
+	const preCutN = (await rows()).length;
 	await act('sent', 'resend', 0);
 	await arrived('From the first again', '8.22 Resend on the first sent message');
 	h.check((await users()).join('|') === 'line two' && (await last('.ai-reply')) === 'From the first again' && (await sentTurns()) === 1, '8.23 the conversation is cut there: later turns are gone from the window and from the request (' + (await users()).join('|') + ')');
+
+	// 1.99: the cut is not a one-way door — the toast's Undo brings every row back
+	await page.click('.toasts-stack button:has-text("Undo")');
+	await h.eventually(async () => (await rows()).map((r) => r.role + ':' + r.content).join('\n'), (v) => v === preCut, '8.23a Undo puts every cut row back (' + preCutN + ' rows)', 20000);
+	h.check((await users()).length === 2, '8.23b both exchanges are in the window again (' + (await users()).join('|') + ')');
+	await plan(ans('From the first again', 8, 3));
+	await act('sent', 'resend', 0);
+	await arrived('From the first again', '8.23c the resend runs again so the rest of the run starts from the same state');
 
 	const otherId = await page.evaluate(([base, key, back]) => {
 		const p = window.__tp.test.v1.aiProviders;

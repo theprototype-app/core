@@ -103,6 +103,11 @@ export async function resendFrom(index, change) {
 	const m = await load();
 	return m.resendFrom(index, change);
 }
+/** 1.99: Undo of a Retry / Resend / Edit & resend (assistant.js undoResend) */
+export async function undoResend() {
+	const m = await load();
+	return m.undoResend();
+}
 /** 197-chat-actions: the sent message behind a row (assistant.js sentMessage) @param {number} index */
 export async function sentMessage(index) {
 	const m = await load();

@@ -839,16 +839,13 @@ export async function publishCurrentIfChanged(opts = {}) {
 }
 
 /**
- * 21-G7 fork 13 — RESTORE an older version, DCC-standard: nothing is ever destroyed by
- * going back.
- *   1. CHECKPOINT the current scene (forced — you asked, so the auto-versions setting
- *      does not get to lose your unsaved work),
- *   2. RE-APPEND the old hash so the pointer moves TO it (the G2a rule: history is
- *      append-only, and "we went back to v3" is itself an event worth recording),
- *   3. load it here.
- * There is no new message: the manifest replicates, so every peer already knows where
- * the scene's pointer went and can travel to it. Saying so in the toast is the whole
- * "offer travel for the session" half of the fork.
+ * 21-G7 fork 13 — RESTORE an older version: nothing is ever destroyed by going back.
+ *   1. CHECKPOINT the current scene ONLY if it changed since its own version (forced —
+ *      you asked, so the auto-versions setting does not get to lose your unsaved work;
+ *      `publishCurrentIfChanged` is already a no-op for an untouched scene),
+ *   2. load the old version here. 1.99: restore is LOAD ONLY — it no longer re-appends
+ *      the old hash as the newest version (that ate the keep-10 window: two restores
+ *      cost two rows). A new version appears when you change something and save.
  * @param {string} name @param {string} hash @returns {Promise<boolean>}
  */
 export async function restoreSceneVersion(name, hash) {
@@ -858,11 +855,10 @@ export async function restoreSceneVersion(name, hash) {
 	try {
 		await publishCurrentIfChanged({ force: true });
 	} catch {}
-	publishSceneVersion(scene, key);
 	const loaded = await travelToLevel(key, scene);
 	if (!loaded) return false;
 	hideOldVersions(scene);
-	showToast('Restored an earlier version of ' + scene + ' — peers can travel to it too.');
+	showToast('Restored an earlier version of ' + scene + '. Save to keep it as the newest.');
 	return true;
 }
 

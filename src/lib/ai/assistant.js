@@ -58,6 +58,9 @@ let apiHistory = [];
 /** 197 chat-compact: the tools this conversation asked about (what_can_you_do), listed short from then on
  * @type {string[]} */
 let revealed = [];
+/** 1.99: what the last Retry / Resend / Edit & resend cut, for Undo (null once used or after a new chat)
+ * @type {{messages: any[], history: any[], revealed: any[]} | null} */
+let cutUndo = null;
 
 /** the system prompt as the active provider's tool list needs it @param {import('./chatProfile.js').ChatProfile} profile */
 function systemPrompt(profile) {
@@ -77,6 +80,7 @@ export function resetAiConversation() {
 	stopAi();
 	apiHistory = [];
 	revealed = [];
+	cutUndo = null;
 	aiMessages.set([]);
 }
 
@@ -88,6 +92,7 @@ export function resetAiConversation() {
  */
 export function restoreAiConversation(list, turns) {
 	stopAi();
+	cutUndo = null;
 	aiMessages.set(list);
 	revealed = [];
 	apiHistory = turns.length ? [{ role: 'system', content: systemPrompt(chatProfileFor(activeAiConfig())) }, ...turns.slice(-(MAX_TRANSCRIPT - 1))] : [];
@@ -437,11 +442,34 @@ export async function resendFrom(index, change = {}) {
 	if (!text.trim() && !images.length) return false;
 	if (explainMissing('assistant') || !activeAiConfig()) return false; // before anything is cut
 	const nth = list.slice(row).filter((m) => m.role === 'user').length;
+	// 1.99: remember what is cut so Undo can put it back (the rows, the model's transcript, the picture reveals)
+	const before = { messages: list, history: apiHistory, revealed };
 	apiHistory = cutTranscript(apiHistory, nth);
 	// only a system message left: the next prompt builds a fresh one
 	if (apiHistory.length === 1 && apiHistory[0]?.role === 'system') apiHistory = [];
 	aiMessages.set(list.slice(0, row));
+	cutUndo = before;
+	if (list.length - row > 1) showToast('Conversation cut here: ' + (list.length - row) + ' rows replaced.', [{ label: 'Undo', action: () => void undoResend() }]);
 	await runPrompt(text, images);
+	return true;
+}
+
+/**
+ * 1.99: put the conversation back as it was before the last Retry / Resend / Edit & resend. A run in flight is
+ * stopped first. The window's rows change, so the saved chat is rewritten with them (chatSaves watches aiMessages).
+ * @returns {Promise<boolean>} false: nothing to undo
+ */
+export async function undoResend() {
+	const snap = cutUndo;
+	if (!snap) return false;
+	cutUndo = null;
+	if (get(aiBusy)) {
+		stopAi();
+		for (let i = 0; i < 100 && get(aiBusy); i++) await new Promise((r) => setTimeout(r, 50));
+	}
+	apiHistory = snap.history;
+	revealed = snap.revealed;
+	aiMessages.set(snap.messages);
 	return true;
 }
 

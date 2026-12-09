@@ -8,6 +8,7 @@ import { createGeometry, createLight, createGroup, changeName, moveGeometry, mov
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
+import { applySeed } from '$lib/sessionSeedSync.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
@@ -2158,6 +2159,8 @@ export class PeerConnection {
 					preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
 					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer, data.re);
 					noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
+				} else if(data.type == 'seed') {
+					applySeed(data, conn); // LIB-01 (c): the session seed code nodes roll from
 				} else if(data.type == 'nodesync') {
 					applyNodeSync(data);
 				} else if(data.type == 'graphcreate') {

@@ -386,6 +386,8 @@ export const VALIDATORS = {
 			(isArray(d.replaceGraphs) && d.replaceGraphs.length <= 64 && d.replaceGraphs.every((/** @type {any} */ g) => typeof g === 'string' && g.length <= 64))),
 	// 36-sim (found proving B2): graphHash() returns a NUMBER (djb2 >>> 0). Requiring a string
 	// rejected EVERY nodesync since 27-A, so graph drift between peers was never noticed.
+	// LIB-01 (c): the session seed [value (uint32, not 0), at]; sessionSeed.mergeSessionSeed reads it again
+	seed: (d) => isArray(d.seed) && d.seed.length === 2 && Number.isInteger(d.seed[0]) && d.seed[0] > 0 && d.seed[0] <= 0xffffffff && Number.isFinite(d.seed[1]),
 	nodesync: (d) => (typeof d.hash === 'string' || Number.isFinite(d.hash)) && typeof d.count === 'number',
 	nodecreate: (d) => !!d.node && typeof d.node === 'object',
 	nodedata: (d) => typeof d.id === 'string' && !!d.data && typeof d.data === 'object',

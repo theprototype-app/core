@@ -161,17 +161,29 @@ h.run(async () => {
 	await h.eventually(() => objPos(A, box2), (p) => p && Math.abs(p[1] - 2.5) < 1e-3, 'a v2 effect drives its object with inputs.h');
 	await h.eventually(() => objPos(B, box2), (p) => p && Math.abs(p[1] - 2.5) < 1e-3, 'and B runs it too');
 
-	// --- 5: the lint, with its counterfactual ------------------------------------------
-	await setData(A, 's3', { code: 'object.position.y = inputs.h + Math.random();' });
-	await h.eventually(() => readError(A, 's3'), (e) => typeof e === 'string' && e.startsWith('lint') && /Math\.random/.test(e), 'a v2 script using Math.random is refused with a lint badge');
+	// --- 5: the realm has no Math.random (LIB-01 (c)), with its counterfactual ----------
+	// The lint no longer refuses a script (LIB-01 (d): it is advice in the editor). The guest realm does:
+	// Math.random throws there, in every spelling, with a message that names random().
+	await setData(A, 's3', { code: "object.position.y = inputs.h + Math['random']();" });
+	await h.eventually(() => readError(A, 's3'), (e) => typeof e === 'string' && /Math\.random is not available/.test(e) && /random\(\)/.test(e), 'a v2 script calling Math.random gets a badge that names random()');
+	await h.eventually(() => readError(B, 's3'), (e) => typeof e === 'string' && /Math\.random is not available/.test(e), 'and B shows the same badge');
 	const held = await objPos(A, box2);
 	await A.page.waitForTimeout(500);
 	const held2 = await objPos(A, box2);
-	h.check(held && held2 && held[1] === held2[1], 'the refused script does not run (the object holds still)');
-	// the counterfactual: the very same code in a v1 node (no declarations) still runs
+	h.check(held && held2 && held[1] === held2[1], 'the failing script does not move its object');
+	// the counterfactual: the seeded random() runs, and both pages roll the same number
+	await setData(A, 's3', { code: 'object.position.y = 1 + random() * 0.5;' });
+	await h.eventually(() => readError(A, 's3'), (e) => !e, 'random() is not refused');
+	const rolled = await h.eventually(() => objPos(A, box2), (p) => p && p[1] > 1 && p[1] < 1.5, 'random() drives the object');
+	const yA = (await objPos(A, box2))[1];
+	await h.eventually(() => objPos(B, box2), (p) => p && Math.abs(p[1] - yA) < 1e-9, 'B rolled the same number as A (' + yA + ')');
+	void rolled;
+	// a v1 node (no declarations) lives in the same realm: the same rule, the same way out
 	await setData(A, 's3', { inputs: undefined, code: 'object.position.y = 1 + Math.random() * 0.001;' });
-	await h.eventually(() => readError(A, 's3'), (e) => !e, 'v1: the same randomness is NOT refused (scenes that ran yesterday keep running)');
-	await h.eventually(() => objPos(A, box2), (p) => p && p[1] >= 1 && p[1] < 1.01, 'v1 still drives its object');
+	await h.eventually(() => readError(A, 's3'), (e) => typeof e === 'string' && /Math\.random is not available/.test(e), 'v1: Math.random gets the same badge (2.0)');
+	await setData(A, 's3', { inputs: undefined, code: 'object.position.y = 2 + random() * 0.001;' });
+	await h.eventually(() => readError(A, 's3'), (e) => !e, 'v1: random() clears the badge');
+	await h.eventually(() => objPos(A, box2), (p) => p && p[1] >= 2 && p[1] < 2.01, 'v1 still drives its object');
 
 	// --- 6: removing a socket prunes the wire it stranded, on both peers ---------------
 	h.check((await edgeIds(B)).includes('e-n1-s1.a'), 'premise: B holds the wire into s1.a');

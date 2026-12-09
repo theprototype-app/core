@@ -6,6 +6,22 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.98.0 — Clearer words for the connected AI
+
+### Agents and the connected AI
+- **Clearer tool words for a connected AI**: the tool list an AI reads now keeps look-alike tools apart. Flow nodes are wired and game logic is a code behaviour; a lamp or a spot is made and changed as an object, and the scene light is the sun and ambient only (a call that goes to the wrong one is told where to go); each shape kind (lathe, tube, extrude, mesh, path, vector, loft) says what it is made from. No tool or field changed its name. <!-- #1035 -->
+- **Names accepted for objects**: wherever a tool takes an object's uuid it now also takes the object's exact name, when one object has it. A reference nothing answers gets the same one sentence everywhere, with the near names. <!-- #1037 -->
+- An AI always gets a flow node's code from `describe_node_types` and `list_scene`; the per-browser switch that turned it off is gone. <!-- #1033 -->
+
+### Tests and tooling
+- Scene files: every way a scene comes in (a file, a project, a saved session, a checkpoint) now goes through one door, and what an old save becomes is one ordered list of small upgrade steps. Nothing changes in how a scene opens or saves. A new unit test opens the 42 built-in scenes as published with 1.96 and 13 older fixtures and checks each comes out in the newest shape. <!-- #1030 -->
+- The agent tool catalog (`tools/agent/catalog.json`) gains two tables beside the tools: `permission` (what a call needs from the person: free, ask once, or prepare only) and `audience` (which tools only an agent's own page or the local CLI answers). No tool is added, renamed or listed differently. The connector's action table is now written once, in the app, and read from the catalog by the agent package. <!-- #1032 -->
+- Node definitions carry their aliases, flags and convert-to-code mark; the type lists the runtime and the tools kept by hand are generated from them. `NODES.md` is generated from the definitions (`npm run docs:nodes`) and inlined in `llms-full.txt`. <!-- #1033 -->
+- One repair module reads a tool call for the app and the agent package; the in-app assistant also reads a camelCase tool name. <!-- #1037 -->
+- Test suites reach the app one way (`window.__tp.test.v1`); the `window.__stores` alias is gone, and `check:e2e` refuses a suite that still reads it. Module suites need the modules repo at or after its test-facade change. <!-- #1036 -->
+- Clean-ups with no change in the app: dead code removed (the empty node `wire` slot, 44 uncalled exports), one retry-until-open loop and one viewer floor list on the wire, two editor modals on the shared dialog kit, dated status logs trimmed out of `CLAUDE.md`, the agent package tests as one CI job. <!-- #1034 #1031 #1029 #1028 #1027 -->
+- Files moved, no code change: nine settings sections into `menu/settings/`, `menu/` sorted into `chat/`, `connect/`, `toolbars/`, `dialogs/` and `inspector/`, and the 21 `vr*.js` files into `lib/vr/`. An open branch rebases once. <!-- 198-int -->
+
 ## 1.97.0 — Deform and forms
 
 ### Deform

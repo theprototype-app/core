@@ -150,6 +150,7 @@ describe('a provider chat as a .tpchat (chat-menu-s1)', () => {
 			{ role: 'stopped', content: 'Stopped after 2 s.' }
 		]
 	};
+	/** @type {Record<string, {mimeType: string, data: string}>} */
 	const bytes = { k1: { mimeType: 'image/png', data: 'AAAA' } };
 
 	it('keeps id, title, provider, order, roles and the Details line', () => {
@@ -159,8 +160,8 @@ describe('a provider chat as a .tpchat (chat-menu-s1)', () => {
 		expect(doc.target).toEqual({ kind: 'provider', id: '', label: 'My provider' });
 		expect(doc.include).toBe(false);
 		expect(doc.updatedAt).toBe(record.updatedAt);
-		expect(doc.messages.map((m) => m.role)).toEqual(['user', 'tool-status', 'assistant', 'error', 'stopped']);
-		expect(doc.messages.map((m) => m.from)).toEqual(['me', 'assistant', 'assistant', 'assistant', 'assistant']);
+		expect(doc.messages.map((/** @type {any} */ m) => m.role)).toEqual(['user', 'tool-status', 'assistant', 'error', 'stopped']);
+		expect(doc.messages.map((/** @type {any} */ m) => m.from)).toEqual(['me', 'assistant', 'assistant', 'assistant', 'assistant']);
 		expect(doc.messages[0].images[0]).toMatchObject({ mimeType: 'image/png', data: 'AAAA', name: 'ref.png' });
 		expect(doc.messages[2].details).toContain('My provider · m-1');
 		expect(doc.messages[2].details).toContain('1 tool call');

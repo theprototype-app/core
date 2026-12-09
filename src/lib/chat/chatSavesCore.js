@@ -221,6 +221,7 @@ const AI_OTHER = 'assistant';
 export function aiChatToTpchat(record, lookup = () => null) {
 	if (!record || typeof record.id !== 'string' || !record.id || !Array.isArray(record.messages)) return null;
 	const provider = String(record.provider || 'Assistant').slice(0, 120);
+	/** @type {any[]} */
 	const messages = [];
 	record.messages.forEach((/** @type {any} */ m, /** @type {number} */ i) => {
 		if (!m || typeof m.role !== 'string') return;
@@ -281,7 +282,7 @@ export function historyList({ logs, agents, ai, room, liveCount, filter = 'all',
 	}
 	if (filter !== 'people') {
 		for (const a of agents ?? []) rows.push({ kind: 'agent', id: a.id, title: a.title, sub: (a.label || 'AI agent') + ' · in this scene', updatedAt: a.updatedAt ?? 0 });
-		for (const c of ai ?? []) rows.push({ kind: 'ai', id: c.id, title: c.title, sub: (c.provider || 'Assistant') + ' · this device', updatedAt: c.updatedAt ?? 0 });
+		for (const c of ai ?? []) rows.push({ kind: 'ai', id: c.id, title: c.title, sub: (c.provider || 'Assistant') + ' · Kept on this device only', updatedAt: c.updatedAt ?? 0 });
 	}
 	const q = query.trim().toLowerCase();
 	const hit = q ? rows.filter((r) => r.title.toLowerCase().includes(q) || r.sub.toLowerCase().includes(q)) : rows;

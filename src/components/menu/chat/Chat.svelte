@@ -38,6 +38,7 @@
 		startChatSaves,
 		newAiChat,
 		openAiChat,
+		continueAiChat,
 		viewLog,
 		archiveView,
 		activeAiChatId
@@ -158,6 +159,21 @@
 	}
 	// 54i: the Assistant tab's welcome sets the window's height to its content (the old AI window's rule)
 	const fit = $derived(tab === 'assistant' && welcome);
+	/** chat-menu-s1, History's "Continue in new chat": a provider chat is copied into a new one and opened; an agent chat starts a new chat with the same agent */
+	async function continueRow(row: any) {
+		historyOpen = false;
+		chatTab.set('assistant');
+		if (row.kind === 'ai') {
+			const id = await continueAiChat(row.id);
+			if (!id) return;
+			chatTarget.set(null);
+			await openAiChat(id);
+		} else if (row.agent) {
+			chatTarget.set({ kind: 'agent', id: row.agent });
+			newChat();
+		}
+		assistant?.focusComposer?.();
+	}
 	const historyActive = $derived(
 		tab === 'session' ? ($archiveView?.key ?? null) : agentId ? $activeChatId : $activeAiChatId
 	);
@@ -282,6 +298,7 @@
 						onnew={startNewChat}
 						onclose={closeHistory}
 						onpick={openRow}
+						oncontinue={continueRow}
 					/>
 				{/if}
 				<ChatSession visible={tab === 'session'} />

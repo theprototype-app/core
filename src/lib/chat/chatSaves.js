@@ -19,6 +19,8 @@ import { messages, peers, username, userdata } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
 import { idbGet, idbPut, idbDelete } from '../idb.js';
 import { mergeChat } from '../chatTokens';
+import { normalizeChat } from './tpchatCore.js';
+import { saveChat, downloadDocMarkdown, downloadDocTpchat } from './tpchatStore.js';
 import {
 	roomOf,
 	keepLine,
@@ -33,6 +35,8 @@ import {
 	joinAiImages,
 	imageKeysOf,
 	transcriptOf,
+	aiChatToTpchat,
+	cleanChatTitle,
 	SESSION_CAP,
 	AI_CHATS_CAP
 } from './chatSavesCore.js';
@@ -179,7 +183,8 @@ async function saveAiNow(label) {
 	}
 	const updatedAt = Date.now();
 	const prev = await safeGet(AI_PREFIX + id);
-	const record = { id, title: aiTitle(stored), provider: prev?.provider || label, updatedAt, messages: stored };
+	// a title the person typed (renameAiChat) stays; otherwise it is the first words
+	const record = { id, title: prev?.titled ? prev.title : aiTitle(stored), provider: prev?.provider || label, updatedAt, messages: stored, ...(prev?.titled ? { titled: true } : {}) };
 	await safePut(AI_PREFIX + id, record);
 	let index = upsertRow(get(aiChats), { id, title: record.title, provider: record.provider, updatedAt, count: stored.length }, 'id');
 	const dropped = index.slice(AI_CHATS_CAP);
@@ -234,6 +239,74 @@ export async function openAiChat(id) {
 export function newAiChat() {
 	activeAiChatId.set(null);
 	ai?.resetAiConversation();
+}
+
+// ---- History's row menu for a provider chat (chat-menu-s1) -----------------------------------------
+
+/** a stored provider chat as a normalized .tpchat document, pictures filled in @param {string} id @returns {Promise<any | null>} */
+async function aiChatDoc(id) {
+	const rec = await safeGet(AI_PREFIX + id);
+	if (!rec || !Array.isArray(rec.messages)) return null;
+	/** @type {Record<string, any>} */
+	const bytes = {};
+	for (const key of imageKeysOf([rec])) bytes[key] = await safeGet(IMG_PREFIX + key);
+	return normalizeChat(aiChatToTpchat(rec, (k) => bytes[k]));
+}
+
+/** Download as > Markdown (.md) @param {string} id @returns {Promise<boolean>} */
+export async function downloadAiChatMarkdown(id) {
+	return downloadDocMarkdown(await aiChatDoc(id));
+}
+
+/** Download as > Chat file (.tpchat) @param {string} id @returns {Promise<boolean>} */
+export async function downloadAiTpchat(id) {
+	return downloadDocTpchat(await aiChatDoc(id));
+}
+
+/**
+ * Save to Explorer: the chat becomes a .tpchat card in the scene's chats/ folder ("Include when publishing"
+ * off). The card has the chat's own id, so saving again updates the same file and never makes a copy; a switch
+ * set on the card since stays as it is. Returns the card's Explorer id, or null when it was not saved (a
+ * viewer cannot write the scene).
+ * @param {string} id @returns {Promise<string | null>}
+ */
+export async function saveAiChatToScene(id) {
+	const doc = await aiChatDoc(id);
+	if (!doc) return null;
+	const { include: _include, changedAt: _changed, ...rest } = doc; // the store owns both
+	const saved = saveChat(rest);
+	return saved ? 'chat:' + saved.id : null;
+}
+
+/** Rename: the title stays the person's from here on (a later reply does not re-title it) @param {string} id @param {string} title @returns {Promise<boolean>} */
+export async function renameAiChat(id, title) {
+	const t = cleanChatTitle(title);
+	const rec = await safeGet(AI_PREFIX + id);
+	if (!t || !rec) return false;
+	await safePut(AI_PREFIX + id, { ...rec, title: t, titled: true });
+	aiChats.set(get(aiChats).map((r) => (r.id === id ? { ...r, title: t } : r)));
+	await safePut(AI_INDEX, get(aiChats));
+	return true;
+}
+
+/**
+ * Continue in new chat: the stored messages copied into a NEW provider chat (the old one stays as it was).
+ * Returns the new chat's id for openAiChat, or null.
+ * @param {string} id @returns {Promise<string | null>}
+ */
+export async function continueAiChat(id) {
+	const rec = await safeGet(AI_PREFIX + id);
+	if (!rec || !Array.isArray(rec.messages)) return null;
+	const nid = 'ai-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+	const updatedAt = Date.now();
+	await safePut(AI_PREFIX + nid, { ...rec, id: nid, updatedAt });
+	let index = upsertRow(get(aiChats), { id: nid, title: rec.title, provider: rec.provider, updatedAt, count: rec.messages.length }, 'id');
+	const dropped = index.slice(AI_CHATS_CAP);
+	index = index.slice(0, AI_CHATS_CAP);
+	aiChats.set(index);
+	await safePut(AI_INDEX, index);
+	if (dropped.length) await dropAiChats(dropped.map((r) => r.id));
+	return nid;
 }
 
 // ---- start ----------------------------------------------------------------------------------------

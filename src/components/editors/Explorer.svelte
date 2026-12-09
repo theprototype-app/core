@@ -1663,6 +1663,17 @@
 			?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 
+	/** chat-menu-s1: land on a Scene card: open its Scene folder, select the card, scroll it into view */
+	async function revealSceneCard(card: any) {
+		if (search) search = '';
+		sceneExpanded = true;
+		activeFolder.set('scene:' + card.group);
+		await tick();
+		await tick();
+		setSel([card.id]);
+		document.querySelector(`[data-card-id="${card.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
 	// loose-scenes fix (bug 2a): Reveal, asked for from the import-duplicates modal.
 	// A request store rather than a callback because the asker lives at the App root
 	// and this component may not even be mounted; the id is CLEARED on the way through
@@ -1674,8 +1685,11 @@
 			revealItemId.set(null);
 			const item = [...$explorerItems].find((i) => i.id === id);
 			const folder = item ? null : $explorerFolders.find((f: any) => f.id === id);
+			// chat-menu-s1: a Scene card (a chat in Scene > chats) is revealed in its own Scene folder
+			const sceneCard = item || folder ? null : $sceneAssets.find((a: any) => a.id === id);
 			if (item) void revealItem(item);
 			else if (folder) void revealFolder(folder);
+			else if (sceneCard) void revealSceneCard(sceneCard);
 			else showToast('That file is no longer in your library');
 		});
 	});

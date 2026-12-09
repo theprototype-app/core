@@ -13,6 +13,7 @@
 // once, beside it — never a data URL inline in the conversation record.
 
 import { keyOf, bareBase64 } from './tpchatCore.js';
+import { statsLine } from '../ai/chatWaitCore.js'; // a leaf: the Details line a reply shows
 
 /** lines a scene's session log keeps (the newest) */
 export const SESSION_CAP = 500;
@@ -200,6 +201,65 @@ export function transcriptOf(messages) {
 		.map((m) => ({ role: m.role, content: m.content }));
 }
 
+// ---- a provider chat as a .tpchat (chat-menu-s1) ------------------------------------------------
+
+/** who a provider chat's lines are from, as .tpchat participants */
+const AI_ME = 'me';
+const AI_OTHER = 'assistant';
+
+/**
+ * A stored provider chat (`aichat:<id>`) as a .tpchat document, so History can download it, write it as
+ * Markdown (chatToMarkdown) or save it into the scene's chats/ folder. Pure; pass the result through
+ * normalizeChat. The id is the record's own, so saving the same chat twice is ONE file. Each line keeps
+ * its role (user, assistant, error, stopped, tool-status, summary); a reply's figures (the Details line)
+ * ride as a short `details` text. The provider's raw answer and request are never in a stored record
+ * (splitAiImages drops them), so they are not in the file either. Pictures get their bytes from
+ * `lookup` (the `aichat:img:` attachments); one whose bytes are gone is named only.
+ * @param {any} record @param {(key: string) => {mimeType: string, data: string} | null | undefined} [lookup]
+ * @returns {any | null}
+ */
+export function aiChatToTpchat(record, lookup = () => null) {
+	if (!record || typeof record.id !== 'string' || !record.id || !Array.isArray(record.messages)) return null;
+	const provider = String(record.provider || 'Assistant').slice(0, 120);
+	/** @type {any[]} */
+	const messages = [];
+	record.messages.forEach((/** @type {any} */ m, /** @type {number} */ i) => {
+		if (!m || typeof m.role !== 'string') return;
+		const mine = m.role === 'user';
+		/** @type {any} */
+		const out = { id: 'm' + i, chatId: record.id, from: mine ? AI_ME : AI_OTHER, name: mine ? 'You' : provider, role: m.role, text: typeof m.content === 'string' ? m.content : '', at: Number.isFinite(m.at) ? m.at : 0 };
+		const details = m.stats && typeof m.stats === 'object' ? statsLine(m.stats).slice(0, 1000) : '';
+		if (details) out.details = details;
+		if (Array.isArray(m.images) && m.images.length) {
+			out.images = m.images
+				.filter((/** @type {any} */ p) => p?.key)
+				.map((/** @type {any} */ p) => {
+					const bytes = lookup(p.key);
+					return { key: String(p.key), name: String(p.name ?? 'picture'), mimeType: String(bytes?.mimeType ?? p.mimeType ?? 'image/jpeg'), ...(bytes?.data ? { data: bytes.data } : {}) };
+				});
+		}
+		messages.push(out);
+	});
+	const at = Number.isFinite(record.updatedAt) ? record.updatedAt : 0;
+	return {
+		id: record.id,
+		title: String(record.title || 'Chat'),
+		target: { kind: 'provider', id: '', label: provider },
+		participants: [
+			{ id: AI_ME, name: 'You' },
+			{ id: AI_OTHER, name: provider, kind: 'provider' }
+		],
+		messages,
+		createdAt: at,
+		updatedAt: at
+	};
+}
+
+/** a title a person typed for a chat: one line, at most 120 characters ('' = refused) @param {unknown} title */
+export function cleanChatTitle(title) {
+	return String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
 // ---- the one History --------------------------------------------------------------------------
 
 /** @typedef {{kind: 'people'|'agent'|'ai', id: string, title: string, sub: string, updatedAt: number, current?: boolean}} HistoryRow */
@@ -222,7 +282,7 @@ export function historyList({ logs, agents, ai, room, liveCount, filter = 'all',
 	}
 	if (filter !== 'people') {
 		for (const a of agents ?? []) rows.push({ kind: 'agent', id: a.id, title: a.title, sub: (a.label || 'AI agent') + ' · in this scene', updatedAt: a.updatedAt ?? 0 });
-		for (const c of ai ?? []) rows.push({ kind: 'ai', id: c.id, title: c.title, sub: (c.provider || 'Assistant') + ' · this device', updatedAt: c.updatedAt ?? 0 });
+		for (const c of ai ?? []) rows.push({ kind: 'ai', id: c.id, title: c.title, sub: (c.provider || 'Assistant') + ' · Kept on this device only', updatedAt: c.updatedAt ?? 0 });
 	}
 	const q = query.trim().toLowerCase();
 	const hit = q ? rows.filter((r) => r.title.toLowerCase().includes(q) || r.sub.toLowerCase().includes(q)) : rows;

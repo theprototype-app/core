@@ -35,6 +35,7 @@ const SITES = {
 	'src/components/editors/AssetBrowser.svelte': { person: 1 },
 	'src/components/editors/Explorer.svelte': { person: 5 },
 	'src/components/film/FilmMode.svelte': { person: 2 },
+	'src/components/menu/chat/ChatHistory.svelte': { person: 1 },
 	'src/components/menu/connect/Connect.svelte': { person: 1 },
 	'src/components/menu/Toasts.svelte': { person: 4 },
 	'src/lib/agent/confirmGate.js': { person: 2 }, // +1 fable-read-193: the inviter's Chat card is a sticky ask (the person's, withdrawn on expiry)

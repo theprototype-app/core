@@ -4,7 +4,8 @@ import { apiToastLine } from '../stores/appStore';
 import { instrument } from './loopGuard';
 import { lintScript } from './scriptLint';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
-import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest } from './sandbox/scripts.js';
+import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest, setScriptCallSeed } from './sandbox/scripts.js';
+import { sessionSeed, nodeSeedOf, onSessionSeed } from './sessionSeed.js';
 
 // Compiles and runs user script code for Script nodes and custom node defs.
 // Scripts run on EVERY peer independently — they must be pure functions of
@@ -107,6 +108,21 @@ const PAUSED_BADGE = 'paused: too slow';
  * once, and the script stops running until its code changes (a newer member would throw again every frame) */
 export const API_NEWER = 'This script needs a newer version of the app. Update to run it.';
 
+/** LIB-01 (c): what `random()` starts from for each node (session seed + node id); emptied when the seed changes
+ * @type {Map<string, number>} */
+const nodeSeeds = new Map();
+onSessionSeed(() => nodeSeeds.clear());
+/** @param {string} nodeId */
+function seedOf(nodeId) {
+	let seed = nodeSeeds.get(nodeId);
+	if (seed === undefined) {
+		if (nodeSeeds.size > 4096) nodeSeeds.clear();
+		seed = nodeSeedOf(sessionSeed(), nodeId);
+		nodeSeeds.set(nodeId, seed);
+	}
+	return seed;
+}
+
 /** @type {Map<string, {code: string, slow: number, paused: boolean}>} */
 const budget = new Map();
 
@@ -171,6 +187,7 @@ function timed(nodeId, code, entry, call) {
 		reportError(nodeId, 'Script could not be compiled');
 		return undefined;
 	}
+	setScriptCallSeed(seedOf(nodeId));
 	const started = performance.now();
 	try {
 		const result = call(fn);

@@ -81,12 +81,12 @@ h.run(async () => {
 	const released = await E.page.evaluate((u) => {
 		const s = window.__tp.test.v1;
 		const items = s.objectMenu.flattenMenuItems ? s.objectMenu.flattenMenuItems(s.objectMenu.buildObjectMenuItems(u)) : s.objectMenu.buildObjectMenuItems(u);
-		const rel = items.find((i) => i?.label === 'Release');
-		if (!rel) return 'no Release row';
-		rel.action();
+		// 2.0: the row menu has no Release row any more: deselecting is how a person lets go
+		if (items.some((i) => i?.label === 'Release' || i?.label === 'Keep holding')) return 'Release row still there';
+		s.objectActions.deselectObject();
 		return 'ok';
 	}, X);
-	h.check(released === 'ok', `the row menu offers Release (${released})`);
+	h.check(released === 'ok', `the row menu has no Release row; deselecting lets go (${released})`);
 	await h.eventually(() => holderOn(H.page, X), (v) => !v, 'Release lets go on the other peer');
 	h.check(!(await read(E.page, 'selectedObjects')).includes(X), 'and on the holder');
 	await h.eventually(() => chip(H.page, X), (c) => !c.chip, 'the chip is gone');

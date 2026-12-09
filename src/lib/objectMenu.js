@@ -15,8 +15,7 @@ import {
 	applySelectionSet,
 	selectionUuids
 } from './objectActions';
-import { requestControl, nameOf, letGoOf } from './lockControl';
-import { heldByMe, touchMyLock } from './lockHeld'; // 80a K6
+import { requestControl, nameOf } from './lockControl';
 import { isVectorObject } from './vector/vectorGate.js'; // 64-vector (a boot leaf)
 // 102-boot-diet-4: the vector rows (VR radial, pen / point keys) ride this chunk: one lazy file for both (the export is at
 // its 900-file ceiling); vector/vectorKeys.js loads them through loadObjectMenu on first vector use
@@ -301,27 +300,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	// 15-Q still holds: no Show/Hide (the object-list eye owns visibility), lucide kebab icons
 	// (ui/Icon.svelte), shortcut hints as the dimmed right column.
 
-	// 80a K6: what we hold, we can let go of (or say we are still on it, which restarts the idle count).
-	// Owner 2026-11-21: its own group AFTER the act-on-it group, so Properties stays the first action (NOTES-38 #5)
-	/** @type {any[]} */
-	const held = [
-		...(!locked && targets.some((u) => heldByMe(u))
-			? [
-					{
-						label: 'Release' + suffix,
-						icon: 'lock-open',
-						tooltip: 'Let go so others can edit it',
-						action: () => letGoOf(targets.filter((u) => heldByMe(u)))
-					},
-					{
-						label: 'Keep holding',
-						icon: 'lock',
-						tooltip: 'You are still editing: do not let go when idle',
-						action: () => targets.forEach((u) => touchMyLock(u))
-					}
-				]
-			: []),
-	];
+	// 2.0: Release / Keep holding left this menu (deselecting already lets go; the idle 'Still editing?' toast keeps its own two buttons)
 	/** @type {any[]} the act-on-it group: what a right-click is most often for */
 	const primary = [
 		...(locked
@@ -1081,7 +1060,13 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 		}
 	];
 
-	const groups = [loading, primary, held, view, edit, more].filter((g) => g.length);
+	// 2.0: 'Edit & add' folds the editing entry points and the pin-something rows into one submenu (full names kept, so search still finds each)
+	const EDIT_ADD = ['Edit mesh', 'Edit shader', 'Edit spline', 'Sculpt terrain', 'Sculpt mesh', 'Add note', 'Add decal here'];
+	const editAddRows = [...edit, ...primary, ...view].filter((it) => EDIT_ADD.includes(it.label)).sort((p, q) => EDIT_ADD.indexOf(p.label) - EDIT_ADD.indexOf(q.label));
+	const editAddAt = editAddRows.findIndex((it) => it.label === 'Add note' || it.label === 'Add decal here');
+	if (editAddRows.length) more.unshift({ label: 'Edit & add', icon: 'pen-tool', children: editAddAt > 0 ? [...editAddRows.slice(0, editAddAt), { section: ' ' }, ...editAddRows.slice(editAddAt)] : editAddRows });
+	const out = (/** @type {any[]} */ g) => g.filter((it) => !EDIT_ADD.includes(it.label));
+	const groups = [loading, out(primary), out(view), out(edit), more].filter((g) => g.length);
 	return [
 		{
 			header: {

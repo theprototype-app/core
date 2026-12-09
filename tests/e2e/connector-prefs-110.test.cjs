@@ -109,7 +109,7 @@ h.run(async () => {
 	const before = (await toasts()).length;
 	const list = await call(SHOW, pref());
 	const items = res(list).items ?? [];
-	h.check(res(list).count === 25 && items.length === 25 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 25 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire; 1.97: + thinking_effort, reply_details), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
+	h.check(res(list).count === 26 && items.length === 26 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 26 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire; 1.97: + thinking_effort, reply_details), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
 	h.check(items.every((i) => !('value' in i)) && /hidden/.test(String(res(list).summary?.values)), 'no value is shown before the person has answered');
 	h.check(/Never, not even with a question: privacy, safety/.test(String(res(list).summary?.never)), 'the list says what is never changed');
 	const controls = await call(SHOW, pref('controls'));
@@ -254,7 +254,7 @@ h.run(async () => {
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. another app is asked for itself ===');
 	const gptList = await call(SHOW, pref('gizmo'), 'g_2');
-	h.check((res(gptList).items ?? []).length === 4 /* gizmo group: style, size + Q27 dot size, triangulation */ && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
+	h.check((res(gptList).items ?? []).length === 5 /* gizmo group: style, size, hold + Q27 dot size, triangulation */ && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
 	const gptAsk = await call(SHOW, pref('gizmo_size', 'large'), 'g_2');
 	h.check(res(gptAsk).needsConfirm === true, `ChatGPT's first change asks (${short(gptAsk)})`);
 	const gptCard = (await cards())[0]?.text ?? '';

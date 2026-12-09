@@ -6,14 +6,16 @@
 // AI: no, because the menus only reach this device's gizmo view (tier Free elsewhere: update_objects turns and sizes).
 import { get, writable } from 'svelte/store';
 import { gizmoOrientation, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, gizmoChipAt, gizmoHold, ORIENTATION_LABEL } from './gizmoOrientation.js';
-import { gizmoStyle, gizmoSize, activeGizmoStyle, gizmoChips, setGizmoChips } from './gizmoPrefs.js';
+import { gizmoStyle, gizmoSize, gizmoHoldOpens, activeGizmoStyle, gizmoChips, setGizmoChips } from './gizmoPrefs.js';
+import { objectMenuNow, loadObjectMenu } from '../objectMenuLazy.js';
+import { dropSelection } from '../align';
 import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from './orientationActions.js';
 import { snapEnabled } from '../snapping.js';
 import { recordTransformSet } from '../history';
 import { withWireBatch } from '../wireBatch';
 import { openSettingsAt } from '../settings/openSettingsAt.js';
-import { objectsGroup, selectedObjects, transformMode, TControls, pokeScene } from '../../stores/sceneStore';
-import { peers, showToast } from '../../stores/appStore';
+import { objectsGroup, selectedObjects, lockedObjects, transformMode, TControls, pokeScene } from '../../stores/sceneStore';
+import { peers, showToast, objectContextMenu } from '../../stores/appStore';
 
 /** where the gizmo menu opens (client px), or null: GizmoOrientChip renders it @type {import('svelte/store').Writable<{x: number, y: number} | null>} */
 export const gizmoMenuAt = writable(null);
@@ -82,6 +84,12 @@ function resetSelected(change, what) {
 	pokeScene();
 }
 
+/** the object the gizmo is on (the last selected), or null @returns {string | null} */
+function objectMenuUuid() {
+	const sel = get(selectedObjects);
+	return sel.length ? sel[sel.length - 1] : null;
+}
+
 /** C5: the gizmo menu's rows (any style) */
 export function gizmoMenuRows() {
 	const style = get(activeGizmoStyle);
@@ -94,7 +102,12 @@ export function gizmoMenuRows() {
 		if (l && chips === 'off') setGizmoChips('compact', style);
 		gizmoAxisLock.set(/** @type {any} */ (l));
 	};
+	// 2.0: the object's own menu, built by the object menu's builder (so Drop to ground and the rest stay in step). The menu opens once
+	// the chunk is in (openGizmoMenuBesideGizmo waits for it), so a submenu a person opened is never rebuilt under them
+	const uuid = objectMenuUuid();
+	const built = uuid ? objectMenuNow()?.buildObjectMenuItems(uuid) : null;
 	return [
+		...(uuid ? [{ label: 'Object', icon: 'box', children: built ?? [{ label: 'Loading…', icon: 'loader-circle', disabled: true }] }, { section: ' ' }] : []),
 		{ label: 'Show chips', note: CHIPS_NAMES[/** @type {'off'} */ (chips)], children: ['off', 'compact', 'open'].map((m) => ({ label: CHIPS_NAMES[/** @type {'off'} */ (m)], checked: chips === m, action: () => setGizmoChips(m, style) })) },
 		{ label: 'Orientation', note: resizeLocal ? 'Local (resize)' : (/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[get(gizmoOrientation)] ?? 'World'), children: orientationRows({ resizeLocal }) },
 		{ label: 'Lock', note: lock ?? 'None', children: [...AXIS_LOCKS.map((l) => ({ label: l, checked: lock === l, action: () => setLock(l) })), { label: 'None', checked: !lock, action: () => setLock(null) }] },
@@ -104,6 +117,8 @@ export function gizmoMenuRows() {
 		{ section: ' ' },
 		{ label: 'Reset rotation', action: () => resetSelected((o) => (o.rotation.x || o.rotation.y || o.rotation.z ? (o.rotation.set(0, 0, 0), true) : false), 'Reset rotation') },
 		{ label: 'Reset scale', action: () => resetSelected((o) => (o.scale.x !== 1 || o.scale.y !== 1 || o.scale.z !== 1 ? (o.scale.set(1, 1, 1), true) : false), 'Reset scale') },
+		// the object menu's own action: one undo step, the whole selection
+		{ label: 'Drop to ground', icon: 'arrow-down-to-line', tooltip: 'Rest on the surface below, or on the ground (one undo)', action: () => dropSelection({ uuids: get(selectedObjects) }) },
 		{ section: ' ' },
 		{ label: 'Gizmo settings…', action: () => openSettingsAt('controls', 'row-gizmo-style') }
 	];
@@ -112,15 +127,28 @@ export function gizmoMenuRows() {
 /** open the gizmo menu beside the gizmo: on the side with room, never over its centre
  * @param {{x: number, y: number, reach: number} | null} [seen] the gizmo's place at the press */
 export function openGizmoMenuBesideGizmo(seen = null) {
+	const at = menuPlace(seen);
+	// the setting: 'Hold on gizmo centre opens' (default the gizmo menu; the object menu opens the object's own menu there)
+	const uuid = objectMenuUuid();
+	if (get(gizmoHoldOpens) === 'object' && uuid) {
+		objectContextMenu.set({ x: at.x, y: at.y, uuid, point: null, locked: !!get(lockedObjects).find((/** @type {any} */ l) => l[1] === uuid) });
+		return;
+	}
+	if (uuid && !objectMenuNow()) loadObjectMenu().then(() => gizmoMenuAt.set(at), () => gizmoMenuAt.set(at));
+	else gizmoMenuAt.set(at);
+}
+
+/** where a menu opens beside the gizmo @param {{x: number, y: number, reach: number} | null} seen */
+function menuPlace(seen) {
 	// the place the press saw: a hold's press hides the chips (their store reads null) by the time it fires
 	const at = seen ?? get(gizmoChipAt);
 	const W = 224;
-	if (!at) return gizmoMenuAt.set({ x: Math.max(4, (innerWidth - W) / 2), y: innerHeight / 3 });
+	if (!at) return { x: Math.max(4, (innerWidth - W) / 2), y: innerHeight / 3 };
 	const right = at.x + at.reach + 8;
 	const left = at.x - at.reach - 8 - W;
 	// beside the gizmo when there is room (the side away from it), else over the screen's middle, clear of the edges
 	const x = right + W <= innerWidth - 4 ? right : left >= 4 ? left : Math.max(4, Math.min(at.x - W / 2, innerWidth - W - 4));
-	gizmoMenuAt.set({ x, y: Math.max(56, at.y - at.reach) });
+	return { x, y: Math.max(56, at.y - at.reach) };
 }
 
 /** the gizmo's centre hold (C5): a press within this of the centre, held 500 ms, moving under 8 px */

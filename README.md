@@ -4,7 +4,7 @@
 
 # theprototype.app
 
-**Build 3D prototypes in your browser — alone or together.**
+**Build 3D prototypes in your browser, alone or together.**
 
 Peer-to-peer sessions, no account needed. Free and open source.
 
@@ -26,7 +26,7 @@ Peer-to-peer sessions, no account needed. Free and open source.
 
 A collaborative 3D editor that runs entirely in the browser. Drop in primitives or your
 own models, wire up behaviour in a node graph, turn on physics, and walk through the
-result in VR — then send someone your peer ID and they are editing the same scene with
+result in VR. Then send someone your peer ID and they are editing the same scene with
 you, in real time.
 
 ### How it works
@@ -37,13 +37,13 @@ cannot do alone, and on theprototype.app those servers are ours:
 
 - **Signalling** introduces peers to each other, and a **TURN relay** carries a session's
   encrypted traffic when two networks cannot reach each other directly.
-- **Accounts and cloud saves** (PocketBase) — optional; without signing in, your scenes stay
+- **Accounts and cloud saves** (PocketBase), optional: without signing in, your scenes stay
   in your browser.
-- **Assets** — packs, skies and models download from our storage (Cloudflare R2) and the
+- **Assets**: packs, skies and models download from our storage (Cloudflare R2) and the
   jsDelivr CDN.
-- **Community pages** — shared scene pages, embeds and the gallery run on Cloudflare Workers.
+- **Community pages**: shared scene pages, embeds and the gallery run on Cloudflare Workers.
 - **Anonymous error reports** (on by default; *Settings ▸ Privacy* turns them off) and
-  **anonymous aggregate counters** such as page views — no cookies, nothing that identifies you.
+  **anonymous aggregate counters** such as page views. No cookies, nothing that identifies you.
 
 The engine in this repository is open source: point it at your own signalling server, or
 self-host the whole thing, and none of the above involves us.
@@ -51,14 +51,14 @@ self-host the whole thing, and none of the above involves us.
 ## Features ✨
 
 **Build together**
-- Peer-to-peer sessions with explicit approval for every join — share an ID, approve, done
+- Peer-to-peer sessions with explicit approval for every join: share an ID, approve, done
 - Everything replicates: objects, materials, node graphs, annotations, physics, music
 - Spatial voice chat, text chat, live cursors, ping markers, per-object locks
 - Late joiners get the full scene automatically
 
 **Model and edit**
 - Primitives, groups, snapping, measuring, multi-select, undo/redo for everything
-- Import `.glb` `.gltf` `.obj` `.stl` `.fbx` — animated rigs replicate as original bytes
+- Import `.glb` `.gltf` `.obj` `.stl` `.fbx`. Animated rigs replicate as original bytes
 - Mesh editing: move vertices, extrude / inset / move faces, polygon selection
 - Terrain sculpting with raise / lower / smooth / flatten brushes
 
@@ -69,24 +69,24 @@ self-host the whole thing, and none of the above involves us.
 - Particles, deterministic scripted animation, shared background music
 
 **VR 🥽**
-- Full WebXR editing with hands *or* controllers — not a viewer mode
+- Full WebXR editing with hands *or* controllers, not a viewer mode
 - Teleport and fly locomotion, two-handed world grab, snap turning
 - Radial menus, grabbable follower panels, a laser keyboard, in-headset mesh editing
 
 **AI, if you want it 🤖**
-- A scene assistant that actually builds — create, move, style and wire objects from a
+- A scene assistant that actually builds: create, move, style and wire objects from a
   prompt, undone in one step
 - Text-to-3D through ComfyUI/TRELLIS or Meshy, imported straight into the scene
 - Bring your own endpoint and key (**Settings ▸ AI**). Nothing leaves the browser until
   you configure one
 - Invite an AI agent (Claude Code, Claude Desktop, any MCP client) into your session from a
-  link and build together — [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/)
+  link and build together: [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/)
   · [AGENT-SESSIONS.md](AGENT-SESSIONS.md)
 
 **Assets and files 📦**
 - Explorer: a local asset library with folders, thumbnails, 3D previews, drag-out placing
 - Asset packs, installable from a `.zip` or a URL
-- `.tpscene` — one file holding objects, graphs, annotations, joints and their assets
+- `.tpscene`: one file holding objects, graphs, annotations, joints and their assets
 - Local autosave with crash recovery
 
 <img src=".github/assets/flow.jpg" width="900" alt="The node editor driving a scene" />
@@ -96,7 +96,7 @@ self-host the whole thing, and none of the above involves us.
 **Just use it:** open [theprototype.app](https://theprototype.app). Nothing to install, no
 sign-up. To collaborate, send someone the peer ID in the top bar and approve their request.
 
-**Run it yourself:** (needs **node 24** — `.nvmrc` / `.mise.toml` pin the exact Node and npm; `mise install` or `nvm use` picks them up)
+**Run it yourself:** (needs **node 24**; `.nvmrc` / `.mise.toml` pin the exact Node and npm, and `mise install` or `nvm use` picks them up)
 
 ```bash
 git clone https://github.com/theprototype-app/core.git
@@ -106,7 +106,7 @@ npm run dev       # https://localhost:5173
 ```
 
 WebXR and `getUserMedia` need HTTPS, so the dev server serves over TLS using
-`certs/localhost.crt` and `certs/localhost.key`. Those are gitignored — generate a
+`certs/localhost.crt` and `certs/localhost.key`. Those are gitignored, so generate a
 self-signed pair once, from the config already in the repo:
 
 ```bash
@@ -148,21 +148,21 @@ Wake Lock) and are feature-detected where they are used.
 
 ## Extend it 🧩
 
-Modules are self-contained bundles of play content — nodes, primitives, click handlers,
-effects, VR menu entries — installed from a `.zip` or a URL. The core ships a dungeon
+Modules are self-contained bundles of play content (nodes, primitives, click handlers,
+effects, VR menu entries), installed from a `.zip` or a URL. The core ships a dungeon
 generator, a piano, pong, a drivable car, avatars and a set of clickable interactables.
 
-- [`MODULES.md`](MODULES.md) — authoring guide and the SDK surface
-- [`NODES.md`](NODES.md) — the node catalogue
-- [`PACKS.md`](PACKS.md) — asset pack format
-- [`OPEN-CORE.md`](OPEN-CORE.md) — the seams the optional cloud tier plugs into
-- [theprototype-app/modules](https://github.com/theprototype-app/modules) — community modules
+- [`MODULES.md`](MODULES.md): authoring guide and the SDK surface
+- [`NODES.md`](NODES.md): the node catalogue
+- [`PACKS.md`](PACKS.md): asset pack format
+- [`OPEN-CORE.md`](OPEN-CORE.md): the seams the optional cloud tier plugs into
+- [theprototype-app/modules](https://github.com/theprototype-app/modules): community modules
 
 ## Project layout 🗺️
 
 | Path | What lives there |
 |---|---|
-| `src/components/` | Svelte UI — menus, editors, VR panels, scene overlays |
+| `src/components/` | Svelte UI: menus, editors, VR panels, scene overlays |
 | `src/lib/` | the engine: replication, physics, flow runtime, VR, assets, files |
 | `src/stores/` | app / scene / flow state |
 | `src/modules/` | core modules |
@@ -185,7 +185,7 @@ just as much.
 
 [MIT](LICENSE). The logo and app icons are not under MIT; see [`TRADEMARKS.md`](TRADEMARKS.md).
 
-Bundled sample assets keep their own licences — see each pack's attribution entry in the
+Bundled sample assets keep their own licences, see each pack's attribution entry in the
 Explorer, and [`PACKS.md`](PACKS.md).
 
 ### What stays open

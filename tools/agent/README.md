@@ -59,7 +59,7 @@ finds Chrome, Edge or Chromium installed.
 ## What the agent gets
 
 The scene tools are **the app's own**: the same set the in-app AI assistant uses, read from the
-live app when the agent connects — so they always match the app version the session runs.
+live app when the agent connects, so they always match the app version the session runs.
 Objects, lights, materials, groups, behaviour (flow) nodes, physics and joints, and mesh
 generation when the host has a mesh provider ready. Each tool's JSON schema is passed through
 unchanged. When the host's set changes (a provider comes online, a role changes) the client is
@@ -104,7 +104,7 @@ second window onto the same conversation: what you type there shows in the app "
 - **Stop.** The window's Stop marks the request cancelled: every later tool call returns
   `cancelled` until the next message.
 - **Images.** Each image arrives as an MCP image block (the model sees it) and as a private temp
-  file (`0600`, removed when the bridge exits) whose path is in the message — for a skill that wants
+  file (`0600`, removed when the bridge exits) whose path is in the message, for a skill that wants
   a file as its reference. The app downscales them and strips EXIF/GPS before they are sent.
 - **Chats.** Every message carries its `chatId`. The first message in a chat the agent has not seen
   this session carries `history` (its newest 20 messages) and a `summary`; `get_thread` pages back.
@@ -118,8 +118,8 @@ second window onto the same conversation: what you type there shows in the app "
   (`knight_walk.png` + `knight_walk.pixling.json`); an image is also placed as a card in the scene
   (`filter: "nearest"` for pixel art, `frame` for one frame of a sheet, `facing` to face the viewer).
   Viewers' agents are refused. Works the same in `repl`.
-- **Panels** (app 1.2 contract): `open_panel` gives the person you work for a small tool window —
-  sliders, selects, buttons, an image preview — and `update_panel` changes it (a new preview, a
+- **Panels** (app 1.2 contract): `open_panel` gives the person you work for a small tool window
+  (sliders, selects, buttons, an image preview), and `update_panel` changes it (a new preview, a
   status line). Their changes and presses come back through `wait_for_message` as messages of kind
   `panel` (`event: change | press | …`, `control`, `value`, `values`), with a note saying what they
   are; answer with tool calls. The header says "Panel by <name> on <machine>" (`--machine`). In
@@ -178,7 +178,7 @@ What the agent imports stays on this device by default: its own browser profile 
 new file, and nobody presses in a headless page. Start the bridge with `--share-imports` to have it share
 what it imports with the session (Explorer ▸ Generated for everyone).
 
-With `repl` the bridge owns the model loop, so app messages go straight in as user turns — no
+With `repl` the bridge owns the model loop, so app messages go straight in as user turns, so no
 terminal needed after launch; replies stream (SSE) and terminal lines show "via terminal".
 
 ## How it joins
@@ -191,7 +191,7 @@ same short-lived TURN credentials, and follows every replication rule the app do
 - **Invite link** (`#F0FD3&agent&invite=…`): joins without an Approve, with the role the invite
   carries (Edit by default for agents). Single use, it expires, and the host can revoke it.
 - **Plain link** (`#F0FD3`): the host sees an approval card. On a cloud build an approved peer
-  is a **viewer** until promoted — `status` says so.
+  is a **viewer** until promoted: `status` says so.
 
 The bridge does not print the invite token: `status`, errors and logs show `invite=…`. It cannot hide a
 link you put on its command line from the process list or your MCP client's config, which is why the
@@ -271,15 +271,15 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 
 ## How it works
 
-- `link.js` — parse a link or id; the page to open; signaling / STUN / TURN for the link's origin.
-- `browserEngine.js` — launch Chromium, open the link with `&agent`, drive `window.tpAgent`
+- `link.js`: parse a link or id; the page to open; signaling / STUN / TURN for the link's origin.
+- `browserEngine.js`: launch Chromium, open the link with `&agent`, drive `window.tpAgent`
   (`tools`, `exec`, `status`, `systemPrompt`, `waitForEdit`, `screenshot`, `leave`).
-- `mcpServer.js` + `mcpTools.js` — the MCP server: host tools mapped one to one, the four bridge
+- `mcpServer.js` + `mcpTools.js`: the MCP server: host tools mapped one to one, the four bridge
   tools, list refresh, the not-yet-in-the-session gate, graceful shutdown.
-- `wireEngine.js` + `peerBridge.js` + `turn.js` + `messages.js` + `registry.js` + `tools.js` —
+- `wireEngine.js` + `peerBridge.js` + `turn.js` + `messages.js` + `registry.js` + `tools.js`:
   the wire engine: the approval dance, the minimal handshake, TURN, the goodbye.
-- `chat.js` — the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
-- `repl.js` + `llmClient.js` — the REPL driver (terminal + app messages, one transcript, SSE).
+- `chat.js`: the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
+- `repl.js` + `llmClient.js`: the REPL driver (terminal + app messages, one transcript, SSE).
 
 ## What a call needs from the person
 
@@ -302,9 +302,9 @@ the app does; the app itself asks the question.
 npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the wire engine (no network)
 ```
 
-End to end (in the app repo, against a dev server): `tests/e2e/agent-mcp.test.cjs` — a real MCP
+End to end (in the app repo, against a dev server): `tests/e2e/agent-mcp.test.cjs`: a real MCP
 stdio client spawns this bridge, a Playwright host page approves it, and the agent's edits land
-in the host's scene; `tests/e2e/agent-chat.test.cjs` — the chat loop (wait → exec → reply, roles,
+in the host's scene; `tests/e2e/agent-chat.test.cjs`: the chat loop (wait → exec → reply, roles,
 Stop, images, history, mute) and REPL mode against a stub endpoint; `tests/e2e/agent-bridge.test.cjs`
 covers the wire protocol. `TP_AGENT_INIT_SCRIPT=<file>` adds an init script to the agent page
 (a test / diagnostic seam).

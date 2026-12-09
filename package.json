@@ -27,6 +27,7 @@
 		"docs:nodes": "UPDATE_NODES_MD=1 vitest run tests/unit/nodesMd.test.js && node scripts/sync-llms.cjs",
 		"test:unit": "vitest run",
 		"check:emoji": "node scripts/check-emoji.cjs",
+		"check:wording": "node scripts/check-wording.cjs",
 		"check:browser-floor": "node scripts/check-browser-floor.cjs",
 		"check:e2e": "node scripts/check-e2e.cjs",
 		"check:lazy-groups": "node scripts/check-lazy-groups.cjs",

@@ -103,6 +103,10 @@ jobs:
       # or a custom SVG. Non-UI text (a chat shortcode table) carries `emoji-ok` / `emoji-ok-file`.
       - name: no emoji in the UI
         run: node scripts/check-emoji.cjs
+      # wording 2.0: no em dash in text people read, no aside between two dashes (ratchet, counts only go down:
+      # scripts/wording-baseline.json; CLAUDE.md "Wording house rules")
+      - name: wording ratchet
+        run: node scripts/check-wording.cjs
       # 101 F2: three's generic loaders only through src/lib/loadGuard.js (the object schema runs first)
       - name: object loaders behind the schema
         run: node scripts/check-loaders.cjs

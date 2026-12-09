@@ -62,6 +62,17 @@ describe('tools()', () => {
 		expect(list[1].function.parameters.required).toEqual(['objects']);
 		expect(list[2].function.parameters.type).toBe('object');
 	});
+	it('tools({listing: true}) is the list an agent is sent: short text for a briefed tool, tools() stays full (2.0 AGEN-03)', () => {
+		const long = 'Create one or more primitives. ' + 'A worked example that belongs to the help answer. '.repeat(40);
+		const app = fakeApp({ getTools: () => [{ type: 'function', function: { name: 'create_objects', description: long, parameters: { type: 'object', properties: { objects: { type: 'array' } }, required: ['objects'] } } }] });
+		const { agent } = createAgentCore(app.deps);
+		const sent = agent.tools({ listing: true });
+		expect(sent.map(toolName)).toEqual(['create_objects']);
+		expect(sent[0].function.description.length).toBeLessThan(long.length);
+		expect(sent[0].function.description).toContain('what_can_you_do {"tool": "create_objects"}');
+		expect(sent[0].function.parameters.required).toEqual(['objects']);
+		expect(agent.tools()[0].function.description).toBe(long);
+	});
 });
 
 describe('exec(): 113 row 1, "20" / "true" from the agent package', () => {

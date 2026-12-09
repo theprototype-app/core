@@ -1,4 +1,4 @@
-// 2.0 AGEN-03 — THE LISTED FORM OF A TOOL: what an agent's tool list carries at the start of every turn. The app
+// 2.0 AGEN-03: THE LISTED FORM OF A TOOL: what an agent's tool list carries at the start of every turn. The app
 // keeps every tool's full text and full schema (calls are checked against them, and `what_can_you_do {tool, action}`
 // answers them); the list carries the short text the app writes itself (toolBriefs.js) and, for a tool that would
 // still weigh more than TOOL_CAP bytes, shorter field texts. Nothing is removed from a schema but prose, except that

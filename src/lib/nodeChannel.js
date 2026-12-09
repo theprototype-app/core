@@ -22,6 +22,3 @@ export function parseNodeChannel(channel) {
 	if (cut < 2 || cut === channel.length - 1) return null;
 	return { node: channel.slice(1, cut), channel: channel.slice(cut + 1) };
 }
-
-/** the transform channels a node channel may carry */
-export const NODE_CHANNELS = ['pos.x', 'pos.y', 'pos.z', 'rot.x', 'rot.y', 'rot.z', 'scale.x', 'scale.y', 'scale.z'];

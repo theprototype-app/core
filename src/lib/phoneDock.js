@@ -480,8 +480,3 @@ export function startPhoneDock() {
 		for (const key of occupancyKeys) setDockOccupant(key, false);
 	};
 }
-
-/** test seam: the posture memory as stored */
-export function phoneDockMemory() {
-	return JSON.parse(JSON.stringify(memory));
-}

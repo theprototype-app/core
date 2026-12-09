@@ -24,10 +24,6 @@ paneLocks.subscribe((v) => {
 	if (typeof localStorage !== 'undefined') safeStorage.setItem(KEY, JSON.stringify(v));
 });
 
-/** @param {string} key */
-export function panesLocked(key) {
-	return !!get(paneLocks)[key];
-}
 /** @param {string} key @param {boolean=} on */
 export function togglePaneLock(key, on) {
 	paneLocks.update((v) => {

@@ -455,7 +455,7 @@ export function instantiatePayload(payload, newId, place = {}) {
 }
 
 /** The nodes of a payload that no other node of it nests. @param {any[]} nodes */
-export function topLevelOf(nodes) {
+function topLevelOf(nodes) {
 	const parents = parentMap(nodes);
 	return nodes.filter((n) => !parents.has(n.id));
 }

@@ -28,11 +28,6 @@ export const moduleViewToggles = writable([]);
 /** @type {import('svelte/store').Writable<ObjectAction[]>} */
 export const moduleObjectActions = writable([]);
 
-/** a toggle's state changed outside the menu (the module's own toolbox): re-render the rows */
-export function bumpViewToggles() {
-	moduleViewToggles.update((list) => [...list]);
-}
-
 /** @param {ViewToggle} entry @returns {() => void} */
 export function addViewToggle(entry) {
 	moduleViewToggles.update((list) => [...list.filter((t) => t.key !== entry.key), entry]);

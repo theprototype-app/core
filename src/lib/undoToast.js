@@ -126,11 +126,6 @@ export function withdrawUndo(id) {
 	drop(at.entry);
 }
 
-/** is an Undo on offer under this id @param {string} id */
-export function undoOffered(id) {
-	return live.has(id);
-}
-
 /** the suites' view */
 export function undoToastDebug() {
 	return { ...debug, live: [...live.keys()], toasts: get(toastStore).filter((/** @type {any} */ t) => t?.kind === 'undo').length };

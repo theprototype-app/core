@@ -152,16 +152,6 @@ export function classifyRequirements(list) {
 	};
 }
 
-/** test/debug view */
-export function moduleRequirementsDebug() {
-	return {
-		required: moduleRequirements(),
-		types: get(moduleNodeGroups).flatMap((g) =>
-			(g.items ?? []).map((/** @type {any} */ i) => ({ type: i.type, moduleId: i.moduleId ?? null }))
-		)
-	};
-}
-
 /**
  * A6.4: what the LAST loaded scene said it needs — remembered so an unknown-node
  * card can name its provider. The node itself cannot: an uninstalled module's node

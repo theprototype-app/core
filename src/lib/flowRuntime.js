@@ -977,7 +977,7 @@ function updateAttachSockets(pairs) {
  * animmarker reasoning: each peer runs the same machine from the same inputs.
  * @param {string} uuid @param {string} id @param {string} name
  */
-export function fireAnimState(uuid, id, name) {
+function fireAnimState(uuid, id, name) {
 	nodes.forEach((node) => {
 		if (node.type !== 'onanimstate') return;
 		const wanted = String(node.data?.state ?? '').trim().toLowerCase();
@@ -1601,7 +1601,7 @@ export function setHudRows(elementId, rows) {
  * for.)
  * @param {string} elementId @param {'set'|'append'|'clear'} op @param {any} row
  */
-export function pushHudRows(elementId, op, row) {
+function pushHudRows(elementId, op, row) {
 	const key = String(elementId);
 	if (op === 'clear') {
 		hudListRows.set(key, []);
@@ -2119,12 +2119,8 @@ let pauseFrozeAt = null;
 let pauseOffset = 0;
 
 /** the clock EFFECTS evaluate at @param {number} time */
-export function effectTime(time) {
+function effectTime(time) {
 	return (pauseFrozeAt !== null ? pauseFrozeAt : time) - pauseOffset;
-}
-
-export function gamePausedNow() {
-	return get(gameState).state === 'paused';
 }
 
 /** 36 (U10): `<node>|<input>` -> the stamp a behaviour input last acted on @type {Map<string, number>} */
@@ -3230,12 +3226,6 @@ export function firedObjectOf(nodeId) {
 	return firedObjects.get(nodeId) ?? null;
 }
 
-/** 102b-flows test / debug view: what a selector resolves to now @param {string} nodeId @returns {string[] | null} */
-export function selectorSetOf(nodeId) {
-	const node = nodeById(nodes, nodeId);
-	return node?.type === 'objectselector' ? [...selectorTargets(node)] : null;
-}
-
 /**
  * 102b-flows: the action pairs ONE edge into an Object Selector makes. The inputs resolve once per
  * edge (not once per member), and only when there is a target — exactly as before for a plain
@@ -3288,7 +3278,7 @@ function implicitOwnerOf(node) {
  * only for the card line (4 Hz, the one graph the node editor shows), so it may walk the edges.
  * @param {any} node @returns {boolean}
  */
-export function effectActsOnNothing(node) {
+function effectActsOnNothing(node) {
 	if (!node || node.data?.muted) return false;
 	const effect = animationTypes.includes(node.type) || !!moduleEffects[node.type] || (node.type === 'script' && !isScriptValue(node.data)) || node.type === 'customnode';
 	if (!effect) return false;
@@ -3456,7 +3446,7 @@ function formedInPlay(uuid) {
 }
 
 /** 111 deform-motion: the drawn shape of every object Set form moved goes back to its stored block at once. */
-export function resetPlayForms() {
+function resetPlayForms() {
 	for (const uuid of formedThisRun) {
 		const target = sceneObjects?.getObjectByProperty('uuid', uuid);
 		const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
@@ -4280,7 +4270,7 @@ export function fireSequenceEvent(seqId, seqName, name) {
  * arrival moment (`at`, on the trigger clock), so the pulse agrees without a message.
  * @param {string} pathUuid @param {string} name @param {number} at
  */
-export function firePathEvent(pathUuid, name, at) {
+function firePathEvent(pathUuid, name, at) {
 	const want = String(name ?? '').trim().toLowerCase();
 	let fired = 0;
 	nodes.forEach((node) => {

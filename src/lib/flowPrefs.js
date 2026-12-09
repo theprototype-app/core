@@ -29,9 +29,3 @@ function normalize(value) {
 /** @type {import('svelte/store').Writable<FlowMouseBindings>} */
 export const flowMouseBindings = writable(normalize(safeStorage.getItem(KEY)));
 flowMouseBindings.subscribe((value) => safeStorage.setItem(KEY, normalize(value)));
-
-/** the choices, as DATA, so the Settings row and the docs cannot drift */
-export const FLOW_MOUSE_BINDINGS = [
-	{ value: 'classic', name: 'Classic — left-drag pans' },
-	{ value: 'select', name: 'Select-first — left-drag selects, right-drag pans' }
-];

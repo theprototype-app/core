@@ -50,14 +50,14 @@
  * One node type: its palette spec (every key that is not a half below) plus its halves.
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
- * `tick` / `trigger` / `wire` / `referenceJs` are the optional slots N3 fills (the effect APPLY
- * path still lives in flowRuntime; `wire` validates a node's data on `nodecreate` when present).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, wire?: (data: any) => boolean, referenceJs?: string, v?: number }} NodeDef
+ * `tick` / `trigger` / `referenceJs` are the optional slots N3 fills (the effect APPLY
+ * path still lives in flowRuntime).
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: string, v?: number }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'wire', 'referenceJs', 'v'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'referenceJs', 'v'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -205,8 +205,6 @@ export function registryErrors(families) {
 				errors.push(`${where}: card "${def.card}" is not one of CARD_KEYS`);
 			if (def.eval != null && typeof def.eval !== 'function')
 				errors.push(`${where}: eval is not a function`);
-			if (def.wire != null && typeof def.wire !== 'function')
-				errors.push(`${where}: wire is not a function`);
 			if (def.referenceJs != null && typeof def.referenceJs !== 'string')
 				errors.push(`${where}: referenceJs is not a string`);
 			// 2.0-n3c: `v` = the definition's version (absent = 1); bump it when a saved node of this type

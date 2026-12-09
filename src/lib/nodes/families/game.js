@@ -15,7 +15,7 @@ const pageName = (placeholder, verb) => ({ key: 'name', kind: 'text', placeholde
 import { GAME_VALUE_FORMATS, formatGameValue, asNumber } from '../../gameValueFormat.js';
 
 /** 102b-hud: the Game Value node's sources (the select's order) */
-export const GAME_VALUE_READS = [
+const GAME_VALUE_READS = [
 	'score',
 	'myScore',
 	'best',

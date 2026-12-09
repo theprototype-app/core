@@ -1,6 +1,6 @@
 <script>
 	// 38 R3 — one setting (SPEC §2 SettingRow, §3): label + optional one-line description LEFT,
-	// control RIGHT. Replaces menu/SettingRow.svelte's 3-column grid (name | control |
+	// control RIGHT. Replaced the old menu row's 3-column grid (name | control |
 	// description) and its centred mobile stack.
 	//   children   the control (Toggle, Segmented, Button pair, Slider, select …)
 	//   desc       rich description (a link inside it); else `description` text

@@ -202,8 +202,3 @@ export function playMarkers(scene) {
 	}
 	return markers;
 }
-
-/** test hook: forget that we warned about multiple publishers */
-export function resetPlaySettingsWarning() {
-	warnedMultiple = false;
-}

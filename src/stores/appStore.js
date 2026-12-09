@@ -1131,10 +1131,6 @@ export function withdrawAskToast(id, notice) {
 export function agentMayAnswer(entry) {
   return !(entry && typeof entry === 'object' && entry.ask === true);
 }
-/** is the ask `id` still on screen @param {string} id */
-export function askToastOpen(id) {
-  return get(toastStore).some((entry) => entry && typeof entry === 'object' && entry.id === id);
-}
 
 /** 26-B: the uuids of an inbound object batch still outstanding. Typed, because it is
  * now WRITTEN as an array (the old code spliced in place and re-assigned), and

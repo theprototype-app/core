@@ -32,13 +32,13 @@ const isEmpty = (doc) => !doc || (!(doc.nodes ?? []).length && !(doc.edges ?? []
 const clone = (doc) => (doc ? { nodes: (doc.nodes ?? []).map((/** @type {any} */ n) => ({ ...n, data: { ...n.data } })), edges: (doc.edges ?? []).map((/** @type {any} */ e) => ({ ...e })) } : null);
 
 /** the root of the family `uuid` belongs to (itself when it never received a copy) @param {string} uuid */
-export function flowRootOf(uuid) {
+function flowRootOf(uuid) {
 	const from = objectOf(uuid)?.userData?.flowFrom;
 	return typeof from === 'string' && from && objectOf(from) ? from : uuid;
 }
 
 /** every object sharing `uuid`'s flow family (root + receivers), scene order @param {string} uuid @returns {string[]} */
-export function flowFamilyOf(uuid) {
+function flowFamilyOf(uuid) {
 	const root = flowRootOf(uuid);
 	/** @type {string[]} */
 	const out = [];

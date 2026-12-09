@@ -617,9 +617,3 @@ export function popupWindow(idOrKey) {
 	const pop = id ? popups.get(id) : null;
 	return pop && !pop.gone && !pop.w.closed ? pop.w : null;
 }
-
-/** the window the user last focused, when it is one of ours */
-export function focusedPopup() {
-	const w = get(lastFocusedWindow);
-	return w && w !== mainWin ? w : null;
-}

@@ -210,7 +210,7 @@ const pathCache = new Map();
  * @param {any} root @param {any} data
  * @returns {{points: number[][], closed: boolean, smooth: boolean} | null}
  */
-export function pathSourceOf(root, data) {
+function pathSourceOf(root, data) {
 	if (typeof data.path === 'string' && data.path && data.path !== '-None-') {
 		const o = root?.getObjectByProperty('uuid', data.path);
 		if (o) {
@@ -290,7 +290,7 @@ const box = new THREE.Box3();
  * @param {any} object @param {any} base @param {any} data @param {any} root
  * @returns {{center: [number, number, number], half: [number, number, number]}}
  */
-export function wanderBox(object, base, data, root) {
+function wanderBox(object, base, data, root) {
 	if (typeof data.area === 'string' && data.area && data.area !== '-None-') {
 		const o = root?.getObjectByProperty('uuid', data.area);
 		if (o) {

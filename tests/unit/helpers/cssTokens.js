@@ -12,7 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseColorAlpha, mixSrgb, over } from '../../../src/lib/ui/colorMath.js';
+import { parseColorAlpha, mixSrgb, over } from './colorMath.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
 export const TOKEN_FILES = ['src/styles/theme.css', 'src/styles/tokens.css'];

@@ -49,9 +49,6 @@ export function categoryMeta(key) {
 	return META[key] ?? { group: 'more', order: 50, description: '' };
 }
 
-/** the menu label of the pinned last entry (the section itself is titled "About") */
-export const ABOUT_MENU_LABEL = 'About & what’s new';
-
 /**
  * Order a list of section keys the way the menu shows them (registration order breaks ties, so a
  * section another lane adds keeps its place among the unknown ones).

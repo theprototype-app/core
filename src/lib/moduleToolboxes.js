@@ -105,13 +105,6 @@ export function toggleModuleToolbox(id) {
 	return isToolboxOpen(id) ? (closeModuleToolbox(id), false) : openModuleToolbox(id);
 }
 
-/** Close every toolbox one module owns (teardown). @param {string} moduleId */
-export function unregisterModuleToolboxes(moduleId) {
-	get(moduleToolboxes)
-		.filter((b) => b.moduleId === moduleId)
-		.forEach((b) => unregisterModuleToolbox(b.id));
-}
-
 /**
  * THE ONE BUILDER for "which module toolboxes can I open", shared by the sidebar's
  * Modules section and the viewport menu — the `buildObjectMenuItems` precedent, so the

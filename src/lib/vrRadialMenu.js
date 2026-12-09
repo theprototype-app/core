@@ -156,11 +156,6 @@ export function hubEntry(ring, hasSelection) {
 	return { id: 'close', label: 'Close', icon: 'x' };
 }
 
-/** 36: a sector id that moves through the rings (a ▸ sector or the Back hub) rather than acting @param {string} id */
-export function isRingNav(id) {
-	return id.startsWith('nav:') || id === 'back';
-}
-
 /** 36: the title shown under the hub for each ring (the label of the sector that opens it) @param {string} ring */
 export function ringTitle(ring) {
 	if (ring === 'root') return '';

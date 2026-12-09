@@ -99,11 +99,6 @@ export function setActiveGraph(id) {
 	pushViewFromGraph(id);
 }
 
-/** Re-push the active graph into the view (after out-of-band store writes). */
-export function refreshActiveView() {
-	pushViewFromGraph(get(activeGraphId));
-}
-
 /**
  * Mutate one graph document (remote appliers use this so edits to NON-active
  * graphs apply without disturbing the editor). Mirrors into the view when the

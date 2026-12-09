@@ -172,7 +172,7 @@
 					</div>
 					<div class="rec-dim">{r.savedNote}</div>
 					{#if job && job.queue.length > 1}
-						<div id="recording-job-progress" class="rec-dim">File {Math.min(job.done, job.queue.length)} of {job.queue.length}{job.done >= job.queue.length ? ' — every file is in Explorer ▸ Recordings' : ''}</div>
+						<div id="recording-job-progress" class="rec-dim">File {Math.min(job.done, job.queue.length)} of {job.queue.length}{job.done >= job.queue.length ? ': every file is in Explorer ▸ Recordings' : ''}</div>
 					{/if}
 					<div class="rec-actions">
 						<button id="recording-download" type="button" class="rec-go" onclick={downloadRecording}>Download{r.mime === 'application/zip' ? ' .zip' : ''}</button>
@@ -265,10 +265,10 @@
 				<p class="rec-note">{/** @type {any} */ (FORMAT_INFO)[p.format].note}</p>
 				<label class="rec-check"><input id="recording-hide-helpers" class="tp-check" type="checkbox" checked={p.hideHelpers} onchange={(e) => setRecordingPrefs({ hideHelpers: /** @type {any} */ (e.currentTarget).checked })} /> Hide editor helpers (grid, gizmo, outlines, light and camera helpers)</label>
 				<label class="rec-check" class:rec-off={!alphaOk} title={alphaOk ? '' : 'Only WebP and PNG keep transparency'}
-					><input id="recording-transparent" class="tp-check" type="checkbox" disabled={!alphaOk} checked={p.transparent && alphaOk} onchange={(e) => setRecordingPrefs({ transparent: /** @type {any} */ (e.currentTarget).checked })} /> Transparent background (no sky){alphaOk ? '' : ' — WebP and PNG only'}</label
+					><input id="recording-transparent" class="tp-check" type="checkbox" disabled={!alphaOk} checked={p.transparent && alphaOk} onchange={(e) => setRecordingPrefs({ transparent: /** @type {any} */ (e.currentTarget).checked })} /> Transparent background (no sky){alphaOk ? '' : ' (WebP and PNG only)'}</label
 				>
 				<label class="rec-check" class:rec-off={!soundOk} title={soundOk ? "Put the scene's music and sound effects in the video (never voices or a microphone). A scene that plays no sound makes a silent file." : 'GIF, WebP and PNG have no sound'}
-					><input id="recording-sound" class="tp-check" type="checkbox" disabled={!soundOk} checked={p.sound && soundOk} onchange={(e) => setRecordingPrefs({ sound: /** @type {any} */ (e.currentTarget).checked })} /> Scene sound (music and sound effects){soundOk ? '' : ' — MP4 and WebM only'}</label
+					><input id="recording-sound" class="tp-check" type="checkbox" disabled={!soundOk} checked={p.sound && soundOk} onchange={(e) => setRecordingPrefs({ sound: /** @type {any} */ (e.currentTarget).checked })} /> Scene sound (music and sound effects){soundOk ? '' : ' (MP4 and WebM only)'}</label
 				>
 				<label class="rec-check"><input id="recording-captions" class="tp-check" type="checkbox" checked={p.captions} onchange={(e) => setRecordingPrefs({ captions: /** @type {any} */ (e.currentTarget).checked })} /> Burn in captions (the subtitles and caption lines on screen while it records)</label>
 				{#if p.mode === 'timeline'}

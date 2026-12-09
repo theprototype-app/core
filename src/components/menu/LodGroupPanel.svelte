@@ -236,7 +236,7 @@
 				Automatic: {auto.meshes} mesh{auto.meshes === 1 ? '' : 'es'} simplified at a distance
 				({auto.levels.map((l) => l.join(' → ')).join('; ')} tris).
 			{:else}
-				No LOD group — the object always draws in full detail.
+				No LOD group: the object always draws in full detail.
 			{/if}
 			{#if !$lodEnabled}<span class="block text-ink-warn">"Simplify distant models" is off in Settings.</span>{/if}
 		</p>
@@ -246,7 +246,7 @@
 		<p class="text-[10px] text-text-faint">Builds simplified copies (50% / 25% / 10% of the triangles) that draw when the object is small on screen.</p>
 	{:else}
 		{#if info.implicit}
-			<p id="lod-implicit" class="text-[10px] italic text-text-muted">From the pack — saved with the scene once you change it.</p>
+			<p id="lod-implicit" class="text-[10px] italic text-text-muted">From the pack. Saved with the scene once you change it.</p>
 		{/if}
 		<!-- the level bar -->
 		<div class="flex items-center justify-between text-[10px] text-text-faint">
@@ -270,7 +270,7 @@
 					style:left={seg.from + '%'}
 					style:width={Math.max(0, seg.to - seg.from) + '%'}
 					style:background={levelColor(seg.level) + (sel === seg.level ? 'cc' : '66')}
-					title={'LOD' + seg.level + (seg.tris != null ? ' · ' + seg.tris + ' tris' : '') + ' — click to select and preview'}
+					title={'LOD' + seg.level + (seg.tris != null ? ' · ' + seg.tris + ' tris' : '') + ': click to select and preview'}
 					onclick={() => selectLevel(seg.level)}
 				>
 					<span class="font-semibold text-text">LOD{seg.level}</span>
@@ -292,7 +292,7 @@
 						class="lod-edge absolute top-0 z-10 h-full w-[7px] -translate-x-1/2 cursor-ew-resize"
 						data-edge={i}
 						style:left={xOf(l.screenSize) + '%'}
-						title={'LOD' + i + ' → ' + (i < info.levels.length - 1 ? 'LOD' + (i + 1) : 'culled') + ' at ' + pct(l.screenSize) + ' — drag'}
+						title={'LOD' + i + ' → ' + (i < info.levels.length - 1 ? 'LOD' + (i + 1) : 'culled') + ' at ' + pct(l.screenSize) + ': drag'}
 						use:edgeDrag={i}
 					>
 						<div class="mx-auto h-full w-[2px] bg-text/80"></div>
@@ -343,7 +343,7 @@
 				<p id="lod-level-source" class="text-[11px]">{sourceLabel(level)} · {level.tris != null ? level.tris + ' tris' : level.status}</p>
 				{#if level.error}<p class="text-[10px] text-ink-warn">{level.error}</p>{/if}
 				{#if sel === 0}
-					<p class="text-[10px] text-text-faint">LOD0 is the object itself — edit it with the rest of this panel.</p>
+					<p class="text-[10px] text-text-faint">LOD0 is the object itself. Edit it with the rest of this panel.</p>
 				{:else}
 					{#if level.source === 'generated'}
 						<DragRow

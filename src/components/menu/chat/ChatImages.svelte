@@ -36,7 +36,7 @@
 					<button
 						type="button"
 						class="chat-image-open"
-						title={(img.name || 'picture') + (img.thumb ? ' (thumbnail — the chat outgrew its size cap)' : '')}
+						title={(img.name || 'picture') + (img.thumb ? ' (thumbnail, the chat outgrew its size cap)' : '')}
 						onclick={() => openImagePreview({ title: img.name || 'picture', url: urls[i] ?? '' })}
 					>
 						<img src={urls[i]} alt={img.name || 'picture'} />

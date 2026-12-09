@@ -25,13 +25,13 @@
 {#if $showSimControls || $scenePhysicsState_.simOnLoad === true}
 <div id="sim-controls" class="fixed bottom-[112px] right-4 z-(--z-chrome) flex flex-col gap-2">
 	{#if $simulating}
-		<button id="sim-reset" class={btn} aria-label="Reset simulation" title="Reset — back to how it opened (bodies, fluid tanks, drops), and play again" onclick={() => resetWholeSimulation()}>
+		<button id="sim-reset" class={btn} aria-label="Reset simulation" title="Reset: back to how it opened (bodies, fluid tanks, drops), and play again" onclick={() => resetWholeSimulation()}>
 			<Icon name="rotate-ccw" size={16} aria-hidden="true" />
 		</button>
 		<button id="sim-pause" class={btn} aria-label={$simPaused ? 'Resume simulation' : 'Pause simulation'} title={$simPaused ? 'Resume' : 'Pause'} onclick={() => pauseSimulation()}>
 			{#if $simPaused}<Icon name="play" size={16} aria-hidden="true" />{:else}<Icon name="pause" size={16} aria-hidden="true" />{/if}
 		</button>
-		<button id="sim-stop" class={btn + ' hud-fab-warn'} aria-label="Stop simulation" title={keyLabel('Stop — Ctrl+Z restores the layout')} onclick={() => toggleSimulation()}>
+		<button id="sim-stop" class={btn + ' hud-fab-warn'} aria-label="Stop simulation" title={keyLabel('Stop: Ctrl+Z restores the layout')} onclick={() => toggleSimulation()}>
 			<Icon name="square" size={16} aria-hidden="true" />
 		</button>
 	{:else}
@@ -42,7 +42,7 @@
 			aria-label="Simulate physics"
 			title={$remoteSimulating
 				? nameOf($remoteSimulating) + ' is simulating'
-				: 'Simulate physics (P) — dynamic objects fall and collide'}
+				: 'Simulate physics (P): dynamic objects fall and collide'}
 			onclick={() => toggleSimulation()}
 		>
 			<Icon name="play" size={16} aria-hidden="true" />

@@ -32,7 +32,7 @@
 	};
 
 	function shareAll() {
-		if (isViewerNow) return showToast('You need edit access to share — ask an admin.');
+		if (isViewerNow) return showToast('You need edit access to share. Ask an admin.');
 		for (const o of [...local]) shareObject(o);
 		showToast('Shared all local objects with peers.');
 		poke();

@@ -9,7 +9,7 @@
 <SettingRow
 	id="row-workspace-layouts"
 	label="Workspace layouts"
-	description="Save the windows you have open — which panels, docked or floating, their sizes, the side and bottom docks — under a name, and switch in one click (also in the menu ▸ Layouts). A reload still starts clean."
+	description="Save the windows you have open (which panels, docked or floating, their sizes, the side and bottom docks) under a name, and switch in one click (also in the menu ▸ Layouts). A reload still starts clean."
 	badge="This device"
 	wide
 	stack

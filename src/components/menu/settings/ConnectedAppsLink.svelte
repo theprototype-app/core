@@ -21,7 +21,7 @@
 				id="row-account-connected-apps"
 				icon="link"
 				label="Connected apps"
-				description="The AI apps you allowed — Claude, ChatGPT and others — and Revoke, in Settings ▸ AI."
+				description="The AI apps you allowed (Claude, ChatGPT and others) and Revoke, in Settings ▸ AI."
 				onclick={() => openSettingsAt('ai', 'connected-apps-settings')}
 			/>
 		</Section>

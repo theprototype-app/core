@@ -83,7 +83,7 @@
 			{#if $midiState.inputs.length}
 				{$midiState.inputs.map((i) => i.name).join(', ')}
 			{:else}
-				No MIDI device plugged in — connect one and it appears here.
+				No MIDI device plugged in. Connect one and it appears here.
 			{/if}
 		</p>
 		<label class="midi-field">

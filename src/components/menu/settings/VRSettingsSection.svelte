@@ -222,7 +222,7 @@
 		</Section>
 	{:else if page === 'finetune'}
 		<Section variant="card" label="Fine-tune" badge="This device">
-			<SettingRow id="row-vr-nudge" label="Nudge the room" description="Line the world up with what you see — yours alone, remembered per room. To move the scene for everyone, two-grip grab it." wide>
+			<SettingRow id="row-vr-nudge" label="Nudge the room" description="Line the world up with what you see. It is yours alone, remembered per room. To move the scene for everyone, two-grip grab it." wide>
 				{#snippet extra()}
 					<div class="vr-nudge">
 						<DragRow id="nudge-dx" label="X" value={$roomNudge?.dx ?? 0} unit="length" step={0.002} snap={0.01} decimals={3} min={-NUDGE_MAX_M} max={NUDGE_MAX_M} onchange={(v) => setRoomNudge({ dx: v })} />
@@ -275,7 +275,7 @@
 		</Section>
 		<Section variant="card" label="Colocation">
 			<SettingRow id="row-vr-colocation" label="Colocation" wide>
-				{#snippet desc()}<span id="colocation-state">{$roomAlignment ? 'Colocated · ' + ($roomAlignment.roomKey ?? 'room') : 'Not colocated'}</span> — share one physical room with a co-present peer. Stand on the agreed spot facing the agreed way, then press Colocate here.{/snippet}
+				{#snippet desc()}<span id="colocation-state">{$roomAlignment ? 'Colocated · ' + ($roomAlignment.roomKey ?? 'room') : 'Not colocated'}</span>: share one physical room with a co-present peer. Stand on the agreed spot facing the agreed way, then press Colocate here.{/snippet}
 				<Button id="colocate-here" size="sm" variant="outline" onclick={() => colocateHereFromView()}>Colocate here</Button>
 				<Button id="colocate-stop" size="sm" variant="outline" disabled={!$roomAlignment} onclick={() => stopColocation()}>Stop</Button>
 				{#if forgetKey}
@@ -283,7 +283,7 @@
 						id="colocate-forget"
 						size="sm"
 						variant="ghost"
-						title={'Forget the saved room anchor for ' + forgetKey + ' — the next visit needs the ritual again. Stop does NOT forget.'}
+						title={'Forget the saved room anchor for ' + forgetKey + '. The next visit needs the ritual again. Stop does NOT forget.'}
 						onclick={() => forgetRoom(forgetKey)}>Forget {forgetKey}</Button
 					>
 				{/if}

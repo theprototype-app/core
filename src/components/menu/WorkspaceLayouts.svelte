@@ -121,7 +121,7 @@
 			bind:value={name}
 			onkeydown={(e) => e.stopPropagation()}
 		/>
-		<button id="{idPrefix}-save" type="submit" class="wl-btn" title="Save the current windows, docks, sizes and toolbar under this name — the toolbar of this screen (desktop or phone); the other one's, saved under the same name, is kept"><Icon name="save" size={16} aria-hidden="true" /> Save</button>
+		<button id="{idPrefix}-save" type="submit" class="wl-btn" title="Save the current windows, docks, sizes and toolbar under this name. The toolbar of this screen (desktop or phone); the other one's, saved under the same name, is kept"><Icon name="save" size={16} aria-hidden="true" /> Save</button>
 	</form>
 	{#if error}<p class="wl-error" role="alert">{error}</p>{/if}
 </div>

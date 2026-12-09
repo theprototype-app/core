@@ -189,7 +189,7 @@
 				id={`sculpt-op-${o.op}`}
 				class="tbx-btn {o.op === $sculptOp ? 'tbx-on bg-accent-fill text-on-accent' : ''}"
 				aria-label={o.label}
-				title={`${o.label} — ${o.desc}`}
+				title={`${o.label}: ${o.desc}`}
 				onclick={() => sculptOp.set(/** @type {any} */ (o.op))}><Icon name={'tool:' + o.icon} size={20} /></button
 			>
 		{/each}
@@ -239,7 +239,7 @@
 					class="tbx-btn {i === $paintLayer ? 'tbx-on bg-accent-fill text-on-accent' : ''}"
 					aria-label={`Layer ${i + 1}`}
 					aria-pressed={i === $paintLayer}
-					title={i === 0 && !layers[0]?.color && !layers[0]?.texture ? 'Layer 1 — the material' : `Layer ${i + 1}`}
+					title={i === 0 && !layers[0]?.color && !layers[0]?.texture ? 'Layer 1: the material' : `Layer ${i + 1}`}
 					onclick={() => paintLayer.set(i)}
 					><span class="layer-chip" style:background={swatch(i)}></span><span class="text-[length:var(--fs-badge)]">{i + 1}</span></button
 				>
@@ -253,7 +253,7 @@
 			<div class="tbx-row text-xs">
 				<ThemedSelect
 					id="sculpt-scatter-source"
-					title="What the brush scatters — a primitive, a Library model, a pack item or a prefab (its look only)"
+					title="What the brush scatters: a primitive, a Library model, a pack item or a prefab (its look only)"
 					clip={false}
 					items={sourceItems}
 					value={sourceKey($scatterSource)}
@@ -272,7 +272,7 @@
 						class="tbx-btn {tool === t.tool ? 'tbx-on bg-accent-fill text-on-accent' : ''}"
 						aria-label={t.label}
 						aria-pressed={tool === t.tool}
-						title={`${t.label} — ${t.desc}`}
+						title={`${t.label}: ${t.desc}`}
 						onclick={() => pickTool(t.tool)}><Icon name={'tool:' + t.icon} size={20} aria-hidden="true" /></button
 					>
 				{/each}
@@ -403,7 +403,7 @@
 				</label>
 			</div>
 			<!-- 48 B1: a NEW model's set starts with this collider (Properties ▸ Scatter edits a set's own) -->
-			<div class="tbx-row text-xs" title="The static collider a newly scattered model gets in a simulation — change an existing model's in Properties ▸ Scatter">
+			<div class="tbx-row text-xs" title="The static collider a newly scattered model gets in a simulation. Change an existing model's in Properties ▸ Scatter">
 				<span>Collider</span>
 				<ThemedSelect
 					id="sculpt-scatter-collider"

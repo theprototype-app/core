@@ -56,12 +56,12 @@
 		<div class="tbx-row text-xs" id="measure-readout">
 			{#if editing}
 				<span class="text-text-muted">
-					{editing.active >= 0 ? `Point ${editing.active + 1} picked up — click where it goes` : 'Click a point to pick it up, or elsewhere to add one'}
+					{editing.active >= 0 ? `Point ${editing.active + 1} picked up. Click where it goes` : 'Click a point to pick it up, or elsewhere to add one'}
 				</span>
 			{:else if points.length === 0}
 				<span class="text-text-muted">Click or tap a point to start</span>
 			{:else if points.length === 1}
-				<span class="text-text-muted">1 point{snapOf ? ` · ${snapOf}` : ''} — pick the next</span>
+				<span class="text-text-muted">1 point{snapOf ? ` · ${snapOf}` : ''}. Pick the next</span>
 			{/if}
 			{#if points.length >= 2}
 				<span class="flex flex-col gap-0.5">
@@ -87,7 +87,7 @@
 					id="measure-remove-point"
 					class="tbx-cmd"
 					disabled={points.length <= 2}
-					title="Remove the picked point (or the last one) — Backspace"
+					title="Remove the picked point (or the last one): Backspace"
 					onclick={() => removeEditPoint()}>Remove point</button
 				>
 			</div>

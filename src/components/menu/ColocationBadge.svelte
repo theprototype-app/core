@@ -10,7 +10,7 @@
 	<div
 		class="colocation-badge"
 		role="status"
-		title="Colocated — the scene is pinned 1:1 to your physical room; world-grab moves the shared room anchor"
+		title="Colocated: the scene is pinned 1:1 to your physical room, and world-grab moves the shared room anchor"
 	>
 		<span class="colocation-dot" aria-hidden="true"></span>
 		<span>{$roomAlignment.roomKey ?? 'colocated'}</span>

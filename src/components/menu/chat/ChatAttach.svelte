@@ -63,7 +63,7 @@
 
 	async function addFiles(files: Iterable<File> | FileList | null) {
 		if (!files) return;
-		if (!canAttach()) return showToast('View-only — editors and admins can attach pictures.');
+		if (!canAttach()) return showToast('View-only. Editors and admins can attach pictures.');
 		if (blocked) return showToast(vision!.reason);
 		const list = [...files];
 		if (!list.length) return;
@@ -79,7 +79,7 @@
 	}
 
 	async function addOne(make: () => Promise<any>) {
-		if (!canAttach()) return showToast('View-only — editors and admins can attach pictures.');
+		if (!canAttach()) return showToast('View-only. Editors and admins can attach pictures.');
 		if (blocked) return showToast(vision!.reason);
 		if (room <= 0) return showToast(`At most ${MAX_ATTACHMENTS} pictures per message`);
 		busy = true;
@@ -137,7 +137,7 @@
 				}
 			: { label: 'From Explorer (no pictures yet)', icon: 'folder-open', disabled: true, action: () => {} },
 		{ label: 'Viewport screenshot', icon: 'monitor', action: () => void addOne(viewportPicture) },
-		{ label: 'Selection — ask about this', icon: 'box-select', action: () => void addOne(selectionPicture) }
+		{ label: 'Selection: ask about this', icon: 'box-select', action: () => void addOne(selectionPicture) }
 	]);
 
 	function openMenu(e: MouseEvent) {
@@ -226,7 +226,7 @@
 			id="chat-attach"
 			type="button"
 			class="chat-attach-btn shrink-0"
-			aria-label={blocked ? 'Add a picture — unavailable: ' + vision!.reason : 'Add a picture'}
+			aria-label={blocked ? 'Add a picture, unavailable: ' + vision!.reason : 'Add a picture'}
 			aria-haspopup={blocked ? undefined : 'menu'}
 			aria-disabled={blocked || undefined}
 			class:chat-attach-blocked={blocked}

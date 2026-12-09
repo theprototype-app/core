@@ -34,7 +34,7 @@
 	/** @param {any} _poke */
 	const targetsOf = (_poke) => {
 		/** @type {{value: string, name: string}[]} */
-		const items = [{ value: '', name: 'Nothing — use the distance' }];
+		const items = [{ value: '', name: 'Nothing: use the distance' }];
 		for (const child of $objectsGroup?.children ?? []) {
 			if (isCameraObject(child)) continue;
 			items.push({ value: child.uuid, name: child.name || child.type || 'Object' });

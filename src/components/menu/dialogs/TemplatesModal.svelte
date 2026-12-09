@@ -279,7 +279,7 @@
 		class="tpl-card flex h-full w-full flex-col overflow-hidden rounded-card border border-border bg-surface-2 text-left"
 		data-scene-slug={entry.slug}
 		disabled={$loadingSlug === entry.slug}
-		title={'Load "' + entry.title + '" — replaces the current scene (a backup is stashed first)'}
+		title={'Load "' + entry.title + '": replaces the current scene (a backup is stashed first)'}
 		onclick={() => pickEntry(entry)}
 	>
 		{#if entry.thumbUrl}
@@ -308,9 +308,9 @@
 					class:tpl-needs-ok={req?.ok}
 					data-needs={entry.slug}
 					title={req?.ok
-						? 'Installed — every player needs their own copy'
+						? 'Installed: every player needs their own copy'
 						: req?.skew
-							? 'You have a different version than this scene was built against — every player must run the same one, or the game will drift'
+							? 'You have a different version than this scene was built against. Every player must run the same one, or the game will drift'
 							: 'Each player needs this module; loading will offer to install it'}
 				>
 					<Icon name="puzzle" size={16} aria-hidden="true" />{req?.text}
@@ -334,7 +334,7 @@
 		class="tpl-save"
 		data-scene-save={entry.slug}
 		disabled={$loadingSlug === entry.slug}
-		title={'Save "' + entry.title + '" to your Library as a new scene — the current scene stays as it is'}
+		title={'Save "' + entry.title + '" to your Library as a new scene. The current scene stays as it is'}
 		aria-label={'Save ' + entry.title + ' to your Library'}
 		onclick={() => saveEntry(entry)}
 	>
@@ -468,7 +468,7 @@
 			{:else}
 				{#if $templatesState === 'fallback'}
 					<p id="templates-fallback-note" class="mb-2 text-xs italic text-text-faint">
-						Showing the bundled starters — the scene library couldn't be reached.
+						Showing the bundled starters. The scene library couldn't be reached.
 					</p>
 				{/if}
 				<div class="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -511,7 +511,7 @@
 			{:else if $examples.length}
 				{#if $templatesState === 'fallback'}
 					<p class="mb-2 text-xs italic text-text-faint">
-						Showing bundled examples — the scene library couldn't be reached.
+						Showing bundled examples. The scene library couldn't be reached.
 					</p>
 				{/if}
 				<div class="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -523,8 +523,8 @@
 				<div id="examples-empty" class="flex flex-col items-center gap-2 rounded-card border border-dashed border-border-strong p-6 text-center">
 					<p class="text-sm text-text-muted">
 						{$templatesState === 'ready'
-							? 'No examples published yet — check back after the next content release.'
-							: 'Examples are curated online content — reconnect to browse them.'}
+							? 'No examples published yet. Check back after the next content release.'
+							: 'Examples are curated online content. Reconnect to browse them.'}
 					</p>
 					{#if $templatesState !== 'ready'}
 						<button id="examples-retry" class="tpl-btn" onclick={() => loadTemplatesIndex(true)}>
@@ -548,7 +548,7 @@
 					</p>
 				{/if}
 				<p class="mt-3 text-xs text-text-faint">
-					A game is a scene plus a module. Loading one offers to install what it needs —
+					A game is a scene plus a module. Loading one offers to install what it needs:
 					<span class="text-text-muted">every player needs their own copy</span>.
 				</p>
 			{:else}
@@ -559,8 +559,8 @@
 					<Icon name="gamepad-2" size={20} aria-hidden="true" />
 					<p class="text-sm text-text-muted">
 						{$templatesState === 'ready'
-							? 'No games published yet — check back after the next content release.'
-							: 'Games are curated online content — reconnect to browse them.'}
+							? 'No games published yet. Check back after the next content release.'
+							: 'Games are curated online content. Reconnect to browse them.'}
 					</p>
 					{#if $templatesState !== 'ready'}
 						<button id="games-retry" class="tpl-btn" onclick={() => loadTemplatesIndex(true)}>
@@ -589,7 +589,7 @@
 					{/each}
 				</div>
 				{#if !shown.length && mineOnly}
-					<p id="community-mine-empty" class="mt-3 text-xs italic text-text-faint">Nothing published yet — publish a scene and it shows here.</p>
+					<p id="community-mine-empty" class="mt-3 text-xs italic text-text-faint">Nothing published yet. Publish a scene and it shows here.</p>
 				{:else if !shown.length && q && !$communitySearching}
 					<p id="community-search-empty" class="mt-3 text-xs italic text-text-faint">No scenes match “{q}”.</p>
 				{/if}
@@ -603,10 +603,10 @@
 				<div id="community-empty" class="flex flex-col items-center gap-2 rounded-card border border-dashed border-border-strong p-6 text-center">
 					<p class="text-sm text-text-muted">
 						{$communityState === 'error'
-							? "Couldn't reach the community gallery — check your connection."
+							? "Couldn't reach the community gallery. Check your connection."
 							: $communityQuery.q
 								? `No scenes match “${$communityQuery.q}”.`
-								: 'No community scenes yet — be the first!'}
+								: 'No community scenes yet. Be the first!'}
 					</p>
 					{#if !provided}
 						<p class="text-xs text-text-faint">
@@ -626,7 +626,7 @@
 		{/if}
 
 		<p class="mt-4 border-t border-border pt-2 text-xs text-text-faint">
-			Loading a scene replaces the current one for everyone — a backup session is stashed first,
+			Loading a scene replaces the current one for everyone. A backup session is stashed first,
 			and connected peers are asked before anything changes.
 		</p>
 	</div>

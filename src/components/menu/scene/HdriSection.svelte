@@ -56,7 +56,7 @@
 			return;
 		}
 		if (ready.bytes.byteLength > MAX_UPLOAD) {
-			showToast('That HDRI is over 25 MB — peers could not receive it. A 1k or 2k file is plenty.');
+			showToast('That HDRI is over 25 MB, so peers could not receive it. A 1k or 2k file is plenty.');
 			return;
 		}
 		try {
@@ -74,9 +74,9 @@
 			: $hdriStatus.state === 'loading'
 				? 'Loading…'
 				: $hdriStatus.state === 'missing'
-					? 'Waiting for the file from a peer — the flat sky shows meanwhile.'
+					? 'Waiting for the file from a peer. The flat sky shows meanwhile.'
 					: $hdriStatus.state === 'unavailable'
-						? 'The sky image could not be downloaded — its flat sky shows. It tries again when you are back online.'
+						? 'The sky image could not be downloaded, so its flat sky shows. It tries again when you are back online.'
 						: $hdriStatus.state === 'error'
 						? 'Could not read this HDRI: ' + $hdriStatus.error
 						: $hdriStatus.state === 'ready' && $hdriStatus.tier === 'low'
@@ -92,7 +92,7 @@
 			id="hdri-none"
 			class="hdri-chip"
 			class:active={!hdri}
-			title="No sky image — the colour sky and the light rig"
+			title="No sky image: the colour sky and the light rig"
 			onclick={() => edit(null)}
 			disabled={!hdri}
 		>
@@ -108,7 +108,7 @@
 				{item.name}
 			</button>
 		{/each}
-		<button id="hdri-upload" class="hdri-chip" title="Use your own sky: an equirectangular .hdr or .exr, a cube map (a cross, a strip or six face files) or an image — it is added to the Explorer and shared with peers"
+		<button id="hdri-upload" class="hdri-chip" title="Use your own sky: an equirectangular .hdr or .exr, a cube map (a cross, a strip or six face files) or an image. It is added to the Explorer and shared with peers"
 			onclick={() => document.getElementById('hdri-upload-file')?.click()}>
 			Upload HDRI…
 		</button>

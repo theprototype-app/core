@@ -292,7 +292,7 @@
 		<SettingRow id="row-tours-reset" label="Reset tours" description="Forgets which tours you have seen and turns automatic tours back on.">
 			<Button id="setting-tours-reset" size="sm" variant="outline" onclick={resetAllTours}>Reset</Button>
 		</SettingRow>
-		<SettingRow id="row-tips-reset" label="Reset tips" description="Shows the small how-to tips again — each one hides itself once you have done what it explains.">
+		<SettingRow id="row-tips-reset" label="Reset tips" description="Shows the small how-to tips again. Each one hides itself once you have done what it explains.">
 			<Button id="setting-tips-reset" size="sm" variant="outline" disabled={!$dismissedTips.length} onclick={resetTips}>Reset</Button>
 		</SettingRow>
 	</Section>
@@ -360,7 +360,7 @@
 			<Toggle id="show-perf-stats" label="Show FPS and draw calls" bind:checked={$perfStatsShown} />
 		</SettingRow>
 		{#if $perfReportsAvailable}
-			<SettingRow id="row-perf-reports" label="Send performance reports" description="Every 10 s, sends frame times and draw calls — no account, no scene content — so slow devices get fixed." keywords="beacon telemetry profiler">
+			<SettingRow id="row-perf-reports" label="Send performance reports" description="Every 10 s, sends frame times and draw calls. No account, no scene content, so slow devices get fixed." keywords="beacon telemetry profiler">
 				<Toggle id="send-perf-reports" label="Send performance reports" bind:checked={$perfReportsOn} />
 			</SettingRow>
 		{/if}

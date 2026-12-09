@@ -156,14 +156,14 @@
 
 	{#if result}
 		<div id="gallery-result" class="gl-result" data-bytes={result.blob.size} data-scene-bytes={result.sceneBytes}>
-			<div><strong>{result.fileName}</strong> downloaded. Two steps on GitHub — nothing is sent until you press its buttons:</div>
+			<div><strong>{result.fileName}</strong> downloaded. Two steps on GitHub, and nothing is sent until you press its buttons:</div>
 			<ol class="gl-steps">
 				<li>
 					<button id="gallery-open-upload" type="button" class="gl-go gl-inline" onclick={openUpload}>Upload the folder on GitHub</button>
 					<span class="gl-dim">drag in the three files from <code>{result.slug}/</code>; GitHub forks the repo and offers “Propose changes”.</span>
 				</li>
 				<li>
-					<button id="gallery-copy-row" type="button" class="gl-go gl-inline" onclick={copyRowAndEdit}>{copied ? 'Row copied — paste it' : 'Copy the gallery.json row'}</button>
+					<button id="gallery-copy-row" type="button" class="gl-go gl-inline" onclick={copyRowAndEdit}>{copied ? 'Row copied. Paste it' : 'Copy the gallery.json row'}</button>
 					<span class="gl-dim">and add it to the <code>entries</code> list in gallery.json on the same pull request.</span>
 				</li>
 			</ol>

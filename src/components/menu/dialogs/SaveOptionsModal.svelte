@@ -94,7 +94,7 @@
 		</Section>
 		<!-- 46 P3: the export presets (the last choice is remembered on this device) -->
 		<Section variant="card" label="Scene and GLTF files are made for">
-			<SettingRow id="row-export-preset" label="Optimize for" description="For Quest / web: KTX2-compressed textures at most 2048 px and an LOD chain (GLTF adds meshopt geometry) — much smaller, loads on a headset." wide>
+			<SettingRow id="row-export-preset" label="Optimize for" description="For Quest / web: KTX2-compressed textures at most 2048 px and an LOD chain (GLTF adds meshopt geometry). Much smaller, loads on a headset." wide>
 				<Segmented id="export-preset" label="Optimize for" options={EXPORT_PRESET_OPTIONS} value={draft.exportPreset} onchange={(v) => edit({ exportPreset: /** @type {any} */ (v) })} />
 			</SettingRow>
 			<!-- 102 M7: constraints are evaluated live; a GLTF file can only carry the pose they make -->
@@ -134,7 +134,7 @@
 			{/if}
 		</Section>
 		<Section variant="card" label="More formats">
-			<SettingRow id="row-show-gltf" label="Offer GLTF" description="Exports the selection for other tools — not a way to keep your work.">
+			<SettingRow id="row-show-gltf" label="Offer GLTF" description="Exports the selection for other tools, not a way to keep your work.">
 				<Toggle id="show-gltf-format" label="Offer GLTF" checked={draft.showGltf} onchange={(v) => edit({ showGltf: v })} />
 			</SettingRow>
 			<SettingRow id="row-show-json" label="Offer JSON" description="The scene as raw JSON.">

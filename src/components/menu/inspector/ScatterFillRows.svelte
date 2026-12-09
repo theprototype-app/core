@@ -182,7 +182,7 @@
 		<DragRow
 			id={idBase + '-spacing'}
 			label="Spacing"
-			title="Minimum distance between two instances — none closer, none overlapping (0 = off)"
+			title="Minimum distance between two instances: none closer, none overlapping (0 = off)"
 			unit="length"
 			value={gen.spacing ?? 0}
 			min={0}

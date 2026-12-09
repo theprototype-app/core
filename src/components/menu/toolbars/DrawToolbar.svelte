@@ -67,7 +67,7 @@
 			<button
 				id="draw-tool-spline"
 				class="px-2.5 py-0.5 {spline ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-hover'}"
-				title="Click to place control points — the result stays editable"
+				title="Click to place control points. The result stays editable"
 				onclick={() => setTool('spline')}>Spline</button
 			>
 		</div>

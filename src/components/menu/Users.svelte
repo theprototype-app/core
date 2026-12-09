@@ -640,7 +640,7 @@
 				key: 'untitled',
 				label: UNNAMED,
 				mine: myRoom === '',
-				title: 'The session\u2019s unnamed world — nobody has saved a scene yet',
+				title: 'The session\u2019s unnamed world. Nobody has saved a scene yet',
 				users: untitled
 			});
 		// mine first: "which room am I in" is the first thing the list has to answer.
@@ -662,7 +662,7 @@
 				key: 'unknown',
 				label: 'Scene unknown',
 				mine: false,
-				title: 'They have not said which scene they are in — an older build',
+				title: 'They have not said which scene they are in (an older build)',
 				users: unknown
 			});
 		if (privateUsers.length)
@@ -671,7 +671,7 @@
 				label: 'In a private scene',
 				mine: false,
 				title:
-					'A scene of their own that this session has never seen — its name never leaves their machine, and nothing they edit crosses over',
+					'A scene of their own that this session has never seen. Its name never leaves their machine, and nothing they edit crosses over',
 				users: privateUsers
 			});
 		return body;
@@ -1148,7 +1148,7 @@
 		data-peer-id={user[0]}
 		role="group"
 		tabindex="0"
-		aria-label={displayName(user) + (self ? ' (you)' : '') + ' — menu: Shift+F10'}
+		aria-label={displayName(user) + (self ? ' (you)' : '') + ', menu: Shift+F10'}
 		oncontextmenu={(e) => rowContextMenu(e, user[0], self)}
 		onkeydown={(e) => rowKeydown(e, user[0], self)}
 		onpointerdown={(e) => rowPointerDown(e, user[0], self)}
@@ -1166,7 +1166,7 @@
 				<span class="truncate" title={displayName(user)}>{displayName(user)}</span>
 				{#if kindOfRow(user) === 'agent'}
 					<!-- 55 A7: an AI agent is not a person — no character, the robot and "AI" instead -->
-					<span class="peer-ai" title="AI agent — joined over MCP or an agent link; it has no character"
+					<span class="peer-ai" title="AI agent: joined over MCP or an agent link; it has no character"
 						><Icon name="bot" size={16} aria-hidden="true" />AI</span
 					>
 				{/if}
@@ -1194,7 +1194,7 @@
 						title={self
 							? 'The scene you have open'
 							: sceneName === UNNAMED
-								? 'They have not saved a scene — you share one world until they do.'
+								? 'They have not saved a scene. You share one world until they do.'
 								: 'In ' + sceneName}>{sceneName}</span
 					>
 				{/if}
@@ -1213,7 +1213,7 @@
 					>
 				{/if}
 				{#if user[3]}<span class="text-ink-warn">▸ {shortId(user[3])}</span>{/if}
-				{#if !self && $hiddenPeers.includes(user[0])}<span class="peer-hidden-chip" title="Hidden on your screen — open their menu to show them again"><Icon name="eye-off" size={16} aria-hidden="true" /></span>{/if}
+				{#if !self && $hiddenPeers.includes(user[0])}<span class="peer-hidden-chip" title="Hidden on your screen. Open their menu to show them again"><Icon name="eye-off" size={16} aria-hidden="true" /></span>{/if}
 				{#if $mutedPeers.includes(user[0])}<span title="Muted"><Icon name="volume-x" size={16} aria-hidden="true" /></span>{/if}
 				{#if $peerHands[user[0]]?.active}<span title="In VR"><Icon name="glasses" size={16} aria-hidden="true" /></span>{/if}
 				{#if !self && $peerQuality[user[0]]}
@@ -1238,7 +1238,7 @@
 			     there would be nothing here to look through. -->
 			<button
 				class="peer-watch peer-preview shrink-0 rounded px-2 py-0.5 text-xs bg-surface-active text-text hover:bg-border-strong"
-				title={`Previewing ${previewLabel($cameraPreviews[user[0]])} — click to look through it too`}
+				title={`Previewing ${previewLabel($cameraPreviews[user[0]])}: click to look through it too`}
 				onclick={() => { joinPeerPreview(user[0]); peersPanelOpen.set(false); }}
 			>
 				<Icon name="camera" size={16} class="mr-1" aria-hidden="true" />{previewLabel($cameraPreviews[user[0]])}
@@ -1264,7 +1264,7 @@
 						: 'bg-surface-active text-text hover:bg-border-strong'}"
 					disabled={$sceneAccessAsked.includes(user[0])}
 					title={$sceneAccessAsked.includes(user[0])
-						? 'Asked — they decide'
+						? 'Asked. They decide'
 						: 'Ask them to share this scene with the session'}
 					onclick={() => askForScene(user[0])}
 				>
@@ -1279,7 +1279,7 @@
 					 it for what it holds. -->
 				<button
 					class="peer-join shrink-0 rounded bg-surface-active px-2 py-0.5 text-xs text-text hover:bg-border-strong"
-					title="In the session's world — go back there"
+					title="In the session's world: go back there"
 					onclick={() => doJoinWorld()}
 				>
 					<Icon name="arrow-right" size={16} class="mr-1" aria-hidden="true" />Join
@@ -1291,7 +1291,7 @@
 					 yourself; this offers the one thing that DOES work, which is to go there. -->
 				<button
 					class="peer-goto shrink-0 rounded bg-surface-active px-2 py-0.5 text-xs text-text hover:bg-border-strong"
-					title={'In ' + away + ' — travel to their scene'}
+					title={'In ' + away + ': travel to their scene'}
 					onclick={() => goToScene(user[0])}
 				>
 					<Icon name="arrow-right" size={16} class="mr-1" aria-hidden="true" />Go to
@@ -1305,7 +1305,7 @@
 							: 'bg-surface-active text-text hover:bg-border-strong'}"
 					disabled={!!away}
 					title={away
-						? 'In ' + away + ' — open that scene to watch them'
+						? 'In ' + away + ': open that scene to watch them'
 						: $specatorMode === user[0]
 							? 'Watching (exit from the banner)'
 							: 'Watch this peer'}
@@ -1319,7 +1319,7 @@
 					<button
 						type="button"
 						class="peer-find peer-icon-btn"
-						title={'Go to ' + displayName(user) + ' — fly your camera to them'}
+						title={'Go to ' + displayName(user) + ': fly your camera to them'}
 						aria-label={'Go to ' + displayName(user)}
 						onclick={() => goToPeer(user[0])}
 					><Icon name="locate-fixed" size={16} aria-hidden="true" /></button>
@@ -1483,13 +1483,13 @@
 				{#if $currentLevel?.private}
 					<div id="peers-private-note" class="peers-private-note">
 						<span class="truncate"
-							>Editing <b>{$currentLevel.name}</b> privately — nobody here can see it.</span
+							>Editing <b>{$currentLevel.name}</b> privately. Nobody here can see it.</span
 						>
 						<div class="peers-private-actions">
 							<button
 								id="peers-share-scene"
 								class="peers-private-btn"
-								title="Share this scene with everyone in the session — its name, and the world in it"
+								title="Share this scene with everyone in the session: its name, and the world in it"
 								onclick={doShareScene}>Share with session</button
 							>
 							<button
@@ -1509,7 +1509,7 @@
 						<div class="peers-room-head" data-mine={group.mine ? 'true' : null} title={group.title}>
 							<span class="truncate">{group.label}</span>
 							<span class="peers-room-count">({group.users.length})</span>
-							{#if group.mine}<span class="peers-room-mine">— your room</span>{/if}
+							{#if group.mine}<span class="peers-room-mine">(your room)</span>{/if}
 						</div>
 						{#each group.users as user (user[0])}
 							{@render peerRow(user, user[0] === selfId, false)}
@@ -1586,7 +1586,7 @@
 								<div id="peers-older-slots" class="peers-row peers-older-row rounded">
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
 									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see per-slot shaders'}</span></div>
+										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see per-slot shaders'}</span></div>
 									</div>
 								</div>
 							{/if}
@@ -1594,7 +1594,7 @@
 								<div id="peers-older-deform" class="peers-row peers-older-row rounded">
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
 									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see deform changes'}</span></div>
+										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see deform changes'}</span></div>
 									</div>
 								</div>
 							{/if}
@@ -1643,7 +1643,7 @@
 						 roster (83-batch3 finding 1). -->
 					<div class="mt-1 border-t border-border pt-1" id="cross-scene-presence" role="group" aria-labelledby="cross-scene-heading">
 						<h3 id="cross-scene-heading" class="cross-scene-heading px-1.5 pt-1 text-xs font-semibold text-text-2">Public rooms</h3>
-						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join — not part of your session.</p>
+						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join, not part of your session.</p>
 						{#each crossRooms as room (room.id)}
 							<div class="px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-faint">
 								in {room.scene || room.name || 'another scene'}
@@ -1661,13 +1661,13 @@
 									<button
 										class="rounded px-1.5 py-0.5 text-xs text-text-faint"
 										disabled
-										title="In another scene — Watch cannot reach a peer outside your session. Join their room to watch."
+										title="In another scene. Watch cannot reach a peer outside your session. Join their room to watch."
 										>Watch</button
 									>
 									{#if typeof $scenePresence?.invite === 'function'}
 										<button
 											class="cross-scene-invite rounded bg-accent-fill px-1.5 py-0.5 text-xs text-on-accent hover:brightness-110"
-											title="Ask them to join your scene — they get a toast; accepting connects them to your session"
+											title="Ask them to join your scene. They get a toast, and accepting connects them to your session"
 											onclick={() => $scenePresence.invite(m.peerId, room)}>Invite</button
 										>
 									{/if}
@@ -1711,7 +1711,7 @@
 		style:order={900}
 		aria-pressed={$panelsOpen}
 		aria-label={$panelsOpen ? 'Hide the sidebars' : 'Show the sidebars'}
-		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open) — right-click or long-press for more' : 'Show the sidebars — right-click or long-press for more'}
+		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open). Right-click or long-press for more' : 'Show the sidebars. Right-click or long-press for more'}
 		onclick={() => togglePanels()}
 		use:chromeButton={'top.panels'}
 	>

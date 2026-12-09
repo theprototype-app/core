@@ -70,7 +70,7 @@
 		<SettingRow
 			id="row-captions"
 			label="Show captions"
-			description="Shows a caption line for sounds that have one — Timeline audio clips and Sound nodes — everywhere, the editor included. Players can also turn captions on in a game's menu ▸ Accessibility."
+			description="Shows a caption line for sounds that have one (Timeline audio clips and Sound nodes) everywhere, the editor included. Players can also turn captions on in a game's menu ▸ Accessibility."
 			keywords="captions subtitles deaf hard of hearing sound audio timeline"
 		>
 			<Toggle id="editor-captions" label="Show captions" bind:checked={$editorCaptions} />

@@ -98,7 +98,7 @@
 		{#if scenes.length}
 			<section class="dup-group">
 				<div class="dup-head">
-					<h3 class="dup-label">Scenes — a real copy is possible</h3>
+					<h3 class="dup-label">Scenes: a real copy is possible</h3>
 					<label class="dup-all">
 						<Checkbox id="dup-select-all" checked={allPicked} onchange={toggleAll} />
 						Select all
@@ -127,7 +127,7 @@
 
 		{#if others.length}
 			<section class="dup-group">
-				<h3 class="dup-label">Other files — the same file, not a copy</h3>
+				<h3 class="dup-label">Other files: the same file, not a copy</h3>
 				<ul class="dup-list" use:minimalScroll>
 					{#each others as row (row.hash)}
 						<li class="dup-row" data-dup-hash={row.hash}>
@@ -147,7 +147,7 @@
 
 		<label class="dup-remember">
 			<Checkbox id="dup-remember" checked={remember} onchange={(/** @type {boolean} */ on) => (remember = on)} />
-			Always do this — don't ask again (Settings ▸ Files)
+			Always do this, don't ask again (Settings ▸ Files)
 		</label>
 
 		{#snippet footer()}

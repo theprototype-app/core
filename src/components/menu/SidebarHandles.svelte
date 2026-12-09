@@ -240,7 +240,7 @@
 			{
 				label: 'Hide handles',
 				icon: 'eye-off',
-				tooltip: 'Turn the sidebar handles off on this device — Settings ▸ Interface ▸ Show viewport sidebar handles brings them back',
+				tooltip: 'Turn the sidebar handles off on this device. Settings ▸ Interface ▸ Show viewport sidebar handles brings them back',
 				action: () => {
 					const was = hideSidebarHandles();
 					offerUndo({ id: 'sidebar-handles', text: 'Sidebar handles hidden (Settings ▸ Interface brings them back)', undo: () => sidebarHandlesMode.set(was) });
@@ -249,7 +249,7 @@
 			{
 				label: 'Move up / down',
 				icon: 'move-vertical',
-				tooltip: 'Drag the handle along the edge — or use the arrow keys now, Enter when done. The place is remembered for this side',
+				tooltip: 'Drag the handle along the edge, or use the arrow keys now and Enter when done. The place is remembered for this side',
 				action: () => {
 					moveMode = side;
 					requestAnimationFrame(() => (document.getElementById(`sidebar-handle-${side}`) as HTMLElement | null)?.focus());
@@ -278,7 +278,7 @@
 	function titleOf(side: Side) {
 		const open = $sidebarVisible[side];
 		const key = keyOf(side);
-		return `${open ? 'Hide' : 'Show'} the ${side} sidebar${key ? ' (' + key + ')' : ''} — drag up or down to move this handle; right-click or long-press for more`;
+		return `${open ? 'Hide' : 'Show'} the ${side} sidebar${key ? ' (' + key + ')' : ''}. Drag up or down to move this handle. Right-click or long-press for more`;
 	}
 </script>
 

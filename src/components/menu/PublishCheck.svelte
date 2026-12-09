@@ -68,7 +68,7 @@
 	<div class="pc-head">
 		<h3 id="{id}-head">Before you publish</h3>
 		<span class="pc-sum" aria-live="polite">
-			{#if busy && !ran}Checking…{:else if !rows.length}All clear{:else}{rows.length} to look at — you can still publish{/if}
+			{#if busy && !ran}Checking…{:else if !rows.length}All clear{:else}{rows.length} to look at, and you can still publish{/if}
 		</span>
 		<Button variant="ghost" size="sm" icon="refresh-cw" id="{id}-again" title="Check the scene again" disabled={busy} onclick={check}>Check again</Button>
 	</div>

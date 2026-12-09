@@ -302,7 +302,7 @@
 		/** @type {{ ok: boolean, detail: string, models?: string[] | null, modelOk?: boolean | null, modelDetail?: string }} */
 		const result = await aiClient()
 			.then((c) => c.testConnection(config))
-			.catch(() => ({ ok: false, detail: 'Could not load the connection test — check your network and try again', models: null, modelOk: null }));
+			.catch(() => ({ ok: false, detail: 'Could not load the connection test. Check your network and try again', models: null, modelOk: null }));
 		if (result.models && result.models.length) aiFormModels = result.models;
 		// pin the tested model into the result so later typing can't mislabel it
 		aiTestResult = { ok: result.ok, detail: result.detail, modelOk: result.modelOk, modelDetail: result.modelDetail, model: aiFormModel.trim() };
@@ -362,7 +362,7 @@
 			try {
 				JSON.parse(meshFormWorkflow);
 			} catch {
-				showToast('The ComfyUI workflow is not valid JSON — re-export it in API format');
+				showToast('The ComfyUI workflow is not valid JSON. Re-export it in API format');
 				return;
 			}
 		}
@@ -382,8 +382,8 @@
 	}
 
 	const MESH_MODES = [
-		{ value: 'preview', label: 'Preview', title: 'Geometry only — faster, cheaper' },
-		{ value: 'refine', label: 'Refine', title: 'Adds textures — more credits' }
+		{ value: 'preview', label: 'Preview', title: 'Geometry only: faster, cheaper' },
+		{ value: 'refine', label: 'Refine', title: 'Adds textures: more credits' }
 	];
 	/** @param {string} id */
 	function removeAi(id) {
@@ -429,7 +429,7 @@
 				<input
 					id="ai-model-input"
 					class="settings-text"
-					placeholder={aiModelsFetching ? 'Model id — fetching list…' : aiFormModels.length ? 'Model id — ' + aiFormModels.length + ' available' : 'Model id'}
+					placeholder={aiModelsFetching ? 'Model id (fetching list…)' : aiFormModels.length ? 'Model id (' + aiFormModels.length + ' available)' : 'Model id'}
 					autocomplete="off"
 					bind:value={aiFormModel}
 					onfocus={() => (aiModelListOpen = true)}
@@ -455,7 +455,7 @@
 								>
 							{/each}
 							{#if !aiModelFiltered.length}
-								<div class="ai-model-none">No match — free text works too.</div>
+								<div class="ai-model-none">No match. Free text works too.</div>
 							{/if}
 						</div>
 					{/if}
@@ -478,7 +478,7 @@
 				</select>
 			</SettingRow>
 			<SettingRow id="row-ai-physics" label="Physics tools" badge="Advanced">
-				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation — best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}
+				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation. Best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}
 				<Toggle id="ai-physics-tools" label="Physics tools" bind:checked={aiFormPhysics} />
 			</SettingRow>
 {#if !aiFormIsAnthropic}
@@ -518,9 +518,9 @@
 					{#if !aiTestResult.model}
 						<span class="ai-bad"> · no model selected</span>
 					{:else if aiTestResult.modelOk}
-						<span class="ai-ok"> · model <code>{aiTestResult.model}</code> — Configuration OK</span>
+						<span class="ai-ok"> · model <code>{aiTestResult.model}</code>: Configuration OK</span>
 					{:else if aiTestResult.modelOk === false}
-						<span class="ai-bad"> · model “{aiTestResult.model}” did not respond — {aiTestResult.modelDetail || 'pick one from the list'}</span>
+						<span class="ai-bad"> · model “{aiTestResult.model}” did not respond: {aiTestResult.modelDetail || 'pick one from the list'}</span>
 					{/if}
 				{:else}
 					<span class="ai-bad">✗ {aiTestResult.detail}</span>
@@ -552,7 +552,7 @@
 						<textarea class="settings-text ai-workflow" bind:value={meshFormWorkflow}></textarea>
 					{/snippet}
 				</SettingRow>
-				<SettingRow id="row-mesh-output" label="Output node" description="Optional — the SaveGLB node is found by itself." wide>
+				<SettingRow id="row-mesh-output" label="Output node" description="Optional. The SaveGLB node is found by itself." wide>
 					<input class="settings-text" placeholder="node id" bind:value={meshFormOutputNode} />
 				</SettingRow>
 			{:else}

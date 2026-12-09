@@ -78,7 +78,7 @@
 			<div class="scene-load-row">
 				<p class="scene-load-text">
 					{verb} <strong>{$sceneLoad.name}</strong>
-					<span class="scene-load-count">— {what}</span>
+					<span class="scene-load-count">{what}</span>
 				</p>
 			</div>
 			<div

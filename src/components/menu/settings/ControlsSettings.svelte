@@ -114,7 +114,7 @@
 								</table>
 							</div>
 						{:else}
-							<p class="wd-meta">Scroll over the viewport — the last 8 wheel events land here.</p>
+							<p class="wd-meta">Scroll over the viewport: the last 8 wheel events land here.</p>
 						{/if}
 						<p class="wd-meta">If a mouse wheel pans instead of zooming (or a trackpad zooms), use Viewport menu ▸ View ▸ Mouse wheel, or Trackpad gestures above.</p>
 					</div>

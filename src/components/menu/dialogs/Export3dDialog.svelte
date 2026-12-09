@@ -104,9 +104,9 @@
 	}
 
 	const FORMATS = [
-		{ id: 'stl', label: 'STL', tip: 'Binary STL (1): one mesh, millimetres — every slicer reads it. No colour.' },
-		{ id: '3mf', label: '3MF', tip: '3MF (2): millimetres, one object per part with its colour — for multi-colour printers and modern slicers.' },
-		{ id: 'usdz', label: 'USDZ (AR)', tip: 'USDZ (3): for AR Quick Look on iPhone and iPad — place it in your room. Textures capped at 2048 px.' }
+		{ id: 'stl', label: 'STL', tip: 'Binary STL (1): one mesh in millimetres that every slicer reads. No colour.' },
+		{ id: '3mf', label: '3MF', tip: '3MF (2): millimetres, one object per part with its colour, for multi-colour printers and modern slicers.' },
+		{ id: 'usdz', label: 'USDZ (AR)', tip: 'USDZ (3): for AR Quick Look on iPhone and iPad. Place it in your room. Textures capped at 2048 px.' }
 	];
 </script>
 
@@ -135,7 +135,7 @@
 						<span class="text-xs">Scale</span>
 						<input id="export3d-scale" class="ui-input w-24" type="number" min="0.0001" step="0.01" bind:value={scale} aria-label="Scale factor" />
 					</label>
-					<label class="flex items-center gap-2" title="Or type how long the longest side should be — it sets the scale">
+					<label class="flex items-center gap-2" title="Or type how long the longest side should be. It sets the scale">
 						<span class="text-xs">Longest side</span>
 						<input id="export3d-longest" class="ui-input w-24" type="number" min="0.1" step="1" value={Math.round(longest * 10) / 10} onchange={onLongest} aria-label="Longest side in millimetres" />
 						<span class="text-xs">mm</span>

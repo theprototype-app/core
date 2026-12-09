@@ -159,7 +159,7 @@
 					<legend>How should the keys be stored in the file?</legend>
 					<label class="sx-choice">
 						<input type="radio" id="sx-keys-password" name="sx-keylock" value="password" bind:group={keyLock} />
-						<span><b>Protect with a password</b> (recommended). The keys are encrypted; the password is not stored anywhere — without it they cannot be read.</span>
+						<span><b>Protect with a password</b> (recommended). The keys are encrypted; the password is not stored anywhere, so without it they cannot be read.</span>
 					</label>
 					{#if keyLock === 'password'}
 						<div class="sx-pw">

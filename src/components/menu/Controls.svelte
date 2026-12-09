@@ -633,7 +633,7 @@
 	}
 	const budgetTitle = $derived.by(() => {
 		const over = budgetRows($sceneMetrics, budgetProfileNow).filter((r) => r.tier === 'amber' || r.tier === 'red');
-		if (!over.length) return 'Scene budget — within the ' + (budgetProfileNow === 'vr' ? 'VR' : budgetProfileNow === 'phone' ? 'phone' : 'desktop') + ' budget. Click for statistics.';
+		if (!over.length) return 'Scene budget: within the ' + (budgetProfileNow === 'vr' ? 'VR' : budgetProfileNow === 'phone' ? 'phone' : 'desktop') + ' budget. Click for statistics.';
 		if (budgetTier === 'note') return 'Heavy for this device right now; quality is lowered to keep it smooth. Click for statistics.';
 		return 'Scene budget: over on ' + over.map((r) => r.label.toLowerCase()).join(', ') + '. Click for statistics.';
 	});
@@ -1324,7 +1324,7 @@
 		chat: {
 			get title() {
 				return $chatUnread > 0
-					? `Chat (C) — ${$chatUnread} unread${$chatMentioned ? ', you were mentioned' : ''}`
+					? `Chat (C): ${$chatUnread} unread${$chatMentioned ? ', you were mentioned' : ''}`
 					: 'Chat (C)';
 			},
 			label: 'Chat (C)',
@@ -1335,7 +1335,7 @@
 		},
 		mic: {
 			get title() {
-				return $micActive ? 'Microphone on — click to mute' : 'Microphone off — click to talk, or hold V for push-to-talk';
+				return $micActive ? 'Microphone on. Click to mute' : 'Microphone off. Click to talk, or hold V for push-to-talk';
 			},
 			label: 'Microphone',
 			slot: 'mic-button',
@@ -1365,7 +1365,7 @@
 			run: () => {}
 		},
 		peers: {
-			title: 'Connected peers — shown while someone is connected',
+			title: 'Connected peers, shown while someone is connected',
 			label: 'Connected peers',
 			icon: 'users',
 			tint: () => ICON_OFF,
@@ -1390,7 +1390,7 @@
 		// the default bar, so a profile that never asks for it is byte-identical; the same act is
 		// Play's right-click row and Ctrl+Shift+Enter.
 		playhere: {
-			title: keyLabel('Play here — start from this view (Ctrl+Shift+Enter)'),
+			title: keyLabel('Play here: start from this view (Ctrl+Shift+Enter)'),
 			label: 'Play here',
 			slot: 'play-here-button',
 			icon: 'map-pin',
@@ -1403,8 +1403,8 @@
 		animateedit: {
 			get title() {
 				return $animateInEditor
-					? 'Animate in editor: on — flow motion plays while you edit (click to rest every moving object)'
-					: 'Animate in editor: off — moving objects rest at their authored pose until Play (click to animate)';
+					? 'Animate in editor: on. Flow motion plays while you edit (click to rest every moving object)'
+					: 'Animate in editor: off. Moving objects rest at their authored pose until Play (click to animate)';
 			},
 			label: 'Animate in editor',
 			slot: 'animate-edit-button',
@@ -1429,8 +1429,8 @@
 		multiselect: {
 			get title() {
 				return $multiSelectMode
-					? 'Multi-select on — a tap adds to the selection, a drag on empty space boxes'
-					: 'Multi-select — tap to add objects, drag empty space to box-select';
+					? 'Multi-select on. A tap adds to the selection, a drag on empty space boxes'
+					: 'Multi-select: tap to add objects, drag empty space to box-select';
 			},
 			label: 'Multi-select',
 			slot: 'touch-multiselect',
@@ -1804,7 +1804,7 @@
 						{
 							label: MORE_LABEL,
 							icon: 'ellipsis',
-							tooltip: 'The bar\'s own menu button — it always sits at the end of the bar',
+							tooltip: 'The bar\'s own menu button. It always sits at the end of the bar',
 							action: () => {
 								if (!editing) return;
 								editing = { ...editing, more: true };
@@ -2437,8 +2437,8 @@
 		items.push({
 			label: 'Move',
 			tooltip: id === 'connect' && $connectPinned
-				? 'The Connect bar is pinned to the top row — Float it first'
-				: 'Drag it anywhere — it snaps to the edges, the sidebars and the other clusters',
+				? 'The Connect bar is pinned to the top row. Float it first'
+				: 'Drag it anywhere. It snaps to the edges, the sidebars and the other clusters',
 			disabled: id === 'connect' && $connectPinned,
 			action: () => armClusterMove(id, lastMenuAt)
 		});
@@ -2451,7 +2451,7 @@
 		else if (id === 'connect')
 			items.push({
 				label: $connectPinned ? 'Float' : 'Pin to top row',
-				tooltip: $connectPinned ? 'Float the Connect bar — it goes compact when the top row is full' : 'Give the Connect bar its own row along the top',
+				tooltip: $connectPinned ? 'Float the Connect bar. It goes compact when the top row is full' : 'Give the Connect bar its own row along the top',
 				action: () => setConnectPinned()
 			});
 		items.push(
@@ -2481,7 +2481,7 @@
 					? { label: 'Show cluster', tooltip: id === 'touch' ? 'Show these buttons beside the logo (Touch tools on)' : undefined, action: () => showCluster(id) }
 					: {
 							label: 'Hide cluster',
-							tooltip: id === 'bar' ? 'The toolbar holds Play — it cannot be hidden' : id === 'budget' ? 'Hide the Preview pill (Customize toolbar… or Show all brings it back)' : 'Hide these buttons (Show all brings them back)',
+							tooltip: id === 'bar' ? 'The toolbar holds Play, so it cannot be hidden' : id === 'budget' ? 'Hide the Preview pill (Customize toolbar… or Show all brings it back)' : 'Hide these buttons (Show all brings them back)',
 							disabled: id === 'bar',
 							action: () => hideCluster(id)
 						},
@@ -2881,13 +2881,13 @@
 			// 41 G1: first, because it is the one row that does everything below it by hand
 			{
 				label: 'Edit positions',
-				tooltip: 'Drag the buttons into place, remove them with − or add with + — ✓ applies, Escape cancels',
+				tooltip: 'Drag the buttons into place, remove them with − or add with +. ✓ applies, Escape cancels',
 				action: () => enterEditPositions(id === MORE ? MORE : target || (special ? null : SPACER))
 			},
 			...(special ? [] : [{
 				label: 'Move left',
 				tooltip: target
-					? 'One place left — past the play button when it is next'
+					? 'One place left, past the play button when it is next'
 					: 'Move the play button one place left',
 				disabled: collapsed || at <= 0,
 				action: () => moveCell(cell, -1)
@@ -2895,7 +2895,7 @@
 			{
 				label: 'Move right',
 				tooltip: target
-					? 'One place right — past the play button when it is next'
+					? 'One place right, past the play button when it is next'
 					: 'Move the play button one place right',
 				disabled: collapsed || at < 0 || at >= seq.length - 1,
 				action: () => moveCell(cell, 1)
@@ -2904,7 +2904,7 @@
 				? [
 						{
 							label: 'Hide button',
-							tooltip: 'Take the "…" off the bar — Customize toolbar (any button\'s right-click menu) brings it back',
+							tooltip: 'Take the "…" off the bar. Customize toolbar (any button\'s right-click menu) brings it back',
 							action: () => setLayout({ more: false })
 						}
 					]
@@ -2913,7 +2913,7 @@
 				? [
 						{
 							label: 'Hide button',
-							tooltip: 'Take it off the bar — Customize toolbar brings it back',
+							tooltip: 'Take it off the bar. Customize toolbar brings it back',
 							action: () => hideButton(target)
 						}
 					]
@@ -2924,10 +2924,10 @@
 			{
 				label: 'Move toolbar',
 				tooltip: barPlaced
-					? 'Move the bar anywhere — it snaps to the edges and the other buttons'
+					? 'Move the bar anywhere. It snaps to the edges and the other buttons'
 					: track.ok
-						? 'Slide the bar along the bottom — click to place it, arrows nudge, Escape puts it back'
-						: 'The screen has no room to move the bar — it stays centred',
+						? 'Slide the bar along the bottom. Click to place it, arrows nudge, Escape puts it back'
+						: 'The screen has no room to move the bar, so it stays centred',
 				disabled: !track.ok && !barPlaced,
 				action: () => armMoveToolbar()
 			},
@@ -2943,8 +2943,8 @@
 			{
 				label: 'Always on top',
 				tooltip: $toolbarAlwaysOnTop
-					? 'The bar paints over the dock and floating windows — click to let them cover it'
-					: 'Floating windows and the dock cover the bar (the default) — click to keep it on top',
+					? 'The bar paints over the dock and floating windows. Click to let them cover it'
+					: 'Floating windows and the dock cover the bar (the default). Click to keep it on top',
 				checked: $toolbarAlwaysOnTop,
 				action: () => toolbarAlwaysOnTop.update((v) => !v)
 			},
@@ -2955,16 +2955,16 @@
 			{
 				label: 'Lift toolbar above docked panels',
 				tooltip: $floatingToolbar
-					? 'The bar moves up when a panel is docked at the bottom — click to keep it on the floor'
-					: 'A docked panel covers the bar — click to make the bar move up above it',
+					? 'The bar moves up when a panel is docked at the bottom. Click to keep it on the floor'
+					: 'A docked panel covers the bar. Click to make the bar move up above it',
 				checked: $floatingToolbar,
 				action: () => floatingToolbar.update((v) => !v)
 			},
 			{
 				label: 'Lift corner buttons above docked panels',
 				tooltip: $hudStackLift
-					? 'The round corner buttons move up when a panel is docked — click to keep them on the floor'
-					: 'A docked panel covers the round corner buttons (the default) — click to move them up above it',
+					? 'The round corner buttons move up when a panel is docked. Click to keep them on the floor'
+					: 'A docked panel covers the round corner buttons (the default). Click to move them up above it',
 				checked: $hudStackLift,
 				action: () => hudStackLift.update((v) => !v)
 			},
@@ -3054,7 +3054,7 @@
 			return [
 				{
 					label: 'Every button is on the bar',
-					tooltip: 'There is nothing left to swap in — hide one first',
+					tooltip: 'There is nothing left to swap in. Hide one first',
 					disabled: true
 				}
 			];
@@ -3145,7 +3145,7 @@
 				checked: on,
 				keepOpen: true,
 				tooltip: on
-					? 'Take the "…" off the bar — this list stays one right-click away on any button'
+					? 'Take the "…" off the bar. This list stays one right-click away on any button'
 					: 'Put the "…" back at the end of the bar',
 				action: () => setLayout({ more: !on }),
 				rowActions: [
@@ -3174,7 +3174,7 @@
 			{
 				key: '__edit',
 				label: 'Edit positions…',
-				tooltip: 'Drag the buttons into place on the bar itself — ✓ applies, Escape cancels',
+				tooltip: 'Drag the buttons into place on the bar itself. ✓ applies, Escape cancels',
 				action: () => enterEditPositions(null)
 			},
 			{ section: 'On the bar' },
@@ -3189,7 +3189,7 @@
 						label: 'Play',
 						checked: true,
 						keepOpen: true,
-						tooltip: 'The play button is always on the bar — it can be moved, never removed',
+						tooltip: 'The play button is always on the bar. It can be moved, never removed',
 						rowActions: arrows(SPACER, at, 'Play')
 					};
 				return {
@@ -3248,13 +3248,13 @@
 								{
 									icon: 'chevron-up',
 									label: `Move ${labelOf(id)} up`,
-									tooltip: 'Not on the bar — there is nowhere to move it',
+									tooltip: 'Not on the bar, so there is nowhere to move it',
 									disabled: true
 								},
 								{
 									icon: 'chevron-down',
 									label: `Move ${labelOf(id)} down`,
-									tooltip: 'Not on the bar — there is nowhere to move it',
+									tooltip: 'Not on the bar, so there is nowhere to move it',
 									disabled: true
 								}
 							]
@@ -3805,7 +3805,7 @@
 				return { key: id, label: labelOf(id), icon: btn.iconName ?? btn.icon, checked: btn.tint() === ICON_ON, tooltip: btn.title, action: () => runCell(id) };
 			}),
 			{ section: '' },
-			{ key: '__customize', label: 'Customize toolbar…', tooltip: 'Choose which buttons the bar shows — the ones that do not fit wait here', action: () => openCustomize() }
+			{ key: '__customize', label: 'Customize toolbar…', tooltip: 'Choose which buttons the bar shows. The ones that do not fit wait here', action: () => openCustomize() }
 		];
 	}
 
@@ -3864,13 +3864,13 @@
 					>
 				{:else if id === SPACER}
 					<div class="hud-play-well hud-edit-item hud-edit-play" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id} data-edit-slot>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title="Play — drag to move it; it always stays on the bar" aria-label="Play — arrow keys move it along the bar" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title="Play: drag to move it. It always stays on the bar" aria-label="Play, arrow keys move it along the bar" use:editItemGesture={id}
 							><span class="hud-play"><Icon name="play" size={20} class="hud-play-tri" fill="currentColor" aria-hidden="true" /></span></button
 						>
 					</div>
 				{:else}
 					<div class="hud-cell hud-edit-item" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id} data-edit-slot>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 							><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 						>
 						<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -3892,7 +3892,7 @@
 						tabindex="-1"
 						use:pressOnKey
 						title={$willEnterAR
-							? 'Enter AR — the scene composites over your room'
+							? 'Enter AR: the scene composites over your room'
 							: $willEnterXR
 								? 'Enter VR'
 								: 'Play'}
@@ -3987,7 +3987,7 @@
 			     the bar's last control, so it is not a drag handle, and the end "+" brings it back -->
 			<span class="hud-sep hud-bar-more" aria-hidden="true"></span>
 			<div class="hud-cell hud-edit-item hud-edit-more hud-bar-more" data-edit-wrap={MORE}>
-				<button type="button" class="hud-edit-grip" data-edit-id={MORE} title={MORE_LABEL} aria-label="{MORE_LABEL} — Delete removes it"
+				<button type="button" class="hud-edit-grip" data-edit-id={MORE} title={MORE_LABEL} aria-label="{MORE_LABEL}, Delete removes it"
 					><Icon name="ellipsis" size={20} aria-hidden="true" /></button
 				>
 				<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {MORE_LABEL}" use:onPress={() => editRemove(MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -3997,7 +3997,7 @@
 		<!-- 43 J10: the buttons that do not fit wait in "»" (right to left by the user's order, Play never);
 		     once anything folds it ends the bar in place of the "…", and its menu closes with Customize -->
 		<span class="hud-sep" aria-hidden="true"></span>
-		<button id="toolbar-overflow" type="button" class="hud-cell" class:on={overflowMenu !== null} data-folded={folded.join(',')} title={$simpleUntilPlay ? 'More buttons — the node editor, animation and more (the bar shows them all after your first Play)' : `More buttons — ${folded.length} ${folded.length === 1 ? 'does' : 'do'} not fit`} aria-label="More buttons ({folded.length})" aria-haspopup="menu" aria-expanded={overflowMenu !== null} use:onPress={openOverflow} use:cellMenu={BAR}
+		<button id="toolbar-overflow" type="button" class="hud-cell" class:on={overflowMenu !== null} data-folded={folded.join(',')} title={$simpleUntilPlay ? 'More buttons: the node editor, animation and more (the bar shows them all after your first Play)' : `More buttons: ${folded.length} ${folded.length === 1 ? 'does' : 'do'} not fit`} aria-label="More buttons ({folded.length})" aria-haspopup="menu" aria-expanded={overflowMenu !== null} use:onPress={openOverflow} use:cellMenu={BAR}
 			><Icon name="chevrons-right" size={20} aria-hidden="true" /></button
 		>
 	{:else if !controlsLayout.collapsed && controlsLayout.more !== false}
@@ -4027,7 +4027,7 @@
 					>
 				{:else}
 					<div class="hud-fab hud-edit-item" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id}>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 							><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 						>
 						<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -4065,7 +4065,7 @@
 				>
 			{:else}
 				<div class="{cell} hud-edit-item" class:hud-edit-carried={editDrag?.id === id} style:order={i} data-edit-wrap={id}>
-					<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+					<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 						><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 					>
 					<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -4142,7 +4142,7 @@
 				data-cluster-grip={id}
 				class:cl-grip-hidden={id !== 'connect' && clusterHidden(id)}
 				style={gripStyle(id)}
-				title="{CLUSTER_LABEL[id]} — drag to move, tap for more"
+				title="{CLUSTER_LABEL[id]}: drag to move, tap for more"
 				aria-label="{CLUSTER_LABEL[id]}: drag to move, press for its menu"
 				use:clusterGrip={id}><Icon name="grip-vertical" size={16} aria-hidden="true" /></button
 			>
@@ -4278,7 +4278,7 @@
 				<button
 					class="obj-chip"
 					aria-pressed={!searchTypes.size && !viewMode}
-					title="Show everything — click again to restore the previous chips"
+					title="Show everything. Click again to restore the previous chips"
 					on:click={clickAll}
 				>
 					All
@@ -4369,7 +4369,7 @@
 				{#if !systemNoticeDismissed}
 					<div class="flex items-start gap-1 bg-ink-warn/15 p-2 text-[11px] text-ink-warn">
 						<span class="flex-1">
-							System objects are managed by modules and the environment — they regenerate
+							System objects are managed by modules and the environment, so they regenerate
 							from their state and are not editable here.
 						</span>
 						<button
@@ -4418,13 +4418,13 @@
 					</div>
 				{/each}
 				{#if systemRows.length === 0}
-					<p class="p-2 text-xs italic text-text-muted">No system objects right now — spawn a module (pong, dungeon) to see its content here.</p>
+					<p class="p-2 text-xs italic text-text-muted">No system objects right now. Spawn a module (pong, dungeon) to see its content here.</p>
 				{/if}
 			{:else if viewMode === 'environment'}
 				{#if !envNoticeDismissed}
 					<div class="flex items-start gap-1 bg-ink-warn/15 p-2 text-[11px] text-ink-warn">
 						<span class="flex-1">
-							Environment objects are managed from Scene settings — switching presets
+							Environment objects are managed from Scene settings, so switching presets
 							replaces them. Edit them there, not here.
 						</span>
 						<button
@@ -4457,7 +4457,7 @@
 					</div>
 				{/each}
 				{#if envRows.length === 0}
-					<p class="p-2 text-xs italic text-text-muted">The environment group is empty — pick a preset or add environment lights in Scene settings.</p>
+					<p class="p-2 text-xs italic text-text-muted">The environment group is empty. Pick a preset or add environment lights in Scene settings.</p>
 				{/if}
 			{:else}
 			  {#if $objectsGroup}

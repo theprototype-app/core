@@ -352,7 +352,7 @@
 		return (
 			(scene ? 'A scene default' : 'No scene default') +
 			(own ? ' and ' + own + ' object' + (own === 1 ? '' : 's') + ' with their own' : '') +
-			' — driving ' + driven + ' object' + (driven === 1 ? '' : 's') +
+			', driving ' + driven + ' object' + (driven === 1 ? '' : 's') +
 			', ' + keys.length + ' program' + (keys.length === 1 ? '' : 's') + '.'
 		);
 	};
@@ -767,7 +767,7 @@
 		const peer = getStore(peers);
 		peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
 		showToast(
-			'This object has its own material now — the other ' +
+			'This object has its own material now. The other ' +
 				count +
 				(count === 1 ? ' object keeps' : ' objects keep') +
 				' the shared one'
@@ -896,7 +896,7 @@
 			showToast(
 				skipped +
 					(skipped === 1 ? ' object was' : ' objects were') +
-					' skipped — a shader graph drives its material. Detach it, or edit the graph.'
+					' skipped because a shader graph drives its material. Detach it, or edit the graph.'
 			);
 	}
 
@@ -951,7 +951,7 @@
 	function applyOriginPreset(kind) {
 		if (!originTarget) return;
 		if (originPreset(originTarget.uuid, kind) === null) {
-			showToast('Nothing to measure for that preset — use World 0 or type the origin');
+			showToast('Nothing to measure for that preset. Use World 0 or type the origin');
 			return;
 		}
 		reseatPivot();
@@ -1036,13 +1036,13 @@
 		if (!originTarget) return;
 		const point = vertexSelectionWorldPoint();
 		if (!point) {
-			showToast('Click a vertex first — ctrl-click both ends of an edge to hinge on it');
+			showToast('Click a vertex first, then ctrl-click both ends of an edge to hinge on it');
 			return;
 		}
 		setOriginFromWorld(originTarget.uuid, point);
 		reseatPivot();
 		selectedObject.update((v) => v);
-		showToast('Origin set from the mesh — Spin and hinges now turn about it');
+		showToast('Origin set from the mesh. Spin and hinges now turn about it');
 	}
 
 	const isLight = $derived($selectedObject?.type?.endsWith?.('Light') ?? false);
@@ -1144,7 +1144,7 @@
 			// 41 G16: discarding edits is a modal question, not a toast
 			void showConfirm({
 				title: 'Discard the vertex edits?',
-				message: 'This mesh has vertex edits — rebuilding the geometry discards them.',
+				message: 'This mesh has vertex edits. Rebuilding the geometry discards them.',
 				confirmLabel: 'Rebuild',
 				cancelLabel: 'Keep edits'
 			}).then((ok) => (ok ? run() : geoTick++));
@@ -1165,7 +1165,7 @@
 		if (!uuid || !params) return;
 		void showConfirm({
 			title: 'Rebuild this terrain?',
-			message: 'It is rebuilt from its parameters — the sculpted shape is discarded.',
+			message: 'It is rebuilt from its parameters, so the sculpted shape is discarded.',
 			confirmLabel: 'Rebuild',
 			cancelLabel: 'Keep sculpt'
 		}).then((ok) => {
@@ -1930,7 +1930,7 @@
 					count: key === envState.basedOn && envState.modified.length ? '•' : undefined,
 					title:
 						key === envState.basedOn && envState.modified.length
-							? 'Modified: ' + envState.modified.join(', ') + ' — press to reset to ' + (ENV_BY_KEY[key]?.label ?? key)
+							? 'Modified: ' + envState.modified.join(', ') + '. Press to reset to ' + (ENV_BY_KEY[key]?.label ?? key)
 							: ENV_BY_KEY[key]?.pro
 								? 'Pro look: also sets tone mapping and effects'
 								: undefined
@@ -2074,7 +2074,7 @@
 	}
 	/** @param {any} spawn */
 	function spawnText(spawn) {
-		if (!spawn) return 'Default — (0, 2, 3), facing −Z';
+		if (!spawn) return 'Default: (0, 2, 3), facing −Z';
 		const deg = Math.round((((spawn.yaw * 180) / Math.PI) % 360 + 360) % 360);
 		return '(' + spawn.position.map((/** @type {number} */ v) => v.toFixed(1)).join(', ') + '), facing ' + deg + '°';
 	}
@@ -2209,7 +2209,7 @@
 						{#if envState.modified.length}
 							<p id="env-preset-modified" class="env-modified">
 								<span><b>{envState.label}</b> · Modified: {envState.modified.join(', ')}</span>
-								<button type="button" id="env-reset" class="env-reset-btn" title={'Back to ' + envState.label + ' as it ships — one undo step'} onclick={() => resetEnvironmentPreset()}>
+								<button type="button" id="env-reset" class="env-reset-btn" title={'Back to ' + envState.label + ' as it ships (one undo step)'} onclick={() => resetEnvironmentPreset()}>
 									<Icon name="rotate-ccw" size={16} aria-hidden="true" />Reset
 								</button>
 							</p>
@@ -2409,7 +2409,7 @@
 				<!-- 78-int PL17 (scene panel item 7): Background and Fog are rows of the environment, so they
 				     live here now (they sat eleven sections below it). The deep links "Background" / "Fog" are
 				     this section's aliases and land on these sub-headings. -->
-				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Background', () => $backgroundColor, (hex) => setBackground(hex))}>
 				<ColorPicker
 					isAlpha={false}
@@ -2431,7 +2431,7 @@
 					onInput={(/** @type {any} */ c) => setBackground(c.hex)}
 				/>
 				</FieldClip>
-				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Fog color', () => envFog?.color ?? FOG_DEFAULT, (hex) => editEnvSky({ fog: { color: hex } }), FOG_DEFAULT)}>
 				<ColorPicker
 					isAlpha={false}
@@ -2490,7 +2490,7 @@
 					Three layers, all of them scene data that everyone sees: effects over the
 					finished frame (below), a default material every object without its own
 					inherits, and a material on one object. Only the right to switch a layer off
-					is local — that is View ▸ Overrides, above.
+					is local. That is View ▸ Overrides, above.
 				</p>
 				<PhotoEntry />
 				<PostStack />
@@ -2502,7 +2502,7 @@
 				<button
 					id="scene-look-open-shader"
 					class="ui-chip w-full justify-center"
-					title="Open the shader editor — the scene default with nothing selected, an object's own when one is"
+					title="Open the shader editor: the scene default with nothing selected, an object's own when one is"
 					onclick={() => openShaderEditor()}
 				>
 					Open the shader editor
@@ -2670,7 +2670,7 @@
 				/>
 				{#if $scenePhysicsDefaults.timeScale > 1.5 && !$scenePhysicsDefaults.ccd}
 					<p class="text-[length:var(--fs-badge)] italic text-warn-text">
-						Above 1.5x bodies travel further per step — turn Continuous collision on
+						Above 1.5x bodies travel further per step. Turn Continuous collision on
 						below, or fast objects can pass through thin walls.
 					</p>
 				{/if}
@@ -2725,7 +2725,7 @@
 					/>
 				{:else}
 					<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-						No floor — objects fall until they hit something you placed, then the
+						No floor: objects fall until they hit something you placed, then the
 						out-of-bounds rule below.
 					</p>
 				{/if}
@@ -2958,7 +2958,7 @@
 			<!-- 42 I12 put Quality on TOP; 78-int PL17 makes it the first of This device -->
 			<SceneQualitySection closed />
 			<Section variant="panel" label="View" closed>
-				<p class="ui-section-label">Viewport — this device</p>
+				<p class="ui-section-label">Viewport (this device)</p>
 				{#if !$phoneShell && !$unfoldedPhone}
 				<!-- 103 H11 (claude:9, Q6): one home per setting. Where the Preview pill shows, how this device
 					 draws the scene lives in its menu, and this row points there; phones keep the chips. -->
@@ -2988,7 +2988,7 @@
 				</div>
 				{/if}
 				<p class="mb-1 text-xs text-text-muted">
-					How YOUR viewport shades the scene — not shown to peers. The scene's own look
+					How YOUR viewport shades the scene. It is not shown to peers. The scene's own look
 					(post-processing) renders for everyone regardless; switch it off below if you need to.
 				</p>
 				{#if sceneProvidesAo($scenePost)}
@@ -3000,7 +3000,7 @@
 				<!-- B: ONE place for "the scene says X, but not on my screen". Layers 2 and 3
 					 add a key here rather than each inventing their own checkbox and their own
 					 "do my peers need to switch this on?" question. -->
-				<p class="ui-section-label" data-anchor="Overrides">Overrides — this device</p>
+				<p class="ui-section-label" data-anchor="Overrides">Overrides (this device)</p>
 				{#each OVERRIDES as override (override.key)}
 					<InsToggle
 						id={'override-' + override.key}
@@ -3012,7 +3012,7 @@
 					<p class="mb-1 text-[length:var(--fs-badge)] italic text-text-muted">{override.hint}</p>
 				{/each}
 				<InsToggle bind:checked={$showLightHelpers}>Show light helpers</InsToggle>
-				<InsToggle bind:checked={$showColliders}>Show colliders — this device</InsToggle>
+				<InsToggle bind:checked={$showColliders}>Show colliders (this device)</InsToggle>
 			</Section>
 
 			<!-- 16-P4: everything about the VIEWPORT camera in one place (it used to be a
@@ -3430,7 +3430,7 @@
 				<div class="snap-sub">
 					<span class="text-xs text-text-muted">Targets</span>
 					<span class="snap-sub-hint">
-						{activeTargetCount === 0 ? 'none — element snap is idle' : `${activeTargetCount} on`}
+						{activeTargetCount === 0 ? 'none, so element snap is idle' : `${activeTargetCount} on`}
 					</span>
 				</div>
 				<div class="snap-cloud" role="group" aria-label="Snap to" use:roving={PILLS}>
@@ -3556,7 +3556,7 @@
 						<button
 							id="snap-anchor-save-origin"
 							class="ui-chip"
-							title="Keep this point for good: it becomes the object's own origin — shared with peers, undoable, and it survives selecting something else"
+							title="Keep this point for good: it becomes the object's own origin. It is shared with peers, undoable, and survives selecting something else"
 							onclick={() => saveSnapAnchorAsOrigin()}>Save as object origin</button
 						>
 						<button
@@ -3569,7 +3569,7 @@
 					</div>
 				{/if}
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					A picked origin is local and lasts until you select something else — save it to keep it.
+					A picked origin is local and lasts until you select something else. Save it to keep it.
 				</p>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 					Snapping is per-device; the same steps drive the viewport menu.
@@ -3582,7 +3582,7 @@
 		<InspectorHead badge="Module content" panel="properties" {popped} />
 		<div id="module-content-card" class="mt-2 flex flex-col gap-2 rounded-sm border border-border p-2 text-xs text-text-2">
 			<p class="text-sm font-semibold text-text">{$moduleSelection.label}</p>
-			<p>Made by the <strong>{$moduleSelection.moduleName}</strong> module — edit it with its toolbox or nodes.</p>
+			<p>Made by the <strong>{$moduleSelection.moduleName}</strong> module. Edit it with its toolbox or nodes.</p>
 			{#if moduleToolbox}
 				<button type="button" class="ui-button self-start" onclick={() => openModuleToolbox(moduleToolbox.id)}>Open {moduleToolbox.title}</button>
 			{/if}
@@ -3705,7 +3705,7 @@
 							/>
 						</div>
 						<p class="pt-1 text-[length:var(--fs-badge)] italic text-text-muted">
-							Clips run on the synced clock — peers see the same pose.
+							Clips run on the synced clock, so peers see the same pose.
 						</p>
 					</div>
 				</Section>
@@ -3851,7 +3851,7 @@
 						id="camera-frustums"
 						checked={$showCameraFrustums}
 						onchange={(/** @type {any} */ e) => showCameraFrustums.set(e.currentTarget.checked)}
-						>Show camera frustums — this device</InsToggle
+						>Show camera frustums (this device)</InsToggle
 					>
 					<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 						The camera itself is shared; previewing and the frustum lines are yours alone.
@@ -4099,17 +4099,17 @@
 						</div>
 						{#if editingThis}
 							<p class="mt-1 text-[length:var(--fs-badge)] ins-accent-text">
-								Click a vertex — {keyText('ctrl')}-click both ends of an edge to hinge on it — then press Set
+								Click a vertex, then {keyText('ctrl')}-click both ends of an edge to hinge on it, then press Set
 								origin here.
 							</p>
 						{/if}
 						<p class="mt-1 text-[length:var(--fs-badge)] text-text-faint">
 							{#if $pivotOnly}
-								Drag the gizmo (or type above) to place the origin — the mesh stays put. Grid and
+								Drag the gizmo (or type above) to place the origin. The mesh stays put. Grid and
 								surface snapping apply. Press Done to transform around it.
 							{:else}
 								Bottom puts the pivot on the footprint so the object sits on the ground. Spin and
-								Orbit flow nodes turn around this point — that is how you hinge a door.
+								Orbit flow nodes turn around this point. That is how you hinge a door.
 							{/if}
 						</p>
 					</div>
@@ -4117,12 +4117,12 @@
 				<p class="text-[length:var(--fs-badge)] text-text-faint">
 					{#if multiCount && $pivotOnly}
 						Re-place the origin, then press Done to rotate or scale the selection around it. The
-						origin is a local editing aid — peers keep their own.
+						origin is a local editing aid. Peers keep their own.
 					{:else if multiCount}
 						Rotation and scale are per-gesture handles: they turn the whole set around the origin,
 						then reset for the next move.
 					{:else}
-						Drag to scrub — Shift fine, {keyText('Ctrl')} snap, click to type.
+						Drag to scrub. Shift is fine, {keyText('Ctrl')} snap, click to type.
 					{/if}
 				</p>
 			</Section>
@@ -4287,7 +4287,7 @@
 					{#if geoOtherTypes.length}
 						<p id="geometry-mixed-note" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-text-2">
 							Only the {geoTargets.length} {geoParams.gtype} object{geoTargets.length === 1 ? '' : 's'}
-							in this selection change — {geoOtherTypes.join(', ')}
+							in this selection change: {geoOtherTypes.join(', ')}
 							{geoOtherTypes.length === 1 ? 'has' : 'have'} different parameters.
 						</p>
 					{/if}
@@ -4295,7 +4295,7 @@
 						<!-- 164: once the mesh is edited, the parametric controls are LOCKED
 						     (changing one rebuilds the primitive + discards the edits) -->
 						<p id="geometry-locked" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-warn-text">
-							Mesh edited — geometry parameters are locked (changing them would rebuild the shape and discard your edits).
+							Mesh edited. Geometry parameters are locked (changing them would rebuild the shape and discard your edits).
 						</p>
 						{#if $selectedObject.userData?.terrain}
 							<!-- 21-C1: the sculpt handoff is a ONE-WAY DOOR, and a one-way door needs a
@@ -4472,7 +4472,7 @@
 				<Section variant="panel" label="Light" clip={{ count: () => lightTargets.length, fans: true }}>
 					{#if lightTargets.length > 1}
 						<p id="light-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
-							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? ' — their colours differ (—); picking one sets all' : ''}.
+							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? '. Their colours differ, and picking one sets all' : ''}.
 						</p>
 					{/if}
 					<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; setLights((light) => light.color.set(hex), (light) => !!light.color); })}>
@@ -4581,7 +4581,7 @@
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
 							Rotating the light (gizmo or the rotation rows) aims it too. Shadows follow.
 							{#if $selectedObject.isDirectionalLight}
-								A directional light has a direction, not a distance — the helper's line length is Settings ▸ Scene.
+								A directional light has a direction, not a distance. The helper's line length is Settings ▸ Scene.
 							{/if}
 						</p>
 					{/if}
@@ -4649,7 +4649,7 @@
 					{#if primaryMulti}
 						{#if slotOthers}
 							<p id="material-slot-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
-								Edits the active slot of this object only — the other {slotOthers} selected
+								Edits the active slot of this object only. The other {slotOthers} selected
 								{slotOthers === 1 ? 'object is' : 'objects are'} not changed.
 							</p>
 						{/if}
@@ -4704,7 +4704,7 @@
 												? 'The shader of all slots drives this slot.'
 												: 'A shader graph drives this slot.'
 											: 'A shader graph drives this material.'
-									: `A shader graph drives ${shaderDriven.length} of ${matTargets.length} selected materials — edits below skip those.`}
+									: `A shader graph drives ${shaderDriven.length} of ${matTargets.length} selected materials, so edits below skip those.`}
 							</p>
 							<div class="shader-driven-actions">
 								<button
@@ -4743,7 +4743,7 @@
 					{#if singleShared}
 						<div id="material-slot-shared-note" class="shader-driven">
 							<p class="shader-driven-text">
-								This material is shared with {singleShared} other slot{singleShared === 1 ? '' : 's'} — editing it here
+								This material is shared with {singleShared} other slot{singleShared === 1 ? '' : 's'}. Editing it here
 								changes {singleShared === 1 ? 'that one' : 'them'} too, for everyone.
 							</p>
 							<div class="shader-driven-actions">
@@ -4757,7 +4757,7 @@
 						<div id="material-shared-note" class="shader-driven">
 							<p class="shader-driven-text">
 								This material is shared with {sharedWith.length}
-								other object{sharedWith.length === 1 ? '' : 's'} — editing it here changes
+								other object{sharedWith.length === 1 ? '' : 's'}. Editing it here changes
 								{sharedWith.length === 1 ? 'that one' : 'them'} too, for everyone.
 							</p>
 							<div class="shader-driven-actions">
@@ -4792,7 +4792,7 @@
 						{#if matMixed((o) => matOf(o).color?.getHex?.())}
 							<!-- 37 R1: the picker can only show ONE colour; say the set differs -->
 							<p id="material-color-mixed" class="text-[10px] italic text-text-muted">
-								Colour — (mixed): picking one sets all {matCount}.
+								Colour (mixed): picking one sets all {matCount}.
 							</p>
 						{/if}
 						<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); })}>
@@ -4844,7 +4844,7 @@
 					<!-- materials supporting textures initialize map to null; ShadowMaterial has no map at all -->
 					{#if typeof material.map !== 'undefined'}
 						<p class="ui-section-label">
-							Texture{matCount ? ` — applies to all ${matCount}` : ''}
+							Texture{matCount ? ` (applies to all ${matCount})` : ''}
 						</p>
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
@@ -4882,7 +4882,7 @@
 									size="sm"
 									variant="outline"
 									icon="square-pen"
-									title="Edit this texture in the Image editor — crop, rotate, resize, adjust"
+									title="Edit this texture in the Image editor: crop, rotate, resize, adjust"
 									onclick={() => {
 										const uuid = matTargets[0]?.uuid;
 										if (uuid) import('$lib/image/imageEditor').then((m) => m.editMaterialTexture(uuid, primaryMulti ? activeSlot : 0));
@@ -4957,7 +4957,7 @@
 					{/if}
 					{#if material.type === 'MeshNormalMaterial' || material.type === 'MeshDepthMaterial'}
 						<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-							This material type derives its look from geometry — no color or surface parameters.
+							This material type derives its look from geometry, so it has no color or surface parameters.
 						</p>
 					{/if}
 					{#if typeof material.opacity !== 'undefined' && material.type !== 'ShadowMaterial'}
@@ -5027,7 +5027,7 @@
 								value={'#' + material.emissive.getHexString()}
 								oninput={(/** @type {any} */ e) => setMat('emissive', e.currentTarget.value)}
 							/>
-							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => matOf(o).emissive?.getHex?.()) ? '— (mixed) · ' : ''}black = no glow</span>
+							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => matOf(o).emissive?.getHex?.()) ? '(mixed) · ' : ''}black = no glow</span>
 						</div>
 						</FieldClip>
 					{/if}
@@ -5161,7 +5161,7 @@
 						checked={allOf((o) => o.userData.physics?.sensor)}
 						indeterminate={mixed((o) => !!o.userData.physics?.sensor)}
 						onchange={(/** @type {any} */ e) => setPhysics({ sensor: e.currentTarget.checked || null })}
-						>Sensor — no collision, fires On Enter / On Exit</InsToggle
+						>Sensor: no collision, fires On Enter / On Exit</InsToggle
 					>
 					<PhysicsGroupRow physics={$selectedObject.userData.physics} water={$selectedObject.userData.water} onchange={setPhysics} />
 					{#if ($selectedObject.userData.physics?.mode ?? 'auto') === 'dynamic'}
@@ -5213,7 +5213,7 @@
 						id="physics-show-collider"
 						checked={$colliderVizObjects.has($selectedObject.uuid)}
 						onchange={(/** @type {any} */ e) => setColliderViz($selectedObject.uuid, e.currentTarget.checked)}
-						>Show collider — this device</InsToggle
+						>Show collider (this device)</InsToggle
 					>
 					<p class="mt-1 text-xs text-text-muted">
 						Dynamic bodies fall and collide when a simulation runs; flow Mass/Bounciness/Friction nodes override these.
@@ -5253,7 +5253,7 @@
 						{#if splineRadius === null}
 							<div class="ui-row items-center gap-2">
 								<span class="flex-1 text-[length:var(--fs-badge)] text-warn-text"
-									>Points have different radii — Thickness flattens them.</span
+									>Points have different radii. Thickness flattens them.</span
 								>
 								<UiButton size="sm" variant="outline" onclick={() => scaleSplineRadii($selectedObject.uuid, 1.25)}
 									>Thicker</UiButton
@@ -5300,7 +5300,7 @@
 						</UiButton>
 						<TextOnPathButton object={$selectedObject} /><!-- 64 D2 -->
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
-							Per-point thickness lives on the handles — open the editor and drag the amber dot above a point.
+							Per-point thickness lives on the handles. Open the editor and drag the amber dot above a point.
 						</p>
 						<!-- the same two directions the context menu offers, and the same
 						     interaction: press, then click the partner in the viewport. A
@@ -5333,7 +5333,7 @@
 						</div>
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
 							{#if $flattenPicking}
-								Click the {$flattenPicking.kind === 'carve' ? 'terrain' : 'surface'} in the viewport — Esc cancels.
+								Click the {$flattenPicking.kind === 'carve' ? 'terrain' : 'surface'} in the viewport. Esc cancels.
 							{:else}
 								Either level a strip of ground under this spline, or drop this spline onto a surface and
 								leave the surface alone. One undo step each.
@@ -5354,7 +5354,7 @@
 				{#if multiCount}
 					<Section variant="panel" label="Particles">
 						<p id="particles-multi-note" class="text-[length:var(--fs-badge)] text-text-muted">
-							{multiCount} objects selected — an emitter is edited one object at a time so tuned
+							{multiCount} objects selected. An emitter is edited one object at a time so tuned
 							configs are not overwritten. Right-click the selection for Particles ▸ Add, Burst or
 							Remove across all {multiCount}.
 						</p>

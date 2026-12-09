@@ -584,7 +584,7 @@ h.run(async () => {
 		await h.connect(E, A);
 		await quiet(page, true);
 		await h.eventually(() => lat(page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 1 && ids[0] === E.id, 'p.2 premise: one linked peer without the lattice', 30000);
-		await h.eventually(line, (t) => t === '1 person here uses an older version — they do not see deform changes', 'p.2 People says: "1 person here uses an older version — they do not see deform changes"', 10000);
+		await h.eventually(line, (t) => t === '1 person here uses an older version, so they do not see deform changes', 'p.2 People says: "1 person here uses an older version, so they do not see deform changes"', 10000);
 		await page.keyboard.press('Escape').catch(() => {});
 		await page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
 		await select(page, ball);

@@ -45,7 +45,7 @@
 		testResult = null;
 		try {
 			await transcribe(silentWav());
-			testResult = { ok: true, detail: 'Connected — the server accepted a recording' };
+			testResult = { ok: true, detail: 'Connected. The server accepted a recording' };
 		} catch (error) {
 			testResult = { ok: false, detail: describeSttError(error) };
 		}

@@ -50,7 +50,7 @@
 				</li>
 				<li>
 					{#if card.stamped}
-						Drop the exported file anywhere here — it asks <b>Update "{card.name}"?</b> The object keeps its place, links and flows.
+						Drop the exported file anywhere here. It asks <b>Update "{card.name}"?</b> The object keeps its place, links and flows.
 					{:else}
 						Drop the exported file onto "{card.name}" (select it first) and choose <b>Replace</b>.
 					{/if}

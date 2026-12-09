@@ -214,7 +214,7 @@
 					// 60 Q5: trace over a plan, a sketch or a photo (locked, hidden in Play, never exported)
 					label: 'Reference images…' + ($underlays.length ? ` (${$underlays.length})` : ''),
 					icon: 'image-up',
-					tooltip: 'Lay an image in the scene to build over — see-through, unclickable, hidden in Play, never exported',
+					tooltip: 'Lay an image in the scene to build over: see-through, unclickable, hidden in Play, never exported',
 					action: () => underlayWindowOpen.set(true)
 				},
 				{
@@ -222,7 +222,7 @@
 					label: 'Play here',
 					icon: 'map-pin',
 					hint: 'Ctrl+Shift+Enter',
-					tooltip: 'Start Play from this view — leaving Play brings the view back',
+					tooltip: 'Start Play from this view. Leaving Play brings the view back',
 					action: () => playHere()
 				},
 				{
@@ -238,7 +238,7 @@
 					? [
 							{
 								label: `Delete measurements (${measureCount})`,
-								tooltip: 'Delete every measurement in the scene for everyone — Ctrl+Z brings them back',
+								tooltip: 'Delete every measurement in the scene for everyone. Ctrl+Z brings them back',
 								action: () => deleteAllMeasurements()
 							}
 						]
@@ -314,7 +314,7 @@
 							{
 								label: 'Pick snap origin',
 								icon: 'crosshair',
-								tooltip: 'Click a point on the selected object — drags snap that point',
+								tooltip: 'Click a point on the selected object. Drags snap that point',
 								action: () => startSnapAnchorPick()
 							}
 						]
@@ -457,7 +457,7 @@
 					hint: index < SHORTCUT_SLOTS ? `⇧${index + 1}` : '',
 					tooltip: bookmark.lens
 						? `Restores the view and its lens (${Math.round(bookmark.lens.fov)}° FOV)`
-						: 'Saved before lenses were stored — restores the view only',
+						: 'Saved before lenses were stored. It restores the view only',
 					action: () => recallBookmark(index)
 				})),
 				{ section: ' ' },

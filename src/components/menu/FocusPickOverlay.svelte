@@ -15,7 +15,7 @@
 		const at = clientToNdc(e.clientX, e.clientY);
 		const hit = at ? focusAt(uuid, at.x, at.y, { distanceOnly: e.altKey }) : null;
 		cancelFocusPick();
-		if (!hit) showToast('Nothing there to focus on — click an object in the picture.');
+		if (!hit) showToast('Nothing there to focus on. Click an object in the picture.');
 	}
 
 	/** @param {KeyboardEvent} e */

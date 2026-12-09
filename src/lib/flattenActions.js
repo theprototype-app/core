@@ -87,7 +87,7 @@ export function carveTerrainAlong(splineUuid, terrainUuid, options = {}) {
 	const before = Array.from(terrain.geometry.attributes.position.array);
 	const after = carveAlongSpline(terrain, local, { ...CARVE_DEFAULTS, ...options, width });
 	if (!after) {
-		showToast('Nothing to carve — a spline needs at least two control points');
+		showToast('Nothing to carve: a spline needs at least two control points');
 		return false;
 	}
 	let moved = 0;

@@ -36,7 +36,7 @@ function waitFor(probe, timeoutMs = 30000) {
 /** @param {string} rel */
 async function fetchBytes(rel) {
 	const res = await fetch(pageUrl(rel));
-	if (!res.ok) throw new Error(rel + ' — HTTP ' + res.status);
+	if (!res.ok) throw new Error(rel + ': HTTP ' + res.status);
 	return res.arrayBuffer();
 }
 

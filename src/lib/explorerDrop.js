@@ -433,7 +433,7 @@ async function placeExplorerPayload(payload, target) {
 		// fix-batch-2 (1.45.1): an HDRI used to get the audio/text line. It lights the scene as
 		// its sky from Configure Scene ▸ Environment (a direct "Use as sky" on drop is roadmap 81)
 		if (item.kind === 'hdri') {
-			showToast('An HDRI lights the whole scene as its sky — pick it in Configure Scene ▸ Environment', [
+			showToast('An HDRI lights the whole scene as its sky. Pick it in Configure Scene ▸ Environment', [
 				{ label: 'Open Environment', action: () => openSceneSection('Environment') }
 			]);
 			return;

@@ -135,7 +135,7 @@ export async function loadExportManifest() {
 	}
 	if (!res.ok)
 		throw new ExportUnavailable(
-			'Export needs the BUILT app (npm run build + a static host). This server has no export-manifest.json — a dev server is not a build.'
+			'Export needs the BUILT app (npm run build + a static host). This server has no export-manifest.json. A dev server is not a build.'
 		);
 	const manifest = await res.json();
 	if (!Array.isArray(manifest?.files)) throw new ExportUnavailable('export-manifest.json is malformed.');
@@ -193,7 +193,7 @@ async function fetchAll(urls, onFile, concurrency = 6, onMissing = null) {
 					onMissing(i);
 					continue;
 				}
-				throw new Error(`${urls[i]} — HTTP ${res?.status}`);
+				throw new Error(`${urls[i]}: HTTP ${res?.status}`);
 			}
 			onFile(i, new Uint8Array(await res.arrayBuffer()));
 		}
@@ -210,27 +210,27 @@ async function zipAsync(files) {
 /** the README every zip carries @param {{title: string, preset: string, id: string, fileName?: string, cdn: boolean}} o */
 function readmeText({ title, preset, id, fileName, cdn }) {
 	return [
-		`${title || 'Game'} — made with ThePrototype (https://theprototype.app)`,
+		`${title || 'Game'}: made with ThePrototype (https://theprototype.app)`,
 		'',
 		'This folder is a complete, static web game: open index.html from any web server.',
 		'It needs no install and no server code. It does NOT run from file:// (browsers refuse',
-		'module scripts there) — for a quick local look: `npx serve .` or `python3 -m http.server`.',
+		'module scripts there). For a quick local look: `npx serve .` or `python3 -m http.server`.',
 		'',
 		preset === 'itch'
-			? 'itch.io: upload the ZIP as-is, set "Kind of project" to HTML and tick "This file will be played in the browser". Embed options: "Embed in page" with the viewport size from the Export tab (or "Click to launch in fullscreen"), tick "Mobile friendly" when the game has touch controls, and let itch add its fullscreen button. Leave "SharedArrayBuffer support" OFF — the game does not need it.'
+			? 'itch.io: upload the ZIP as-is, set "Kind of project" to HTML and tick "This file will be played in the browser". Embed options: "Embed in page" with the viewport size from the Export tab (or "Click to launch in fullscreen"), tick "Mobile friendly" when the game has touch controls, and let itch add its fullscreen button. Leave "SharedArrayBuffer support" OFF. The game does not need it.'
 			: preset === 'crazygames'
 				? 'CrazyGames: upload the ZIP as an HTML5 game in the developer portal. The game loads the CrazyGames SDK v3 from sdk.crazygames.com (its only outside request) and reports loading and gameplay to it; CrazyGames provides fullscreen, so the game shows no fullscreen button of its own. The Made with ThePrototype badge is drawn without a link here (CrazyGames does not allow links out of a game).'
 				: 'Static hosts (Netlify, Cloudflare Pages, GitHub Pages): publish this folder as the site root or any subfolder; all paths are relative. The .nojekyll file keeps GitHub Pages from hiding _app/.',
 		cdn ? 'Packs load from the jsDelivr CDN at runtime (the "Use CDN for packs" option), so the game needs internet.' : 'Everything the game loads is inside this folder.',
 		'',
 		'The "Made with ThePrototype" badge is drawn by the engine and has no off switch. You own',
-		'this file and can edit it — the badge is a request, not DRM. Please keep it.',
+		'this file and can edit it. The badge is a request, not DRM. Please keep it.',
 		'',
 		README_OWNERSHIP_LINE,
 		'',
 		`Export id: ${id} · engine ${APP_VERSION}`,
 		'',
-		`Updating the game later: export the same scene again with the same preset — the zip keeps this export id${fileName ? ' and its name (' + fileName + ')' : ''}, so uploading it replaces this build.`
+		`Updating the game later: export the same scene again with the same preset. The zip keeps this export id${fileName ? ' and its name (' + fileName + ')' : ''}, so uploading it replaces this build.`
 	].join('\n');
 }
 
@@ -286,7 +286,7 @@ export async function buildExport(opts, onProgress = () => {}) {
 	const { withoutLocalObjects, noteLocalObjectsExcluded } = await import('../objectPermissions');
 	const { result: payload, excluded } = withoutLocalObjects(() => buildSessionPayload(title));
 	noteLocalObjectsExcluded(excluded);
-	if (!payload?.objects?.length) throw new Error('The scene is empty — add something to play first.');
+	if (!payload?.objects?.length) throw new Error('The scene is empty. Add something to play first.');
 	// 73 AI9: an exported game carries only the author's own GLSL (written or chosen to run on this device);
 	// someone else's is exported switched off (the graph stays), and the warning says how to keep it
 	{
@@ -315,7 +315,7 @@ export async function buildExport(opts, onProgress = () => {}) {
 		if (coreModules.some((/** @type {any} */ m) => m.id === req.id)) continue;
 		const record = get(userModules).find((/** @type {any} */ r) => r.id === req.id);
 		if (!record) {
-			warnings.push(`The scene uses module "${req.id}", which is not installed here — its nodes will do nothing in the export.`);
+			warnings.push(`The scene uses module "${req.id}", which is not installed here. Its nodes will do nothing in the export.`);
 			continue;
 		}
 		/** @type {Record<string, Uint8Array>} */
@@ -334,7 +334,7 @@ export async function buildExport(opts, onProgress = () => {}) {
 	const { paths, absolute } = collectPackRefs(get(objectsGroup), PACKS_BASE);
 	if (absolute.size) warnings.push(`${absolute.size} model${absolute.size === 1 ? '' : 's'} load from an absolute URL and stay online (${[...absolute][0]}${absolute.size > 1 ? ', …' : ''}).`);
 	let packsBase = '';
-	if (paths.size && opts.useCdnForPacks) warnings.push('Packs load from the jsDelivr CDN at runtime — the game needs internet.');
+	if (paths.size && opts.useCdnForPacks) warnings.push('Packs load from the jsDelivr CDN at runtime. The game needs internet.');
 	if (paths.size && !opts.useCdnForPacks) {
 		packsBase = PACKS_DIR;
 		const list = [...paths];
@@ -372,9 +372,9 @@ export async function buildExport(opts, onProgress = () => {}) {
 				6,
 				(i) => lost.push(lods[i])
 			);
-			if (lost.length) details.push(`${lost.length} LOD file${lost.length === 1 ? '' : 's'} could not be copied — those pieces draw at full detail (${lost[0]}${lost.length > 1 ? ', …' : ''}).`);
+			if (lost.length) details.push(`${lost.length} LOD file${lost.length === 1 ? '' : 's'} could not be copied. Those pieces draw at full detail (${lost[0]}${lost.length > 1 ? ', …' : ''}).`);
 		} catch {
-			warnings.push('The packs index could not be read — pieces fall back to automatic LOD in the export.');
+			warnings.push('The packs index could not be read. Pieces fall back to automatic LOD in the export.');
 		}
 	}
 
@@ -444,14 +444,14 @@ export async function buildExport(opts, onProgress = () => {}) {
 				out[sky.row.file] = bytes;
 				breakdown.runtime += bytes.byteLength;
 			} catch (err) {
-				warnings.push(`The sky image ${sky.row.file} could not be copied (${String(/** @type {any} */ (err)?.message ?? err)}) — the export shows its flat sky.`);
+				warnings.push(`The sky image ${sky.row.file} could not be copied (${String(/** @type {any} */ (err)?.message ?? err)}). The export shows its flat sky.`);
 			}
 		} else if (copied.length < sky.files.length) {
-			warnings.push(`Some sky sizes could not be copied (${sky.files.filter((f) => !copied.includes(f)).join(', ')}) — the game shows the largest one it has.`);
+			warnings.push(`Some sky sizes could not be copied (${sky.files.filter((f) => !copied.includes(f)).join(', ')}). The game shows the largest one it has.`);
 		}
 	}
 	const indexRes = await fetch(pageUrl(entryPage));
-	if (!indexRes.ok) throw new Error(entryPage + ' — HTTP ' + indexRes.status);
+	if (!indexRes.ok) throw new Error(entryPage + ': HTTP ' + indexRes.status);
 	let indexHtml = rewriteIndexHtml(fromHost('index.html', await indexRes.text()), { title });
 	// 63 PG3: a portal preset loads its SDK from the portal's own URL, in <head> after play.js
 	{

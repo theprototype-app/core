@@ -38,13 +38,13 @@ export async function importClip(data, name, opts = {}) {
 	const kind = media === 'video' ? 'video' : 'image';
 	const size = data instanceof Blob ? data.size : data.byteLength;
 	const cap = maxItemBytes(kind);
-	if (size > cap) return { ok: false, error: `${name} is ${Math.round(size / 1048576)} MB — over the ${Math.round(cap / 1048576)} MB limit for a ${kind}` };
+	if (size > cap) return { ok: false, error: `${name} is ${Math.round(size / 1048576)} MB. Over the ${Math.round(cap / 1048576)} MB limit for a ${kind}` };
 	const buffer = data instanceof Blob ? await data.arrayBuffer() : data;
 	const item = await addItemFromBytes(buffer, name, opts.folderId ?? null, { kind, imported: true });
 	if (!item) return { ok: false, error: `${name} could not be stored` };
 	const warn =
 		size > VIDEO_WARN_BYTES
-			? `${name} is ${Math.round(size / 1048576)} MB — it may play slowly or not at all on a Quest or a phone; a shorter or smaller render travels and plays better`
+			? `${name} is ${Math.round(size / 1048576)} MB. It may play slowly or not at all on a Quest or a phone; a shorter or smaller render travels and plays better`
 			: undefined;
 	if (media === 'image') return { ok: true, item, media, warn };
 	const facts = await clipFacts(item.hash);

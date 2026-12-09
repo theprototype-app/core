@@ -126,7 +126,7 @@ export function hostRemovalNotes(path, r) {
 
 /** play.js's text for a config. PURE. @param {any} config */
 export function makePlayJs(config) {
-	return '// Made with ThePrototype (https://theprototype.app) — the exported game’s settings.\n' + 'window.__TP_EXPORT__ = ' + JSON.stringify(config, null, '\t') + ';\n';
+	return '// Made with ThePrototype (https://theprototype.app). The exported game’s settings.\n' + 'window.__TP_EXPORT__ = ' + JSON.stringify(config, null, '\t') + ';\n';
 }
 
 /**

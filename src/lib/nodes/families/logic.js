@@ -4,6 +4,7 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -431,11 +432,12 @@ export default {
 		{
 			type: 'proximity',
 			label: 'Proximity',
-			defaults: { radius: 3 },
+			...CORE_NODE_VERSIONS.proximity,
+			defaults: { radius: 3, to: 'object' },
 			// 78 F10: to: player — b is THIS peer's player (its body, feet to eye)
 			params: [
 				{ key: 'radius', kind: 'number', step: 0.1 },
-				{ key: 'to', kind: 'select', options: ['object', 'player'], legacy: 'object', doc: 'object = the object wired into b; player = your own player (each peer reads its own)' }
+				{ key: 'to', kind: 'select', options: ['object', 'player'], doc: 'object = the object wired into b; player = your own player (each peer reads its own)' }
 			],
 			sockets: { out: 'boolean', in: { a: 'object', b: 'object' } },
 			card: 'ObjectPairNode',

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
 import { openPayload, isSessionPayload } from '../../src/lib/format/open.js';
 import { upgradePayload, payloadMinor, UPGRADE_STEPS, SESSION_FORMAT, SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
+import { CORE_NODE_VERSIONS } from '../../src/lib/nodes/nodeVersions.js';
 
 const TESTS = fileURLToPath(new URL('..', import.meta.url));
 const TABLE = join(TESTS, 'fixtures', 'saves', 'corpus.json');
@@ -62,6 +63,19 @@ const NEWEST_SHAPE = [
 				main.some((n) => n?.data?.main) ||
 				(objectGraphs.every((k) => main.some((n) => n?.type === 'objectflow' && n?.data?.flowUuid === k)) &&
 					p.modules.every((m) => main.some((n) => n?.type === 'coderef' && n?.data?.module === (typeof m === 'string' ? m : m?.id))))
+			);
+		}
+	],
+	[
+		'U07: every core node is at the version of its definition, and says what a node from before a key only implied',
+		(p) => {
+			const KEYS = { onimpact: 'direction', onenter: 'who', onexit: 'who', objectselector: 'pick', proximity: 'to', switcher: 'index' };
+			const lists = [...Object.values(p.graphs ?? {}).map((g) => g?.nodes ?? []), p.nodes ?? []];
+			return lists.every((nodes) =>
+				nodes.every((n) => {
+					const chain = CORE_NODE_VERSIONS[n?.type];
+					return !chain || ((n.v ?? 1) >= chain.v && n.data?.[KEYS[n.type]] !== undefined);
+				})
 			);
 		}
 	]

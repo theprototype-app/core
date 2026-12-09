@@ -103,11 +103,10 @@ export function switcherIndexOf(handle) {
 	const m = typeof handle === 'string' ? /^in(\d+)$/.exec(handle) : null;
 	return m ? Number(m[1]) : -1;
 }
-/** The selected index from the radio (legacy `shape` saves included), clamped. @param {any} data */
+/** The selected index from the radio, clamped (a node from before `index` gets it from its old `shape` when its file is opened: nodes/nodeVersions.js). @param {any} data */
 export function switcherRadioIndex(data) {
 	const items = switcherItems(data);
-	const raw = data?.index ?? Math.max(items.indexOf(data?.shape ?? 'cube'), 0);
-	const n = Math.round(Number(raw));
+	const n = Math.round(Number(data?.index ?? 0));
 	return Math.min(Math.max(Number.isFinite(n) ? n : 0, 0), items.length - 1);
 }
 

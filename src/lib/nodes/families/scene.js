@@ -3,16 +3,17 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
 	group: 'Scene',
 	nodes: [
 		{
-			type: 'objectselector', label: 'Object Selector', defaults: { selected: '-None-' },
-			// 102b-flows: what it picks — absent (`legacy`) = the one `selected` object, every saved selector
+			type: 'objectselector', label: 'Object Selector', ...CORE_NODE_VERSIONS.objectselector, defaults: { selected: '-None-', pick: 'object' },
+			// 102b-flows: what it picks: 'object' = the one `selected` object (a selector from before the key gets it written, its v1 step)
 			params: [
-				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'], legacy: 'object' },
+				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'] },
 				{ key: 'match', kind: 'text', maxLength: 120, doc: 'tag: a tag; group: a group uuid; name: a glob (Star*, ? = one character, no * = contains)' }
 			],
 			note: 'Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which).',

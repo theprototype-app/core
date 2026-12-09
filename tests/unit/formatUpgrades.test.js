@@ -60,7 +60,10 @@ describe('the registry list', () => {
 	});
 	test('append-only: the shipped steps keep their place and their text', () => {
 		// a shipped step is never edited or moved; a fix is a NEW step at the end. Add a row per step.
-		const shipped = [['U02-main-graph', SHAPE, '1.23.0', 'apply']];
+		const shipped = [
+			['U02-main-graph', SHAPE, '1.23.0', 'apply'],
+			['U07-node-versions', SHAPE, '2.0.0', 'door']
+		];
 		expect(UPGRADE_STEPS.slice(0, shipped.length).map((s) => [s.id, s.minor, s.since, s.when ?? 'door'])).toEqual(shipped);
 		expect(UPGRADE_STEPS.length).toBe(shipped.length);
 	});
@@ -74,14 +77,14 @@ describe('the registry list', () => {
 	});
 	test('the registry is a leaf: it and the door import leaves only (no stores, no three.js)', () => {
 		for (const [file, allowed] of [
-			['upgrades.js', ['../mainGraph.js']],
+			['upgrades.js', ['../mainGraph.js', '../nodes/nodeVersions.js']],
 			['open.js', ['../sharedGeometry.js', './upgrades.js']]
 		]) {
 			const src = readFileSync(new URL('../../src/lib/format/' + file, import.meta.url), 'utf8');
 			const imports = [...src.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]);
 			expect(imports).toEqual(allowed);
 		}
-		for (const leaf of ['mainGraph.js', 'sharedGeometry.js']) {
+		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'nodes/nodeVersions.js']) {
 			const src = readFileSync(new URL('../../src/lib/' + leaf, import.meta.url), 'utf8');
 			expect(src).not.toMatch(/^import /m);
 		}

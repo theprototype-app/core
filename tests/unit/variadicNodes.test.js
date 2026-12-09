@@ -92,8 +92,8 @@ describe('socket typing', () => {
 		expect(variadicSocketExists(node('s', 'switcher', { items: ['a', 'b'] }), 'index', 'in')).toBe(true);
 		expect(variadicSocketExists(node('x', 'counter'), 'zzz', 'in')).toBe(true);
 	});
-	it('the radio index reads legacy `shape` saves and clamps', () => {
-		expect(switcherRadioIndex({ shape: 'pyramid' })).toBe(1);
+	it('the radio index clamps (2.0: an old `shape` save gets its index from the upgrade step, tests/unit/nodeVersions.test.js)', () => {
+		expect(switcherRadioIndex({ shape: 'pyramid' })).toBe(0);
 		expect(switcherRadioIndex({ items: ['a', 'b'], index: 9 })).toBe(1);
 		expect(switcherRadioIndex({ items: ['a', 'b'], index: -3 })).toBe(0);
 	});

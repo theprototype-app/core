@@ -3,6 +3,7 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 
 /** @type {import('../registry.js').NodeFamily} */
@@ -29,7 +30,7 @@ export default {
 			}
 		},
 		{
-			type: 'switcher', label: 'Switcher', defaults: { items: ['cube', 'pyramid'], index: 0, shape: 'cube' },
+			type: 'switcher', label: 'Switcher', ...CORE_NODE_VERSIONS.switcher, defaults: { items: ['cube', 'pyramid'], index: 0, shape: 'cube' },
 			// 4.4: a real value source (the selected index)
 			// 37 (R6): the multiplexer's `index` drives the choice; its `in<i>` item sockets are typed by
 			// the node's DATA (vtype), so they live in dataSocketType, not here

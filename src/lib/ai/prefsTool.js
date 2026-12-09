@@ -17,7 +17,7 @@ import { trackpadMode, panEnabled, reversePan, pinchZoomEnabled } from '../track
 import { penOnlyDraws } from '../penInput';
 import { gamepadPrefs, setGamepadPrefs } from '../gamepadPrefs';
 import { flowMouseBindings } from '../flowPrefs';
-import { gizmoStyle, gizmoSize, gizmoHold } from '../gizmo/gizmoPrefs';
+import { gizmoStyle, gizmoSize, gizmoHoldOpens } from '../gizmo/gizmoPrefs';
 import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
 import { panelsButtonMode } from '../panelsButton';
 import { undockButtonMode } from '../bottomDock';
@@ -56,7 +56,7 @@ export const PREF_BINDINGS = {
 	node_editor_mouse: ofStore(flowMouseBindings),
 	gizmo_style: ofStore(gizmoStyle),
 	gizmo_size: ofStore(gizmoSize),
-	gizmo_hold: ofStore(gizmoHold),
+	gizmo_hold: ofStore(gizmoHoldOpens),
 	vertex_dot_size: ofStore(vertexHandleScale),
 	triangulation_wire: ofStore(meshEditTriWire),
 	sidebar_handles: ofStore(sidebarHandlesMode),

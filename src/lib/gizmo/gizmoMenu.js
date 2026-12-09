@@ -6,7 +6,7 @@
 // AI: no, because the menus only reach this device's gizmo view (tier Free elsewhere: update_objects turns and sizes).
 import { get, writable } from 'svelte/store';
 import { gizmoOrientation, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, gizmoChipAt, gizmoHold, ORIENTATION_LABEL } from './gizmoOrientation.js';
-import { gizmoStyle, gizmoSize, gizmoHold, activeGizmoStyle, gizmoChips, setGizmoChips } from './gizmoPrefs.js';
+import { gizmoStyle, gizmoSize, gizmoHoldOpens, activeGizmoStyle, gizmoChips, setGizmoChips } from './gizmoPrefs.js';
 import { objectMenuNow, loadObjectMenu } from '../objectMenuLazy.js';
 import { dropSelection } from '../align';
 import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from './orientationActions.js';
@@ -135,7 +135,7 @@ export function openGizmoMenuBesideGizmo(seen = null) {
 	const at = menuPlace(seen);
 	// the setting: 'Hold on gizmo centre opens' (default the gizmo menu; the object menu opens the object's own menu there)
 	const uuid = objectMenuUuid();
-	if (get(gizmoHold) === 'object' && uuid) {
+	if (get(gizmoHoldOpens) === 'object' && uuid) {
 		objectContextMenu.set({ x: at.x, y: at.y, uuid, point: null, locked: !!get(lockedObjects).find((/** @type {any} */ l) => l[1] === uuid) });
 		return;
 	}

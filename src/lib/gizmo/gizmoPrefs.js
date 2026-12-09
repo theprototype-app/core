@@ -68,7 +68,7 @@ export const gizmoSize = pref('gizmoSize', 'M', GIZMO_SIZES);
 /** what a hold on the gizmo's centre opens: the gizmo menu (default) or the object's own menu. A device pref, like the style */
 export const GIZMO_HOLD_OPENS = ['gizmo', 'object'];
 /** @type {import('svelte/store').Writable<string>} */
-export const gizmoHold = pref('gizmoHold', 'gizmo', GIZMO_HOLD_OPENS);
+export const gizmoHoldOpens = pref('gizmoHold', 'gizmo', GIZMO_HOLD_OPENS);
 
 /** the style in force. It was Auto resolved by the pointer in use; with one default for every device it is
  * the pref itself (the name stays: Scene, the bar buttons, Settings and the suites read it). A finger still

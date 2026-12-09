@@ -602,7 +602,7 @@ h.run(async () => {
 		await select(page, box);
 		const yOf = () => page.evaluate(async (u) => (await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u)?.position.y, box);
 		const objectRows = () => page.evaluate(async (u) => (await window.__tp.test.v1.objectMenu).buildObjectMenuItems(u).map((i) => i.label).filter(Boolean), box);
-		const setHold = (v) => page.evaluate(async (x) => (await window.__tp.test.v1.gizmoPrefs).gizmoHold.set(x), v);
+		const setHold = (v) => page.evaluate(async (x) => (await window.__tp.test.v1.gizmoPrefs).gizmoHoldOpens.set(x), v);
 		await setHold('gizmo');
 		const h1 = await gizmoOf();
 		if (h1) await hold(h1);

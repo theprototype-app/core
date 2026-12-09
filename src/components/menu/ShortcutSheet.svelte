@@ -125,7 +125,7 @@
 				<input
 					id="shortcut-sheet-filter"
 					class="ui-input sheet-filter"
-					placeholder="Filter…"
+					placeholder="Filter…" aria-label="Filter shortcuts"
 					bind:this={inputEl}
 					bind:value={query}
 				/>

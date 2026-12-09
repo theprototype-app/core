@@ -304,7 +304,7 @@
 				<button id="music-preset-delete" class="tbx-btn tbx-danger" title="Delete preset" aria-label="Delete preset" disabled={!presetPick} onclick={deletePickedPreset}>✕</button>
 			</div>
 			<div class="tbx-row music-presets">
-				<input id="music-preset-name" class="music-input" placeholder="Save as…" bind:value={presetName} onkeydown={(e) => { if (e.key === 'Enter') saveCurrentPreset(); }} />
+				<input id="music-preset-name" class="music-input" placeholder="Save as…" aria-label="Preset name" bind:value={presetName} onkeydown={(e) => { if (e.key === 'Enter') saveCurrentPreset(); }} />
 				<button id="music-preset-save" class="tbx-primary" disabled={!presetName.trim()} onclick={saveCurrentPreset}>Save</button>
 			</div>
 		{/if}

@@ -110,6 +110,7 @@
 		id="palette-filter"
 		class="rounded-sm border border-border-input bg-transparent px-2 py-1 text-xs text-text-2 placeholder:text-text-faint focus:outline-hidden focus:ring-1 focus:ring-accent"
 		placeholder="Filter nodes…"
+		aria-label="Filter nodes"
 		bind:value={filter}
 	/>
 	<p class="text-center text-xs italic text-text-muted">Drag a node to the canvas, or tap to add it</p>

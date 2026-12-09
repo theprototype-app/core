@@ -81,21 +81,22 @@
 			<div class="flex max-h-40 flex-col gap-1 overflow-y-auto" use:minimalScroll>
 				{#each params as param, index}
 					<div class="flex items-center gap-1 text-xs">
-						<input class="w-24 rounded-sm bg-surface-inset px-1 py-0.5" bind:value={param.key} placeholder="key" />
-						<select class="rounded-sm bg-surface-inset px-1 py-0.5" bind:value={param.kind}>
+						<input class="w-24 rounded-sm bg-surface-inset px-1 py-0.5" bind:value={param.key} placeholder="key" aria-label="Parameter key" />
+						<select class="rounded-sm bg-surface-inset px-1 py-0.5" bind:value={param.kind} aria-label="Parameter type">
 							<option value="range">range</option>
 							<option value="select">select</option>
 						</select>
 						{#if param.kind === 'range'}
-							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.min} placeholder="min" />
-							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.max} placeholder="max" />
-							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.step} placeholder="step" />
+							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.min} placeholder="min" aria-label="Minimum" />
+							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.max} placeholder="max" aria-label="Maximum" />
+							<input class="w-14 rounded-sm bg-surface-inset px-1 py-0.5" type="number" bind:value={param.step} placeholder="step" aria-label="Step" />
 						{:else}
 							<input
 								class="flex-1 rounded-sm bg-surface-inset px-1 py-0.5"
 								value={param.optionsText ?? (param.options ?? []).join(',')}
 								on:input={(e) => (param.optionsText = e.currentTarget.value)}
 								placeholder="red,green,blue"
+								aria-label="Options, comma separated"
 							/>
 						{/if}
 						<button class="rounded-sm bg-surface-active px-1 hover:bg-border-strong" title="Remove parameter" aria-label="Remove parameter" on:click={() => removeParam(index)}>✕</button>

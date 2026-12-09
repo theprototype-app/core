@@ -253,14 +253,16 @@
 	mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); /* tokens-ok: mask alpha, not a colour */
 }
 /* 98-int (UI-6): the same cue on a vertical scroller (the main menu): edgeFade(node, 'y') sets data-fade-y */
+/* a-11y-controls: --fade-foot is the height of a PINNED footer inside the scroller (the main menu's Settings + version):
+   the bottom fade sits just above it and the footer itself is never masked (0px = no footer) */
 [data-fade-y='end'] {
-	mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); /* tokens-ok: mask alpha, not a colour */
+	mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-foot, 0px) - 36px), transparent calc(100% - var(--fade-foot, 0px)), #000 calc(100% - var(--fade-foot, 0px))); /* tokens-ok: mask alpha, not a colour */
 }
 [data-fade-y='start'] {
 	mask-image: linear-gradient(to top, #000 calc(100% - 36px), transparent); /* tokens-ok: mask alpha, not a colour */
 }
 [data-fade-y='both'] {
-	mask-image: linear-gradient(to bottom, transparent, #000 36px, #000 calc(100% - 36px), transparent); /* tokens-ok: mask alpha, not a colour */
+	mask-image: linear-gradient(to bottom, transparent, #000 36px, #000 calc(100% - var(--fade-foot, 0px) - 36px), transparent calc(100% - var(--fade-foot, 0px)), #000 calc(100% - var(--fade-foot, 0px))); /* tokens-ok: mask alpha, not a colour */
 }
 /* mac-shortcut-labels-4: the glyph run of a shortcut hint (keyHint in lib/keyLabel.js), drawn in the UI sans stack because the
    mono stack's fallback glyphs sit smaller than the letter. Global: every hint shares it */

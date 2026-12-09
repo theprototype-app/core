@@ -78,6 +78,78 @@ h.run(async () => {
 	s = await settle();
 	h.check(inRight(s), `and Side again (${short(s)})`);
 
+	// ---- 5. the way a person does it: drag the dock tab to the right edge with the mouse, save, and come back to it
+	await apply('Dock');
+	await settle();
+	await show({ action: 'panel', name: 'Explorer', to: 'dock' });
+	await show({ action: 'panel', name: 'Node editor', to: 'dock' });
+	await settle();
+	const tab = await page.evaluate(() => {
+		const panel = [...document.querySelectorAll('#flow-list, #explorer-list, #timeline-dock, #uv-dock, #shader-editor, #hud-dock, #animation-dock')].find((el) => !el.classList.contains('hidden'));
+		const b = panel?.querySelector('[data-dock-tab="flow"]')?.getBoundingClientRect();
+		return b ? { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } : null;
+	});
+	h.check(!!tab, `the Node editor has a tab in the bottom dock (${short(tab)})`);
+	if (tab) {
+		await page.mouse.move(tab.x, tab.y);
+		await page.mouse.down();
+		await page.mouse.move(tab.x + 10, tab.y, { steps: 3 });
+		await page.mouse.move(1588, 420, { steps: 14 });
+		await page.waitForTimeout(200);
+		await page.mouse.up();
+		s = await settle();
+		h.check(inRight(s), `a tab dragged to the right edge stands in the right sidebar (${short(s)})`);
+		await show({ action: 'layout', name: 'Dragged', state: 'save' });
+		await apply('Dock');
+		s = await settle();
+		h.check(s.where === 'dock', `Dock again (${short(s)})`);
+		await apply('Dragged');
+		s = await settle();
+		h.check(inRight(s), `applying Dragged brings the right sidebar back (${short(s)})`);
+		// every panel closed, then the layout
+		await page.evaluate(() => window.__tp.test.v1.workspace?.closeWorkspace?.());
+		await page.waitForTimeout(500);
+		await apply('Dragged');
+		s = await settle();
+		h.check(inRight(s), `from everything closed, applying Dragged brings it back (${short(s)})`);
+	}
+
+	// ---- 6. the Inspector open too, the right column collapsed by hand, a smaller window
+	await apply('Side');
+	await settle();
+	await page.evaluate(() => window.__tp.test.v1.appStore?.inspectorClose?.set?.(false));
+	await page.evaluate(() => window.__tp.test.v1.sidebars.toggleSidebar('right', false));
+	await page.waitForTimeout(500);
+	await apply('Dock');
+	await settle();
+	await page.setViewportSize({ width: 1100, height: 700 });
+	await page.waitForTimeout(500);
+	await apply('Side');
+	s = await settle();
+	h.check(inRight(s), `a collapsed right column and a 1100 px window: applying Side shows the Node editor in it (${short(s)})`);
+	await apply('Dock');
+	await settle();
+	await page.evaluate(() => window.__tp.test.v1.sidebars.toggleSidebar('right', false));
+	await apply('Side');
+	s = await settle();
+	h.check(inRight(s), `and with the column collapsed when applying (${short(s)})`);
+
+	// ---- 7. a layout saved before anything was ever docked (no stored sides at all), then back to the sidebar one
+	await apply('Dock');
+	await settle();
+	await page.evaluate(() => {
+		for (const k of Object.keys(localStorage)) if (k === 'dockedWindows' || k.startsWith('sidebar:') || k.startsWith('sidebarWidth:')) localStorage.removeItem(k);
+	});
+	await show({ action: 'layout', name: 'Bare', state: 'save' });
+	await apply('Side');
+	s = await settle();
+	h.check(inRight(s), `Side after a layout with no stored sides (${short(s)})`);
+	await apply('Bare');
+	await settle();
+	await apply('Side');
+	s = await settle();
+	h.check(inRight(s), `Side again after Bare (${short(s)})`);
+
 	// ---- 4. after a reload on the Dock layout
 	await apply('Dock');
 	await page.reload();

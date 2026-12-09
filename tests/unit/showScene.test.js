@@ -84,7 +84,9 @@ describe('show + scene: schemas', () => {
 	});
 	it('scene: list | open | new; discard only on the person\'s words', () => {
 		const s = tool('scene');
-		expect(s.parameters.properties.action.enum).toEqual(['list', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate']); // 107b F1
+		expect(s.parameters.properties.action.enum).toEqual(['list', 'templates', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate']); // 107b F1; 2.0 TEMP-02: templates
+		expect(s.parameters.properties.template.type).toBe('string');
+		expect(s.description).toMatch(/open \{template: slug\} files that one in their Library as a new scene/);
 		expect(s.description).toMatch(/restore {version} ALWAYS asks the person/);
 		expect(s.parameters.properties.unsaved.enum).toEqual(['save', 'discard']);
 		expect(s.description).toMatch(/"discard" ONLY when the person's own words in this turn/);
@@ -94,6 +96,8 @@ describe('show + scene: schemas', () => {
 	});
 	it('read scope: scene list reads; of show only the panels list reads (107-panels)', () => {
 		expect(personToolReads('scene', { action: 'list' })).toBe(true);
+		expect(personToolReads('scene', { action: 'templates' })).toBe(true); // 2.0 TEMP-02
+		expect(personToolReads('scene', { action: 'open', template: 'x' })).toBe(false);
 		expect(personToolReads('scene', { action: 'open' })).toBe(false);
 		expect(personToolReads('scene', { action: 'new' })).toBe(false);
 		for (const a of ['panel', 'layout', 'camera', 'code', 'back']) expect(personToolReads('show', { action: a })).toBe(false);

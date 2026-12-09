@@ -541,7 +541,7 @@ function findTemplate(rows, want) {
 /**
  * Make a scene file and open it, with the unsaved-changes rule: `new` and `open {template}`. The file is made by
  * `target` only once the person said yes (or nothing needed asking), so a No leaves no scene behind.
- * @param {any} a @param {string} by @param {string} [owner]
+ * @param {any} a @param {string} by @param {string | undefined} owner
  * @param {{summary: string, lead: string, go: string, target: () => Promise<any>, extra?: Record<string, any>}} q
  *   `lead`: the question's first sentence; `go`: the yes button when nothing is unsaved; `extra`: added to the answer
  */

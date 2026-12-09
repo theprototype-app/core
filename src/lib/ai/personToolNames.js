@@ -18,6 +18,7 @@ export const PERSON_READ_CALLS = [
 	['files', { action: 'find', query: 'a' }],
 	['scene', { action: 'list' }],
 	['scene', { action: 'versions' }],
+	['scene', { action: 'templates' }],
 	['show', { action: 'panels' }],
 	['show', { action: 'layout', state: 'list' }],
 	['show', { action: 'view', state: 'list' }],
@@ -39,7 +40,7 @@ export const PERSON_READ_CALLS = [
 export function personToolReads(name, args) {
 	const action = String(args?.action ?? '');
 	if (name === 'files') return action === 'list' || action === 'read' || action === 'find'; // 107b F1: find
-	if (name === 'scene') return action === 'list' || action === 'versions'; // 107b F1: versions
+	if (name === 'scene') return action === 'list' || action === 'versions' || action === 'templates'; // 107b F1: versions; 2.0 TEMP-02: templates
 	// 107-panels: the panel registry with each panel's state
 	// 107b L1: the saved layouts' names (panels already lists them)
 	// 107b-small: the view settings and saved views

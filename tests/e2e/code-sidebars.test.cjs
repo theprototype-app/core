@@ -112,7 +112,7 @@ h.run(async () => {
 	let list = await waitFor(() => tabs(page), (t) => t?.length === 1);
 	const playerTab = list?.[0];
 	h.check(playerTab?.kind === 'node' && playerTab?.nodeType === 'charcontroller' && playerTab?.nodeId === 'body', 'F5: double-click on "Player: walk" opens its code in the workspace');
-	h.check(/Player — this Character Controller's code/.test(playerTab?.code ?? ''), 'F5: an unsaved Player shows the template');
+	h.check(/Player: this Character Controller's code/.test(playerTab?.code ?? ''), 'F5: an unsaved Player shows the template');
 	await page.locator('#code-ws-dock').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	h.check(await page.locator('#code-ws-builtin-help').isVisible().catch(() => false), 'F5: the tab says what the code receives and returns');
 	await shot(page, '10-after-player-code-dark.png');

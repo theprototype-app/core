@@ -124,6 +124,8 @@ h.run(async () => {
 	// ---- 2: a streamed reply ---------------------------------------------------------------------------------
 	await plan({ events: textTurn('Hello from the fake') });
 	await send('hi');
+	// the first send loads the assistant's code before it turns busy: wait for the reply itself, then for the end
+	await h.eventually(() => last('.ai-reply'), (t) => t === 'Hello from the fake', '2.1a the reply arrives', 30000);
 	await idle('2.1 the prompt ends');
 	h.check((await last('.ai-reply')) === 'Hello from the fake', '2.2 the streamed text is the reply (' + (await last('.ai-reply')) + ')');
 	const first = (await requests())[0];

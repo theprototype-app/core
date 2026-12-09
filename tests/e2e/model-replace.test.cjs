@@ -380,7 +380,7 @@ h.run(async () => {
 		await window.__tp.test.v1.modelWatch.pollAll();
 	});
 	// the toast store is rendered twice (the stack + the Connect drawer's Toasts tab): scope to one card
-	const reloadToast = A.page.locator('.tp-toast', { hasText: 'Crate.glb changed — reload "Crate"?' }).first();
+	const reloadToast = A.page.locator('.tp-toast', { hasText: 'Crate.glb changed. Reload "Crate"?' }).first();
 	await h.eventually(() => reloadToast.isVisible().catch(() => false), (v) => v, 'T7a: saving it again offers Reload', 10000);
 	await shot(A.page, '05-watch-reload-toast.png');
 	await reloadToast.getByRole('button', { name: 'Reload', exact: true }).click();

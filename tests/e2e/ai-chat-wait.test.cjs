@@ -327,11 +327,13 @@ h.run(async () => {
 	h.check(await page.evaluate((w) => document.querySelector(w + '.ai-reply + .ai-acts')?.classList.contains('ai-acts-on') === true, W), '8.4 a tap on the message opens its action row');
 	// a11y-controls A6: a closed action row is still in the Tab order; Tab into it shows the row (focus-within)
 	await page.click(W + '.ai-reply'); // a second tap closes it
-	const tabbed = await page.evaluate((w) => {
+	const tabbed = await page.evaluate(async (w) => {
 		const row = document.querySelector(w + '.ai-reply + .ai-acts');
 		const btn = row?.querySelector('[data-act="copy"]');
 		const closed = !row?.classList.contains('ai-acts-on');
 		btn?.focus();
+		// the row fades in (and may still be fading out from the tap that closed it): read it once the fade has ended
+		await new Promise((r) => setTimeout(r, 600));
 		const cs = row ? getComputedStyle(row) : null;
 		return { closed, focused: document.activeElement === btn, opacity: cs?.opacity, display: cs?.display, h: Math.round(row?.getBoundingClientRect().height ?? 0) };
 	}, W);

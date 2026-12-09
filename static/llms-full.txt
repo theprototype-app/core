@@ -1816,12 +1816,29 @@ the dev reload keep working on gallery installs.
 A flow graph wires values, triggers and effects to the objects of a scene. This page is the reference of
 every built-in node type.
 
-**Code first.** The canonical way to write logic is a code node: a **Script** node (a small function of its
-declared inputs and the synced clock, with typed outputs) or a **Behaviour** (game logic as one JavaScript
-file: params, replicated state, event handlers, kit calls). The built-in value and logic nodes below stay
-available and keep loading in every saved scene; the ones marked *converts to code* turn into a Script node
-with the same result through **Convert to code** in the node menu. Triggers, object wiring and effects are
-graph nodes: they carry the replicated stamps that keep every peer in step.
+## Code nodes
+
+A **code node** is a flow node whose logic is JavaScript text stored in the node, not a wiring of smaller
+nodes. There are two, and they are the canonical form for values and logic: the form that tools, the
+connected AI, recipes and these docs write.
+
+- **Script** (`script`): a small function of its declared inputs and the synced clock, with typed outputs.
+  Use it for a value (a number, a colour, a yes or no) or for one object's motion.
+- **Behaviour** (`behaviour`): game logic as one JavaScript file (params, replicated state, event
+  handlers, kit calls), run on the session authority. Use it for rules, scoring, rounds and anything two
+  people can press.
+
+What is not a code node, and stays a graph node on purpose: **triggers** (On Click, On Enter, a key),
+**object wiring** and **effects** (motion, sound, particles, HUD). They carry the replicated stamps that keep
+every peer in step, so tools and docs keep creating them as nodes and wire them to code nodes.
+
+The built-in value and logic nodes in the reference below still load in every saved scene and still run.
+The ones marked *Converts to code* turn into a Script node with the same result through **Convert to code**
+in the node menu. When you write something new, write the value or the rule as a code node; do not build
+it from Math and Compare nodes.
+
+From an AI tool: `create_flow_nodes` with a `script` node for a value or a motion, `create_behaviour` for
+game rules, `describe_node_types` for the sockets of anything you wire to them.
 
 ## For node authors
 

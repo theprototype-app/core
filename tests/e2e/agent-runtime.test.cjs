@@ -134,6 +134,13 @@ h.run(async () => {
 		h.check(!(v1.issues ?? []).some((i) => /Gem_/.test(String(i.message)) && i.level === 'error'), '2. the gems are clean');
 		const why = json(await call(B.client, 'inspect_runtime', { node: gateClick }));
 		h.check(Array.isArray(why.why) && why.why.join(' ').length > 10, '2. inspect_runtime explains the gate: ' + short(why.why));
+		// 2.0 per-node versions (C1): a node saved by a newer build says so in its row, so the AI leaves its settings alone
+		h.check(!/newer version/.test(JSON.stringify(why)), '2. a node of this version carries no "newer" note');
+		const setV = (v) => A.page.evaluate(([nid, ver]) => window.__tp.test.v1.flowNodes.update((ns) => ns.map((n) => (n.id === nid ? { ...n, v: ver } : n))), [gateClick, v]);
+		await setV(9);
+		const newer = json(await call(B.client, 'inspect_runtime', { node: gateClick }));
+		h.check(/made with a newer version/.test(JSON.stringify(newer)), '2. inspect_runtime says a node was made with a newer version: ' + short(newer.newer ?? newer.node?.newer));
+		await setV(undefined);
 		// the fix: the wrong-way selector goes
 		const fixed = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove: [gateSel] }));
 		h.check(!fixed.error, 'the selector is removed: ' + short(fixed));

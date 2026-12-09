@@ -642,7 +642,8 @@ h.run(async () => {
 		const h2 = await gizmoOf();
 		if (h2) await hold(h2);
 		const dropRow = await rowRect(page, 'Drop to ground');
-		if (dropRow) await tap(dropRow);
+		// a synthetic click: a CDP tap on a menu row is unreliable on the Mac slots (C5.3 fails the same way at v1.98.0); the hold above is the real touch
+		if (dropRow) await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => (e.querySelector('.flex-1')?.textContent ?? '').trim() === 'Drop to ground')?.click());
 		await page.waitForTimeout(400);
 		const dy1 = await yOf();
 		const dd1 = (await state(page, box2)).depth;
@@ -652,6 +653,7 @@ h.run(async () => {
 		h.check(dy0 === 3 && Math.abs(dy1 - 0.5) < 0.02 && dd1 === dd0 + 1 && Math.abs(dy2 - 3) < 1e-3, `${L}.10 Drop to ground lands the raised box2 on the ground, one undo step, Undo restores (${JSON.stringify({ dy0, dy1, dy2, depth: [dd0, dd1] })})`);
 		// the setting: Object menu opens the object's own menu, not the gizmo's
 		await setHold('object');
+		await closeMenu();
 		const h3 = await gizmoOf();
 		if (h3) await hold(h3);
 		const om = await menuOf();

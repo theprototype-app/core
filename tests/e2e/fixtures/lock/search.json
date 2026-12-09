@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-08T15:30:08.610Z",
+	"recordedAt": "2026-12-09T11:43:30.420Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -2285,10 +2285,12 @@
 		},
 		"Hold to open menu": {
 			"rows": [
+				"Hold on gizmo centre opens",
 				"Hold to open menu",
 				"One-handed"
 			],
 			"sections": [
+				"Controls",
 				"VR"
 			]
 		},
@@ -2892,6 +2894,7 @@
 				"Double-click to open notes",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -2912,6 +2915,7 @@
 				"Double-click to open notes",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -3558,6 +3562,7 @@
 				"Editor tour",
 				"First-game quest",
 				"Game sounds",
+				"Hold on gizmo centre opens",
 				"Hold to open menu",
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
@@ -3621,6 +3626,7 @@
 				"Fly with WASD",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Look sensitivity",
 				"Node editor mouse",
 				"Pen only draws",
@@ -3715,6 +3721,7 @@
 				"HUD editor: show / bring to front / hide",
 				"Handle size",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
+				"Hold on gizmo centre opens",
 				"Hold while moving: snap the nearest corner onto a corner or edge middle",
 				"Invert the selection (any mode)",
 				"Keyboard cheat sheet (every scope; the focused one first)",

@@ -1062,11 +1062,11 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 
 	// 2.0: 'Edit & add' folds the editing entry points and the pin-something rows into one submenu (full names kept, so search still finds each)
 	const EDIT_ADD = ['Edit mesh', 'Edit shader', 'Edit spline', 'Sculpt terrain', 'Sculpt mesh', 'Add note', 'Add decal here'];
-	const editAddRows = [...edit, ...primary].filter((it) => EDIT_ADD.includes(it.label)).sort((p, q) => EDIT_ADD.indexOf(p.label) - EDIT_ADD.indexOf(q.label));
+	const editAddRows = [...edit, ...primary, ...view].filter((it) => EDIT_ADD.includes(it.label)).sort((p, q) => EDIT_ADD.indexOf(p.label) - EDIT_ADD.indexOf(q.label));
 	const editAddAt = editAddRows.findIndex((it) => it.label === 'Add note' || it.label === 'Add decal here');
 	if (editAddRows.length) more.unshift({ label: 'Edit & add', icon: 'pen-tool', children: editAddAt > 0 ? [...editAddRows.slice(0, editAddAt), { section: ' ' }, ...editAddRows.slice(editAddAt)] : editAddRows });
 	const out = (/** @type {any[]} */ g) => g.filter((it) => !EDIT_ADD.includes(it.label));
-	const groups = [loading, out(primary), view, out(edit), more].filter((g) => g.length);
+	const groups = [loading, out(primary), out(view), out(edit), more].filter((g) => g.length);
 	return [
 		{
 			header: {

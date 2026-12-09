@@ -18,9 +18,24 @@ async function scan(page, surface, include) {
 	const named = res.violations.filter((v) => NAME_RULES.has(v.id));
 	const byRule = Object.fromEntries(named.map((v) => [v.id, v.nodes.length]));
 	const nameNodes = named.reduce((n, v) => n + v.nodes.length, 0);
-	counts[surface] = { all, nameNodes, byRule };
-	console.log(`AXE ${surface}: all=${all} name=${nameNodes} ${JSON.stringify(byRule)}`);
-	return nameNodes;
+	// axe accepts a placeholder as a name (the label rule passes on non-empty-placeholder), so also count
+	// visible fields whose name is the placeholder alone: no aria-label, aria-labelledby, <label> or title.
+	const bare = await page.evaluate((root) => {
+		const scope = root ? document.querySelector(root) : document;
+		const out = [];
+		for (const el of scope.querySelectorAll('input, select, textarea')) {
+			const t = el.getAttribute('type');
+			if (['hidden', 'button', 'submit', 'reset', 'image', 'radio', 'checkbox', 'file', 'range', 'color'].includes(t)) continue;
+			const r = el.getBoundingClientRect();
+			if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+			if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.labels?.length || el.getAttribute('title')) continue;
+			out.push(el.id || el.className.toString().slice(0, 30) || el.tagName);
+		}
+		return out;
+	}, include);
+	counts[surface] = { all, nameNodes, byRule, bare: bare.length, bareIds: bare };
+	console.log(`AXE ${surface}: all=${all} name=${nameNodes} bare=${bare.length} ${JSON.stringify(byRule)} ${bare.join(',')}`);
+	return nameNodes + bare.length;
 }
 
 h.run(async () => {
@@ -53,6 +68,6 @@ h.run(async () => {
 	h.check(true, 'premise: add menu search is on screen');
 	total += await scan(page, 'add menu', null);
 	console.log('AXE-JSON ' + JSON.stringify({ total, counts }));
-	if (!process.env.BEFORE) h.check(total === 0, `no unnamed-field axe violations on Settings, Explorer, Add menu (${total})`);
+	if (!process.env.BEFORE) h.check(total === 0, `no unnamed field (axe name rules + placeholder-only fields) on Settings, Explorer, Add menu (${total})`);
 	await h.finish(browser);
 });

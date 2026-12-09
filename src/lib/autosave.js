@@ -10,6 +10,7 @@ import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { seedForSave, loadSessionSeed } from './sessionSeed.js';
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c
 import { flowViewsSnapshot } from './flowView';
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -367,6 +368,8 @@ async function writeSnapshot() {
 		graphs,
 		// 2.0-n3c: the custom node definitions the graphs run (the .tpscene's `nodeDefs`); null when none is used
 		nodeDefs: customNodeDefsSnapshot(graphs),
+		// LIB-01 (c): the session seed code nodes roll from (the .tpscene's `seed`); null when the scene holds no code
+		seed: seedForSave(graphs),
 		// 36 F10: where each graph was left in the node editor (null when never moved)
 		flowViews: flowViewsSnapshot((id) => id === SCENE_GRAPH || !!group?.getObjectByProperty?.('uuid', id)),
 		annotations: annotationsProvider ? annotationsProvider() : [],
@@ -820,6 +823,7 @@ async function applyRestore(snapshot, offer = null) {
 		animationsRestore(snapshot.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(snapshot.nodeDefs, true);
+		loadSessionSeed(snapshot.seed); // LIB-01 (c): a restored draft rolls what it rolled
 		if (snapshot.graphs && typeof snapshot.graphs === 'object') {
 			restoreGraphs(snapshot.graphs, { views: snapshot.flowViews }); // H1 format: every graph document
 		} else if (snapshot.nodes?.length || snapshot.edges?.length) {

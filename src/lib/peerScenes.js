@@ -625,6 +625,8 @@ export const ROOM_SCOPED = new Set([
 	'nodes', 'nodesync', 'graphcreate', 'graphdelete', 'nodecreate', 'nodemove',
 	'nodedata', 'nodedelete', 'edgecreate', 'edgedelete', 'nodetrigger', 'triggers',
 	'particleburst', 'flowcursor', 'decalstamp',
+	// LIB-01 (c): the session seed belongs to the scene whose code rolls from it
+	'seed',
 	// scene singletons and keyed documents
 	// 23-A2/A4: 'transport' (the musical clock) and 'patch' (the cable routing) are scene
 	// singletons exactly like 'music' beside them, and 'devicenote' is a runtime event on a

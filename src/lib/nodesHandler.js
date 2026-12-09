@@ -17,6 +17,7 @@ import { heldByOther } from './lockHeld';
 import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
 import { retryUntilOpen } from './netBackoff.js';
+import { sendSeedBeforeNodes } from './sessionSeedSync.js';
 
 // Strip runtime-only fields (computed, selected, dragging, __graph) so the node
 // is serializable for peerjs
@@ -478,6 +479,7 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 		return;
 	}
 	console.log('Sending ' + total + ' nodes+edges across ' + Object.keys(graphs).length + ' graphs to ' + peerId);
+	sendSeedBeforeNodes(conn); // LIB-01 (c): the seed first, so the joiner's first code node rolls what ours rolls
 	conn.send({
 		type: 'nodes',
 		graphs,

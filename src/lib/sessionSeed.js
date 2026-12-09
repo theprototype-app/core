@@ -64,16 +64,34 @@ export function sessionSeedWire() {
 }
 
 /**
- * A save was loaded: its seed becomes the session's. A save WITHOUT one (older, or a scene with no
- * code) leaves the session's seed as it is. Returns true when the seed changed.
- * @param {any} value the save's `seed`
+ * A save was loaded: its seed becomes this tab's. A save WITHOUT one (older, or a scene with no code)
+ * leaves the seed as it is. `local` (a load every peer runs itself, or one that is not shared): the
+ * value ranks as minted now, so it never outranks the seed a session already rolls from.
+ * Returns true when the value changed.
+ * @param {any} value the save's `seed` @param {{ local?: boolean }} [opts]
  */
-export function loadSessionSeed(value) {
+export function loadSessionSeed(value, opts = {}) {
 	const v = seedValueOf(value);
 	if (!v) return false;
 	const changed = !state || state.value !== v;
-	set({ value: v, at: Date.now() }, 'load');
+	if (!changed && opts.local) return false;
+	set({ value: v, at: opts.local ? -Date.now() : Date.now() }, 'load');
 	return changed;
+}
+
+/**
+ * The save's `seed` key: the seed when some node of `graphs` holds code (a Script or code node, a
+ * built-in with its own code, a custom node), else null: a scene without code saves no seed, so its
+ * file is what it was.
+ * @param {Record<string, {nodes?: any[]}> | null | undefined} graphs
+ */
+export function seedForSave(graphs) {
+	for (const graph of Object.values(graphs ?? {}))
+		for (const node of graph?.nodes ?? []) {
+			const d = node?.data;
+			if (node?.type === 'script' || d?.type === 'script' || typeof d?.code === 'string' || typeof d?.defId === 'string') return sessionSeed();
+		}
+	return null;
 }
 
 /** does seed `a` win over seed `b`? @param {SeedState} a @param {SeedState | null} b */

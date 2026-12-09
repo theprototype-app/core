@@ -1,0 +1,2 @@
+- Gizmo menu: a new first row, Object, opens the object's own menu (the same rows as a right-click, Drop to ground included). Drop to ground is also a row beside Reset rotation and Reset scale, one undo step for the whole selection.
+- Settings > Scene > Gizmo: "Hold on gizmo centre opens" chooses what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.

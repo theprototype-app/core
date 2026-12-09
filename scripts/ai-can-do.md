@@ -77,6 +77,7 @@ opens the Settings window, and it changes at most 10 a minute.
 | Node editor mouse | Controls | Settings ▸ Input | classic, select |
 | Gizmo style | Gizmo | Settings ▸ Scene ▸ Gizmo | auto, separate, all in one, touch puck, box |
 | Handle size | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large |
+| Hold on gizmo centre opens | Gizmo | Settings ▸ Scene ▸ Gizmo | gizmo menu, object menu |
 | Vertex dot size | Gizmo | Settings ▸ Scene ▸ Colours | 0.2 to 3 |
 | Show triangulation | Gizmo | Settings ▸ Scene ▸ Colours | on, off |
 | Show viewport sidebar handles | Layout | Settings ▸ Interface | auto, on, off |

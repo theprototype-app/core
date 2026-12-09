@@ -152,7 +152,7 @@ function staticContext() {
 /**
  * Report one caught failure (the four seams call this; exported for the suite). Returns the
  * report that was sent, or null with the reason counted in `errorReportsDebug.skipped`.
- * @param {{kind: string, message: string, stack?: string, filename?: string}} caught
+ * @param {{kind: string, message: string, stack?: string, filename?: string, name?: string}} caught
  */
 export function reportError(caught) {
 	errorReportsDebug.caught++;
@@ -237,7 +237,8 @@ export function startErrorReports() {
 		if (!event.error && !event.message) return;
 		// 54i b: a thrown non-Error (an object, a string) is described, not stringified
 		const thrown = event.error != null ? describeReason(event.error) : { message: event.message ?? '' };
-		reportError({ kind: 'error', message: thrown.message || event.message || '', stack: thrown.stack, filename: event.filename });
+		// an Error with a name and an empty message stays empty (buildReport names it); event.message is the browser's own line
+		reportError({ kind: 'error', message: thrown.name ? thrown.message : thrown.message || event.message || '', stack: thrown.stack, name: thrown.name, filename: event.filename });
 	});
 	window.addEventListener('unhandledrejection', (event) => {
 		// 54i b: constructor name + a safe JSON for a non-Error reason (the opaque iPad "Ma")

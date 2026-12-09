@@ -10,6 +10,7 @@ import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c
 import { flowViewsSnapshot } from './flowView';
 import { serializeNode, serializeEdge } from './nodesHandler';
@@ -367,6 +368,7 @@ async function writeSnapshot() {
 		graphs,
 		// 2.0-n3c: the custom node definitions the graphs run (the .tpscene's `nodeDefs`); null when none is used
 		nodeDefs: customNodeDefsSnapshot(graphs),
+		...usedNodeLibrary(graphs), // LIB-01: the library modules the instances pin
 		// 36 F10: where each graph was left in the node editor (null when never moved)
 		flowViews: flowViewsSnapshot((id) => id === SCENE_GRAPH || !!group?.getObjectByProperty?.('uuid', id)),
 		annotations: annotationsProvider ? annotationsProvider() : [],
@@ -820,6 +822,8 @@ async function applyRestore(snapshot, offer = null) {
 		animationsRestore(snapshot.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(snapshot.nodeDefs, true);
+		mergeNodeLibrary(snapshot.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
+		preloadCodeNodesFor(snapshot);
 		if (snapshot.graphs && typeof snapshot.graphs === 'object') {
 			restoreGraphs(snapshot.graphs, { views: snapshot.flowViews }); // H1 format: every graph document
 		} else if (snapshot.nodes?.length || snapshot.edges?.length) {
@@ -937,6 +941,7 @@ export function startAutosave() {
 	objectsGroup.subscribe(() => markDirty());
 	flowGraphs.subscribe(() => markDirty()); // H1: any graph document change
 	customNodeDefs.subscribe(() => markDirty()); // 2.0-n3c: a definition is saved now
+	nodeLibrary.subscribe(() => markDirty()); // LIB-01
 	// authored animation is its own uuid-keyed store, so building a movement
 	// without touching an object afterwards left nothing to trigger a save (the
 	// H12 annotations bug). This module already imports animationPreview for the

@@ -90,8 +90,7 @@ export function printLiteral(v) {
 /** The canonical stored text: LF, no BOM, one trailing newline. A module's hash is over THIS. @param {string} code */
 export const canonical = (code) => String(code).replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\n*$/, '\n');
 
-/** Cheap test, no parse: does this text claim to be a node({...}) module? @param {any} code */
-export const looksLikeNodeModule = (code) => typeof code === 'string' && /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*export\s+default\s+node\s*\(/.test(code);
+export { looksLikeNodeModule } from '../../scriptIO.js';
 
 /**
  * @typedef {{ name: string, id: string, type: string, value?: any }} ModuleSocket

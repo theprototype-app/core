@@ -25,7 +25,7 @@ import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
 import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
-import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION } from './scriptIO'; // 34 D3: a leaf
+import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
 import { findNodeDef } from './customNodes';
 import { updateSounds } from './soundRuntime';
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
@@ -3613,6 +3613,42 @@ const scriptValueMemo = new Map();
  * and which a value script has no handle on anyway).
  * @param {{name: string, type: string}} socket @param {any} raw @param {any} ctx
  */
+/** LIB-01: a node({...}) node that may not run (its library entry is missing, changed or pinned
+ * to another text; its own module does not parse) says why on its card. True = do not run it.
+ * @param {string} nodeId @param {any} data */
+function codeNodeRefused(nodeId, data) {
+	const cn = codeNode(data);
+	if (!cn || cn.ok) return false;
+	if (!cn.pending) reportScriptProblems(nodeId, [cn.reason]);
+	return true;
+}
+
+/** LIB-01 (b): one pull of a node({...}) VALUE node. Native when the instance's pinned hash is in
+ * the app's table (nodes/library/nativeTable.js), else the sandbox guest. Same coercion and
+ * harvest either way.
+ * @param {string} nodeId @param {import('./scriptIO').CodeNode} cn @param {Record<string, any>} byId
+ * @param {number} time @param {import('./scriptIO').ScriptSocket[]} outputs @param {any} ctx */
+function runCodeNodeValue(nodeId, cn, byId, time, outputs, ctx) {
+	if (!cn.ok) {
+		if (!cn.pending) reportScriptProblems(nodeId, [cn.reason]);
+		return undefined;
+	}
+	const args = codeNodeArgs(cn, byId);
+	if (!cn.native) return runScriptValue(nodeId, cn.body, args, time, outputs, scriptApi(nodeId, cn.body, 'value', ctx));
+	try {
+		const result = cn.native(args.i, args.p, { time, api: scriptApi(nodeId, '', 'value', ctx), ...SCRIPT_HELPERS });
+		/** @type {Record<string, any>} */
+		const byHandle = {};
+		if (result && typeof result === 'object') for (const s of cn.outputs) if ((s.key ?? s.name) in result) byHandle[s.name] = result[s.key ?? s.name];
+		const harvested = harvestOutputs(result && typeof result === 'object' ? byHandle : result, outputs);
+		clearScriptError(nodeId);
+		return harvested.value;
+	} catch (error) {
+		reportScriptProblems(nodeId, [String(/** @type {any} */ (error)?.message ?? error)]);
+		return undefined;
+	}
+}
+
 function scriptInputValue(socket, raw, ctx) {
 	if (socket.type !== 'object') return coerceInput(socket.type, raw);
 	const uuid = typeof raw === 'string' ? raw : null;
@@ -5326,7 +5362,15 @@ function applyAnimation(object, base, anim, time, ctx) {
 	if (anim.type === 'script') {
 		// 34 D3: declared inputs = a v2 effect — `inputs` beside `data`, linted
 		const declared = scriptInputs(data);
-		if (!declared) runScript(anim.id, data.code ?? '', object, base, data, time);
+		const cn = codeNode(data);
+		if (cn) {
+			// LIB-01: a node({...}) effect; a value node, a pending or a refused one runs nothing here
+			if (codeNodeRefused(anim.id, data) || cn.kind !== 'effect') return;
+			/** @type {Record<string, any>} */
+			const byId = {};
+			for (const socket of cn.inputs) byId[socket.name] = scriptInputValue(socket, data[socket.name] ?? socket.value, ctx);
+			runScript(anim.id, cn.body, object, base, data, time, codeNodeArgs(cn, byId), scriptApi(anim.id, cn.body, 'effect', ctx, time));
+		} else if (!declared) runScript(anim.id, data.code ?? '', object, base, data, time);
 		else {
 			/** @type {Record<string, any>} */
 			const inputs = {};
@@ -7058,6 +7102,9 @@ const RT = {
 	scheduledFireAt,
 	scriptApi,
 	scriptInputValue,
+	codeNode,
+	codeNodeRefused,
+	runCodeNodeValue,
 	scriptInputs,
 	scriptOutputs,
 	scriptValueMemo,

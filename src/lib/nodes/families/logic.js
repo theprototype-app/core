@@ -27,7 +27,10 @@ export default {
 				// its declared inputs and the synced clock, read through a handle map exactly like
 				// objectflow's. Without outputs it is an effect (applyAnimation) and has no value.
 				const outputs = rt.scriptOutputs(d);
-				if (!outputs.length) return undefined;
+				if (!outputs.length) {
+					rt.codeNodeRefused(node.id, d); // LIB-01: an instance that does not verify says why on its card
+					return undefined;
+				}
 				// one run per node per tick: the card readout, and every consumer of every
 				// handle, would otherwise each run the code again at the same instant
 				const memo = rt.scriptValueMemo.get(node.id);
@@ -36,7 +39,12 @@ export default {
 				const inputs = {};
 				for (const socket of rt.scriptInputs(d) ?? [])
 					inputs[socket.name] = rt.scriptInputValue(socket, input(socket.name, socket.value), ctx);
-				const value = rt.runScriptValue(node.id, d.code ?? '', inputs, time, outputs, rt.scriptApi(node.id, d.code ?? '', 'value', ctx));
+				// LIB-01: a node({...}) module or a library instance: native when its pinned hash is one
+				// the app knows, else the guest; the code reads inputs by name beside its params
+				const cn = rt.codeNode(d);
+				const value = cn
+					? rt.runCodeNodeValue(node.id, cn, inputs, time, outputs, ctx)
+					: rt.runScriptValue(node.id, d.code ?? '', inputs, time, outputs, rt.scriptApi(node.id, d.code ?? '', 'value', ctx));
 				if (rt.scriptValueMemo.size > 500) rt.scriptValueMemo.clear(); // deleted nodes' entries
 				rt.scriptValueMemo.set(node.id, { time, data: node.data, value });
 				return value;

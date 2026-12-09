@@ -7,24 +7,9 @@
 //     It holds no code.
 //
 // The SAVE is the authority: a peer runs the text the scene carries, never its own bundled copy.
-import { sha256HexSync } from '../../inviteCore.js';
+import { hashOf, isInstance } from './libraryState.js';
+export { hashOf, isInstance, libraryDigest, sortedLibrary, libraryInUse } from './libraryState.js';
 import { canonical, parseNodeModule } from './nodeModule.js';
-
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-/** @param {string} hex */
-function hexToBase64Url(hex) {
-	let out = '';
-	for (let i = 0; i < hex.length; i += 6) {
-		const chunk = hex.slice(i, i + 6);
-		const n = parseInt(chunk.padEnd(6, '0'), 16);
-		const chars = Math.ceil((chunk.length * 4) / 6);
-		out += (B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + B64[n & 63]).slice(0, chars);
-	}
-	return out;
-}
-
-/** The stamp of a module text (give it the canonical text). @param {string} code */
-export const hashOf = (code) => 'sha256-' + hexToBase64Url(sha256HexSync(code));
 
 /** @param {string} lib @param {string} version */
 export const useOf = (lib, version) => `${lib}@${version}`;
@@ -39,9 +24,6 @@ export function libraryEntry(text) {
 	if (!p.lib || !p.version) return { ok: false, error: 'a library module needs `lib` and `version`' };
 	return { ok: true, use: useOf(p.lib, p.version), entry: { code, hash: hashOf(code) } };
 }
-
-/** @param {any} node is this node a library INSTANCE (it pins a module, it holds no code)? */
-export const isInstance = (node) => typeof node?.data?.use === 'string' && node.data.use !== '';
 
 /** Why an entry or an instance does not run, in a person's words (the node card shows it). */
 export const EMBED_REASON = {
@@ -91,36 +73,6 @@ export function verifyEmbed(nodeLibrary, nodes) {
 		instances[n.id] = !Object.hasOwn(lib, use) ? 'missing' : entries[use] !== 'ok' ? entries[use] : lib[use].hash !== n.data.hash ? 'pin-differs' : 'ok';
 	}
 	return { entries, instances, runnable: Object.values(instances).every((v) => v === 'ok') };
-}
-
-/** The one string two peers compare in the join handshake: a digest of the sorted `use hash` lines.
- * An empty map has the digest '' (a scene without library nodes adds nothing to the handshake).
- * @param {Record<string, any> | null | undefined} nodeLibrary */
-export function libraryDigest(nodeLibrary) {
-	const keys = Object.keys(nodeLibrary ?? {}).sort();
-	if (!keys.length) return '';
-	return hashOf(keys.map((k) => k + ' ' + /** @type {any} */ (nodeLibrary)[k]?.hash).join('\n'));
-}
-
-/** The stored form of the map: sorted keys, `{ code, hash }` only (two peers write the same bytes).
- * @param {Record<string, any> | null | undefined} nodeLibrary @returns {Record<string, { code: string, hash: string }>} */
-export function sortedLibrary(nodeLibrary) {
-	/** @type {Record<string, { code: string, hash: string }>} */
-	const out = {};
-	for (const k of Object.keys(nodeLibrary ?? {}).sort()) {
-		const m = /** @type {any} */ (nodeLibrary)[k];
-		if (m && typeof m.code === 'string' && typeof m.hash === 'string') out[k] = { code: m.code, hash: m.hash };
-	}
-	return out;
-}
-
-/** Only the modules some instance uses, sorted (what a save writes).
- * @param {Record<string, any> | null | undefined} nodeLibrary @param {Iterable<any>} nodes */
-export function libraryInUse(nodeLibrary, nodes) {
-	const used = new Set();
-	for (const n of nodes) if (isInstance(n)) used.add(n.data.use);
-	const all = sortedLibrary(nodeLibrary);
-	return Object.fromEntries(Object.entries(all).filter(([k]) => used.has(k)));
 }
 
 /**

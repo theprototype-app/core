@@ -7,7 +7,7 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
-	import { gizmoStyle, gizmoSize, activeGizmoStyle, gizmoChips, setGizmoChips } from '$lib/gizmo/gizmoPrefs';
+	import { gizmoStyle, gizmoSize, gizmoHold, activeGizmoStyle, gizmoChips, setGizmoChips } from '$lib/gizmo/gizmoPrefs';
 	import { gizmoHide, setKindShown, STYLE_KINDS } from '$lib/gizmo/gizmoHide';
 
 	const STYLES = [
@@ -20,6 +20,10 @@
 		{ value: 'off', label: 'Off' },
 		{ value: 'compact', label: 'Compact' },
 		{ value: 'open', label: 'Always open' }
+	];
+	const HOLDS = [
+		{ value: 'gizmo', label: 'Gizmo menu' },
+		{ value: 'object', label: 'Object menu' }
 	];
 	const SIZES = [
 		{ value: 'S', label: 'Small' },
@@ -53,6 +57,9 @@
 	</SettingRow>
 	<SettingRow id="row-gizmo-size" label="Handle size" description="How big the gizmo draws on screen.">
 		<Segmented id="gizmo-size" label="Handle size" options={SIZES} value={$gizmoSize} onchange={(v) => gizmoSize.set(String(v))} />
+	</SettingRow>
+	<SettingRow id="row-gizmo-hold" label="Hold on gizmo centre opens" description="What a long press on the middle of the gizmo opens: the gizmo menu (orientation, lock, style, resets) or the object's own right-click menu. The gizmo menu's first row, Object, holds the object menu either way." wide>
+		<Segmented id="gizmo-hold" label="Hold on gizmo centre opens" options={HOLDS} value={$gizmoHold} onchange={(v) => gizmoHold.set(String(v))} />
 	</SettingRow>
 	<!-- 1.92 C7 (owner 2-3 Dec): the chips under the gizmo, per style and kept for this device -->
 	<SettingRow id="row-gizmo-chips" label={'Show axis and orientation chips (' + (/** @type {any} */ (NAMES)[listed] ?? listed) + ')'} description="Compact: one pill that shows the orientation and the axis lock; tap it for the full row. Styles with axis handles start Off (the handles are the locks); the Puck starts Compact." wide>

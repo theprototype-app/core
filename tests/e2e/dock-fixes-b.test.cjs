@@ -187,7 +187,7 @@ h.run(async () => {
 	await page.waitForSelector('#sidebar70', { timeout: 10000 });
 	await page.waitForTimeout(600);
 	const menuFade = await S(page, () => {
-		const n = document.getElementById('sidebar70');
+		const n = document.querySelector('#sidebar70 .side-scroll'); // menu-fade-2: the rows scroll in the area between the pinned rows
 		if (!n) return null;
 		const before = { fade: n.dataset.fadeY || '', more: n.scrollHeight - n.clientHeight };
 		n.scrollTop = n.scrollHeight;

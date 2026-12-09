@@ -14,6 +14,7 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import Toggle from '../ui/Toggle.svelte';
 	import Checkbox from '../ui/Checkbox.svelte';
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import Button from '../ui/Button.svelte';
 	import { get } from 'svelte/store';
 	import { saveOptions, saveOptionsOpen, setSaveOptions, visibleFormat, SAVE_FORMATS, EXPORT_PRESET_OPTIONS } from '$lib/saveOptions';
@@ -120,11 +121,11 @@
 				<Segmented id="tp-chats" label="Assistant and agent chats" options={CHAT_MODES} value={draft.tpChats} onchange={(v) => edit({ tpChats: /** @type {any} */ (v) })} />
 			</SettingRow>
 			{#if draft.tpChats === 'pick'}
-				<div id="tp-chats-list" class="so-pick">
+				<div id="tp-chats-list" class="so-pick" use:minimalScroll>
 					{#each deviceChats as c (c.id)}
 						<label class="so-pick-row">
 							<Checkbox id={'tp-chat-' + c.id} label={c.title} checked={draft.tpChatIds.includes(c.id)} onchange={(v) => pickChat(c.id, v)} />
-							<span>{c.title}</span>
+							<span class="so-pick-title">{c.title}</span>
 						</label>
 					{:else}
 						<p class="so-pick-empty">No Assistant chats on this device yet.</p>

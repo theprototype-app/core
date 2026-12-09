@@ -64,7 +64,7 @@ h.run(async () => {
 	h.check((await A.page.locator('#tp-chats-list').count()) === 0, 'None: no chat list shows');
 	await A.page.locator('#tp-chats-pick').click();
 	await A.page.locator('#tp-chats-list').waitFor({ timeout: 3000 });
-	const listed = await A.page.$$eval('#tp-chats-list .so-pick-row span', (els) => els.map((e) => e.textContent.trim()).sort());
+	const listed = await A.page.$$eval('#tp-chats-list .so-pick-title', (els) => els.map((e) => e.textContent.trim()).sort());
 	h.check(JSON.stringify(listed) === JSON.stringify([...TITLES].sort()), `Pick lists the device's chats (${JSON.stringify(listed)})`);
 	await A.page.locator('#tp-chat-' + IDS[1]).check({ force: true });
 	const picked = await grab(A, () => A.page.locator('#save-options-save').click());

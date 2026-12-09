@@ -32,6 +32,14 @@ describe('check:claude-size', () => {
 			fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'x'.repeat(LIMITS.root + 1));
 			fs.writeFileSync(path.join(dir, 'src/lib/CLAUDE.md'), 'x'.repeat(LIMITS.folder));
 			fs.writeFileSync(path.join(dir, 'src/lib/guidance/a.md'), 'x'.repeat(LIMITS.topic + 1));
+			fs.mkdirSync(path.join(dir, '.claude/skills/big/reference'), { recursive: true });
+			fs.mkdirSync(path.join(dir, '.claude/skills/small'), { recursive: true });
+			fs.writeFileSync(path.join(dir, '.claude/skills/big/SKILL.md'), 'x'.repeat(LIMITS.skill + 1));
+			fs.writeFileSync(
+				path.join(dir, '.claude/skills/big/reference/a.md'),
+				'x'.repeat(LIMITS.skill * 4)
+			);
+			fs.writeFileSync(path.join(dir, '.claude/skills/small/SKILL.md'), 'x'.repeat(LIMITS.skill));
 			fs.writeFileSync(
 				path.join(dir, 'src/node_modules/x/CLAUDE.md'),
 				'x'.repeat(LIMITS.folder + 1)
@@ -39,12 +47,30 @@ describe('check:claude-size', () => {
 			expect(guidanceFiles(dir)).toEqual([
 				{ file: 'CLAUDE.md', kind: 'root' },
 				{ file: 'src/lib/CLAUDE.md', kind: 'folder' },
-				{ file: 'src/lib/guidance/a.md', kind: 'topic' }
+				{ file: 'src/lib/guidance/a.md', kind: 'topic' },
+				{ file: '.claude/skills/big/SKILL.md', kind: 'skill' },
+				{ file: '.claude/skills/small/SKILL.md', kind: 'skill' }
 			]);
-			expect(measure(dir).map((r) => r.over)).toEqual([true, false, true]);
+			expect(measure(dir).map((r) => r.over)).toEqual([true, false, true, true, false]);
 		} finally {
 			fs.rmSync(dir, { recursive: true, force: true });
 		}
+	});
+	it('a skill is at most 16,000 bytes and names every file in its reference folder', () => {
+		expect(LIMITS.skill).toBe(16000);
+		const skills = measure().filter((r) => r.kind === 'skill');
+		expect(skills.length).toBeGreaterThanOrEqual(2);
+		const unnamed = [];
+		for (const { file } of skills) {
+			const dir = path.dirname(root + file);
+			const text = fs.readFileSync(root + file, 'utf8');
+			const ref = path.join(dir, 'reference');
+			if (!fs.existsSync(ref)) continue;
+			for (const n of fs.readdirSync(ref)) {
+				if (!text.includes('`reference/' + n + '`')) unnamed.push(file + ' -> reference/' + n);
+			}
+		}
+		expect(unnamed, 'name the reference file in its SKILL.md, with when to read it').toEqual([]);
 	});
 	it('every folder CLAUDE.md and every topic file is named in the root area map', () => {
 		const text = fs.readFileSync(root + 'CLAUDE.md', 'utf8');

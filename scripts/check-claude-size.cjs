@@ -18,12 +18,14 @@ const ROOT = path.resolve(__dirname, '..');
 const LIMITS = {
 	root: 40000, // CLAUDE.md: always loaded
 	folder: 24000, // <folder>/CLAUDE.md: loaded with the folder
-	topic: 48000 // src/lib/guidance/<topic>.md: read one entry at a time
+	topic: 48000, // src/lib/guidance/<topic>.md: read one entry at a time
+	skill: 16000 // .claude/skills/<name>/SKILL.md: loads whole when the skill is invoked (detail goes in its reference/ files)
 };
 
 const WALK = ['src', 'tests', 'tools', 'scripts', 'static', 'docs'];
 const SKIP = new Set(['node_modules', '.svelte-kit', 'build', 'dist', '.git']);
 const TOPICS = 'src/lib/guidance';
+const SKILLS = '.claude/skills';
 
 /** @param {string} dir absolute @param {string[]} out */
 function walk(dir, out) {
@@ -40,9 +42,9 @@ function walk(dir, out) {
 	}
 }
 
-/** every guidance file under `root` @param {string} [root] @returns {{file: string, kind: 'root'|'folder'|'topic'}[]} */
+/** every guidance file under `root` @param {string} [root] @returns {{file: string, kind: 'root'|'folder'|'topic'|'skill'}[]} */
 function guidanceFiles(root = ROOT) {
-	/** @type {{file: string, kind: 'root'|'folder'|'topic'}[]} */
+	/** @type {{file: string, kind: 'root'|'folder'|'topic'|'skill'}[]} */
 	const out = [];
 	if (fs.existsSync(path.join(root, 'CLAUDE.md'))) out.push({ file: 'CLAUDE.md', kind: 'root' });
 	/** @type {string[]} */
@@ -54,6 +56,13 @@ function guidanceFiles(root = ROOT) {
 	if (fs.existsSync(topics)) {
 		for (const n of fs.readdirSync(topics).sort()) {
 			if (n.endsWith('.md')) out.push({ file: `${TOPICS}/${n}`, kind: 'topic' });
+		}
+	}
+	const skills = path.join(root, SKILLS);
+	if (fs.existsSync(skills)) {
+		for (const n of fs.readdirSync(skills).sort()) {
+			if (fs.existsSync(path.join(skills, n, 'SKILL.md')))
+				out.push({ file: `${SKILLS}/${n}/SKILL.md`, kind: 'skill' });
 		}
 	}
 	return out;
@@ -78,7 +87,9 @@ if (require.main === module) {
 		const fix =
 			r.kind === 'root'
 				? 'move the new text to its area file (see "Area map" in CLAUDE.md)'
-				: 'split it by topic and add the new file to the area map';
+				: r.kind === 'skill'
+					? 'keep the checklist in SKILL.md and move the detail to a file in its reference/ folder'
+					: 'split it by topic and add the new file to the area map';
 		console.error(`${r.file} is ${r.bytes} bytes, over its limit of ${r.limit}: ${fix}`);
 	}
 	if (over.length) process.exit(1);

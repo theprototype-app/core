@@ -480,7 +480,7 @@ h.run(async () => {
 	await addBox(A); // a real edit, so only the SETTING can be what stops the publish
 	const sandboxBefore = (await historyOf(A, 'Sandbox')).length;
 	await A.page.evaluate(() => window.__tp.test.v1.levels.travelToScene('Arena'));
-	await h.eventually(() => childUuids(A), (u) => u.length === 1, 'travelled away from Sandbox');
+	await h.eventually(() => childUuids(A), (u) => u.length === 4, 'travelled away from Sandbox');
 	h.check(
 		(await historyOf(A, 'Sandbox')).length === sandboxBefore,
 		`at keep-0 the travel-away auto-save publishes NOTHING (${sandboxBefore} → ${(await historyOf(A, 'Sandbox')).length})`
@@ -491,7 +491,7 @@ h.run(async () => {
 	await addBox(A);
 	await A.page.evaluate(() => window.__tp.test.v1.projectManifest.keepVersionsSetting.set(10));
 	await A.page.evaluate(() => window.__tp.test.v1.levels.travelToScene('Arena'));
-	await h.eventually(() => childUuids(A), (u) => u.length === 1, 'left Sandbox again, setting restored');
+	await h.eventually(() => childUuids(A), (u) => u.length === 4, 'left Sandbox again, setting restored');
 	h.check(
 		(await historyOf(A, 'Sandbox')).length === sandboxBefore + 1,
 		`COUNTERFACTUAL: the identical departure with the setting on DOES publish (${(await historyOf(A, 'Sandbox')).length})`

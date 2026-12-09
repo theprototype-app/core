@@ -1,8 +1,11 @@
 // Roadmap 107 T0 — the connector's tool FAMILIES as the tab needs them: family → action → the app's own tool.
 // The claude.ai connector lists `set_look {action: "material"}` where the app answers `set_material`
-// (tools/agent/src/catalog.js CONNECTOR_FAMILIES groups them, the Worker turns a call back), so the help answer
-// (toolHelp.js) must know the same table to be asked the way the listing is written. A COPY, kept in step by
-// tests/unit/toolHelp.test.js (the published agent package cannot import the app, nor the app the package).
+// (the Worker turns a call back), so the help answer (toolHelp.js) is asked the way the listing is written.
+// 2.0 AGEN-40: THIS IS THE ONE TABLE. The app owns the tools, so it owns which action runs which tool: the catalog
+// generator (scripts/agent-tool-catalog.cjs) reads FAMILY_ACTIONS + FAMILY_BATCH and writes them into
+// tools/agent/catalog.json (connector.families, connector.batch), where the agent package and the Worker read them.
+// A new action is written here, once; a family's title and summary are the package's (catalog.js FAMILY_TEXT).
+// The order of a family's actions is the listing's order, and a tool with two actions is said by its first.
 // Imports NOTHING.
 
 /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */
@@ -54,6 +57,10 @@ export const FAMILY_ACTIONS = Object.freeze({
 	// 107b-timeline
 	timeline: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
 });
+
+/** family → the key of its BATCH (called as `{<key>: [...]}` with no action; mcp-shapes). The key is in FAMILY_ACTIONS
+ * too, as the action that names the batch tool. @type {Readonly<Record<string, string>>} */
+export const FAMILY_BATCH = Object.freeze({ create_shape: 'shapes' });
 
 // result-hints-profile (7 Dec 2026): THE CALLER'S TOOL LIST, for the hints a tool's ANSWER carries. The agent package
 // lists a short profile (`--tools basic`, `--tools compact`) and tells its page once at connect which names it listed

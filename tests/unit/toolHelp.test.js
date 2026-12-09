@@ -3,11 +3,11 @@
 // shortens; and the two copies the app keeps of tables that live in the agent package.
 import { describe, it, expect } from 'vitest';
 import { toolHelp, registerHelpTools, helpTools } from '../../src/lib/agent/toolHelp.js';
-import { FAMILY_ACTIONS } from '../../src/lib/agent/toolFamilies.js';
+import { FAMILY_ACTIONS, FAMILY_BATCH } from '../../src/lib/agent/toolFamilies.js';
 import { BRIDGE_HELP } from '../../src/lib/connector/bridgeHelp.js';
 import { WHAT_CAN_YOU_DO_SCHEMA } from '../../src/lib/agent/voiceHelp.js';
 import { helpHint, BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from '../../src/lib/connector/dispatcher.js';
-import { CONNECTOR_FAMILIES, HELPED, sayToolNames, familyNames, actionTier } from '../../tools/agent/src/catalog.js';
+import { CONNECTOR_FAMILIES, familyTable, HELPED, sayToolNames, familyNames, actionDetailLevel } from '../../tools/agent/src/catalog.js';
 import { bridgeTools, connectorOnlyTools } from '../../tools/agent/src/mcpTools.js';
 import { DESCRIBED_ACTIONS } from '../../tools/agent/src/listingBriefs.js';
 import { validateArgs } from '../../src/lib/connector/argsSchema.js';
@@ -23,9 +23,18 @@ const tools = [
 ];
 
 describe('toolHelp (107 T0)', () => {
-	it('the family table is the agent package\'s, action for action', () => {
+	it('AGEN-40: the app owns the family table; the committed catalog and the agent package read it, action for action and in order', () => {
+		const names = new Set(catalogJson.tools.map((t) => t.name));
+		const mine = Object.fromEntries(Object.entries(FAMILY_ACTIONS).map(([family, actions]) => [family, Object.fromEntries(Object.entries(actions).filter(([, tool]) => names.has(tool)))]));
+		expect(JSON.stringify(catalogJson.connector.families)).toBe(JSON.stringify(mine));
+		expect(catalogJson.connector.batch).toEqual(FAMILY_BATCH);
 		const theirs = Object.fromEntries(Object.entries(CONNECTOR_FAMILIES).map(([family, f]) => [family, { ...f.actions, ...(f.batch ? { [f.batch.key]: f.batch.tool } : {}) }]));
-		expect(FAMILY_ACTIONS).toEqual(theirs);
+		expect(JSON.stringify(theirs)).toBe(JSON.stringify(catalogJson.connector.families));
+		expect(CONNECTOR_FAMILIES.create_shape.batch).toEqual({ key: 'shapes', tool: 'create_shapes' });
+		expect('shapes' in CONNECTOR_FAMILIES.create_shape.actions).toBe(false);
+		// the package writes a family's words only: no action table of its own
+		expect(familyTable({ hud: { list: 'list_hud' } }).hud).toMatchObject({ title: 'Game HUD', actions: { list: 'list_hud' } });
+		expect(() => familyTable({ no_such_family: { a: 'b' } })).toThrow(/no title and summary/);
 	});
 
 	it('the dispatcher\'s own tools the listing shortens keep their full text in the app, word for word', () => {
@@ -40,7 +49,7 @@ describe('toolHelp (107 T0)', () => {
 	it('107b-tier3: every third-tier action (no fields in the listing) answers its whole schema in one help call', () => {
 		const fine = catalogJson.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
 		const byName = new Map(catalogJson.tools.map((t) => [t.name, t]));
-		const tier3 = Object.entries(catalogJson.connector.families).flatMap(([family, actions]) => Object.entries(actions).filter(([, tool]) => byName.has(tool) && actionTier(byName.get(tool)) === 3).map(([action, tool]) => [family, action, tool]));
+		const tier3 = Object.entries(catalogJson.connector.families).flatMap(([family, actions]) => Object.entries(actions).filter(([, tool]) => byName.has(tool) && actionDetailLevel(byName.get(tool)) === 3).map(([action, tool]) => [family, action, tool]));
 		expect(tier3.length).toBeGreaterThan(10);
 		for (const [family, action, tool] of tier3) {
 			const listed = catalogJson.connector.tools.find((t) => t.name === family).inputSchema.properties[action];

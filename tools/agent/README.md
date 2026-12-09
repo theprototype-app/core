@@ -281,6 +281,21 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 - `chat.js` — the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
 - `repl.js` + `llmClient.js` — the REPL driver (terminal + app messages, one transcript, SSE).
 
+## What a call needs from the person
+
+`catalog.json` carries two tables beside the tools, generated from the app:
+
+- `permission`: a tool with no row is **free** (it runs, and can be undone). **ask once** = the person answers one
+  question on their own screen, per app. **prepare only** = the call only prepares; nothing changes until the person
+  presses. A tool whose calls differ has `{default, cases}`, each case in words. There is no tool for sign-in, account,
+  consent answers, connected apps or payment.
+- `audience`: a tool with no row is for everyone. `agent page` = only an agent's own page answers it; `local` = this
+  CLI's own.
+
+`permissionOf(catalog, name, action)` and `audienceOf(catalog, name)` (`src/connectorCalls.js`) read them; a family is
+asked with its action, e.g. `permissionOf(catalog, 'set_look', 'quality')` is `ask once`. The tables describe what
+the app does; the app itself asks the question.
+
 ## Tests
 
 ```

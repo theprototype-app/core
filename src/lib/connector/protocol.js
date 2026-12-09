@@ -1,5 +1,5 @@
-// Roadmap 86 B1/B5 — THE TAB'S HALF OF THE CLAUDE CONNECTOR WIRE. Imports NOTHING (the unit layer's
-// entry rule): the frames the person's own tab exchanges with its Durable Object relay, the close
+// Roadmap 86 B1/B5 — THE TAB'S HALF OF THE CLAUDE CONNECTOR WIRE. Imports only agent/toolMarks.js, which imports
+// nothing (the unit layer's entry rule): the frames the person's own tab exchanges with its Durable Object relay, the close
 // codes, the size caps, and which tools a relayed call may name. The contract is 86-a's
 // `worker-mcp/PROTOCOL.md` (cloud repo) § 1 — the shape 86-b proposed (QUESTIONS-86-b Q1) with 86-a's
 // seven deltas (QUESTIONS-86-a A1): exact ping text, `replaces` on pair, `connections`, `scope` +
@@ -10,6 +10,7 @@
 // Every frame is one JSON object. Nothing here trusts a frame: `parseFrame` answers null for
 // anything that is not exactly one of the shapes below, and a call's ARGS are validated later
 // against the tool's own schema (argsSchema.js) — the same schema a local agent reads.
+import { tabRefuses } from '../agent/toolMarks.js';
 
 /** the wire version the tab speaks (`hello.v`) */
 export const CONNECTOR_PROTOCOL = 1;
@@ -78,7 +79,9 @@ export const BRIDGE_TOOLS = /** @type {const} */ (['status', 'screenshot', 'wait
  */
 // 67: the agent-page panel tools are the bridge's own (an agent builds a tool panel for a person); the connector reaches
 // the person's panels through show {action: panels | panel} instead
-export const CONNECTOR_BLOCKED_TOOLS = new Set(['install_modules', 'pending_offers', 'accept_offer', 'leave', 'connect', 'import_model', 'import_file', 'playtest', 'open_panel', 'update_panel', 'close_panel', 'list_panels']);
+// 2.0 AGEN-42: the names are written once, as each tool's audience (agent/toolMarks.js TOOL_AUDIENCE); this is that
+// table's `agent page` and `local` rows, less the one the tab's own list decides (generate_mesh)
+export const CONNECTOR_BLOCKED_TOOLS = new Set(tabRefuses());
 
 /** the wait_for_edit cap a connector call may ask for (the bridge's own) */
 export const MAX_WAIT_MS = 120 * 1000;

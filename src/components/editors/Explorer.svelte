@@ -1674,6 +1674,17 @@
 		document.querySelector(`[data-card-id="${card.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 
+	/** 199-int: the Scene list is computed 400 ms after a change (sceneAssets.js), so a chat just saved,
+	 *  or an Explorer just opened by the toast's Show, has no card yet: wait up to 3 s before giving up */
+	async function revealSceneCardWhenListed(id: string) {
+		for (let i = 0; i < 30; i++) {
+			const card = get(sceneAssets).find((a: any) => a.id === id);
+			if (card) return revealSceneCard(card);
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		showToast('That file is no longer in your library');
+	}
+
 	// loose-scenes fix (bug 2a): Reveal, asked for from the import-duplicates modal.
 	// A request store rather than a callback because the asker lives at the App root
 	// and this component may not even be mounted; the id is CLEARED on the way through
@@ -1690,6 +1701,7 @@
 			if (item) void revealItem(item);
 			else if (folder) void revealFolder(folder);
 			else if (sceneCard) void revealSceneCard(sceneCard);
+			else if (String(id).startsWith('chat:')) void revealSceneCardWhenListed(id);
 			else showToast('That file is no longer in your library');
 		});
 	});

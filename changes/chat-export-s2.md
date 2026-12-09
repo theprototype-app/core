@@ -1,1 +1,1 @@
-Save options now has "Assistant and agent chats" under "A project (.tp) includes": None (the default), Pick or All. The chats kept on this device (History) go into the .tp as chats/<id>.tpchat files, and project.json lists them and says how many it left out.
+- **Assistant chats in a project file**: Save options has a new row under "A project (.tp) includes": "Assistant and agent chats" with None (the default), Pick and All. Chats kept on this device (History) then travel in the .tp as chat files, and the file says how many it left out.

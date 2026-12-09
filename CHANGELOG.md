@@ -6,6 +6,19 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.99.1 — Gizmo hold setting, a calmer app menu
+
+### Gizmo and object menus
+- **Gizmo menu**: a new first row, Object, opens the object's own menu (the same rows as a right-click, Drop to ground included). Drop to ground is also a row beside Reset rotation and Reset scale, one undo step for the whole selection.
+- **Hold on gizmo centre opens** (Settings > Scene > Gizmo): choose what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.
+- **Object menu**: Edit mesh, Edit shader, Edit spline, Sculpt, Add note and Add decal here now sit together in a new "Edit & add" submenu, with the same names, so search still finds each. Release and Keep holding are gone (deselecting an object already lets go; the "Still editing?" toast keeps its own buttons).
+
+### App menu
+- **Pinned Search and Settings rows**: the main menu's Search row and Settings row now stay fixed while the list scrolls between them. Rows slide under them, the fade at each edge matches the panel in every theme, a thin line shows only while rows are scrolled under a pinned row, section labels stay at the top while their rows scroll, and Up and Down arrows reach the pinned rows too.
+
+### Updates
+- **One automatic reload after an update**: a tab left open across an update now reloads itself once when a new part of the app fails to load and nothing is unsaved. With unsaved changes it keeps the "A new version is ready" card, so nothing is lost.
+
 ## 1.99.0 — A menu on every chat, chats in project files
 
 ### Chat

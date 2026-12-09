@@ -4747,7 +4747,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   1728.7, editor 2619.0. TRAP for tests: hold or fail a chunk with CDP `Fetch`, not `page.route`. Suites: e2e
   `lazy-ui-held`, `gizmo-orientations` B0 (the first press after the first selection); vitest `playGuestLoad`.
   · STALE DEPLOY (1.92): `chunkReload.noteStaleCode` uses `showInfoToast('stale-code', ...)`, a sticky card outside the
-  3-card cap, once per page, NEVER an automatic reload. `diagnostics.toastsUncaught` gives a chunk-load failure
+  3-card cap, once per page. 1.99.1 (T99-5): a stale chunk reloads the tab ONCE per session (sessionStorage
+  `tp-stale-auto-reload`) only when autosave `isDirty()` is false (App.svelte `setReloadGuard`; no guard wired = never
+  reloads); with unsaved changes it stays the sticky card. Debug: `chunkReloadDebug.autoReloads` / `autoSkip`. A suite
+  that expects "the page never reloads by itself" sets sessionStorage `tp-stale-auto-reload=1` first. `diagnostics.toastsUncaught` gives a chunk-load failure
   (`CHUNK_LOAD_RE`) no error card; the error report still files it.
   · 110-boot-diet (1.92): play 1732.5 -> 1728.3 KB, editor 2626.8 -> 2622.8 KB via the meshPartsBase, chipDock and
   photoWire splits; no line raised.

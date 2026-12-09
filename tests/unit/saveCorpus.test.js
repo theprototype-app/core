@@ -17,6 +17,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { openPayload, isSessionPayload } from '../../src/lib/format/open.js';
 import { upgradePayload, payloadMinor, UPGRADE_STEPS, SESSION_FORMAT, SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
 import { CORE_NODE_VERSIONS } from '../../src/lib/nodes/nodeVersions.js';
+import { blockColliderHint } from '../../src/lib/format/sceneSteps.js';
 
 const TESTS = fileURLToPath(new URL('..', import.meta.url));
 const TABLE = join(TESTS, 'fixtures', 'saves', 'corpus.json');
@@ -41,6 +42,13 @@ const FILES = [...BUILTIN, ...FIXTURES];
 /** the file's session.json text @param {string} file */
 const sessionText = (file) => strFromU8(unzipSync(readFileSync(file), { filter: (f) => f.name === 'session.json' })['session.json']);
 const graphNodes = (p) => Object.values(p.graphs && typeof p.graphs === 'object' ? p.graphs : {}).reduce((n, g) => n + (g?.nodes?.length ?? 0), 0);
+/** every node of every object row (children included) */
+const objectNodes = (p) => {
+	const out = [];
+	const walk = (node) => node && typeof node === 'object' && (out.push(node), (node.children ?? []).forEach(walk));
+	p.objects.forEach((row) => walk(row?.object));
+	return out;
+};
 const mainLinks = (p) => (p.graphs?.scene?.nodes ?? []).filter((n) => n?.data?.main).map((n) => n.id);
 
 /**
@@ -78,7 +86,14 @@ const NEWEST_SHAPE = [
 				})
 			);
 		}
-	]
+	],
+	['U03: no spot light keeps an aim point', (p) => !objectNodes(p).some((n) => n.type === 'SpotLight' && Array.isArray(n.userData?.spotTarget))],
+	[
+		'U04: every animation is a clip set whose tracks hold keys',
+		(p) => Object.values(p.animations ?? {}).every((set) => !set || (set.clips && Object.values(set.clips).every((clip) => (clip?.tracks ?? []).every((t) => Array.isArray(t.keys)))))
+	],
+	['U05: the file says whether the default walker is on', (p) => typeof p.physics?.play?.walker === 'boolean'],
+	['U06: no collider is left to an object\'s name', (p) => payloadMinor(p) >= 7 || objectNodes(p).every((n) => blockColliderHint(n) === null)]
 ];
 
 /** @type {Record<string, any>} */

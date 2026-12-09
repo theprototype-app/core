@@ -105,9 +105,23 @@ const kinds = (page) =>
 		return out;
 	});
 /** enter Play, let the player settle, read the eye and who drives it, leave Play */
-async function playEye(page) {
+async function playEye(page, walker = false) {
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await page.waitForTimeout(2500);
+	// a walker that is expected takes a moment to take the player over on a busy machine: wait for it (15 s at most)
+	if (walker)
+		await page
+			.waitForFunction(
+				() => {
+					let ctrl;
+					window.__tp.test.v1.charController?.charControl?.subscribe((v) => (ctrl = v))();
+					return ctrl?.sourceNodeId === 'default';
+				},
+				null,
+				{ timeout: 15000 }
+			)
+			.then(() => page.waitForTimeout(1500))
+			.catch(() => {});
 	const eye = await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		let cam, ctrl;
@@ -123,8 +137,9 @@ async function playEye(page) {
 
 /** the aim point each old spot of the fixture kept (tests/fixtures/scene-steps/make.mjs) */
 const AIMS = { Spot: [2, 0, -2], 'Rig spot': [-1, 0, 4], 'Down spot': [0, 0, 0] };
-/** the collider kind per object of the blocks fixture, left to right, as the NAME rule gave it before 2.0 */
-const KINDS = ['Wedge:hull', 'Stairs:hull', 'Arch:trimesh', 'Corner:trimesh', 'Arch:trimesh', 'Wedge:box', 'Arch:sphere', 'Gate:null', 'Corner:trimesh', 'Yard:null', 'Stairs:hull'];
+/** the collider kind per object of the blocks fixture, left to right (the Yard group stands at 0, its Stairs follow it),
+ * as the NAME rule gave it before 2.0 */
+const KINDS = ['Wedge:hull', 'Yard:null', 'Stairs:hull', 'Stairs:hull', 'Arch:trimesh', 'Corner:trimesh', 'Arch:trimesh', 'Wedge:box', 'Arch:sphere', 'Gate:null', 'Corner:trimesh'];
 const aimsOk = (ls, tol = 1e-3) => Object.entries(AIMS).every(([name, point]) => ls[name] && Math.abs(dot(ls[name].forward, norm(sub(point, ls[name].pos))) - 1) < tol);
 
 h.run(async () => {
@@ -211,7 +226,7 @@ h.run(async () => {
 	// the person turns it on, then off: a boolean both ways
 	await p.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { walker: true } }));
 	h.check((await play(p))?.walker === true, '3.6 switched on: true');
-	const eyeOn = await playEye(p);
+	const eyeOn = await playEye(p, true);
 	h.check(eyeOn.from === 'default', `3.7 Play: now the default walker drives the player (${eyeOn.from})`);
 	saved.walkOn = await save(p, 'walk-on');
 	h.check(saved.walkOn.physics?.play?.walker === true, '3.8 the save says walker: true');
@@ -264,7 +279,7 @@ h.run(async () => {
 	const walk = (n) => (hints.push(n.name + ':' + (n.userData?.colliderHint ?? '-')), (n.children ?? []).forEach(walk));
 	[...saved.blocks.objects].sort((a, b) => a.object.matrix[12] - b.object.matrix[12]).forEach((r) => walk(r.object));
 	h.check(
-		JSON.stringify(hints) === JSON.stringify(['Wedge:hull', 'Stairs:hull', 'Arch:trimesh', 'Corner:trimesh', 'Arch:trimesh', 'Wedge:box', 'Arch:-', 'Gate:-', 'Corner:trimesh', 'Yard:-', 'Stairs:hull']),
+		JSON.stringify(hints) === JSON.stringify(['Wedge:hull', 'Yard:-', 'Stairs:hull', 'Stairs:hull', 'Arch:trimesh', 'Corner:trimesh', 'Arch:trimesh', 'Wedge:box', 'Arch:-', 'Gate:-', 'Corner:trimesh']),
 		`4.3 the save carries the hint on each block (${hints.join(' ')})`
 	);
 	h.check((await openPayload(p, saved.blocks)) === null && JSON.stringify(await kinds(p)) === JSON.stringify(KINDS), '4.4 save, open again: the same colliders');
@@ -297,7 +312,7 @@ h.run(async () => {
 		o.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
 		await o.goto(OLD, { waitUntil: 'domcontentloaded', timeout: 120000 });
 		await o.waitForFunction(() => !!window.__tp?.test?.v1?.sessions && !!window.__tp.test.v1.objectsGroup, null, { timeout: 120000 });
-		const app = await o.evaluate(() => document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null);
+		const app = await o.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('version').appVersion ?? null);
 		console.log('older release:', app);
 
 		h.check((await openPayload(o, saved.spot)) === null, `5.1 ${app} opens the spot file this build saves without an error`);
@@ -324,9 +339,11 @@ h.run(async () => {
 		h.check(eyeOld.y !== null && eyeNew.y !== null && Math.abs(eyeOld.y - eyeNew.y) < 0.01, `5.12 Play in the original file starts at the same eye height in both builds (${app} ${eyeOld.y?.toFixed(3)}, this build ${eyeNew.y?.toFixed(3)})`);
 		h.check(Math.abs(eyeOldSaved.y - eyeNew.y) < 0.01, `5.13 and in the file this build saved (${eyeOldSaved.y?.toFixed(3)})`);
 		h.check((await openPayload(o, saved.walkOn)) === null && (await play(o))?.walker === true, `5.14 ${app} opens the walker-on file with the walker on`);
-		const eyeOldOn = await playEye(o);
-		h.check(eyeOldOn.from === 'default' && Math.abs(eyeOldOn.y - eyeOn.y) < 0.03, `5.15 Play there: the default walker drives the player, the eye where this build has it (${eyeOldOn.from}, ${eyeOldOn.y?.toFixed(3)} / ${eyeOn.y?.toFixed(3)})`);
-
+		// the default walker by `play.walker` shipped in 1.97: a build before it keeps the key and has no walker to compare
+		const knowsWalker = await o.evaluate(() => /walker/.test(String(window.__tp.test.v1.scenePhysics.normalizeScenePhysics)));
+		const eyeOldOn = await playEye(o, knowsWalker);
+		if (knowsWalker) h.check(eyeOldOn.from === 'default' && Math.abs(eyeOldOn.y - eyeOn.y) < 0.03, `5.15 Play there: the default walker drives the player, the eye where this build has it (${eyeOldOn.from}, ${eyeOldOn.y?.toFixed(3)} / ${eyeOn.y?.toFixed(3)})`);
+		else h.check(eyeOldOn.from !== 'default' && Math.abs(eyeOldOn.y - eyeNew.y) < 0.01, `5.15 ${app} has no default walker (it shipped in 1.97): Play there stays the eye-height pin it always was (${eyeOldOn.from}, ${eyeOldOn.y?.toFixed(3)})`);
 		h.check((await openPayload(o, saved.blocks)) === null, `5.16 ${app} opens the blocks file`);
 		await h.eventually(() => count(o), (n) => n === 10, '5.17 with its 10 objects', 30000);
 		const oks = await kinds(o);

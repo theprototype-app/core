@@ -77,9 +77,10 @@ describe('lazyOnce: a lazy module, kept once loaded', () => {
 describe('peerHandler routes the confirm relay through it', () => {
 	const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 	it('agentconfirmreq / agentconfirmans go to the kept confirmGate module, never a fresh import per message', () => {
-		const at = src.indexOf("data.type == 'agentconfirmreq' || data.type == 'agentconfirmans'");
+		const at = src.indexOf('\tagentconfirmreq(self, conn, data, dispatch) {');
 		expect(at).toBeGreaterThan(0);
-		const branch = src.slice(at, src.indexOf('} else if', at + 10));
+		const branch = src.slice(at, src.indexOf('\n\t},', at));
+		expect(src).toContain('\tagentconfirmans(self, conn, data, dispatch) {\n\t\tAPPLY.agentconfirmreq(self, conn, data, dispatch);\n\t},');
 		expect(branch).toMatch(/confirmRelay\(\s*\(m\)\s*=>\s*m\.handleConfirmRelay\(from, data\)\s*\)/);
 		expect(branch).not.toMatch(/import\(/);
 		expect(src).toMatch(/const confirmRelay = lazyOnce\(\(\) => import\('\$lib\/agent\/confirmGate\.js'\)\)/);

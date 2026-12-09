@@ -35,6 +35,14 @@ describe('wire registry', () => {
 		expect(types.filter((t) => WIRE[t].layer === 'gone')).toEqual(['map', 'materials']);
 	});
 
+	test('every dispatched row has ONE applier and every applier a row, in the same order', () => {
+		expect(appliers()).toEqual(dispatchedTypes());
+		// the dispatcher looks the applier up by type and counts a type it does not know; no branch chain is left
+		expect(handler).toContain("const apply = Object.prototype.hasOwnProperty.call(APPLY, data.type) ? APPLY[data.type] : null;");
+		expect(handler).toContain("else {\n\t\t\t\t\t// 27-A");
+		expect(handler.match(/else if ?\(data\.type ==/g)).toBe(null);
+	});
+
 	test('every gate column equals the 1.99 table', () => {
 		const now = gateTable({ validators: VALIDATORS, appliers: appliers() ?? dispatchedTypes() });
 		const differs = [];

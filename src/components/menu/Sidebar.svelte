@@ -739,9 +739,11 @@
 		flex: 0 0 auto;
 		border-top-color: transparent;
 	}
-	.app-sidebar.split:has(> .side-scroll[data-fade-y='start'], > .side-scroll[data-fade-y='both']) .side-top,
-	.app-sidebar.split:has(> .side-scroll[data-fade-y='end'], > .side-scroll[data-fade-y='both']) .side-foot {
-		border-color: var(--border);
+	.app-sidebar.split:global(:has(> .side-scroll[data-fade-y='end'], > .side-scroll[data-fade-y='both'])) .side-foot {
+		border-top-color: var(--border);
+	}
+	.app-sidebar.split:global(:has(> .side-scroll[data-fade-y='start'], > .side-scroll[data-fade-y='both'])) .side-top {
+		border-bottom-color: var(--border);
 	}
 	.side-version {
 		flex: 0 0 auto;

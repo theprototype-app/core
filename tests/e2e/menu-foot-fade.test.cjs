@@ -82,11 +82,11 @@ async function judge(page, name, overflows, touch) {
 		h.check(a.more <= 1 && a.fade === '' && a.mask === '', `${name}: the list fits -> no fade, no mask (${a.fade}, ${a.mask.slice(0, 40)})`);
 		return;
 	}
-	h.check(a.more > 1 && a.fade === 'end' && a.mask.includes('to bottom') && !a.mask.includes('transparent,'), `${name}: at the top only the bottom edge fades (${a.fade}: ${a.mask.slice(0, 80)})`);
-	h.check(/0, 0, 0, 0\)|transparent/.test(a.topLine) && /0, 0, 0, 0\)|transparent/.test(a.footLine) === false, `${name}: hairline only above the footer while rows are under it (top ${a.topLine}, foot ${a.footLine})`);
+	h.check(a.more > 1 && a.fade === 'end' && a.mask.startsWith('linear-gradient(rgb(0, 0, 0)'), `${name}: at the top only the bottom edge fades (${a.fade}: ${a.mask.slice(0, 80)})`);
+	h.check(a.topLine === 'rgba(0, 0, 0, 0)' && a.footLine !== 'rgba(0, 0, 0, 0)', `${name}: hairline only above the footer while rows are under it (top ${a.topLine}, foot ${a.footLine})`);
 	await scrollBy(page, touch, 120);
 	const b = await snap(page);
-	h.check(b.st > 0 && b.more - b.st > 1 && b.fade === 'both' && b.mask.includes('transparent'), `${name}: mid-scroll fades both edges (${b.fade}, st ${b.st})`);
+	h.check(b.st > 0 && b.more - b.st > 1 && b.fade === 'both' && b.mask.startsWith('linear-gradient(rgba(0, 0, 0, 0)'), `${name}: mid-scroll fades both edges (${b.fade}, st ${b.st})`);
 	await scrollBy(page, touch, 4000);
 	const c = await snap(page);
 	h.check(c.fade === 'start' && c.mask.includes('to top'), `${name}: scrolled to the end only the top edge fades (${c.fade}: ${c.mask.slice(0, 60)})`);

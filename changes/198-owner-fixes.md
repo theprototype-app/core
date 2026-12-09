@@ -1,0 +1,2 @@
+- **Proximity in an object's own graph**: with nothing wired into `a`, it now measures from that object (before, `to: player` was never true). Run inspection calls a value node a value node instead of asking it for an event source.
+- **Error reports**: errors from automated test browsers no longer count as production errors, and a report whose message says nothing now carries the error's name and the first place in the app it came from.

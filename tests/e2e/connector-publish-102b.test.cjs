@@ -5,7 +5,7 @@
 //   2. show {publish} fills title / summary / tags and opens Publish / Export on the Publish tab; visibility and
 //      licence are ignored and named; the draft carries the app's name; a read-scoped link may not fill
 //   3. THE PROOF ROW: the connector cannot publish or unpublish: tools named publish / unpublish / republish are
-//      unknown, show {panel: "Publish"} stays refused (deny-list), and the stand-in tab was never pressed
+//      unknown, show {panel: "Publish"} only opens the prepared form (2.0: prepare-only), and the stand-in tab was never pressed
 //   4. back closes the form and forgets the draft
 //   102b-publish-2 (claude:9): 2 also proves FIRST USE ASKS (the panel kind's Always / This time / No; nothing opens
 //   before the answer); 5 NO ACCIDENTAL PRESS: after the app's open / fill the Publish button does not hold the focus,
@@ -110,7 +110,8 @@ h.run(async () => {
 		h.check(!!err(r) && !res(r).ok, '3 tool "' + name + '" does not exist (' + short(r) + ')');
 	}
 	const p3 = await call('show', { action: 'panel', name: 'Publish' });
-	h.check(/publish/i.test(err(p3)), '3 show panel "Publish" stays refused (deny-list) (' + short(p3) + ')');
+	// 2.0 EDIT-07: Publish / Export is a prepare-only window by its panel name: the same prepared form, nothing pressed
+	h.check(!err(p3) && res(p3).prepareOnly === true && (await stores()).presses === 0, '3 show panel "Publish" is prepare-only: the form is the person\'s, nothing was pressed (' + short(p3) + ')');
 	const u3 = await call('show', { action: 'publish', unpublish: true, publish: true });
 	h.check(short(res(u3).ignored) === '["publish","unpublish"]' && (await stores()).presses === 0, '3 publish / unpublish fields are ignored, never acted on (' + short(u3) + ')');
 

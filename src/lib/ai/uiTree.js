@@ -22,7 +22,6 @@ import {
 	panelOf,
 	blockedOf,
 	BLOCK_REASONS,
-	validNames
 } from './panelsCore.js';
 import {
 	shapeNode,
@@ -357,10 +356,16 @@ const fail = (error, extra = {}) => {
 	return { error, ...extra };
 };
 
+/** a dialog over the app (window table, `via: 'dialog'`): never read @param {string} id */
+const isDialog = (id) => PANEL_BY_ID[id]?.via === 'dialog';
+
 /** the panels' states (panels.js, 107-panels' registry read) */
 async function panelStates() {
 	const { readPanels } = await import('./panels.js');
-	return readPanels();
+	const r = await readPanels();
+	// 2.0 EDIT-07: the dialog windows `show` can open (Sessions, Publish / Export, ...) have no root here: the tree
+	// neither lists nor reads them, open or not
+	return r.panels ? { ...r, panels: r.panels.filter((/** @type {any} */ p) => !isDialog(p.id)) } : r;
 }
 
 /**
@@ -400,10 +405,12 @@ async function readNow(args) {
 				'no panel "' +
 					asked.slice(0, 60) +
 					'". The panels are ' +
-					validNames().slice(0, PANELS.length).join(', ') +
+					PANELS.filter((p) => !isDialog(p.id)).map((p) => p.title).join(', ') +
 					'.'
 			);
 		}
+		if (isDialog(id))
+			return fail('"' + asked.slice(0, 60) + '" is not read: it is a dialog over the app, and what is inside it is the person\'s.', { refused: true });
 		const state = r.panels.find((/** @type {any} */ p) => p.id === id);
 		const title = PANEL_BY_ID[id].title;
 		if (!state?.open)

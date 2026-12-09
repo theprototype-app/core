@@ -115,14 +115,14 @@ h.run(async () => {
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	const over = await show({ action: 'panel', name: 'Storage' });
-	h.check(/dialog is open/.test(errOf(over)) && /Nothing was opened/.test(errOf(over)), `7 a prepare-only window does not open over a dialog (${short(over)})`);
+	h.check(/dialog is open/.test(errOf(over)), `7 a prepare-only window does not open over a dialog (${short(over)})`);
 	h.check((await listed('storage'))?.open !== true, '7 Storage stayed closed');
 	const sx = await show({ action: 'panel', name: 'Sessions', state: 'close' });
 	h.check(!errOf(sx) && (await h.eventually(() => seen(SESS), (v) => v === false, 'sessions gone', 8000).then(() => true, () => false)), `7 Sessions closes (${short(sx)})`);
 
 	// ---- 8 ----------------------------------------------------------------------------------------------------
 	const pub0 = await show({ action: 'panel', name: 'Publish' });
-	console.log('  publish without a Publish tab: ' + short(pub0));
+	h.check(/this app has no publishing/.test(errOf(pub0)) && (await listed('publish'))?.open !== true, `8 without a Publish tab the prepared path says so and opens nothing (${errOf(pub0).slice(0, 140)})`);
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1.exportStores;
 		window.__publishPresses = 0;

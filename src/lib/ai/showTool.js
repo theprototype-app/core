@@ -388,10 +388,10 @@ async function targetAction(tid, state, by) {
  * when it closes, and watching someone else's view holds the same snapshot.
  * @returns {Promise<{error: string, extra: any} | null>}
  */
-async function panelsNotNow() {
+async function panelsNotNow(ownDialog = false) {
 	if (get(isLocked) === true) return { error: 'the person is playing: panels belong to Edit, and Play hides them. Nothing was opened. Ask them to press Esc to go back to Edit, then call again', extra: { refused: true, playing: true } };
 	const { anyModalOpen } = await import('../../stores/appStore');
-	if (get(anyModalOpen)) return { error: 'a dialog is open on the person\'s screen (Settings, Sessions, Modules, ...): it puts the panels back as they were when it closes. Ask them to close it first', extra: { busy: true, retryAfter: 5 } };
+	if (!ownDialog && get(anyModalOpen)) return { error: 'a dialog is open on the person\'s screen (Settings, Sessions, Modules, ...): it puts the panels back as they were when it closes. Ask them to close it first', extra: { busy: true, retryAfter: 5 } };
 	if (get(specatorMode)) return { error: 'the person is watching someone else\'s view: their panels come back when they press Exit', extra: { refused: true } };
 	return null;
 }
@@ -459,7 +459,11 @@ async function panelAction(args, by) {
 		const e = core.unknownPanelError(asked);
 		return fail(e.error, { valid: e.valid, blocked: e.blocked });
 	}
-	const notNow = await panelsNotNow();
+	// 2.0 EDIT-07: a dialog window that is open IS the dialog on the screen: closing it (or asking for it again) is
+	// not a panel change behind a dialog. Every other call waits for the person to close what they are in.
+	const dlg = core.PANEL_BY_ID[core.panelOf(asked) ?? ''];
+	const ownDialog = dlg?.via === 'dialog' && !!(await (await import('./panels.js')).readPanel(dlg.id))?.open;
+	const notNow = await panelsNotNow(ownDialog);
 	if (notNow) return fail(notNow.error, notNow.extra);
 	// a `to` without a state opens it (when closed) and puts it there: the open path below moves it too
 	const state = String(args.state ?? 'open');

@@ -19,7 +19,7 @@ describe('F-5 auto-admit notice', () => {
 	it('falls back to a generic line with no Turn off (no provider, a throwing one, junk)', () => {
 		for (const provided of [null, undefined, 'x', 42, { text: '   ' }, { turnOff: 'nope' }]) {
 			const n = composeAdmitNotice('a1b2c', provided);
-			expect(n.text).toBe('A1B2C joined automatically — your session settings let them in without approval.');
+			expect(n.text).toBe('A1B2C joined automatically. Your session settings let them in without approval.');
 			expect(n.turnOff).toBeNull();
 		}
 	});

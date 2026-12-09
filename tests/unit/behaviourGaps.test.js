@@ -13,8 +13,8 @@ describe('2.0-n3b behaviour lint: the recorded gaps', () => {
 	});
 
 	it('an unknown this.* member names the nearest valid one', () => {
-		expect(msgs(src('  on: { start() { this.state.n = this.random(); } }')).join('\n')).toMatch(/this\.random does not exist — did you mean this\.rand\?/);
-		expect(msgs(src('  on: { start() { this.emitt("x"); } }')).join('\n')).toMatch(/did you mean this\.emit\?/);
+		expect(msgs(src('  on: { start() { this.state.n = this.random(); } }')).join('\n')).toMatch(/this\.random does not exist. Did you mean this\.rand\?/);
+		expect(msgs(src('  on: { start() { this.emitt("x"); } }')).join('\n')).toMatch(/did you mean this\.emit\?/i);
 		expect(msgs(src('  bump() {},\n  on: { start() { this.bmup(); } }')).join('\n')).toMatch(/did you mean this\.bump\?/);
 		// nothing close: no guess
 		expect(msgs(src('  on: { start() { this.setTransform(); } }')).join('\n')).not.toMatch(/did you mean/);

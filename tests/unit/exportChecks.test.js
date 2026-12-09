@@ -48,7 +48,7 @@ describe('EXPORT_RULES', () => {
 		const many = Array.from({ length: 1001 }, (_, i) => ({ path: `_app/c${i}.js`, bytes: 0 }));
 		const rows = await runChecks(EXPORT_RULES, { target: 'itch', stage: 'plan', files: many });
 		expect(ids(rows)).toEqual(['export-file-count:error']);
-		expect(rows[0].title).toMatch(/1,001 files — itch\.io takes at most 1,000/);
+		expect(rows[0].title).toMatch(/1,001 files: itch\.io takes at most 1,000/);
 		expect(summarize(rows, 'itch').blocking).toBe(1);
 		// the same list fits CrazyGames' 1,500 (a warning only past 90 %)
 		expect(ids(await runChecks(EXPORT_RULES, { target: 'crazygames', stage: 'plan', files: many }))).toEqual([]);

@@ -1507,7 +1507,7 @@ export function connectVerticesCore(tris, faces, keyA, keyB) {
 	}
 	return {
 		error: sharedEdge
-			? 'Those two vertices already share an edge — pick two corners of one face that are NOT neighbours'
+			? 'Those two vertices already share an edge. Pick two corners of one face that are NOT neighbours'
 			: 'Connect needs both vertices on the SAME face (its corners, not across a fold)'
 	};
 }

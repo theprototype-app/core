@@ -102,15 +102,10 @@ export function gizmoMenuRows() {
 		if (l && chips === 'off') setGizmoChips('compact', style);
 		gizmoAxisLock.set(/** @type {any} */ (l));
 	};
-	// 2.0: the object's own menu, built by the object menu's builder (so Drop to ground and the rest stay in step). The chunk loads on
-	// first use; a menu opened before it lands shows Loading and is rebuilt when it does
+	// 2.0: the object's own menu, built by the object menu's builder (so Drop to ground and the rest stay in step). The menu opens once
+	// the chunk is in (openGizmoMenuBesideGizmo waits for it), so a submenu a person opened is never rebuilt under them
 	const uuid = objectMenuUuid();
 	const built = uuid ? objectMenuNow()?.buildObjectMenuItems(uuid) : null;
-	if (uuid && !built)
-		loadObjectMenu().then(() => {
-			const at = get(gizmoMenuAt);
-			if (at) gizmoMenuAt.set({ ...at });
-		}, () => {});
 	return [
 		...(uuid ? [{ label: 'Object', icon: 'box', children: built ?? [{ label: 'Loading…', icon: 'loader-circle', disabled: true }] }, { section: ' ' }] : []),
 		{ label: 'Show chips', note: CHIPS_NAMES[/** @type {'off'} */ (chips)], children: ['off', 'compact', 'open'].map((m) => ({ label: CHIPS_NAMES[/** @type {'off'} */ (m)], checked: chips === m, action: () => setGizmoChips(m, style) })) },
@@ -139,7 +134,8 @@ export function openGizmoMenuBesideGizmo(seen = null) {
 		objectContextMenu.set({ x: at.x, y: at.y, uuid, point: null, locked: !!get(lockedObjects).find((/** @type {any} */ l) => l[1] === uuid) });
 		return;
 	}
-	gizmoMenuAt.set(at);
+	if (uuid && !objectMenuNow()) loadObjectMenu().then(() => gizmoMenuAt.set(at), () => gizmoMenuAt.set(at));
+	else gizmoMenuAt.set(at);
 }
 
 /** where a menu opens beside the gizmo @param {{x: number, y: number, reach: number} | null} seen */

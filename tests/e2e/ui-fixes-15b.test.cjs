@@ -49,7 +49,8 @@ h.run(async () => {
 		const w = window.__tp?.test.v1;
 		const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
 		const boxes = g.children.filter((c) => c.name?.startsWith('Box')).slice(0, 2);
-		const labels = (items) => items.map((i) => i.label);
+		// 2.0: Edit mesh / Sculpt sit in Edit & add >: walk the submenus
+		const labels = (items) => w.objectMenu.flattenMenuItems(items).map((i) => i.label);
 		w.objectActions.applySelectionSet([boxes[0].uuid]);
 		const single = labels(w.objectMenu.buildObjectMenuItems(boxes[0].uuid));
 		w.objectActions.applySelectionSet(boxes.map((b) => b.uuid));

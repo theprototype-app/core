@@ -55,12 +55,22 @@ const rectOf = (page, sel) =>
 		return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 	}, sel);
 /** a menu row by its label */
-const rowRect = (page, label) =>
+const rowRect0 = (page, label) =>
 	page.evaluate((l) => {
 		const el = [...document.querySelectorAll('[role="menuitem"]')].find((r) => (r.querySelector('.flex-1')?.textContent ?? '').trim() === l);
 		const r = el?.getBoundingClientRect();
 		return r && r.width > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 } : null;
 	}, label);
+// 2.0: the gizmo menu (Object, Drop to ground) is taller than a phone and scrolls: bring the row into view, let the scroll settle, measure
+const rowRect = async (page, label) => {
+	const r = await rowRect0(page, label);
+	if (r && (r.top < 0 || r.bottom > 681)) {
+		await page.evaluate((l) => [...document.querySelectorAll('[role="menuitem"]')].find((e) => (e.querySelector('.flex-1')?.textContent ?? '').trim() === l)?.scrollIntoView({ block: 'center', behavior: 'instant' }), label);
+		await page.waitForTimeout(500);
+		return rowRect0(page, label);
+	}
+	return r;
+};
 const hits = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const lockOf = (page) =>
 	page.evaluate(async () => {
@@ -442,7 +452,8 @@ h.run(async () => {
 				const note = document.querySelector('.ctx-note');
 				return {
 					labels: rows.map((r) => (r.querySelector('.flex-1')?.textContent ?? r.textContent ?? '').trim()),
-					fits: top >= 0 && bottom <= innerHeight && box.every((b) => b.left >= 0 && b.right <= innerWidth),
+					// the menu's own box fits the screen (a taller one scrolls inside it)
+					fits: [...document.querySelectorAll('[role="menu"]')].filter((m) => m.getBoundingClientRect().width > 0).every((m) => { const b = m.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }),
 					noteFont: note ? getComputedStyle(note).fontFamily : null,
 					box: [Math.round(Math.min(...box.map((b) => b.left))), Math.round(top), Math.round(Math.max(...box.map((b) => b.right))), Math.round(bottom)],
 					rowsH: box.map((b) => Math.round(b.height)).join(','),
@@ -607,12 +618,12 @@ h.run(async () => {
 		const h1 = await gizmoOf();
 		if (h1) await hold(h1);
 		const top1 = await menuOf();
-		h.check(top1.labels[0] === 'Object' && top1.labels.includes('Drop to ground') && top1.labels.includes('Gizmo style'), `${L}.4 the default hold opens the gizmo menu: Object first, Drop to ground by the resets (${JSON.stringify(top1.labels)})`);
+		h.check(top1.labels[0] === 'Object' && top1.labels.includes('Drop to ground') && top1.labels.includes('Gizmo style'), `${L}.8 the default hold opens the gizmo menu: Object first, Drop to ground by the resets (${JSON.stringify(top1.labels)})`);
 		const objRow = await rowRect(page, 'Object');
 		if (objRow) await tap(objRow);
 		const subm = await menuOf();
 		const objWant = await objectRows();
-		h.check(objWant.length > 3 && objWant.every((l) => subm.labels.includes(l)), `${L}.5 Object > lists the object menu's rows (${JSON.stringify({ objWant, got: subm.labels.length })})`);
+		h.check(objWant.length > 3 && objWant.every((l) => subm.labels.includes(l)), `${L}.9 Object > lists the object menu's rows (${JSON.stringify({ objWant, got: subm.labels })})`);
 		await closeMenu();
 		// Drop to ground from the gizmo menu: a raised box lands, one undo step, Undo restores it
 		await page.evaluate(async (u) => {
@@ -631,14 +642,14 @@ h.run(async () => {
 		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(300);
 		const dy2 = await yOf();
-		h.check(dy0 === 3 && Math.abs(dy1 - 0.5) < 0.02 && dd1 === dd0 + 1 && Math.abs(dy2 - 3) < 1e-3, `${L}.6 Drop to ground lands the raised box on the ground, one undo step, Undo restores (${JSON.stringify({ dy0, dy1, dy2, depth: [dd0, dd1] })})`);
+		h.check(dy0 === 3 && Math.abs(dy1 - 0.5) < 0.02 && dd1 === dd0 + 1 && Math.abs(dy2 - 3) < 1e-3, `${L}.10 Drop to ground lands the raised box on the ground, one undo step, Undo restores (${JSON.stringify({ dy0, dy1, dy2, depth: [dd0, dd1] })})`);
 		// the setting: Object menu opens the object's own menu, not the gizmo's
 		await setHold('object');
 		const h3 = await gizmoOf();
 		if (h3) await hold(h3);
 		const om = await menuOf();
 		const wantTop = await objectRows();
-		h.check(!om.labels.includes('Gizmo style') && wantTop.slice(0, 3).every((l) => om.labels.includes(l)), `${L}.7 'Object menu' opens the object's own menu on a hold (${JSON.stringify({ got: om.labels.slice(0, 6), objWant: wantTop.slice(0, 3) })})`);
+		h.check(!om.labels.includes('Gizmo style') && wantTop.slice(0, 3).every((l) => om.labels.includes(l)), `${L}.11 'Object menu' opens the object's own menu on a hold (${JSON.stringify({ got: om.labels.slice(0, 6), objWant: wantTop.slice(0, 3) })})`);
 		await closeMenu();
 		await setHold('gizmo');
 		await A.close?.();

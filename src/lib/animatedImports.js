@@ -11,6 +11,7 @@ import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
 import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
+import { setReparsedRootTest, partRootLanded } from './partKeys.js'; // 199: authored sets on a re-parsed model's inner nodes
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -29,6 +30,7 @@ export const animatedObjects = writable({});
 
 /** @type {Map<string, ArrayBuffer>} rootUuid -> original file bytes */
 const fileBytes = new Map();
+setReparsedRootTest((uuid) => fileBytes.has(uuid)); // 199 (partKeys.js): these roots' inner uuids are each parse's own
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
 /** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number}>} */
@@ -599,20 +601,26 @@ function sweepPartsModels(time) {
 	const group = get(objectsGroup);
 	if (!group) return;
 	if (early.size) drainEarly(group);
-	for (const child of group.children) {
+	const visit = (/** @type {any} */ child) => {
 		const ud = child.userData;
-		if (ud?.attachTo && !socketFollowers.has(child.uuid)) syncSocketFollower(child);
 		const held = mixers.get(child.uuid);
 		if (held?.parts && held.mixer.getRoot() !== child) dropPartsRecord(child.uuid, held, true);
 		else if (held) {
 			if (held.parts) growParts(child, held);
-			continue;
+			return;
 		}
-		if (!ud?.clipRefs && !ud?.animGraph) continue;
+		if (!ud?.clipRefs && !ud?.animGraph) return;
 		if (ensureClipModel(child)) {
 			attachClipRefs(child.uuid);
 			loadGraphRuntime(child);
 		}
+	};
+	for (const child of group.children) {
+		if (child.userData?.attachTo && !socketFollowers.has(child.uuid)) syncSocketFollower(child);
+		visit(child);
+		// 199: a parts model standing INSIDE a group (grouped after it was animated, or imported into one) is one
+		// too: only the top level was swept, so after a load its clips were never bound again
+		if (child.children.length) child.traverse((/** @type {any} */ o) => o !== child && (o.userData?.clipRefs || o.userData?.animGraph || mixers.has(o.uuid)) && visit(o));
 	}
 	for (const [uuid, record] of mixers) if (record.parts && !group.getObjectByProperty('uuid', uuid)) dropPartsRecord(uuid, record);
 }
@@ -751,6 +759,7 @@ function noteBuiltBones(root) {
 export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
 	noteBuiltBones(root);
 	fileBytes.set(root.uuid, bytes);
+	partRootLanded(); // 199: its inner nodes have this parse's uuids: authored sets saved for them are found again
 	fileKinds.set(root.uuid, kind);
 	restRows.set(root.uuid, captureRestRows(root));
 	runtimeClips.delete(root.uuid);

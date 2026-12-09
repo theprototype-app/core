@@ -290,11 +290,12 @@ registerSceneAssetSource(() => {
 	const group = get(objectsGroup);
 	/** @type {{hash: string, name: string, kind: string}[]} */
 	const out = [];
-	// rigs (bytes) and parts models alike: every top-level object carrying refs
-	for (const root of group?.children ?? []) {
-		if (!root?.userData?.clipRefs) continue;
+	// rigs (bytes) and parts models alike: every object carrying refs, at any depth (199: a model inside a
+	// group was left out, so a .tpscene did not carry its clips)
+	group?.traverse?.((/** @type {any} */ root) => {
+		if (root === group || !root?.userData?.clipRefs) return;
 		for (const ref of clipRefsOf(root)) out.push({ hash: ref.hash, name: itemByHash(ref.hash)?.name ?? ref.name + '.tpanim', kind: 'anim' });
-	}
+	});
 	return out;
 });
 

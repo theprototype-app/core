@@ -15,6 +15,7 @@ import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from
 import { retryUntilOpen } from './netBackoff.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
 import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
+import { normalizePartAddress, partAddressOf, nodeAtAddress, onPartRootLanded } from './partKeys.js'; // 199: a set on an inner node of a re-parsed model carries the node's address
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
@@ -45,7 +46,7 @@ import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-ke
  * @typedef {{ id: string, channel: string, keys: Key[] }} Track keys sorted by t
  * @typedef {{ t: number, name: string }} Marker a named point in a clip (F5); crossing one pulses an Animation Marker node
  * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[], source?: {hash: string, name: string}, style?: any }} Clip
- * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number }} AnimSet
+ * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number, part?: import('./partKeys.js').PartAddress }} AnimSet
  * @typedef {{ clipId: string, playing: boolean, at: number, pausedAt: number, speed: number, reverse?: boolean, startedFrom?: number, rangeIn?: number, rangeOut?: number, changedAt: number }} Play
  */
 
@@ -305,7 +306,89 @@ export function normalizeAnimSet(raw) {
 	const ids = Object.keys(clips);
 	if (!ids.length) return null;
 	const active = typeof raw.active === 'string' && clips[raw.active] ? raw.active : ids[0];
-	return { clips, active, changedAt: num(raw.changedAt) };
+	const part = normalizePartAddress(raw.part); // 199: absent on every set but an inner node's of a re-parsed model
+	return { clips, active, changedAt: num(raw.changedAt), ...(part ? { part } : {}) };
+}
+
+// --- 199: a set on an inner node of a model that is saved as its file -----------
+// Such a node's uuid is this parse's own (another on each open and on each peer), so its set also says
+// where the node is (partKeys.js). The store stays keyed by the live uuid: a write stamps the address,
+// and a key that names no object here (a save just opened, a peer's message) is found by it.
+
+/** `set` with the address of `uuid`'s object: stamped for an inner node of a re-parsed model, taken off for
+ * any other live object, left as it came while the object is not here @param {string} uuid @param {any} set */
+function withPart(uuid, set) {
+	const object = objectFor(uuid);
+	if (!object) return set;
+	const part = partAddressOf(object);
+	const { part: _old, ...rest } = set;
+	return part ? { ...rest, part } : rest;
+}
+
+/** the address a message about `uuid` carries (so a peer finds ITS node) @param {string} uuid */
+function partFieldOf(uuid) {
+	const object = objectFor(uuid);
+	const part = object ? partAddressOf(object) : normalizePartAddress(get(animations)[uuid]?.part);
+	return part ? { part } : {};
+}
+
+/** the uuid HERE of what a save or a peer calls `uuid`: itself when it names an object, else the node at
+ * `part` when its model stands @param {string} uuid @param {any} part */
+function localUuid(uuid, part) {
+	const address = normalizePartAddress(part);
+	if (!address || objectFor(uuid)) return uuid;
+	return nodeAtAddress(objectFor(address.root), address)?.uuid ?? uuid;
+}
+
+// a model's file is parsed after the scene's animations are restored, so the sets wait under the saved
+// key and are moved when the model lands (checked from the tick for a while after a load or a landing)
+let partsDirtyUntil = 0;
+let partsTriedAt = 0;
+function markPartsDirty() {
+	partsDirtyUntil = performance.now() + 15000;
+	partsTriedAt = 0;
+}
+onPartRootLanded(markPartsDirty);
+
+/** Move every set whose key names no object to the node its address names. Local: nothing is sent and no
+ * undo entry is made (the sets did not change, only the name this page calls the node). @returns {number} moved */
+export function resolvePartSets() {
+	const group = get(objectsGroup);
+	if (!group) return 0;
+	const map = get(animations);
+	/** @type {any} */
+	let next = null;
+	/** @type {[string, string][]} */
+	const moved = [];
+	let waiting = 0;
+	for (const [uuid, set] of Object.entries(map)) {
+		const address = /** @type {any} */ (set)?.part;
+		if (!address || group.getObjectByProperty('uuid', uuid)) continue;
+		const node = nodeAtAddress(group.getObjectByProperty('uuid', address.root), address);
+		if (!node) {
+			waiting++;
+			continue;
+		}
+		next ??= { ...map };
+		delete next[uuid];
+		const held = next[node.uuid];
+		if (!held || num(held.changedAt) <= num(/** @type {any} */ (set).changedAt)) next[node.uuid] = set;
+		moved.push([uuid, node.uuid]);
+	}
+	if (next) {
+		animations.set(next);
+		playback.update((plays) => {
+			const out = { ...plays };
+			for (const [from, to] of moved) {
+				if (!(from in out)) continue;
+				if (!(to in out)) out[to] = out[from];
+				delete out[from];
+			}
+			return out;
+		});
+	}
+	if (!waiting) partsDirtyUntil = 0;
+	return moved.length;
 }
 
 /** @returns {AnimSet} */
@@ -969,8 +1052,8 @@ function broadcastAnim(uuid) {
 	const peer = get(peers);
 	if (!peer) return;
 	const set = get(animations)[uuid];
-	if (set) peer.send({ type: 'animdata', uuid, anim: set });
-	else peer.send({ type: 'animdata', uuid, anim: null });
+	if (set) peer.send({ type: 'animdata', uuid, anim: set, ...partFieldOf(uuid) });
+	else peer.send({ type: 'animdata', uuid, anim: null, ...partFieldOf(uuid) });
 }
 
 /** @param {string} uuid */
@@ -980,7 +1063,7 @@ function broadcastPlay(uuid) {
 	const peer = get(peers);
 	const p = get(playback)[uuid];
 	if (!peer || !p) return;
-	peer.send({ type: 'animplay', uuid, ...p });
+	peer.send({ type: 'animplay', uuid, ...p, ...partFieldOf(uuid) });
 }
 
 /** @param {string} uuid @param {any} before @param {any} after */
@@ -1021,14 +1104,17 @@ export function endAnimGesture() {
 export function applyAnimData(data) {
 	if (!data?.uuid) return;
 	const incoming = normalizeAnimSet(data.anim);
-	const current = get(animations)[data.uuid];
+	// 199: an inner node of a re-parsed model has another uuid on each peer: its address names ours
+	const uuid = localUuid(data.uuid, data.part ?? incoming?.part);
+	if (incoming?.part && !objectFor(uuid)) markPartsDirty(); // its model is not here yet
+	const current = get(animations)[uuid];
 	if (incoming && current && num(current.changedAt) > num(incoming.changedAt)) return;
 	applyingRemote = true;
 	try {
 		animations.update((map) => {
 			const next = { ...map };
-			if (incoming) next[data.uuid] = incoming;
-			else delete next[data.uuid];
+			if (incoming) next[uuid] = incoming;
+			else delete next[uuid];
 			return next;
 		});
 	} finally {
@@ -1039,7 +1125,7 @@ export function applyAnimData(data) {
 /** A peer started/stopped a clip — latest-wins, then evaluated locally. @param {any} data */
 export function applyAnimPlay(data) {
 	if (!data?.uuid) return;
-	const uuid = data.uuid;
+	const uuid = localUuid(data.uuid, data.part); // 199
 	const current = get(playback)[uuid];
 	if (current && num(current.changedAt) > num(data.changedAt)) return;
 	applyingRemote = true;
@@ -1085,7 +1171,7 @@ export function applyAnimationsSnapshot(data) {
 	const play = data?.playback;
 	if (play && typeof play === 'object') {
 		for (const [uuid, p] of Object.entries(/** @type {any} */ (play))) {
-			applyAnimPlay({ uuid, ...(/** @type {any} */ (p)) });
+			applyAnimPlay({ uuid, ...(/** @type {any} */ (p)), part: sets?.[uuid]?.part });
 		}
 	}
 }
@@ -1117,7 +1203,7 @@ registerHistoryKind('anim', (entry, state) => {
 	if (!set) stop(entry.uuid);
 	animations.update((map) => {
 		const next = { ...map };
-		if (set) next[entry.uuid] = { ...set, changedAt: sessionNow() };
+		if (set) next[entry.uuid] = withPart(entry.uuid, { ...set, changedAt: sessionNow() });
 		else delete next[entry.uuid];
 		return next;
 	});
@@ -1164,7 +1250,7 @@ export function editSet(uuid, fn) {
 		const next = fn(structuredClone(set));
 		if (!next) return map;
 		changed = true;
-		return { ...map, [uuid]: { ...next, changedAt: sessionNow() } };
+		return { ...map, [uuid]: withPart(uuid, { ...next, changedAt: sessionNow() }) };
 	});
 	if (!changed || gesture) return;
 	recordAnimEntry(uuid, before, get(animations)[uuid]);
@@ -2261,10 +2347,19 @@ export function animationsSnapshot() {
 	const group = get(objectsGroup);
 	/** @type {any} */
 	const out = {};
-	for (const [uuid, raw] of Object.entries(map)) {
+	for (const [key, raw] of Object.entries(map)) {
 		const set = normalizeAnimSet(raw);
 		if (!set) continue;
-		if (group && !group.getObjectByProperty('uuid', uuid)) continue;
+		let uuid = key;
+		if (group && !group.getObjectByProperty('uuid', key)) {
+			// 199: an inner node of a re-parsed model not found again yet is kept while its model stands
+			// (under the node's uuid when the address finds it), never pruned as an orphan
+			const address = /** @type {any} */ (set).part;
+			const root = address ? group.getObjectByProperty('uuid', address.root) : null;
+			if (!root) continue;
+			uuid = nodeAtAddress(root, address)?.uuid ?? key;
+			if (out[uuid] && num(out[uuid].changedAt) > num(set.changedAt)) continue;
+		}
 		out[uuid] = structuredClone(set);
 	}
 	return out;
@@ -2283,6 +2378,8 @@ export function animationsRestore(saved, replicate = false) {
 		if (set) clean[uuid] = set;
 	}
 	animations.set(clean);
+	// 199: sets on the inner nodes of re-parsed models are moved to this parse's uuids when the models land
+	if (Object.values(clean).some((/** @type {any} */ set) => set.part)) markPartsDirty();
 	if (replicate && Object.keys(clean).length) {
 		/** @type {any} */
 		const peer = get(peers);
@@ -2331,7 +2428,7 @@ export function copyAnimationsFrom(set, toUuid) {
 	// clip ids are per object, so they can stay as they are
 	const copy = normalizeAnimSet(structuredClone(source));
 	if (!copy) return false;
-	animations.update((map) => ({ ...map, [toUuid]: { ...copy, changedAt: sessionNow() } }));
+	animations.update((map) => ({ ...map, [toUuid]: withPart(toUuid, { ...copy, changedAt: sessionNow() }) }));
 	broadcastAnim(toUuid);
 	return true;
 }
@@ -2704,6 +2801,14 @@ function markersCrossed(markers, from, to) {
 
 /** Re-pose everything that is playing. Per-frame from the scene loop (Scene.svelte useTask). */
 export function tickAnimationPreview() {
+	if (partsDirtyUntil) {
+		const t = performance.now();
+		if (t > partsDirtyUntil) partsDirtyUntil = 0;
+		else if (t - partsTriedAt > 250) {
+			partsTriedAt = t;
+			resolvePartSets();
+		}
+	}
 	const map = get(playback);
 	const uuids = Object.keys(map);
 	if (!uuids.length) return;

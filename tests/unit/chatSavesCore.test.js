@@ -17,8 +17,11 @@ import {
 	imageKeysOf,
 	transcriptOf,
 	historyList,
+	aiChatToTpchat,
+	cleanChatTitle,
 	SESSION_CAP
 } from '../../src/lib/chat/chatSavesCore.js';
+import { normalizeChat, chatToMarkdown, serializeTpchat, parseTpchat } from '../../src/lib/chat/tpchatCore.js';
 
 describe('session logs', () => {
 	it('a scene is its name; no name = the shared untitled log', () => {
@@ -130,5 +133,65 @@ describe('one History', () => {
 		const rows = historyList({ logs: [], agents: [], ai: [], room: { key: 'untitled', title: 'Untitled scene' }, liveCount: 0 });
 		expect(rows).toHaveLength(1);
 		expect(rows[0].sub).toBe('No one else yet · 0 messages');
+	});
+});
+
+describe('a provider chat as a .tpchat (chat-menu-s1)', () => {
+	const record = {
+		id: 'ai-abc-12345',
+		title: 'Make a red cube',
+		provider: 'My provider',
+		updatedAt: 1765000000000,
+		messages: [
+			{ role: 'user', content: 'Make a red cube', images: [{ key: 'k1', name: 'ref.png', mimeType: 'image/png' }] },
+			{ role: 'tool-status', content: 'Adding a box' },
+			{ role: 'assistant', content: 'Done: one red cube.', stats: { provider: 'My provider', model: 'm-1', inTokens: 1200, outTokens: 30, firstMs: 500, totalMs: 2000, toolCalls: 1, retries: 0, errors: 0, end: 'done', host: '', status: null } },
+			{ role: 'error', content: 'The provider refused the request.' },
+			{ role: 'stopped', content: 'Stopped after 2 s.' }
+		]
+	};
+	const bytes = { k1: { mimeType: 'image/png', data: 'AAAA' } };
+
+	it('keeps id, title, provider, order, roles and the Details line', () => {
+		const doc = normalizeChat(aiChatToTpchat(record, (k) => bytes[k]));
+		expect(doc.id).toBe(record.id);
+		expect(doc.title).toBe('Make a red cube');
+		expect(doc.target).toEqual({ kind: 'provider', id: '', label: 'My provider' });
+		expect(doc.include).toBe(false);
+		expect(doc.updatedAt).toBe(record.updatedAt);
+		expect(doc.messages.map((m) => m.role)).toEqual(['user', 'tool-status', 'assistant', 'error', 'stopped']);
+		expect(doc.messages.map((m) => m.from)).toEqual(['me', 'assistant', 'assistant', 'assistant', 'assistant']);
+		expect(doc.messages[0].images[0]).toMatchObject({ mimeType: 'image/png', data: 'AAAA', name: 'ref.png' });
+		expect(doc.messages[2].details).toContain('My provider · m-1');
+		expect(doc.messages[2].details).toContain('1 tool call');
+		expect(JSON.stringify(doc)).not.toContain('"stats"');
+	});
+	it('is the same document twice (one file per chat) and survives a .tpchat round trip', () => {
+		const a = normalizeChat(aiChatToTpchat(record, (k) => bytes[k]));
+		const b = normalizeChat(aiChatToTpchat(record, (k) => bytes[k]));
+		expect(b).toEqual(a);
+		expect(normalizeChat(parseTpchat(serializeTpchat(a)))).toEqual(a);
+	});
+	it('reads as Markdown: title, who said what, the Details line, pictures by name', () => {
+		const md = chatToMarkdown(normalizeChat(aiChatToTpchat(record, (k) => bytes[k])));
+		expect(md.startsWith('# Make a red cube\n')).toBe(true);
+		expect(md).toContain('_Chat with My provider_');
+		expect(md).toContain('**You** (user)');
+		expect(md).toContain('**My provider** (assistant)');
+		expect(md).toContain('Done: one red cube.');
+		expect(md).toContain('_My provider · m-1 ·');
+		expect(md).toContain('_[picture: ref.png]_');
+		expect(md).not.toContain('base64');
+	});
+	it('a picture whose bytes are gone is named only; a non-record is refused', () => {
+		const doc = normalizeChat(aiChatToTpchat(record));
+		expect(doc.messages[0].images[0]).toEqual({ key: 'k1', mimeType: 'image/png', name: 'ref.png' });
+		expect(aiChatToTpchat(null)).toBe(null);
+		expect(aiChatToTpchat({ id: 'x' })).toBe(null);
+	});
+	it('cleanChatTitle: one line, 120 characters, blank refused', () => {
+		expect(cleanChatTitle('  A\n b  ')).toBe('A b');
+		expect(cleanChatTitle('   ')).toBe('');
+		expect(cleanChatTitle('x'.repeat(200))).toHaveLength(120);
 	});
 });

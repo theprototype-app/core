@@ -576,15 +576,23 @@ function download(name, text, type) {
 
 /** C10 "Download as Markdown" @param {string} id @param {{images?: 'inline' | 'names'}} [opts] */
 export function downloadChatMarkdown(id, opts = {}) {
-	const doc = readChat(id);
+	return downloadDocMarkdown(readChat(id), opts);
+}
+
+/** the chat as its own `.tpchat` file (self-contained: kept pictures embedded too) @param {string} id */
+export function downloadTpchat(id) {
+	return downloadDocTpchat(readChat(id));
+}
+
+/** chat-menu-s1: the same two downloads for a chat that is not in the store (a provider chat kept on this device) @param {any} doc a normalized chat, pictures joined @param {{images?: 'inline' | 'names'}} [opts] */
+export function downloadDocMarkdown(doc, opts = {}) {
 	if (!doc) return false;
 	download(chatFileName(doc, '.md'), chatToMarkdown(doc, opts), 'text/markdown');
 	return true;
 }
 
-/** the chat as its own `.tpchat` file (self-contained: kept pictures embedded too) @param {string} id */
-export function downloadTpchat(id) {
-	const doc = readChat(id);
+/** @param {any} doc a normalized chat, pictures joined */
+export function downloadDocTpchat(doc) {
 	if (!doc) return false;
 	const self = { ...doc, messages: doc.messages.map((/** @type {any} */ m) => (m.images ? { ...m, images: m.images.map((/** @type {any} */ i) => { const { ref, ...rest } = i; void ref; return rest; }) } : m)) };
 	download(chatFileName(doc), serializeTpchat(self), 'application/json');

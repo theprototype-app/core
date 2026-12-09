@@ -15,15 +15,15 @@
 	// instead of ten controls crammed into one row. Same stores, same keys.
 	import { getContext } from 'svelte';
 	import { get } from 'svelte/store';
-	import AccordionItem from './settings/SettingsSection.svelte';
-	import Section from '../ui/Section.svelte';
-	import SettingRow from '../ui/SettingRow.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import Segmented from '../ui/Segmented.svelte';
-	import Slider from '../ui/Slider.svelte';
-	import Button from '../ui/Button.svelte';
-	import TouchActionButton from '../play/TouchActionButton.svelte';
-	import { settingsOpen, settingsSection, showToast } from '../../stores/appStore.js';
+	import AccordionItem from './SettingsSection.svelte';
+	import Section from '../../ui/Section.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
+	import Slider from '../../ui/Slider.svelte';
+	import Button from '../../ui/Button.svelte';
+	import TouchActionButton from '../../play/TouchActionButton.svelte';
+	import { settingsOpen, settingsSection, showToast } from '../../../stores/appStore.js';
 	import { NAV_CONTEXT } from '$lib/settingsNav';
 	import { itemBlob } from '$lib/explorer';
 	import { touchLookSpeed, setTouchLookSpeed, TOUCH_LOOK_SPEED_RANGE } from '$lib/touchControls';

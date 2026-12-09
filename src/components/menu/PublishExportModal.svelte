@@ -15,8 +15,8 @@
 	import { hidePanels, restorePanels } from '../../stores/appStore.js';
 	import CloudSlot from '../CloudSlot.svelte';
 	import ExportPanel from './ExportPanel.svelte';
-	import ExportSettingsSection from './ExportSettingsSection.svelte';
-	import EmbedSettingsSection from './EmbedSettingsSection.svelte';
+	import ExportSettingsSection from './settings/ExportSettingsSection.svelte';
+	import EmbedSettingsSection from './settings/EmbedSettingsSection.svelte';
 	import GallerySubmitPanel from './GallerySubmitPanel.svelte';
 	import LicenceWarnings from './LicenceWarnings.svelte';
 	import PublishCheck from './PublishCheck.svelte';

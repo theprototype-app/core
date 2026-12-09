@@ -14,16 +14,16 @@
 	// 3-column grid of ~200 checkboxes. The filter lists matching types inline, their group as the
 	// path. "Turn all on" is the footer's "Reset Node types to defaults". Same key: disabledNodeTypes.
 	import { getContext } from 'svelte';
-	import Section from '../ui/Section.svelte';
-	import SettingRow from '../ui/SettingRow.svelte';
-	import NavRow from '../ui/NavRow.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import SearchField from '../ui/SearchField.svelte';
+	import Section from '../../ui/Section.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import NavRow from '../../ui/NavRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import SearchField from '../../ui/SearchField.svelte';
 	import { NAV_CONTEXT } from '$lib/settingsNav';
 	import { nodeCatalog } from '$lib/nodeCatalog';
 	import { moduleNodeGroups } from '$lib/moduleSDK';
 	import { disabledNodeTypes, setNodeTypesEnabled } from '$lib/nodeTypePrefs';
-	import { flowGraphs } from '../../stores/flowStore';
+	import { flowGraphs } from '../../../stores/flowStore';
 
 	const nav = /** @type {any} */ (getContext(NAV_CONTEXT));
 	const sub = nav?.sub;

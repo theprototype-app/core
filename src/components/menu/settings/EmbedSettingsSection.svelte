@@ -4,8 +4,8 @@
 	// values). Saved with the scene (embedSettings.js). No list of pages = the embed only reports,
 	// as it always did. The AI may PREPARE origins (pendingOrigins); only Confirm here applies them.
 	// No <style>: global classes only (the build-file ceiling).
-	import Icon from '../ui/Icon.svelte';
-	import SettingRow from '../ui/SettingRow.svelte';
+	import Icon from '../../ui/Icon.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
 	import {
 		embedSettings,
 		pendingOrigins,

@@ -23,11 +23,11 @@
 	// $lib/importOptimize). A model over the triangle threshold or with a texture over the texture
 	// threshold is optimized as it comes in; a single asset can override these in the Explorer
 	// (its Properties ▸ Import settings), Unity's import-inspector shape.
-	import SettingRow from '../ui/SettingRow.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import Segmented from '../ui/Segmented.svelte';
-	import DragRow from '../ui/DragRow.svelte';
-	import Button from '../ui/Button.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
+	import DragRow from '../../ui/DragRow.svelte';
+	import Button from '../../ui/Button.svelte';
 	import { importSettings, setImportSettings, resetImportSettings } from '$lib/importSettings';
 
 	const SIZES = [

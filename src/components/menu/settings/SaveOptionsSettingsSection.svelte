@@ -10,8 +10,8 @@
 	// mounted project with changes). Ask (the default) shows one dialog; the other two save without
 	// asking. Per device (saveOptions, safeStorage). The Save project dialog's "Remember my choice"
 	// writes this same row and links here.
-	import SettingRow from '../ui/SettingRow.svelte';
-	import Segmented from '../ui/Segmented.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
 	import { saveOptions, setSaveOptions } from '$lib/saveOptions';
 	import { SAVE_MANY_OPTIONS, SAVE_MANY_LABELS } from '$lib/sessionVolumeCore';
 

@@ -46,7 +46,7 @@ tests that name it in the same commit.
 - `src/components/menu/SculptToolbar.svelte`: iconLint
 - `src/components/menu/SessionsManager.svelte`: containerType
 - `src/components/menu/Toasts.svelte`: actionToastSites, apiToasts
-- `src/components/menu/TouchControlsSettings.svelte`: touchExitRemark
+- `src/components/menu/settings/TouchControlsSettings.svelte`: touchExitRemark
 - `src/components/menu/checkpoints/CheckpointTimeline.svelte`: saveNullBackupSweep
 - `src/components/menu/scene/GameMenusSection.svelte`: actionToastSites
 - `src/components/menu/settings/AiSettings.svelte`: aiCanDo114
@@ -311,7 +311,7 @@ tests that name it in the same commit.
 - `toolAlwaysAnswers.test.js` (1): src/lib/ai/tools.js
 - `toolDispatch.test.js` (1): src/lib/ai/tools.js
 - `toolSay.test.js` (2): tools/agent/catalog.json, tools/agent/src/toolProfile.js
-- `touchExitRemark.test.js` (1): src/components/menu/TouchControlsSettings.svelte
+- `touchExitRemark.test.js` (1): src/components/menu/settings/TouchControlsSettings.svelte
 - `tpprof.test.js` (1): src/lib/perf/tpprof.schema.json
 - `uiState107.test.js` (1): src/components/menu/settings/AssistantViewSettings.svelte
 - `uvPaintLazyWireError.test.js` (1): src/lib/peerHandler.svelte.js

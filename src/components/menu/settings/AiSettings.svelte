@@ -35,7 +35,7 @@
 	import Toggle from '../../ui/Toggle.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import Button from '../../ui/Button.svelte';
-	import AiSttSettings from '../AiSttSettings.svelte';
+	import AiSttSettings from './AiSttSettings.svelte';
 	import ToolsHub from './ToolsHub.svelte';
 	import { toolsFocus } from '$lib/tools/toolStatus.js';
 	import ChatPictureSettings from './ChatPictureSettings.svelte'; // 56 C8

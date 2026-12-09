@@ -9,7 +9,7 @@
 	// STARTED from as `before`, the VR knob's shape exactly.
 	import { onMount } from 'svelte';
 	import DragRow from '../ui/DragRow.svelte';
-	import MidiInputSection from './MidiInputSection.svelte';
+	import MidiInputSection from './settings/MidiInputSection.svelte';
 	import { selectedObject, objectsGroup } from '../../stores/sceneStore';
 	import {
 		listDeviceObjects,

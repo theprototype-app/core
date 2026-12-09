@@ -19,14 +19,14 @@
 	// same file (no new component: the build is at its file ceiling): the "Speak replies" switch, the engine (browser
 	// voice / OpenAI / a custom OpenAI-style server / the person's own Mac or PC), a voice PER LANGUAGE (English,
 	// Russian) with a Test each, speed and length. Config: lib/ai/tts.js (key aiTts) behind aiState.loadSpeech; the switch is aiState.speakReplies (key aiSpeak). This device only.
-	import Section from '../ui/Section.svelte';
-	import SettingRow from '../ui/SettingRow.svelte';
-	import Segmented from '../ui/Segmented.svelte';
-	import Button from '../ui/Button.svelte';
-	import Badge from '../ui/Badge.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import Slider from '../ui/Slider.svelte';
-	import ThemedSelect from '../ui/ThemedSelect.svelte';
+	import Section from '../../ui/Section.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
+	import Button from '../../ui/Button.svelte';
+	import Badge from '../../ui/Badge.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Slider from '../../ui/Slider.svelte';
+	import ThemedSelect from '../../ui/ThemedSelect.svelte';
 	import { speakReplies, speaking, ttsHint, loadSpeech } from '$lib/ai/aiState.js';
 	import { STT_PRESETS, sttConfig, setSttConfig, applySttPreset, sttReady, sttPresetFor, transcribe, describeSttError, silentWav } from '$lib/ai/stt.js';
 

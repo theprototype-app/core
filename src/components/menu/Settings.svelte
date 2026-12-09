@@ -45,22 +45,22 @@
 	import AccessibilitySettings from './settings/AccessibilitySettings.svelte'; // 53: UI scale, reduced motion, captions + the other 53 lanes' rows
 	import ControlsSettings from './settings/ControlsSettings.svelte';
 	import InputSettings from './settings/InputSettings.svelte'; // absorbs NodeEditorViewSettings
-	import TouchControlsSettings from './TouchControlsSettings.svelte'; // 36 U8 (its own section)
+	import TouchControlsSettings from './settings/TouchControlsSettings.svelte'; // 36 U8 (its own section)
 	import ShortcutsSettings from './settings/ShortcutsSettings.svelte';
 	import SceneSettings from './settings/SceneSettings.svelte'; // checkpoints, loading, water render inside
 	import ExplorerSettings from './settings/ExplorerSettings.svelte';
 	import StorageSettings from './settings/StorageSettings.svelte'; // 60 Q6: the local asset cache
-	import NodeTypesSection from './NodeTypesSection.svelte'; // 36 B7
+	import NodeTypesSection from './settings/NodeTypesSection.svelte'; // 36 B7
 	// 36-export: the export defaults (its own file; also the Publish / Export modal's Settings tab)
-	import ExportSettingsSection from './ExportSettingsSection.svelte';
-	import SaveOptionsSettingsSection from './SaveOptionsSettingsSection.svelte'; // 56 C13
-	import ImportSettingsSection from './ImportSettingsSection.svelte'; // 46 P2
+	import ExportSettingsSection from './settings/ExportSettingsSection.svelte';
+	import SaveOptionsSettingsSection from './settings/SaveOptionsSettingsSection.svelte'; // 56 C13
+	import ImportSettingsSection from './settings/ImportSettingsSection.svelte'; // 46 P2
 	import PrivacySettings from './settings/PrivacySettings.svelte'; // 48 O1
 	import MomentSettings from './settings/MomentSettings.svelte'; // 95 SM3
 	import AssistantViewSettings from './settings/AssistantViewSettings.svelte'; // 104 C2
 	import { connectorProvider, settingsSlots } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
-	import VRSettingsSection from './VRSettingsSection.svelte'; // the whole VR page
+	import VRSettingsSection from './settings/VRSettingsSection.svelte'; // the whole VR page
 	// 89 I2: the AI page (+ its provider forms; was Tools & connections). 102-boot-diet-3: a lazy chunk (AiSettings,
 	// ToolsHub, Connected apps, speech input; ~6 KB gz), loaded ONCE when Settings first opens or the page / a search
 	// mounts it. The filter's MutationObserver and the anchor reveal's wait already take bodies that arrive late.

@@ -18,7 +18,7 @@ describe('the exit-button remark', () => {
 		expect(exitPlayRemark({ ios: true })).not.toMatch(/\bBack\b/);
 	});
 	it('the card builds its description from the helper, on the index words', () => {
-		const src = readFileSync('src/components/menu/TouchControlsSettings.svelte', 'utf8');
+		const src = readFileSync('src/components/menu/settings/TouchControlsSettings.svelte', 'utf8');
 		const m = src.match(/id="row-touch-exit"[^>]*description=\{`([^`]+)`\}/);
 		expect(m, 'row-touch-exit description').toBeTruthy();
 		expect(m?.[1]).toBe('The X that ends Play on a touch screen. ${exitPlayRemark(feedbackSupport)}');

@@ -32,20 +32,20 @@
 	// SUB-PAGE ("VR › Remap buttons"), Avatar, Colocation (its Fine-tune is a sub-page while
 	// colocated) and Advanced (the dev-only Colocation probe).
 	import { getContext } from 'svelte';
-	import Section from '../ui/Section.svelte';
-	import SettingRow from '../ui/SettingRow.svelte';
-	import NavRow from '../ui/NavRow.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import Segmented from '../ui/Segmented.svelte';
-	import Slider from '../ui/Slider.svelte';
-	import Button from '../ui/Button.svelte';
-	import ThemedSelect from '../ui/ThemedSelect.svelte';
-	import DragRow from '../ui/DragRow.svelte';
+	import Section from '../../ui/Section.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import NavRow from '../../ui/NavRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
+	import Slider from '../../ui/Slider.svelte';
+	import Button from '../../ui/Button.svelte';
+	import ThemedSelect from '../../ui/ThemedSelect.svelte';
+	import DragRow from '../../ui/DragRow.svelte';
 	import { NAV_CONTEXT } from '$lib/settingsNav';
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js';
 	import { VR_ACTIONS, CONTROLS_FOR, vrBindings, setBinding, resetBindings, controlName, actionInfo } from '$lib/vr/bindings.js';
-	import { showToast } from '../../stores/appStore.js';
-	import { vrOverride } from '../../stores/sceneStore.js';
+	import { showToast } from '../../../stores/appStore.js';
+	import { vrOverride } from '../../../stores/sceneStore.js';
 	import { safeStorage } from '$lib/safeStorage';
 	import { myHandModel, setMyHandModel } from '$lib/handModels';
 	import { explorerItems } from '$lib/explorer';

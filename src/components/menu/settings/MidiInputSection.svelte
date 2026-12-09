@@ -3,7 +3,7 @@
 	// pick the device it plays, see what arrived. Everything here is LOCAL (midiInput.js);
 	// the notes themselves replicate through the ordinary device-note path.
 	import { onMount } from 'svelte';
-	import { objectsGroup, selectedObject } from '../../stores/sceneStore';
+	import { objectsGroup, selectedObject } from '../../../stores/sceneStore';
 	import { deviceCatalogVersion } from '$lib/audioDevices';
 	import { midiState, midiTarget, enableMidi, disableMidi, noteDevices, resolveMidiTarget, noteName } from '$lib/midiInput';
 	import { safeStorage } from '$lib/safeStorage';

@@ -14,9 +14,9 @@
 	// The badge row is ON and DISABLED on purpose — there is no way to switch it off, here or anywhere
 	// (see MadeWithBadge.svelte); the row exists so the rule is visible where a person would look.
 	// 37-settings (R21): rows on the redesign kit (toggles, a segmented Quality); same key.
-	import SettingRow from '../ui/SettingRow.svelte';
-	import Toggle from '../ui/Toggle.svelte';
-	import Segmented from '../ui/Segmented.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Segmented from '../../ui/Segmented.svelte';
 	import { exportPrefs, setExportPrefs } from '$lib/export/exportStores.js';
 	import { saveOptions, setSaveOptions, EXPORT_PRESET_OPTIONS } from '$lib/saveOptions';
 

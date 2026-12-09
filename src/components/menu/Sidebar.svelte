@@ -727,6 +727,13 @@
 	.app-sidebar.split .side-scroll::-webkit-scrollbar {
 		display: none;
 	}
+	/* menu-fade-2 (optional, own commit): the section label of the rows in view stays at the top of the scroll area */
+	.app-sidebar.split .side-label {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--surface-1);
+	}
 	.app-sidebar.split .side-top {
 		flex: 0 0 auto;
 		padding-bottom: 4px;

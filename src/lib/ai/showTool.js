@@ -445,6 +445,13 @@ async function customPanelAction(p, args, by) {
 	return { panel: label, custom: true, state: 'open', front: true, values: now?.values ?? {}, ...(done.length ? { done } : {}) };
 }
 
+/** is the panel this call names a dialog window that is open now @param {any} args @returns {Promise<boolean>} */
+async function ownDialogOpen(args) {
+	const core = await import('./panelsCore.js');
+	const dlg = core.PANEL_BY_ID[core.panelOf(String(args?.name ?? args?.panel ?? '')) ?? ''];
+	return dlg?.via === 'dialog' && !!(await (await import('./panels.js')).readPanel(dlg.id))?.open;
+}
+
 /** @param {any} args @param {string} by */
 async function panelAction(args, by) {
 	const core = await import('./panelsCore.js');
@@ -461,9 +468,7 @@ async function panelAction(args, by) {
 	}
 	// 2.0 EDIT-07: a dialog window that is open IS the dialog on the screen: closing it (or asking for it again) is
 	// not a panel change behind a dialog. Every other call waits for the person to close what they are in.
-	const dlg = core.PANEL_BY_ID[core.panelOf(asked) ?? ''];
-	const ownDialog = dlg?.via === 'dialog' && !!(await (await import('./panels.js')).readPanel(dlg.id))?.open;
-	const notNow = await panelsNotNow(ownDialog);
+	const notNow = await panelsNotNow(await ownDialogOpen(args));
 	if (notNow) return fail(notNow.error, notNow.extra);
 	// a `to` without a state opens it (when closed) and puts it there: the open path below moves it too
 	const state = String(args.state ?? 'open');
@@ -1084,7 +1089,7 @@ async function showToolInner(a, ctx, by) {
 	}
 	// 107-panels: nobody is asked about a panel change that cannot happen now (Play, a dialog, spectating)
 	if (raw === 'panel' || raw === 'layout' || raw === 'arrange' || MORE_KIND[raw]) {
-		const notNow = await panelsNotNow();
+		const notNow = await panelsNotNow(raw === 'panel' && (await ownDialogOpen(a)));
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")

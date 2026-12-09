@@ -70,6 +70,9 @@ h.run(async () => {
 	const film = await show({ action: 'panel', name: 'Film mode' });
 	h.check(res(film).panel === 'Film mode' && res(film).state === 'open' && !res(film).prepareOnly && !errOf(film), `3 Film mode opens, free tier (${short(film)})`);
 	h.check(await h.eventually(() => seen('#film-root'), (v) => v === true, 'film root', 8000).then(() => true, () => false), '3 Film mode is on the person\'s screen');
+	// its stylesheet loads with it (2.0: no longer linked in the page at boot; proved on the built app)
+	const filmPos = await page.evaluate(() => getComputedStyle(document.getElementById('film-root')).position);
+	h.check(filmPos === 'fixed', `3 Film mode arrives with its stylesheet (position ${filmPos})`);
 	h.check((await listed('film'))?.open === true, '3 the listing says Film mode is open');
 	const filmX = await show({ action: 'panel', name: 'film', state: 'close' });
 	h.check(!errOf(filmX), `3 Film mode closes (${short(filmX)})`);

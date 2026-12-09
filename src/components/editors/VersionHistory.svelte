@@ -170,7 +170,7 @@
 					aria-pressed={pinnedOnly}
 					title="Show only the versions you pinned (a pinned version is never pruned)"
 					onclick={() => (pinnedOnly = !pinnedOnly)}
-				><Icon name="pin" size={14} aria-hidden="true" /> Pinned{pinnedCount ? ' ' + pinnedCount : ''}</button>
+				><Icon name="pin" size={16} aria-hidden="true" /> Pinned{pinnedCount ? ' ' + pinnedCount : ''}</button>
 			{/if}
 			<span class="vh-count">{rows.length}</span>
 		</div>

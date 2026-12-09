@@ -107,6 +107,10 @@ jobs:
       # scripts/wording-baseline.json; CLAUDE.md "Wording house rules")
       - name: wording ratchet
         run: node scripts/check-wording.cjs
+      # 2.0 DOCS-04: the root CLAUDE.md is always loaded and stays under 40,000 bytes; a folder CLAUDE.md and a
+      # topic file have their own limits (scripts/check-claude-size.cjs). A new rule goes in its area file.
+      - name: guidance size ratchet
+        run: node scripts/check-claude-size.cjs
       # 101 F2: three's generic loaders only through src/lib/loadGuard.js (the object schema runs first)
       - name: object loaders behind the schema
         run: node scripts/check-loaders.cjs

@@ -18,8 +18,10 @@ two-peer session on your desk.
 
 ## Before you write code
 
-1. **Read [CLAUDE.md](CLAUDE.md).** It's the architecture map, the replication
-   golden rules, and a long list of hard-won gotchas. If you use Claude Code (or
+1. **Read [CLAUDE.md](CLAUDE.md).** It's short: the area map, the replication
+   golden rules and how to verify a change. The rules for one area live next to
+   its code (a folder's `CLAUDE.md`, or a topic file in `src/lib/guidance/`);
+   `CLAUDE-index.md` lists every entry. If you use Claude Code (or
    any agent), it will pick it up automatically; `static/llms.txt` carries the
    same pointers for other tools.
 2. **The one rule that matters**: everything a user does must be visible to

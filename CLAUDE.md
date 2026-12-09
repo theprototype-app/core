@@ -1,4 +1,4 @@
-# CLAUDE.md — theprototype.app
+# CLAUDE.md: theprototype.app
 
 Collaborative peer-to-peer 3D prototyping app: SvelteKit (static adapter) + Svelte 5 +
 Threlte 8 + three.js, peerjs mesh networking (a session needs only signaling + TURN; the hosted
@@ -6,34 +6,69 @@ site's accounts, cloud saves, assets and community pages are plugins/CDN, never 
 node/flow editor (@xyflow/svelte 0.1.x) driving scene behavior, and a module SDK for
 loadable play content. Everything a user does must be visible to connected peers.
 
-**This file is ~7,000 lines; you are shown only its start.** `CLAUDE-index.md` lists every section, entry and
-sub-entry with its line: grep the index for a word, then read this file from that line. After editing this file
-(or on a merge conflict in the index), run `node scripts/claude-index.cjs`.
+**This file is the root of the guidance, and it is short on purpose.** It holds what every change needs: the area
+map, the replication golden rules, verification, the wording rules and the workflow. Everything about one area
+lives next to that area's code. `scripts/check-claude-size.cjs` (`npm run check:claude-size`, CI) fails when this
+file passes 40,000 bytes: a new rule goes in its area file, not here.
 
-## Architecture map
+## How to find a rule
 
-**Area guidance (split out of this file).** The architecture map lives next to the code. A folder's
-`CLAUDE.md` loads when you read files in that folder; a topic file is read on demand (grep it for the file or
-symbol, then read that entry only). A new rule goes in the area file, as files + rule + why, with no lane ids
-or dates.
+1. Working in a folder that has a `CLAUDE.md` (the map below): it loads when you read files there.
+2. Otherwise grep `CLAUDE-index.md` for a file name, a symbol or a word. It lists every entry of this file by
+   line and every entry heading of every area file by path. Then `grep -n` the heading in that file and read
+   that entry only. Never read a topic file whole.
+3. `src/lib/CLAUDE.md` maps each topic file to the source files it covers; `src/components/CLAUDE.md` does the
+   same for components.
 
-- `src/lib/CLAUDE.md`: the map of `src/lib/guidance/<topic>.md`, with the files each topic covers. Topics:
-  animation, behaviours, boot-diet, editor-ui, export, flow, game, games-in-vr, hud, input, library, materials,
-  mesh-edit, modules-sdk, music, nav, network, open-core, packs, paths, permissions, physics, reference-images,
-  rendering, rooms, scene-load, scene-objects, scene-settings, shaders, sound, svelte, css-layout, testing,
-  working-rules, uv-editor; and for the connected AI's
-  tools: ai-animation-tools, ai-app-tools, ai-consent, ai-mesh-tools, ai-scene-tools, ai-voice.
+A new rule is written as an entry in the area file: a `## ` heading, a `Files:` line, then rule and why, with no
+lane ids, dates or history. After adding or renaming an entry (or on a merge conflict in the index), run
+`node scripts/claude-index.cjs`.
+
+## Area map
+
+**Folder files** (loaded when you read files in the folder):
+
+- `src/lib/CLAUDE.md`: the map of the topic files below, with the source files each one covers.
+- `src/lib/agent/CLAUDE.md`, `src/lib/ai/CLAUDE.md`: pointers to the `ai-*` topics for the connected AI's tools.
+- `src/lib/connector/CLAUDE.md`: the connector bridge in the app (take-over press, `where_are_users`).
+- `src/lib/gizmo/CLAUDE.md`: gizmo orientations, the pivot, axis locks, the puck and its chips, the gizmo menu.
+- `src/lib/kit/CLAUDE.md`: the kit document, kit events and pulses, the piece specs, the logic sim.
+- `src/lib/lattice/CLAUDE.md`: the lattice deformer: block, order with modifiers, apply, versions.
+- `src/lib/loft/CLAUDE.md`: lofts: the kernel boundary, the loft record, old peers, the loft tools.
+- `src/lib/meshKernel/CLAUDE.md`: the headless mesh kernel contract.
+- `src/lib/moment/CLAUDE.md`: moments: the capture tap, takes, presets, preview and export.
+- `src/lib/nodes/CLAUDE.md`: logic nodes: pure stamps, pull against push.
+- `src/lib/shadows/CLAUDE.md`: shadow quality as scene data, levels, contact shadows, the redraw rule.
+- `src/lib/sim/CLAUDE.md`: the per-frame sim entry: buoyancy, jiggle, fluid.
+- `src/lib/svg/CLAUDE.md`: the SVG allow-list sanitiser.
+- `src/lib/tools/CLAUDE.md`: the tool status registry, missing tools, skies off the bundle.
+- `src/lib/vr/CLAUDE.md`: vrControls and its concern files, VR panels and widgets, hands, the @threlte/xr patch.
+- `src/stores/CLAUDE.md`: what each store holds, flow graph truth, sticky selection, derived-store traps.
+- `src/modules/CLAUDE.md`: core modules and where they register, the dungeon play layer.
 - `src/components/CLAUDE.md`: which topic file holds the rules for which component.
-- Folder files in `src/lib/`: `lattice/`, `sim/`, `svg/`, `connector/`, `meshKernel/`, `nodes/`, `vr/`, `gizmo/`,
-  `kit/`, `loft/`, `moment/`, `shadows/`, `tools/`; `ai/` and `agent/` (pointers to the ai-* topics).
-- Other folder files: `src/stores/`, `src/modules/`, `src/components/hud/`, `src/components/menu/`,
-  `src/components/menu/connect/`, `tests/e2e/`, `scripts/` (build and tooling), `tools/agent/` (the connector's listing), `scripts/templates/`
-  (templates and the author kit).
+- `src/components/hud/CLAUDE.md`: HudLayer, HudElement and the element picker.
+- `src/components/menu/CLAUDE.md`: where UI components live, ToolboxWindow, ContextMenu, DragRow, WindowShell.
+- `src/components/menu/connect/CLAUDE.md`: the "AI building" card, the Connect pill and drawer.
+- `tests/e2e/CLAUDE.md`: the e2e harness: suites, slots, hooks, headless peers, when a suite counts as green.
+- `tools/agent/CLAUDE.md`: the agent package and the connector's listing: short form, budget, help, evals.
+- `scripts/CLAUDE.md`: build and tooling: the build file count, chunking, node version, CRLF and file-shape
+  traps, shell traps, the dev server and ports, CDN lists.
+- `scripts/templates/CLAUDE.md`: templates and the author kit: one file per template, the def schema, the card.
 
-## UI design system (redesign epic)
+**Topic files** in `src/lib/guidance/<topic>.md` (read on demand, one entry at a time):
 
-Moved to `src/lib/guidance/css-layout.md` (tokens, layers, the z-index scale, layout traps); the shadow redraw
-rule is in `src/lib/shadows/CLAUDE.md`, window and dock rules in `src/lib/guidance/editor-ui.md`.
+- The scene and its objects: scene-objects, scene-load, scene-settings, materials, shaders, rendering, paths,
+  reference-images, packs, library, export.
+- Editing: editor-ui, mesh-edit, uv-editor, animation, input.
+- Play and games: flow, behaviours, game, games-in-vr, hud, physics, nav, sound, music.
+- Peers: network, rooms, permissions.
+- The connected AI's tools: ai-scene-tools, ai-mesh-tools, ai-animation-tools, ai-app-tools, ai-consent,
+  ai-voice.
+- Modules and the open core: modules-sdk, open-core.
+- Framework and layout traps: svelte (runes, stores, actions, Threlte, flowbite), css-layout (layout traps, the
+  z-index scale, touch layout, design tokens and the UI design system).
+- How to work: testing (how to design a check), boot-diet (what must stay lazy), working-rules (lessons with no
+  code home).
 
 ## Replication golden rules
 
@@ -138,23 +173,6 @@ rule is in `src/lib/shadows/CLAUDE.md`, window and dock rules in `src/lib/guidan
    flag. Enforcement is send-side (`gateCreationBroadcast` in `PeerConnection.send` +
    `sendObject` handshake filter) AND a gizmo gate in `applySelectionSet` — never trust
    a viewer's bytes; peers also drop gated types via `canApply`.
-
-## Hard-won gotchas (do not rediscover)
-
-Moved next to the code, each cut to files + rule + why. Grep the area file for the symbol or the error string.
-
-- Svelte 5, runes, stores, actions, Threlte and flowbite traps: `src/lib/guidance/svelte.md`.
-- CSS and DOM layout, z-index, touch layout, design tokens: `src/lib/guidance/css-layout.md`.
-- three.js, renderers, render targets, textures, picking: `src/lib/guidance/rendering.md` (materials and shaders have
-  their own topics).
-- How to design a check: `src/lib/guidance/testing.md`. The e2e harness, hooks, slots and headless peers:
-  `tests/e2e/CLAUDE.md`.
-- Build file count, chunking, node version, CRLF and file-shape traps, shell traps, dev server and ports:
-  `scripts/CLAUDE.md`.
-- Lessons about how to work that have no code home: `src/lib/guidance/working-rules.md`.
-- Everything else is in its area: physics, mesh-edit, animation, editor-ui, flow, game, network, shaders, library,
-  input, rooms, scene-settings, modules-sdk and the other topics in `src/lib/CLAUDE.md`, and the folder files
-  (`src/lib/vr/`, `src/lib/gizmo/`, `src/lib/shadows/`, `src/stores/`, `src/components/hud/`).
 
 ## Verification (mandatory before commit)
 
@@ -264,193 +282,11 @@ commit that removes the dashes. Kept as written: changelog history before 2.0 an
   (open-core: OSS ships only inert hooks — capability gate / auth hook /
   VITE_CLOUD_PLUGIN — cloud repo holds registration/rooms/roles; contract in its
   MAINTAINING.md).
-## Module SDK (implemented — extend, don't fork)
 
-**WHERE THE API LIVES (34 R4 A1): `src/lib/sdk/`.** `sdk/index.js`'s `SDK_TABLE` assembles a
-module's `register(api)` object from one file per namespace/method group (nodes, scene, player,
-net, ui, input, physics, feel, world, sound, view, flow, viewer, game, storage, behavior,
-quality, peerVars, possess, core, backends, audio, post, hud); each slice is
-`sdkX(ctx) => ({...members})` over the per-module context (`sdk/context.js`: moduleId/name,
-`onDispose`, the shared bits). A NEW namespace is a NEW FILE plus ONE table row — never another
-block in a shared file. Shared state: `sdk/registries.js` (the registries the host consumes, the
-teardown journal), `sdk/refs.js` (the primed dynamic-import refs as live `export let`s — assign
-them only there). `moduleSDK.js` keeps the lifecycle (init/deactivate/enable) + peer plumbing and
-re-exports every name, so importers never change. Slices merge by property DESCRIPTOR (a getter
-such as `possessModes` must stay live).
+## Module SDK (implemented: extend, don't fork)
 
-`src/modules/<id>/module.js` default-exports `{id, name, version, description,
-register(api)}`. **#17-A world api** (modules build shared content without reaching
-into app internals): `create(cmd, {at})` -> Promise<uuid[]> (the replicated
-`/create`), `moveObject(uuid, {pos,rot,scale})`, `physics.set(uuid, patch)`
-(setPhysicsFor), `physics.createJoint(kind, a, b, axis, motor)`,
-`physics.running()`, `isPlaying()`, `peerIds()`, `fireObjectClick(uuid)`
-(replicated nodetrigger) — plus DELIBERATELY LOCAL `flyTo(pos, lookAt)`,
-`playSound(sound, pos)`, `followCam(uuid)`/`stopFollowCam()` (a peer's module
-must never move your camera) and VR `isVR()`, `vrHand('left'|'right')`,
-`haptic(intensity, ms, hand?)`, `possess(uuid, {camera:'first', eyeHeight,
-mouseLook})` + the `possessModes` capability probe. All reached via PRIMED
-dynamic imports (addObjects/joints/objectActions/pingAudio alongside inputRuntime/
-physics/possess/vrControls) — a static edge closes a cycle into history.
-**35 — FIVE CORE GAME MODULES** `src/modules/{escape,marble,minigolf,skyrun,targettoss}` (the Towers pattern: core
-modules, dormant without their scene's marker; templates `scripts/templates/<slug>.cjs`); moving platforms carry the
-walker through the `charController.addWalkCarry` seam.
-
-**34 R7 — `api.loadModel(url, opts)`** (sdk/models.js → `modelLoader.js`) returns a handle (MODULES.md);
-`gltfLoader.js` is THE loader (never `new GLTFLoader()` elsewhere); lodGroup `addLodRoot/removeLodRoot` draws a
-`userData.lod` block outside objectsGroup; `packLodGroupFor(url, rowKey)`; teardown `releaseModelsOf(moduleId)`.
-
-**Every `register*` must record its disposal** in the same edit — **34 R6 (contract T2):
-ONE lifecycle registry** (`sdk/lifecycle.js`, keyed by module id): a slice journals through
-`ctx.onDispose(undo, kind, {key?})` (returns `release()`; a `key` makes a re-registration
-REPLACE its entry) or `ctx.owned(kind, off)` (an `off` that also drops the entry), and
-`unloadModule(id)` (33's `deactivateModule`) replays it newest-first — core AND user modules
-unload/reload live. Async registrations journal SYNCHRONOUSLY (a disposer recorded inside an
-`import().then` lands in the NEXT journal when an unload comes first). Every member declares
-`sdkX.surface = {member: 'registers'|'action'|'content'|'read'|'value'}`, and a `registers`
-member needs a fixture in `tests/fixtures/sdkLifecycleFixtures.js` (vitest `moduleLifecycle`
-fails otherwise; e2e `module-lifecycle` runs the browser-only ones + the 3x leak test).
-`api.onUnload/timers/listen/own` (`sdk/own.js`); installed (zip/URL) modules get bare timers
-and window/document listeners tracked by `sdk/moduleScope.js` (a line-1 prologue + stack
-attribution, adopted at registration); core subsystems acting for a module use
-`trackModuleResource(moduleId, kind, undo)`.
-api surface: registerNodeGroup (+custom components), registerEffect
-(base-managed per-frame), registerPrimitive (replicated `/create`), registerClickHandler
-(desktop+VR), registerInteractiveGroup (scene-root click targets), registerFrameTask,
-send/onMessage (namespaced `{type:'module', moduleId}`), registerStateSync (late-joiner
-handshake), registerMenu (manager card buttons), registerVRMenuEntry,
-scene/objectsGroup/peerId/toast/now/THREE/assetUrl/selectedUuid. #12 additions:
-**input** — registerBindings (lists in Settings ▸ Shortcuts), input() per-frame
-snapshot {codes, axes, vrButtons}, onInput down/up events, claimInput/releaseInput
-('keys'|'locomotion' pause the host's own consumers); **physics** —
-api.physics.{isInitiator, applyImpulse, setJointMotor, joints()} (mutations are
-INITIATOR-ONLY: forward inputs via api.send and let the stepping peer apply — the car
-module is the worked recipe, pong's paddle pattern); **possess/releasePossess**
-(tank-controls drive + follow camera; possessing = selecting). #13 additions:
-**registerNodeDefs(defs)** (H2) — ship CODE-EDITABLE nodes: each {key, name, params,
-code} lands in the replicated customNodeDefs store as `mod-<moduleId>-<key>`
-(NodeDesigner-editable; seeding is ABSENT-ONLY so user edits survive reloads);
-**pointerRay()** (190/PR#37) — a world-space THREE.Raycaster for wherever the user
-points (desktop mouse NDC / VR pointer hand via vrControls.pointerHandRay,
-handedness-resolved; FRESH instance per call; null before the first pointer event);
-the drag recipe = click to pick → follow pointerRay() in a frame task → click to
-drop. **21-A additions** (DEVX #9 + #12, and the module UI surface):
-`registerValueNode(type, fn, {vtype, inputs})` — a node that OUTPUTS a value, so
-module state can drive core nodes (a score into HUD Text, a level into Map Range). `fn`
-MUST be a pure function of (data, time, {id, graphId}), the script-node rule: values
-are never sent, every peer evaluates the node itself, and reading unreplicated local
-state desyncs every downstream consumer with NO error anywhere;
-`fireNodeTrigger(type, match?)` — pulse your own EVENT nodes, REPLICATED like
-`fireObjectClick`, so call it on ONE peer or a Counter counts it once per peer;
-`registerEffect` gained an ADDITIVE 5th arg `{id, graphId}` (a four-parameter effect is
-byte-unchanged) and an optional `{inputs}` — DECLARE your node's typed named inputs or
-every handle reads as `'number'`, which refuses an Object Selector wire and renders no
-target socket at all; `registerToolbox({id, title, mount, playMode?, shortcut?})` — a
-real UI surface over ToolboxWindow (see the moduleToolboxes entry). `NodeParam.kind`
-also gained `'text'`, which writes on COMMIT (change/blur) and never on `input`,
-because a node edit replicates the WHOLE node.
-**R3a additions — THE GAME SEAMS** (roadmap 21-G round 3; collectibles v3 is a MODULE,
-so core's job is seams plus the 17-A extraction ritual): `api.game.{roundCutoff,
-roundUnderway, playActive, getVar, setVar}` (the round reads perRound content gates on
-+ the shared game variable); `api.peerVars.{setMine, mine, all}` (peer-owned rows, ONE
-writer per row BY CONSTRUCTION — this api only ever writes YOUR row, which is what makes
-per-player counting immune to the shared-add race); `fireNodeTrigger(type, match,
-{replicate:false})` (the per-player LOCAL pulse, stated by the CALLER because a module
-spells its scope its own way and `replicatesPulse` only knows `perPlayer`);
-`api.playerPosition()` (the viewer camera as [x,y,z] — a touch trigger's self-proximity
-read, no sim involved); `api.selectObject`/`selectedUuids` (the SET, never the sticky
-primary); `api.flow.{nodes, edges, nodeValue, triggerStamp, setNodeData, addNodes}` —
-graph reads are DETERMINISTIC because the graph is replicated (treat them as replicated
-state, the value-node rule), `nodeValue` is how a module reads a CORE Latch's
-round-aware state instead of reimplementing it, and `addNodes` is the recipe path
-verbatim (nodecreate/edgecreate per item + ONE `flownodes` undo entry + canonical
-handle-qualified edge ids); `api.hud.registerDebugLine(fn)` + `registerAction(entry)`
-(the debug pill's line and a hudActions catalog entry, both held in the
-`moduleHudKinds` LEAF because hudActions reaches the history family and moduleSDK may
-not import it — moduleSDK writes the leaf, hudActions reads it, the moduleToolboxes
-rule). **THE ONE THAT MAKES THE REST WORK**: module effect AND value ctx now carry
-`trigger: {stamp, age} | null` — the node's OWN trigger-log entry ALREADY folded
-through the round rules in CORE (`moduleTriggerInfo`/`freshStamp`), so a module stamps
-`perRound` on its node data and never does round arithmetic; `whilePlaying` likewise
-generalised from the Visibility node to ANY effect node, so a module that hides an
-object inherits the restore-loop hand-back (manual visibility wins outside play) rather
-than reimplementing the 21-F2 fix wrong. FRAMEWORK STAYS, MECHANICS LEAVE — that is the
-line, and it is the industry's (Unreal ships GameMode/GameState/PlayerState in the
-engine and pickups in the marketplace): a Game-category node stays core if it is SHELL
-(state, round, time, variables, per-player rows) and becomes a module if it encodes a
-MECHANIC's shape. `collectcount` was the one node in that group that knew a content
-shape, and it is gone.
-A module KIND that must agree across peers derives from the replicated object
-NAME, never locally-set userData (essentials + car). User modules (zip/URL via the
-manager) must be self-contained — no imports; guide in `MODULES.md` + the public
-docs site (module-sdk.md / module-package.md).
-OPTIONAL/community modules live in the separate `theprototype-app/modules` monorepo
-(local: `C:\Users\white\.code\AlexZ005\theprototype.app-modules`; one folder per
-module + zip recipe; `flow-toolkit` = registerNodeDefs reference, `untangle` = the
-190 game test-flight: seed-deterministic solvable puzzles, pointerRay drag, throttled
-drag previews + authoritative move, LOCKSTEP win/level advance with NO win message —
-same positions → same result on every peer). Script nodes run arbitrary replicated
-code deterministically (pure function of object/base/data/time) — never stream
-outputs.
-
-**R29 additions (S1-S3 + the health/waves and dungeon lanes' findings):** `api.flow.nodes(type?)`
-snapshots carry `x`/`y` and `api.flow.freeRegion({w?,h?,graphId?})` answers where a built block
-lands (`{x,y,w,h}`, the `flowLayout` leaf — the same rule `hudActions.addBinding` uses);
-`api.flow.onChange(fn)` / `api.game.onChange(fn)` / `api.peerVars.onChange(fn)` return `off()`,
-fire ONE call per frame (`coalesce` leaf), are torn down with the module, and `flow` also fires
-on a node firing — a manager listens instead of polling (the collectible module keeps a 1.14
-fallback, feature-detected). `api.flow.setNodeData(id, patch)` is ONE undo step attributed to
-the module (`flownodes` op:'data', before-values cloned; items may carry their own `graphId`)
-and `api.flow.setNodesData([{id, patch}])` is ONE step across graphs (returns the count written;
-the wire stays one `nodedata` per node; undo replays in REVERSE). Ruled and measured: no batched
-wire type (nothing carries multi-node data and undo correctness was the ask — 60 nodes = 4.8 ms
-sync, 60 messages, all delivered); `api.spawn` still does NOT exist (a module authors core's
-`spawn` node through `addNodes` and pulses it — proven). Inter-module seam pattern (Dungeon
-Kit -> Dungeon Realms): share the SCENE — `userData.play` (data) plus a function record
-(`userData.kit`: generate/showFloor/clear/setMarkers/setGrounded) on the Kit's persistent
-scene-root group, never serialized, no new SDK surface; a rule module renders what it plays
-with in its OWN group and the generator publishes no markers itself. DEVX filed by 29:
-#23 `api.teleportPlayer` (a play-mode respawn cannot move the rig; `flyTo` moves the editor
-camera) / play-mode menus as module DOM, #24 a live trigger count (`nodeValue` is ~6 Hz),
-#25 two clocks on the api.
-
-**R30 additions (1.17.0):** `api.registerClickHandler(fn, {modes})` — `modes` ⊆
-`['edit','interact','play']`, ABSENT = `['interact','play']`: a game piece is quiet in Edit (an
-Edit click selects it) and an editor TOOL passes `{modes:['edit']}`; every module in the modules
-repo declares it since 30-mod-audit. VR's trigger has no editor mode and still offers every
-handler (DEVX #33). `api.registerListedGroup(name, {label, icon?})` names a scene-root group's row
-in the object list's Module content section (groups registered as interactive/system are listed
-anyway, humanised; listing does NOT make a group pickable — register it as interactive for that,
-DEVX #34). `api.storage.get(key, fallback)` / `set(key, value) → bool` / `remove(key)` /
-`keys()` / `clear()` / `bytes()` — JSON under `tp:mod:<moduleId>:<key>`, 256 KB per module,
-LOCAL, never replicated; feature-detect it, and a 1.16 fallback writes the SAME key through
-localStorage (untangle's progress does). `api.pointerRay()` is the crosshair ray in play under a
-pointer lock and the cursor's ray in a free-cursor game; a board/puzzle/instrument module asks for
-the free cursor by publishing `userData.play.cursor = 'free'` on its scene-root group. `api.editorMode()`
-→ 'edit' | 'interact' (LOCAL, read-only; DEVX #35, added by the 30 integrate): a module whose
-own pointer listeners run outside core's click routing (untangle's window-capture drag) stands
-down while it reads 'edit' and nothing is playing, so an Edit click selects its content.
-
-**R30b additions (1.17.0, the Quest round):** `api.setSpawn([x, y, z], yaw, {teleport?})` (y = the
-FEET, yaw = three's rotation.y, a CHECKPOINT unless `teleport`; a module's overrides the scene's
-`play.spawn`) + `api.respawnPlayer()`; `api.playSound(name, pos?)` knows 20 procedural names
-(click pop whoosh success fail hit kick shoot laser explosion coin levelup goal whistle cheer step
-ring sparkle hurt portal; an unknown name is a no-op); `api.music.play(preset, {volume?})` /
-`stop()` / `current()` / `presets()` (arcade ambient dungeon stadium space puzzle studio; refused
-from Edit, stops on leaving Interact/Play); `api.hapticPattern(name, hand?)` (tap bump hit success
-fail rumble heartbeat; every haptic is silent in Edit); `api.effects.burst([x, y, z], {kind?,
-color?, count?})` (sparkle confetti smoke sparks, LOCAL); `api.announce(text, {sub?, ms?,
-color?})`; click handlers get `{source: 'click' | 'sweep', mode}` and
-`registerClickHandler(fn, {sweep: false})` opts out of the VR sweep. Feature-detect every one
-(`api.x?.()`). A scene's play block may say `play.locomotion {teleport?, fly?}` and
-`play.spawn {position, yaw, vrOnly?}`.
-
-**R31 additions (1.18.0, the second Quest round):** `api.game.levels({list:[{id,label,locked?,stars?}],
-current, onPick(id)})` (re-callable; the shell draws the picker on desktop AND the VR board),
-`api.game.addSetting({id, label, type:'toggle'|'choice'|'range', options?, min?, max?, default,
-onChange?})` + `api.game.setting(id)` (rows in the per-game Settings page, persisted per game id),
-`api.game.setHelp(text)` (How to play), `api.game.onRestart(fn)` (after the shell's reset);
-`api.quality {level (getter, 0 best), max, labels, vr, onChange(fn) -> off}` (cut effects at a
-higher level); `api.lod(object, {ratios, distances, minTriangles})` -> `{meshes, ready, remove}`;
-`api.vrPanel(group)` (a module's VR menu drawn over the scene like core's panels); **33:** `api.inScene()` — false once a scene switch LEFT this module behind (the person kept it loaded; the open scene does not use it): stand your own drawing/listening down (Waves' gun); core already scopes your levels/help/settings/Restart/music/spawn/play contract; `api.music.stop()` only stops YOUR track;
-`api.locomotion = {boundedTeleport, worldGrab}` (the K1 probe). A scene's play block may say
-`play.locomotion.worldGrab`, `play.bounds {min, max}` and `play.reach` (metres). Feature-detect all.
+The module API is `src/lib/sdk/`: `sdk/index.js`'s `SDK_TABLE` builds a module's `register(api)` object from one
+file per namespace. A new namespace is a new file plus one table row, and every `register*` records its disposal
+in the same edit (`sdk/lifecycle.js`). The whole surface, the game seams, the lifecycle rules and the module
+traps are in `src/lib/guidance/modules-sdk.md`; core modules are in `src/modules/CLAUDE.md`; the author's guide
+is `MODULES.md`.

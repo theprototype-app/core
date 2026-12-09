@@ -97,7 +97,7 @@
 			<button
 				class="nodrag nopan flex items-center justify-center gap-1 rounded bg-accent-fill px-1 py-0.5 text-on-accent"
 				data-testid="patrol-convert"
-				title="Turn these waypoints into a Path object you can edit (waits, speeds, events) — the walk stays the same"
+				title="Turn these waypoints into a Path object you can edit (waits, speeds, events). The walk stays the same"
 				disabled={waypointCount < 2}
 				on:click={() => toastRefusal(convertPatrolNode(id))}><Icon name="waypoints" size={16} aria-hidden="true" /> Convert to a Path</button
 			>

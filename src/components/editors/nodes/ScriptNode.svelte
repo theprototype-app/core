@@ -62,7 +62,7 @@
 		{/each}
 		<span class="text-[10px] text-text-muted">{lines} line{lines === 1 ? '' : 's'} of code</span>
 		{#if file}
-			<span class="script-file max-w-[180px] truncate text-[10px] text-accent-text" title="Runs the script file {file} — saving the file reloads every node bound to it"><Icon name="file-text" size={16} class="inline-block shrink-0 align-[-2px]" /> {file}</span>
+			<span class="script-file max-w-[180px] truncate text-[10px] text-accent-text" title="Runs the script file {file}. Saving the file reloads every node bound to it"><Icon name="file-text" size={16} class="inline-block shrink-0 align-[-2px]" /> {file}</span>
 		{/if}
 		<button
 			class="nodrag nopan rounded-sm bg-accent-fill px-2 py-0.5 text-on-accent hover:brightness-110"

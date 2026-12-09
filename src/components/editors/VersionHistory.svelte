@@ -158,7 +158,7 @@
 					class="vh-archive"
 					type="button"
 					aria-label="Download all versions (.zip)"
-					title="Every version of this scene as one .zip of .tpscene files — versions whose bytes are no longer here are reported"
+					title="Every version of this scene as one .zip of .tpscene files: versions whose bytes are no longer here are reported"
 					onclick={() => onDownloadAll?.(item)}
 				><Icon name="arrow-down-to-line" size={16} aria-hidden="true" /></button>
 			{/if}
@@ -223,14 +223,14 @@
 					aria-label="Download this version (.tpscene)"
 					title={row.item
 						? 'Save this version to your computer as a .tpscene'
-						: 'The bytes of this version are not on this machine — nothing to download'}
+						: 'The bytes of this version are not on this machine: nothing to download'}
 					onclick={() => download(row)}><Icon name="arrow-down-to-line" size={16} aria-hidden="true" /></button
 				>
 				<button
 					class="ui-button-quiet vh-pin shrink-0"
 					aria-pressed={row.pinned}
 					aria-label={row.pinned ? 'Unpin this version' : 'Pin this version so it is never pruned'}
-					title={row.pinned ? 'Pinned — the prune never drops it' : 'Pin so the prune never drops it'}
+					title={row.pinned ? 'Pinned: the prune never drops it' : 'Pin so the prune never drops it'}
 					onclick={() => pinSceneVersion(scene ?? '', row.hash, !row.pinned)}
 					><Icon name="pin" size={16} aria-hidden="true" /> {row.pinned ? 'Unpin' : 'Pin'}</button
 				>
@@ -246,7 +246,7 @@
 						<button
 							class="ui-button-quiet vh-delete shrink-0"
 							aria-label="Delete this version's local copy"
-							title="Free the bytes here. The version stays in the project — a peer who still holds it can serve it back"
+							title="Free the bytes here. The version stays in the project. A peer who still holds it can serve it back"
 							onclick={() => deleteItem(row.item.id)}
 							><Icon name="trash-2" size={16} class="ico-danger" aria-hidden="true" /></button
 						>

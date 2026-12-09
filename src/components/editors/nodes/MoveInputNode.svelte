@@ -41,6 +41,6 @@
 				<Socket kind="source" nodeType={data.type} position={Position.Right} id={axis.id} style="top: 50%;" />
 			</div>
 		{/each}
-		<p class="text-[10px] text-text-muted">your own keys — every peer reads its own</p>
+		<p class="text-[10px] text-text-muted">your own keys: every peer reads its own</p>
 	</div>
 </NodeWrapper>

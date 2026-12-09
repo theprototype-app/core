@@ -1143,7 +1143,7 @@
 		const row = (r: (typeof rows)[number]) => ({
 			label: r.perHandle ? `${r.label} · ${r.handle ?? 'in'}` : r.label,
 			fit: r.fit,
-			tooltip: r.fit ? `${r.fromType} converts to ${r.toType}` : `${r.toType} — an exact fit`,
+			tooltip: r.fit ? `${r.fromType} converts to ${r.toType}` : `${r.toType}: an exact fit`,
 			action: () => placeWired(r.type, r.label, r.handle, from, at)
 		});
 		const items: any[] = [{ header: { title: 'Wire from ' + wireEndName(from), badge: wireEndType(from) } }];
@@ -1157,7 +1157,7 @@
 				children: catalog.flatMap((group: any) =>
 					group.items
 						.filter((i: any) => !fits.has(i.type) && i.type !== NOTE_TYPE && i.type !== GROUP_TYPE)
-						.map((i: any) => ({ label: i.label, fit: 2, tooltip: 'No socket fits this wire — added unwired', action: () => addNode(i.type, i.label, at) }))
+						.map((i: any) => ({ label: i.label, fit: 2, tooltip: 'No socket fits this wire; added unwired', action: () => addNode(i.type, i.label, at) }))
 				)
 			});
 		else
@@ -1288,7 +1288,7 @@
 		const n = moved?.length ?? 0;
 		showToast(
 			n
-				? `${mode === 'repair' ? 'Fixed' : 'Tidied'}: ${n} card${n === 1 ? '' : 's'} moved — ${r.lint.ok ? 'nothing overlaps, no wire crosses a card' : lintSummary(r.lint)} (Ctrl+Z undoes it)`
+				? `${mode === 'repair' ? 'Fixed' : 'Tidied'}: ${n} card${n === 1 ? '' : 's'} moved; ${r.lint.ok ? 'nothing overlaps, no wire crosses a card' : lintSummary(r.lint)} (Ctrl+Z undoes it)`
 				: before.ok
 					? 'Already tidy: nothing overlaps, no wire crosses a card'
 					: 'Could not tidy this graph: ' + lintSummary(before)
@@ -1413,7 +1413,7 @@
 	function pasteAt(at?: { x: number; y: number }) {
 		const payload = readClipboard();
 		if (!payload?.nodes?.length) {
-			showToast('Nothing to paste — copy some nodes first (Ctrl+C)');
+			showToast('Nothing to paste. Copy some nodes first (Ctrl+C)');
 			return;
 		}
 		const out = instantiatePayload(payload, () => crypto.randomUUID(), { at: at ?? cursorFlowPos() });
@@ -1460,7 +1460,7 @@
 		if (!targets.length) return;
 		const on = targets.some((n) => !bpSet.has(n.id));
 		for (const n of targets) toggleBreakpoint(n.id, on);
-		showToast(on ? `Breakpoint on ${targets.length === 1 ? 'this node' : targets.length + ' nodes'} — Play pauses when an event reaches it` : 'Breakpoint removed');
+		showToast(on ? `Breakpoint on ${targets.length === 1 ? 'this node' : targets.length + ' nodes'}. Play pauses when an event reaches it` : 'Breakpoint removed');
 	}
 	function toggleCollapse() {
 		const targets = toggleTargets(false);
@@ -1511,7 +1511,7 @@
 		}
 		// the parent's children were rewritten above, so the group must not join it again
 		commitCreate([group], [], extra, { join: false });
-		showToast(`Grouped ${sel.length} node${sel.length === 1 ? '' : 's'} — double-click or Tab to open it`);
+		showToast(`Grouped ${sel.length} node${sel.length === 1 ? '' : 's'}. Double-click or Tab to open it`);
 	}
 	function ungroup(id?: string) {
 		const sn = storeNodesNow();
@@ -1766,7 +1766,7 @@
 	function flowSwitchItems() {
 		const items: any[] = [
 			{
-				label: MAIN_GRAPH_LABEL + ' — the Scene graph',
+				label: MAIN_GRAPH_LABEL + ': the Scene graph',
 				icon: 'waypoints',
 				checked: activeId === SCENE_GRAPH,
 				tooltip: 'The scene-wide graph (deselects the object)',
@@ -1807,14 +1807,14 @@
 				key: 'scene',
 				label: 'Scene',
 				icon: 'house',
-				title: activeId === SCENE_GRAPH ? `Scene — the ${MAIN_GRAPH_LABEL} graph` : 'Scene — every flow in it',
+				title: activeId === SCENE_GRAPH ? `Scene: the ${MAIN_GRAPH_LABEL} graph` : 'Scene: every flow in it',
 				siblings: flowSwitchItems
 			}
 		];
 		if (activeId !== SCENE_GRAPH)
-			list.push({ key: 'object', label: activeOwnerName, icon: 'box', title: activeOwnerName + ' — object flow', siblings: flowSwitchItems });
+			list.push({ key: 'object', label: activeOwnerName, icon: 'box', title: activeOwnerName + ': object flow', siblings: flowSwitchItems });
 		for (const c of crumbs)
-			list.push({ key: 'group:' + c.id, label: c.label, icon: 'group', title: c.label + ' — group', siblings: () => groupSiblingItems(c.id) });
+			list.push({ key: 'group:' + c.id, label: c.label, icon: 'group', title: c.label + ': group', siblings: () => groupSiblingItems(c.id) });
 		return list;
 	});
 
@@ -2029,7 +2029,7 @@
 				disabled: !onObject,
 				action: () => {
 					const result = insertStarterRecipe(r.id, activeId);
-					showToast(result.ok ? `Added the ${r.label.replace(/ \(.*$/, '').toLowerCase()} recipe — press Play to try it` : result.error);
+					showToast(result.ok ? `Added the ${r.label.replace(/ \(.*$/, '').toLowerCase()} recipe. Press Play to try it` : result.error);
 				}
 			}))
 		};
@@ -2218,12 +2218,12 @@
 						variant="warn-text"
 						size="sm"
 						icon="circle-alert"
-						title="These nodes come from a module that isn't installed — click to open Modules"
+						title="These nodes come from a module that isn't installed. Click to open Modules"
 						onclick={() => modulesOpen.set(true)}
 					>{unknownHere} node{unknownHere === 1 ? ' needs' : 's need'} modules</KitButton>
 				{/if}
 				<!-- 48 D1: the Debugger panel (breakpoints, watch list, Step / Resume in Play) -->
-				<KitButton id="flow-debugger-open" variant="icon" size="sm" icon="bug" label="Debugger" title={$announceUnread ? $announceUnread + ' new in the Debugger console (Announce in Edit)' : 'Debugger — breakpoints, watch list, step through Play'} onclick={() => setDebugOpen(true)} />
+				<KitButton id="flow-debugger-open" variant="icon" size="sm" icon="bug" label="Debugger" title={$announceUnread ? $announceUnread + ' new in the Debugger console (Announce in Edit)' : 'Debugger: breakpoints, watch list, step through Play'} onclick={() => setDebugOpen(true)} />
 				<!-- 78 F14: an Announce in Edit goes to the Debugger's console; a dot says something arrived -->
 				{#if $announceUnread}<span id="flow-console-dot" class="flow-console-dot" aria-label="{$announceUnread} new console lines"></span>{/if}
 				{#if level}
@@ -2345,7 +2345,7 @@
 				<ControlButton
 					id="flow-animate-edit"
 					class={$animateInEditor ? '' : 'flow-motion-off'}
-					title={$animateInEditor ? 'Animate in editor: on (click to rest every moving object until Play)' : 'Animate in editor: off — moving objects rest until Play (click to animate)'}
+					title={$animateInEditor ? 'Animate in editor: on (click to rest every moving object until Play)' : 'Animate in editor: off: moving objects rest until Play (click to animate)'}
 					aria-label="Animate in editor"
 					aria-pressed={$animateInEditor}
 					onclick={() => toggleAnimateInEditor()}
@@ -2491,7 +2491,7 @@
 								value={switcherVType(selectedNode.data)}
 								onchange={(v) => {
 									const removed = setSwitcherType(selectedNode.id, v, activeId);
-									if (removed > 0) showToast(removed + (removed === 1 ? ' wire' : ' wires') + ' removed — they cannot carry ' + v + '.');
+									if (removed > 0) showToast(removed + (removed === 1 ? ' wire' : ' wires') + ' removed. They cannot carry ' + v + '.');
 								}} /></label>
 					{:else if selectedNode.type === 'number'}
 						<label class="flex items-center justify-between gap-2">Step

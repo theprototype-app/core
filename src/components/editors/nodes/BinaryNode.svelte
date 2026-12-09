@@ -71,7 +71,7 @@
 				{:else if i < 2}
 					<DragRow nodrag step={0.01} decimals={2} value={data[key] ?? 0} onchange={(/** @type {number} */ v) => setNodeData(id, { [key]: v })} />
 				{:else}
-					<span class="flex-1 text-[10px] text-text-muted">{wired.has(key) ? 'wired' : 'unwired — skipped'}</span>
+					<span class="flex-1 text-[10px] text-text-muted">{wired.has(key) ? 'wired' : 'unwired, skipped'}</span>
 				{/if}
 				{#if variadic && inputs.length > MIN_SOCKETS}
 					<span class="nodrag nopan variadic-remove ml-auto"><Button variant="icon" size="sm" icon="minus"

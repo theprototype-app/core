@@ -114,11 +114,11 @@
 
 	const title = $derived.by(() => {
 		if (pill === 'active')
-			return `${$transferSummary.dir === 'out' ? 'Sending' : 'Downloading'} ${$transferSummary.left} file${$transferSummary.left === 1 ? '' : 's'} — ${$transferSummary.pct}%`;
+			return `${$transferSummary.dir === 'out' ? 'Sending' : 'Downloading'} ${$transferSummary.left} file${$transferSummary.left === 1 ? '' : 's'}, ${$transferSummary.pct}%`;
 		if (pill === 'failed')
-			return `${$transferSummary.failed} transfer${$transferSummary.failed === 1 ? '' : 's'} did not finish — click for detail`;
-		if (pill === 'offline') return 'No peers — files stay on this device';
-		return 'Up to date — nothing is transferring';
+			return `${$transferSummary.failed} transfer${$transferSummary.failed === 1 ? '' : 's'} did not finish. Click for detail`;
+		if (pill === 'offline') return 'No peers: files stay on this device';
+		return 'Up to date: nothing is transferring';
 	});
 
 	function rowMenu(e: MouseEvent, t: any) {
@@ -129,7 +129,7 @@
 			items.push({
 				label: 'Retry',
 				icon: 'rotate-ccw',
-				tooltip: 'Ask the session again — a retry clears every reason we gave up on it',
+				tooltip: 'Ask the session again: a retry clears every reason we gave up on it',
 				action: () => {
 					if (retryDownload(t.hash)) showToast('Retrying ' + t.name);
 					else showToast('No peer is connected to ask');
@@ -287,7 +287,7 @@
 			{#if !rows.length}
 				<p class="tx-log-empty">
 					{connected
-						? 'Nothing has moved yet. Files appear here as they are sent or downloaded — including the ones the app fetches on its own.'
+						? 'Nothing has moved yet. Files appear here as they are sent or downloaded, including the ones the app fetches on its own.'
 						: 'Not connected. Transfers appear here once you are in a session with somebody.'}
 				</p>
 			{:else}

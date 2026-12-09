@@ -551,7 +551,7 @@
 		const next = arrangeRects(opKey, members);
 		const ids = Object.keys(next);
 		if (!ids.length) {
-			showToast('Nothing to do — they are already arranged that way');
+			showToast('Nothing to do. They are already arranged that way');
 			return;
 		}
 		beginHudGesture(docKey);
@@ -890,7 +890,7 @@
 		endHudGesture(docKey);
 		showToast(
 			(selected.length ? targets.length + ' element' + (targets.length === 1 ? '' : 's') : 'This screen') +
-				' restyled — Ctrl+Z puts it back'
+				' restyled. Ctrl+Z puts it back'
 		);
 	}
 	/** @param {string} key @param {any} value */
@@ -1025,7 +1025,7 @@
 					class="hud-btn"
 					aria-pressed={tool === 'select'}
 					aria-label="Select tool"
-					title="Select — click an element to pick it, drag it to move it, Shift to add"
+					title="Select: click an element to pick it, drag it to move it, Shift to add"
 					onclick={() => (tool = 'select')}><Icon name="mouse-pointer-2" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -1033,7 +1033,7 @@
 					class="hud-btn"
 					aria-pressed={tool === 'marquee'}
 					aria-label="Multi-select tool"
-					title="Multi-select — drag a box on the board to select everything it touches (Shift adds to the selection)"
+					title="Multi-select: drag a box on the board to select everything it touches (Shift adds to the selection)"
 					onclick={() => (tool = 'marquee')}><Icon name="box-select" size={16} aria-hidden="true" /></button
 				>
 				<span class="hud-sep"></span>
@@ -1050,7 +1050,7 @@
 						data-hud-arrange={op.key}
 						disabled={selected.length < op.min}
 						aria-label={op.label}
-						title="{op.label} — {op.hint}{selected.length < op.min
+						title="{op.label}: {op.hint}{selected.length < op.min
 							? ' (needs ' + op.min + ' selected)'
 							: ''}"
 						onclick={() => runArrange(op.key)}><Icon name={glyph} size={16} aria-hidden="true" /></button
@@ -1141,7 +1141,7 @@
 							class="hud-mini"
 							data-hud-star={s.id}
 							title={doc?.active === s.id
-								? 'The default screen everyone starts on — click to un-star it, and then nothing shows until a node, a game state or a peer asks for a screen'
+								? 'The default screen everyone starts on. Click to un-star it, and then nothing shows until a node, a game state or a peer asks for a screen'
 								: 'Make this the default screen everyone starts on'} aria-label="Default screen"
 							aria-pressed={doc?.active === s.id}
 							onclick={() => setActiveHudScreen(docKey, doc?.active === s.id ? '' : s.id)}>★</button
@@ -1184,7 +1184,7 @@
 				<button class="hud-add-screen" onclick={addScreen}>＋ Screen</button>
 				<p class="hud-note">
 					A screen shows per PEER: one player can sit on the menu while another plays. ★ marks
-					the one everyone starts on — un-star it and nothing shows until a node, a game state
+					the one everyone starts on. Un-star it and nothing shows until a node, a game state
 					or this peer asks for a screen.
 				</p>
 			</div>
@@ -1345,7 +1345,7 @@
 				{#if !one}
 					<p class="hud-note">
 						{selected.length > 1
-							? selected.length + ' elements selected — drag them together, or pick one to edit.'
+							? selected.length + ' elements selected. Drag them together, or pick one to edit.'
 							: 'Select an element to edit it.'}
 					</p>
 					<!-- E1.7: with nothing selected this pane was ONE line of prose, while the snap
@@ -1393,7 +1393,7 @@
 					</p>
 					<p class="hud-note">
 						Positions are pixels against a {STAGE.w}×{STAGE.h} reference. Your window is
-						{viewW}×{viewH}{ghost.same ? ' — the same shape' : ', a different shape'}; the dashed
+						{viewW}×{viewH}{ghost.same ? ', the same shape' : ', a different shape'}; the dashed
 						outline on the board is where that window ends.
 					</p>
 				{:else}

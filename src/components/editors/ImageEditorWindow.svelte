@@ -325,7 +325,7 @@
 			resetAdjust();
 			sourceType = blob.type;
 			showToast(
-				'Saved ' + item.name + (res.textures ? ' — updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
+				'Saved ' + item.name + (res.textures ? ', updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
 			);
 		} catch {
 			showToast('Could not save the image');
@@ -381,7 +381,7 @@
 			const res = await restoreImageVersion(item.id, hash);
 			if (res)
 				showToast(
-					'Restored ' + label + (res.textures ? ' — updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
+					'Restored ' + label + (res.textures ? ', updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
 				);
 		} finally {
 			saving = false;
@@ -879,7 +879,7 @@
 			<div class="ie-buttons">
 				<UiButton size="sm" variant="ghost" disabled={!work} onclick={() => scaleBy(0.5)}>50%</UiButton>
 				<UiButton size="sm" variant="ghost" disabled={!work} onclick={() => scaleBy(2)}>200%</UiButton>
-				<UiButton size="sm" variant="ghost" disabled={!work} title="Round each side to the nearest power of two — the size GPUs like textures to be" onclick={toPow2}>Power of 2</UiButton>
+				<UiButton size="sm" variant="ghost" disabled={!work} title="Round each side to the nearest power of two: the size GPUs like textures to be" onclick={toPow2}>Power of 2</UiButton>
 			</div>
 			<UiButton id="image-editor-resize-apply" size="sm" variant="secondary" icon="scaling" full disabled={!resizeChanged} onclick={applyResize}>Apply resize</UiButton>
 		</div>
@@ -946,7 +946,7 @@
 					</ScrollStrip>
 					</div>
 					<div class="shrink-0">
-						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyLabel('Save over this image (Ctrl+S) — its earlier version stays in Versions')} onclick={save}>Save</UiButton>
+						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyLabel('Save over this image (Ctrl+S). Its earlier version stays in Versions')} onclick={save}>Save</UiButton>
 					</div>
 				</div>
 			{/snippet}
@@ -1003,10 +1003,10 @@
 						<div class="ie-overlay">This image is no longer in the library.</div>
 					{/if}
 					{#if noiseOpen && noisePreview}
-						<div id="image-editor-noise-badge" class="ie-badge">Noise preview — Apply writes it, Esc cancels</div>
+						<div id="image-editor-noise-badge" class="ie-badge">Noise preview. Apply writes it, Esc cancels</div>
 					{/if}
 					{#if cropping}
-						<div id="image-editor-crop-badge" class="ie-badge">Crop {crop.w} × {crop.h} — Enter applies, Esc cancels</div>
+						<div id="image-editor-crop-badge" class="ie-badge">Crop {crop.w} × {crop.h}. Enter applies, Esc cancels</div>
 					{/if}
 				</div>
 			{/snippet}

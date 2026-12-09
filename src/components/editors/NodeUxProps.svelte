@@ -75,7 +75,7 @@
 				>
 			</div>
 		{:else}
-			<p class="text-[11px] text-text-faint">None — wires that cross the group's edge appear here.</p>
+			<p class="text-[11px] text-text-faint">None: wires that cross the group's edge appear here.</p>
 		{/each}
 	{/each}
 {:else}
@@ -115,7 +115,7 @@
 		{/each}
 	</div>
 	{#if node.data?.frame?.length}
-		<p class="text-[11px] text-text-muted">Frames {node.data.frame.length} node{node.data.frame.length === 1 ? '' : 's'} — dragging the note carries them.</p>
+		<p class="text-[11px] text-text-muted">Frames {node.data.frame.length} node{node.data.frame.length === 1 ? '' : 's'}. Dragging the note carries them.</p>
 	{/if}
 {/if}
 

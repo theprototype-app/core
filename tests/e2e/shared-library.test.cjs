@@ -2061,7 +2061,7 @@ h.run(async () => {
 		`it names the file it is about (${JSON.stringify(strip1.title)})`
 	);
 	h.check(
-		strip1.detail === 'Only shared files are visible to peers — everything else stays on this device.',
+		strip1.detail === 'Only shared files are visible to peers. Everything else stays on this device.',
 		`and says what sharing means (${JSON.stringify(strip1.detail)})`
 	);
 	h.check(strip1.yes === 'Share' && strip1.no === 'Keep local', `one file, so the answer is singular (${strip1.yes} / ${strip1.no})`);
@@ -2248,7 +2248,7 @@ h.run(async () => {
 		`the connect copy is about what you brought (${JSON.stringify(dStrip.title)} / ${dStrip.yes})`
 	);
 	h.check(
-		dStrip.detail === 'They are only on this device — only shared files are visible to peers.',
+		dStrip.detail === 'They are only on this device. Only shared files are visible to peers.',
 		`...and says why it matters (${JSON.stringify(dStrip.detail)})`
 	);
 	h.check(

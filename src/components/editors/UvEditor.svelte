@@ -1457,7 +1457,7 @@
 			// left alone, these delete the OBJECT (shortcuts.js) — never what a UV
 			// keyboard means. There is no "delete a UV vertex": say so and stop here.
 			claim();
-			if (selCluster.length) showToast('UV vertices cannot be deleted — Esc clears the selection');
+			if (selCluster.length) showToast('UV vertices cannot be deleted. Esc clears the selection');
 			return;
 		}
 		const arrow = /** @type {any} */ ({
@@ -1575,7 +1575,7 @@
 				label: 'Snap to pixels',
 				tooltip: info
 					? 'Land every point on a texel boundary of the ' + info.w + ' x ' + info.h + ' texture'
-					: 'Land every point on a texel boundary (assuming 1024 x 1024 — this slot has no texture)',
+					: 'Land every point on a texel boundary (assuming 1024 x 1024; this slot has no texture)',
 				action: snapSelectionToPixels
 			});
 			items.push({ section: 'Selection' });
@@ -1600,7 +1600,7 @@
 		items.push({ section: 'Origin' });
 		items.push({
 			label: 'Place the origin here',
-			tooltip: 'Rotate and scale turn about it — drag it to adjust, and it snaps onto a point when you come near one (Alt to place it freely)',
+			tooltip: 'Rotate and scale turn about it. Drag it to adjust, and it snaps onto a point when you come near one (Alt to place it freely)',
 			action: () => (pivotPlaced = { cu: toU(x), cv: toV(y) })
 		});
 		items.push({
@@ -1657,7 +1657,7 @@
 		items.push({
 			label: 'UV test grid',
 			checked: $uvCheckerOn,
-			tooltip: 'A checker instead of the scene textures — local to you, never saved or sent',
+			tooltip: 'A checker instead of the scene textures. Local to you, never saved or sent',
 			action: () => uvCheckerOn.set(!$uvCheckerOn)
 		});
 		menu = { x: e.clientX, y: e.clientY, items };
@@ -1892,8 +1892,8 @@
 		uvActiveSlot.set(created); // land on the new slot, it is what you just asked for
 		showToast(
 			pickedTris
-				? 'Slot ' + created + ' added — use its assign button to give it the selected faces'
-				: 'Slot ' + created + ' added — select faces in Edit Mesh, then assign them to it'
+				? 'Slot ' + created + ' added. Use its assign button to give it the selected faces'
+				: 'Slot ' + created + ' added. Select faces in Edit Mesh, then assign them to it'
 		);
 	}
 
@@ -2122,7 +2122,7 @@
 						<button
 							id="uv-mode-{mode}"
 							class="px-1.5 py-0.5 {xform === mode ? 'bg-accent-soft text-accent-soft-text' : 'hover:bg-surface-hover'}"
-							title="{label} the selection ({key}) — drag it, middle-press a selected vertex to grab it, or nudge with the arrows"
+							title="{label} the selection ({key}). Drag it, middle-press a selected vertex to grab it, or nudge with the arrows"
 							aria-pressed={xform === mode}
 							onclick={() => armXform(/** @type {any} */ (mode))}>{label}</button
 						>
@@ -2142,7 +2142,7 @@
 					class="uv-tool {pivotPlaced ? 'uv-tool-active' : ''}"
 					id="uv-origin"
 					title={pivotPlaced
-						? keyLabel('Rotating and scaling about the origin you placed — drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.')
+						? keyLabel('Rotating and scaling about the origin you placed. Drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.')
 						: 'Rotate and scale turn about the selection centre. Click to place an origin you can drag instead.'}
 					aria-label="Transform origin"
 					aria-pressed={!!pivotPlaced}
@@ -2321,14 +2321,14 @@
 					{#if navMode && !grabbing}
 					<!-- a mode the arrows belong to has to announce itself -->
 					<div id="uv-nav-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-app/85 px-2 py-0.5 text-[11px] text-ink-warn">
-						Picking with the keyboard — arrows move the cursor, {keyText('Ctrl+Space')} selects, Esc leaves
+						Picking with the keyboard: arrows move the cursor, {keyText('Ctrl+Space')} selects, Esc leaves
 					</div>
 				{/if}
 				{#if grabbing}
 						<!-- a modal grab has no button held, so it needs to SAY it is running -->
 						<div id="uv-grab-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-ink-warn/90 px-2 py-0.5 text-[11px] font-medium text-app">
 							{xform === 'rotate' ? 'Rotating' : xform === 'scale' ? 'Scaling' : 'Moving'}
-							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'} — click or Enter to place, Esc to cancel
+							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'}. Click or Enter to place, Esc to cancel
 						</div>
 					{/if}
 				{/if}
@@ -2374,12 +2374,12 @@
 				{/if}
 				<div class="p-2 text-[11px] leading-relaxed text-text-muted">
 					<p class="mb-2">Drag a vertex to move its UV corner. Corners that share a point move together, and dragging any selected vertex moves the whole selection.</p>
-					<p class="mb-2"><span class="text-text-2">Shift</span> (or {keyText('Ctrl')}) adds to the selection — clicking a vertex, or with box and lasso.</p>
+					<p class="mb-2"><span class="text-text-2">Shift</span> (or {keyText('Ctrl')}) adds to the selection: clicking a vertex, or with box and lasso.</p>
 					<p class="mb-2"><span class="text-text-2">Box</span> and <span class="text-text-2">Lasso</span> select everything they enclose. Middle-drag, or <span class="text-text-2">Space</span> held + drag, pans in any tool; in Select, dragging the background pans, Shift-dragging it box-selects, and clicking it deselects.</p>
 					<p class="mb-2"><span class="text-text-2">1 / 2 / 3</span> arm Move, Rotate and Scale.</p>
-					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead — it snaps onto a point when you come near one, {keyText('Alt')} places it freely — and right-click ▸ Origin puts it under the pointer. <span class="text-text-2">{keyText('Alt')}</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
+					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead. It snaps onto a point when you come near one; {keyText('Alt')} places it freely. Right-click ▸ Origin puts it under the pointer. <span class="text-text-2">{keyText('Alt')}</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
 					<p class="mb-2"><span class="text-text-2">Middle-press a selected point</span> to grab the selection: it follows the pointer with no button held until a click or <span class="text-text-2">Enter</span> places it, and <span class="text-text-2">Esc</span> puts it back.</p>
-					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1% — <span class="text-text-2">{keyText('Ctrl')}</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); {keyText('Alt')} scales both.</p>
+					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1%. <span class="text-text-2">{keyText('Ctrl')}</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); {keyText('Alt')} scales both.</p>
 					<p class="mb-2"><span class="text-text-2">{keyText('Ctrl+Space')}</span> picks with the keyboard: a cursor appears, the arrows walk it vertex to vertex, each {keyText('Ctrl+Space')} takes the one under it into the selection (or out again), Esc leaves. <span class="text-text-2">{keyText('Ctrl+Shift+arrow')}</span> grows the selection in a direction, <span class="text-text-2">{keyText('Ctrl+A')}</span> / <span class="text-text-2">{keyText('Ctrl+I')}</span> select all and invert, <span class="text-text-2">L</span> takes the whole island.</p>
 					<p class="mb-2"><span class="text-text-2">Right-click</span> for everything above on the point under the pointer.</p>
 					<p class="text-text-faint">Each drag, nudge and menu action is one undo step and is shared with connected peers.</p>
@@ -2412,7 +2412,7 @@
 					<button
 						class="uv-tool mb-2 w-auto gap-1.5 px-2 {$uvCheckerOn ? 'uv-tool-active' : ''}"
 						id="uv-checker"
-						title="Show a UV test grid instead of the scene's textures — LOCAL only, never saved or sent"
+						title="Show a UV test grid instead of the scene's textures. LOCAL only, never saved or sent"
 						aria-pressed={$uvCheckerOn}
 						onclick={() => uvCheckerOn.set(!$uvCheckerOn)}
 					>

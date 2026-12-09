@@ -1550,7 +1550,7 @@
 			items.push({
 				label: count > 1 ? 'Copy ' + count + ' keys' : 'Copy key',
 				hint: 'Ctrl+C',
-				tooltip: 'Keeps their spacing and channels — paste lands at the playhead, in any clip or on any object',
+				tooltip: 'Keeps their spacing and channels. Paste lands at the playhead, in any clip or on any object',
 				action: () => {
 					const n = copyKeys(uuid, selKeys);
 					if (n) showToast(n === 1 ? 'Copied 1 key' : 'Copied ' + n + ' keys');
@@ -1568,7 +1568,7 @@
 			items.push({
 				label: 'Mirror around the playhead',
 				hint: 'M',
-				tooltip: 'The same shape backwards — a close made from an open',
+				tooltip: 'The same shape backwards: a close made from an open',
 				action: () => mirrorKeys(uuid, selKeys, snapT(curTime))
 			});
 			items.push({
@@ -1590,7 +1590,7 @@
 			items.push({
 				label: 'Paste ' + what.keys + (what.keys === 1 ? ' key' : ' keys') + ' here',
 				hint: 'Ctrl+V',
-				tooltip: what.channels.join(', ') + ' — a channel this clip lacks gets a track',
+				tooltip: what.channels.join(', ') + '. A channel this clip lacks gets a track',
 				action: () => {
 					const landed = pasteKeys(uuid, snapT(curTime));
 					if (landed.length) {
@@ -1614,7 +1614,7 @@
 		items.push({
 			// F5: a named point in the clip that an Animation Marker node pulses on
 			label: 'Marker at the playhead',
-			tooltip: 'A named point at ' + snapT(curTime).toFixed(2) + 's — an Animation Marker node pulses as the playhead crosses it',
+			tooltip: 'A named point at ' + snapT(curTime).toFixed(2) + 's. An Animation Marker node pulses as the playhead crosses it',
 			action: dropMarker
 		});
 		items.push({
@@ -1699,7 +1699,7 @@
 				{
 					label: 'Key the current pose',
 					tooltip:
-						'Read the object as it stands now and key every channel that moved — the same thing REC does after a drag, on demand',
+						'Read the object as it stands now and key every channel that moved. This is the same thing REC does after a drag, on demand',
 					action: () => {
 						// go through auto-key so a channel with no track yet is CREATED,
 						// exactly as an armed drag would do it
@@ -1786,7 +1786,7 @@
 					label: 'Check the GLTF bake',
 					disabled: !tracks.length,
 					tooltip:
-						'Authored clips are sampled into real animation tracks whenever you export GLTF — this reports what this object would carry',
+						'Authored clips are sampled into real animation tracks whenever you export GLTF. This reports what this object would carry',
 					action: () => {
 						const baked = bakeAnimations(target, uuid);
 						const names = baked.map((/** @type {any} */ c) => c.name + ' (' + c.duration.toFixed(2) + 's)');
@@ -1901,7 +1901,7 @@
 
 {#snippet clipSettings(/** @type {boolean} */ stacked)}
 	<div class={stacked ? "an-clip-pane" : "an-clip-row flex items-center gap-1.5"}>
-		<label class="flex items-center gap-1 text-[11px] text-text-muted" title="Clip length. Keys keep their times — use ＋ ▸ Retime to stretch the movement itself.">
+		<label class="flex items-center gap-1 text-[11px] text-text-muted" title="Clip length. Keys keep their times. Use ＋ ▸ Retime to stretch the movement itself.">
 			<span>length</span>
 			<DragRow
 				id="animation-length"
@@ -1912,7 +1912,7 @@
 				onchange={(/** @type {number} */ v) => target && updateAnim(target.uuid, { duration: Math.max(0.1, v) })}
 			/>
 		</label>
-		<label class="flex items-center gap-1 text-[11px] text-text-muted" title="Playback rate — how fast it runs, without changing any keys">
+		<label class="flex items-center gap-1 text-[11px] text-text-muted" title="Playback rate: how fast it runs, without changing any keys">
 			<span>speed</span>
 			<DragRow
 				id="animation-speed"
@@ -1926,7 +1926,7 @@
 		</label>
 		<label
 			class="flex items-center gap-1 text-[11px] text-text-muted"
-			title="Frames per second for THIS clip — what its key times mean, and the grid the arrows and snapping use"
+			title="Frames per second for THIS clip: what its key times mean, and the grid the arrows and snapping use"
 		>
 			<span>fps</span>
 			<DragRow
@@ -1941,7 +1941,7 @@
 		</label>
 		<label
 			class="flex items-center gap-1 text-[11px] text-text-muted"
-			title="Sample the movement on a COARSER grid than its keys — the stepped 'on twos' look. 0 = smooth."
+			title="Sample the movement on a COARSER grid than its keys: the stepped 'on twos' look. 0 = smooth."
 		>
 			<span>step</span>
 			<DragRow
@@ -2151,7 +2151,7 @@
 							{#each clips as clip (clip.name)}
 								<button
 									class="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-surface-hover {clipState?.clip === clip.name ? 'bg-accent-soft text-accent-soft-text' : 'text-text-2'}"
-									title={behavior ? 'Preview this clip here — not sent, not saved' : 'Play this clip — on every peer'}
+									title={behavior ? 'Preview this clip here (not sent, not saved)' : 'Play this clip on every peer'}
 									onclick={() => target && setAnimationState(target.uuid, { clip: clip.name, playing: true })}
 								>
 									<span class="min-w-0 truncate">{clip.name}</span>
@@ -2161,7 +2161,7 @@
 						</div>
 						{#if behavior}
 							<p id="animation-behavior-note" class="px-2 pb-1 text-[10px] leading-snug text-ink-warn">
-								{behavior.type === 'loop' && behavior.autoplay ? 'Ambient loop' : 'Functional item'} — runs in
+								{behavior.type === 'loop' && behavior.autoplay ? 'Ambient loop' : 'Functional item'}: runs in
 								Interact or Play{behavior.type === 'loop' && behavior.autoplay ? '' : ' on its ' + behavior.trigger}.
 								Here ▶ previews it once; nothing is sent or saved.
 							</p>
@@ -2190,7 +2190,7 @@
 				{#if target && clipState && !behavior}
 					{#if !clips.length}
 						<p id="clip-empty" class="border-b border-border px-2 py-1.5 text-[10px] leading-snug text-text-muted">
-							No clips yet — drag an animation clip (.tpanim) from the Explorer onto the model.
+							No clips yet. Drag an animation clip (.tpanim) from the Explorer onto the model.
 						</p>
 					{/if}
 					<ClipToolsPanel uuid={target.uuid} {clips} {clipState} />
@@ -2269,7 +2269,7 @@
 							<button
 								id="parts-to-clip"
 								class="ui-button-quiet mx-2 mb-1 text-accent-text"
-								title={'Save this clip of the model\'s parts as a .tpanim clip file on "' + (partOf.name || 'the model') + '" — it plays like any clip and travels to everyone once'}
+								title={'Save this clip of the model\'s parts as a .tpanim clip file on "' + (partOf.name || 'the model') + '". It plays like any clip and travels to everyone once'}
 								onclick={async () => {
 									const active = authoredClips.find((c) => c.active);
 									if (!active || !partOf) return;
@@ -2303,7 +2303,7 @@
 						<div class="flex items-center gap-1 {selTrack?.id === t.id ? 'bg-accent-soft' : ''}">
 							<button
 								class="min-w-0 flex-1 truncate px-2 py-1 text-left text-xs hover:bg-surface-hover {selTrack?.id === t.id ? 'text-accent-soft-text' : 'text-text-2'}"
-								title={isMaterialChannel(t.channel) ? channelLabel(t.channel) + ' — a look channel. A GLB export carries it as KHR_animation_pointer, so a viewer without that extension holds it still' : channelLabel(t.channel)}
+								title={isMaterialChannel(t.channel) ? channelLabel(t.channel) + ': a look channel. A GLB export carries it as KHR_animation_pointer, so a viewer without that extension holds it still' : channelLabel(t.channel)}
 								onclick={() => { selId = t.id; selKeys = []; if (compact) phonePane = 'plot'; }}>{channelLabel(t.channel)}</button
 							>
 							<span class="shrink-0 text-[10px] tabular-nums text-text-faint">{t.keys.length}</span>
@@ -2495,7 +2495,7 @@
 					<span class="flex-1"></span>
 					{#if grabbing}
 						<span class="shrink-0 rounded-sm bg-ink-warn/15 px-1.5 py-0.5 text-[10px] font-medium text-ink-warn">
-							moving {selKeys.length > 1 ? selKeys.length + ' keys' : 'key'} — click to place, Esc to cancel
+							moving {selKeys.length > 1 ? selKeys.length + ' keys' : 'key'}. Click to place, Esc to cancel
 						</span>
 					{:else if selKeys.length > 1}
 						<span class="shrink-0 text-[10px] text-accent-text">{selKeys.length} keys selected</span>
@@ -2515,7 +2515,7 @@
 						id="animation-navigator"
 						class="relative mx-2 mt-1.5 mb-1 h-3 shrink-0 cursor-pointer rounded-full bg-surface-inset"
 						style="touch-action: none"
-						title="The whole clip — drag the bar to move the visible window"
+						title="The whole clip. Drag the bar to move the visible window"
 						onpointerdown={navDown}
 					>
 					<!-- keyed by INDEX, never by time: two keys legitimately share a time
@@ -2818,7 +2818,7 @@
 						>Remove key</button>
 					{:else}
 						<div class="mb-2 text-[11px] text-text-faint">
-							{selTrack.keys.length} keys — click one to edit its time and value.
+							{selTrack.keys.length} keys. Click one to edit its time and value.
 						</div>
 					{/if}
 

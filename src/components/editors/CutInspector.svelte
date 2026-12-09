@@ -126,7 +126,7 @@
 		text={importing ? 'Importing…' : 'Import clip…'}
 		id="timeline-import-clip"
 		disabled={importing}
-		title="Import a video (MP4, WebM, MOV — up to 200 MB) or an image into the Explorer and use it here"
+		title="Import a video (MP4, WebM, MOV, up to 200 MB) or an image into the Explorer and use it here"
 		onclick={() => fileInput?.click()}
 	/>
 	<input

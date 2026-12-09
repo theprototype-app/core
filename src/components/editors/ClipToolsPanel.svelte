@@ -202,7 +202,7 @@
 				<span
 					id="clip-seam"
 					class={fact.seam.ok ? 'text-ink-good' : 'text-ink-warn'}
-					title={fact.seam.ok ? 'The last frame meets the first: it loops without a jump' : 'The loop jumps ' + fact.seam.angle.toFixed(1) + '° at ' + fact.seam.node + ' — Loop it blends the end into the start'}
+					title={fact.seam.ok ? 'The last frame meets the first: it loops without a jump' : 'The loop jumps ' + fact.seam.angle.toFixed(1) + '° at ' + fact.seam.node + '. Loop it blends the end into the start'}
 				>
 					{fact.seam.ok ? 'seamless loop' : 'loop seam ' + fact.seam.angle.toFixed(1) + '°'}
 				</span>
@@ -218,7 +218,7 @@
 					id="clip-mode-inplace"
 					class="tp-seg-btn"
 					aria-pressed={(activeRef.mode ?? fact?.rootMotion) === 'inplace'}
-					title="In place: the clip keeps its height but not its travel — the controller moves the character"
+					title="In place: the clip keeps its height but not its travel. The controller moves the character"
 					onclick={() => update({ mode: 'inplace' })}>In place</button
 				>
 				<button
@@ -366,7 +366,7 @@
 		<button
 			id="anim-states-open"
 			class="ui-button-quiet text-accent-text"
-			title="States, transitions and parameters for this character — or the one-click Locomotion preset"
+			title="States, transitions and parameters for this character, or the one-click Locomotion preset"
 			onclick={() => (statesOpen = !statesOpen)}>{statesOpen ? 'Close animation states' : 'Animation states…'}</button
 		>
 	</div>

@@ -55,7 +55,7 @@
 
 	const whyText = /** @type {Record<string, string>} */ ({
 		breakpoint: 'an event is about to reach it',
-		step: 'stepped — this event ran',
+		step: 'stepped: this event ran',
 		moment: 'a scheduled moment ran',
 		pause: 'paused by you'
 	});
@@ -121,10 +121,10 @@
 	{#snippet actions()}
 		{#if live}
 			{#if paused}
-				<button id="debug-step" class="tbx-hbtn" aria-label="Step" title="Step — run the next event (F10)" onclick={() => requestDebug('step')}
+				<button id="debug-step" class="tbx-hbtn" aria-label="Step" title="Step: run the next event (F10)" onclick={() => requestDebug('step')}
 					><Icon name="step-forward" size={16} aria-hidden="true" /></button
 				>
-				<button id="debug-resume" class="tbx-hbtn tbx-ok" aria-label="Resume" title="Resume — rejoin the live game (F8)" onclick={() => requestDebug('resume')}
+				<button id="debug-resume" class="tbx-hbtn tbx-ok" aria-label="Resume" title="Resume: rejoin the live game (F8)" onclick={() => requestDebug('resume')}
 					><Icon name="play" size={16} aria-hidden="true" /></button
 				>
 			{:else}
@@ -156,7 +156,7 @@
 					{:else if $debugStatus.waiting}
 						Waiting for the next event…
 					{:else}
-						Nothing waiting — Step runs the next event when it comes
+						Nothing waiting. Step runs the next event when it comes
 					{/if}
 					{#if $debugStatus.dropped}· {$debugStatus.dropped} older dropped{/if}
 				</span>
@@ -206,7 +206,7 @@
 			<p class="tbx-row text-[11px] text-text-muted" id="debug-set" title={focus.set}>{focus.set}</p>
 		{/if}
 		{#if focus.eventless}
-			<p class="tbx-row text-[11px] text-text-muted">No event reaches this node, so a breakpoint here never pauses — watch it instead.</p>
+			<p class="tbx-row text-[11px] text-text-muted">No event reaches this node, so a breakpoint here never pauses. Watch it instead.</p>
 		{/if}
 		<div class="tbx-row" id="debug-wires-in">
 			{#each $debugValues.inputs as row (row.edgeId)}

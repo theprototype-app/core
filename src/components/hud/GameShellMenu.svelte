@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// 31 K3 — THE PAUSE MENU, desktop. "I should be able to enter main menu during game in
 	// any game." One card over the game: Resume · Restart · Levels (when the game registered
 	// some) · Settings · How to play · Main menu, plus a quiet Back to editor. The pages and
@@ -366,7 +367,7 @@
 			aria-label={row.label + ': ' + codeLabel(now) + (waiting ? ', waiting for a press' : '. Press to change')}
 			aria-pressed={waiting}
 			onclick={() => (waiting ? stopCapture() : startCapture(kind, row.code))}
-			>{#if waiting}…{:else if kind === 'pad'}{#await import('../ui/InputGlyph.svelte')}{codeLabel(now)}{:then G}<G.default code={now} as="pad" raw />{/await}{:else}{codeLabel(now)}{/if}</button
+			>{#if waiting}…{:else if kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} props={{ code: now, as: 'pad', raw: true }}>{#snippet pending()}{codeLabel(now)}{/snippet}</Lazy>{:else}{codeLabel(now)}{/if}</button
 		>
 	</div>
 {/snippet}

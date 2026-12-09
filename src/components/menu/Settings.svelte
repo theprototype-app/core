@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../shared/Lazy.svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2
 	// 36 B14: the sections REGISTER into the sidebar (settingsNav); the two components keep
@@ -621,7 +622,7 @@
 					{#snippet header()}Accessibility{/snippet}
 					<AccessibilitySettings />
 					<!-- 77: captions from speech + live captions (a lazy chunk: the page loads with this section) -->
-					{#await import('./settings/CaptionSettings.svelte') then CaptionSettings}<CaptionSettings.default />{/await}
+					<Lazy load={() => import('./settings/CaptionSettings.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={controlsExpanded}>
 					{#snippet header()}Controls{/snippet}

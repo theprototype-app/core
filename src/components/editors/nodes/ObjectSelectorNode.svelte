@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../../shared/Lazy.svelte';
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import Socket from './Socket.svelte';
 	import NodeWrapper from './NodeWrapper.svelte';
@@ -66,9 +67,7 @@
 			</select>
 		{:else}
 			<!-- 102b-flows: the set fields + live count are a lazy chunk (a One object card never loads it) -->
-			{#await import('./SelectorSetFields.svelte') then m}
-				<m.default {id} {data} {pick} {match} />
-			{/await}
+			<Lazy load={() => import('./SelectorSetFields.svelte')} props={{ id, data, pick, match }} />
 		{/if}
 	</div>
 	<Socket kind="target" nodeType={data.type} position={Position.Left} />

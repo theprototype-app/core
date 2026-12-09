@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
@@ -2240,11 +2241,13 @@
 				<p class="p-2 text-[11px] text-text-faint">No material on this object.</p>
 			{:else}
 				<!-- 105-slots: the one slot list (also the Inspector's), lazy: it is not boot weight -->
-				{#await import('../menu/SlotList.svelte')}
+				<Lazy load={() => import('../menu/SlotList.svelte')}>
+					{#snippet pending()}
 					{#each slots as material, index (index)}
 						{@render slotRow(material, index)}
 					{/each}
-				{:then SlotListModule}
+					{/snippet}
+					{#snippet children(SlotListModule)}
 				<SlotListModule.default
 					object={target}
 					idPrefix="uv-slot"
@@ -2259,7 +2262,8 @@
 					onassign={assignSelectionTo}
 					canAssign={!!pickedTris}
 				/>
-				{/await}
+					{/snippet}
+				</Lazy>
 				<button
 					id="uv-add-slot"
 					class="mt-1 flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] text-text-2 hover:bg-surface-hover"

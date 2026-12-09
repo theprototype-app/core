@@ -1,4 +1,5 @@
 <script module>
+	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { registerSettingsKeywords } from '$lib/settingsSearch';
 	// the old labels of the rows this redesign renamed (Decision C) + the words people search with
@@ -87,9 +88,7 @@
 	</Section>
 
 	<!-- the Gizmo card (style, handle size, show only) loads with this page, not with the app (103 H7's boot rule) -->
-	{#await import('./GizmoSettings.svelte') then m}
-		<m.default />
-	{/await}
+	<Lazy load={() => import('./GizmoSettings.svelte')} />
 
 	<Section variant="card" label="Diagnostics">
 		<SettingRow id="row-wheel-diagnostics" label="Wheel diagnostics" description="The last 8 wheel events over the viewport and how each was classified.">

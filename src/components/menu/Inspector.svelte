@@ -1,4 +1,5 @@
 <script module>
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 105-slots: the slot list (SlotList.svelte, shared with the UV editor) is lazy — not in the boot's static closure,
 	// no modulepreload — and WARMED right after this module loads, so the Materials pane has it the moment it opens
@@ -2458,7 +2459,7 @@
 				</FieldClip>
 				<!-- 102b-papercuts: Linear / Distance / Height fog (Near and Far are the linear fog's rows) -->
 				<!-- 102b-papercuts: a lazy chunk (the boot carries no fog-kind rows) -->
-				{#await import('./scene/FogKindRows.svelte') then m}<m.default fog={envFog} />{/await}
+				<Lazy load={() => import('./scene/FogKindRows.svelte')} props={{ fog: envFog }} />
 				{#if fogKindOf(envFog) === 'linear'}
 				<SliderRow id="fog-near" label="Near" min={0} max={Math.max(10, Math.ceil(envFog?.near ?? 0))} step={0.1} decimals={1} value={envFog?.near ?? 0}
 					onchange={(v) => editEnvSky({ fog: { near: v } })} />
@@ -2474,7 +2475,7 @@
 
 			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
 				 and Scene look (78-int PL17, owner-approved) -->
-			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}>{#await import('./inspector/SceneShadowSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2643,12 +2644,12 @@
 			</Section>
 
 			<!-- 102b-arrange row 2: the scene's layers (a lazy chunk) -->
-			<Section variant="panel" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}>{#await import('./inspector/LayersSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}><Lazy load={() => import('./inspector/LayersSection.svelte')} /></Section>
 
 			<Section variant="panel" label="Levels" closed aliases={['Level', 'Portals', 'Checkpoints', 'Loading screen', 'Keep across levels']} note={sectionNote('Levels')}><LevelsSection /></Section>
 
 			<!-- 92 (GC1/GC2/GC5/GC8): title screen, pause, save slots, auto-admit (a lazy chunk) -->
-			<Section variant="panel" label="Game menus" closed aliases={['Title screen', 'Start screen', 'Pause menu', 'Save slots', 'Auto-admit']}>{#await import('./scene/GameMenusSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" label="Game menus" closed aliases={['Title screen', 'Start screen', 'Pause menu', 'Save slots', 'Auto-admit']}><Lazy load={() => import('./scene/GameMenusSection.svelte')} /></Section>
 
 			<Section variant="panel" label="Physics" closed note={sectionNote('Physics')}>
 				<!-- B4: ONE section, three labelled sub-blocks (the Snapping section's
@@ -3667,7 +3668,7 @@
 			<!-- 102 M3: a decal's look is its own section, first (where a model's source sits) -->
 			{#if !multiCount && $selectedObject.userData?.decal}
 				<!-- a lazy chunk: the boot never pays for decals -->
-				{#await import('./inspector/DecalSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/DecalSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 			{#if !multiCount && isReplaceableModel($selectedObject) && !$selectedObject.userData?.decal}
 				<!-- 59 T1/T2/T7a: Replace model… / Edit in Blender… / the watched file -->
@@ -3716,7 +3717,7 @@
 			{/if}
 			<!-- 102 M7: constraints + IK on any object or bone (lazy: its own chunk) -->
 			{#if $selectedObject?.uuid && !multiCount && !$selectedObject.userData?.isHelper}
-				{#await import('./inspector/ConstraintsSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/ConstraintsSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 
 			<!-- 16-P5: a camera OBJECT is a marker mesh carrying userData.camera. All
@@ -3859,7 +3860,7 @@
 				</Section>
 				<!-- 77 L1: the camera's film look (DOF, focus target, letterbox) -->
 				<!-- boot-diet-195: lazy, fetched the first time the Inspector shows a camera (one file, no CSS of its own) -->
-				{#await import('./inspector/FilmLookSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/FilmLookSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 			<!-- 36 U9: a kit piece still loading — its file, its progress, Retry / Replace / Remove -->
 			{#if !multiCount && isLoadingStubOf($selectedObject, $objectsGroup)}
@@ -4134,7 +4135,7 @@
 
 			<!-- 102b-arrange row 2: Tidy (layer, select similar, rename many, randomise) — a lazy chunk -->
 			{#if $selectedObjects?.length}
-				{#await import('./inspector/TidySection.svelte') then m}<m.default />{/await}
+				<Lazy load={() => import('./inspector/TidySection.svelte')} />
 			{/if}
 
 			{#if !isLight}
@@ -4204,12 +4205,12 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
 				<!-- 102b-arrange row 1: Array (102-int-2: not on a decal or splat carrier, which has no mesh of its own) (a lazy chunk — nothing here is paid at boot) -->
-				{#await import('./inspector/ArraySection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/ArraySection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
 				<!-- 111 deform-ui: Deform (a lattice of control points, presets, forms; lazy, nothing paid at boot) -->
-				{#await import('./inspector/DeformSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/DeformSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 
 			{#if devPrimary}
@@ -4379,7 +4380,7 @@
 				<!-- 102b-papercuts: a BAKED rounded box (a mesh of vertices that is exactly one) is OFFERED as a Box
 				     with a corner radius. Never automatic: the shape stays the same, the file gets smaller and the
 				     Geometry rows come back. One undo step. -->
-				{#await import('./RoundedBoxOffer.svelte') then m}<m.default offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />{/await}
+				<Lazy load={() => import('./RoundedBoxOffer.svelte')} props={{ offer: roundOffer, uuid: $selectedObject.uuid, onconverted: () => geoTick++ }} />
 			{/if}
 
 			{#if $sceneRevision >= 0 && !multiCount && isSubdivisible($selectedObject) && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.terrain}
@@ -4436,12 +4437,12 @@
 					{/if}
 				</Section>
 				<!-- modifier-stack (1.96): Mirror / Bevel / Solidify, a lazy chunk -->
-				{#await import('./inspector/ModifiersSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/ModifiersSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 
 			{#if geoParams?.gtype === 'Vector' && !meshEditedLock && !multiCount}
 				<!-- 64-vector: a vector shape's colours and Edit points (its numeric rows are the Geometry section's); a lazy chunk -->
-				{#await import('./inspector/VectorSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/VectorSection.svelte')} props={{ object: $selectedObject }} />
 			{/if}
 
 			{#if $selectedObject?.userData?.terrain && !multiCount}
@@ -4456,7 +4457,7 @@
 
 			{#if insTargets.length}
 				<!-- 102b-flows: the tags an Object Selector set to By tag finds (union over a multi-select) -->
-				{#await import('./inspector/TagsSection.svelte') then m}<m.default objects={insTargets} />{/await}
+				<Lazy load={() => import('./inspector/TagsSection.svelte')} props={{ objects: insTargets }} />
 			{/if}
 
 			{#if isGroup}
@@ -4653,26 +4654,9 @@
 								{slotOthers === 1 ? 'object is' : 'objects are'} not changed.
 							</p>
 						{/if}
-						{#await import('./SlotList.svelte') then SlotListModule}
-							<SlotListModule.default
-								object={$selectedObject}
-								idPrefix="ins-slot"
-								onswitch={openSlotSwitch}
-								onselectfaces={selectSlotFaces}
-								onassign={assignFacesToSlot}
-								canAssign={pickedFaces > 0}
-							/>
-						{/await}
+						<Lazy load={() => import('./SlotList.svelte')} props={{ object: $selectedObject, idPrefix: 'ins-slot', onswitch: openSlotSwitch, onselectfaces: selectSlotFaces, onassign: assignFacesToSlot, canAssign: pickedFaces > 0 }} />
 						{#if slotSwitch}
-							{#await import('./SlotSwitch.svelte') then SlotSwitchModule}
-								<SlotSwitchModule.default
-									object={$selectedObject}
-									index={slotSwitch.index}
-									x={slotSwitch.x}
-									y={slotSwitch.y}
-									onclose={() => (slotSwitch = null)}
-								/>
-							{/await}
+							<Lazy load={() => import('./SlotSwitch.svelte')} props={{ object: $selectedObject, index: slotSwitch.index, x: slotSwitch.x, y: slotSwitch.y, onclose: () => (slotSwitch = null) }} />
 						{/if}
 					{/if}
 					{#if matCount}
@@ -5058,15 +5042,15 @@
 				</Section>
 			{/if}
 
-			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}{#await import('./inspector/MaterialVariantsSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102b-embed row 16 -->
+			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/MaterialVariantsSection.svelte')} props={{ object: $selectedObject }} />{/if}<!-- 102b-embed row 16 -->
 			{#if $selectedObject.userData?.fluid}<FluidTankSection object={$selectedObject} />{/if}<!-- 36-sim U2b -->
 			{#if $selectedObject.userData?.fluidEmitter}<FluidEmitterSection object={$selectedObject} />{/if}<!-- 36-fb F23 -->
 			{#if $selectedObject.userData?.flowPath}<FlowPathSection object={$selectedObject} />{/if}<!-- 36-fb F24 -->
 			{#if $selectedObject.userData?.portal || $selectedObject.userData?.checkpoint}<LevelObjectSection object={$selectedObject} />{/if}<!-- 93 LP1/LP3 -->
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
-			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}{#await import('../sprite2d/SpriteSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
-			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}{#await import('../sprite2d/Layer2dSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
-			{#if $selectedObject.userData?.splat}{#await import('./inspector/SplatSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102: a lazy chunk (off the boot path) -->
+			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}<Lazy load={() => import('../sprite2d/SpriteSection.svelte')} props={{ object: $selectedObject }} />{/if}<!-- 64-2d: lazy -->
+			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} props={{ object: $selectedObject }} />{/if}<!-- 64-2d: lazy -->
+			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} props={{ object: $selectedObject }} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
 					{#if multiCount}

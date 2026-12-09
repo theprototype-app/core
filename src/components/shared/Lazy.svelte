@@ -1,0 +1,104 @@
+<script>
+	// 2.0 EDIT-06 — ONE LAZY MOUNT. Every part of the app that loads on first need is mounted through this:
+	//   <Lazy load={() => import('./X.svelte')} />                    loads as it mounts (put it in an {#if})
+	//   <Lazy load={...} when={$open} keep />                         loads the first time `when` is true and then
+	//                                                                 STAYS MOUNTED, closed or open
+	//   <Lazy load={...} props={{ object }} />                        the part's own props
+	//   <Lazy load={...} pick="AgentPanelsView" />                    a named export instead of the default
+	//   <Lazy load={...}>{#snippet children(m)}...{/snippet}</Lazy>   the markup needs the module itself (a bind:)
+	//   {#snippet pending()}...{/snippet}                             what shows until the part has loaded
+	// THE RULES (they were spread over five wrappers and 74 inline `{#await import()}` sites):
+	// - RETRY is the BUILD's, not this component's: vite's preload helper hands every failed lazy import() to
+	//   $lib/chunkReload retryImport ONCE (scripts/import-retry.cjs: a tab left open across a deploy, a phone that
+	//   dropped one fetch). A retry here would be a second one (e2e stale-chunk A3 counts them). What this adds is
+	//   that a load which still fails does NOT latch: `close` runs (the caller closes its store, answers its asker)
+	//   and the next `when` tries again. Without `close` the failure goes on as an unhandled rejection, which is
+	//   where the error reports and the "new version" notice listen.
+	// - KEY HOLD (`hold`, for a part that takes the keyboard when open: a modal, the palette): while `when` is
+	//   true and the part is not mounted yet, every keydown is taken first (window, capture), so keys typed after
+	//   the opening shortcut never run editor shortcuts; Escape runs `close`, the rest is dropped.
+	// - `openOnly` (with `keep`): the part is first mounted while `when` is true; closed before its chunk landed,
+	//   it waits for the next open (a part that restores things when it sees its store closed must not do that
+	//   as its first act).
+	// - a part loaded once is shown again at once (the module is kept, no second wait).
+
+	/**
+	 * @type {{
+	 *   load: () => Promise<any>,
+	 *   when?: boolean,
+	 *   keep?: boolean,
+	 *   openOnly?: boolean,
+	 *   hold?: boolean,
+	 *   close?: () => void,
+	 *   pick?: string,
+	 *   props?: Record<string, any>,
+	 *   pending?: import('svelte').Snippet,
+	 *   children?: import('svelte').Snippet<[any]>
+	 * }}
+	 */
+	let {
+		load,
+		when = true,
+		keep = false,
+		openOnly = false,
+		hold = false,
+		close,
+		pick = 'default',
+		props = {},
+		pending,
+		children
+	} = $props();
+
+	/** @type {any} */
+	let mod = $state.raw(null);
+	let loading = false;
+	// keep: mounted once, mounted for good
+	let latched = $state(false);
+
+	function start() {
+		if (mod || loading) return;
+		loading = true;
+		const done = load().then((m) => {
+			loading = false;
+			mod = m;
+		});
+		done.catch((error) => {
+			loading = false;
+			if (!close) throw error; // unhandled on purpose: the error reports listen there
+			console.error('lazy: a part did not load', error);
+			close();
+		});
+	}
+	// as it mounts, not an effect later: an {#if}-wrapped part starts its fetch in the same tick the inline
+	// `{#await import()}` did
+	// svelte-ignore state_referenced_locally
+	if (when) start();
+	$effect(() => {
+		if (when) start();
+	});
+
+	const shown = $derived(!!mod && (keep ? latched || when || !openOnly : when));
+	$effect(() => {
+		if (shown && keep) latched = true;
+	});
+	const Part = $derived(mod?.[pick]);
+
+	$effect(() => {
+		if (!hold || !when || mod) return;
+		/** @param {KeyboardEvent} e */
+		const onKey = (e) => {
+			e.stopImmediatePropagation();
+			if (e.key !== 'Escape') return;
+			e.preventDefault();
+			close?.();
+		};
+		window.addEventListener('keydown', onKey, true);
+		return () => window.removeEventListener('keydown', onKey, true);
+	});
+</script>
+
+{#if shown}
+	{#if children}{@render children(mod)}{:else}<Part {...props} />{/if}
+{:else if pending && when}
+	{@render pending()}
+{/if}

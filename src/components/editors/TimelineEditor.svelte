@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { ownMenu } from '$lib/ui/ownMenu.js';
 	// 48 S1 — THE TIMELINE: a cutscene sequencer, the 7th FLOW_FAMILY dock tab.
@@ -1935,9 +1936,7 @@
 						/>
 					{/if}
 					{#if kind === 'camera' || kind === 'video' || kind === 'title' || kind === 'audio'}
-						{#await import('./CutInspector.svelte') then m}
-							<m.default {kind} item={it} patch={patchItem} {scrubStart} {scrubEnd} {playhead} />
-						{/await}
+						<Lazy load={() => import('./CutInspector.svelte')} props={{ kind, item: it, patch: patchItem, scrubStart, scrubEnd, playhead }} />
 					{:else if kind === 'event'}
 						<input
 							class="tl-event-name"

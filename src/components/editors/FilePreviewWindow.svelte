@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
@@ -1170,9 +1171,11 @@
 				<div class="pv-audio">
 					{#if soundEditOpen && editHash}
 						<div class="pv-audio-edit" use:minimalScroll>
-							{#await import('./SoundEditPanel.svelte') then m}
+							<Lazy load={() => import('./SoundEditPanel.svelte')}>
+								{#snippet children(m)}
 								<m.default bind:this={soundEdit} itemId={target.itemId} hash={editHash} playhead={() => player?.currentTime?.() ?? 0} onpreview={(url: string) => (soundEditUrl = url)} />
-							{/await}
+								{/snippet}
+							</Lazy>
 						</div>
 					{:else}
 						<div class="pv-audio-art">

@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// 57 M3 + M8 — the CLIP TOOLS under the Animation window's clip list, for a model with clip
 	// assets (.tpanim) and/or clips of its own:
 	//  · per clip (a ref setting, no new file): In place / Moving, loop or play once, speed, rename,
@@ -372,9 +373,7 @@
 	</div>
 	{#if statesOpen}
 		<!-- a lazy chunk: the states editor (and its graph module) loads only when opened -->
-		{#await import('./AnimStatesWindow.svelte') then m}
-			<m.default {uuid} onclose={() => (statesOpen = false)} />
-		{/await}
+		<Lazy load={() => import('./AnimStatesWindow.svelte')} props={{ uuid, onclose: () => (statesOpen = false) }} />
 	{/if}
 
 	<!-- join: pick two or more clip files, in order -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from './shared/Lazy.svelte';
 	import Chat from './menu/chat/Chat.svelte';
 	import AiAssistant from './menu/AiAssistant.svelte';
 	import MeshJobsCard from './menu/MeshJobsCard.svelte';
@@ -165,10 +166,10 @@
 <!-- 103 H11: the Preview pill (Preview + the judged devices' budget + the menu) at the top right of the free
      viewport; never on a phone (folded: the phone shell; unfolded: its own toolbar) — they get the drawer -->
 {#if !$phoneShell && !$unfoldedPhone}
-	{#await import('./preview/PreviewPill.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./preview/PreviewPill.svelte')} />
 {/if}
 {#if $previewDrawerOpen}
-	{#await import('./preview/PreviewDrawer.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./preview/PreviewDrawer.svelte')} />
 {/if}
 <!-- 70 W2: in a pop-out window the Inspector is unmounted here (one panel, one place) -->
 {#if !$panelAway.inspector}<Inspector />{#if $inspectorDual}<Inspector pane="scene" />{/if}{/if}<!-- uir-polish E5: Configure Scene in its own column -->
@@ -178,7 +179,7 @@
 {#if MenuModals}<MenuModals part="chrome" />{/if}
 <CheckpointSaveDialog />
 {#if checkpointsWanted}
-	{#await import('./menu/checkpoints/CheckpointTimeline.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./menu/checkpoints/CheckpointTimeline.svelte')} />
 {/if}
 <ViewportMenu />
 {#if MeshEditPopup}<MeshEditPopup />{/if}

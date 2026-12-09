@@ -1,0 +1,1 @@
+- Parts that load on first use (dialogs, the command palette, Modules, inspector sections and about 70 more) now load through one shared path. A part that cannot be downloaded closes cleanly, so the next open tries again. Nothing else about them changes.

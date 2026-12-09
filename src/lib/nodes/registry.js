@@ -50,14 +50,35 @@
  * One node type: its palette spec (every key that is not a half below) plus its halves.
  * `eval: null` = a non-effect output with NO pulled value: consumers read its trigger log
  * (a stamp-edge source) — declared, so the check can tell it from a forgotten eval.
- * `tick` / `trigger` / `referenceJs` are the optional slots N3 fills (the effect APPLY
+ * `tick` / `trigger` are the optional slots N3 fills (the effect APPLY
  * path still lives in flowRuntime).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: string, v?: number }} NodeDef
+ * `referenceJs: true` = this type has a reference body (its built-in rule as a code node's JS) and so
+ * converts to code. Only the FLAG is here: the bodies are ~10 KB of source that load with Convert
+ * (nodes/reference.js), and the check below holds the flags, the bodies and the list in step.
+ * `aliases` = the near-miss names an agent reaches for instead of `type` ("rotate" for spin). A name is
+ * looked up only after the exact, case-only and flattened matches against the real types failed
+ * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
+ * is written flattened, and it may not be a real type's name (the type would always win).
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: true, v?: number, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
+/**
+ * NODE-20: what the runtime and the tools ask about a TYPE, said on its definition (`flags: [...]`) instead of
+ * in a list of type names kept by hand beside each reader. The sets are generated (index.coreTypesFlagged).
+ * - `constraintEffect`: only steers the constraint runtime (no pose, no flow base)
+ * - `poseFree`: writes no pose, so it still runs while something else owns its object's pose
+ * - `directTarget`: may name its object in `data.target` instead of by a wire
+ * - `tween`: eases toward a goal pose (moveto / rotateto / scaleto)
+ * - `toggleTween`: its `toggle` trigger keeps a Latch-style parity
+ * - `needsPhysics`: inert without a running sim (the AI is offered it only when the physics tools are on)
+ * - `ownCode`: its code lives in its own data (`data.code`), a source a file can hold
+ */
+export const NODE_FLAGS = /** @type {const} */ (['constraintEffect', 'poseFree', 'directTarget', 'tween', 'toggleTween', 'needsPhysics', 'ownCode']);
+/** @typedef {(typeof NODE_FLAGS)[number]} NodeFlag */
+
 /** the keys of a definition that are NOT its palette spec */
-export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'referenceJs', 'v'];
+export const HALVES = ['sockets', 'card', 'eval', 'tick', 'trigger', 'referenceJs', 'v', 'aliases', 'flags'];
 
 /** the socket types a definition may name */
 export const SOCKET_TYPES = [
@@ -132,9 +153,11 @@ export function specOf(def) {
 /**
  * Build the registry from the families, in order.
  * @param {NodeFamily[]} families
- * @returns {{ defs: Map<string, NodeDef & { group: string }>, groups: { group: string, items: NodeSpec[] }[], specs: Map<string, NodeSpec> }}
+ * @returns {{ defs: Map<string, NodeDef & { group: string }>, groups: { group: string, items: NodeSpec[] }[], specs: Map<string, NodeSpec>, aliases: Record<string, string> }}
  */
 export function buildRegistry(families) {
+	/** alias -> type (no prototype: `constructor` is not an alias) @type {Record<string, string>} */
+	const aliases = Object.create(null);
 	/** @type {Map<string, NodeDef & { group: string }>} */
 	const defs = new Map();
 	/** @type {Map<string, NodeSpec>} */
@@ -148,11 +171,12 @@ export function buildRegistry(families) {
 			defs.set(def.type, Object.assign(Object.create(null), def, { group: family.group }));
 			const spec = specOf(def);
 			specs.set(def.type, spec);
+			for (const alias of def.aliases ?? []) aliases[alias] ??= def.type;
 			items.push(spec);
 		}
 		groups.push({ group: family.group, items });
 	}
-	return { defs, groups, specs };
+	return { defs, groups, specs, aliases };
 }
 
 /**
@@ -165,6 +189,8 @@ export function registryErrors(families) {
 	/** @type {string[]} */
 	const errors = [];
 	const seen = new Map();
+	/** alias -> where it was first given @type {Map<string, string>} */
+	const aliasOf = new Map();
 	for (const family of families) {
 		if (!family || typeof family.group !== 'string' || !family.group) {
 			errors.push('a family has no group name');
@@ -205,13 +231,29 @@ export function registryErrors(families) {
 				errors.push(`${where}: card "${def.card}" is not one of CARD_KEYS`);
 			if (def.eval != null && typeof def.eval !== 'function')
 				errors.push(`${where}: eval is not a function`);
-			if (def.referenceJs != null && typeof def.referenceJs !== 'string')
-				errors.push(`${where}: referenceJs is not a string`);
+			if (def.aliases !== undefined && !Array.isArray(def.aliases)) errors.push(`${where}: aliases is not an array`);
+			else
+				for (const alias of def.aliases ?? []) {
+					if (typeof alias !== 'string' || !/^[a-z0-9_]+$/.test(alias)) errors.push(`${where}: alias "${alias}" must be lowercase letters/digits`);
+					else if (aliasOf.has(alias)) errors.push(`${where}: alias "${alias}" is also given by ${aliasOf.get(alias)}`);
+					else aliasOf.set(alias, where);
+				}
+			if (def.flags !== undefined && !Array.isArray(def.flags)) errors.push(`${where}: flags is not an array`);
+			else {
+				const flags = def.flags ?? [];
+				for (const flag of flags) {
+					if (!NODE_FLAGS.includes(flag)) errors.push(`${where}: flag "${flag}" is not one of NODE_FLAGS`);
+					else if (flags.indexOf(flag) !== flags.lastIndexOf(flag)) errors.push(`${where}: flag "${flag}" is given twice`);
+				}
+			}
+			if (def.referenceJs !== undefined && def.referenceJs !== true)
+				errors.push(`${where}: referenceJs must be true (the flag; the body lives in nodes/reference.js)`);
 			// 2.0-n3c: `v` = the definition's version (absent = 1); bump it when a saved node of this type
 			// must be told apart from one made before (a changed default, a changed meaning)
 			if (def.v !== undefined && !(Number.isInteger(def.v) && def.v >= 1))
 				errors.push(`${where}: v must be an integer >= 1`);
 		}
 	}
+	for (const [alias, where] of aliasOf) if (seen.has(alias)) errors.push(`${where}: alias "${alias}" is a node type (the type always wins)`);
 	return errors;
 }

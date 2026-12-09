@@ -14,6 +14,7 @@ export default {
 		{
 			type: 'onclick', label: 'On Click', defaults: { pulse: 0.3 },
 			sockets: { out: 'event' },
+			aliases: ['click'],
 			card: 'OnClickNode',
 			eval: shared.evalPulseWindow
 		},
@@ -76,6 +77,7 @@ export default {
 			],
 			// H3
 			sockets: { out: 'event' },
+			aliases: ['key', 'keyboard'],
 			card: 'KeyPressNode',
 			eval(node, { ctx, time, d }, rt) {
 				// H3 + 21-E3: LOCAL keys arrive as replicated trigger stamps. `edge` picks the

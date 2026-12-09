@@ -18,6 +18,7 @@ import physics from './families/physics.js';
 import effects from './families/effects.js';
 import music from './families/music.js';
 import { buildRegistry, registryErrors } from './registry.js';
+import { REFERENCE_TYPES } from './referenceShape.js';
 
 /** @type {import('./registry.js').NodeFamily[]} */
 export const NODE_FAMILIES = [
@@ -43,6 +44,11 @@ export const coreCatalogGroups = registry.groups;
 /** one core node type's definition, or undefined @param {string} type */
 export function nodeDef(type) {
 	return registry.defs.get(type);
+}
+
+/** near-miss name -> core type, from each definition's `aliases` (the agent's type matcher) @returns {Record<string, string>} */
+export function coreNodeAliases() {
+	return registry.aliases;
 }
 
 /** every core node type, in palette order */
@@ -78,7 +84,27 @@ export function coreSocketTables() {
 
 /** what is wrong with the core families (empty = whole) — the build check and the unit test */
 export function coreRegistryErrors() {
-	return registryErrors(NODE_FAMILIES);
+	const errors = registryErrors(NODE_FAMILIES);
+	// NODE-02: the definitions say which types convert (`referenceJs: true`); referenceShape's list (a boot
+	// leaf the node menu reads, in the order Convert's message lists them) must hold the same types
+	const flagged = coreReferenceTypes();
+	if ([...flagged].sort().join() !== [...REFERENCE_TYPES].sort().join())
+		errors.push(`referenceJs flags (${flagged.join(', ')}) are not referenceShape.REFERENCE_TYPES (${REFERENCE_TYPES.join(', ')})`);
+	return errors;
+}
+
+/**
+ * NODE-20: the core types whose definition carries a flag (registry.NODE_FLAGS), in palette order. The
+ * runtime's and the tools' type sets are built from this, so a new node joins one by its definition.
+ * @param {import('./registry.js').NodeFlag} flag @returns {string[]}
+ */
+export function coreTypesFlagged(flag) {
+	return [...registry.defs].filter(([, def]) => def.flags?.includes(flag)).map(([type]) => type);
+}
+
+/** the core types whose definition carries `referenceJs: true` (they convert to code), in palette order */
+export function coreReferenceTypes() {
+	return [...registry.defs].filter(([, def]) => def.referenceJs === true).map(([type]) => type);
 }
 
 /**

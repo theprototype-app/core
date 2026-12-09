@@ -20,6 +20,7 @@ export default {
 					'object.position.y = base.pos[1] + Math.sin(time * 2) * 0.5;\n'
 			},
 			sockets: { out: 'effect', in: { a: 'number', b: 'number', c: 'number' } },
+			flags: ['ownCode'],
 			card: 'ScriptNode',
 			eval(node, { d, time, input, ctx }, rt) {
 				// 34 D3: a Script node with declared OUTPUTS is a value node — a pure function of
@@ -48,6 +49,7 @@ export default {
 			type: 'behaviour', label: 'Behaviour', defaults: { name: 'Behaviour', enabled: true, code: BEHAVIOUR_STARTER },
 			sockets: { out: 'effect' },
 			// 34 R3
+			flags: ['ownCode'],
 			card: 'BehaviourNode',
 			eval(node, _x, rt) {
 				// 36 (U10): a behaviour's VALUE outputs are its replicated state fields (the `bhv`
@@ -86,6 +88,7 @@ export default {
 			// (variadicNodes.js). Declared here so a group routing one, and the socket colour, read the
 			// right type (an undeclared gate handle would type as 'number').
 			sockets: { out: 'number', in: { a: 'number', b: 'number', c: 'number', d: 'number', e: 'number', f: 'number', g: 'number', h: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -126,6 +129,7 @@ export default {
 				{ key: 'b', kind: 'number' }
 			],
 			sockets: { out: 'boolean', in: { a: 'number', b: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -151,6 +155,7 @@ export default {
 				{ key: 'b', kind: 'toggle' }
 			],
 			sockets: { out: 'boolean', in: { a: 'boolean', b: 'boolean', c: 'boolean', d: 'boolean', e: 'boolean', f: 'boolean', g: 'boolean', h: 'boolean' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -170,6 +175,7 @@ export default {
 		{
 			type: 'maprange', label: 'Map Range', defaults: { inMin: 0, inMax: 1, outMin: 0, outMax: 1, clamp: true, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
+			referenceJs: true,
 			card: 'MapRangeNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -192,6 +198,7 @@ export default {
 			// 4.6: loop-closers
 			// 21-E4: c/d are ADDITIVE - a/b keep their ids, so no saved edge moves
 			sockets: { out: 'number', in: { index: 'number', a: 'number', b: 'number', c: 'number', d: 'number' } },
+			referenceJs: true,
 			card: 'SelectNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { d, allEdges, input }, rt) {
@@ -253,6 +260,7 @@ export default {
 			sockets: { out: 'boolean', in: { set: 'event', reset: 'event', toggle: 'event' } },
 			// 21-E4: the logic a game loop is made of. All spec-driven except Sequence,
 			// which is the only one with several OUTPUTS and so needs its own four rows.
+			aliases: ['flipflop', 'hold', 'flag', 'memory', 'remember', 'sticky', 'togglestate'],
 			card: 'AnimationNode',
 			eval(node, { ctx, d }, rt) {
 				// set/reset are a PURE most-recent-stamp-wins read of the replicated trigger
@@ -289,6 +297,7 @@ export default {
 			inputLabels: { trigger: 'trigger', cancel: 'cancel - drop a pending pulse' },
 			params: [{ key: 'seconds', kind: 'range', min: 0, max: 60, step: 0.1 }],
 			sockets: { out: 'event', in: { trigger: 'event', cancel: 'event', seconds: 'number' } },
+			aliases: ['wait', 'sleep', 'timeout', 'cooldown', 'after', 'defer'],
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {
 				// PURE, and it needs no state at all: the moment is stamp + seconds, the output
@@ -306,6 +315,7 @@ export default {
 			inputs: ['trigger'],
 			// all four step handles; outputType is per-NODE, not per-handle
 			sockets: { out: 'event', in: { trigger: 'event' } },
+			aliases: ['steps', 'chain', 'stagger', 'sequencer', 'cascade'],
 			card: 'SequenceNode',
 			eval(node, { ctx, time, d }, rt) {
 				// four outputs, so the value is a HANDLE MAP (the objectflow shape) that
@@ -331,6 +341,7 @@ export default {
 			// reads as armed again, so a collectible counts once PER ROUND
 			params: [{ key: 'perRound', kind: 'toggle', label: 'reset each round' }],
 			sockets: { out: 'event', in: { trigger: 'event', rearm: 'event' } },
+			aliases: ['oneshot', 'firstonly', 'onlyonce', 'triggeronce', 'firsttime', 'single'],
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {
 				// the counter precedent: applyNodeTrigger writes this node's OWN entry on the
@@ -449,11 +460,14 @@ export default {
 		{
 			type: 'setcolor', label: 'Set Color', defaults: { color: '#ff4000' },
 			sockets: { out: 'effect', in: { color: 'color' } },
+			aliases: ['color', 'colorchange'],
+			flags: ['poseFree', 'directTarget'],
 			card: 'EffectNode'
 		},
 		{
 			type: 'visibility', label: 'Visibility', defaults: { on: true },
 			sockets: { out: 'effect', in: { on: 'boolean' } },
+			flags: ['directTarget'],
 			card: 'EffectNode'
 		},
 		// SH7: write a shader-graph uniform. `uniform` is the generated name the Shader
@@ -464,6 +478,7 @@ export default {
 			// both optional, so an old node's data is unchanged
 			type: 'setuniform', label: 'Set Shader Uniform', defaults: { uniform: '', value: 0 },
 			sockets: { out: 'effect', in: { value: 'number', color: 'color', vector: 'vector3' } },
+			flags: ['poseFree'],
 			card: 'EffectNode'
 		},
 		// 102 M7: drive one of the object's constraints (Inspector > Constraints) from a graph,
@@ -471,11 +486,13 @@ export default {
 		{
 			type: 'constraintweight', label: 'Set Constraint Weight', defaults: { constraint: '1', weight: 1 },
 			sockets: { out: 'effect', in: { weight: 'number' } },
+			flags: ['constraintEffect', 'poseFree'],
 			card: 'EffectNode'
 		},
 		{
 			type: 'constrainttarget', label: 'Set Constraint Target', defaults: { constraint: '1' },
 			sockets: { out: 'effect', in: { target: 'object' } },
+			flags: ['constraintEffect', 'poseFree'],
 			card: 'EffectNode'
 		},
 		// 65: switch / tune the object's Walk on legs while it runs (a LOCAL override like the two above; the walk itself
@@ -483,6 +500,7 @@ export default {
 		{
 			type: 'walkonlegs', label: 'Walk on Legs', defaults: { on: true, pace: 1, mode: '' },
 			sockets: { out: 'effect', in: { on: 'boolean', pace: 'number' } },
+			flags: ['poseFree'],
 			card: 'EffectNode'
 		}
 	]

@@ -92,9 +92,7 @@
 	// 2.0 N1: the core card map is generated from the node definitions
 	import { coreCardKeys } from '$lib/nodes/index.js';
 	import { CARD_KEYS } from '$lib/nodes/registry.js';
-	// 2.0 N2: the read-only Code tab, behind the codeView flag
-	import { codeViewFlag } from '$lib/nodes/codeViewFlag.js';
-	// 95-int: the Code tab (flag codeView, off by default) is a lazy chunk, off the editor's boot path
+	// 2.0 N2: the read-only Code tab (a lazy chunk, off the editor's boot path)
 	let codePaneLoad: Promise<typeof import('./FlowCodePane.svelte')> | null = null;
 	const codePane = () => (codePaneLoad ??= import('./FlowCodePane.svelte'));
 	type CardKey = (typeof CARD_KEYS)[number];
@@ -570,8 +568,7 @@
 	let propsOpen = $state(readPanelOpen('flowPropsOpen', false));
 	// 4.3: right-panel tab — 'info' (selected node's params) | 'settings' (graph + name/note)
 	let propsTab = $state(LS?.getItem('flowPropsTab') || 'settings');
-	// 2.0 N2: 'code' only while the codeView flag is on (a remembered 'code' with the flag off reads as settings)
-	const shownTab = $derived(propsTab === 'code' && !$codeViewFlag ? 'settings' : propsTab);
+	const shownTab = $derived(propsTab);
 	// 179: the properties panel auto-reflows to the side OPPOSITE the palette so
 	// their divider tabs never overlap (the palette-side toggle used to hide it)
 	const propsSide = $derived(paletteSide === 'right' ? 'left' : 'right');
@@ -2427,11 +2424,9 @@
 					onclick={() => { propsTab = 'info'; LS?.setItem('flowPropsTab', 'info'); }}>ⓘ Params</button>
 				<button id="flow-tab-settings" class="flex-1 rounded-sm px-2 py-1 {shownTab === 'settings' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
 					onclick={() => { propsTab = 'settings'; LS?.setItem('flowPropsTab', 'settings'); }}><Icon name="settings" size={16} class="inline-block shrink-0 align-[-2px]" /> Settings</button>
-				{#if $codeViewFlag}
-					<button id="flow-tab-code" class="rounded-sm px-2 py-1 {shownTab === 'code' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
-						title="The graph as code (read-only)" aria-label="Code" aria-pressed={shownTab === 'code'}
-						onclick={() => { propsTab = 'code'; LS?.setItem('flowPropsTab', 'code'); }}><Icon name="code" size={16} class="inline-block shrink-0 align-[-2px]" />{#if shownTab === 'code'} Code{/if}</button>
-				{/if}
+				<button id="flow-tab-code" class="rounded-sm px-2 py-1 {shownTab === 'code' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
+					title="The graph as code (read-only)" aria-label="Code" aria-pressed={shownTab === 'code'}
+					onclick={() => { propsTab = 'code'; LS?.setItem('flowPropsTab', 'code'); }}><Icon name="code" size={16} class="inline-block shrink-0 align-[-2px]" />{#if shownTab === 'code'} Code{/if}</button>
 			</div>
 			{#if shownTab === 'code'}
 				{#await codePane() then { default: FlowCodePane }}

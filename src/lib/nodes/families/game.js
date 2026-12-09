@@ -602,6 +602,8 @@ export default {
 			note: 'Works without the simulation. A dynamic body during a run is carried by physics as before.',
 			sockets: { out: 'effect' },
 			// 85 I1
+			aliases: ['grab', 'pickup', 'carry', 'holdable'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		// 85 I3: SIT SPOT — a click on the object sits YOU down on top of it, facing its front; a
@@ -619,6 +621,8 @@ export default {
 			note: 'Desktop: in Play. VR: in Interact. A seat with someone on it says so.',
 			sockets: { out: 'effect' },
 			// 85 I3
+			aliases: ['sit', 'seat', 'chair', 'sofa'],
+			flags: ['directTarget'],
 			card: 'AnimationNode'
 		},
 		{

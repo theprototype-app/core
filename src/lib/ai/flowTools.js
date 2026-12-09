@@ -14,6 +14,7 @@ import {
 } from '$lib/nodesHandler';
 import { createObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
 import { nodeCatalog, findNodeSpec } from '$lib/nodeCatalog';
+import { coreNodeAliases, coreTypesFlagged } from '$lib/nodes/index.js';
 import {
 	setPhysicsFor,
 	jointBodyProblem,
@@ -43,7 +44,6 @@ import { behaviourHost } from './aiExtensions.js'; // flow-text-newlines: recipe
 import { behavioursLoading } from '$lib/behaviours/load.js'; // a leaf
 import { BEHAVIOURS_LOADING } from '$lib/agent/toolPolicy.js'; // imports nothing
 import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
-import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
 import * as THREE from 'three';
 import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
@@ -80,18 +80,7 @@ export function forcePhysicsTools(on) {
  * (mirrors physics.js PHYSICS_TYPES incl. the CL-C collider override) plus the
  * physics-DEPENDENT trigger/readout nodes (inert without a running sim, so
  * offering them while the sim tools are gated off would only mislead). */
-export const PHYSICS_NODE_TYPES = [
-	'mass',
-	'bounciness',
-	'friction',
-	'angularvelocity',
-	'motor',
-	'collider',
-	'onimpact',
-	'onenter',
-	'onexit',
-	'velocity'
-];
+export const PHYSICS_NODE_TYPES = coreTypesFlagged('needsPhysics'); // NODE-20: the definitions' flag
 
 // Editor-only node types the AI must not create: Object Flow composition needs
 // declared sockets picked in the editor, sound needs an Explorer asset hash.
@@ -101,128 +90,8 @@ const ALL_CATALOG_TYPES = nodeCatalog.flatMap((group) => group.items.map((item) 
 /** a definition marked `hidden` (not finished yet): the AI cannot create it either */
 const HIDDEN_NODE_TYPES = nodeCatalog.flatMap((group) => group.items.filter((item) => /** @type {any} */ (item).hidden).map((item) => item.type));
 
-/** Small local models invent near-miss node names — map them home. */
-const NODE_TYPE_ALIASES = /** @type {Record<string, string>} */ ({
-	rotate: 'spin',
-	rotation: 'spin',
-	rotator: 'spin',
-	patrol: 'pathpatrol',
-	path: 'pathpatrol',
-	waypoints: 'pathpatrol',
-	walk: 'pathpatrol',
-	move: 'pathpatrol',
-	color: 'setcolor',
-	colorchange: 'setcolor',
-	jump: 'bounce',
-	hop: 'bounce',
-	flash: 'blink',
-	wobble: 'shake',
-	click: 'onclick',
-	key: 'keypress',
-	keyboard: 'keypress',
-	particles: 'particle',
-	emitter: 'particle',
-	weight: 'mass',
-	restitution: 'bounciness',
-	torque: 'angularvelocity',
-	// 17-E A5: the authored-clip trigger, which a model reaches for by verb
-	playanimation: 'playanim',
-	play_animation: 'playanim',
-	startanimation: 'playanim',
-	start_animation: 'playanim',
-	stopanimation: 'playanim',
-	animate: 'playanim',
-	// 85 N2: a door on a plain box has no clip to play — Rotate To swings it (pivot left)
-	opendoor: 'rotateto',
-	door: 'rotateto',
-	// 85 N1/N2/N4: the swing, the tweens and the light nodes by the words people use
-	swing: 'oscillate',
-	sway: 'oscillate',
-	pendulum: 'oscillate',
-	oscillator: 'oscillate',
-	tween: 'moveto',
-	turnto: 'rotateto',
-	grow: 'scaleto',
-	lighttoggle: 'lightswitch',
-	lightonoff: 'lightswitch',
-	lamp: 'lightswitch',
-	// 85 I2
-	hover: 'highlight',
-	hoverhighlight: 'highlight',
-	glow: 'highlight',
-	button: 'pressbutton',
-	press: 'pressbutton',
-	pushbutton: 'pressbutton',
-	// 85 I3
-	sit: 'sitspot',
-	seat: 'sitspot',
-	chair: 'sitspot',
-	sofa: 'sitspot',
-	dim: 'lightintensity',
-	dimmer: 'lightintensity',
-	lightfade: 'lightintensity',
-	colorcycle: 'lightcycle',
-	colourcycle: 'lightcycle',
-	disco: 'lightcycle',
-	// 85 N5
-	wind: 'windsway',
-	water: 'waterflow',
-	river: 'waterflow',
-	flowingwater: 'waterflow',
-	// 85 N3
-	animal: 'ambientanimal',
-	ambient: 'ambientanimal',
-	critter: 'ambientanimal',
-	pet: 'ambientanimal',
-	graze: 'ambientanimal',
-	cat: 'ambientanimal',
-	dog: 'ambientanimal',
-	fish: 'ambientanimal',
-	bird: 'ambientanimal',
-	deer: 'ambientanimal',
-	// 85 I1
-	grab: 'grabbable',
-	pickup: 'grabbable',
-	carry: 'grabbable',
-	holdable: 'grabbable',
-	// 21-E4: the logic nodes. The four TYPES need no listing here - aiNodeTypes is
-	// derived from nodeCatalog, so adding them to the catalog put them in the enum -
-	// but a small model reaches for these four by FUNCTION rather than by name more
-	// than for anything else in the palette ("wait 3 seconds", "remember that it was
-	// collected"), so the near-misses are worth mapping home.
-	//
-	// Note the KEY SHAPE: after the exact and case-only catalog matches, normalizeNodeType
-	// flattens whitespace/underscores/hyphens out of the model's word before the alias
-	// lookup, so only FLATTENED keys can ever match (the `play_animation` style entries
-	// above are dead weight, kept as-is).
-	// And nothing here may shadow a real catalog type, which wins on the line before:
-	// `toggle` (the Input node), `timer` (the delay LINE) and `switcher` are
-	// deliberately absent for that reason - a model saying "toggle" means the input.
-	flipflop: 'latch',
-	hold: 'latch',
-	flag: 'latch',
-	memory: 'latch',
-	remember: 'latch',
-	sticky: 'latch',
-	togglestate: 'latch',
-	wait: 'delay',
-	sleep: 'delay',
-	timeout: 'delay',
-	cooldown: 'delay',
-	after: 'delay',
-	defer: 'delay',
-	steps: 'sequence',
-	chain: 'sequence',
-	stagger: 'sequence',
-	sequencer: 'sequence',
-	cascade: 'sequence',
-	oneshot: 'once',
-	firstonly: 'once',
-	onlyonce: 'once',
-	triggeronce: 'once',
-	firsttime: 'once',
-	single: 'once'
-});
+/** Small local models invent near-miss node names — map them home. Each definition lists its own (`aliases`, nodes/registry.js). */
+const NODE_TYPE_ALIASES = coreNodeAliases();
 
 /**
  * The curated node vocabulary offered to the model (catalog minus editor-only;
@@ -314,8 +183,8 @@ function validatePoints(raw) {
 	return points;
 }
 
-/** 85b R10: flowRuntime's DIRECT_TARGET_TYPES (kept here too: flowRuntime is history-family) */
-const DIRECT_TARGET_TOOL_TYPES = new Set(['setcolor', 'visibility', 'spin', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot']); // 85 N1-N5, I1-I3 join
+/** 85b R10: flowRuntime's DIRECT_TARGET_TYPES, from the same flag (flowRuntime is history-family: not imported here) */
+const DIRECT_TARGET_TOOL_TYPES = new Set(coreTypesFlagged('directTarget')); // 85 N1-N5, I1-I3 join
 /** a direct target: '' (none) or the uuid of an object in the scene, else null @param {any} v @returns {string | null} */
 function directTarget(v) {
 	if (v === '' || v === null) return '';
@@ -430,8 +299,7 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 			const spec = /** @type {any} */ (findNodeSpec(t));
 			return (knownMapOutputs({ type: t, data: { ...(spec?.defaults ?? {}) } }) ?? []).map((name) => ({ name, type: outputHandleType(t, name) }));
 		},
-		match: (raw) => normalizeNodeType(raw),
-		codeView: codeViewOn()
+		match: (raw) => normalizeNodeType(raw)
 	});
 }
 

@@ -15,6 +15,8 @@
 // A LEAF (imports nothing): the declarations, the coercions and the output harvest are what
 // is easy to get subtly wrong, so they are testable with no runtime, no scene and no peer.
 
+import { bool } from './nodes/coerce.js';
+
 /** the socket types a script may declare (flowSockets' vocabulary, minus 'effect') */
 /**
  * 2.0-n3c (planner Q3): the SCRIPT api's contract number, as `api.version` inside a Script node / behaviour.
@@ -130,7 +132,7 @@ export function coerceInput(type, v) {
 	if (type === 'any') return v; // 2.0-n3c: raw, null included (a wired null is a value the built-ins read)
 	if (v === undefined || v === null) return typedZero(type);
 	if (type === 'number') return Array.isArray(v) ? finite(v[0]) : typeof v === 'boolean' ? (v ? 1 : 0) : finite(v);
-	if (type === 'boolean' || type === 'event') return Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v !== 0 : !!v;
+	if (type === 'boolean' || type === 'event') return bool(v); // NODE-13: the built-ins' rule (numbers differ: a script never sees Infinity)
 	if (type === 'vector3') {
 		if (Array.isArray(v)) return [finite(v[0]), finite(v[1]), finite(v[2])];
 		if (typeof v === 'object' && 'x' in v) return [finite(v.x), finite(v.y), finite(v.z)];

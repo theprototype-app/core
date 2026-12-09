@@ -367,9 +367,8 @@ export const DEBUG_HOOKS = [
 	['animationPreview', () => import('./animationPreview')],
 	['aiProviders', () => import('./ai/providers')],
 	['aiTools', () => import('./ai/tools')],
-	// 2.0 N1/N2: the node definition registry, the codeView flag and the code generator (flow-code-view suite)
+	// 2.0 N1/N2: the node definition registry and the code generator (flow-code-view suite)
 	['nodeRegistry', () => import('./nodes/index.js')],
-	['codeView', () => import('./nodes/codeViewFlag.js')],
 	['flowCode', () => import('./nodes/flowCodeView.js')],
 	['aiAssistant', () => import('./ai/assistant')],
 	['meshProviders', () => import('./ai/meshProviders')],

@@ -17,11 +17,11 @@
 export { REFERENCE_TYPES, referenceShape } from './referenceShape.js';
 /** @typedef {import('./referenceShape.js').RefSocket} RefSocket @typedef {import('./referenceShape.js').RefShape} RefShape */
 
-/** the built-in num() rule (flowRuntime.num), for values that arrive raw (`any` sockets) */
-const NUM =
+/** the built-in num() rule (coerce.num) as text, for values that arrive raw (`any` sockets); nodeCoerce.test.js holds the two equal */
+export const NUM =
 	"const num = (v) => { if (Array.isArray(v)) return Number(v[0]) || 0; if (typeof v === 'boolean') return v ? 1 : 0; const n = Number(v); return Number.isFinite(n) ? n : 0; };";
-/** the built-in bool() rule (flowRuntime.bool) */
-const BOOL = "const bool = (v) => (Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v !== 0 : !!v);";
+/** the built-in bool() rule (coerce.bool) as text */
+export const BOOL = "const bool = (v) => (Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v !== 0 : !!v);";
 
 const MATH_JS = `// inputs a, b: numbers (a missing or non-finite one reads 0). params.op picks the operation.
 ${NUM}

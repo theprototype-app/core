@@ -63,7 +63,6 @@ import {
 import { drawLogicPanel, drawLogicPad, hitAt, PANEL_PX, PAD_PX, GRAPH_AREA, PAD_ROWS, PAL_GROUPS, PAL_PAGE, CODE_ROWS } from './logicPanelDraw.js';
 // 2.0 N2: the read-only code sheet (both LEAVES — the code generator imports nothing, the flag only a store)
 import { graphToCode } from '../nodes/flowCode.js';
-import { codeViewFlag } from '../nodes/codeViewFlag.js';
 
 /** the radial entries: Tools ▸ Logic, Selected ▸ Edit logic */
 export const RADIAL_TOOLS = { id: 'logic', group: 'tools', order: 6.2 };
@@ -487,7 +486,7 @@ export function pressLogicButton(id, slot = -1) {
 	if (id === 'undo') return void historyRef?.undo?.();
 	if (id === 'redo') return void historyRef?.redo?.();
 	if (id === 'code') {
-		codeSheet = codeSheet || !get(codeViewFlag) ? null : { page: codePageOf(selected) };
+		codeSheet = codeSheet ? null : { page: codePageOf(selected) };
 		palette = null;
 		return;
 	}
@@ -542,7 +541,7 @@ function pressCode(id) {
 
 /** @returns {import('./logicPanelDraw.js').CodeSheet | null} */
 function codeSheetView() {
-	if (!codeSheet || !get(codeViewFlag)) return null;
+	if (!codeSheet) return null;
 	const { code, nodeAt } = codeNow();
 	const all = code.replace(/\n$/, '').split('\n');
 	const pages = Math.max(1, Math.ceil(all.length / CODE_ROWS));
@@ -1021,7 +1020,7 @@ function panelView() {
 		canUndo: !!historyRef && get(historyRef.canUndo),
 		canRedo: !!historyRef && get(historyRef.canRedo),
 		palette: pal,
-		codeButton: get(codeViewFlag),
+		codeButton: true,
 		code: palette ? null : codeSheetView()
 	};
 }
@@ -1073,7 +1072,6 @@ function redraw() {
 		selected,
 		palette ? JSON.stringify(palette) : '',
 		codeSheet ? 'code' + codeSheet.page : '',
-		get(codeViewFlag) ? 'cv' : '',
 		drag ? JSON.stringify({ k: drag.kind, m: drag.moved, e: drag.end, t: drag.target, ok: drag.ok, n: drag.node }) : '',
 		status.text && Date.now() < status.until ? status.text : '',
 		readOnly(),

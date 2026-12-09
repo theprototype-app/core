@@ -41,6 +41,7 @@ export default {
 			// source already reaches a named input through resolveInputs.
 			// 36 (U10): `format` takes TEXT from a wire (a behaviour's state line, a script's words)
 			sockets: { out: 'effect', in: { value: 'number', format: 'any' } },
+			referenceJs: true,
 			card: 'HudNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 		},

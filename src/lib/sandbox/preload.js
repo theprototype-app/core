@@ -6,8 +6,10 @@
 
 import { sandboxNow, sandboxReady } from './engine.js';
 import { builtinCodeActive } from '../builtinCode.js';
+import { CODE_NODE_TYPES } from '../graphContract.js';
 
-const CODE_NODES = new Set(['script', 'behaviour', 'customnode']);
+/** the nodes that run in the guest: the ones holding their own code, and a kit's custom node */
+const CODE_NODES = new Set([...CODE_NODE_TYPES, 'customnode']);
 
 /** @param {any} nodes */
 function nodesCarryCode(nodes) {

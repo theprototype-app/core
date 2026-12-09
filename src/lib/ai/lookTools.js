@@ -14,6 +14,7 @@
 // A8 log behave as for the panels. Everything heavy loads on first use: this module sits in the assistant's static
 // graph and in the catalog generator's SSR load.
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import * as THREE from 'three';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
@@ -547,7 +548,7 @@ async function copyMaterialTool(args) {
 	const fromArg = typeof args.from === 'string' ? { object: args.from } : args.from;
 	if (!fromArg || typeof fromArg !== 'object' || typeof fromArg.object !== 'string' || !fromArg.object) return { error: 'from: the uuid of the object to copy from, or {"object": uuid, "slot": its slot}' };
 	const source = objectOf(fromArg.object);
-	if (!source) return { error: 'from: no object with this uuid' };
+	if (!source) return { error: 'from: ' + refProblem(fromArg.object) };
 	if (!source.material) return { error: 'from: it has no material (a group or a light)' };
 	const mh = await import('$lib/materialsHandler');
 	const mp = await import('$lib/materialPresets');
@@ -580,7 +581,7 @@ async function copyMaterialTool(args) {
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
 		if (!object) {
-			skipped.push({ uuid, reason: 'no object with this uuid' });
+			skipped.push({ uuid, reason: refProblem(uuid) });
 			continue;
 		}
 		if (uuid === source.uuid) {
@@ -756,7 +757,7 @@ async function setMaterialTool(args) {
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
 		if (!object) {
-			skipped.push({ uuid, reason: 'no object with this uuid' });
+			skipped.push({ uuid, reason: refProblem(uuid) });
 			continue;
 		}
 		const locked = lockSkip(uuid, object);
@@ -1120,7 +1121,7 @@ async function getMaterialTool(args) {
 	const uuid = args?.object ?? args?.uuid;
 	if (typeof uuid !== 'string') return { error: 'object: an object uuid (list_scene)' };
 	const object = objectOf(uuid);
-	if (!object) return { error: 'no object with this uuid' };
+	if (!object) return { error: refProblem(uuid) };
 	if (!object.material) return { error: 'it has no material (a group or a light)' };
 	const { materialsOf } = await import('$lib/materialsHandler');
 	const sg = await import('$lib/shaderGraph');
@@ -1399,7 +1400,7 @@ async function createShaderTool(args, opts) {
 	const memo = new Map();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
-		const refusal = !object ? 'no object with this uuid' : (lockSkip(uuid, object) ?? sg.shaderRefusalReason(object));
+		const refusal = !object ? refProblem(uuid) : (lockSkip(uuid, object) ?? sg.shaderRefusalReason(object));
 		if (refusal) {
 			skipped.push({ uuid, reason: refusal });
 			continue;
@@ -1563,7 +1564,7 @@ async function assignShaderTool(args) {
 	const memo = new Map();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
-		const locked = object ? lockSkip(uuid, object) : 'no object with this uuid';
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
 		if (locked) {
 			skipped.push({ uuid, reason: locked });
 			continue;
@@ -1788,7 +1789,7 @@ async function shaderCodeTool(args, /** @type {any} */ opts) {
 	const memo = new Map();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
-		const refusal = !object ? 'no object with this uuid' : (lockSkip(uuid, object) ?? sg.shaderRefusalReason(object));
+		const refusal = !object ? refProblem(uuid) : (lockSkip(uuid, object) ?? sg.shaderRefusalReason(object));
 		if (refusal) {
 			skipped.push({ uuid, reason: refusal });
 			continue;
@@ -2174,7 +2175,7 @@ async function uvUnwrapTool(args) {
 	const memo = new Map();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
-		const locked = object ? lockSkip(uuid, object) : 'no object with this uuid';
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
 		const editable = object ? ue.uvEditable(object) : null;
 		if (locked || !editable?.ok) {
 			skipped.push({ uuid, reason: locked ?? editable?.reason });
@@ -2268,7 +2269,7 @@ async function setUvTool(args) {
 	const memo = new Map();
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
-		const locked = object ? lockSkip(uuid, object) : 'no object with this uuid';
+		const locked = object ? lockSkip(uuid, object) : refProblem(uuid);
 		if (locked) {
 			skipped.push({ uuid, reason: locked });
 			continue;
@@ -2353,7 +2354,7 @@ async function uvTargetFor(args, ue) {
 	const uuid = args?.object ?? args?.uuid;
 	if (typeof uuid !== 'string' || !uuid) return { error: 'object: the uuid of one object (list_scene)' };
 	const object = objectOf(uuid);
-	if (!object) return { error: 'no object with this uuid' };
+	if (!object) return { error: refProblem(uuid) };
 	const mesh = ue.meshWithUvs(object);
 	if (!mesh) return { error: 'that object is not a mesh: it has no faces to map' };
 	const viewable = ue.uvViewable(mesh);

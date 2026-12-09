@@ -6,6 +6,7 @@
 // a person's edit takes.
 
 import { get } from 'svelte/store';
+import { refProblem } from '../ai/objectRefScene.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import { clipRefsOf, setClipRefs, setAnimationState, ensureClipModel, restPoseOf } from '../animatedImports';
 import { buildPartsClip } from './partsClip.js';
@@ -35,7 +36,7 @@ export async function animateParts(spec) {
 	const group = get(objectsGroup);
 	const want = String(spec?.object ?? '');
 	const root = group?.getObjectByProperty('uuid', want) ?? group?.children.find((/** @type {any} */ c) => c.name === want) ?? null;
-	if (!root) return { error: 'no object "' + want + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(want) };
 	if (!Array.isArray(spec.tracks) || !spec.tracks.length) return { error: 'tracks is empty — pass [{part, keys: [{t, rot: [x, y, z]}]}]' };
 	if (!ensureClipModel(root)) return { error: '"' + root.name + '" is a functional item (it has its own behaviour) and cannot take a clip' };
 	const { tp, parts, missing } = buildPartsClip(root, spec, restPoseOf(root.uuid));

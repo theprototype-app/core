@@ -4,6 +4,7 @@
 // can hold children (a group, an empty node, a mesh — the object list's drop-onto rule) is a parent; a light or a
 // camera is not; a uuid that names nothing is an ERROR and nothing is made.
 import { get } from 'svelte/store';
+import { noObject, nodeOfRef } from './objectRef.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
@@ -14,16 +15,16 @@ import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 export function parentTarget(uuid) {
 	if (uuid === undefined || uuid === null || uuid === '' || uuid === 'root') return null;
 	const root = /** @type {any} */ (get(objectsGroup));
-	const parent = root?.getObjectByProperty?.('uuid', String(uuid));
-	return checkParent(parent, root);
+	// AGEN-05: a uuid, or the exact name one object has
+	return checkParent(nodeOfRef(root, String(uuid)), root, String(uuid));
 }
 
 /**
  * The pure half (unit-tested): may `parent` hold a new child?
- * @param {any} parent @param {any} root the scene's objectsGroup
+ * @param {any} parent @param {any} root the scene's objectsGroup @param {string} [ref] what the call sent (for the near names)
  */
-export function checkParent(parent, root) {
-	if (!parent || parent === root) return { error: 'parentUuid: no object with that uuid in the scene (' + sayTool('list_scene') + ' lists them) — nothing was made' };
+export function checkParent(parent, root, ref = '') {
+	if (!parent || parent === root) return { error: 'parentUuid: ' + noObject(root, ref, { list: sayTool('list_scene') }) + ' — nothing was made' };
 	if (parent.isLight || parent.isCamera) return { error: 'parentUuid: "' + (parent.name || parent.type) + '" is a ' + (parent.isLight ? 'light' : 'camera') + '; give a group or an object' };
 	return { parent, group: !!parent.isGroup };
 }

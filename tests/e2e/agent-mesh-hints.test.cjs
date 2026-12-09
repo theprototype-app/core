@@ -96,11 +96,17 @@ h.run(async () => {
 	h.check(Array.isArray(a1?.read) && a1.read.length === 2 && a1.read.some((l) => l === 'select: "top" read as {"normal":"top"}') && a1.read.some((l) => /^ops: one op read as a list of one/.test(l)), 'A1. the answer says how both were read (' + short(a1?.read) + ')');
 	const a2 = await call('edit_mesh', { object: block, select: ['top', 'bottom'], ops: [] });
 	h.check(a2?.picked?.count === 2 && /read as \[\{"normal":"top"\},\{"normal":"bottom"\}\]/.test(String(a2?.read?.[0])), 'A2. a list of words previews the union: 2 faces (' + short(a2?.error ?? { n: a2?.picked?.count, read: a2?.read }) + ')');
-	const a3 = await call('edit_mesh', { object: 'block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
-	h.check(a3?.error === 'object: "block" is the object\'s name; pass its uuid, object: "' + block + '"', 'A3. the object by name: the refusal names its uuid (' + short(a3?.error ?? a3) + ')');
+	// the name in another case is not the exact name: refused with the uuid to pass, nothing changed
+	const a3c = await call('edit_mesh', { object: 'block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
+	h.check(/is the object's name; pass its uuid/.test(String(a3c?.error)) && String(a3c?.error).includes(block), 'A3. the name in another case is refused and names the uuid (' + short(a3c?.error ?? 'ran') + ')');
+	const a3 = await call('edit_mesh', { object: 'Block', select: 'top', ops: [{ op: 'extrude', distance: 1 }] });
+	// AGEN-05: an object field takes the object's uuid or its exact name (one object has it), so the call runs
+	h.check(a3?.updated?.[0]?.ok === true, 'A3. the object by name runs: the name is read as its uuid (' + short(a3?.error ?? 'ok') + ')');
+	const m3 = await mesh(page, block);
+	h.check(m3?.max?.[1] === 3, 'A3. and its extrude landed (top ' + m3?.max?.[1] + ' m)');
 	const a4 = await call('edit_mesh', { object: block, select: { normal: 'top' }, ops: ['extrude'] });
 	h.check(a4?.error === 'ops[0]: "extrude" is text; an op is an object: {"op":"extrude","distance":0.5}', 'A4. a bare word reaches the tool and is refused with the op object (' + short(a4?.error ?? a4) + ')');
-	h.check((await mesh(page, block))?.max?.[1] === 2 && (await mesh(page, block))?.triangles === m1.triangles, 'A3/A4. the refusals changed nothing');
+	h.check((await mesh(page, block))?.max?.[1] === m3?.max?.[1] && (await mesh(page, block))?.triangles === m3?.triangles, 'A4. the refusal changed nothing');
 
 	console.log('\n=== B. the agent package ===');
 	const C = await h.setupPage(browser, 'host');
@@ -131,11 +137,17 @@ h.run(async () => {
 		await h.eventually(() => mesh(C.page, tower), (m) => m?.max?.[1] === 2 && m?.min?.[1] === -1, 'B1. the extrude landed on the host (local top 2 m)', 20000);
 
 		const b2 = await ag('edit_mesh', { object: 'Tower', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.5 }] });
-		const told = /pass its uuid, object: "([0-9a-fA-F-]{36})"/.exec(String(b2?.error))?.[1];
-		h.check(told === tower, 'B2. the name is refused with the tower\'s uuid (' + short(b2?.error ?? b2) + ')');
-		const b2b = await ag('edit_mesh', { object: told ?? tower, select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.5 }] });
-		h.check(b2b?.updated?.[0]?.ok === true && b2b.read === undefined, 'B2. the same call with that uuid runs, with nothing to read (' + short(b2b?.error ?? b2b?.read ?? 'ok') + ')');
+		h.check(b2?.updated?.[0]?.ok === true && b2.read === undefined, 'B2. the tower by name runs, with nothing to read (' + short(b2?.error ?? b2?.read ?? 'ok') + ')');
 		await h.eventually(() => mesh(C.page, tower), (m) => m?.max?.[1] === 2.5, 'B2. and lands on the host (top 2.5 m)', 20000);
+
+		// AGEN-05 through the agent package: every object field takes the uuid or the exact name, and one sentence refuses
+		const nameHit = await ag('update_objects', { updates: [{ uuid: 'Tower', color: '#336699' }] });
+		h.check(nameHit?.updated?.[0]?.ok === true && nameHit.updated[0].uuid === tower, 'B2c. update_objects {uuid: "Tower"} updates the tower (' + short(nameHit?.error ?? nameHit?.updated) + ')');
+		const nameMiss = await ag('update_objects', { updates: [{ uuid: 'Towr', color: '#336699' }] });
+		const nameMissText = String(nameMiss?.updated?.[0]?.error ?? nameMiss?.error ?? '');
+		h.check(/no object "Towr" has that uuid or name \(.* lists them; near names: .*"Tower"/.test(nameMissText), 'B2d. a near miss is refused in the one sentence, with the near name (' + short(nameMissText) + ')');
+		const nameMesh = await ag('edit_mesh', { object: 'Towr', select: { normal: 'top' }, ops: [] });
+		h.check(/no object .*has that uuid or name/.test(String(nameMesh?.error)), 'B2e. edit_mesh refuses it in the same sentence (' + short(nameMesh?.error ?? nameMesh) + ')');
 
 		const before3 = await mesh(C.page, tower);
 		const b3 = await ag('edit_mesh', { object: tower, ops: [{ op: 'select', faces: 'top' }, { op: 'inset', distance: 0.2 }] });

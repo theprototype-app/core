@@ -6,6 +6,7 @@
 // same clip of the Animation panel, where the person edits them by hand afterwards.
 // Tier: FREE (scene editing). Everything here is the same replicated, undoable write a person's edit takes.
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile: a hint names a tool as the caller's list has it
 const wordList = () => sayTool('list_scene');
 const wordPhoto = () => sayTool('take_photo');
@@ -118,7 +119,7 @@ function cleanPoints(points, count) {
 export async function latticeTool(name, args) {
 	const a = args && typeof args === 'object' ? args : {};
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '": pass its uuid (' + wordList() + ') or exact name' };
+	if (!o) return { error: refProblem(a.object) };
 	const L = await import('../lattice/latticeActions.js');
 	const C = await import('../lattice/latticeCore.js');
 	const uuid = o.uuid;

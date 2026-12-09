@@ -205,7 +205,7 @@ describe('edit_mesh: the near-miss shapes, on a real mesh', () => {
 		expect(two).toMatch(/^object: 2 objects are named "block"/);
 		expect(two).toContain(b.uuid);
 		expect(two).toContain(c.uuid);
-		expect((await call('edit_mesh', { object: 'nobody' })).error).toMatch(/^object: no object with that uuid \(list_scene lists them/);
+		expect((await call('edit_mesh', { object: 'nobody' })).error).toMatch(/^object: no object has that uuid or name \(list_scene lists them/);
 	});
 	it('a group: the refusal lists its child meshes', async () => {
 		const g = new THREE.Group();

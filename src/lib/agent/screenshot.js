@@ -17,6 +17,7 @@
 // converted with the renderer's own tone mapping + exposure — screenshotCore.js.
 
 import * as THREE from 'three';
+import { refProblem } from '../ai/objectRefScene.js';
 import { get } from 'svelte/store';
 import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { peers, userdata } from '../../stores/appStore';
@@ -173,7 +174,7 @@ function suggestViews(opts, group, fov, aspect) {
 		subjectName = 'the scene';
 	} else {
 		const o = group.getObjectByProperty('uuid', plan.subject);
-		if (!o) return { problem: 'subject: no object with that uuid (or "scene")' };
+		if (!o) return { problem: 'subject: ' + refProblem(plan.subject) + ' (or "scene")' };
 		let root = o;
 		while (root.parent && root.parent !== group) root = root.parent;
 		subjectSet = new Set([root.uuid]);

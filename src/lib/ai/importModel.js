@@ -18,6 +18,7 @@
 // root's userData BEFORE the add, so it rides the first sync, GLTF extras and every save.
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
@@ -128,7 +129,7 @@ export async function importModelTool(args = {}) {
 	const scale = typeof args.scale === 'number' && Number.isFinite(args.scale) && args.scale > 0 ? [args.scale, args.scale, args.scale] : (nums(args.scale, 3) ?? [1, 1, 1]);
 	if (scale.some((s) => !(s > 0))) return { error: 'scale must be positive' };
 	const parent = args.parent ? findParent(String(args.parent)) : null;
-	if (args.parent && !parent) return { error: 'no object "' + args.parent + '" to parent under — call list_scene for uuids' };
+	if (args.parent && !parent) return { error: 'parent: ' + refProblem(args.parent) };
 
 	const THREE = await import('three');
 	const local = new THREE.Matrix4().compose(

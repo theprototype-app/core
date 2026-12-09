@@ -100,10 +100,8 @@ h.run(async () => {
 		h.check(Array.isArray(recipe.steps) && recipe.steps.some((s) => /onenter/.test(s) && /<behaviour>\.hit/.test(s)), '2. describe_node_types {recipe: "touch-behaviour"} answers the steps: ' + short(recipe.steps));
 
 		const byName = await ask('create_flow_nodes', { graph: 'ButtonATG', text });
-		h.check(typeof byName.error === 'string' && byName.error.includes('is the object\'s name: pass its uuid, graph: "' + btn + '"'), '2. the name given as the graph answers the uuid: ' + short(byName));
-
-		const fixed = await ask('create_flow_nodes', { graph: btn, text });
-		h.check(!fixed.error && (fixed.errors ?? []).length === 0, '2. the named fix (same text, the button\'s graph) is accepted: ' + short(fixed));
+		// AGEN-05: an object field takes the object's uuid or its exact name, so the button's name is its graph
+		h.check(!byName.error && (byName.errors ?? []).length === 0, '2. the name given as the graph is read as the button\'s uuid and accepted: ' + short(byName));
 		const wired = () =>
 			A.page.evaluate(
 				async ([g, b]) => {

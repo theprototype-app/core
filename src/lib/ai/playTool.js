@@ -16,6 +16,7 @@
 // the session, exactly as the person's own press (the existing trigger / HUD value messages; nothing new is sent).
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects } from '../../stores/sceneStore';
 import { showToastById } from '../../stores/appStore';
 import { askPerson } from './personAsk.js';
@@ -279,7 +280,7 @@ export async function pressGameTool(args = {}, ctx = {}) {
 		};
 	} else {
 		const o = objectOf(target.click);
-		if (!o) return fail('no object "' + target.click + '" (a uuid or an exact name)');
+		if (!o) return fail(refProblem(target.click));
 		if (o.ambiguous) return fail(o.ambiguous + ' objects are named "' + target.click + '": give the uuid');
 		words = 'clicked ' + (o.name || 'an object');
 		act = () => {

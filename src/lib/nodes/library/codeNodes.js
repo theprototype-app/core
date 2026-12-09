@@ -7,6 +7,7 @@ import { parseNodeModule } from './nodeModule.js';
 import { verifyEntry, instanceShape, isInstance, EMBED_REASON } from './nodeLibrary.js';
 import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
 import { nativeEvalFor } from './nativeTable.js';
+export { registerNative, nativeEntries, forgetNative } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
 import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED } from '../../scriptIO.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;

@@ -89,7 +89,7 @@ async function judge(page, name, overflows, touch) {
 	h.check(b.st > 0 && b.more - b.st > 1 && b.fade === 'both' && b.mask.startsWith('linear-gradient(rgba(0, 0, 0, 0)'), `${name}: mid-scroll fades both edges (${b.fade}, st ${b.st})`);
 	await scrollBy(page, touch, 4000);
 	const c = await snap(page);
-	h.check(c.fade === 'start' && c.mask.includes('to top'), `${name}: scrolled to the end only the top edge fades (${c.fade}: ${c.mask.slice(0, 60)})`);
+	h.check(c.fade === 'start' && /to top|0deg/.test(c.mask), `${name}: scrolled to the end only the top edge fades (${c.fade}: ${c.mask.slice(0, 60)})`);
 	h.check(a.topBox === b.topBox && a.topBox === c.topBox && a.footBox === b.footBox && a.footBox === c.footBox && a.navBox === b.navBox && a.navBox === c.navBox, `${name}: search row, footer and panel never move (${a.topBox} / ${a.footBox} / ${c.footBox})`);
 	h.check(b.pinsOnTop && c.pinsOnTop && c.navScroll === 0 && c.pageScroll === 0, `${name}: pinned rows on top, rows clipped, the panel and page never scroll (nav ${c.navScroll}, page ${c.pageScroll})`);
 	h.check(b.topLine !== 'rgba(0, 0, 0, 0)' && c.topLine !== 'rgba(0, 0, 0, 0)' && c.footLine === 'rgba(0, 0, 0, 0)', `${name}: top hairline while scrolled, none above the footer at the end (${c.topLine} / ${c.footLine})`);

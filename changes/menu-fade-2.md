@@ -1,1 +1,0 @@
-- The main menu's Search row and Settings row now stay fixed while the list scrolls between them. Rows slide under them, the fade at each edge matches the panel in every theme, a thin line shows only while rows are scrolled under a pinned row, and Up and Down arrows reach the pinned rows too.

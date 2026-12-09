@@ -1,6 +1,7 @@
 // 48 O1 — anonymous error + crash reports (client), against a MOCK endpoint.
 //
-//   A. no endpoint (a dev server, an OSS build): nothing is sent, the Privacy row says so
+//   A. no endpoint (a dev server, an OSS build): nothing is sent, the Privacy row says so; on a production build
+//      (endpoint built in) the driven browser's report goes out filed as dev, and the row has its switch
 //   B. an endpoint: the Privacy switch is ON by default; an uncaught error goes out as ONE
 //      text/plain JSON beacon with exactly the agreed fields and a SCRUBBED message (no quoted
 //      name, no URL), our own frames only; the same error again is not re-sent; a rejection,
@@ -25,8 +26,8 @@ h.run(async () => {
 	/** @type {{type: string, contentType: string, body: any, at: number}[]} */
 	let requests = [];
 	/** @param {any} ctx */
-	const mock = (ctx) =>
-		ctx.route(/errors\.mock\.test/, async (route) => {
+	const mock = (ctx, what = /errors\.mock\.test/) =>
+		ctx.route(what, async (route) => {
 			const req = route.request();
 			let body = null;
 			try {
@@ -81,15 +82,32 @@ h.run(async () => {
 			await h.finish(browser);
 			return;
 		}
-		h.check((await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl())) === null, 'A1 a dev server with no override has no endpoint');
-		await throwUncaught(page, 'e2e no-endpoint boom');
-		await page.waitForTimeout(800);
-		const d = await dbg(page);
-		h.check(requests.length === 0 && (d?.skipped['no-endpoint'] ?? 0) >= 1, `A2 an uncaught error sends nothing (${requests.length} requests, skipped ${JSON.stringify(d?.skipped)})`);
-		await openSettings(page, 'privacy');
-		const row = page.locator('#row-error-reports');
-		h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 0, 'A3 Settings ▸ Privacy has the row, with no switch to flip');
-		h.check(/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and says nothing leaves this device');
+		const builtUrl = await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl());
+		if (builtUrl === null) {
+			h.check((await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl())) === null, 'A1 a dev server with no override has no endpoint');
+			await throwUncaught(page, 'e2e no-endpoint boom');
+			await page.waitForTimeout(800);
+			const d = await dbg(page);
+			h.check(requests.length === 0 && (d?.skipped['no-endpoint'] ?? 0) >= 1, `A2 an uncaught error sends nothing (${requests.length} requests, skipped ${JSON.stringify(d?.skipped)})`);
+			await openSettings(page, 'privacy');
+			const row = page.locator('#row-error-reports');
+			h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 0, 'A3 Settings ▸ Privacy has the row, with no switch to flip');
+			h.check(/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and says nothing leaves this device');
+		} else {
+			// a production build (the release check on the live site): the endpoint is built in, and this driven browser's
+			// report is filed as dev (section E's rule, 1.99). The real endpoint is routed to the mock: nothing leaves.
+			const builtHref = new URL(builtUrl, page.url()).href;
+			await mock(A.ctx, (/** @type {URL} */ u) => u.href.startsWith(builtHref));
+			h.check(typeof builtUrl === 'string' && builtUrl.length > 0, `A1 a production build has its endpoint built in (${builtUrl})`);
+			await throwUncaught(page, 'e2e built-endpoint boom');
+			await waitRequests(page, 1);
+			h.check(requests.length === 1 && requests[0]?.body?.env === 'dev', `A2 an uncaught error from this automated browser sends one report, filed as dev (${requests.length} requests, env ${requests[0]?.body?.env})`);
+			await openSettings(page, 'privacy');
+			const row = page.locator('#row-error-reports');
+			h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 1, 'A3 Settings ▸ Privacy has the row, with its switch');
+			h.check(!/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and does not say that nothing is sent');
+			requests = [];
+		}
 		await h.closePeer(A);
 	}
 

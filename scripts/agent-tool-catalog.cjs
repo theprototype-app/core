@@ -50,8 +50,11 @@ async function hostTools() {
 		const { PERSON_TOOL_NAMES } = await server.ssrLoadModule('/src/lib/ai/personTools.js');
 		const tab = tp.createConnectorAgent().agent.tools({ listing: true });
 		const list = [...base, ...tab.filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
+		// 2.0 AGEN-03: `list` = the tools as an agent's list carries them; here the same tools with their full text and fields
+		const fullList = [...tp.createTpAgent().agent.tools(), ...tp.createConnectorAgent().agent.tools().filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
 		return {
-			tools: names(list).includes('generate_mesh') ? list : [...list, MESH_TOOL],
+			tools: names(fullList).includes('generate_mesh') ? fullList : [...fullList, MESH_TOOL],
+			listedTools: names(list).includes('generate_mesh') ? list : [...list, MESH_TOOL],
 			tabTools: names(tab),
 			conditional: ['generate_mesh'],
 			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
@@ -69,7 +72,7 @@ async function hostTools() {
 async function main() {
 	const { buildCatalog, guidanceGaps, connectorToolGaps } = await import(pathToFileURL(path.join(ROOT, 'tools', 'agent', 'src', 'catalog.js')).href);
 	const host = await hostTools();
-	const catalog = buildCatalog(host.tools, { connectorExcluded: host.excluded, families: host.families, batch: host.batch, audience: host.audience, permission: host.permission });
+	const catalog = buildCatalog(host.tools, { listedTools: host.listedTools, connectorExcluded: host.excluded, families: host.families, batch: host.batch, audience: host.audience, permission: host.permission });
 	// mcp-fix: every tool the connector's tab answers is listed or left out on purpose
 	const toolGaps = connectorToolGaps({ tabTools: host.tabTools, own: host.own, conditional: host.conditional, catalogTools: catalog.tools.map((/** @type {any} */ t) => t.name), excluded: host.excluded });
 	if (toolGaps.length) {

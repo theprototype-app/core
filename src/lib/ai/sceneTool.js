@@ -13,6 +13,12 @@
 // The switch is the person's Explorer Open (`travelToLevel`, a local replace: the page, and so the
 // connector, stays up); the answer tells the agent to read the scene again, and undo_last / checkpoints
 // from before the switch end there (agentLogRecorder.sceneSwitched).
+//
+// 2.0 TEMP-02: `templates` lists the built-in starting scenes (the Templates window's Templates, Examples and
+// Games tabs: sceneTemplates' index, never Community) and `open {template: slug}` files one in the Library as a
+// NEW scene (the card's "Save to Library" write path, levels.addSceneFromBytes) and opens that, so the whole
+// unsaved-changes rule above applies and the scene left behind is never overwritten. The file is made only once
+// the person said yes (or nothing needed asking), as `new` does.
 
 import { get } from 'svelte/store';
 import { peers, showToastById } from '../../stores/appStore';
@@ -465,6 +471,164 @@ async function duplicateAction(args, by) {
 	return { duplicated: t.name, as: levelSceneName(made.name), path: pathOfItem(made, /** @type {any[]} */ (get(ex.explorerFolders))), note: 'Not opened: scene {action: "open", name: "' + levelSceneName(made.name) + '"} opens it.' };
 }
 
+// ---------------------------------------------------------------- 2.0 TEMP-02: the built-in templates
+/** the index sections, in the Templates window's tab order: [store, the row's kind] */
+const TEMPLATE_KINDS = /** @type {const} */ ([
+	['templates', 'template'],
+	['examples', 'example'],
+	['games', 'game']
+]);
+const TEMPLATE_INDEX_WAIT_MS = 15000;
+
+/** the built-in scenes the Templates window lists, one row each (the index is fetched once and kept) */
+async function templateRows() {
+	const t = /** @type {any} */ (await import('../sceneTemplates'));
+	await t.loadTemplatesIndex(get(t.templatesState) === 'error');
+	if (get(t.templatesState) === 'loading') {
+		// somebody else's fetch is in flight (the window was just opened): wait for its verdict
+		await new Promise((done) => {
+			let off = () => {};
+			const timer = setTimeout(() => (off(), done(null)), TEMPLATE_INDEX_WAIT_MS);
+			off = t.templatesState.subscribe((/** @type {string} */ v) => {
+				if (v === 'loading') return;
+				clearTimeout(timer);
+				queueMicrotask(() => off());
+				done(null);
+			});
+		});
+	}
+	/** @type {{entry: any, kind: string}[]} */
+	const rows = [];
+	for (const [store, kind] of TEMPLATE_KINDS) for (const entry of /** @type {any[]} */ (get(t[store]))) if (entry?.slug && entry.sceneUrl) rows.push({ entry, kind });
+	return { state: String(get(t.templatesState)), rows };
+}
+
+const NO_TEMPLATES = 'the built-in templates could not be read (the device may be offline): nothing changed, try again later';
+
+/** @param {any} args */
+async function templatesAction(args) {
+	const { state, rows } = await templateRows();
+	if (!rows.length) return fail(NO_TEMPLATES);
+	const page = Math.max(1, Math.floor(Number(args.page) || 1));
+	const slice = rows.slice((page - 1) * 100, page * 100);
+	return {
+		templates: slice.map(({ entry, kind }) => ({
+			slug: entry.slug,
+			kind,
+			title: entry.title,
+			...(entry.description ? { description: String(entry.description).slice(0, 200) } : {}),
+			...(entry.tags?.length ? { tags: entry.tags.slice(0, 8) } : {}),
+			...(entry.modules?.length ? { modules: entry.modules.map((/** @type {any} */ m) => m.id) } : {})
+		})),
+		total: rows.length,
+		...(rows.length > page * 100 ? { nextPage: page + 1 } : {}),
+		...(state === 'fallback' ? { offline: true } : {}),
+		note:
+			'scene {action: "open", template: slug} files one in the person\'s Library as a new scene and opens it (name: the new scene\'s name, else the title).' +
+			(state === 'fallback' ? ' Offline: these are the templates that ship with the app; examples and games need a connection.' : '')
+	};
+}
+
+/** @param {{entry: any, kind: string}[]} rows @param {string} want */
+function findTemplate(rows, want) {
+	const low = want.toLowerCase();
+	const hit = rows.find((r) => String(r.entry.slug).toLowerCase() === low) ?? rows.find((r) => String(r.entry.title).toLowerCase() === low);
+	if (hit) return hit;
+	const near = rows.filter((r) => low && (String(r.entry.slug).toLowerCase().includes(low) || String(r.entry.title).toLowerCase().includes(low))).map((r) => r.entry.slug);
+	return { error: 'no built-in template "' + want.slice(0, 80) + '"' + (near.length ? ': did you mean ' + near.slice(0, 5).join(', ') + '?' : ' (scene {action: "templates"} lists them)') };
+}
+
+/**
+ * Make a scene file and open it, with the unsaved-changes rule: `new` and `open {template}`. The file is made by
+ * `target` only once the person said yes (or nothing needed asking), so a No leaves no scene behind.
+ * @param {any} a @param {string} by @param {string} [owner]
+ * @param {{summary: string, lead: string, go: string, target: () => Promise<any>, extra?: Record<string, any>}} q
+ *   `lead`: the question's first sentence; `go`: the yes button when nothing is unsaved; `extra`: added to the answer
+ */
+async function makeAndOpen(a, by, owner, q) {
+	const refused = switchRefusal();
+	if (refused) return fail(refused, { refused: true });
+	const busy = await viewBusy();
+	if (busy) return fail(busy, { refused: true, busy: true });
+	const now = await current();
+	/** @param {any} r @param {any} t */
+	const answer = (r, t) => ('error' in r ? r : { ...r, created: t.name, ...(q.extra ?? {}) });
+	const asks = others() > 0 || (now.unsaved && !(a.unsaved === 'save' || a.unsaved === 'discard'));
+	if (asks)
+		return askPerson('scene', a, {
+			owner,
+			summary: q.summary,
+			prompt:
+				q.lead +
+				(now.unsaved ? ' "' + (now.name || 'The scene on screen') + '" has unsaved changes.' : '') +
+				(others() ? ' ' + others() + (others() === 1 ? ' other person is' : ' other people are') + ' in this session: it opens for you.' : ''),
+			choices: now.unsaved
+				? [
+						{ label: 'Save and open', value: 'save' },
+						{ label: 'Open without saving', value: 'discard' },
+						{ label: 'Cancel', value: 'cancel', cancel: true }
+					]
+				: [
+						{ label: q.go, value: 'none' },
+						{ label: 'Cancel', value: 'cancel', cancel: true }
+					],
+			apply: async (value) => {
+				const t = await q.target();
+				if ('error' in t) return fail(t.error);
+				return answer(await doSwitch(t, now.unsaved ? (value === 'save' ? 'save' : 'discard') : 'none', by), t);
+			}
+		});
+	const wait = switches.check();
+	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
+	const t = await q.target();
+	if ('error' in t) return fail(t.error);
+	return answer(await doSwitch(t, now.unsaved ? a.unsaved : 'none', by), t);
+}
+
+/** `open {template}`: the template becomes a new Library scene, then that scene opens @param {any} a @param {string} by @param {string} [owner] */
+async function openTemplate(a, by, owner) {
+	// the answer of a question already asked: the first call holds everything it needs
+	if (a.confirmId !== undefined && a.confirmId !== null && a.confirmId !== '') return askPerson('scene', a, { owner, summary: '', prompt: '', choices: [], apply: () => null });
+	if (a.id || a.path) return fail('open: template (a built-in one) OR id / path (a Library scene), not both');
+	if (a.unsaved !== undefined && a.unsaved !== null && a.unsaved !== 'save' && a.unsaved !== 'discard') return fail('unsaved: "save" or "discard" (or leave it out and the person is asked)');
+	const refused = switchRefusal();
+	if (refused) return fail(refused, { refused: true });
+	const { rows } = await templateRows();
+	if (!rows.length) return fail(NO_TEMPLATES);
+	const hit = findTemplate(rows, String(a.template ?? '').trim());
+	if ('error' in hit) return fail(hit.error);
+	const { entry, kind } = hit;
+	const { sceneNameTaken, freeSceneName, addSceneFromBytes, levelSceneName } = await import('../levels');
+	const asked = levelSceneName(String(a.name ?? '').trim());
+	if (asked && sceneNameTaken(asked)) return fail('there is already a scene called "' + asked + '": pick another name (' + freeSceneName(asked) + ' is free), or leave name out');
+	// a title is prose, a scene name is a file stem (saveRemoteSceneToLibrary's rule)
+	const name = asked || freeSceneName(String(entry.title || entry.slug).replace(/[*\\/]+/g, '-'));
+	let made = /** @type {any} */ (null);
+	const target = async () => {
+		if (made) return made;
+		const no = switchRefusal();
+		if (no) return { error: no };
+		if (sceneNameTaken(name)) return { error: 'there is already a scene called "' + name + '" (' + freeSceneName(name) + ' is free)' };
+		/** @type {ArrayBuffer | null} */
+		let bytes = null;
+		try {
+			const res = await fetch(entry.sceneUrl);
+			if (res.ok) bytes = await res.arrayBuffer();
+		} catch {}
+		if (!bytes) return { error: 'the template "' + entry.slug + '" could not be fetched (the device may be offline): nothing changed' };
+		const item = /** @type {any} */ (await addSceneFromBytes(bytes, name, null));
+		made = item ? { hash: item.hash, name: levelSceneName(item.name) } : { error: 'the template "' + entry.slug + '" could not be filed in the Library: nothing changed' };
+		return made;
+	};
+	return makeAndOpen(a, by, owner, {
+		summary: 'open the template "' + entry.title + '"',
+		lead: by + ' wants to open the ' + kind + ' "' + entry.title + '" as a new scene "' + name + '".',
+		go: 'Open',
+		target,
+		extra: { template: entry.slug, kind, ...(entry.modules?.length ? { modules: entry.modules.map((/** @type {any} */ m) => m.id) } : {}) }
+	});
+}
+
 /**
  * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
@@ -473,8 +637,10 @@ export async function sceneTool(args, ctx = {}) {
 	const action = String(a.action ?? '');
 	const by = String(ctx.by || 'The assistant');
 	if (action === 'list') return list(a);
+	if (action === 'templates') return templatesAction(a);
 	if (action === 'open') {
-		if (!a.name && !a.path && !a.id) return fail('open: name (a scene from scene {action: "list"})');
+		if (a.template !== undefined && a.template !== null && a.template !== '') return openTemplate(a, by, ctx.owner);
+		if (!a.name && !a.path && !a.id) return fail('open: name (a scene from scene {action: "list"}) or template (a slug from scene {action: "templates"})');
 		let resolved = /** @type {any} */ (null);
 		const target = async () => (resolved ??= await resolveTarget(a));
 		const t = await target();
@@ -496,44 +662,7 @@ export async function sceneTool(args, ctx = {}) {
 			made = item ? { hash: /** @type {any} */ (item).hash, name: levelSceneName(/** @type {any} */ (item).name) } : { error: 'the new scene could not be made' };
 			return made;
 		};
-		// the file is made only once the person said yes (or nothing needed asking): a No leaves no empty scene behind
-		const refused = switchRefusal();
-		if (refused) return fail(refused, { refused: true });
-		const busy = await viewBusy();
-		if (busy) return fail(busy, { refused: true, busy: true });
-		const now = await current();
-		const asks = others() > 0 || (now.unsaved && !(a.unsaved === 'save' || a.unsaved === 'discard'));
-		if (asks)
-			return askPerson('scene', a, {
-				owner: ctx.owner,
-				summary: 'a new scene "' + name + '"',
-				prompt:
-					by + ' wants to make a new scene "' + name + '" and open it.' +
-					(now.unsaved ? ' "' + (now.name || 'The scene on screen') + '" has unsaved changes.' : '') +
-					(others() ? ' ' + others() + (others() === 1 ? ' other person is' : ' other people are') + ' in this session: it opens for you.' : ''),
-				choices: now.unsaved
-					? [
-							{ label: 'Save and open', value: 'save' },
-							{ label: 'Open without saving', value: 'discard' },
-							{ label: 'Cancel', value: 'cancel', cancel: true }
-						]
-					: [
-							{ label: 'Make it', value: 'none' },
-							{ label: 'Cancel', value: 'cancel', cancel: true }
-						],
-				apply: async (value) => {
-					const t = await target();
-					if ('error' in t) return fail(t.error);
-					const r = await doSwitch(t, now.unsaved ? (value === 'save' ? 'save' : 'discard') : 'none', by);
-					return 'error' in r ? r : { ...r, created: t.name };
-				}
-			});
-		const wait = switches.check();
-		if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
-		const t = await target();
-		if ('error' in t) return fail(t.error);
-		const r = await doSwitch(t, now.unsaved ? a.unsaved : 'none', by);
-		return 'error' in r ? r : { ...r, created: t.name };
+		return makeAndOpen(a, by, ctx.owner, { summary: 'a new scene "' + name + '"', lead: by + ' wants to make a new scene "' + name + '" and open it.', go: 'Make it', target });
 	}
 	// 107b F1
 	if (action === 'versions') return versionsAction(a);
@@ -542,7 +671,7 @@ export async function sceneTool(args, ctx = {}) {
 	if (action === 'restore') return restoreAction(a, by, ctx.owner);
 	if (action === 'rename') return renameAction(a, by);
 	if (action === 'duplicate') return duplicateAction(a, by);
-	return fail('action: list, open, new, versions, label, pin, restore, rename or duplicate');
+	return fail('action: list, templates, open, new, versions, label, pin, restore, rename or duplicate');
 }
 
 /** unit / e2e */

@@ -54,20 +54,13 @@
 	import { phoneShell } from '$lib/ui/phoneShell.js';
 	import { timelineClose, showToast } from '../../stores/appStore.js';
 	import { objectsGroup, selectedObjects } from '../../stores/sceneStore';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
+	import { tabbable } from '$lib/windowTabs';
 	import {
-		setDockOccupant,
 		dockHeight,
-		dockShownKeys,
-		dockPaneOf,
-		activateDock,
-		dockModeArm,
-		forgetDockTab
-	} from '$lib/bottomDock';
+		dockPaneOf } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -231,110 +224,21 @@
 	}
 
 	let { popped = false } = $props();
-	let docked = $state(true);
-	const WIN_MIN = { minW: 420, minH: 260 };
-	const WIN_DEFAULT = { w: 760, h: 380 };
-	let winW = $state(760);
-	let winH = $state(380);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('timelineDocked') !== 'false';
-		const saved = clampWinSize(
-			parseInt(safeStorage.getItem('timelineWinW') ?? '760') || 760,
-			parseInt(safeStorage.getItem('timelineWinH') ?? '380') || 380,
-			WIN_MIN
-		);
-		winW = saved.w;
-		winH = saved.h;
-	}
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, KEY, 760, 380);
-			docked = !!stored.docked;
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-	function setDocked(v: boolean) {
-		docked = v;
-		safeStorage.setItem('timelineDocked', String(v));
-		if (v) activateDock(KEY);
-		else forgetDockTab(KEY);
-	}
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm as any;
-		if (!arm || arm.key !== KEY) return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			timelineClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: KEY,
+		popped,
+		size: { w: 760, h: 380 },
+		min: { minW: 420, minH: 260 },
+		open: () => !$timelineClose,
+		show: () => timelineClose.set(false)
 	});
-	const myGroup = $derived(($tabGroups as any[]).find((g) => g.members.includes(KEY)) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant(KEY, !$timelineClose && docked, $dockHeight);
-		return () => setDockOccupant(KEY, false);
-	});
-	const dockVisible = $derived(($dockShownKeys as string[]).includes(KEY));
-
-	const clampDockH = (h: number) =>
-		Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(e: any) {
-		resizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-	}
-	function doResize(e: any) {
-		if (resizing) dockHeight.update((h: number) => clampDockH(h - e.movementY));
-	}
-	function endResize(e: any) {
-		if (resizing) {
-			resizing = false;
-			e.currentTarget.releasePointerCapture?.(e.pointerId);
-		}
-	}
-	function startWinResize(e: any) {
-		winResizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-		e.stopPropagation();
-	}
-	function doWinResize(e: any) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup(KEY, winW, winH);
-	}
-	function endWinResize(e: any) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('timelineWinW', String(winW));
-		safeStorage.setItem('timelineWinH', String(winH));
-	}
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup(KEY, winW, winH);
-		saveWinSize();
-	}
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize } = win;
 
 	// ---- data -------------------------------------------------------------------------
 	const list = $derived(

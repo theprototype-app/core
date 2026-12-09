@@ -4380,7 +4380,7 @@
 				<!-- 102b-papercuts: a BAKED rounded box (a mesh of vertices that is exactly one) is OFFERED as a Box
 				     with a corner radius. Never automatic: the shape stays the same, the file gets smaller and the
 				     Geometry rows come back. One undo step. -->
-				<Lazy load={() => import('./RoundedBoxOffer.svelte')} props={{ offer: roundOffer, uuid: $selectedObject.uuid, onconverted: () => geoTick++ }} />
+				<Lazy load={() => import('./RoundedBoxOffer.svelte')}>{#snippet children(m)}<m.default offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />{/snippet}</Lazy>
 			{/if}
 
 			{#if $sceneRevision >= 0 && !multiCount && isSubdivisible($selectedObject) && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.terrain}

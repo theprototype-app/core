@@ -1,6 +1,6 @@
 <script>
 	import { ownMenu } from '$lib/ui/ownMenu.js';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	// Animation window: a keyframe animator for the selected object. DOCKED mode is a
 	// Flow-family tab in the bottom dock; UNDOCKED mode is a floating, resizable
@@ -73,9 +73,8 @@
 	import { dragWindow } from '$lib/dragWindow';
 	import DragRow from '../ui/DragRow.svelte';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { dockHeight, visibleDockKey, dockPaneOf, dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 
@@ -264,74 +263,21 @@
 	// docked vs floating (starts docked, undockable)
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	// 18-B: floating-window size limits, shared with the clamp helpers
-	const WIN_MIN = { minW: 360, minH: 260 };
-	const WIN_DEFAULT = { w: 660, h: 460 };
-	let winW = $state(660);
-	let winH = $state(460);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('animationDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized.
-		// Fitted before the assignment so nothing reads $state during init.
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('animationWinW') ?? '660') || 660,
-			parseInt(safeStorage.getItem('animationWinH') ?? '460') || 460,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'animation', 660, 460);
-			docked = !!(stored.docked);
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('animationDocked', String(v));
-		if (v) activateDock('animation');
-		else forgetDockTab('animation'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu asks
-	// through it (the Explorer has had this exact effect since 4b). `docked` is read
-	// from localStorage ONCE at mount, so writing that flag from outside is inert;
-	// `setDocked` owns the mode and is what has to run. Cleared as it is acted on.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'animation') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			animationClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'animation',
+		popped,
+		size: { w: 660, h: 460 },
+		min: { minW: 360, minH: 260 },
+		open: () => !$animationClose,
+		show: () => animationClose.set(false)
 	});
-
-	// tab-grouped windows share one size: show the group's rect so a resize on any
-	// member updates every tab, not just the active one.
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('animation')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('animation', !$animationClose && docked, $dockHeight);
-		return () => setDockOccupant('animation', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('animation'));
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 
 	// Switching objects LEAVES the previous one where it was: its playhead, its
 	// pose and its clip all stay put (they live per uuid in `playback`), so coming
@@ -1848,52 +1794,6 @@
 	function applyEasing(/** @type {string} */ name) {
 		if (!selTrack || !target) return;
 		updateKey(target.uuid, selTrack.id, easeIndex, { ease: [...EASINGS[name]] });
-	}
-
-	// resize: docked = shared top-edge dock height; floating = corner grip
-	const clampH = (/** @type {number} */ h) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		// 18-B: the corner stops at the viewport edge, so this grip stays reachable
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('animation', winW, winH); // if grouped, resize the whole group
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('animationWinW', String(winW));
-		safeStorage.setItem('animationWinH', String(winH));
-	}
-	/** 18-B: double-click the grip — back to the default size, position kept */
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('animation', winW, winH);
-		saveWinSize();
-	}
-	/** a shrinking viewport must not strand the window at a size that no longer fits */
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('animation', winW, winH);
 	}
 </script>
 

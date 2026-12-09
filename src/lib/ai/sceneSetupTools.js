@@ -380,11 +380,11 @@ export const SCENE_SETUP_AI_TOOLS = [
 		function: {
 			name: 'set_light',
 			description:
-				'The scene\'s own lighting: sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (' +
+				'The SCENE\'s own lighting, never a lamp (a light with a name and a place is an object: create_objects kind light makes it, update_objects changes it): sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (' +
 				ENV_LIGHT_KINDS.join(' / ') +
 				', at most ' +
 				MAX_ENV_LIGHTS +
-				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Lamps, spots and area lights in the scene are objects: create_objects kind light. Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
+				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {

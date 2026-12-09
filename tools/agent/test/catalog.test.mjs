@@ -308,6 +308,20 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const words = JSON.stringify(committed);
 	check('ai-window-wording: the instructions say turn on AI building, never press Connect AI', words.includes('turn on AI building') && !/press Connect AI/i.test(words));
 	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000, the 1.91 union to 112,000, the 1.92 union to 116,000)', total <= LISTING_BUDGET);
+	// 2.0 AGEN-10 / 12 / 20: the words that keep neighbour tools apart, in the listing (connector) and in the fine text (the full list)
+	{
+		const text = (/** @type {any} */ t) => String(t?.description ?? '');
+		const tool = (/** @type {string} */ n) => list.find((/** @type {any} */ t) => t.name === n);
+		const said = [...list, ...committed.tools].map((t) => JSON.stringify({ d: t.description, s: t.inputSchema, a: t.annotations })).join('\n');
+		check('words: no listed or fine text calls a flow node a "behavior" (US) node; flow nodes are wired, logic is a behaviour', !/behaviors?\b/i.test(said) && /WIRE/.test(text(tool('create_flow_nodes'))) && /LOGIC/.test(text(tool('create_flow_nodes'))) && /LOGIC/.test(text(tool('create_behaviour'))) && /one flow node, not a behaviour/.test(text(tool('create_behaviour'))) && /LOGIC/.test(text(fineBy.get('create_behaviour'))));
+		const lightLine = text(tool('set_look')?.inputSchema?.properties?.light);
+		check('words: one path makes a light (create_objects) and one changes it (update_objects); the scene light says so', /made HERE \(kind light\) and changed with update_objects/.test(text(tool('create_objects'))) && /a light\'s intensity/.test(text(tool('update_objects'))) && /A lamp or spot is an object: create_objects kind light makes it, update_objects changes it/.test(lightLine) && /made HERE, kind light, and changed with update_objects/.test(text(fineBy.get('create_objects'))) && /never a lamp/.test(text(fineBy.get('set_light'))));
+		const shape = tool('create_shape')?.inputSchema?.properties ?? {};
+		const WORDS = { lathe: /ROUND, turned/, tube: /ROUND pipe through 3D points.*profile along a path is loft/, extrude: /SOLID from a 2D outline.*is vector/, mesh: /RAW vertices and faces/, path: /ROUTE and not a visible shape/, vector: /FLAT 2D.*is extrude/, loft: /a profile \(a circle, a square, any vector shape\) carried along a path/ };
+		const missed = Object.entries(WORDS).filter(([k, rx]) => !rx.test(text(shape[k]))).map(([k]) => k);
+		check('words: each of the seven shape kinds says what it is made from, whole (no cut line): ' + (missed.join(', ') || 'all'), missed.length === 0 && Object.keys(WORDS).every((k) => !text(shape[k]).startsWith(MORE) && !/^[^.]*…$/.test(text(shape[k]))));
+		check('words: the fine shape texts name the neighbour (tube -> loft sweep, extrude -> vector, vector -> extrude)', /create_loft mode sweep/.test(text(fineBy.get('create_tube'))) && /create_vector/.test(text(fineBy.get('extrude_shape'))) && /extrude_shape/.test(text(fineBy.get('create_vector'))) && /ROUTE and not a visible shape/.test(text(fineBy.get('create_path'))) && /RAW vertices and faces/.test(text(fineBy.get('create_mesh'))));
+	}
 	// 96 R6 (claude:9, 1 Dec): a spring field is listed by name only (110 listing-diet slimSchema); its type and limits stay in the fine schema what_can_you_do answers
 	{
 		const listedRig = list.find((/** @type {any} */ t) => t.name === 'rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};

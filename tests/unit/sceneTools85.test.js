@@ -130,6 +130,9 @@ describe('scene: light', () => {
 		expect(scene.planLight({ remove: [r.added[0]] }, later).state.lights).toEqual([]);
 		expect(scene.planLight({ remove: ['nope'] }, later).error).toMatch(/no environment light nope/);
 		expect(scene.planLight({ add: [{ kind: 'spot' }] }, L).error).toMatch(/create_objects kind light/);
+		// 2.0 AGEN-12: a call that came to set_light for a lamp is told the one path that makes a light and the one that changes it
+		expect(scene.planLight({ name: 'lamp', light: 'point', position: [0, 3, 0] }, L).error).toMatch(/nothing to set.*create_objects kind light makes it, update_objects changes it/);
+		expect(scene.planLight({ update: [{ id: 'a-light-object-uuid', intensity: 2 }] }, later).error).toMatch(/no environment light.*update_objects changes it/);
 	});
 });
 

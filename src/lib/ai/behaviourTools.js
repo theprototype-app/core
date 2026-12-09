@@ -44,7 +44,7 @@ export function behaviourToolSchemas() {
 				name: 'create_behaviour',
 				description:
 					description ||
-					'Create a code behaviour: game logic (rules, waves, scoring, reach limits) written as JavaScript, run on the session authority and replicated. Prefer this over large node graphs for game rules. It is linted before it is applied; errors come back with line numbers.',
+					'Write game LOGIC as code, a behaviour: rules, waves, scoring, reach limits written as JavaScript, run on the session authority and replicated. Prefer this over large node graphs for game rules. It is linted before it is applied; errors come back with line numbers.',
 				parameters: {
 					type: 'object',
 					properties: {

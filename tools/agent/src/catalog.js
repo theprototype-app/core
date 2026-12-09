@@ -38,8 +38,8 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	wait_for_edit: { title: 'Wait for someone to edit', read: true },
 	pending_offers: { title: 'List questions the app is asking', read: true },
 	create_objects: { title: 'Add objects', destructive: false },
-	create_flow_nodes: { title: 'Add behaviour (flow) nodes', destructive: false },
-	create_behaviour: { title: 'Add a code behaviour', destructive: false },
+	create_flow_nodes: { title: 'Add and wire flow nodes', destructive: false },
+	create_behaviour: { title: 'Write game logic as code (a behaviour)', destructive: false },
 	create_joints: { title: 'Add physics joints', destructive: false },
 	group_objects: { title: 'Group objects', destructive: false },
 	generate_mesh: { title: 'Generate a 3D model', destructive: false, openWorld: true },
@@ -348,7 +348,7 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.'
+			'Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections), import (a glTF / GLB / OBJ model).'
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',

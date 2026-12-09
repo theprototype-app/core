@@ -32,6 +32,7 @@
 //
 // Kill switch: `safeStorage.fastChannel = 'off'` (the e2e's "before" and "older build").
 import { safeStorage } from './safeStorage';
+import { wireSet } from './wire/registry.js';
 
 /** the SCTP stream id both ends give the negotiated channel (PeerJS's own channel is 0 or 1) */
 export const FAST_CHANNEL_ID = 7;
@@ -46,7 +47,7 @@ export const FAST_MAX_BUFFERED = 256 * 1024;
 export const KEYFRAME_MS = 250;
 
 /** The pose types and how each is keyed: a camera/hands stream per sender, a move per object. */
-export const POSE_TYPES = new Set(['camera', 'vrhands', 'move']);
+export const POSE_TYPES = wireSet('pose');
 
 /** @param {any} payload @returns {string | null} */
 export function poseKey(payload) {

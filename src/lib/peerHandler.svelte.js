@@ -176,7 +176,8 @@ import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdm
 /** 55: the full-state requests an AGENT page leaves unanswered — every one whose reply is scene content
  * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate/getnodedefs: bytes, the manifest,
  * chat and module versions are not a world, and a getasset answer is how a scene's files reach the room. */
-export const AGENT_UNANSWERED = new Set(['getobjects', 'getnodes', 'getjoints', 'getanim', 'getscenepost', 'getscenebake', 'gettransport', 'getpatch', 'getshadergraphs', 'gethuds', 'getseqs', 'gethudvalues', 'getgame', 'getunderlays', 'gettriggers', 'getannotations', 'getkitentities', 'getytext']);
+export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
+import { wireSet } from './wire/registry.js';
 
 /**
  * 36-export: the Peer an exported game holds — the same shape the rest of the app reads
@@ -306,7 +307,7 @@ function noteSceneEditFrom(data, peerId) {
 
 /** P2b: the only messages `broadcast` will withhold from a peer in another scene.
  * Pure presence, re-sent continuously, useless to somebody in a different world. */
-const STREAM_TYPES = new Set(['camera', 'vrhands']);
+const STREAM_TYPES = wireSet('stream');
 
 /**
  * 25-F: what every dial carries. `jr: 1` says this build understands a join RESULT, which

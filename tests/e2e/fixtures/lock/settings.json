@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-09T16:51:57.090Z",
+	"recordedAt": "2026-12-09T20:02:50.026Z",
 	"viewport": {
 		"width": 1440,
 		"height": 900
@@ -2021,7 +2021,220 @@
 									"ui:captions": "true"
 								},
 								"stores": {
+									"captions.captionsForced": true,
+									"captions.captionsShown": true,
 									"captionsPref.editorCaptions": true
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Caption engine",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "caption-engine-auto",
+							"label": "Auto",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "caption-engine-local",
+							"label": "On this device",
+							"where": "control",
+							"default": false,
+							"disabled": true
+						},
+						{
+							"kind": "segment",
+							"id": "caption-engine-server",
+							"label": "Server",
+							"where": "control",
+							"default": false,
+							"disabled": true
+						}
+					]
+				},
+				{
+					"name": "Spoken language",
+					"controls": [
+						{
+							"kind": "select",
+							"id": "caption-language",
+							"label": "",
+							"where": "control",
+							"default": "English (default)",
+							"disabled": false,
+							"options": [
+								"English (default)",
+								"Spanish",
+								"French",
+								"German",
+								"Italian",
+								"Portuguese",
+								"Dutch",
+								"Polish",
+								"Russian",
+								"Ukrainian",
+								"Japanese",
+								"Korean",
+								"Chinese",
+								"Arabic",
+								"Hindi",
+								"Turkish",
+								"Swedish"
+							],
+							"state": "Spanish",
+							"effects": {
+								"storage": {
+									"captions:language": "es"
+								},
+								"stores": {
+									"captionEngines.captionLanguage": "es"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": "English (default)",
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Let others caption my voice",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "live-caption-consent",
+							"label": "Let others caption my voice",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"captions:liveConsent": "true"
+								},
+								"stores": {
+									"liveCaptions.consentingSpeakers": "<object>",
+									"liveCaptions.liveCaptionConsent": true
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [
+									"livecap"
+								],
+								"events": []
+							},
+							"scope": "shared",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Show live captions",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "live-captions-shown",
+							"label": "Show live captions",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"state": false,
+							"effects": {
+								"storage": {
+									"captions:liveShow": "false"
+								},
+								"stores": {
+									"liveCaptions.liveCaptionsShown": false
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": true,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Transcribe for the session",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "live-transcribe-auto",
+							"label": "Auto",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "live-transcribe-on",
+							"label": "On",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"captions:liveTranscribe": "on"
+								},
+								"stores": {
+									"liveCaptions.liveTranscribe": "on"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						},
+						{
+							"kind": "segment",
+							"id": "live-transcribe-off",
+							"label": "Off",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"captions:liveTranscribe": "off"
+								},
+								"stores": {
+									"liveCaptions.liveTranscribe": "off"
 								},
 								"html": [],
 								"body": [],
@@ -2447,6 +2660,72 @@
 								},
 								"stores": {
 									"gizmoPrefs.gizmoSize": "L"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Show axis and orientation chips (Separate tools)",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "gizmo-chips-off",
+							"label": "Off",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "gizmo-chips-compact",
+							"label": "Compact",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"gizmoChipsA": "compact"
+								},
+								"stores": {
+									"gizmoPrefs.gizmoChips": "compact"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						},
+						{
+							"kind": "segment",
+							"id": "gizmo-chips-open",
+							"label": "Always open",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"gizmoChipsA": "open"
+								},
+								"stores": {
+									"gizmoPrefs.gizmoChips": "open"
 								},
 								"html": [],
 								"body": [],
@@ -6732,6 +7011,381 @@
 					]
 				},
 				{
+					"name": "Draw shapes (rectangle, ellipse, star, polygon, pen)",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Draw shapes (rectangle, ellipse, star, polygon, pen)",
+							"where": "control",
+							"default": "Alt+V",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Shapes: bring to front on their plane",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Shapes: bring to front on their plane",
+							"where": "control",
+							"default": "Ctrl+Alt+]",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Shapes: bring forward on their plane",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Shapes: bring forward on their plane",
+							"where": "control",
+							"default": "Ctrl+]",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Shapes: send backward on their plane",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Shapes: send backward on their plane",
+							"where": "control",
+							"default": "Ctrl+[",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Shapes: send to back on their plane",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Shapes: send to back on their plane",
+							"where": "control",
+							"default": "Ctrl+Alt+[",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Pen: finish the open path",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Pen: finish the open path",
+							"where": "control",
+							"default": "Enter",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Pen: remove the last point",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Pen: remove the last point",
+							"where": "control",
+							"default": "Backspace",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: delete the picked points",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: delete the picked points",
+							"where": "control",
+							"default": "Delete",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: pick every point",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: pick every point",
+							"where": "control",
+							"default": "Ctrl+A",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: close the open path",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: close the open path",
+							"where": "control",
+							"default": "C",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: split the path at the picked point",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: split the path at the picked point",
+							"where": "control",
+							"default": "K",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: nudge left (Shift = 10x)",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: nudge left (Shift = 10x)",
+							"where": "control",
+							"default": "ArrowLeft",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: nudge right (Shift = 10x)",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: nudge right (Shift = 10x)",
+							"where": "control",
+							"default": "ArrowRight",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: nudge up (Shift = 10x)",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: nudge up (Shift = 10x)",
+							"where": "control",
+							"default": "ArrowUp",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Edit points: nudge down (Shift = 10x)",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "",
+							"label": "Rebind Edit points: nudge down (Shift = 10x)",
+							"where": "control",
+							"default": "ArrowDown",
+							"disabled": false,
+							"state": "Press keys… Esc cancels",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Race: drive / brake",
 					"controls": []
 				},
@@ -7864,6 +8518,46 @@
 					]
 				},
 				{
+					"name": "Play starts from",
+					"controls": [
+						{
+							"kind": "select",
+							"id": "play-start-from-settings",
+							"label": "",
+							"where": "control",
+							"default": "Start point",
+							"disabled": false,
+							"options": [
+								"Start point",
+								"Where I am",
+								"Where I look"
+							],
+							"state": "Where I am",
+							"effects": {
+								"storage": {
+									"tp-play-here-from": "here",
+									"tp-play-start-from": "here"
+								},
+								"stores": {
+									"playStart.playStartFrom": "here"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": "Start point",
+							"storageAfterRestore": {
+								"tp-play-here-from": "here",
+								"tp-play-start-from": "start"
+							},
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Autosave",
 					"controls": [
 						{
@@ -8642,6 +9336,69 @@
 					]
 				},
 				{
+					"name": "Vertex dot size",
+					"controls": [
+						{
+							"kind": "range",
+							"id": "vertex-dot-size",
+							"label": "Vertex dot size",
+							"where": "control",
+							"default": "1",
+							"disabled": false,
+							"dir": 1,
+							"state": "1.1",
+							"effects": {
+								"storage": {
+									"vertexHandleScale": "1.1"
+								},
+								"stores": {
+									"meshEdit.vertexHandleScale": 1.1
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": "1",
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Show triangulation",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "tri-wire",
+							"label": "Show triangulation",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"meshEditTriWire": "true"
+								},
+								"stores": {
+									"faceEdit.meshEditTriWire": true
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Reset line colours",
 					"controls": [
 						{
@@ -8659,7 +9416,8 @@
 								"stores": {
 									"a11yAnnounce.politeAnnouncement": "Line colors reset",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -9688,7 +10446,9 @@
 							"state": "lock-triangle-threshold",
 							"effects": {
 								"storage": {},
-								"stores": {},
+								"stores": {
+									"a11yAnnounce.assertiveAnnouncement": "Not a number"
+								},
 								"html": [],
 								"body": [],
 								"dialogs": [],
@@ -11484,6 +12244,7 @@
 									"a11yAnnounce.politeAnnouncement": "Passthrough on. Takes effect on the next VR entry",
 									"notifications": "<object>",
 									"notificationsUnread": "<changed>",
+									"toastStore": "<object>",
 									"vrPassthrough": true,
 									"vrSettingsSchema.vrSettingsVersion": "<changed>"
 								},
@@ -11496,7 +12257,7 @@
 							"scope": "device",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"}]",
+								"notifications": "[{\"id\":\"n1796844352853_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796844352853,\"kind\":\"action\"},{\"id\":\"n1796844364319_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796844364319,\"kind\":\"info\"},{\"id\":\"n1796844371862_3\",\"text\":\"Window positions reset\",\"ts\":1796844371862,\"kind\":\"info\"},{\"id\":\"n1796844486762_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796844486762,\"kind\":\"info\"},{\"id\":\"n1796845079391_5\",\"text\":\"Line colors reset\",\"ts\":1796845079391,\"kind\":\"info\"},{\"id\":\"n1796845220868_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796845220868,\"kind\":\"info\"},{\"id\":\"n1796845221451_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796845221451,\"kind\":\"info\"}]",
 								"vrPassthrough": "false"
 							},
 							"exercise": "done"
@@ -11587,7 +12348,8 @@
 								"stores": {
 									"a11yAnnounce.politeAnnouncement": "VR panel positions reset",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -12022,7 +12784,8 @@
 									"colocation.roomAlignment": "<object>",
 									"colocation.roomKey": "<varies>",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -12139,12 +12902,10 @@
 							"where": "control",
 							"default": "Test",
 							"disabled": false,
-							"state": "Test",
+							"state": "Testing…",
 							"effects": {
 								"storage": {},
-								"stores": {
-									"toolStatus.toolTests": "<object>"
-								},
+								"stores": {},
 								"html": [],
 								"body": [],
 								"dialogs": [],
@@ -12246,6 +13007,70 @@
 					"controls": []
 				},
 				{
+					"name": "Always show details line",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "ai-reply-details",
+							"label": "Always show details line",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"aiReplyStats": "1"
+								},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {
+								"aiReplyStats": "0"
+							},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Unwrap new meshes",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "ai-auto-unwrap",
+							"label": "Unwrap new meshes",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"state": false,
+							"effects": {
+								"storage": {
+									"aiAutoUnwrap": "false"
+								},
+								"stores": {
+									"aiProviders.aiAutoUnwrap": false
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": true,
+							"storageAfterRestore": {
+								"aiAutoUnwrap": "true"
+							},
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Coding agents",
 					"controls": [
 						{
@@ -12296,6 +13121,168 @@
 								"events": []
 							},
 							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Pace",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "ai-show-pace-calm",
+							"label": "Calm",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"tp:ai:show-pace": "calm"
+								},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {
+								"tp:ai:show-pace": "normal"
+							},
+							"exercise": "done"
+						},
+						{
+							"kind": "segment",
+							"id": "ai-show-pace-normal",
+							"label": "Normal",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "ai-show-pace-tour",
+							"label": "Tour",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"tp:ai:show-pace": "tour"
+								},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Camera moves",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "ai-camera-moves-slow",
+							"label": "Slow",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"tp:ai:camera-speed": "slow"
+								},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {
+								"tp:ai:camera-speed": "normal"
+							},
+							"exercise": "done"
+						},
+						{
+							"kind": "segment",
+							"id": "ai-camera-moves-normal",
+							"label": "Normal",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "ai-camera-moves-instant",
+							"label": "Instant",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"tp:ai:camera-speed": "instant"
+								},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Meshes guests may generate, per session",
+					"controls": [
+						{
+							"kind": "number",
+							"id": "peer-mesh-limit",
+							"label": "Meshes guests may generate, per session",
+							"where": "control",
+							"default": "5",
+							"disabled": false,
+							"dir": 1,
+							"state": "6",
+							"effects": {
+								"storage": {
+									"ai:peerMeshLimit": "6"
+								},
+								"stores": {
+									"meshProviders.peerMeshLimit": 6
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": "5",
+							"storageAfterRestore": {
+								"ai:peerMeshLimit": "5"
+							},
 							"exercise": "done"
 						}
 					]
@@ -12385,7 +13372,8 @@
 									"a11yAnnounce.politeAnnouncement": "This room locks an object only while someone is editing it",
 									"lockMode.lockMode": "<object>",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -12398,7 +13386,7 @@
 							"scope": "shared",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"},{\"id\":\"n1796833966867_8\",\"text\":\"VR panel positions reset\",\"ts\":1796833966867,\"kind\":\"info\"},{\"id\":\"n1796833988839_9\",\"text\":\"Colocated: room room-bc1e2\",\"ts\":1796833988839,\"kind\":\"info\"},{\"id\":\"n1796834030282_10\",\"text\":\"This room locks an object only while someone is editing it\",\"ts\":1796834030282,\"kind\":\"info\"},{\"id\":\"n1796834030864_11\",\"text\":\"This room locks an object while someone has it selected\",\"ts\":1796834030864,\"kind\":\"info\"}]"
+								"notifications": "[{\"id\":\"n1796844352853_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796844352853,\"kind\":\"action\"},{\"id\":\"n1796844364319_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796844364319,\"kind\":\"info\"},{\"id\":\"n1796844371862_3\",\"text\":\"Window positions reset\",\"ts\":1796844371862,\"kind\":\"info\"},{\"id\":\"n1796844486762_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796844486762,\"kind\":\"info\"},{\"id\":\"n1796845079391_5\",\"text\":\"Line colors reset\",\"ts\":1796845079391,\"kind\":\"info\"},{\"id\":\"n1796845220868_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796845220868,\"kind\":\"info\"},{\"id\":\"n1796845221451_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796845221451,\"kind\":\"info\"},{\"id\":\"n1796845225333_8\",\"text\":\"VR panel positions reset\",\"ts\":1796845225333,\"kind\":\"info\"},{\"id\":\"n1796845247406_9\",\"text\":\"Colocated: room room-fdd97\",\"ts\":1796845247406,\"kind\":\"info\"},{\"id\":\"n1796845290019_10\",\"text\":\"This room locks an object only while someone is editing it\",\"ts\":1796845290019,\"kind\":\"info\"},{\"id\":\"n1796845290665_11\",\"text\":\"This room locks an object while someone has it selected\",\"ts\":1796845290665,\"kind\":\"info\"}]"
 							},
 							"exercise": "done"
 						}
@@ -12712,7 +13700,8 @@
 								"stores": {
 									"a11yAnnounce.politeAnnouncement": "Connected to self-hosted. Your session id is unchanged.",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -12793,8 +13782,10 @@
 								"events": []
 							},
 							"scope": "device",
-							"restored": true,
-							"storageAfterRestore": {},
+							"restored": false,
+							"storageAfterRestore": {
+								"moment:lastSeconds": "0"
+							},
 							"exercise": "done"
 						}
 					]
@@ -12814,7 +13805,9 @@
 								"storage": {
 									"show:grants": "{\"Claude\":[\"panel\"]}"
 								},
-								"stores": {},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
 								"html": [],
 								"body": [],
 								"dialogs": [],
@@ -12843,7 +13836,9 @@
 								"storage": {
 									"show:grants": "{\"Claude\":[\"camera\"]}"
 								},
-								"stores": {},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
 								"html": [],
 								"body": [],
 								"dialogs": [],
@@ -12872,7 +13867,9 @@
 								"storage": {
 									"show:grants": "{\"Claude\":[\"code\"]}"
 								},
-								"stores": {},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
 								"html": [],
 								"body": [],
 								"dialogs": [],
@@ -12882,6 +13879,442 @@
 							"scope": "device",
 							"restored": false,
 							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Press my Undo and Redo",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-undo",
+							"label": "Press my Undo and Redo",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"undo\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Start and stop Play for me",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-play",
+							"label": "Start and stop Play for me",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"play\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Press game buttons for me",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-press",
+							"label": "Press game buttons for me",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"press\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "See the controls in my open panels",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-read",
+							"label": "See the controls in my open panels",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"read\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Give tasks to my Assistant",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-assistant",
+							"label": "Give tasks to my Assistant",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"assistant\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Change this device’s preferences",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "show-allow-prefs",
+							"label": "Change this device’s preferences",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"prefs\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Change the sky",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "look-allow-sky",
+							"label": "Change the sky",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"sky\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Change the scene lights",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "look-allow-light",
+							"label": "Change the scene lights",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"light\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Change the post effects",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "look-allow-post",
+							"label": "Change the post effects",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"post\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Bake the lighting",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "look-allow-bake",
+							"label": "Bake the lighting",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"bake\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Apply a look preset",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "look-allow-preset",
+							"label": "Apply a look preset",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"show:grants": "{\"Claude\":[\"preset\"]}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Guide marks from Claude",
+					"controls": [
+						{
+							"kind": "toggle",
+							"id": "guide-marks-claude",
+							"label": "Guide marks from Claude",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"state": false,
+							"effects": {
+								"storage": {
+									"show:marks": "{\"Claude\":{\"off\":true}}"
+								},
+								"stores": {
+									"showGrants.grantsVersion": "<changed>"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": true,
+							"storageAfterRestore": {
+								"show:marks": "{\"Claude\":{}}"
+							},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Nothing yet",
+					"controls": []
+				}
+			]
+		},
+		"Account": {
+			"rows": [
+				{
+					"name": "Export settings",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "settings-export-btn",
+							"label": "Export…",
+							"where": "control",
+							"default": "Export…",
+							"disabled": false,
+							"state": "Export…",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [
+									"Export settings"
+								],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Import settings",
+					"controls": [
+						{
+							"kind": "button",
+							"id": "settings-import-btn",
+							"label": "Import…",
+							"where": "control",
+							"default": "Import…",
+							"disabled": false,
+							"state": "Import…",
+							"effects": {
+								"storage": {},
+								"stores": {},
+								"html": [],
+								"body": [],
+								"dialogs": [
+									"Import settings"
+								],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
 							"exercise": "done"
 						}
 					]
@@ -12912,7 +14345,8 @@
 								"stores": {
 									"a11yAnnounce.politeAnnouncement": "Diagnostics copied to the clipboard",
 									"notifications": "<object>",
-									"notificationsUnread": "<changed>"
+									"notificationsUnread": "<changed>",
+									"toastStore": "<object>"
 								},
 								"html": [],
 								"body": [],
@@ -13701,6 +15135,26 @@
 					{
 						"kind": "segment",
 						"id": "gizmo-size-L",
+						"default": false
+					}
+				]
+			},
+			{
+				"name": "Show axis and orientation chips (Separate tools)",
+				"controls": [
+					{
+						"kind": "segment",
+						"id": "gizmo-chips-off",
+						"default": true
+					},
+					{
+						"kind": "segment",
+						"id": "gizmo-chips-compact",
+						"default": false
+					},
+					{
+						"kind": "segment",
+						"id": "gizmo-chips-open",
 						"default": false
 					}
 				]
@@ -15177,6 +16631,156 @@
 				]
 			},
 			{
+				"name": "Draw shapes (rectangle, ellipse, star, polygon, pen)",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Alt+V"
+					}
+				]
+			},
+			{
+				"name": "Shapes: bring to front on their plane",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Ctrl+Alt+]"
+					}
+				]
+			},
+			{
+				"name": "Shapes: bring forward on their plane",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Ctrl+]"
+					}
+				]
+			},
+			{
+				"name": "Shapes: send backward on their plane",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Ctrl+["
+					}
+				]
+			},
+			{
+				"name": "Shapes: send to back on their plane",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Ctrl+Alt+["
+					}
+				]
+			},
+			{
+				"name": "Pen: finish the open path",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Enter"
+					}
+				]
+			},
+			{
+				"name": "Pen: remove the last point",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Backspace"
+					}
+				]
+			},
+			{
+				"name": "Edit points: delete the picked points",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Delete"
+					}
+				]
+			},
+			{
+				"name": "Edit points: pick every point",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "Ctrl+A"
+					}
+				]
+			},
+			{
+				"name": "Edit points: close the open path",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "C"
+					}
+				]
+			},
+			{
+				"name": "Edit points: split the path at the picked point",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "K"
+					}
+				]
+			},
+			{
+				"name": "Edit points: nudge left (Shift = 10x)",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "ArrowLeft"
+					}
+				]
+			},
+			{
+				"name": "Edit points: nudge right (Shift = 10x)",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "ArrowRight"
+					}
+				]
+			},
+			{
+				"name": "Edit points: nudge up (Shift = 10x)",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "ArrowUp"
+					}
+				]
+			},
+			{
+				"name": "Edit points: nudge down (Shift = 10x)",
+				"controls": [
+					{
+						"kind": "button",
+						"id": "",
+						"default": "ArrowDown"
+					}
+				]
+			},
+			{
 				"name": "Race: drive / brake",
 				"controls": []
 			},
@@ -15501,6 +17105,16 @@
 				]
 			},
 			{
+				"name": "Play starts from",
+				"controls": [
+					{
+						"kind": "select",
+						"id": "play-start-from-settings",
+						"default": "Start point"
+					}
+				]
+			},
+			{
 				"name": "Autosave",
 				"controls": [
 					{
@@ -15731,6 +17345,26 @@
 					{
 						"kind": "segment",
 						"id": "edit-wire-mode-custom",
+						"default": false
+					}
+				]
+			},
+			{
+				"name": "Vertex dot size",
+				"controls": [
+					{
+						"kind": "range",
+						"id": "vertex-dot-size",
+						"default": "1"
+					}
+				]
+			},
+			{
+				"name": "Show triangulation",
+				"controls": [
+					{
+						"kind": "toggle",
+						"id": "tri-wire",
 						"default": false
 					}
 				]
@@ -16760,6 +18394,26 @@
 				"controls": []
 			},
 			{
+				"name": "Always show details line",
+				"controls": [
+					{
+						"kind": "toggle",
+						"id": "ai-reply-details",
+						"default": false
+					}
+				]
+			},
+			{
+				"name": "Unwrap new meshes",
+				"controls": [
+					{
+						"kind": "toggle",
+						"id": "ai-auto-unwrap",
+						"default": true
+					}
+				]
+			},
+			{
 				"name": "Coding agents",
 				"controls": [
 					{
@@ -16771,6 +18425,56 @@
 						"kind": "button",
 						"id": "tool-agents-session-configure",
 						"default": "Set upCoding agents"
+					}
+				]
+			},
+			{
+				"name": "Pace",
+				"controls": [
+					{
+						"kind": "segment",
+						"id": "ai-show-pace-calm",
+						"default": false
+					},
+					{
+						"kind": "segment",
+						"id": "ai-show-pace-normal",
+						"default": true
+					},
+					{
+						"kind": "segment",
+						"id": "ai-show-pace-tour",
+						"default": false
+					}
+				]
+			},
+			{
+				"name": "Camera moves",
+				"controls": [
+					{
+						"kind": "segment",
+						"id": "ai-camera-moves-slow",
+						"default": false
+					},
+					{
+						"kind": "segment",
+						"id": "ai-camera-moves-normal",
+						"default": true
+					},
+					{
+						"kind": "segment",
+						"id": "ai-camera-moves-instant",
+						"default": false
+					}
+				]
+			},
+			{
+				"name": "Meshes guests may generate, per session",
+				"controls": [
+					{
+						"kind": "number",
+						"id": "peer-mesh-limit",
+						"default": "5"
 					}
 				]
 			},

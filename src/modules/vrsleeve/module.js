@@ -4,7 +4,7 @@
 // moves away from the wrist (back at the wrist cancels); release creates it with
 // the active snap rules as one undo step. Grip-drop an existing object ONTO the strip to
 // capture it as a personal prefab slot (LOCAL persistence, never replicated).
-// This shell only wires the feature in; the logic lives in $lib/vrSleeve.js
+// This shell only wires the feature in; the logic lives in $lib/vr/vrSleeve.js
 // and stays DORMANT until Settings ▸ VR ▸ "VR sleeve palette" is enabled
 // (default off). Disabling this module removes the hooks entirely, live (34 R6).
 
@@ -27,7 +27,7 @@ export default {
 			gone = true;
 			off?.();
 		});
-		import('../../lib/vrSleeve')
+		import('../../lib/vr/vrSleeve')
 			.then((sleeve) => {
 				off = sleeve.registerVRSleeve();
 				if (gone) off();

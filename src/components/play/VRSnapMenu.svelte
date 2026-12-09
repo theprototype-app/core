@@ -5,10 +5,10 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrSnapMenuOpen, vrSnapMode, vrMenuHand } from '../../stores/sceneStore'
-	import { vrHovered, vrSnapGroup, controllerIndexFor } from '$lib/vrControls'
+	import { vrHovered, vrSnapGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { snapSettings } from '$lib/snapping'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { placeSideMenu, sideMenuRowColor } from '$lib/vrRadialMenu'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 
 	// VR Snap side-menu (156, reworked into tabs in 181): Off | Grid | Surface |
 	// Rotation as a horizontal TAB bar with the active mode lit; Grid + Rotation

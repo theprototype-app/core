@@ -53,7 +53,7 @@ import {
 import { controllerIndexFor } from './vr/core.js';
 import { hapticPulse } from './vr/haptics.js';
 import { registerNavSuppressor, registerVRTriggerHooks, registerVRFrameHook, registerWorldGrabDivert } from './vr/hooks.js';
-import { registerVRMenuEntry } from './vrRadialMenu';
+import { registerVRMenuEntry } from './vr/vrRadialMenu';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MARKER_GROUP = 'colocate-calibration';

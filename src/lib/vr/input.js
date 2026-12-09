@@ -1,5 +1,5 @@
 // VR controls — controllers and hands: slot by handedness, hand snapshots/segments, frame rate, pinch, input-source changes.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { vrMenuHand, vrMenuOpen, vrGrabbedHand, vrTargetHz } from '../../stores/sceneStore';

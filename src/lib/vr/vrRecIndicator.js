@@ -15,9 +15,9 @@
 // Called once per XR frame from vrGameInput's frame hook; `hideVrRecIndicator` on session end.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, globalRenderer } from '../stores/sceneStore';
+import { globalScene, globalRenderer } from '../../stores/sceneStore';
 import { PANEL_ORDER } from './vrPanelOverlay';
-import { perfContext } from './perf/perfMarks.js';
+import { perfContext } from '../perf/perfMarks.js';
 
 const PX_W = 384;
 const PX_H = 64;

@@ -85,7 +85,7 @@ export async function lifecycleEnv() {
 		tryLoad(import('../playSettings')),
 		tryLoad(import('../moduleToolboxes')),
 		tryLoad(import('../shortcuts')),
-		tryLoad(import('../vrRadialMenu')),
+		tryLoad(import('../vr/vrRadialMenu')),
 		tryLoad(import('../inputRuntime')),
 		tryLoad(import('../knock')),
 		tryLoad(import('../gameMusic')),

@@ -19,7 +19,7 @@ import { globalRenderer, globalCamera, isLocked, playPointerFree } from '../stor
 import { gameFeelActive } from './gameFeel';
 import { hoverStep, OVER_RESTAMP } from './hoverCore.js';
 import { hoverTargetUuids, hoverTargetAlong, fireObjectHover } from './flowRuntime';
-import { controllerRayOf } from './vrGameInput';
+import { controllerRayOf } from './vr/vrGameInput';
 import { setHover } from './hoverState.js'; // 78-int: 85's Highlight reads what this person points at
 
 /** how often the pointer is sampled (ms) — 15 Hz */

@@ -107,7 +107,7 @@ import { disabledNodeTypes } from '../nodeTypePrefs';
 import { setExportPrefs, DEFAULT_EXPORT_PREFS } from '../export/exportStores.js';
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast } from '../vr/prefs.js';
 import { resetBindings } from '../vr/bindings.js';
-import { setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vrHudPrefs';
+import { setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vr/vrHudPrefs';
 import { vrFaceCap, VR_FACE_CAP, meshEditTriWire } from '../faceEditState';
 import { vrVertexCap, VR_VERTEX_CAP, vertexHandleScale } from '../meshEdit';
 import { setMyHandModel, myHandModel } from '../handModels';

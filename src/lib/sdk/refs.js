@@ -44,7 +44,7 @@ if (typeof window !== 'undefined') {
 	import('../inputRuntime').then((m) => (inputRuntimeRef = m));
 	import('../physics').then((m) => (physicsRef = m));
 	import('../possess').then((m) => (possessRef = m));
-	import('../vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});
+	import('../vr/vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});
 	import('../addObjects').then((m) => (addObjectsRef = m));
 	import('../joints').then((m) => (jointsRef = m));
 	import('../objectActions').then((m) => (objectActionsRef = m));

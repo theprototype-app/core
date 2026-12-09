@@ -1,6 +1,6 @@
-import { overlayPanel } from '../vrPanelOverlay';
+import { overlayPanel } from './vrPanelOverlay';
 // VR controls — the module VR hook registries (K1): nav suppressors, panel providers, trigger/grip/frame hooks, world-grab divert.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 
 // ---- K1: module VR hooks — feature packs (the vrsleeve core module) plug
 // into the VR interaction loop without vrControls importing them (no cycles).

@@ -10,7 +10,7 @@ import { get } from 'svelte/store';
 import { hudRuntime, visibleScreen, activeHudKeys, rectInFrame } from '$lib/hudDocs';
 import { drawHudElement, elementShows } from '$lib/hudCanvasDraw';
 import { isRenderableKind } from '$lib/hudKinds';
-import { NO_VR_FORM } from '$lib/vrHudLayout';
+import { NO_VR_FORM } from '$lib/vr/vrHudLayout';
 
 /** the reference width the elements are laid out in (a laptop window) when the person's own is unknown */
 const REFERENCE_W = 1280;

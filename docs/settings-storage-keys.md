@@ -347,10 +347,10 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | Peer hands (`#vr-set-peerHands`) | `peerHandStyle` | `peerHandStyle` | `'hands'` | DEVICE | schema :219; stores/sceneStore.js:173 | `'model'`\|`'hands'`\|`'spheres'`; load-write |
 | Passthrough (`#passthrough-toggle`, red switch) | `vrPassthrough` | `vrPassthrough` | `false` | DEVICE | schema :235; stores/sceneStore.js:125 | bool str (put) + toast |
 | Selection wireframe (`#vr-set-wireframe`) | `vrWireframeSelection` | **`vrWireframe`** | `true` | DEVICE | schema :249; stores/sceneStore.js:208 | bool str, read `!== 'false'` (put) |
-| Reset panel positions (`#vr-set-resetPanels`, action button) | *action* `resetWindowPoses()` + toast | removes `vrWindowPoses` | — | DEVICE | schema :250; lib/vrWindowPoses.js:53 | |
-| Game HUD (`#vr-set-gameHud`) | `vrHudPlacement` via `setVrHudPlacement` | `vr:hudPlacement` | `'head'` | DEVICE | schema :252; lib/vrHudPrefs.js:37 (key :9) | `'head'`\|`'world'`\|`'wrist'`; setter-only. Migration: absent and legacy `vr:gameStrip === 'false'` ⇒ `'wrist'` |
-| Game HUD size (`#vr-set-gameHudSize`) | `vrHudSize` via `setVrHudSize` | `vr:hudSize` | `'medium'` | DEVICE | schema :268; lib/vrHudPrefs.js:39 | `'small'`\|`'medium'`\|`'large'`; setter-only |
-| Button hints (`#vr-set-gameHudHints`) | `vrHudHints` via `setVrHudHints` | `vr:hudHints` | `true` | DEVICE | schema :283; lib/vrHudPrefs.js:41 | bool str, read `!== 'false'`; setter-only |
+| Reset panel positions (`#vr-set-resetPanels`, action button) | *action* `resetWindowPoses()` + toast | removes `vrWindowPoses` | — | DEVICE | schema :250; lib/vr/vrWindowPoses.js:53 | |
+| Game HUD (`#vr-set-gameHud`) | `vrHudPlacement` via `setVrHudPlacement` | `vr:hudPlacement` | `'head'` | DEVICE | schema :252; lib/vr/vrHudPrefs.js:37 (key :9) | `'head'`\|`'world'`\|`'wrist'`; setter-only. Migration: absent and legacy `vr:gameStrip === 'false'` ⇒ `'wrist'` |
+| Game HUD size (`#vr-set-gameHudSize`) | `vrHudSize` via `setVrHudSize` | `vr:hudSize` | `'medium'` | DEVICE | schema :268; lib/vr/vrHudPrefs.js:39 | `'small'`\|`'medium'`\|`'large'`; setter-only |
+| Button hints (`#vr-set-gameHudHints`) | `vrHudHints` via `setVrHudHints` | `vr:hudHints` | `true` | DEVICE | schema :283; lib/vr/vrHudPrefs.js:41 | bool str, read `!== 'false'`; setter-only |
 | Hold to move vertex (`#vr-set-vertexHold`) | `vrVertexHold` | `vrVertexHold` | `true` | DEVICE | schema :302; stores/sceneStore.js:116 | bool str, read `!== 'false'` (put) |
 | Sleeve palette (`#vr-set-sleeve`) | `vrSleeveEnabled` | `vrSleeveEnabled` | `false` | DEVICE | schema :303; stores/sceneStore.js:111 | bool str (put) |
 | Face edit limit (`#vr-set-faceCap`, free number ≥ 10 on desktop) | `vrFaceCap` | `vrFaceCap` | `2500` (`VR_FACE_CAP`) | DEVICE | schema :305; lib/faceEdit.js:110 (const :107) | num str (int); load-write |

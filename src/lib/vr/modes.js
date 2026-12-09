@@ -1,5 +1,5 @@
 // VR controls — Edit / Interact in a headset: session start, the mode toggle + wrist label, spawn on entry.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, editorMode, worldRig, objectsGroup } from '../../stores/sceneStore';
@@ -7,7 +7,7 @@ import { resolvePlaySettings, playPublishers } from '../playSettings';
 import { hudDocs, isGameHud } from '../hudDocs';
 import { setEditorMode, toggleEditorMode } from '../objectActions';
 import { S } from './state.js';
-import { vrUiStandsDown } from '../vrUiGate.js';
+import { vrUiStandsDown } from './vrUiGate.js';
 import { renderer } from './core.js';
 import { grabs, syncGrabbedHand, endGrab, emptyAirSqueeze, resetWorldRig } from './grip.js';
 import { endWorldSnap } from './worldSnap.js';

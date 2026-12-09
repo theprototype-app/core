@@ -3,8 +3,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 
-const VR = '../../src/lib/vrControls.js';
-vi.mock('../../src/lib/vrBootKeep.js', () => ({}));
+const VR = '../../src/lib/vr/vrControls.js';
+vi.mock('../../src/lib/vr/vrBootKeep.js', () => ({}));
 
 describe('vrControlsLazy', () => {
 	beforeEach(() => {
@@ -18,7 +18,7 @@ describe('vrControlsLazy', () => {
 			loads++;
 			return { updateVRControls: () => 'vr' };
 		});
-		const lazy = await import('../../src/lib/vrControlsLazy.js');
+		const lazy = await import('../../src/lib/vr/vrControlsLazy.js');
 		expect(get(lazy.vrControlsModule)).toBe(null);
 		expect(lazy.vrControlsNow()).toBe(null);
 		const a = lazy.loadVRControls();
@@ -34,7 +34,7 @@ describe('vrControlsLazy', () => {
 		vi.doMock(VR, () => {
 			throw new Error('chunk fetch failed');
 		});
-		const lazy = await import('../../src/lib/vrControlsLazy.js');
+		const lazy = await import('../../src/lib/vr/vrControlsLazy.js');
 		const first = lazy.loadVRControls();
 		await expect(first).rejects.toThrow();
 		expect(lazy.vrControlsNow()).toBe(null);

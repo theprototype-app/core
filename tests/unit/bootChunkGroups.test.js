@@ -253,7 +253,7 @@ describe('classifyBootModules', () => {
 		// fetch both; la, a player's own lazy load, also fetches a, and lb (when asked) fetches b alone
 		const PLAY = '/r/src/routes/play/+page.svelte';
 		const REFS = '/r/src/lib/sdk/refs.js';
-		const VRC = '/r/src/lib/vrControls.js';
+		const VRC = '/r/src/lib/vr/vrControls.js';
 		const mk = ({ bPrimed = true, kit = false } = {}) =>
 			graph(
 				{

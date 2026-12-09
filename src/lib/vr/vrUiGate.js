@@ -5,8 +5,8 @@
 // (or, on a phone's AR framebuffer, smeared across it). A LEAF (svelte/store + two leaf stores), so
 // the tours, Scene and the VR frame loop read it without importing Film's lazy chunk.
 import { derived, get } from 'svelte/store';
-import { filmOpen } from './film/filmState';
-import { filmWalkActive } from './arTableState.js';
+import { filmOpen } from '../film/filmState';
+import { filmWalkActive } from '../arTableState.js';
 
 /** true while Film is open or its AR walk is running / being asked for */
 export const vrUiHidden = derived([filmOpen, filmWalkActive], ([open, walking]) => !!open || !!walking);

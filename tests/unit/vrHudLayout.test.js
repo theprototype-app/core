@@ -30,7 +30,7 @@ import {
 	coercePlacement,
 	coerceSize,
 	wrapAngle
-} from '../../src/lib/vrHudLayout.js';
+} from '../../src/lib/vr/vrHudLayout.js';
 import { rectInFrame } from '../../src/lib/hudDocs.js';
 
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'vrHudLayouts.json'), 'utf8')).games;

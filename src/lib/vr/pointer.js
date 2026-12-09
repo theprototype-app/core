@@ -1,5 +1,5 @@
 // VR controls — controller rays, the beam + reticle, hover highlight, panel groups and the panel overlay, ray helpers.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
@@ -18,14 +18,14 @@ import {
 	vrApprovePanelOpen
 } from '../../stores/sceneStore';
 import { moduleGroupList, moduleGroupsRevision } from '../moduleContent';
-import { overlayPanel, makeDepthSentinel, PANEL_ORDER, BEAM_ORDER } from '../vrPanelOverlay';
+import { overlayPanel, makeDepthSentinel, PANEL_ORDER, BEAM_ORDER } from './vrPanelOverlay';
 import { moduleWorldChildren } from '../moduleWorld';
 import { editingObject, vertexHandleMesh } from '../meshEdit';
 import { peers } from '../../stores/appStore';
 import { topLevelObjectOf } from '../objectActions';
 import { pickStack, primaryIndex } from '../selectThrough'; // 36 S6
 import { rayPass } from '../pickPass';
-import { vrKeyboardTarget } from '../vrKeyboard';
+import { vrKeyboardTarget } from './vrKeyboard';
 import { pingColor } from '../ping';
 import { peerColor } from '../lockControl';
 import { helpersHidden } from '../helperLayer';

@@ -57,7 +57,7 @@ import { envPresets, deleteEnvPreset } from './environment';
 import { deleteMaterialPreset } from './materialPresets'; // 37 R5
 import { userModules, removeUserModule } from './userModules';
 import { sharedThumbs, forgetSharedThumb } from './assetShare';
-import { sleeveSlots, clearSlot } from './vrSleeve';
+import { sleeveSlots, clearSlot } from './vr/vrSleeve';
 import { clearSavedSession } from './autosave';
 // 36 B14: the checkpoint timeline's rows are their own category (its index is structure)
 import { checkpoints, deleteCheckpoint, KEY as KEY_CHECKPOINT, INDEX_KEY as KEY_CHECKPOINT_INDEX } from './checkpoints';

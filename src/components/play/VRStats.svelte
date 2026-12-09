@@ -8,9 +8,9 @@
 	import { userdata } from '../../stores/appStore'
 	import { peerQuality } from '$lib/networkQuality'
 	import { nameOf } from '$lib/lockControl'
-	import { statsHand } from '$lib/vrRadialMenu'
-	import { vrStatsGroup, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
+	import { statsHand } from '$lib/vr/vrRadialMenu'
+	import { vrStatsGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 
 	// VR statistics card (102): FPS + frame ms + draw calls + triangles +
 	// object and peer counts on a small plate riding the POINTER controller

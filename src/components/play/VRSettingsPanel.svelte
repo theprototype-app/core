@@ -5,9 +5,9 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrSettingsPanelOpen, vrMenuHand, vrPassthrough } from '../../stores/sceneStore'
-	import { vrHovered, vrSettingsGroup, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrSettingsGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import {
 		VR_PANEL_TABS,

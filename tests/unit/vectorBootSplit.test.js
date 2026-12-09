@@ -17,7 +17,7 @@ vi.mock('../../src/stores/sceneStore', async () => {
 vi.mock('../../src/stores/appStore', async () => ({ settingsOpen: (await import('svelte/store')).writable(false) }));
 /** @type {string[]} */
 const radial = [];
-vi.mock('../../src/lib/vrRadialMenu', () => ({ registerVRMenuEntry: (/** @type {any} */ e) => radial.push(e.id) }));
+vi.mock('../../src/lib/vr/vrRadialMenu', () => ({ registerVRMenuEntry: (/** @type {any} */ e) => radial.push(e.id) }));
 vi.mock('../../src/lib/objectMenuLazy.js', () => ({ loadObjectMenu: () => Promise.resolve({}) }));
 
 const { VECTOR_ACTION_SHORTCUTS } = await import('../../src/lib/vector/vectorKeys.js');

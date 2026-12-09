@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isScenery, pickGripTarget, gripMovesWorld, SCENERY_EXTENT } from '../../src/lib/vrGrip.js';
-import { contactGrabAllowed, secondGripVerdict, grabMoved, CONTACT_MAX_EXTENT, GRAB_MOVED_M, GRAB_JOIN_MS } from '../../src/lib/vrGrip.js';
+import { isScenery, pickGripTarget, gripMovesWorld, SCENERY_EXTENT } from '../../src/lib/vr/vrGrip.js';
+import { contactGrabAllowed, secondGripVerdict, grabMoved, CONTACT_MAX_EXTENT, GRAB_MOVED_M, GRAB_JOIN_MS } from '../../src/lib/vr/vrGrip.js';
 
 // 30b P2: the grip rule. The game-scene shapes below are the real ones from the Quest report
 // (Towers' 26 m floor, Stars Room's 12.5 m walls, the football pitch's 5.5 m glass).

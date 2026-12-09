@@ -97,14 +97,14 @@
 	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
 	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
 	import { hapticKnock } from '$lib/vr/haptics.js';
-	import { vrControlsModule, loadVRControls } from '$lib/vrControlsLazy.js';
+	import { vrControlsModule, loadVRControls } from '$lib/vr/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
-	import { startVrGameInput, stopVrGameInput } from '$lib/vrGameInput';
+	import { startVrGameInput, stopVrGameInput } from '$lib/vr/vrGameInput';
 	// (tickArTable: through the loaded VR controls namespace, play-diet-195)
 	import { arTableActive, tickPhoneAr } from '$lib/arTableState.js';
-	import { vrUiHidden } from '$lib/vrUiGate.js';
+	import { vrUiHidden } from '$lib/vr/vrUiGate.js';
 	import { gameFeelActive } from '$lib/gameFeel';
-	import { vrKeyboardTarget } from '$lib/vrKeyboard';
+	import { vrKeyboardTarget } from '$lib/vr/vrKeyboard';
 	import { measureMode, measureClick, measureHoverAt } from '$lib/measure';
 	import { pinsGroup, openAnnotation, showNotePins } from '$lib/annotationsHandler';
 	import { setParticleRoot } from '$lib/particleRuntime';

@@ -1,4 +1,4 @@
-import { loadVRControls } from './vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
+import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more

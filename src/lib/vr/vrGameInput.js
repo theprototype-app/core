@@ -22,24 +22,24 @@
 // Started from Scene.svelte (`startVrGameInput`), which already imports everything here.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { objectsGroup, globalScene, globalRenderer } from '../stores/sceneStore';
-import { gameFeelActive, gameClickMode } from './gameFeel';
-import { sceneHits } from './scenePick';
-import { pickStack, primaryIndex } from './selectThrough';
-import { gamePass } from './pickPass'; // 36 F22 / S6
-import { topLevelObjectOf } from './objectActions';
-import { objectHasOnClick, objectHasHoverHighlight, fireObjectClick } from './flowRuntime';
-import { setHover } from './hoverState'; // 85 I2
-import { moduleInteractiveGroups, runClickHandlers } from './moduleSDK';
-import { isModuleTopLevel } from './moduleWorld';
+import { objectsGroup, globalScene, globalRenderer } from '../../stores/sceneStore';
+import { gameFeelActive, gameClickMode } from '../gameFeel';
+import { sceneHits } from '../scenePick';
+import { pickStack, primaryIndex } from '../selectThrough';
+import { gamePass } from '../pickPass'; // 36 F22 / S6
+import { topLevelObjectOf } from '../objectActions';
+import { objectHasOnClick, objectHasHoverHighlight, fireObjectClick } from '../flowRuntime';
+import { setHover } from '../hoverState'; // 85 I2
+import { moduleInteractiveGroups, runClickHandlers } from '../moduleSDK';
+import { isModuleTopLevel } from '../moduleWorld';
 // play-diet-195: from the boot halves of the VR controls (hooks / core / haptics), never vrControls: that is the VR chunk
-import { registerVRFrameHook, registerVRTriggerHooks, registerPanelGroupProvider, triggerClaimed } from './vr/hooks.js';
-import { controllerIndexFor, withRayCamera } from './vr/core.js';
-import { hapticPattern } from './vr/haptics.js';
+import { registerVRFrameHook, registerVRTriggerHooks, registerPanelGroupProvider, triggerClaimed } from './hooks.js';
+import { controllerIndexFor, withRayCamera } from './core.js';
+import { hapticPattern } from './haptics.js';
 // P3 (C2): the game UI in VR — the panel, the wrist card, the strip, the banner
 import { vrPerfStripFrame, hideVrPerfStrip } from './vrPerfStrip';
 import { vrRecIndicatorFrame, hideVrRecIndicator } from './vrRecIndicator';
-import { arTableActive } from './arTableState.js';
+import { arTableActive } from '../arTableState.js';
 import { vrUiStandsDown } from './vrUiGate.js';
 import { vrGamePanelFrame, panelTargetAlong, panelHover, pressPanelTarget, pokeFrame, uAcross, vrGameSurface, hideVrGamePanel } from './vrGamePanel';
 

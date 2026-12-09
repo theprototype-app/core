@@ -5,9 +5,9 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrObjectsPanelOpen, vrMenuHand, objectsGroup, lockedObjects, selectedObject } from '../../stores/sceneStore'
-	import { vrHovered, vrPanelGroup, vrPanelCursor, vrPanelCursorAction, vrPanelExpanded, flattenPanelRows, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrPanelGroup, vrPanelCursor, vrPanelCursorAction, vrPanelExpanded, flattenPanelRows, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 	import { peerColor } from '$lib/lockControl'
 
 	// Native VR objects panel (101, quiz: no HTMLMesh): a floating plate above

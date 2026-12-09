@@ -85,7 +85,7 @@ export function startGameShell() {
 	registerAutoPlayGate(() => !!get(gameMenus).title);
 	// primed dynamic imports — history-family modules, never a static edge from here
 	import('./gamePresence').then((m) => (gamePresenceRef = m)).catch(() => {});
-	import('./vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});
+	import('./vr/vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});
 	import('./objectActions').then((m) => (objectActionsRef = m)).catch(() => {});
 	import('./levels')
 		.then((m) => {

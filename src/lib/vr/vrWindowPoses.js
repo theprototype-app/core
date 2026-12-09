@@ -1,7 +1,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { writable } from 'svelte/store';
-import { safeStorage } from './safeStorage';
+import { safeStorage } from '../safeStorage';
 
 // VR window grab (111): every follower window (radial ring, objects panel,
 // color palette, stats card) can be detached by holding the other hand's grip

@@ -6,13 +6,13 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrAiPanelOpen, vrMenuHand } from '../../stores/sceneStore'
-	import { vrHovered, controllerIndexFor } from '$lib/vrControls'
+	import { vrHovered, controllerIndexFor } from '$lib/vr/vrControls'
 	import { vrAiGroup, vrAiMessages, vrAiBusy, vrAiStatus, vrAiReady, vrSttReady, vrAiNotice, vrAiTitle, vrAiHint, mountVRAiPanel, talkBindingLabel } from '$lib/vr/aiPanel.js'
 	import { dictation } from '$lib/ai/sttCapture.js'
 	import { speakReplies } from '$lib/ai/aiState.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR AI chat panel (36-vr-ai, plan F1): Tools ▸ AI. The SAME thread as the desktop AI Assistant window
 	// (aiMessages, mirrored by vr/aiPanel.js at <= 5 updates/s while an answer streams), drawn with an AI

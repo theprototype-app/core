@@ -14,7 +14,7 @@ import {
 	labelWorldHeight,
 	labelPxMetrics,
 	coneBias
-} from '../../src/lib/vrMeasureCore.js';
+} from '../../src/lib/vr/vrMeasureCore.js';
 
 describe('rayCameraFov', () => {
 	it('puts the engine radius exactly on the cone, at any view height', () => {

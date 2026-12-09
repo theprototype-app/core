@@ -5,11 +5,11 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrPropsPanelOpen, vrMenuHand, selectedObject } from '../../stores/sceneStore'
-	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
+	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { vrPropsRows } from '$lib/vr/panels'
 	import { waterRowsFor, waterRowLabel, waterRowValue, waterRowIsButton } from '$lib/water/waterVR.js'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR properties panel (112, quiz: core editable set): name + transform
 	// nudges + opacity + color + visibility/duplicate/delete for the current

@@ -25,7 +25,7 @@ import { uvBrushSize, meshWithUvs } from '../uvEditor';
 import { paintChannel, paintFlow, paintErase, paintMirror } from '../meshPaintPrefs';
 import { beginStroke, strokeTo, endStroke, cancelStroke, localHit, showRing, hideRing, worldNormal, ringRadius, slotOfHit } from '../meshPaint';
 import { channelOf } from '../meshPaintCore.js';
-import { registerVRMenuEntry } from '../vrRadialMenu';
+import { registerVRMenuEntry } from './vrRadialMenu';
 import { LUCIDE_NODES } from './iconData.js';
 
 export const SIZE_MIN = 1;

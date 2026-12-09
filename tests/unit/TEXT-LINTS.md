@@ -183,7 +183,7 @@ tests that name it in the same commit.
 - `src/lib/userModules.js`: contentIndex, playNotices
 - `src/lib/vendor/wawoff2/decompress.js`: woff2Vendor
 - `src/lib/vr/settingsSchema.js`: iconLint
-- `src/lib/vrRadialMenu.js`: iconLint
+- `src/lib/vr/vrRadialMenu.js`: iconLint
 - `src/lib/whatsNew.js`: actionToastSites
 - `src/lib/windowTabs.js`: fbInput
 - `src/lib/windows/panelHost.js`: actionToastSites
@@ -263,7 +263,7 @@ tests that name it in the same commit.
 - `hdriCore.test.js` (1): src/lib/environment.js
 - `hudFormat.test.js` (1): src/lib/flowRuntime.js
 - `humanoidMap.test.js` (1): static/avatars/knight.glb
-- `iconLint.test.js` (11): src/components/hud/HudElement.svelte, src/components/menu/MeshEditPopup.svelte, src/components/menu/toolbars/SculptToolbar.svelte, src/components/ui/Checkbox.svelte, src/components/ui/Icon.svelte, src/components/ui/ToolIcon.svelte, src/lib/codeProject.js, src/lib/touchActions.js, src/lib/touchIcons.js, src/lib/vr/settingsSchema.js, src/lib/vrRadialMenu.js
+- `iconLint.test.js` (11): src/components/hud/HudElement.svelte, src/components/menu/MeshEditPopup.svelte, src/components/menu/toolbars/SculptToolbar.svelte, src/components/ui/Checkbox.svelte, src/components/ui/Icon.svelte, src/components/ui/ToolIcon.svelte, src/lib/codeProject.js, src/lib/touchActions.js, src/lib/touchIcons.js, src/lib/vr/settingsSchema.js, src/lib/vr/vrRadialMenu.js
 - `importFileCore.test.js` (3): tests/e2e/fixtures/campfire-named.glb, tests/e2e/fixtures/pixling/knight.pixling.json, tests/e2e/fixtures/pixling/knight_walk.png
 - `importModelCore.test.js` (1): tests/e2e/fixtures/campfire-named.glb
 - `importRetry.test.js` (2): src/lib/updateCheck.js, src/stores/appStore.js

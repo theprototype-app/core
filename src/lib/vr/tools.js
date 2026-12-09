@@ -1,5 +1,5 @@
 // VR controls — Edit tools driven by the controllers: box select, stretch (+ its sliders).
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {

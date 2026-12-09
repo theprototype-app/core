@@ -1,18 +1,18 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, globalRenderer, objectsGroup } from '../stores/sceneStore';
-import { showToast } from '../stores/appStore';
-import { registerNavSuppressor, registerVRTriggerHooks, registerVRFrameHook } from './vr/hooks.js';
-import { hapticPulse } from './vr/haptics.js';
-import { beginHistoryBatch, endHistoryBatch } from './history';
-import { isDeviceObject, deviceSpec, deviceOf, setDeviceFor, previewDeviceParams } from './audioDevices';
-import { addCable, removeCable, cablesOf, setCableHidden, PORT_COLORS } from './audioPatch';
-import { isLogParam, moveAlong } from './paramScale';
+import { globalScene, globalRenderer, objectsGroup } from '../../stores/sceneStore';
+import { showToast } from '../../stores/appStore';
+import { registerNavSuppressor, registerVRTriggerHooks, registerVRFrameHook } from './hooks.js';
+import { hapticPulse } from './haptics.js';
+import { beginHistoryBatch, endHistoryBatch } from '../history';
+import { isDeviceObject, deviceSpec, deviceOf, setDeviceFor, previewDeviceParams } from '../audioDevices';
+import { addCable, removeCable, cablesOf, setCableHidden, PORT_COLORS } from '../audioPatch';
+import { isLogParam, moveAlong } from '../paramScale';
 // The DESKTOP path reaches the mouse ray and the click dispatch through a primed dynamic
 // import (the moduleSDK precedent) — a static edge into that module is a cycle risk.
 /** @type {any} */ let sdkRef = null;
-import('./moduleSDK').then((m) => (sdkRef = m));
+import('../moduleSDK').then((m) => (sdkRef = m));
 
 // VR PATCHING (roadmap #23 B1, cloud plans-core/pending/23-b-interfaces.md).
 //
@@ -575,7 +575,7 @@ export function registerVRPatch() {
 	// (that one never sees a mesh, so a held wire had no way to hear "you clicked the sky"
 	// and a picked-up cable stayed hidden and armed for the rest of the session), and
 	// Escape to drop a held wire
-	import('./moduleSDK').then((m) => {
+	import('../moduleSDK').then((m) => {
 		if (!m.moduleClickHandlers.includes(clickPlug)) m.moduleClickHandlers.unshift(clickPlug);
 		if (!m.moduleClickMissHandlers.includes(cancelDesktopPatch)) m.moduleClickMissHandlers.push(cancelDesktopPatch);
 	});

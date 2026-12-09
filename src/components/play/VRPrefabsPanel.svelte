@@ -5,8 +5,8 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrPrefabsPanelOpen, vrPrefabsPinned } from '../../stores/sceneStore'
-	import { vrHovered, vrPrefabsGroup, vrPrefabsCursor, vrPrefabGhost } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
+	import { vrHovered, vrPrefabsGroup, vrPrefabsCursor, vrPrefabGhost } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { prefabs, loadPrefabs } from '$lib/prefabs'
 
 	// VR prefabs window (115): a thumbnail grid over the local prefab library.

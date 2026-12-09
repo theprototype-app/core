@@ -3,7 +3,7 @@
 // sector, All settings (the panel) and Exit VR; each page's ring holds one sector per setting. A sector
 // shows the setting's name, its icon and its current value; a press flips / cycles / steps it and the
 // ring STAYS OPEN so you watch the value change. A range (Height) is two sectors, − and +.
-import { registerVRMenuEntry } from '../vrRadialMenu';
+import { registerVRMenuEntry } from './vrRadialMenu';
 import { VR_SETTING_PAGES, vrSettingsOf, vrSettingRow, settingValueText, activateVRSetting } from './settingsSchema.js';
 // 53 (A7): one-handed — the buttons that stay on the OTHER controller get root sectors
 import { get } from 'svelte/store';

@@ -11,9 +11,9 @@
 	import { failedRowText } from '$lib/inviteLimits'
 	// the detailed-recording ask rides this card when no join waits (a leaf store)
 	import { perfWatch } from '$lib/perfWatchStore.js'
-	import { vrHovered, vrApproveGroup, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrApproveGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR peer-approval panel (211): while presenting, a pending connection request
 	// pops a controller-anchored card showing the requester's id + Approve / Deny

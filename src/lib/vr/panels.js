@@ -1,5 +1,5 @@
 // VR controls — the VR panels: objects/props/prefabs/chat/approve/keyboard/palette raycasts and actions, window grab.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { notifyOn } from '../notifyPrefs';
 import { get, writable } from 'svelte/store';
@@ -20,7 +20,7 @@ import {
 	vrApprovePanelOpen,
 	pokeScene
 } from '../../stores/sceneStore';
-import { paletteColorAt, barValueAt } from '../vrPalette';
+import { paletteColorAt, barValueAt } from './vrPalette';
 import { recordMaterialChange, setMaterialParam } from '../materialsHandler';
 import { prefabs } from '../prefabs';
 import { peers, showToast, messages } from '../../stores/appStore';
@@ -32,9 +32,9 @@ import {
 	deleteSelection,
 	selectionUuids
 } from '../objectActions';
-import { vrKeyboardTarget } from '../vrKeyboard';
+import { vrKeyboardTarget } from './vrKeyboard';
 import { safeStorage } from '../safeStorage';
-import { vrWindowAdjust, windowAnchor, offsetFromWorld, saveWindowPose } from '../vrWindowPoses';
+import { vrWindowAdjust, windowAnchor, offsetFromWorld, saveWindowPose } from './vrWindowPoses';
 import { S } from './state.js';
 import { renderer } from './core.js';
 import { transformStateOf, broadcastMove, rigidGrabPose } from './grip.js';

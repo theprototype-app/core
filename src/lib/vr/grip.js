@@ -1,5 +1,5 @@
 // VR controls — grip and world: object grabs (rigid, two-hand scale), world grab/pan/reel, vertex and face grabs, grip targeting.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
@@ -17,7 +17,7 @@ import {
 	editorMode,
 	pokeScene
 } from '../../stores/sceneStore';
-import { isScenery, pickGripTarget, gripMovesWorld, contactGrabAllowed, secondGripVerdict, grabMoved, GRAB_JOIN_MS } from '../vrGrip';
+import { isScenery, pickGripTarget, gripMovesWorld, contactGrabAllowed, secondGripVerdict, grabMoved, GRAB_JOIN_MS } from './vrGrip';
 import { pointGrabAllowed } from '../pointGrab';
 import { resolvePlaySettings } from '../playSettings';
 import { withinReach } from '../playReach';

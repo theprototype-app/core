@@ -1,5 +1,5 @@
 // VR controls — haptics: pulses, patterns, knocks (silent in Edit).
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import { gameFeelActive } from '../gameFeel';
 import { get } from 'svelte/store';
 import { hapticsAllowed, hapticLevel } from '../gameSettings';

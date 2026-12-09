@@ -1,5 +1,5 @@
 // VR controls — the per-frame driver: updateVRControls, navigation suppression, the mic HUD.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
@@ -23,7 +23,7 @@ import {
 	vrApprovePanelOpen
 } from '../../stores/sceneStore';
 import { setJumpRequested } from '../charController';
-import { activeRing, ringEntries, sectorFromStick, hubEntry } from '../vrRadialMenu';
+import { activeRing, ringEntries, sectorFromStick, hubEntry } from './vrRadialMenu';
 import { gameFeelActive } from '../gameFeel';
 import { toggleShellMenu, shellMenuAvailable } from '../gameShell';
 import { noteArtificialMotion } from '../comfortVignette';
@@ -33,11 +33,11 @@ import { faceEditObject, lookupEditable } from '../faceEditState';
 import { faceEditNow } from '../faceEditLazy';
 import { snapEnabled, snapSettings } from '../snapping';
 import { selectObject } from '../objectActions';
-import { vrKeyboardTarget } from '../vrKeyboard';
+import { vrKeyboardTarget } from './vrKeyboard';
 import { setVRAxes, setVRButtons, isClaimed } from '../inputRuntime';
 import { drawMode, addStrokePoint, endStroke } from '../drawMode';
 import { setPttHeld, vrMicMode, micActive, pttActive } from '../voiceChat';
-import { HOLD_MS } from '../vrWindowPoses';
+import { HOLD_MS } from './vrWindowPoses';
 import { S } from './state.js';
 import { renderer, previousButtons } from './core.js';
 import {
@@ -106,7 +106,7 @@ import {
 	updateStretchSliderDrag
 } from './tools.js';
 import { arTableActive } from '../arTableState.js';
-import { vrUiStandsDown } from '../vrUiGate.js';
+import { vrUiStandsDown } from './vrUiGate.js';
 
 /** @type {any} */ let micHud = null;
 

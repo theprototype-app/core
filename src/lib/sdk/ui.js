@@ -135,11 +135,11 @@ export function sdkUi(ctx) {
 			// dynamic import: a static edge here closes a module cycle back into
 			// history via materialsHandler (TDZ crash at boot)
 			const id = moduleId + ':' + entry.id;
-			import('../vrRadialMenu').then((menu) => menu.registerVRMenuEntry({ ...entry, id }));
+			import('../vr/vrRadialMenu').then((menu) => menu.registerVRMenuEntry({ ...entry, id }));
 			// same-module import promises resolve in .then order, so this always
 			// runs after the registration even when teardown fires immediately
 			onDispose(
-				() => import('../vrRadialMenu').then((menu) => menu.unregisterVRMenuEntry(id, entry.group ?? 'root')),
+				() => import('../vr/vrRadialMenu').then((menu) => menu.unregisterVRMenuEntry(id, entry.group ?? 'root')),
 				'vrMenu',
 				{ key: 'vrMenu:' + id }
 			);

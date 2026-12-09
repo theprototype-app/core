@@ -1,5 +1,5 @@
 // VR controls — the radial menu: menu raycast + stick selection, executeVRMenuAction, spawning primitives, ping.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import {
@@ -36,7 +36,7 @@ import {
 	peerHandStyle,
 	pokeScene
 } from '../../stores/sceneStore';
-import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef } from '../vrRadialMenu';
+import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef } from './vrRadialMenu';
 import { registerSettingsRings } from './settingsRings.js';
 import { activateVRSetting, vrSettingsPage, openVRSettingsPage, cycleBinding, vrSettingsCursor, openVRSettingsSearch } from './settingsSchema.js';
 import { perfStatsShown } from '../fpsMeter';
@@ -68,13 +68,13 @@ import {
 	focusObject,
 	ungroupObject
 } from '../objectActions';
-import { openVRKeyboard, pressVRKey } from '../vrKeyboard';
+import { openVRKeyboard, pressVRKey } from './vrKeyboard';
 import { sceneCommand } from '../commandsHandler.svelte';
 import { sendPing } from '../ping';
 import { drawMode, toggleDrawMode } from '../drawMode';
 import { cycleMicMode } from '../voiceChat';
 import { safeStorage } from '../safeStorage';
-import { resetWindowPoses } from '../vrWindowPoses';
+import { resetWindowPoses } from './vrWindowPoses';
 import { meshPathSelect } from '../meshToolParams'; // 99 K8
 import { S } from './state.js';
 import { renderer, tempVector } from './core.js';

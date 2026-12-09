@@ -32,19 +32,19 @@
 // head pose, since no XR session runs headless.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, globalRenderer } from '../stores/sceneStore';
-import { setEditorMode } from './objectActions';
-import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride } from './hudDocs';
-import { isInteractiveKind, isRenderableKind } from './hudKinds';
-import { fireHudButton, hudOptionsOf } from './flowRuntime';
-import { cameraPreview } from './cameraPreview';
-import { gameState } from './gameState';
-import { gameFeelActive } from './gameFeel';
+import { globalScene, globalRenderer } from '../../stores/sceneStore';
+import { setEditorMode } from '../objectActions';
+import { hudDocs, hudRuntime, hudValueOf, setHudValue, visibleScreen, activeHudKeys, rectInFrame, hudScreenOverride } from '../hudDocs';
+import { isInteractiveKind, isRenderableKind } from '../hudKinds';
+import { fireHudButton, hudOptionsOf } from '../flowRuntime';
+import { cameraPreview } from '../cameraPreview';
+import { gameState } from '../gameState';
+import { gameFeelActive } from '../gameFeel';
 import { PANEL_ORDER } from './vrPanelOverlay';
-import { gameAnnouncement } from './gameAnnounce';
-import { playGameSound } from './gameSfx';
-import { drawHudElement, roundRect, imageTick } from './hudCanvasDraw';
-import { safeStorage } from './safeStorage';
+import { gameAnnouncement } from '../gameAnnounce';
+import { playGameSound } from '../gameSfx';
+import { drawHudElement, roundRect, imageTick } from '../hudCanvasDraw';
+import { safeStorage } from '../safeStorage';
 // 31 K3: the game shell's pause menu — its pages are drawn onto this board
 import {
 	shellMenu,
@@ -60,20 +60,20 @@ import {
 	shellHelpLines,
 	pressShellHit,
 	toggleShellMenu
-} from './gameShell';
-import { gameSettingValues } from './gameSettings';
-import { accessValues } from './playerAccess'; // 53 (A6): the Accessibility page redraws on a change
-import { shellVrRows } from './shellVrRows'; // 53 (A7): the VR comfort rows on that page
-import { drawShellPage, SHELL_STAGE, fitLabel, collectOverflow, drawCaptionStrip, captionStripHeight, CAPTION_STRIP_W } from './shellPanelDraw';
+} from '../gameShell';
+import { gameSettingValues } from '../gameSettings';
+import { accessValues } from '../playerAccess'; // 53 (A6): the Accessibility page redraws on a change
+import { shellVrRows } from '../shellVrRows'; // 53 (A7): the VR comfort rows on that page
+import { drawShellPage, SHELL_STAGE, fitLabel, collectOverflow, drawCaptionStrip, captionStripHeight, CAPTION_STRIP_W } from '../shellPanelDraw';
 // 53 (A6): the caption lines, head-locked under the view
-import { activeCaptions, captionsShown, subtitleLines, subtitleTexts } from './captions';
+import { activeCaptions, captionsShown, subtitleLines, subtitleTexts } from '../captions';
 // 77 C1: subtitle cues may hold line breaks and run long — one strip row per wrapped line
-import { splitCaption } from './sequenceCore';
-import { liveLines, liveCaptionsShown } from './liveCaptions';
-import { userdata } from '../stores/appStore';
+import { splitCaption } from '../sequenceCore';
+import { liveLines, liveCaptionsShown } from '../liveCaptions';
+import { userdata } from '../../stores/appStore';
 // 31 K3 G3: Show FPS in the headset (the HUD band + the wrist)
-import { fpsReading, fpsText, noteXrFrame, perfStatsShown } from './fpsMeter';
-import { vignetteFrame } from './comfortVignette';
+import { fpsReading, fpsText, noteXrFrame, perfStatsShown } from '../fpsMeter';
+import { vignetteFrame } from '../comfortVignette';
 // 36 B12: the playing HUD on a curved band (it replaced the head-locked top strip)
 import { vrHudFrame, hideVrHud } from './vrHud';
 import { vrHudPlacement, setVrHudPlacement, cycleVrHudPlacement, placementLabel } from './vrHudPrefs';

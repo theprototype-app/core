@@ -3,7 +3,7 @@
 // Settings ▸ VR), the board's footer button and vrHud.js all reach one store per setting.
 // Never replicated: where my HUD floats is mine.
 import { writable, get } from 'svelte/store';
-import { safeStorage } from './safeStorage';
+import { safeStorage } from '../safeStorage';
 import { coercePlacement, coerceSize, HUD_PLACEMENTS } from './vrHudLayout';
 
 const PLACEMENT_KEY = 'vr:hudPlacement';

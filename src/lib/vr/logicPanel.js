@@ -33,8 +33,8 @@ import { globalScene, globalRenderer, isVRMode, vrMenuOpen, selectedObjects, obj
 import { flowGraphs, graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { peers } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
-import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { openVRKeyboard, vrKeyboardTarget } from './vrKeyboard';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from './vrRadialMenu';
 import { registerVRFrameHook, registerVRTriggerHooks, registerGripHooks, registerStickOwner } from './hooks.js';
 import { registerOverlayPanel } from './pointer.js';
 import { controllerIndexFor, axesForSlot } from './input.js';

@@ -54,7 +54,7 @@ export const hapticOutputModule = () => loadHaptics();
 /** flowRuntime's init: resolve the two primed modules (see the header). */
 export function primeGameFeelActions() {
 	import('./effectsBurst').then((m) => (burstRef = m));
-	import('./vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrRef = m))).catch(() => {});
+	import('./vr/vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrRef = m))).catch(() => {});
 	gameFeelOn.subscribe((on) => {
 		if (on) loadHaptics();
 	});

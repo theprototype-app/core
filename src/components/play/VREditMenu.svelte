@@ -5,11 +5,11 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrEditMenuOpen, vrMenuHand, vrStretchObject, vrStretchFactors } from '../../stores/sceneStore'
-	import { vrHovered, vrEditGroup, vrFaceCreateMode, controllerIndexFor } from '$lib/vrControls'
+	import { vrHovered, vrEditGroup, vrFaceCreateMode, controllerIndexFor } from '$lib/vr/vrControls'
 	import { editingObject, vertexSelectionSize } from '$lib/meshEdit'
 	import { faceEditObject, faceEditOp, faceEditGranularity, faceEditMulti, faceEditSelectedTris } from '$lib/faceEditState'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { placeSideMenu, sideMenuRowColor } from '$lib/vrRadialMenu'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 	import { colliderEditObject } from '$lib/colliderEdit' // 36 X4
 	import { meshPathSelect } from '$lib/meshToolParams' // 99 K8
 

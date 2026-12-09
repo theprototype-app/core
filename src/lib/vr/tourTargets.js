@@ -8,7 +8,7 @@
 // Null = not on screen right now (its ring or panel is closed) — `openRadialAt(ring)` opens a ring first.
 import { get } from 'svelte/store';
 import { globalScene, vrMenuOpen } from '../../stores/sceneStore';
-import { resetRings, pushRing } from '../vrRadialMenu';
+import { resetRings, pushRing } from './vrRadialMenu';
 
 /** panel id -> the group's scene name */
 export const VR_PANEL_NAMES = /** @type {Record<string, string>} */ ({

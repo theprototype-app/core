@@ -9,23 +9,23 @@ import {
 	vrToolMode,
 	worldRig,
 	editorMode
-} from '../stores/sceneStore';
-import { playingHere } from './playHere'; // 60 Q1 (a near-leaf: playSpawn / playMode / stores)
-import { environment, setEnvironment, ENVIRONMENT_PRESETS } from './environment';
-import { simulating, remoteSimulating, toggleSimulation } from './physics';
-import { setMicMode, vrMicMode } from './voiceChat';
-import { duplicateSelection, deleteSelection, groupSelection, selectionUuids } from './objectActions';
-import { savePrefab, savePrefabSelection } from './prefabs';
-import { perfContext } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
-import { stopPerfWatchers } from './perfWatchStore.js'; // a leaf: Stop for a live watch
-import { vrDollhouseOpen, vrSculptActive, vrPaintActive } from './vr/worldStores.js'; // 37: a leaf
-import { sculptOp, sculptMode } from './terrainSculpt';
-import { paintLayer } from './terrainPaint';
-import { isProxyCarrier } from './proxyCarrier.js'; // 102-int-2
-import { registerMeasureRings, registerArrangeRings } from './vr/buildRings.js'; // 52 V1/V2
-import { primitivesCatalog } from './primitivesCatalog';
-import { startPeopleRing } from './vr/peopleRing.js'; // 55 A9
-import { roomScanAvailable } from './vr/roomScanEntry.js'; // 104 D1
+} from '../../stores/sceneStore';
+import { playingHere } from '../playHere'; // 60 Q1 (a near-leaf: playSpawn / playMode / stores)
+import { environment, setEnvironment, ENVIRONMENT_PRESETS } from '../environment';
+import { simulating, remoteSimulating, toggleSimulation } from '../physics';
+import { setMicMode, vrMicMode } from '../voiceChat';
+import { duplicateSelection, deleteSelection, groupSelection, selectionUuids } from '../objectActions';
+import { savePrefab, savePrefabSelection } from '../prefabs';
+import { perfContext } from '../perf/perfMarks.js'; // 34 PF: an import-free leaf
+import { stopPerfWatchers } from '../perfWatchStore.js'; // a leaf: Stop for a live watch
+import { vrDollhouseOpen, vrSculptActive, vrPaintActive } from './worldStores.js'; // 37: a leaf
+import { sculptOp, sculptMode } from '../terrainSculpt';
+import { paintLayer } from '../terrainPaint';
+import { isProxyCarrier } from '../proxyCarrier.js'; // 102-int-2
+import { registerMeasureRings, registerArrangeRings } from './buildRings.js'; // 52 V1/V2
+import { primitivesCatalog } from '../primitivesCatalog';
+import { startPeopleRing } from './peopleRing.js'; // 55 A9
+import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
 
 // D4 (roadmap 13): selection-set helpers for the Edit ring — counted labels
 // act on the whole SET (parity with the desktop object menu, U-2)
@@ -135,8 +135,8 @@ export function sideMenuRowColor(row, hovered) {
 }
 
 // play-diet-195: the registry + ring navigation live in a boot leaf; re-exported so every importer is unchanged
-import { registry, vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';
-export { vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';
+import { registry, vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './menuRegistry.js';
+export { vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './menuRegistry.js';
 
 /** The stats card rides the hand OPPOSITE the menu hand (102) @param {string} menuHand */
 export function statsHand(menuHand) {
@@ -285,10 +285,10 @@ function registerBuiltins() {
 		visible: () => get(editorMode) !== 'interact' || get(playingHere),
 		action: () => {
 			if (get(playingHere) && get(editorMode) === 'interact') {
-				void import('./objectActions').then((m) => m.setEditorMode('edit'));
+				void import('../objectActions').then((m) => m.setEditorMode('edit'));
 				return;
 			}
-			void import('./vr/modes.js').then((m) => m.requestVRPlayHere());
+			void import('./modes.js').then((m) => m.requestVRPlayHere());
 		}
 	});
 
@@ -321,7 +321,7 @@ function registerBuiltins() {
 		order: 6.5,
 		closes: true,
 		visible: roomScanAvailable,
-		action: () => void import('./vr/roomScan.js').then((m) => m.scanMyRoom())
+		action: () => void import('./roomScan.js').then((m) => m.scanMyRoom())
 	});
 
 	// Scene ▸ — Environment ▸ (the presets), the grid, world scale back to 1:1 (+ Colocate ▸ from its module)
@@ -334,7 +334,7 @@ function registerBuiltins() {
 			order,
 			active: () => get(environment)?.preset === key,
 			// 98 P5: a pro preset also writes the look (one undo step); dynamic — it reaches history
-			action: () => ((/** @type {any} */ (preset)).pro ? import('./post/proPresets.js').then((m) => m.applyProPreset(key)) : setEnvironment(key))
+			action: () => ((/** @type {any} */ (preset)).pro ? import('../post/proPresets.js').then((m) => m.applyProPreset(key)) : setEnvironment(key))
 		})
 	);
 	registerVRMenuEntry({ id: 'grid', group: 'scene', label: 'Grid', icon: 'grid-3x3', order: 3, active: () => !!get(showGrid) });
@@ -348,7 +348,7 @@ function registerBuiltins() {
 		order: 5,
 		closes: true,
 		active: () => get(vrDollhouseOpen),
-		action: () => void import('./vr/dollhouse.js').then((m) => m.toggleDollhouse())
+		action: () => void import('./dollhouse.js').then((m) => m.toggleDollhouse())
 	});
 
 	// Mic modes — explicit (kept registered: Settings ▸ Microphone cycles them; the ids still resolve)
@@ -392,7 +392,7 @@ function registerBuiltins() {
 		order: 0,
 		closes: true,
 		visible: () => !recording(),
-		action: () => void import('./perf/recorder.js').then((r) => r.startRecording({ mode: 'light' }))
+		action: () => void import('../perf/recorder.js').then((r) => r.startRecording({ mode: 'light' }))
 	});
 	registerVRMenuEntry({
 		id: 'perf:detailed',
@@ -402,7 +402,7 @@ function registerBuiltins() {
 		order: 1,
 		closes: true,
 		visible: () => !recording(),
-		action: () => void import('./perf/recorder.js').then((r) => r.startRecording({ mode: 'detailed' }))
+		action: () => void import('../perf/recorder.js').then((r) => r.startRecording({ mode: 'detailed' }))
 	});
 	registerVRMenuEntry({
 		id: 'perf:stop',
@@ -413,7 +413,7 @@ function registerBuiltins() {
 		closes: true,
 		active: () => true,
 		visible: recording,
-		action: () => void import('./perf/recorder.js').then((r) => r.stopRecording())
+		action: () => void import('../perf/recorder.js').then((r) => r.stopRecording())
 	});
 	registerVRMenuEntry({
 		id: 'moment',
@@ -423,7 +423,7 @@ function registerBuiltins() {
 		order: 2,
 		closes: true,
 		action: () => {
-			void Promise.all([import('./perf/moment.js'), import('./vrKeyboard.js')]).then(([m, k]) => m.vrReportMoment(k.openVRKeyboard));
+			void Promise.all([import('../perf/moment.js'), import('./vrKeyboard.js')]).then(([m, k]) => m.vrReportMoment(k.openVRKeyboard));
 		}
 	});
 	// 37 R20: the headset's "Report a problem" — the eye picture + a note from the VR keyboard,
@@ -436,7 +436,7 @@ function registerBuiltins() {
 		order: 3,
 		closes: true,
 		action: () => {
-			void Promise.all([import('./problemReport.js'), import('./vrKeyboard.js')]).then(([p, k]) => p.vrReportProblem(k.openVRKeyboard));
+			void Promise.all([import('../problemReport.js'), import('./vrKeyboard.js')]).then(([p, k]) => p.vrReportProblem(k.openVRKeyboard));
 		}
 	});
 
@@ -484,7 +484,7 @@ function registerBuiltins() {
 		visible: () => selCount() <= 1 && isTerrainSelection(),
 		action: () => {
 			const uuid = /** @type {any} */ (get(selectedObject))?.uuid;
-			if (uuid) void import('./vr/sculpt.js').then((m) => m.startVRSculpt(uuid));
+			if (uuid) void import('./sculpt.js').then((m) => m.startVRSculpt(uuid));
 		}
 	});
 	// 102 M6: paint the selected mesh (the desktop UV editor's Paint, on the model, with a controller)
@@ -503,7 +503,7 @@ function registerBuiltins() {
 			!isProxyCarrier(get(selectedObject)), // 102-int-2: decals and splats have no surface to paint
 		action: () => {
 			const uuid = /** @type {any} */ (get(selectedObject))?.uuid;
-			if (uuid) void import('./vr/meshPaint.js').then((m) => m.startVRPaint(uuid));
+			if (uuid) void import('./meshPaint.js').then((m) => m.startVRPaint(uuid));
 		}
 	});
 	// 57.4: a SPLINE gets its own editor in the same slot
@@ -516,7 +516,7 @@ function registerBuiltins() {
 		closes: true,
 		visible: () => selCount() <= 1 && isSplineSelection(),
 		action: () =>
-			import('./splineEdit').then((m) => {
+			import('../splineEdit').then((m) => {
 				const uuid = /** @type {any} */ (get(selectedObject))?.uuid;
 				if (!uuid) return;
 				if (get(m.splineEditObject)) m.exitSplineEdit();
@@ -538,7 +538,7 @@ function registerBuiltins() {
 			/** @type {any} */ (get(selectedObject))?.type !== 'Group' &&
 			!isSplineSelection(),
 		action: () =>
-			import('./colliderEdit').then((m) => {
+			import('../colliderEdit').then((m) => {
 				const uuid = /** @type {any} */ (get(selectedObject))?.uuid;
 				if (!uuid) return;
 				if (get(m.colliderEditObject)) {
@@ -621,7 +621,7 @@ function registerBuiltins() {
 			order,
 			closes: true,
 			active: () => get(sculptOp) === op,
-			action: () => void import('./vr/sculpt.js').then((m) => m.setVRSculptOp(op))
+			action: () => void import('./sculpt.js').then((m) => m.setVRSculptOp(op))
 		})
 	);
 	registerVRMenuEntry({
@@ -631,11 +631,11 @@ function registerBuiltins() {
 		icon: 'check',
 		order: 4,
 		closes: true,
-		action: () => void import('./vr/sculpt.js').then((m) => m.stopVRSculpt())
+		action: () => void import('./sculpt.js').then((m) => m.stopVRSculpt())
 	});
 	// 52 (V3): the brush WHEELS — Paint ▸ (the terrain's four layers), Scatter ▸ (the tools + Source ▸)
 	// the primed module when it has landed (a sector press acts at once), else the import
-	const vrSculpt = () => (sculptRef ? Promise.resolve(sculptRef) : import('./vr/sculpt.js'));
+	const vrSculpt = () => (sculptRef ? Promise.resolve(sculptRef) : import('./sculpt.js'));
 	/** @param {(m: any) => any} fn */
 	const withSculpt = (fn) => (sculptRef ? void fn(sculptRef) : void vrSculpt().then(fn));
 	registerVRMenuEntry({

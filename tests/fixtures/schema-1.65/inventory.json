@@ -348,8 +348,8 @@
 					"core:src/lib/vr/dollhouse.js",
 					"core:src/lib/vr/locomotion.js",
 					"core:src/lib/vr/tools.js",
-					"core:src/lib/vrPatch.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrPatch.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/lib/water/waterRuntime.js",
 					"core:src/modules/minigolf/module.js",
 					"core:src/modules/pong/module.js"
@@ -443,12 +443,12 @@
 					"core:src/lib/vr/sculpt.js",
 					"core:src/lib/vr/tools.js",
 					"core:src/lib/vr/worldSnap.js",
-					"core:src/lib/vrGamePanel.js",
-					"core:src/lib/vrHud.js",
-					"core:src/lib/vrPatch.js",
-					"core:src/lib/vrPerfStrip.js",
-					"core:src/lib/vrRecIndicator.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrGamePanel.js",
+					"core:src/lib/vr/vrHud.js",
+					"core:src/lib/vr/vrPatch.js",
+					"core:src/lib/vr/vrPerfStrip.js",
+					"core:src/lib/vr/vrRecIndicator.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/lib/water/waterRuntime.js",
 					"core:src/lib/xrLook.js",
 					"core:src/modules/minigolf/module.js",
@@ -585,11 +585,11 @@
 					"core:src/lib/vr/sculpt.js",
 					"core:src/lib/vr/tools.js",
 					"core:src/lib/vr/worldSnap.js",
-					"core:src/lib/vrGamePanel.js",
-					"core:src/lib/vrHud.js",
-					"core:src/lib/vrPerfStrip.js",
-					"core:src/lib/vrRecIndicator.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrGamePanel.js",
+					"core:src/lib/vr/vrHud.js",
+					"core:src/lib/vr/vrPerfStrip.js",
+					"core:src/lib/vr/vrRecIndicator.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/lib/water/waterRuntime.js",
 					"core:src/modules/minigolf/module.js"
 				],
@@ -616,7 +616,7 @@
 					"core:src/lib/splineTool.js",
 					"core:src/lib/terrainSurface.js",
 					"core:src/lib/text3dBuild.js",
-					"core:src/lib/vrPatch.js",
+					"core:src/lib/vr/vrPatch.js",
 					"core:src/modules/pong/module.js"
 				],
 				"PointsMaterial": [
@@ -663,7 +663,7 @@
 					"core:src/lib/sim/fluidTank.js",
 					"core:src/lib/terrainSurface.js",
 					"core:src/lib/vr/tools.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/modules/minigolf/module.js",
 					"core:src/modules/pong/module.js"
 				],
@@ -701,8 +701,8 @@
 					"core:src/lib/textPathRuntime.js",
 					"core:src/lib/tinyMarkers.js",
 					"core:src/lib/vr/locomotion.js",
-					"core:src/lib/vrHud.js",
-					"core:src/lib/vrPatch.js",
+					"core:src/lib/vr/vrHud.js",
+					"core:src/lib/vr/vrPatch.js",
 					"core:src/lib/water/pourDrops.js",
 					"core:src/lib/water/waterRuntime.js"
 				],
@@ -746,7 +746,7 @@
 					"core:src/lib/sim/fluidEmitterObject.js",
 					"core:src/lib/terrainSurface.js",
 					"core:src/lib/vr/pointer.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/modules/button/module.js"
 				],
 				"DodecahedronGeometry": [
@@ -796,10 +796,10 @@
 					"core:src/lib/vr/modes.js",
 					"core:src/lib/vr/sculpt.js",
 					"core:src/lib/vr/worldSnap.js",
-					"core:src/lib/vrGamePanel.js",
-					"core:src/lib/vrPerfStrip.js",
-					"core:src/lib/vrRecIndicator.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrGamePanel.js",
+					"core:src/lib/vr/vrPerfStrip.js",
+					"core:src/lib/vr/vrRecIndicator.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/lib/water/waterRuntime.js",
 					"core:src/lib/xrLook.js"
 				],
@@ -831,18 +831,18 @@
 					"core:src/lib/splineTool.js",
 					"core:src/lib/terrainSurface.js",
 					"core:src/lib/vr/locomotion.js",
-					"core:src/lib/vrSleeve.js",
+					"core:src/lib/vr/vrSleeve.js",
 					"core:src/modules/pong/module.js"
 				],
 				"TorusGeometry": [
 					"core:src/lib/sim/fluidEmitterObject.js",
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrSleeve.js"
 				],
 				"TubeGeometry": [
 					"core:src/lib/audioPatch.js",
 					"core:src/lib/drawMode.js",
 					"core:src/lib/sim/flowPathObject.js",
-					"core:src/lib/vrPatch.js"
+					"core:src/lib/vr/vrPatch.js"
 				],
 				"WireframeGeometry": [
 					"core:src/lib/colliderHelpers.js",
@@ -868,11 +868,11 @@
 					"core:src/lib/vr/modes.js",
 					"core:src/lib/vr/sculpt.js",
 					"core:src/lib/vr/worldSnap.js",
-					"core:src/lib/vrGamePanel.js",
-					"core:src/lib/vrHud.js",
-					"core:src/lib/vrPalette.js",
-					"core:src/lib/vrPerfStrip.js",
-					"core:src/lib/vrRecIndicator.js",
+					"core:src/lib/vr/vrGamePanel.js",
+					"core:src/lib/vr/vrHud.js",
+					"core:src/lib/vr/vrPalette.js",
+					"core:src/lib/vr/vrPerfStrip.js",
+					"core:src/lib/vr/vrRecIndicator.js",
 					"core:src/modules/pong/module.js"
 				],
 				"DataTexture": [
@@ -924,7 +924,7 @@
 					"core:src/lib/objectPermissions.js"
 				],
 				"__plugScale": [
-					"core:src/lib/vrPatch.js"
+					"core:src/lib/vr/vrPatch.js"
 				],
 				"__textPathVisual": [
 					"core:src/lib/textPathRuntime.js"
@@ -982,7 +982,7 @@
 					"core:src/lib/packBehavior.js",
 					"core:src/lib/physics.js",
 					"core:src/lib/scatterSources.js",
-					"core:src/lib/vrGameInput.js"
+					"core:src/lib/vr/vrGameInput.js"
 				],
 				"bubbles": [
 					"core:src/components/water/WaterPanel.svelte",
@@ -1049,10 +1049,10 @@
 				],
 				"clears": [
 					"core:src/lib/vr/pointer.js",
-					"core:src/lib/vrPanelOverlay.js"
+					"core:src/lib/vr/vrPanelOverlay.js"
 				],
 				"clickable": [
-					"core:src/lib/vrGameInput.js"
+					"core:src/lib/vr/vrGameInput.js"
 				],
 				"clipRefs": [
 					"core:src/lib/animatedImports.js",
@@ -1078,8 +1078,8 @@
 					"core:src/lib/flowRuntime.js",
 					"core:src/lib/moduleRequirements.js",
 					"core:src/lib/objectActions.js",
-					"core:src/lib/vrGameInput.js",
-					"core:src/lib/vrPatch.js"
+					"core:src/lib/vr/vrGameInput.js",
+					"core:src/lib/vr/vrPatch.js"
 				],
 				"faceEdited": [
 					"core:src/components/menu/Inspector.svelte",
@@ -1175,9 +1175,9 @@
 					"core:src/lib/vr/modes.js",
 					"core:src/lib/vr/panels.js",
 					"core:src/lib/vr/sculpt.js",
-					"core:src/lib/vrGameInput.js",
-					"core:src/lib/vrPatch.js",
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrGameInput.js",
+					"core:src/lib/vr/vrPatch.js",
+					"core:src/lib/vr/vrSleeve.js"
 				],
 				"helper": [
 					"core:src/lib/film/filmMode.js",
@@ -1268,10 +1268,10 @@
 				"localOnly": [
 					"core:src/lib/comfortVignette.js",
 					"core:src/lib/effectsBurst.js",
-					"core:src/lib/vrGamePanel.js",
-					"core:src/lib/vrHud.js",
-					"core:src/lib/vrPerfStrip.js",
-					"core:src/lib/vrRecIndicator.js",
+					"core:src/lib/vr/vrGamePanel.js",
+					"core:src/lib/vr/vrHud.js",
+					"core:src/lib/vr/vrPerfStrip.js",
+					"core:src/lib/vr/vrRecIndicator.js",
 					"core:src/lib/xrLook.js"
 				],
 				"lod": [
@@ -1330,7 +1330,7 @@
 					"core:src/lib/scenePick.js",
 					"core:src/lib/shortcuts.js",
 					"core:src/lib/vr/buildRings.js",
-					"core:src/lib/vrRadialMenu.js"
+					"core:src/lib/vr/vrRadialMenu.js"
 				],
 				"moduleId": [
 					"core:src/lib/perf/detailed.js"
@@ -1563,13 +1563,13 @@
 					"core:src/lib/multiEdit.js"
 				],
 				"sleeveCustom": [
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrSleeve.js"
 				],
 				"sleeveKind": [
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrSleeve.js"
 				],
 				"sleeveSlotId": [
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrSleeve.js"
 				],
 				"source": [
 					"core:src/components/menu/Inspector.svelte",
@@ -1598,7 +1598,7 @@
 					"core:src/lib/terrainCarve.js",
 					"core:src/lib/textPathEdit.js",
 					"core:src/lib/textPathSources.js",
-					"core:src/lib/vrRadialMenu.js",
+					"core:src/lib/vr/vrRadialMenu.js",
 					"core:src/modules/race/module.js",
 					"core:src/modules/race/track.js"
 				],
@@ -1632,7 +1632,7 @@
 					"core:src/lib/terrainSurface.js",
 					"core:src/lib/vr/grip.js",
 					"core:src/lib/vr/radial.js",
-					"core:src/lib/vrRadialMenu.js"
+					"core:src/lib/vr/vrRadialMenu.js"
 				],
 				"terrainLayers": [
 					"core:src/components/menu/inspector/TerrainPaintSection.svelte",
@@ -1740,7 +1740,7 @@
 					"core:src/lib/path/pathObject.js",
 					"core:src/lib/splineEdit.js",
 					"core:src/lib/vr/pointer.js",
-					"core:src/lib/vrHud.js"
+					"core:src/lib/vr/vrHud.js"
 				],
 				"water": [
 					"core:src/components/menu/Inspector.svelte",
@@ -1788,7 +1788,7 @@
 					"core:src/lib/prefabLinks.js",
 					"core:src/lib/prefabs.js",
 					"core:src/lib/sessions.js",
-					"core:src/lib/vrSleeve.js"
+					"core:src/lib/vr/vrSleeve.js"
 				]
 			}
 		},

@@ -2385,7 +2385,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `measure`, `cameraBookmarks`,
   `editorNavigation`, `lightHelpers`.
 - `src/modules/` — core modules (hello = the smallest complete example, button =
-  custom Svelte node UI, pong, vrsleeve = a thin shell over `$lib/vrSleeve` — LOCAL-only, register()
+  custom Svelte node UI, pong, vrsleeve = a thin shell over `$lib/vr/vrSleeve` — LOCAL-only, register()
   just wires the vrControls hook registries, so disabling the module removes
   the sleeve entirely) + `index.js` `coreModules` list; manager enables/disables
   LIVE in both directions (34 R6: core modules unload as completely as user ones).

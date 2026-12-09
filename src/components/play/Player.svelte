@@ -2,7 +2,7 @@
     import { T, useTask } from '@threlte/core'
     import { Vector3 } from 'three'
     // play-diet-195: VRControls (controller rays, grips) is lazy: it mounts once the VR controls are loaded
-    import { vrControlsModule } from '$lib/vrControlsLazy.js'
+    import { vrControlsModule } from '$lib/vr/vrControlsLazy.js'
     import PointerLockControls from './PointerLockControls.svelte'
     import AvatarRig from './AvatarRig.svelte'
     import CharacterStudio from './CharacterStudio.svelte'

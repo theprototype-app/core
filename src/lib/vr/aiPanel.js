@@ -43,8 +43,8 @@ import { aiReady, aiEnabled, aiProviders, aiActiveProvider } from '../ai/provide
 import { sttConfig, sttReady } from '../ai/stt.js';
 import { dictation, startDictation, stopDictation, cancelDictation } from '../ai/sttCapture.js';
 import { replySpeech, speakReplies, ttsHint } from '../ai/aiState.js'; // fw-voice-replies: a leaf (this module is on the play page's boot: no speech code here)
-import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { openVRKeyboard, vrKeyboardTarget } from './vrKeyboard';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from './vrRadialMenu';
 import { registerPanelGroupProvider, registerVRTriggerHooks } from './hooks.js';
 import { hapticPulse } from './haptics.js';
 import { controllerRay } from './pointer.js';

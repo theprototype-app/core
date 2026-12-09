@@ -22,7 +22,7 @@ import { drawAgentPanel, pressResult, hitAt, VR_PANEL_PX, VR_PANEL_M } from './a
 import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel } from './vr/hooks.js';
 import { controllerIndexFor } from './vr/core.js';
 import { hapticPulse } from './vr/haptics.js';
-import { followYaw } from './vrGamePanel';
+import { followYaw } from './vr/vrGamePanel';
 import { actionPressed } from './vr/bindings.js';
 
 const PANEL_DIST = 0.85;

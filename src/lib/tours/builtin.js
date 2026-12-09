@@ -22,7 +22,7 @@ import { showToast } from '../../stores/appStore.js';
 import { coarsePointer } from '../inputDevice';
 import { installFirstWin } from '../onboarding/firstWin.js'; // 76 FW1
 import { arTableActive } from '../arTableState.js';
-import { vrUiStandsDown } from '../vrUiGate.js';
+import { vrUiStandsDown } from '../vr/vrUiGate.js';
 
 export const VR_TOUR = 'vr-welcome';
 export const EDITOR_TOUR = 'editor';

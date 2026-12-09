@@ -11,10 +11,10 @@
 // Scene-root, local, overlay order (vrPanelOverlay) so no wall can cover it.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalScene, globalRenderer } from '../stores/sceneStore';
-import { fpsReading, perfParts, perfStatsShown, TIER_COLORS, TIER_MARKS } from './fpsMeter';
+import { globalScene, globalRenderer } from '../../stores/sceneStore';
+import { fpsReading, perfParts, perfStatsShown, TIER_COLORS, TIER_MARKS } from '../fpsMeter';
 import { PANEL_ORDER } from './vrPanelOverlay';
-import { perfContext } from './perf/perfMarks.js'; // 34 R1: the reporting dot (an import-free leaf)
+import { perfContext } from '../perf/perfMarks.js'; // 34 R1: the reporting dot (an import-free leaf)
 
 const PX_W = 768;
 const PX_H = 72;
@@ -65,7 +65,7 @@ function ensure() {
 }
 
 /** The strip's segments for a reading: text + colour, in draw order. Exported for the suite.
- * @param {import('./fpsMeter').FpsReading} r */
+ * @param {import('../fpsMeter').FpsReading} r */
 export function perfSegments(r) {
 	const p = perfParts(r);
 	/** @type {{text: string, color: string}[]} */

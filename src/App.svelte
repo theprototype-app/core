@@ -163,7 +163,7 @@
   import { startSceneAssets } from '$lib/sceneAssets'
   import { startNetworkQuality } from '$lib/networkQuality'
   import { startAudioDevices } from './lib/audioDevices'
-import { registerVRPatch } from './lib/vrPatch'
+import { registerVRPatch } from './lib/vr/vrPatch'
 import { startMusicToolbox } from './lib/musicToolbox'
   import { startWhatsNew } from '$lib/whatsNew'
   import { startUpdateCheck } from '$lib/updateCheck'

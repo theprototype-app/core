@@ -36,7 +36,7 @@ import {
 	NUDGE_ZERO
 } from './colocation';
 import { registerVRFrameHook } from './vr/hooks.js';
-import { registerVRMenuEntry } from './vrRadialMenu';
+import { registerVRMenuEntry } from './vr/vrRadialMenu';
 import { getInput } from './inputRuntime';
 import { calibrating } from './colocationCalibrate';
 import { safeStorage } from './safeStorage';

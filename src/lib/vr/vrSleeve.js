@@ -1,4 +1,4 @@
-import { parseCheckedObject } from './loadGuard.js';
+import { parseCheckedObject } from '../loadGuard.js';
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
@@ -9,16 +9,16 @@ import {
 	vrMenuHand,
 	vrMenuOpen,
 	vrSnapMode,
-	vrSleeveEnabled, pokeScene } from '../stores/sceneStore';
-import { peers, showToast } from '../stores/appStore';
-import { parkEditOverlays } from './editOverlays';
-import { snapEnabled, snapSettings, dropToSurface } from './snapping';
-import { beginHistoryBatch, endHistoryBatch, recordTransform, recordObjectPresence } from './history';
-import { createGeometry } from './geometries.svelte';
-import { customGeometryBuilders } from './customGeometries';
+	vrSleeveEnabled, pokeScene } from '../../stores/sceneStore';
+import { peers, showToast } from '../../stores/appStore';
+import { parkEditOverlays } from '../editOverlays';
+import { snapEnabled, snapSettings, dropToSurface } from '../snapping';
+import { beginHistoryBatch, endHistoryBatch, recordTransform, recordObjectPresence } from '../history';
+import { createGeometry } from '../geometries.svelte';
+import { customGeometryBuilders } from '../customGeometries';
 // vr-primes-out: from the boot halves, never the vrControls barrel (a static edge to it fetched the whole VR chunk on every page)
-import { controllerIndexFor, axesForSlot } from './vr/core.js';
-import { hapticPulse } from './vr/haptics.js';
+import { controllerIndexFor, axesForSlot } from './core.js';
+import { hapticPulse } from './haptics.js';
 import {
 	registerNavSuppressor,
 	registerPanelGroupProvider,
@@ -26,14 +26,14 @@ import {
 	registerGripHooks,
 	registerGripDropHook,
 	registerVRFrameHook
-} from './vr/hooks.js';
+} from './hooks.js';
 import { vrControlsNow } from './vrControlsLazy.js'; // grabStickAdjust lives in the lazy chunk: a held sleeve item means VR is on
-import { resumeAnimation } from './flowRuntime';
-import { instantiatePrefab } from './prefabs';
-import { idbGet, idbPut } from './idb';
-import { disposeTree } from './disposeTree.js';
-import { motionMs } from './motion';
-import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
+import { resumeAnimation } from '../flowRuntime';
+import { instantiatePrefab } from '../prefabs';
+import { idbGet, idbPut } from '../idb';
+import { disposeTree } from '../disposeTree.js';
+import { motionMs } from '../motion';
+import { objectToJSON } from '../slotGroups.js'; // 105: one serializer for slot groups
 import {
 	GROW_FAR,
 	CONTACT_RANGE,

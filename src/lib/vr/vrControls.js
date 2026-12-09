@@ -9,76 +9,76 @@
 // (the concern files below import them again; a module is evaluated once).
 import 'three';
 import 'svelte/store';
-import '../stores/sceneStore';
+import '../../stores/sceneStore';
 import './vrGrip';
-import './pointGrab';
-import './moduleContent';
+import '../pointGrab';
+import '../moduleContent';
 import './vrPanelOverlay';
-import './moduleWorld';
-import './teleportRules';
-import './dungeonPlay';
-import './playSettings';
-import './hudDocs';
-import './locomotionPolicy';
-import './charController';
-import './playReach';
+import '../moduleWorld';
+import '../teleportRules';
+import '../dungeonPlay';
+import '../playSettings';
+import '../hudDocs';
+import '../locomotionPolicy';
+import '../charController';
+import '../playReach';
 import './vrRadialMenu';
 import './vrPalette';
-import './gameFeel';
-import './fpsMeter';
-import './gameSettings';
-import './gameShell';
-import './comfortVignette';
-import './hapticPatterns';
-import './materialsHandler';
-import './prefabs';
-import './meshEdit';
-import './editSession';
+import '../gameFeel';
+import '../fpsMeter';
+import '../gameSettings';
+import '../gameShell';
+import '../comfortVignette';
+import '../hapticPatterns';
+import '../materialsHandler';
+import '../prefabs';
+import '../meshEdit';
+import '../editSession';
 // 102-boot-diet-2: faceEdit is a lazy chunk now; ITS dependencies keep their place in this order (34 A5:
 // the late joiner's boot is sensitive to it), followed by the boot half that replaced it
-import './lockHeld';
-import '../stores/sceneStore';
-import './editSession';
-import './editSessionState';
-import './triFrame';
-import '../stores/appStore';
-import './history';
-import './meshTopology';
-import './viewPrefs';
-import './canvasRect';
-import './meshBudget';
-import './meshCommit';
-import './editOverlays';
-import './meshToolParams';
-import './proportional';
-import './proportionalRing';
-import './safeStorage';
-import './meshPivot';
-import './keyScope';
-import './faceEditState';
-import './meshGeoApply';
-import './meshSoup';
-import './faceEditLazy';
-import '../stores/appStore';
-import './peerApproval';
-import './history';
-import './snapping';
-import './objectActions';
+import '../lockHeld';
+import '../../stores/sceneStore';
+import '../editSession';
+import '../editSessionState';
+import '../triFrame';
+import '../../stores/appStore';
+import '../history';
+import '../meshTopology';
+import '../viewPrefs';
+import '../canvasRect';
+import '../meshBudget';
+import '../meshCommit';
+import '../editOverlays';
+import '../meshToolParams';
+import '../proportional';
+import '../proportionalRing';
+import '../safeStorage';
+import '../meshPivot';
+import '../keyScope';
+import '../faceEditState';
+import '../meshGeoApply';
+import '../meshSoup';
+import '../faceEditLazy';
+import '../../stores/appStore';
+import '../peerApproval';
+import '../history';
+import '../snapping';
+import '../objectActions';
 import './vrKeyboard';
-import './commandsHandler.svelte';
-import './ping';
-import './lockControl';
-import './inputRuntime';
-import './flowRuntime';
-import './drawMode';
-import './voiceChat';
-import './safeStorage';
-import './helperLayer';
+import '../commandsHandler.svelte';
+import '../ping';
+import '../lockControl';
+import '../inputRuntime';
+import '../flowRuntime';
+import '../drawMode';
+import '../voiceChat';
+import '../safeStorage';
+import '../helperLayer';
 import './vrWindowPoses';
 
 export {
 	initVRControls
-} from './vr/core.js';
+} from './core.js';
 export {
 	updateHoverBox,
 	registerOverlayPanel,
@@ -87,7 +87,7 @@ export {
 	reticlePose,
 	withRayCamera,
 	pointerHandRay
-} from './vr/pointer.js';
+} from './pointer.js';
 export {
 	vrHovered,
 	vrFaceCreateMode,
@@ -134,7 +134,7 @@ export {
 	registerVRWindow,
 	vrWindowIds,
 	windowGroupFor
-} from './vr/panels.js';
+} from './panels.js';
 export {
 	registerNavSuppressor,
 	registerPanelGroupProvider,
@@ -149,9 +149,9 @@ export {
 	registerStickOwner,
 	stickOwned,
 	registerGripHooks
-} from './vr/hooks.js';
+} from './hooks.js';
 // 52 (H): light hand tracking — the precise-tool gate siblings call ("Pick up a controller")
-export { controllerRequired, isTrackedHand, showHandNote } from './vr/handInput.js';
+export { controllerRequired, isTrackedHand, showHandNote } from './handInput.js';
 export {
 	computeMoveOffset,
 	computeTeleportArc,
@@ -173,14 +173,14 @@ export {
 	recenterView,
 	vrJumpHeight,
 	spawnPlayer
-} from './vr/locomotion.js';
-export { seatViewer, unseatViewer, seatedOn, seatDebug } from './vr/seat.js';
+} from './locomotion.js';
+export { seatViewer, unseatViewer, seatedOn, seatDebug } from './seat.js';
 export {
 	hapticPulse,
 	hapticPattern,
 	hapticKnock,
 	hapticDebug
-} from './vr/haptics.js';
+} from './haptics.js';
 export {
 	controllerIndexFor,
 	handSnapshot,
@@ -194,7 +194,7 @@ export {
 	onHandPinchStart,
 	onHandPinchEnd,
 	onInputSourcesChange
-} from './vr/input.js';
+} from './input.js';
 export {
 	vrGrabbedUuid,
 	vrGrabbedUuids,
@@ -215,7 +215,7 @@ export {
 	lastGripRefusalDebug,
 	rigidGrabPose,
 	grabStickAdjust
-} from './vr/grip.js';
+} from './grip.js';
 export {
 	boxSelectStart,
 	selectObjectsInBox,
@@ -233,7 +233,7 @@ export {
 	updateStretchSliderDrag,
 	endStretchSliderDrag,
 	stretchSliderAxis
-} from './vr/tools.js';
+} from './tools.js';
 export {
 	raycastMenu,
 	radialStickSelection,
@@ -242,11 +242,11 @@ export {
 	firePingIfArmed,
 	pointerHandIndex,
 	pingPointFromRay
-} from './vr/radial.js';
+} from './radial.js';
 export {
 	vrNavigationSuppressed,
 	updateVRControls
-} from './vr/frame.js';
+} from './frame.js';
 export {
 	sceneIsGame,
 	modeHand,
@@ -255,9 +255,9 @@ export {
 	vrModeLabelDebug,
 	requestVRPlayHere,
 	vrPlayHereDebug
-} from './vr/modes.js';
+} from './modes.js';
 // play-diet-195: the phone AR table's per-frame placement (Scene reads it through the loaded namespace)
-export { tickArTable } from './arTable';
+export { tickArTable } from '../arTable';
 
 // play-diet-195: this module is the VR chunk; it publishes itself on load so Scene's XR handlers arm whichever
 // path loaded it (vrControlsLazy.loadVRControls, the AR table entry, a lazy VR panel)

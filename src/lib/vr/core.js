@@ -1,5 +1,5 @@
 // VR controls — the shared base: the renderer handle, button edge state, the shared raycaster and temporaries, initVRControls.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalCamera } from '../../stores/sceneStore';

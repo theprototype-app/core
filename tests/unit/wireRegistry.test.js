@@ -48,7 +48,7 @@ describe('wire registry', () => {
 		const differs = [];
 		for (const type of Object.keys(base)) {
 			for (const column of Object.keys(base[type])) {
-				if (column === 'validator') continue; // NET-02, its own test below
+				if (column === 'validator') continue; // NET-02: tests/unit/wireValidateCoverage.test.js
 				if (now[type][column] !== base[type][column]) differs.push(`${type}.${column}: ${base[type][column]} -> ${now[type][column]}`);
 			}
 		}

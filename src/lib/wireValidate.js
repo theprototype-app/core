@@ -10,11 +10,13 @@
 // A ZERO-IMPORT LEAF, so the dispatcher can validate before touching any applier, and so
 // this is unit-testable with no browser, no peer and no scene.
 //
-// THE RULE THAT KEEPS IT ADDITIVE: an ABSENT entry means ALLOW. A peer one release ahead
-// sends types this table has never heard of, and the correct answer to "I do not know
-// this message" is to pass it to a dispatcher that counts it as unknown — never to
-// reject it on shape. So this table only ever describes types we DO know, and a new
-// message type needs no entry to work.
+// THE RULE THAT KEEPS IT ADDITIVE: a type this build DOES NOT KNOW means ALLOW. A peer one release
+// ahead sends types this table has never heard of, and the correct answer to "I do not know
+// this message" is to pass it to a dispatcher that counts it as unknown, never to reject it on
+// shape. 2.0 NET-02: that allowance is for unknown types only. Every type the wire registry
+// dispatches (src/lib/wire/registry.js, rows with no `layer`) carries an entry here, and a
+// registered type with no entry is REFUSED, so a new message type needs its row, its shape test
+// and its applier together (tests/unit/wireRegistry.test.js fails when one is missing).
 //
 // NaN IS THE OTHER HALF. A non-finite transform is worse than a malformed one: it applies
 // cleanly, poisons the object's matrix, and from there every consumer that measures the
@@ -31,6 +33,8 @@ import { objectJsonVerdict, materialSetVerdict } from './sceneSchema.js';
 import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 // 102 M6: the live mesh-paint stroke's shape (a zero-import leaf)
 import { validMeshPaint } from './meshPaintWire.js';
+// NET-02: which types the dispatcher applies (the registry imports nothing)
+import { dispatchedTypes } from './wire/registry.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -791,16 +795,164 @@ export const VALIDATORS = {
 			return isUuid(d.uuid) && (v === null || (!!v && typeof v === 'object' && !isArray(v)));
 		}
 		return true;
-	}
+	},
+
+	// ── 2.0 NET-02: every dispatched type carries a shape test ─────────────────────────────────
+	// The 90 below had none. Each is SHALLOW on purpose: it refuses only a field whose TYPE the
+	// applier cannot take (an object where it reads a string, a missing record it dereferences),
+	// never a value a real sender of any release sends. The appliers keep their own cleaning.
+
+	// a pull ("send me your X"): `sender` is rewritten to the link's own id after this check
+	getchat: isPull,
+	getjoints: isPull,
+	getanim: isPull,
+	getroomanchor: isPull,
+	getproject: isPull,
+	getscenepost: isPull,
+	getscenebake: isPull,
+	gettransport: isPull,
+	getpatch: isPull,
+	getshadergraphs: isPull,
+	gethuds: isPull,
+	getseqs: isPull,
+	gettpchats: isPull,
+	gethudvalues: isPull,
+	getgame: isPull,
+	getunderlays: isPull,
+	getkitentities: isPull,
+	getnodedefs: isPull,
+	gettriggers: isPull,
+	getmodulestate: isPull,
+	getannotations: isPull,
+	getobjects: (d) => isPull(d) && optNum(d.count),
+	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
+	getasset: (d) => isPull(d) && optKey(d.hash),
+	clockping: (d) => Number.isFinite(d.t0) && optStr(d.sender, PEER_ID_MAX),
+	clockpong: (d) => Number.isFinite(d.t0) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && optStr(d.sender, PEER_ID_MAX),
+
+	// the link itself
+	cloud: () => true, // the cloud plugin owns its payload; its handler runs in a try/catch
+	relink: () => true, // carries nothing
+	sceneadopt: (d) => optStr(d.name, 512) && optStr(d.hash, 256) && optStr(d.peerId, PEER_ID_MAX) && optNum(d.at),
+	fastchan: (d) => optNum(d.v),
+	ratelimited: (d) => optStr(d.kind, 16),
+	joinresult: (d) => optStr(d.result, 32),
+	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && optNum(d.wb) && optNum(d.fc),
+	module: (d) => typeof d.moduleId === 'string' && d.moduleId.length <= 128 && !(d.moduleId in {}),
+	modulestate: (d) => optRecord(d.states),
+	sceneaccess: (d) => optStr(d.op, 32) && optStr(d.peerId, PEER_ID_MAX),
+	sessionproposal: (d) => optStr(d.pid, 128) && optStr(d.from, PEER_ID_MAX),
+	sessionanswer: (d) => optStr(d.pid, 128) && optStr(d.from, PEER_ID_MAX) && (d.peers === undefined || d.peers === null || isArray(d.peers)),
+	info: (d) => typeof d.message === 'string' && d.message.length <= CHAT_TEXT_MAX,
+
+	// who is here and what they hold
+	handmodel: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.hash, 256),
+	campreview: (d) => optStr(d.peerId, PEER_ID_MAX) && optKey(d.uuid),
+	colocated: (d) => optStr(d.peerId, PEER_ID_MAX),
+	specator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
+	cameraSettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
+	vrhands: (d) => optStr(d.peerId, PEER_ID_MAX) && optObject(d.left) && optObject(d.right),
+	envpresets: (d) => optStr(d.from, PEER_ID_MAX) && (d.presets === undefined || d.presets === null || isArray(d.presets)),
+	lockrequest: (d) => optKey(d.uuid) && optStr(d.from, PEER_ID_MAX),
+	lockdenied: (d) => optKey(d.uuid) && optStr(d.to, PEER_ID_MAX),
+	flowcursor: (d) => optKey(d.id) && optNum(d.x) && optNum(d.y),
+
+	// objects
+	create: (d) => isCommand(d.command) && optKey(d.uuid),
+	light: (d) => isCommand(d.command) && optKey(d.uuid),
+	color: (d) => optKey(d.uuid) && (d.color === undefined || d.color === null || typeof d.color === 'string' || typeof d.color === 'number') && optNum(d.near) && optNum(d.far),
+	lighttarget: (d) => optKey(d.uuid) && (d.pos === undefined || isVec3(d.pos)),
+	objectfile: (d) => optKey(d.uuid) && optStr(d.name, 1024),
+	splineedit: (d) => optKey(d.uuid) && optRecord(d.spline),
+	particleburst: (d) => optKey(d.uuid) && optNum(d.t),
+	devicenote: (d) => isUuid(d.uuid),
+	jointcreate: (d) => optRecord(d.joint),
+	jointdelete: (d) => optKey(d.id),
+	animdata: (d) => optKey(d.uuid) && optRecord(d.anim),
+	animplay: (d) => optKey(d.uuid) && optNum(d.changedAt),
+	animations: (d) => optRecord(d.sets) && optRecord(d.animations) && optRecord(d.playback),
+
+	// live strokes
+	drawlive: (d) => optKey(d.id) && (d.points === undefined || isArray(d.points)),
+	drawend: (d) => optKey(d.id),
+	uvpaint: (d) => optKey(d.id) && optKey(d.uuid) && optNum(d.slot) && (d.seg === undefined || d.seg === null || isArray(d.seg)),
+	uvpaintend: (d) => optKey(d.id),
+
+	// scene-wide records (each applier normalizes its own record; a stamp must be a number)
+	music: (d) => optNum(d.changedAt) && optStr(d.hash, 256) && optStr(d.name, 1024),
+	soundedits: (d) => optObject(d.edits),
+	scenephysics: (d) => optNum(d.changedAt),
+	roomanchor: (d) => optNum(d.at),
+	scenepost: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	transport: (d) => optNum(d.changedAt),
+	patch: (d) => optNum(d.changedAt),
+	game: (d) => optNum(d.changedAt),
+	shadergraph: (d) => optStr(d.key, 1024) && optRecord(d.doc),
+	shadergraphdelete: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	shadergraphs: (d) => optRecord(d.graphs),
+	hud: (d) => optStr(d.key, 1024) && optRecord(d.doc),
+	huddelete: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	huds: (d) => optRecord(d.huds),
+	hudvalue: (d) => optKey(d.id),
+	hudvalues: (d) => optRecord(d.values),
+	annotation: (d) => optStr(d.op, 16) && !!d.annotation && typeof d.annotation === 'object' && !isArray(d.annotation),
+
+	// logic
+	graphcreate: (d) => optKey(d.uuid),
+	graphdelete: (d) => optKey(d.uuid),
+	nodedef: (d) => !!d.def && typeof d.def === 'object' && !isArray(d.def) && (typeof d.def.id === 'string' || typeof d.def.id === 'number'),
+	nodedefdelete: (d) => optKey(d.id),
+	nodemove: (d) => optKey(d.id) && optKey(d.graphId) && optRecord(d.position),
+
+	// files
+	assetmissing: (d) => optKey(d.hash),
+	assetthumb: (d) => optKey(d.hash) && (d.thumb === undefined || d.thumb === null || typeof d.thumb === 'string')
 };
+
+// NET-02 helpers (function declarations: the table above reads them)
+/** the longest peer id a field may carry (a broker id is far shorter) */
+const PEER_ID_MAX = 256;
+/** absent, or a string no longer than `max` @param {unknown} v @param {number} max */
+function optStr(v, max) {
+	return v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+}
+/** absent, or a number that is not NaN (a stamp that is NaN would win every later comparison) @param {unknown} v */
+function optNum(v) {
+	return v === undefined || v === null || (typeof v === 'number' && !Number.isNaN(v));
+}
+/** absent, or an id: a string of at most 256, or a finite number @param {unknown} v */
+function optKey(v) {
+	return v === undefined || v === null || (typeof v === 'string' && v.length <= 256) || (typeof v === 'number' && Number.isFinite(v));
+}
+/** absent, or a plain record (never a list) @param {unknown} v */
+function optRecord(v) {
+	return v === undefined || v === null || (typeof v === 'object' && !Array.isArray(v));
+}
+/** absent, or any object (a record or a list) @param {unknown} v */
+function optObject(v) {
+	return v === undefined || v === null || typeof v === 'object';
+}
+/** a pull names who asks, or nobody (the dispatcher writes the link's own id over it) @param {any} d */
+function isPull(d) {
+	return optStr(d.sender, PEER_ID_MAX);
+}
+/** a `create` / `light` command line: "<verb> <kind> ...", the applier reads its second word @param {unknown} v */
+function isCommand(v) {
+	return typeof v === 'string' && v.length <= 4000 && typeof v.split(' ')[1] === 'string';
+}
+
+/** the types the dispatcher applies (registry rows with no `layer`) */
+const DISPATCHED = new Set(dispatchedTypes());
 
 /**
  * @param {any} data a message already known to be a non-null object with a `type`
  * @returns {boolean} true when it is safe to hand to the appliers
  */
 export function validateWireMessage(data) {
-	const check = VALIDATORS[data.type];
-	if (!check) return true; // unknown to this table = a newer peer's type = allow
+	const check = Object.hasOwn(VALIDATORS, data.type) ? VALIDATORS[data.type] : null;
+	// no shape test: a type this build does not know (a newer peer's) is allowed; a type the registry
+	// dispatches is refused (NET-02: tests/unit/wireRegistry.test.js keeps that branch unreachable)
+	if (!check) return !DISPATCHED.has(data.type);
 	try {
 		return !!check(data);
 	} catch {

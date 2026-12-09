@@ -1008,6 +1008,7 @@
 		"late-joiner-slots": 104,
 		"late-joiner-tavern": 120,
 		"layout": 58,
+		"layout-sidebar-restore": 90,
 		"layout-matrix": 608,
 		"lazy-ui-held": 60,
 		"levels-export": 300,

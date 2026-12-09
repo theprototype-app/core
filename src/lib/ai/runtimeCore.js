@@ -426,7 +426,7 @@ export function explainNode(w, id) {
 				const last = fired.sort((a, b) => stampAge(/** @type {any} */ (a.t).lastT, w.now ?? 0) - stampAge(/** @type {any} */ (b.t).lastT, w.now ?? 0))[0];
 				if (!rt.lastFired && w.isAction(n.type)) why.push(nodeName(last.s) + ' fired ' + r1(stampAge(/** @type {any} */ (last.t).lastT, w.now ?? 0)) + ' s ago but ' + name + ' did not run: check the nodes between them (a Latch that is set, a Once already spent, a Select on the other branch).');
 			}
-		} else if (!own.length && (w.isAction(n.type) || ix.into(n.id).length)) why.push('No event source upstream: ' + name + ' runs only when a source (On Click, On Enter, a key …) wired into it fires. Firing an action node directly does nothing.');
+		} else if (!own.length && (w.isAction(n.type) || (ix.into(n.id).length && w.inputsOf(n.type).some((i) => i.type === 'event')))) why.push('No event source upstream: ' + name + ' runs only when a source (On Click, On Enter, a key …) wired into it fires. Firing an action node directly does nothing.');
 		else if (!own.length) why.push(name + ' is a value node: it is evaluated every frame, it does not fire.');
 	}
 	const upstream = ix.into(id).map((e) => ({ from: e.source, name: nodeName(ix.byId.get(e.source)), handle: e.targetHandle ?? undefined }));

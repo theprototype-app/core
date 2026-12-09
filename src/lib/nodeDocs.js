@@ -100,7 +100,7 @@ export const NODE_DOCS = {
 	loop: "Sweeps a number from one value to another over time, repeating - a ready-made animation ramp.",
 	timer: "A delay line: outputs its input as it was a set number of seconds ago.",
 	distance: "Measures the live distance between two things in the scene.",
-	proximity: "True while two things are within a radius of each other - a distance sensor with the threshold built in. Set to: player to measure from object a to YOUR player (each peer reads its own player).",
+	proximity: "True while two things are within a radius of each other - a distance sensor with the threshold built in. Set to: player to measure from object a to YOUR player (each peer reads its own player). Leave a unwired in an object's own graph to measure from that object.",
 	camerarig: "Moves a camera object: it follows the target at an offset and/or turns to look at it, with damping (seconds of lag). Wire it into an Object Selector that picks a camera. It never moves the editor view or another player's view - look through the camera (Set Active Camera) to see it.",
 	follow2d: "The 2D camera: moves a camera object in x and y after the target, with a dead zone (the target moves freely inside it), damping (seconds of lag), an offset and optional bounds that keep the view inside the level; its depth (z) never changes. Wire it into an Object Selector that picks a camera, and look through that camera (Set Active Camera). Each player's view follows on its own.",
 	lookat: "Keeps the connected object facing a target - another object or a fixed point - every frame.",

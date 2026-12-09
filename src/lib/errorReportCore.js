@@ -202,10 +202,12 @@ export function deviceClassOf(d) {
 /**
  * Where a page is served: the production host, a preview deployment or a developer's machine.
  * Staff look at production by default; previews are counted apart so a release candidate's
- * errors never read as the live app's. Pure.
- * @param {string} hostname @returns {'prod' | 'preview' | 'dev'}
+ * errors never read as the live app's. A browser driven by automation (`navigator.webdriver`)
+ * is a test run wherever it is pointed, the production host included: 'dev'. Pure.
+ * @param {string} hostname @param {boolean} [automated] @returns {'prod' | 'preview' | 'dev'}
  */
-export function envOf(hostname) {
+export function envOf(hostname, automated) {
+	if (automated === true) return 'dev';
 	const h = String(hostname || '').toLowerCase();
 	if (h === 'theprototype.app' || h === 'www.theprototype.app' || h === 'theprototype.pages.dev') return 'prod';
 	if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.local') || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return 'dev';
@@ -302,14 +304,15 @@ export function safeReasonJson(value) {
  * keeps its message and stack; with no stack its constructor name leads the message, so a
  * minified `Ma` is at least a class to look for. Anything else is named by type + constructor
  * with a safe JSON of its contents (the opaque iPad report "Ma" said nothing else). Pure.
- * @param {any} reason @returns {{message: string, stack?: string}}
+ * An Error whose message says nothing also keeps its `name` for `buildReport` (see `opaqueMessage`).
+ * @param {any} reason @returns {{message: string, stack?: string, name?: string}}
  */
 export function describeReason(reason) {
 	const isErrorLike = reason instanceof Error || (reason && typeof reason === 'object' && typeof reason.message === 'string' && ('stack' in reason || 'name' in reason));
 	if (isErrorLike) {
 		const message = String(reason.message ?? '');
 		const stack = typeof reason.stack === 'string' && reason.stack ? reason.stack : undefined;
-		if (stack) return { message, stack };
+		if (stack) return opaqueMessage(message) ? { message, stack, name: String(reason.name || ctorName(reason)).slice(0, 40) } : { message, stack };
 		const ctor = ctorName(reason) || String(reason.name ?? '');
 		return { message: ctor && !message.startsWith(ctor) ? ctor + ': ' + message : message };
 	}
@@ -322,16 +325,23 @@ export function describeReason(reason) {
 	return { message: 'Non-Error rejection (' + ctor + ')' + (json ? ': ' + json : '') };
 }
 
+/** a message that names nothing: empty, or a minified identifier of one to three characters ("Na", "Ma: ") @param {string} message */
+export function opaqueMessage(message) {
+	return /^\s*(?:[A-Za-z_$][\w$]{0,2})?\s*:?\s*$/.test(String(message ?? ''));
+}
+
 /**
  * Build one report from what was caught. Returns null when it is not ours to report (noise,
  * another origin's error with none of our frames). Pure.
- * @param {{kind: string, message: string, stack?: string, filename?: string}} caught
+ * @param {{kind: string, message: string, stack?: string, filename?: string, name?: string}} caught
  * @param {{origin: string, release: string, build: string, device: string, browser: string, os: string, gpu: string, area: string, env: string}} ctx
  */
 export function buildReport(caught, ctx) {
 	let kind = ERROR_KINDS.includes(/** @type {any} */ (caught.kind)) ? caught.kind : 'error';
 	const raw = String(caught.message ?? '');
-	if ((kind === 'error' || kind === 'rejection') && ignoredMessage(raw)) return null;
+	// a named error with an empty message is still ours when one of our frames threw it (named below)
+	const blank = !raw.trim() && !!caught.name && ownFrames(caught.stack, ctx.origin).length > 0;
+	if ((kind === 'error' || kind === 'rejection') && ignoredMessage(blank ? String(caught.name) : raw)) return null;
 	if ((kind === 'error' || kind === 'rejection') && looksLikeOom(raw)) kind = 'oom';
 	const webglCreate = (kind === 'error' || kind === 'rejection' || kind === 'webgl') && WEBGL_CREATE_RE.test(raw);
 	if (webglCreate) kind = 'webgl';
@@ -340,7 +350,15 @@ export function buildReport(caught, ctx) {
 	if (kind === 'error' && !frames.length && caught.filename && ctx.origin && !String(caught.filename).startsWith(ctx.origin)) return null;
 	// 54i aa: every stale-chunk failure is one report, whichever chunk and call site
 	const chunkLoad = (kind === 'error' || kind === 'rejection') && CHUNK_LOAD_RE.test(raw);
-	const msg = webglCreate ? WEBGL_CREATE_MSG : chunkLoad ? CHUNK_LOAD_MSG : scrubMessage(raw) || kind;
+	let msg = webglCreate ? WEBGL_CREATE_MSG : chunkLoad ? CHUNK_LOAD_MSG : scrubMessage(raw) || kind;
+	// an opaque message carries the error's name and our first frame, so the report can be placed
+	if ((kind === 'error' || kind === 'rejection') && opaqueMessage(raw)) {
+		const name = scrubMessage(String(caught.name ?? ''));
+		const said = raw.trim().replace(/\s*:$/, '');
+		const at = (frames[0] || '').replace(/:\d+$/, '');
+		const head = [name, said].filter((part, i, all) => part && all.indexOf(part) === i).join(': ') || kind;
+		msg = (at ? head + ' at ' + at : head).slice(0, MAX_MESSAGE);
+	}
 	const report = {
 		v: 1,
 		kind,

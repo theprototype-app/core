@@ -8,6 +8,7 @@ import {
 	envOf,
 	releaseLabel,
 	buildReport,
+	describeReason,
 	ignoredMessage,
 	looksLikeOom,
 	MAX_REPORT_BYTES,
@@ -99,6 +100,10 @@ describe('browserOf / deviceClassOf / envOf', () => {
 	});
 	it('tells production from previews and dev', () => {
 		expect(envOf('theprototype.app')).toBe('prod');
+		// a test run through a tunnel to the production host is not a person's error
+		expect(envOf('theprototype.app', true)).toBe('dev');
+		expect(envOf('preview-1-39.theprototype.pages.dev', true)).toBe('dev');
+		expect(envOf('theprototype.app', false)).toBe('prod');
 		expect(envOf('theprototype.pages.dev')).toBe('prod');
 		expect(envOf('preview-1-39.theprototype.pages.dev')).toBe('preview');
 		expect(envOf('localhost')).toBe('dev');
@@ -165,5 +170,26 @@ describe('49 J3 — bare hostnames and the preview release label', () => {
 			const label = releaseLabel('1.39.0', host);
 			expect(WORKER_RELEASE.test(label), `${host} -> ${label}`).toBe(true);
 		}
+	});
+});
+
+describe('an opaque message carries the name and the first own frame', () => {
+	const origin = 'https://theprototype.app';
+	const ctx = { origin, release: '1.0.0', build: 'abc', device: 'desktop', browser: 'chrome 1', os: 'linux', gpu: 'webgl2', area: 'edit', env: 'prod' };
+	const stack = 'Error: Na\n    at x (https://theprototype.app/_app/immutable/a.js:3:41)\n    at y (https://theprototype.app/_app/immutable/b.js:9:2)';
+	it('a minified two letter message', () => {
+		const r = buildReport({ kind: 'error', ...describeReason(Object.assign(new Error('Na'), { stack })) }, ctx);
+		expect(r?.msg).toMatch(/^Error: Na at .*\/_app\/immutable\/a\.js:3$/);
+	});
+	it('an empty message', () => {
+		const r = buildReport({ kind: 'rejection', ...describeReason(Object.assign(new TypeError(''), { stack })) }, ctx);
+		expect(r?.msg).toMatch(/^TypeError at .*a\.js:3$/);
+	});
+	it('no stack: the name alone, no invented frame', () => {
+		expect(buildReport({ kind: 'rejection', message: 'Na: ' }, ctx)?.msg).toBe('Na');
+	});
+	it('a message that says something is left as it is', () => {
+		const r = buildReport({ kind: 'error', ...describeReason(Object.assign(new Error('boom here'), { stack })) }, ctx);
+		expect(r?.msg).toBe('boom here');
 	});
 });

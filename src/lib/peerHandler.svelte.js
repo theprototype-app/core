@@ -237,6 +237,8 @@ export function createPeer() {
 // mesh formation shredded itself above ~5 peers.
 /** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
 const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
+// uv-peer-latency: a remote's uvpaint stroke, likewise (a re-import per segment cost 1.2-2.0 s on a busy peer: lazyOnce.js)
+const uvEditorLazy = lazyOnce(() => import('$lib/uvEditor'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -2355,11 +2357,12 @@ export class PeerConnection {
 						receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges, data.normals);
 					}
 				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
-					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
-					// below: one import() promise, so the stroke's messages apply in the order they came)
+					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (one load, so the
+					// stroke's messages apply in the order they came)
 					const kind = data.type;
 					// a failed load is a wire error (claude:9 on #822): a peer whose strokes never land shows in diagnostics
-					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch((e) => noteWireError(conn.peer, 'lazy:' + kind, e));
+					// uv-peer-latency: kept once loaded, so a segment draws in the task it arrived in (lazyOnce.js)
+					uvEditorLazy((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data)), (e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
 					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
 					const kind = data.type;

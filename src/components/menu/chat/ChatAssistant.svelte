@@ -172,7 +172,7 @@
 		if (agentId) {
 			if ((!text && !pending.length) || !agentRow || agentMuted) return;
 			if (!sendToAgent(text, { agentId, images: pending })) {
-				showToast('Not connected — your message was not sent.');
+				showToast('Not connected. Your message was not sent.');
 				return;
 			}
 			prompt = '';
@@ -686,7 +686,7 @@
 					? 'Stop and type what was said'
 					: $voiceReady
 						? 'Voice typing'
-						: 'Voice typing needs a voice typing server — set one up in Settings ▸ AI'}
+						: 'Voice typing needs a voice typing server. Set one up in Settings ▸ AI'}
 				disabled={!hfOn && (inputDisabled || $dictation.state === 'transcribing')}
 				onclick={toggleMic}
 			>
@@ -710,7 +710,7 @@
 		</div>
 		{#if agentId && amViewer}
 			<!-- 56 C5: a viewer can ask; the agent will not change the scene for them -->
-			<p id="ai-viewer-hint" class="ai-hint mt-1">You can ask — the agent won’t change the scene for a viewer.</p>
+			<p id="ai-viewer-hint" class="ai-hint mt-1">You can ask, but the agent won’t change the scene for a viewer.</p>
 		{/if}
 	</div>
 </div>

@@ -481,7 +481,7 @@
 	});
 	const agentsLabel = $derived(
 		($sessionPeople.agentCount === 1 ? '1 AI connected' : $sessionPeople.agentCount + ' AI connected') +
-			(agentsListOpen ? ' — close the list' : ' — show who')
+			(agentsListOpen ? ': close the list' : ': show who')
 	);
 	function toggleAgentsList() {
 		tip = null;
@@ -528,7 +528,7 @@
 			if (isLocalVersion && firstRun && !seen) {
 				safeStorage.setItem('localPeerNoticeSeen', '1');
 				showToast(
-					'It looks like you are running a local build of theprototype. Configure a peer signaling server in Settings for reliable connections — the public PeerJS cloud is not recommended for real use.',
+					'It looks like you are running a local build of theprototype. Configure a peer signaling server in Settings for reliable connections. The public PeerJS cloud is not recommended for real use.',
 					[
 						{
 							label: 'Open Settings',
@@ -649,12 +649,12 @@
 
 	function disconnect() {
 		$peers?.leaveSession?.();
-		showToast('Left the session — your local scene is kept.');
+		showToast('Left the session. Your local scene is kept.');
 	}
 
 	const copy = () => {
 		if (displayid === 'Generating...') {
-			showToast('Still connecting to the signaling server — try again in a moment.');
+			showToast('Still connecting to the signaling server. Try again in a moment.');
 			return;
 		}
 		if (!navigator.clipboard) {
@@ -736,7 +736,7 @@
 							id="connect-claude-chip"
 							class="sr-only"
 							data-phase={$connectorState.phase}
-							title={($connectorState.who || 'Claude') + ' uses theprototype through this tab — keep it open. Open the AI assistant to disconnect.'}
+							title={($connectorState.who || 'Claude') + ' uses theprototype through this tab. Keep it open. Open the AI assistant to disconnect.'}
 							>{connectorLine($connectorState)}</span
 						>{/if}</button
 				>
@@ -763,7 +763,7 @@
 				type="button"
 				id="connect-squeeze-dot"
 				class="cx-chip cx-squeeze"
-				title={$connectionStatus.words + ' — tap for the full bar'}
+				title={$connectionStatus.words + ': tap for the full bar'}
 				aria-label={$connectionStatus.words + '. Show the full connection bar'}
 				aria-expanded="false"
 				data-tone={$connectionStatus.tone}
@@ -776,7 +776,7 @@
 					type="button"
 					id="connect-join"
 					class="cx-join"
-					title="Join somebody's session — paste their invite link or type their peer id"
+					title="Join somebody's session: paste their invite link or type their peer id"
 					onclick={() => {
 						peek = true;
 						openDial();
@@ -815,7 +815,7 @@
 				class="cx-invite"
 				class:cx-invite-quiet={inlineDial}
 				class:on={!!$inviteSheet}
-				title="Invite a person or an AI agent — a link that joins without an approval card"
+				title="Invite a person or an AI agent: a link that joins without an approval card"
 				aria-label="Invite a person or an AI agent"
 				aria-expanded={!!$inviteSheet}
 				onclick={() => inviteSheet.set($inviteSheet ? null : 'person')}
@@ -826,7 +826,7 @@
 				type="button"
 				id="connect-join"
 				class="cx-join"
-				title="Join somebody's session — paste their invite link or type their peer id"
+				title="Join somebody's session: paste their invite link or type their peer id"
 				onclick={openDial}><Icon name="log-in" size={16} aria-hidden="true" /><span>Join…</span></button
 			>
 		{/if}
@@ -841,7 +841,7 @@
 				class="hud-cell cx-mic"
 				class:on={$micActive || $pttActive}
 				class:speaking={selfSpeaking}
-				title={$micActive ? 'Microphone on — click to mute' : 'Microphone off — click to talk, or hold V for push-to-talk'}
+				title={$micActive ? 'Microphone on. Click to mute' : 'Microphone off. Click to talk, or hold V for push-to-talk'}
 				aria-label={$micActive ? 'Mute microphone' : 'Unmute microphone'}
 				onclick={() => toggleMic()}
 			>
@@ -860,7 +860,7 @@
 				<input
 					type="text"
 					disabled
-					title="Waiting for approval — the request ends by itself if they do not answer"
+					title="Waiting for approval. The request ends by itself if they do not answer"
 					class="cx-input"
 					value={'Requesting ' +
 						String(pendingOut[0]?.[0] ?? peerIdToConnect ?? '').toUpperCase() +
@@ -954,7 +954,7 @@
 				>
 			{/if}
 			{#if srv?.didFallback}
-				<span class="cx-info-warn" data-testid="connect-info-warn" title="Self-hosted server unreachable — on the public cloud"></span>
+				<span class="cx-info-warn" data-testid="connect-info-warn" title="Self-hosted server unreachable, on the public cloud"></span>
 			{/if}
 		</button>
 

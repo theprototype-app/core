@@ -158,7 +158,7 @@
 				(rows.length === 1 ? ' item will be removed' : ' items will be removed') +
 				' from this device, freeing about ' +
 				fmtBytes(freeable) +
-				'. This cannot be undone, and it only affects this machine — peers keep their own copies.',
+				'. This cannot be undone, and it only affects this machine. Peers keep their own copies.',
 			confirmLabel: 'Reclaim',
 			cancelLabel: 'Keep them'
 		});
@@ -237,8 +237,8 @@
 						<span id="storage-unaccounted-line">
 							The remaining
 							<strong id="storage-unaccounted">{fmtBytes(scan.unaccounted)}</strong>
-							is everything else this origin keeps — cached code, browser bookkeeping and
-							IndexedDB's own overhead — which no list here can clean up.
+							is everything else this origin keeps: cached code, browser bookkeeping and
+							IndexedDB's own overhead, which no list here can clean up.
 							{#if scan.unaccounted < 0}
 								A negative figure means our own measurements add up to more than the browser
 								reports; every number here is an estimate.
@@ -253,7 +253,7 @@
 			{#if !$autosaveEnabled}
 				Autosave is <strong>off</strong>, so nothing here is crash recovery.
 			{:else if $autosaveStatus.lastError}
-				<strong id="storage-autosave-error">Autosave is failing</strong> — the last snapshot
+				<strong id="storage-autosave-error">Autosave is failing</strong>. The last snapshot
 				could not be written, so there is nothing to recover from a crash.
 			{:else}
 				Autosave writes a snapshot
@@ -338,7 +338,7 @@
 								icon="trash-2"
 								onclick={async () => {
 									const freed = await clearAllPackDownloads();
-									showToast('Cleared all pack downloads — freed about ' + fmtBytes(freed) + '. The items stay in their packs.');
+									showToast('Cleared all pack downloads. Freed about ' + fmtBytes(freed) + '. The items stay in their packs.');
 								}}>Clear all pack downloads</Button
 							>
 						</div>

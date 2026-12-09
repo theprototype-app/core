@@ -279,7 +279,7 @@
 		class="tpl-card flex h-full w-full flex-col overflow-hidden rounded-card border border-border bg-surface-2 text-left"
 		data-scene-slug={entry.slug}
 		disabled={$loadingSlug === entry.slug}
-		title={'Load "' + entry.title + '" — replaces the current scene (a backup is stashed first)'}
+		title={'Load "' + entry.title + '": replaces the current scene (a backup is stashed first)'}
 		onclick={() => pickEntry(entry)}
 	>
 		{#if entry.thumbUrl}

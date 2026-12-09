@@ -1509,7 +1509,7 @@
 						<div class="peers-room-head" data-mine={group.mine ? 'true' : null} title={group.title}>
 							<span class="truncate">{group.label}</span>
 							<span class="peers-room-count">({group.users.length})</span>
-							{#if group.mine}<span class="peers-room-mine">— your room</span>{/if}
+							{#if group.mine}<span class="peers-room-mine">(your room)</span>{/if}
 						</div>
 						{#each group.users as user (user[0])}
 							{@render peerRow(user, user[0] === selfId, false)}
@@ -1586,7 +1586,7 @@
 								<div id="peers-older-slots" class="peers-row peers-older-row rounded">
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
 									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see per-slot shaders'}</span></div>
+										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see per-slot shaders'}</span></div>
 									</div>
 								</div>
 							{/if}
@@ -1594,7 +1594,7 @@
 								<div id="peers-older-deform" class="peers-row peers-older-row rounded">
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
 									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see deform changes'}</span></div>
+										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version, so they do not see deform changes'}</span></div>
 									</div>
 								</div>
 							{/if}
@@ -1643,7 +1643,7 @@
 						 roster (83-batch3 finding 1). -->
 					<div class="mt-1 border-t border-border pt-1" id="cross-scene-presence" role="group" aria-labelledby="cross-scene-heading">
 						<h3 id="cross-scene-heading" class="cross-scene-heading px-1.5 pt-1 text-xs font-semibold text-text-2">Public rooms</h3>
-						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join — not part of your session.</p>
+						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join, not part of your session.</p>
 						{#each crossRooms as room (room.id)}
 							<div class="px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-faint">
 								in {room.scene || room.name || 'another scene'}
@@ -1661,13 +1661,13 @@
 									<button
 										class="rounded px-1.5 py-0.5 text-xs text-text-faint"
 										disabled
-										title="In another scene — Watch cannot reach a peer outside your session. Join their room to watch."
+										title="In another scene. Watch cannot reach a peer outside your session. Join their room to watch."
 										>Watch</button
 									>
 									{#if typeof $scenePresence?.invite === 'function'}
 										<button
 											class="cross-scene-invite rounded bg-accent-fill px-1.5 py-0.5 text-xs text-on-accent hover:brightness-110"
-											title="Ask them to join your scene — they get a toast; accepting connects them to your session"
+											title="Ask them to join your scene. They get a toast, and accepting connects them to your session"
 											onclick={() => $scenePresence.invite(m.peerId, room)}>Invite</button
 										>
 									{/if}
@@ -1711,7 +1711,7 @@
 		style:order={900}
 		aria-pressed={$panelsOpen}
 		aria-label={$panelsOpen ? 'Hide the sidebars' : 'Show the sidebars'}
-		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open) — right-click or long-press for more' : 'Show the sidebars — right-click or long-press for more'}
+		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open). Right-click or long-press for more' : 'Show the sidebars. Right-click or long-press for more'}
 		onclick={() => togglePanels()}
 		use:chromeButton={'top.panels'}
 	>

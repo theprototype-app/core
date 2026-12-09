@@ -362,7 +362,7 @@
 	</div>
 	{#snippet footer()}
 		<span class="cp-muted mr-auto text-xs">
-			When storage is full the oldest unpinned checkpoints go first — automatic ones before named ones.
+			When storage is full the oldest unpinned checkpoints go first, automatic ones before named ones.
 		</span>
 		<Button variant="outline" onclick={() => checkpointsOpen.set(false)}>
 			Close

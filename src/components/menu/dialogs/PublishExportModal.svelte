@@ -149,7 +149,7 @@
 					</div>
 				{:else}
 					<div id="publish-oss" class="pe-oss">
-						<p>Publishing — a share link that opens straight into Play, likes, comments and contests — lives on the hosted app at <a href="https://theprototype.app" target="_blank" rel="noopener">theprototype.app</a>.</p>
+						<p>Publishing (a share link that opens straight into Play, likes, comments and contests) lives on the hosted app at <a href="https://theprototype.app" target="_blank" rel="noopener">theprototype.app</a>.</p>
 						<p>The <button type="button" class="pe-link" onclick={() => publishExportTab.set('export')}>Export</button> tab works everywhere: it turns this scene into a zip you can put on itch.io or any static host.</p>
 					</div>
 				{/if}

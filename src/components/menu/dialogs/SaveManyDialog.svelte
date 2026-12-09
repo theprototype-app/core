@@ -53,7 +53,7 @@
 
 <ModalDialog id="save-many-dialog" title="Save which libraries?" bind:open width="sm" desktopWidth="min(460px, 94vw)">
 	<div class="sm-body">
-		<p class="sm-lead">Several libraries are open. Each one saves to its own place — never into another.</p>
+		<p class="sm-lead">Several libraries are open. Each one saves to its own place, never into another.</p>
 		<ul class="sm-list" aria-label="Open libraries">
 			{#each rows as row (row.id)}
 				<li class="sm-row" class:sm-disabled={row.disabled} data-save-row={row.id} data-active={row.active ? 'true' : 'false'}>
@@ -74,10 +74,10 @@
 		{#if $saveManyDialog?.scene && $saveManyDialog?.trigger === 'burger'}
 			<label class="sm-scene" for="save-many-scene">
 				<Checkbox id="save-many-scene" label="Save the open scene first" checked={sceneFirst} disabled={!ownChecked} onchange={(/** @type {boolean} */ v) => (sceneFirst = v)} />
-				<span>"{$saveManyDialog.scene}" has unsaved changes — save it into My Library first</span>
+				<span>"{$saveManyDialog.scene}" has unsaved changes. Save it into My Library first</span>
 			</label>
 		{:else if $saveManyDialog?.scene}
-			<p class="sm-where">"{$saveManyDialog.scene}" has unsaved changes — they are what gets saved.</p>
+			<p class="sm-where">"{$saveManyDialog.scene}" has unsaved changes, and they are what gets saved.</p>
 		{/if}
 		<label class="sm-remember" for="save-many-remember">
 			<Checkbox id="save-many-remember" label="Remember my choice" checked={remember} onchange={(/** @type {boolean} */ v) => (remember = v)} />

@@ -247,7 +247,7 @@
 				id="connect-pin-toggle"
 				class="cxd-rowpin"
 				class:pinned={$connectPinned}
-				title={$connectPinned ? 'Pinned to the top row — click to float it (it goes compact when the row is full)' : 'Floating — click to pin it to the top row'}
+				title={$connectPinned ? 'Pinned to the top row. Click to float it (it goes compact when the row is full)' : 'Floating. Click to pin it to the top row'}
 				aria-label="Pin to top row"
 				aria-pressed={$connectPinned}
 				onclick={() => setConnectPinned()}
@@ -255,7 +255,7 @@
 				<Icon name={$connectPinned ? 'lock' : 'lock-open'} size={16} aria-hidden="true" /><span>{$connectPinned ? 'Pinned' : 'Float'}</span>
 			</button>
 		{/if}
-		<button class="cxd-pin" class:pinned={$connectDrawerPinned} title={$connectDrawerPinned ? 'Unpin (hide tabs when closed)' : 'Pin — keep the tabs visible when closed'} aria-label="Pin drawer" aria-pressed={$connectDrawerPinned} onclick={togglePin}>
+		<button class="cxd-pin" class:pinned={$connectDrawerPinned} title={$connectDrawerPinned ? 'Unpin (hide tabs when closed)' : 'Pin: keep the tabs visible when closed'} aria-label="Pin drawer" aria-pressed={$connectDrawerPinned} onclick={togglePin}>
 			<Icon name="pin" size={16} aria-hidden="true" />
 		</button>
 	</div>
@@ -278,7 +278,7 @@
 				<ul class="cxd-toast-list">
 					{#each $pendingApprovals as a (a.peerId)}
 						<li class="cxd-toast cxd-live" data-kind="request">
-							<div class="cxd-toast-text">Connection request from <span class="cxd-mono">{String(a.peerId).toUpperCase()}</span>{#if a.label}<span class="cxd-knock"> — {a.label}</span>{/if}</div>
+							<div class="cxd-toast-text">Connection request from <span class="cxd-mono">{String(a.peerId).toUpperCase()}</span>{#if a.label}<span class="cxd-knock"> ({a.label})</span>{/if}</div>
 							<div class="cxd-live-actions">
 								{#if $rolesInfo}
 									<button class="cxd-approve" onclick={() => approveRequest(a, null)} title="Approve as viewer">View only</button>
@@ -408,7 +408,7 @@
 			</div>
 			{#if srv.didFallback}
 				<div class="cxd-warn" data-testid="drawer-fallback-warn">
-					<Icon name="triangle-alert" size={16} class="inline-block shrink-0 align-[-2px]" /> Self-hosted server unreachable — using the public PeerJS cloud. Peers must be
+					<Icon name="triangle-alert" size={16} class="inline-block shrink-0 align-[-2px]" /> Self-hosted server unreachable. Using the public PeerJS cloud. Peers must be
 					on the same server to connect (your copied invite links carry it).
 				</div>
 			{/if}

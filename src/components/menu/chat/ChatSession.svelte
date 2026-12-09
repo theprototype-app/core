@@ -26,12 +26,12 @@
 	let unread = $state(0);
 
 	const COMMANDS = [
-		{ cmd: '/create', help: 'add a primitive — /create box | sphere | cylinder …' },
-		{ cmd: '/light', help: 'add a light — /light ambient | directional | hemisphere | point' },
-		{ cmd: '/group', help: 'create a group — /group <name>' },
-		{ cmd: '/clear', help: 'remove an object or everything — /clear <uuid> | all' },
-		{ cmd: '/select', help: 'select an object — /select <uuid>' },
-		{ cmd: '/transform', help: 'gizmo mode — /transform translate | rotate | scale' },
+		{ cmd: '/create', help: 'add a primitive: /create box | sphere | cylinder …' },
+		{ cmd: '/light', help: 'add a light: /light ambient | directional | hemisphere | point' },
+		{ cmd: '/group', help: 'create a group: /group <name>' },
+		{ cmd: '/clear', help: 'remove an object or everything: /clear <uuid> | all' },
+		{ cmd: '/select', help: 'select an object: /select <uuid>' },
+		{ cmd: '/transform', help: 'gizmo mode: /transform translate | rotate | scale' },
 		{ cmd: '/grid', help: 'toggle the ground grid' },
 		{ cmd: '/list', help: 'list scene objects here' }
 	];
@@ -223,7 +223,7 @@
 					id="message"
 					class="tp-field flex-1"
 					aria-label="Message the session"
-					placeholder="Message — / for commands, @ for people, : for emoji"
+					placeholder="Message (/ for commands, @ for people, : for emoji)"
 					bind:value={message}
 					onkeydown={(e) => {
 						// Tab takes the first suggestion (an @name or an emoji)

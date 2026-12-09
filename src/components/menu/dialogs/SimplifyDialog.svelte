@@ -126,7 +126,7 @@
 		<div class="flex justify-end gap-2">
 			<UiButton id="simplify-cancel" size="sm" variant="ghost" title="Close without changing anything (Esc)" onclick={close}>Cancel</UiButton>
 			<UiButton id="simplify-preview" size="sm" variant="outline" icon="eye" disabled={busy || !action} title="Show the result on the object, only on your screen (P)" onclick={doPreview}>Preview</UiButton>
-			<UiButton id="simplify-apply" size="sm" variant="primary" icon="check" disabled={busy || !action} title="Simplify for everyone — one undo step (Enter)" onclick={doApply}>{busy ? 'Working…' : 'Apply'}</UiButton>
+			<UiButton id="simplify-apply" size="sm" variant="primary" icon="check" disabled={busy || !action} title="Simplify for everyone (one undo step, Enter)" onclick={doApply}>{busy ? 'Working…' : 'Apply'}</UiButton>
 		</div>
 	</div>
 </ModalDialog>

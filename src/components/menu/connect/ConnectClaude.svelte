@@ -205,11 +205,11 @@
 			</p>
 			{#if s.phase === 'connected' && $gamesTip}
 				<p class="cc-hint cc-new" id="connect-claude-tip" role="note">
-					New in 1.60: ask {s.who || 'the AI app'} for hills with a forest and a lake, a campfire that crackles, a race HUD, a night sky with fog — or “check my game”.
+					New in 1.60: ask {s.who || 'the AI app'} for hills with a forest and a lake, a campfire that crackles, a race HUD, a night sky with fog, or “check my game”.
 				</p>
 			{:else if s.phase === 'connected' && $shapesTip}
 				<p class="cc-hint cc-new" id="connect-claude-tip" role="note">
-					New: ask {s.who || 'the AI app'} for a curvy vase, a handrail or a star-shaped sign, a wood or glass look — or say “undo that”.
+					New: ask {s.who || 'the AI app'} for a curvy vase, a handrail or a star-shaped sign, a wood or glass look, or say “undo that”.
 				</p>
 			{/if}
 		{/if}

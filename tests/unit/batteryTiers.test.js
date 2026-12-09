@@ -169,3 +169,22 @@ describe('battery-tiers: the next release gate', () => {
 		expect(releaseCheck(rows).pop()).toMatch(/^WIDEN TIER 1: tier 2 found 2 real bugs/);
 	});
 });
+
+// TEST-11: tier 1 is picked by tests/e2e/coverage-map.json, and every battery suite the map does not know falls into
+// tier 1 whatever changed. The map was made at v1.44.0; 535 of 985 suites are unmapped at v1.97.0. This is a RATCHET
+// until the map is regenerated from a full coverage battery: the share may not grow. The commit that regenerates the
+// map lowers UNMAPPED_MAX to 0.10, and from then on a red here means "regenerate the map" (battery-desk.cjs map build).
+const UNMAPPED_MAX = 0.56;
+describe('battery-tiers: the committed coverage map knows the battery (TEST-11)', () => {
+	const map = require('../../tests/e2e/coverage-map.json');
+	const suites = Object.keys(battery.suites);
+	it('the share of battery suites with no map entry stays under the limit', () => {
+		const unmapped = suites.filter((n) => !(n in map.suites));
+		expect(unmapped.length / suites.length, `${unmapped.length} of ${suites.length} battery suites have no coverage-map entry`).toBeLessThanOrEqual(UNMAPPED_MAX);
+	});
+	it('the map names almost no suite the battery no longer has', () => {
+		const mapped = Object.keys(map.suites);
+		const gone = mapped.filter((n) => !(n in battery.suites));
+		expect(gone.length / mapped.length, `map entries without a battery suite: ${gone.join(' ')}`).toBeLessThanOrEqual(0.05);
+	});
+});

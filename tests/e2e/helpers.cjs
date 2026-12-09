@@ -1911,4 +1911,10 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+/** wait `ms` in the runner (20-test-tidy: 33 suites carried this line as `sleep` or `nap`) @param {number} ms */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** run `fn` in the page (20-test-tidy: 34 suites carried this line as `S`) @param {any} page @param {any} fn @param {any} [arg] */
+const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
+
+module.exports = { t, sleep, pageEval, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

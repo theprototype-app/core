@@ -44,7 +44,7 @@ const shapeOn = (page, uuid) =>
 	page.evaluate(
 		(uuid) =>
 			new Promise((resolve) => {
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g?.getObjectByProperty('uuid', uuid);
 					if (!o) return resolve(null);
 					const p = o.userData.geometryParams?.params;
@@ -52,7 +52,7 @@ const shapeOn = (page, uuid) =>
 					resolve({
 						nodes: (p?.paths ?? []).reduce((n, s) => n + (s.nodes?.length ?? 0), 0),
 						fill: p?.fill,
-						area: p ? window.__stores.vectorBoolean.recordArea(p) : 0,
+						area: p ? window.__tp.test.v1.vectorBoolean.recordArea(p) : 0,
 						verts: attrs.position?.count ?? 0,
 						longestArray: Math.max(0, ...Object.values(attrs).map((a) => a.array.length), o.geometry?.index?.array.length ?? 0),
 						scale: o.scale.toArray()
@@ -64,7 +64,7 @@ const shapeOn = (page, uuid) =>
 const OVERFLOW = /Maximum call stack|RangeError|binarypack|too much recursion/i;
 const problems = async (peer) => {
 	const wire = await peer.page.evaluate(() => {
-		const w = window.__stores.wireErrors;
+		const w = window.__tp.test.v1.wireErrors;
 		// a reload closes links (ice-* / conn-error): churn, not a lost message — every other row is a failed or dropped message
 		return w ? w.wireErrors().filter((r) => !/^ice-|^conn-error$/.test(r.type)).map((r) => `${r.type}:${r.sample}`) : ['no wireErrors hook'];
 	});
@@ -82,7 +82,7 @@ h.run(async () => {
 
 	// ---- 1 the import -------------------------------------------------------------------------
 	const t0 = Date.now();
-	const made = await A.page.evaluate((text) => window.__stores.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1.2, -2], quat: [0, 0, 0, 1] } }), SVG);
+	const made = await A.page.evaluate((text) => window.__tp.test.v1.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1.2, -2], quat: [0, 0, 0, 1] } }), SVG);
 	const importMs = Date.now() - t0;
 	h.check(Array.isArray(made) && made.length === 1, `1. the file imports as ONE shape (${JSON.stringify(made)}) in ${importMs} ms`);
 	const uuid = made[0];
@@ -106,7 +106,7 @@ h.run(async () => {
 	h.check(!!b && Math.abs(b.area - a.area) < 1e-6, `2. ...the same outline on B (area ${b?.area.toFixed(4)})`);
 
 	// ---- 3 an edit at size --------------------------------------------------------------------
-	await A.page.evaluate((uuid) => window.__stores.vectorActions.setVectorParams(uuid, { fill: '#ff8800' }), uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorActions.setVectorParams(uuid, { fill: '#ff8800' }), uuid);
 	await h.eventually(() => shapeOn(B.page, uuid), (s) => s?.fill === '#ff8800' && s.verts === a.verts, '3. a fill change on the 4 000-node record reaches B', 60000);
 
 	// ---- 4 reload + a late joiner -------------------------------------------------------------

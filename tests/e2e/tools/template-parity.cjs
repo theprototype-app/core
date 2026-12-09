@@ -515,7 +515,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 		for (const id of scene.modules ?? []) {
 			const zip = modules ? path.join(modules, id + '.zip') : h.moduleZipPath(id);
 			if (!fs.existsSync(zip)) throw new Error(`no module zip for ${id} (${zip})`);
-			await page.evaluate(() => /** @type {any} */ (window).__stores.modulesOpen.set(true));
+			await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.modulesOpen.set(true));
 			await page.waitForTimeout(400);
 			await page.getByRole('tab', { name: /^User/ }).click();
 			await page.waitForTimeout(200);
@@ -526,7 +526,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			});
 			for (const t0 = Date.now(); ;) {
 				const ids = await page.evaluate(() =>
-					/** @type {any} */ (window).__stores.moduleSDK.loadedModules.map(
+					/** @type {any} */ (window).__tp.test.v1.moduleSDK.loadedModules.map(
 						(/** @type {any} */ m) => m.id
 					)
 				);
@@ -534,7 +534,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 				if (Date.now() - t0 > 30000) throw new Error(`module ${id} did not load from its zip`);
 				await page.waitForTimeout(250);
 			}
-			await page.evaluate(() => /** @type {any} */ (window).__stores.modulesOpen.set(false));
+			await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.modulesOpen.set(false));
 			await page.waitForTimeout(300);
 		}
 		if (HOLD === 'import')
@@ -543,7 +543,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 		// an in-app starter is fetched from the app under test (its own bundled copy); a repo scene comes from disk
 		const loaded = await page.evaluate(
 			async (/** @type {{b64: string|null, url: string|null}} */ { b64, url }) => {
-				const s = /** @type {any} */ (window).__stores;
+				const s = /** @type {any} */ (window).__tp?.test.v1;
 				let buf;
 				if (url) {
 					const r = await fetch(url);
@@ -568,7 +568,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 		// a kit piece that has not arrived is drawn as a placeholder box: that is a load that failed (the pack CDN), not
 		// the scene. Ask for it again; a scene that still has one is NOT SHOT (and tried once more on a fresh page)
 		const holes = () =>
-			page.evaluate(() => /** @type {any} */ (window).__stores.packRefs?.placeholderCount?.() ?? 0);
+			page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.packRefs?.placeholderCount?.() ?? 0);
 		row.placeholderRetries = 0;
 		for (const t0 = Date.now(); (await holes()) > 0;) {
 			if (Date.now() - t0 > 45000)
@@ -577,16 +577,16 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 				);
 			row.placeholderRetries++;
 			await page.evaluate(() =>
-				/** @type {any} */ (window).__stores.packRefs?.retryAllPlaceholders?.()
+				/** @type {any} */ (window).__tp.test.v1.packRefs?.retryAllPlaceholders?.()
 			);
 			await page.waitForTimeout(3000);
 			await page
-				.evaluate(() => /** @type {any} */ (window).__stores.packRefs?.packRefsSettled?.())
+				.evaluate(() => /** @type {any} */ (window).__tp.test.v1.packRefs?.packRefsSettled?.())
 				.catch(() => {});
 		}
 		// the camera the file opened on (or the config's), written back: BOTH the camera and the orbit target
 		row.camera = await page.evaluate((/** @type {any} */ want) => {
-			const s = /** @type {any} */ (window).__stores;
+			const s = /** @type {any} */ (window).__tp?.test.v1;
 			/** @type {any} */ let cam;
 			/** @type {any} */ let controls;
 			s.globalCamera.subscribe((/** @type {any} */ v) => (cam = v))();
@@ -604,7 +604,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			return { pos, target, fov: cam.fov ?? null };
 		}, cfg.camera ?? null);
 		await page.evaluate(() => {
-			const s = /** @type {any} */ (window).__stores;
+			const s = /** @type {any} */ (window).__tp?.test.v1;
 			s.toastStore?.set?.([]);
 			/** @type {any} */ (window).__parityClock.seed(21);
 		});
@@ -622,7 +622,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 				/** @type {any} */ (window).__parityClock.seed(22);
 				const b = /** @type {HTMLElement|null} */ (document.querySelector('#play-button'));
 				if (b) b.click();
-				else /** @type {any} */ (window).__stores.isLocked.set(true);
+				else /** @type {any} */ (window).__tp.test.v1.isLocked.set(true);
 			});
 			await chrome(page, HIDE_CHROME_PLAY + STILL);
 			await page.evaluate(
@@ -644,12 +644,12 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 			);
 			row.playing = await page.evaluate(() => {
 				let v;
-				/** @type {any} */ (window).__stores.isLocked.subscribe(
+				/** @type {any} */ (window).__tp.test.v1.isLocked.subscribe(
 					(/** @type {any} */ x) => (v = x)
 				)();
 				return v === true;
 			});
-			await page.evaluate(() => /** @type {any} */ (window).__stores.toastStore?.set?.([]));
+			await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.toastStore?.set?.([]));
 			await page.screenshot({ path: path.join(out, scene.name + '-play.png') });
 			row.shots.push(scene.name + '-play');
 		}
@@ -662,7 +662,7 @@ async function shootScene(h, browser, scene, bytesOf, out, o, track = {}) {
 		row.app = await page
 			.evaluate(
 				() =>
-					/** @type {any} */ (window).__stores.appVersion ??
+					/** @type {any} */ (window).__tp.test.v1.appVersion ??
 					document.querySelector('meta[name="version"]')?.getAttribute('content') ??
 					null
 			)

@@ -125,7 +125,7 @@ h.run(async () => {
 
 
 	console.log('\n=== 7. Settings > Privacy lists the kept picture answers per app, with Revoke and Revoke all (R1) ===');
-	const kept = () => page.evaluate(() => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__stores?.referenceAsk).grants());
+	const kept = () => page.evaluate(() => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__tp?.test.v1?.referenceAsk).grants());
 	const k0 = await kept();
 	h.check(k0.length === 1 && k0[0].always === false && k0[0].references.includes(add.id), '7. premise: the Yes of section 2 is kept on this device for one app (' + short(k0) + ')');
 	const appName = String(k0[0]?.app ?? '').replace(/^connector:/, '');

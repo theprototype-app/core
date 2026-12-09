@@ -5660,14 +5660,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   file exists, and that no tail crept back into App.svelte). Code holding an object can call
   `registerDebugHook(name, obj)` instead. A merge of two lanes' rows is a plain union.
 - **SUITES TALK TO `window.__tp.test.v1`, NOT `__stores` (101 F5).** `installDebugHooks` publishes the
-  read-only, LIVE facade (`src/lib/testFacade.js`) over the same hook table; `__stores` stays as an
-  alias for one release. RENAMING an export a suite reads, or moving a hook: add ONE row to
+  read-only, LIVE facade (`src/lib/testFacade.js`) over the hook table; the `window.__stores` alias is
+  GONE (1.98; `check:e2e` rule stores-alias fails a suite that reads it). RENAMING an export a suite reads, or moving a hook: add ONE row to
   `TEST_V1_RENAMED_EXPORTS` / `TEST_V1_MOVED` and touch no suite (the proof: `backStack.backStackState`
   is now `backStackSnapshot`). The facade is read-only (a write throws): stub through the module. From
   Node, `h.t(page)` = `{ready, run(fn, arg), get(path), call(path, ...args)}`. A suite written against
   `__stores` moves with `node scripts/e2e-facade-codemod.cjs --write <file>` (keeps pre-install
   semantics: `X.__stores.y` throws before the install, `X.__stores &&` is undefined, exactly as before).
-  battery.json `gpu: {suite: false}` = renderer-neutral suites (`scripts/ci/gpu-neutral-suites.cjs`).
+  battery.json `rendererNeutral: {suite: true}` = renderer-neutral suites (never `desk.gpu`, which is needs-a-GPU) (`scripts/ci/gpu-neutral-suites.cjs`).
 - **EVERY RENDERER AND RENDER TARGET COMES FROM `src/lib/render/` (101 F3, CI `check-render-seam`).**
   `createMainRenderer` (threlte `<Canvas createRenderer>`, threlte 8.6.1's defaults verbatim) +
   `MAIN_SHADOW_MAP` on both Canvas lines; `setToneMapping` / `setExposure` / `mainPixelRatio` /

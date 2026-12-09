@@ -2,12 +2,10 @@
 // over MCP): status().peers[i].selection / lastPing, so "these five" and "that wall" resolve in one try.
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const outDir = path.join(root, 'test-results/agent-context-110');
 fs.mkdirSync(outDir, { recursive: true });
@@ -30,8 +28,6 @@ async function startBridge(args, onChanged) {
 	await client.connect(transport);
 	return { client, transport };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 /** the page's status sits under `session` in the MCP status answer @param {any} s */
 const peersOf = (s) => s?.session?.peers ?? s?.peers ?? [];
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
@@ -43,7 +39,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-context-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** join a bridge to `page`'s session and wait until it is in @param {any} A */
 async function joinBridge(A) {

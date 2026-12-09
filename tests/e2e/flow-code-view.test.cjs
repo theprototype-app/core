@@ -30,7 +30,7 @@ h.run(async () => {
 	/** put a graph in the scene document, replicated like any flow load (local here: section 1 needs no peer) */
 	const setSceneGraph = (page, graph) =>
 		page.evaluate((g) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.setActiveGraph?.('scene');
 			s.flowGraphs.update((all) => ({ ...all, scene: g }));
 			s.flowNodes.set(g.nodes);
@@ -48,7 +48,7 @@ h.run(async () => {
 	const sceneGraph = (page) =>
 		page.evaluate(() => {
 			let g;
-			window.__stores.flowGraphs.subscribe((v) => (g = v))();
+			window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))();
 			return JSON.parse(JSON.stringify(g.scene ?? { nodes: [], edges: [] }));
 		});
 	const paneText = (page) => page.evaluate(() => [...document.querySelectorAll('#flow-code-lines li')].map((li) => li.textContent.replace(/^\d+/, '').trim()).join('\n'));
@@ -105,8 +105,8 @@ h.run(async () => {
 		const shownGraph = (page) =>
 			page.evaluate(() => {
 				let all, active;
-				window.__stores.flowGraphs.subscribe((v) => (all = v))();
-				window.__stores.activeGraphId.subscribe((v) => (active = v))();
+				window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))();
+				window.__tp.test.v1.activeGraphId.subscribe((v) => (active = v))();
 				const id = document.querySelector('#flow-code')?.getAttribute('data-graph-id');
 				return { id, active, graph: JSON.parse(JSON.stringify(all[id] ?? { nodes: [], edges: [] })) };
 			});
@@ -204,7 +204,7 @@ h.run(async () => {
 		const allCode = (page) =>
 			page.evaluate(() => {
 				let all;
-				window.__stores.flowGraphs.subscribe((v) => (all = v))();
+				window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))();
 				const fc = window.__tp.test.v1.flowCode;
 				return Object.fromEntries(Object.keys(all).sort().map((id) => [id, fc.codeForGraphId(id)]));
 			});
@@ -220,14 +220,14 @@ h.run(async () => {
 				const i = a.findIndex((l, k) => l !== b[k]);
 				console.log(`  differs: ${id} line ${i + 1}\n    A: ${a[i] ?? '<end>'}\n    B: ${b[i] ?? '<end>'}`);
 				const probe = (page) => page.evaluate((u) => {
-					let g; window.__stores.objectsGroup.subscribe((v) => (g = v))();
+					let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 					const o = g?.getObjectByProperty?.('uuid', u);
 					return o ? `${o.type} name=${JSON.stringify(o.name)} parent=${o.parent?.type}` : 'NOT IN objectsGroup';
 				}, id);
 				console.log(`    object on A: ${await probe(A.page)}\n    object on B: ${await probe(B.page)}`);
 			}
 			const names = (page) => page.evaluate(() => {
-				let g; window.__stores.objectsGroup.subscribe((v) => (g = v))();
+				let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 				const out = []; g?.traverse?.((o) => { if (o !== g && o.isMesh) out.push(o.name || o.type); });
 				return out.sort().join(', ');
 			});

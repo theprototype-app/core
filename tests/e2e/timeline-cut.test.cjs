@@ -37,12 +37,12 @@ const shot = async (page, name) => {
 };
 
 const seqOf = (page, id) =>
-	page.evaluate((sid) => window.__stores.sequences.sequenceOf(sid), id);
-const cutState = (page) => page.evaluate(() => window.__stores.sequencePlayer.cutState());
+	page.evaluate((sid) => window.__tp.test.v1.sequences.sequenceOf(sid), id);
+const cutState = (page) => page.evaluate(() => window.__tp.test.v1.sequencePlayer.cutState());
 const transportOf = (page, id) =>
 	page.evaluate((sid) => {
 		let m;
-		window.__stores.sequencePlayer.seqTransport.subscribe((v) => (m = v))();
+		window.__tp.test.v1.sequencePlayer.seqTransport.subscribe((v) => (m = v))();
 		return m[sid] ?? null;
 	}, id);
 const itemsOf = (seq, kind) =>
@@ -114,7 +114,7 @@ async function colours(page, png) {
 /** a clip made in the page, as a base64 WebM */
 const makeClip = (page, opts) =>
 	page.evaluate(async (o) => {
-		const blob = await window.__stores.cutTestClips.makeTestClip(o);
+		const blob = await window.__tp.test.v1.cutTestClips.makeTestClip(o);
 		return await new Promise((res) => {
 			const r = new FileReader();
 			r.onload = () => res(String(r.result).split(',')[1]);
@@ -172,7 +172,7 @@ h.run(async () => {
 	const regionA = { x: 470, y: 395, width: 500, height: 110 };
 	const regionB = { x: 440, y: 330, width: 400, height: 140 };
 	const frameA = async (t, sid) => {
-		await pa.evaluate(([id, at]) => window.__stores.sequencePlayer.scrubSequence(id, at), [sid, t]);
+		await pa.evaluate(([id, at]) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, at), [sid, t]);
 		await settle(pa);
 		return colours(pa, await h.grabFrame(A, regionA));
 	};
@@ -180,10 +180,10 @@ h.run(async () => {
 	// ---------- 1. lazy, then the tracks from the UI ----------
 	const lazy = await pa.evaluate(() => ({
 		dock: !!document.querySelector('#timeline-dock, #timeline-window'),
-		cut: window.__stores.sequencePlayer.sequencePlayerDebug().cutLoaded
+		cut: window.__tp.test.v1.sequencePlayer.sequencePlayerDebug().cutLoaded
 	}));
 	h.check(!lazy.dock && !lazy.cut, `nothing of the Timeline or the cut is mounted before use (${JSON.stringify(lazy)})`);
-	await pa.evaluate(() => window.__stores.timelineClose.set(false));
+	await pa.evaluate(() => window.__tp.test.v1.timelineClose.set(false));
 	await pa.locator('.tl-root').first().waitFor({ state: 'visible', timeout: 20000 });
 	await pa.locator('.tl-root button:has-text("New sequence")').click();
 	await pa.locator('#timeline-add-video').click();
@@ -191,7 +191,7 @@ h.run(async () => {
 	await pa.getByText('Title track', { exact: true }).click();
 	const sid = await pa.evaluate(() => {
 		let a;
-		window.__stores.sequences.activeSequence.subscribe((v) => (a = v))();
+		window.__tp.test.v1.sequences.activeSequence.subscribe((v) => (a = v))();
 		return a;
 	});
 	let doc = await seqOf(pa, sid);
@@ -200,7 +200,7 @@ h.run(async () => {
 		`a Video and a Title track from the real UI (${doc?.tracks.map((t) => t.kind).join(',')})`
 	);
 	h.check(doc.tracks[0].ext === 'video', 'the cut track writes its kind as `ext` for older peers');
-	await pa.evaluate((id) => window.__stores.sequences.updateSequence(id, { duration: 8 }), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequences.updateSequence(id, { duration: 8 }), sid);
 
 	// ---------- 2. import a clip through the inspector ----------
 	const rgb = await makeClip(pa, { colors: ['#ff0000', '#00ff00', '#0000ff'], segment: 1 });
@@ -222,7 +222,7 @@ h.run(async () => {
 	let clipA = itemsOf(doc, 'video')[0];
 	h.check(!!clipA?.src && clipA.media === 'video', `the import set the item's source (${clipA?.name}, ${clipA?.media})`);
 	h.check(near(clipA.srcDur, 3, 0.1) && near(clipA.dur, 3, 0.1), `it takes the clip's real length (${clipA.srcDur?.toFixed(2)} / ${clipA.dur?.toFixed(2)} s)`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { t: 0 }), [sid, clipA.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { t: 0 }), [sid, clipA.id]);
 	const posterBg = await until(
 		() => pa.evaluate((id) => getComputedStyle(document.querySelector(`.tl-item[data-item-id="${id}"] .tl-poster`) ?? document.body).backgroundImage, clipA.id),
 		(v) => /data:image\/jpeg/.test(v),
@@ -231,7 +231,7 @@ h.run(async () => {
 	h.check(/data:image\/jpeg/.test(posterBg), 'the item shows a poster frame decoded from the clip');
 	const lib = await pa.evaluate(() => {
 		let m;
-		window.__stores.explorer.explorerItems.subscribe((v) => (m = v))();
+		window.__tp.test.v1.explorer.explorerItems.subscribe((v) => (m = v))();
 		return (m ?? []).filter((i) => i.kind === 'video').map((i) => i.name);
 	});
 	h.check(lib.includes('rgb.webm'), `the .webm is filed as a VIDEO in the Explorer, not audio (${lib.join(', ')})`);
@@ -259,7 +259,7 @@ h.run(async () => {
 	});
 	doc = await until(() => seqOf(pa, sid), (d) => itemsOf(d, 'video').some((x) => x.name === 'white.webm' && x.srcDur > 0), 20000);
 	clipB = itemsOf(doc, 'video').find((x) => x.name === 'white.webm');
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { t: 3 }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { t: 3 }), [sid, clipB.id]);
 	c = await frameA(3.5, sid);
 	h.check(c.all.every((v) => v > 200), `a plain cut: at 3.5 s the frame is the white clip (${c.all})`);
 	// the transition chosen through the inspector's own picker
@@ -268,20 +268,20 @@ h.run(async () => {
 	await pa.getByRole('option', { name: 'Crossfade' }).click();
 	doc = await until(() => seqOf(pa, sid), (d) => itemsOf(d, 'video').find((x) => x.id === clipB.id)?.trans?.kind === 'crossfade');
 	h.check(itemsOf(doc, 'video').find((x) => x.id === clipB.id)?.trans?.kind === 'crossfade', 'the inspector set a crossfade IN on the second clip');
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { trans: { kind: 'crossfade', dur: 1 } }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { trans: { kind: 'crossfade', dur: 1 } }), [sid, clipB.id]);
 	c = await frameA(3.5, sid);
 	// half of the first clip (held on its last, blue frame) and half white
 	h.check(c.all[2] > 200 && c.all[0] > 70 && c.all[0] < 200 && c.all[1] > 70 && c.all[1] < 200, `crossfade: at its middle the frame is blue and white mixed (${c.all})`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { trans: { kind: 'dip', dur: 1, color: 'black' } }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { trans: { kind: 'dip', dur: 1, color: 'black' } }), [sid, clipB.id]);
 	c = await frameA(3.0, sid);
 	h.check(c.all.every((v) => v < 40), `dip to black: ON the cut the frame is black (${c.all})`);
 	c = await frameA(3.45, sid);
 	h.check(c.all.every((v) => v > 40 && v < 230), `and comes up out of it after (${c.all})`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { trans: { kind: 'wipe', dur: 1, dir: 'left' } }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { trans: { kind: 'wipe', dur: 1, dir: 'left' } }), [sid, clipB.id]);
 	c = await frameA(3.5, sid);
 	const sides = [c.left, c.right].map((m) => (m.every((v) => v > 200) ? 'white' : m[2] > 180 && m[0] < 80 ? 'blue' : 'mixed'));
 	h.check(new Set(sides).size === 2 && !sides.includes('mixed'), `wipe: half the frame is the new clip, half the old (${sides} ${c.left} | ${c.right})`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { trans: null }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { trans: null }), [sid, clipB.id]);
 
 	// ---------- 5. a title ----------
 	p = await pointAt(pa, 0.5, 'title');
@@ -292,13 +292,13 @@ h.run(async () => {
 	doc = await until(() => seqOf(pa, sid), (d) => itemsOf(d, 'title')[0]?.text === 'HELLO CUT');
 	let title = itemsOf(doc, 'title')[0];
 	h.check(title?.text === 'HELLO CUT' && title.preset === 'title', `the title item took its text (${title?.text}, ${title?.preset})`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { t: 0.5, dur: 2.5 }), [sid, title.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { t: 0.5, dur: 2.5 }), [sid, title.id]);
 	// the title sits in the middle of the view above the dock — clear the import toasts off it
-	await pa.evaluate(() => window.__stores.toastStore.set([]));
+	await pa.evaluate(() => window.__tp.test.v1.toastStore.set([]));
 	const dockTop = await pa.evaluate(() => document.querySelector('#timeline-dock').getBoundingClientRect().top);
 	const titleRegion = { x: 420, y: Math.round(dockTop / 2 - 70), width: 600, height: 140 };
 	const titleFrame = async (t) => {
-		await pa.evaluate(([id, at]) => window.__stores.sequencePlayer.scrubSequence(id, at), [sid, t]);
+		await pa.evaluate(([id, at]) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, at), [sid, t]);
 		await settle(pa);
 		return colours(pa, await h.grabFrame(A, titleRegion));
 	};
@@ -310,7 +310,7 @@ h.run(async () => {
 	await shot(pa, '02-title-over-clip-dark.png');
 
 	// ---------- 6. edits by key ----------
-	await pa.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 1), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 1), sid);
 	await pa.locator(`.tl-item[data-item-id="${title.id}"]`).click({ position: { x: 20, y: 8 } });
 	await pa.keyboard.press('s');
 	doc = await until(() => seqOf(pa, sid), (d) => itemsOf(d, 'title').length === 2);
@@ -321,7 +321,7 @@ h.run(async () => {
 	doc = await until(() => seqOf(pa, sid), (d) => itemsOf(d, 'title').length === 1);
 	titles = itemsOf(doc, 'title');
 	h.check(titles.length === 1 && near(titles[0].t, 0.5), `Shift+Del ripple-deleted it and closed the gap (${titles.map((x) => x.t.toFixed(2))})`);
-	await pa.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 2), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 2), sid);
 	await pa.keyboard.press('m');
 	doc = await until(() => seqOf(pa, sid), (d) => (d.markers ?? []).length === 1);
 	h.check((doc.markers ?? []).length === 1 && near(doc.markers[0].t, 2), `M dropped a marker at the playhead (${JSON.stringify(doc.markers)})`);
@@ -339,7 +339,7 @@ h.run(async () => {
 	h.check(near(tr.t, 2), `↑ jumps back to the marker (${tr.t.toFixed(2)})`);
 
 	// ---------- 7. J / K / L ----------
-	await pa.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 0), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 0), sid);
 	await pa.keyboard.press('l');
 	tr = await until(() => transportOf(pa, sid), (x) => x?.playing);
 	h.check(tr.playing && tr.mode === 'preview', 'L plays the preview');
@@ -350,7 +350,7 @@ h.run(async () => {
 	await pa.keyboard.press('k');
 	await pa.waitForTimeout(300);
 	tr = await transportOf(pa, sid);
-	const parked = await pa.evaluate(() => window.__stores.sequencePlayer.sequencePlayerDebug().program);
+	const parked = await pa.evaluate(() => window.__tp.test.v1.sequencePlayer.sequencePlayerDebug().program);
 	h.check(!tr.playing && tr.t > 0.1, `K stops it where it got to (${tr.t.toFixed(2)} s)`);
 	h.check(parked?.scrub && near(parked.t, tr.t, 0.05), `and the frame stays up (program parked at ${parked?.t?.toFixed(2)})`);
 	const from = tr.t;
@@ -361,7 +361,7 @@ h.run(async () => {
 	await pa.keyboard.press('k');
 
 	// ---------- 8. trim / slip / the clip's end, with the mouse ----------
-	await pa.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 0), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 0), sid);
 	const k = await pps(pa);
 	let box = await pa.locator(`.tl-item[data-item-id="${clipB.id}"] .tl-grip-l`).boundingBox();
 	await pa.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -395,17 +395,17 @@ h.run(async () => {
 	doc = await seqOf(pa, sid);
 	b = itemsOf(doc, 'video').find((x) => x.id === clipB.id);
 	h.check(b.dur <= b.srcDur - b.in + 0.002, `the right grip stops at the clip's end (dur ${b.dur.toFixed(2)} ≤ ${(b.srcDur - b.in).toFixed(2)})`);
-	await pa.evaluate(([id, it]) => window.__stores.sequences.updateItem(id, it, { t: 3, in: 0, dur: 2 }), [sid, clipB.id]);
+	await pa.evaluate(([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { t: 3, in: 0, dur: 2 }), [sid, clipB.id]);
 
 	// ---------- 9. the peer gets the cut and the bytes ----------
 	const docB = await until(() => seqOf(pb, sid), (d) => d && itemsOf(d, 'video').length === 2 && itemsOf(d, 'title').length === 1, 20000);
 	h.check(docB && itemsOf(docB, 'video').length === 2, 'B has the cut (two clips, one title)');
-	await pb.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 0.75), sid);
+	await pb.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 0.75), sid);
 	let csB = null;
 	for (let i = 0; i < 8; i++) {
 		csB = await settle(pb, 10000);
 		if (csB?.clips?.some((x) => x.exact && !x.pending)) break;
-		await pb.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 0.75), sid);
+		await pb.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 0.75), sid);
 	}
 	const cB = await colours(pb, await h.grabFrame(B, regionB));
 	h.check(cB.all[0] > 170 && cB.all[1] < 80, `B pulled the clip by its hash and shows the same red frame (${cB.all})`);
@@ -416,13 +416,13 @@ h.run(async () => {
 	await Promise.all([
 		pa.evaluate(
 			([id, it]) => {
-				const S = window.__stores;
+				const S = window.__tp?.test.v1;
 				S.sequences.editSequence(id, (s) => S.cutCore.splitAt(s, 1.5, [it]).doc);
 			},
 			[sid, tA.id]
 		),
 		pb.evaluate(
-			([id, it]) => window.__stores.sequences.updateItem(id, it, { trans: { kind: 'wipe', dur: 0.6, dir: 'up' } }),
+			([id, it]) => window.__tp.test.v1.sequences.updateItem(id, it, { trans: { kind: 'wipe', dur: 0.6, dir: 'up' } }),
 			[sid, clipB.id]
 		)
 	]);
@@ -438,13 +438,13 @@ h.run(async () => {
 	h.check(content(conv[0]) === content(conv[1]), 'the peers converge on one document');
 	h.check(both(conv[0]).split && both(conv[0]).wipe, `with BOTH edits: A's split and B's wipe (${JSON.stringify(both(conv[0]))})`);
 	// undo is a delta: A's undo takes back the split, not B's wipe
-	await pa.evaluate(() => window.__stores.history.undo());
+	await pa.evaluate(() => window.__tp.test.v1.history.undo());
 	const afterUndo = await until(() => seqOf(pb, sid), (d) => itemsOf(d, 'title').length === 1);
 	h.check(both(afterUndo).wipe && !both(afterUndo).split, `A's undo takes back only A's split; B's wipe stays (${JSON.stringify(both(afterUndo))})`);
 
 	// ---------- 11. an older peer, a newer peer ----------
 	await pa.evaluate((id) => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const cur = S.sequences.sequenceOf(id);
 		const strip = (v) => {
 			if (Array.isArray(v)) return v.map(strip);
@@ -471,13 +471,13 @@ h.run(async () => {
 		`B revives an older peer's event-coerced cut whole (${revived.tracks.map((t) => t.kind)}; ${vB.map((x) => x.dur.toFixed(2))})`
 	);
 	await pa.evaluate((id) => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		S.sequences.editSequence(id, (s) => ({
 			...s,
 			tracks: [...s.tracks, { id: 'tr-holo', kind: 'hologram', name: 'Holo', muted: false, items: [{ id: 'it-holo', t: 1, dur: 2, beam: 7 }] }]
 		}));
 	}, sid);
-	await pb.evaluate(() => window.__stores.timelineClose.set(false));
+	await pb.evaluate(() => window.__tp.test.v1.timelineClose.set(false));
 	await pb.locator('.tl-lane.tl-opaque[data-track-kind="hologram"]').waitFor({ state: 'visible', timeout: 20000 });
 	h.check(true, "B draws a newer peer's track kind read-only");
 	await pb.locator('.tl-lane[data-track-kind="video"]').click({ position: { x: 3, y: 3 } });
@@ -488,7 +488,7 @@ h.run(async () => {
 	h.check(holo?.items?.[0]?.t === 1 && holo.items[0].beam === 7 && holo.items[0].dur === 2, `Ctrl+A + nudge leaves it exactly as it came (${JSON.stringify(holo?.items?.[0])})`);
 	const holoA = await until(() => seqOf(pa, sid), (d) => d.tracks.find((t) => t.kind === 'hologram'));
 	h.check(holoA.tracks.find((t) => t.kind === 'hologram').items[0].beam === 7, 'and it travels back to A intact');
-	await pa.evaluate((id) => window.__stores.sequences.removeTrack(id, 'tr-holo'), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequences.removeTrack(id, 'tr-holo'), sid);
 
 	// ---------- 14a. a11y + screenshots (A: the cut inspector open) ----------
 	await pa.locator(`.tl-item[data-item-id="${clipA.id}"]`).click({ position: { x: 30, y: 8 } });
@@ -505,7 +505,7 @@ h.run(async () => {
 		for (const v of res.violations) console.log(`  axe ${v.impact} ${v.id} ×${v.nodes.length} ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
 		h.check(!bad.length, `axe: no serious/critical violations in the Timeline (${bad.map((v) => v.id).join(', ') || 'none'})`);
 	}
-	await pa.evaluate((id) => window.__stores.sequencePlayer.scrubSequence(id, 0.75), sid);
+	await pa.evaluate((id) => window.__tp.test.v1.sequencePlayer.scrubSequence(id, 0.75), sid);
 	await settle(pa);
 	await shot(pa, '03-timeline-cut-dark.png');
 	await pa.evaluate(() => {
@@ -524,7 +524,7 @@ h.run(async () => {
 
 	// ---------- 13. perf: 4 clips stacked ----------
 	const perf = await pa.evaluate(async () => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const ids = [];
 		for (const [i, col] of [['#ff0000', '#880000'], ['#00ff00', '#008800'], ['#0000ff', '#000088'], ['#ffff00', '#888800']].entries()) {
 			const blob = await S.cutTestClips.makeTestClip({ colors: col, segment: 1.5, width: 640, height: 360 });
@@ -584,7 +584,7 @@ h.run(async () => {
 		const cdp = await pp.context().newCDPSession(pp);
 		const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((q, i) => ({ x: q.x, y: q.y, id: i + 1 })) });
 		const pid = await pp.evaluate(() => {
-			const S = window.__stores;
+			const S = window.__tp?.test.v1;
 			const id = S.sequences.createSequence('Phone', { duration: 10 });
 			const tr2 = S.sequences.addTrack(id, 'title');
 			S.sequences.addItem(id, tr2, { t: 1, dur: 3, text: 'Phone title' });
@@ -604,7 +604,7 @@ h.run(async () => {
 		const it2 = itemsOf(await seqOf(pp, pid), 'title')[0];
 		h.check(it2.dur > it.dur + 0.2 && near(it2.t, it.t, 0.001), `${label}: a finger on the right grip lengthens the title (${it.dur.toFixed(2)} → ${it2.dur.toFixed(2)})`);
 		// the grip press selected the title — let the inspector go so the lanes keep their place
-		await pp.evaluate(() => window.__stores.sequences.sequenceSelection.set([]));
+		await pp.evaluate(() => window.__tp.test.v1.sequences.sequenceSelection.set([]));
 		await pp.waitForTimeout(300);
 		const view0 = await pp.locator('#timeline-ruler').getAttribute('data-view');
 		const lane = await pp.locator('.tl-lane[data-track-kind="video"]').boundingBox();
@@ -628,7 +628,7 @@ h.run(async () => {
 		h.check(e2 - s2 < (e1 - s1) * 0.7, `${label}: two fingers pinch the zoom in (${(e1 - s1).toFixed(2)} → ${(e2 - s2).toFixed(2)} s on screen)`);
 		const overflow = await pp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 		h.check(overflow <= 0, `${label}: no horizontal page scroll (${overflow}px)`);
-		await pp.evaluate((id) => window.__stores.sequences.sequenceSelection.set([id]), it.id);
+		await pp.evaluate((id) => window.__tp.test.v1.sequences.sequenceSelection.set([id]), it.id);
 		await pp.waitForTimeout(600);
 		await shot(pp, `05-phone-${label}-dark.png`);
 		await pp.evaluate(() => {

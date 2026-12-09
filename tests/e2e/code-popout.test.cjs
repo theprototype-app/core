@@ -9,7 +9,7 @@
 //   8 phone shell: no button; closing the MAIN tab closes the popup
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const SHOTS = process.env.CP_SHOTS || '';
 const shot = async (page, name) => SHOTS && page.screenshot({ path: SHOTS + '/' + name });
 

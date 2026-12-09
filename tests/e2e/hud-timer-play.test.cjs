@@ -41,7 +41,7 @@ const read = (/** @type {any} */ p) =>
 /** the slack a reading may lag the page clock by: the store is written at ~10 Hz and the text is whole seconds */
 const SLACK = 1.5;
 const E = (/** @type {any} */ p, /** @type {Function} */ fn, /** @type {any} */ arg) => p.page.evaluate(fn, arg);
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 const playing = (/** @type {any} */ p) =>
 	E(p, () => {
 		/** @type {any} */

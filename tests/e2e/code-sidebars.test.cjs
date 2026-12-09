@@ -28,7 +28,7 @@ const TPSCENE = [process.env.MINIGOLF_TPSCENE, path.resolve(__dirname, '../../..
 const SHOTS = process.env.CS_SHOTS || '';
 const shot = async (page, name) => SHOTS && page.screenshot({ path: path.join(SHOTS, name) });
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 /** a store under window.__tp?.test.v1, by dotted path */
 const read = (page, p) =>
 	page.evaluate((p) => {

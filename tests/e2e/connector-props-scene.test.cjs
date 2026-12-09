@@ -19,9 +19,9 @@ const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.
 const OLD_URL = process.env.OLD_APP_URL;
 
 /** scene physics on a page */
-const phys = (peer) => peer.page.evaluate(() => window.__stores.scenePhysics.scenePhysicsDebug());
+const phys = (peer) => peer.page.evaluate(() => window.__tp.test.v1.scenePhysics.scenePhysicsDebug());
 /** the joints on a page */
-const joints = (peer) => peer.page.evaluate(() => { let j; window.__stores.joints.sceneJoints.subscribe((v) => (j = v))(); return JSON.parse(JSON.stringify(j)); });
+const joints = (peer) => peer.page.evaluate(() => { let j; window.__tp.test.v1.joints.sceneJoints.subscribe((v) => (j = v))(); return JSON.parse(JSON.stringify(j)); });
 /** an object's userData.camera on a page */
 const camOf = (peer, id) =>
 	peer.page.evaluate((id) => {

@@ -66,7 +66,7 @@ function launch(options = {}) {
 }
 
 /** @param {any} v */
-const sleep = (v) => new Promise((r) => setTimeout(r, v));
+const { sleep } = require('./helpers.cjs');
 
 /** Read a store's current value from the debug hook. @param {any} page @param {string} name */
 function storeValue(page, name) {

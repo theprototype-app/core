@@ -40,7 +40,7 @@ const turn = (a, b) => {
 	return 2 * Math.acos(Math.min(1, dot));
 };
 
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 /**
  * Drive a REAL touch gesture through CDP, not a constructed PointerEvent.

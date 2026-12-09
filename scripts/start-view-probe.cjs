@@ -42,7 +42,7 @@ async function routeCdn(page, index) {
 /** in-page: sample the camera each frame from now, and stamp the load's phases */
 const ARM = () => {
 	const w = /** @type {any} */ (window);
-	const s = w.__stores;
+	const s = w.__tp?.test.v1;
 	const rec = { t0: performance.now(), samples: /** @type {any[]} */ ([]), phases: /** @type {any[]} */ ([]), ended: 0, on: true, down: 0, up: 0 };
 	w.__svp = rec;
 	window.addEventListener('pointerdown', () => (rec.down ||= Math.round(performance.now() - rec.t0)), true);
@@ -83,21 +83,21 @@ h.run(async () => {
 			await routeCdn(page, index);
 			const cdp = await page.context().newCDPSession(page);
 			if (CPU > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
-			const sceneUrl = await page.evaluate((p) => window.__stores.sceneTemplates.resolveUrl(p, window.__stores.sceneTemplates.SCENES_BASE), entry.scene);
+			const sceneUrl = await page.evaluate((p) => window.__tp.test.v1.sceneTemplates.resolveUrl(p, window.__tp.test.v1.sceneTemplates.SCENES_BASE), entry.scene);
 			// the saved view, read from the file itself
 			const saved = await page.evaluate(async (url) => {
 				const buf = await (await fetch(url)).arrayBuffer();
-				const payload = await window.__stores.sessions.readSessionZip(buf);
+				const payload = await window.__tp.test.v1.sessions.readSessionZip(buf);
 				return payload?.camera ?? null;
 			}, sceneUrl);
 			await page.evaluate(ARM);
-			await page.evaluate((url) => void window.__stores.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url }), sceneUrl);
+			await page.evaluate((url) => void window.__tp.test.v1.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url }), sceneUrl);
 			let dragged = null;
 			if (mode === 'moved') {
 				await page.waitForTimeout(DRAG_AT);
 				const box = await page.evaluate(() => {
 					let r;
-					window.__stores.globalRenderer.subscribe((v) => (r = v))();
+					window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
 					const b = r.domElement.getBoundingClientRect();
 					return { x: b.x, y: b.y, width: b.width, height: b.height };
 				});

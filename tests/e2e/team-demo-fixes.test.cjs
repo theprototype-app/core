@@ -7,13 +7,10 @@
 //      the host's card ("Builder was asked by Blender to clear the whole scene." Allow once / No); No → the call is
 //      refused, nothing is deleted, and Blender gets the plain answer; asked again, Allow once → the scene is cleared
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
+const { agentDir, sdk, json } = require('./lib/agentBridge.cjs');
 const cli = path.join(agentDir, 'src/cli.js');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
 const BASE = h.URL.replace(/\/+$/, '');
 
 async function startMcp(link, clientName) {
@@ -25,7 +22,6 @@ async function startMcp(link, clientName) {
 	return { client, transport };
 }
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 async function waitJoined(client, ms = 120000) {
 	const t0 = Date.now();
 	let st = null;

@@ -12,12 +12,12 @@ const h = require('./helpers.cjs');
 const RED = '#e15759';
 const GREEN = '#59a14f';
 const BLUE = '#4e79a7';
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 const params = (page, uuid) =>
 	page.evaluate(
 		(uuid) =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g?.getObjectByProperty('uuid', uuid);
 					r(o ? JSON.parse(JSON.stringify(o.userData.geometryParams.params)) : null);
 				})()
@@ -40,7 +40,7 @@ h.run(async () => {
 		page.evaluate(
 			([x, z]) =>
 				new Promise((r) =>
-					window.__stores.objectsGroup.subscribe((g) => {
+					window.__tp.test.v1.objectsGroup.subscribe((g) => {
 						g.updateMatrixWorld(true);
 						const V = g.position.constructor;
 						let best = null;
@@ -74,8 +74,8 @@ h.run(async () => {
 	// ---- three overlapping squares on the floor ------------------------------------------------------
 	const made = await A.page.evaluate(
 		([RED, GREEN, BLUE]) => {
-			const v = window.__stores.vectorActions;
-			const d = window.__stores.vectorRecord.vectorDefaults('rect');
+			const v = window.__tp.test.v1.vectorActions;
+			const d = window.__tp.test.v1.vectorRecord.vectorDefaults('rect');
 			const flat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 			const put = (fill, x, z) => v.addVectorShape({ ...d, fill }, { position: [x, 0.004, z], quaternion: flat, select: false }).uuid;
 			return { red: put(RED, 0, 0), green: put(GREEN, 0.3, 0.2), blue: put(BLUE, 0.6, -0.1) };
@@ -88,10 +88,10 @@ h.run(async () => {
 	const unordered = await params(A.page, made.red);
 	h.check(!('layer' in unordered), '4. feature unused: the record carries no `layer` key');
 
-	const stack = () => A.page.evaluate((u) => window.__stores.vectorArrange.stackDebug(u).map((s) => s.uuid), made.red);
+	const stack = () => A.page.evaluate((u) => window.__tp.test.v1.vectorArrange.stackDebug(u).map((s) => s.uuid), made.red);
 	const order = async (op, uuid) => {
-		await A.page.evaluate((u) => window.__stores.objectActions.selectObject(u), uuid);
-		return A.page.evaluate(([op, u]) => window.__stores.vectorArrange.orderShapes(op, [u]), [op, uuid]);
+		await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), uuid);
+		return A.page.evaluate(([op, u]) => window.__tp.test.v1.vectorArrange.orderShapes(op, [u]), [op, uuid]);
 	};
 	const expectTop = async (uuid, label) => {
 		const a = await hit(A.page, spot[0], spot[1]);
@@ -119,18 +119,18 @@ h.run(async () => {
 
 	// 1c by the real key: red selected, Ctrl+Alt+[ = Send to back
 	depth = await undoDepth(A.page);
-	await A.page.evaluate((u) => window.__stores.objectActions.selectObject(u), made.red);
+	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), made.red);
 	await A.page.locator('canvas').first().focus().catch(() => {});
 	await A.page.keyboard.press('ControlOrMeta+Alt+BracketLeft');
 	await h.eventually(() => stack(), (s) => s[0] === made.red, '1c. Ctrl+Alt+[ sends red to the back');
 	h.check((await undoDepth(A.page)) === depth + 1, '1c. ...one undo entry');
 	const top = (await stack())[2];
 	await expectTop(top, '1c. after send to back');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => hit(B.page, spot[0], spot[1]), (b) => b?.uuid === made.red, '1c. one undo puts red back on top, on B too');
 
 	// ---- 2 draw on the stack ------------------------------------------------------------------------------
-	await A.page.evaluate(() => window.__stores.vectorTool.armVectorTool('rect'));
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.armVectorTool('rect'));
 	await A.page.locator('#vector-toolbar').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 	const p0 = await h.projectPoint(A.page, [0.15, 0.01, -0.05]);
 	const p1 = await h.projectPoint(A.page, [0.45, 0.01, 0.25]);
@@ -140,8 +140,8 @@ h.run(async () => {
 	await A.page.mouse.move(p1.x, p1.y, { steps: 6 });
 	await A.page.mouse.up();
 	await A.page.waitForTimeout(300);
-	await A.page.evaluate(() => window.__stores.vectorTool.disarmVectorTool());
-	const after = await A.page.evaluate((u) => window.__stores.vectorArrange.stackDebug(u), made.red);
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.disarmVectorTool());
+	const after = await A.page.evaluate((u) => window.__tp.test.v1.vectorArrange.stackDebug(u), made.red);
 	const drawn = after.find((s) => !all.includes(s.uuid));
 	h.check(after.length === before + 1 && !!drawn, '2. the rectangle drawn on the stack joins it (same plane)');
 	h.check(after[after.length - 1].uuid === drawn?.uuid && Math.abs(drawn.base - after[0].base) < 1e-6, `2. ...on top, one layer up, on the stack's own plane (layer ${drawn?.layer})`);
@@ -149,7 +149,7 @@ h.run(async () => {
 	const dc = await A.page.evaluate(
 		(u) =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g.getObjectByProperty('uuid', u);
 					o.updateMatrixWorld(true);
 					o.geometry.computeBoundingBox();
@@ -168,7 +168,7 @@ h.run(async () => {
 		page.evaluate(
 			(uuids) =>
 				new Promise((r) =>
-					window.__stores.objectsGroup.subscribe((g) => {
+					window.__tp.test.v1.objectsGroup.subscribe((g) => {
 						r(
 							uuids.map((u) => {
 								const o = g.getObjectByProperty('uuid', u);
@@ -183,12 +183,12 @@ h.run(async () => {
 			uuids
 		);
 	depth = await undoDepth(A.page);
-	h.check((await A.page.evaluate((u) => window.__stores.vectorArrange.alignInPlane('left', u), all)) >= 1, '3a. Align left moves shapes');
+	h.check((await A.page.evaluate((u) => window.__tp.test.v1.vectorArrange.alignInPlane('left', u), all)) >= 1, '3a. Align left moves shapes');
 	const left = await edges(A.page);
 	h.check(Math.max(...left.map((e) => e[0])) - Math.min(...left.map((e) => e[0])) < 1e-4, `3a. the left edges meet (${left.map((e) => e[0].toFixed(3)).join(', ')})`);
 	h.check((await undoDepth(A.page)) === depth + 1, '3a. ...one undo entry');
-	await A.page.evaluate(() => window.__stores.history.undo());
-	h.check((await A.page.evaluate((u) => window.__stores.vectorArrange.distributeInPlane('h', u), all)) >= 0, '3b. Distribute across runs');
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+	h.check((await A.page.evaluate((u) => window.__tp.test.v1.vectorArrange.distributeInPlane('h', u), all)) >= 0, '3b. Distribute across runs');
 	const spread = (await edges(A.page)).sort((a, b) => a[0] - b[0]);
 	const gaps = [spread[1][0] - spread[0][1], spread[2][0] - spread[1][1]];
 	h.check(Math.abs(gaps[0] - gaps[1]) < 1e-4, `3b. equal gaps (${gaps.map((g) => g.toFixed(3)).join(', ')})`);
@@ -198,10 +198,10 @@ h.run(async () => {
 	h.check(Object.values(want).some((l) => l > 0), '4. premise: some shapes carry layers');
 	await h.freshReload(B, { atLeast: 150000, ready: () => !!window.__tp?.test?.v1?.peers });
 	await h.eventually(() => layersOf(B.page, Object.keys(want)), (l) => JSON.stringify(l) === JSON.stringify(want), '4. B reloads, rejoins and has every layer', 90000);
-	const saved = await A.page.evaluate(() => JSON.parse(JSON.stringify(window.__stores.sessions.buildSessionPayload('vector-layers', { thumbnail: false }))));
+	const saved = await A.page.evaluate(() => JSON.parse(JSON.stringify(window.__tp.test.v1.sessions.buildSessionPayload('vector-layers', { thumbnail: false }))));
 	await B.page.context().close();
 	const C = await h.setupPage(browser, 'C'); // on its own
-	await C.page.evaluate(async (payload) => window.__stores.sessions.applySession(payload, { backup: false, replicate: false, quiet: true }), saved);
+	await C.page.evaluate(async (payload) => window.__tp.test.v1.sessions.applySession(payload, { backup: false, replicate: false, quiet: true }), saved);
 	await h.eventually(() => layersOf(C.page, Object.keys(want)), (l) => JSON.stringify(l) === JSON.stringify(want), '4. the saved file opens with the same layers', 30000);
 	await h.eventually(() => hit(C.page, spot[0], spot[1]), (c) => c?.uuid === drawn.uuid, '4. ...and the same shape on top');
 

@@ -64,7 +64,7 @@ const staleCard = (page) => page.getByText('A new version is ready').count();
 const seqState = (page) =>
 	page.evaluate(() => {
 		let all;
-		window.__stores.sequences.sequences.subscribe((v) => (all = v))();
+		window.__tp.test.v1.sequences.sequences.subscribe((v) => (all = v))();
 		return Object.values(all ?? {})
 			.map((s) => ({
 				name: s.name,
@@ -140,7 +140,7 @@ h.run(async () => {
 
 	// B (loaded) makes a sequence and edits it, in order; they reach A while it cannot apply them
 	const bId = await pb.evaluate(() => {
-		const S = window.__stores.sequences;
+		const S = window.__tp.test.v1.sequences;
 		const id = S.createSequence('From B');
 		S.updateSequence(id, { name: 'B one' });
 		S.updateSequence(id, { name: 'B two' });
@@ -151,7 +151,7 @@ h.run(async () => {
 	await pa.waitForTimeout(1500);
 	// A makes its own timeline edits while the file is missing
 	const aId = await pa.evaluate(() => {
-		const S = window.__stores.sequences;
+		const S = window.__tp.test.v1.sequences;
 		const id = S.createSequence('From A');
 		const tr = S.addTrack(id, 'caption');
 		const item = S.addItem(id, tr, { t: 1, dur: 2, text: 'a-one' });
@@ -185,15 +185,15 @@ h.run(async () => {
 	builtCheck(seqReqs.length >= 1 && seqBlock.served >= 1, `S6 the file loaded once unblocked (${seqBlock.served} served)`);
 
 	// undo still works on A: the waiting local edits became undo steps
-	const depth = () => pa.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+	const depth = () => pa.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 	const d0 = await depth();
 	h.check(d0 > 0, `S7 A has undo steps from its waiting edits (${d0})`);
-	await pa.evaluate(() => window.__stores.history.undo());
+	await pa.evaluate(() => window.__tp.test.v1.history.undo());
 	await pa.waitForTimeout(800);
 	const afterUndo = await seqState(pa);
 	const changed = JSON.stringify(afterUndo) !== JSON.stringify(A1);
 	h.check(changed, `S7 undo changes A's timeline (${JSON.stringify(afterUndo.find((s) => s.name === 'From A') ?? null)})`);
-	await pa.evaluate(() => window.__stores.history.redo?.());
+	await pa.evaluate(() => window.__tp.test.v1.history.redo?.());
 	await pa.waitForTimeout(500);
 	h.check(aId && bId && true, 'S8 (ids used)');
 
@@ -353,12 +353,12 @@ h.run(async () => {
 	const flowsNow = () =>
 		pa.evaluate(() => {
 			let g;
-			window.__stores.flowGraphs.subscribe((v) => (g = v))();
+			window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))();
 			return JSON.stringify(g);
 		});
 	const flowsBefore = await flowsNow();
 	const failedBeforeN = await failedRetries();
-	await pa.evaluate(() => window.__stores.flowGraphClose.set(false));
+	await pa.evaluate(() => window.__tp.test.v1.flowGraphClose.set(false));
 	await builtEventually(() => canvasBlock.refused, (n) => n > 0, 'N1 premise: the first open asked for the canvas file and was refused', 10000);
 	await builtEventually(
 		() => pa.locator('[data-flow-canvas-wait]').first().textContent().catch(() => ''),
@@ -371,13 +371,13 @@ h.run(async () => {
 	builtCheck(!(await pa.locator('.svelte-flow').first().isVisible().catch(() => false)), 'N2 no graph canvas drawn');
 	h.check((await flowsNow()) === flowsBefore, 'N2 the flows in the scene are unchanged');
 	canvasBlock.on = false;
-	await pa.evaluate(() => window.__stores.flowGraphClose.set(true));
-	await pa.evaluate(() => window.__stores.flowGraphClose.set(false));
+	await pa.evaluate(() => window.__tp.test.v1.flowGraphClose.set(true));
+	await pa.evaluate(() => window.__tp.test.v1.flowGraphClose.set(false));
 	await h.eventually(() => pa.locator('#flow-debugger-open').first().isVisible().catch(() => false), (v) => v === true, 'N3 unblocked, closing and opening again draws the Node editor', 15000);
 	builtCheck(canvasBlock.served >= 1, `N3 the canvas file loaded once unblocked (${canvasBlock.served} served)`);
 	h.check((await pa.locator('[data-flow-canvas-wait]').count()) === 0, 'N3 the loading line is gone');
 	h.check((await flowsNow()) === flowsBefore, 'N3 the flows are still unchanged');
-	await pa.evaluate(() => window.__stores.flowGraphClose.set(true));
+	await pa.evaluate(() => window.__tp.test.v1.flowGraphClose.set(true));
 
 	// ---- Q: the same file on /play (play-reload-card) ----------------------------------------------------------------
 	// Play hides every toast, so a stale-code notice used to be seen only by a screen reader. The page boots with the

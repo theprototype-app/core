@@ -38,7 +38,7 @@ const WALK = Number(arg('walk', '0.5')) || 0.5;
 const LEVEL = arg('level', null);
 
 function startRecorder() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	let r;
 	s.globalRenderer.subscribe((v) => (r = v))();
 	const sm = r.shadowMap;
@@ -130,7 +130,7 @@ function startRecorder() {
 
 /** the shadowed lights in the scene, by type @returns {any} */
 function lightInventory() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	let scene;
 	s.globalScene.subscribe((v) => (scene = v))();
 	const out = { point: 0, spot: 0, directional: 0, sun: 0, unshadowed: 0, casters: 0, skinned: 0 };
@@ -150,7 +150,7 @@ function lightInventory() {
 
 /** swing one caster near the first shadowed point light (the moving case) */
 function startMover() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	let scene;
 	s.globalScene.subscribe((v) => (scene = v))();
 	const THREE = s.THREE;
@@ -187,26 +187,26 @@ async function probe(browser, bytes, slug, mode) {
 	const out = { slug, mode };
 	try {
 		await page.evaluate(async (arr) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const payload = await s.sessions.importSessionZip(new Uint8Array(arr).buffer);
 			if (payload) await s.sessions.requestLoadSession(payload.id);
 		}, Array.from(bytes));
 		await page.waitForTimeout(1500);
-		await page.evaluate(() => window.__stores.packRefs?.packRefsSettled?.());
+		await page.evaluate(() => window.__tp.test.v1.packRefs?.packRefsSettled?.());
 		await page.waitForTimeout(2500);
 		if (mode === 'play' || mode === 'walk') {
-			await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
+			await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__tp.test.v1.isLocked.set(true)));
 			await page.waitForTimeout(2500);
 		}
 		out.adapter = await page.evaluate(() => {
 			let r;
-			window.__stores.globalRenderer.subscribe((v) => (r = v))();
+			window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
 			const gl = r.getContext();
 			const ext = gl.getExtension('WEBGL_debug_renderer_info');
 			return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 		});
 		if (LEVEL) {
-			await page.evaluate((l) => window.__stores.environment.setSceneShadowLevel(l), LEVEL);
+			await page.evaluate((l) => window.__tp.test.v1.environment.setSceneShadowLevel(l), LEVEL);
 			await page.waitForTimeout(1500);
 			out.level = LEVEL;
 		}
@@ -214,7 +214,7 @@ async function probe(browser, bytes, slug, mode) {
 		if (MOVE) out.mover = await page.evaluate(startMover);
 		if (mode === 'walk') {
 			out.walk = WALK;
-			await page.evaluate((v) => window.__stores.charController.setPlayMoveSpeed(v / 60), WALK);
+			await page.evaluate((v) => window.__tp.test.v1.charController.setPlayMoveSpeed(v / 60), WALK);
 			await page.keyboard.down('KeyW');
 		}
 		await page.waitForTimeout(800);

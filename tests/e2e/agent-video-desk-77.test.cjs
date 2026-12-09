@@ -13,12 +13,9 @@
 // Counterfactual: on 1.92.1 create_sequence refuses `kind: caption` ("track kind ...: camera, clip, audio, event or property").
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-video-desk-77.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 const read = (page, expr) =>
@@ -28,17 +25,6 @@ const read = (page, expr) =>
 	);
 const seqsOnHost = async (page) => Object.values((await read(page, 'sequences.sequences')) ?? {});
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
 // a hard cap: whatever hangs, the slot is freed
 const CAP_MS = 12 * 60 * 1000;
@@ -47,8 +33,6 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -79,7 +63,7 @@ h.run(async () => {
 		h.check(cap?.items?.[0]?.text === 'Hello there' && cap.items[0].speaker === 'Ana', '1. the host holds the caption cue with its speaker: ' + short(cap?.items));
 		h.check(ttl?.items?.[0]?.preset === 'lower' && ttl.items[0].sub === 'a short film' && ttl.items[0].trans?.kind === 'fade', '1. ...and the lower third with its fade in: ' + short(ttl?.items));
 		const sub = await A.page.evaluate(async (id) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.sequencePlayer.scrubSequence(id, 1);
 			await new Promise((r) => setTimeout(r, 300));
 			let lines;

@@ -16,12 +16,9 @@
 // Run: e2e-slot --dev <tree> 7307 -- node tests/e2e/ai-speak.test.cjs      (SHOT_DIR=<dir> also saves screenshots)
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const SHOT_DIR = process.env.SHOT_DIR || '';
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
@@ -121,7 +118,7 @@ const store = (page, pathText) =>
 		return JSON.parse(JSON.stringify(v ?? null));
 	}, pathText);
 const setTts = (page, patch) => page.evaluate((p) => void window.__tp.test.v1.aiAssistant.speech.tts.setTtsConfig(p), patch);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 /** type a prompt into the AI window and send it; resolves when the assistant has answered */
 async function ask(page, text) {
@@ -156,7 +153,6 @@ async function startMcp(link) {
 	return { client, transport };
 }
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 h.run(async () => {
 	const browser = await h.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });

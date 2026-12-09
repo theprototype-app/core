@@ -52,7 +52,7 @@ h.run(async () => {
 	if (!installed) return h.finish(browser);
 	const eng = await until(() => page.evaluate(() => {
 		let v;
-		window.__stores.captionEngines.captionEngines.subscribe((x) => (v = x))();
+		window.__tp.test.v1.captionEngines.captionEngines.subscribe((x) => (v = x))();
 		const e = v.find((x) => x.id === 'mod-captions-moonshine');
 		return e ? { id: e.id, local: e.local, languages: e.languages, label: e.label, owner: e.owner } : null;
 	}), 10000);
@@ -78,7 +78,7 @@ h.run(async () => {
 
 	// ---------- 3. a real speech clip ----------
 	const run = await page.evaluate(async (url) => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const jobs = S.captionJobs;
 		const bytes = await (await fetch(url)).arrayBuffer();
 		const ctx = new AudioContext();
@@ -94,7 +94,7 @@ h.run(async () => {
 	h.check(run.engine === 'mod-captions-moonshine' && /fellow/.test(words) && /your country can do for you/.test(words), `3.1 Auto picks the module and the words come out ("${run.text.slice(0, 90)}…")`);
 	h.check(run.rtf > 0 && run.rtf < 1, `3.2 faster than real time on this desktop: RTF ${run.rtf.toFixed(3)} (${run.seconds.toFixed(1)} s of speech in ${(run.ms / 1000).toFixed(2)} s, first run incl. model load)`);
 	const warm = await page.evaluate(async (url) => {
-		const jobs = window.__stores.captionJobs;
+		const jobs = window.__tp.test.v1.captionJobs;
 		const ctx = new AudioContext();
 		const pcm = await jobs.toCaptionPcm(await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer()));
 		const t0 = performance.now();
@@ -106,7 +106,7 @@ h.run(async () => {
 
 	// ---------- 4. Timeline auto-caption through the module ----------
 	const auto = await page.evaluate(async (url) => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const bytes = await (await fetch(url)).arrayBuffer();
 		const item = await S.explorer.addItemFromBytes(bytes, 'jfk.wav');
 		const id = S.sequences.createSequence('Speech');
@@ -139,7 +139,7 @@ h.run(async () => {
 
 	// ---------- 6. unload ----------
 	const gone = await page.evaluate(async () => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		await S.moduleSDK.unloadModule?.('captions');
 		let v;
 		S.captionEngines.captionEngines.subscribe((x) => (v = x))();

@@ -17,7 +17,7 @@ const OLD_URL = process.env.OLD_APP_URL || '';
 /** what a page holds and draws for the shadow level */
 const state = (page) =>
 	page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const read = (st) => {
 			let v;
 			st.subscribe((x) => (v = x))();
@@ -47,7 +47,7 @@ const state = (page) =>
 		};
 	});
 const setLevel = (page, level) =>
-	page.evaluate((l) => window.__stores.environment.setSceneShadowLevel(l), level);
+	page.evaluate((l) => window.__tp.test.v1.environment.setSceneShadowLevel(l), level);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -94,14 +94,14 @@ h.run(async () => {
 	);
 	h.check(farA.contact === false, '2. Far: no contact pass (no tier draws it in this release, Q6)');
 	// the pass itself still works where a tier turns it on (forced here: the suites' switch)
-	await A.page.evaluate(() => window.__stores.shadowLevels.contactForTest(true));
+	await A.page.evaluate(() => window.__tp.test.v1.shadowLevels.contactForTest(true));
 	await h.eventually(
 		() => state(A.page),
 		(s) => s.contact === true,
 		'2. Far with the contact switch on: the pass is in the post stack',
 		10000
 	);
-	await A.page.evaluate(() => window.__stores.shadowLevels.contactForTest(null));
+	await A.page.evaluate(() => window.__tp.test.v1.shadowLevels.contactForTest(null));
 	await h.eventually(
 		() => state(A.page),
 		(s) => s.contact === false,
@@ -111,7 +111,7 @@ h.run(async () => {
 
 	// 3: the save carries it; a reload rejoins at the same level
 	const payload = await B.page.evaluate(() =>
-		window.__stores.sessions.buildSessionPayload('shadow-sync-106')
+		window.__tp.test.v1.sessions.buildSessionPayload('shadow-sync-106')
 	);
 	h.check(
 		payload?.environment?.shadowLevel === 'far',
@@ -177,7 +177,7 @@ h.run(async () => {
 	);
 	const old = JSON.parse(JSON.stringify(payload));
 	if (old.environment) delete old.environment.shadowLevel;
-	await A.page.evaluate((p) => window.__stores.sessions.applySession(p), old);
+	await A.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), old);
 	for (const [P, name] of [
 		[A, 'A'],
 		[B, 'B']
@@ -203,9 +203,9 @@ h.run(async () => {
 		const C = { ctx, page: await ctx.newPage(), errors: /** @type {string[]} */ ([]) };
 		C.page.on('pageerror', (e) => C.errors.push(String(e?.message ?? e)));
 		await C.page.goto(OLD_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await C.page.waitForFunction(() => !!(window.__tp?.test?.v1 ?? window.__stores)?.sessions?.applySession, null, { timeout: 240000 });
+		await C.page.waitForFunction(() => !!(window.__tp?.test?.v1 ?? window.__tp?.test.v1)?.sessions?.applySession, null, { timeout: 240000 });
 		const res = await C.page.evaluate(async (p) => {
-			const s = window.__tp?.test?.v1 ?? window.__stores;
+			const s = window.__tp?.test?.v1 ?? window.__tp?.test.v1;
 			let err = null;
 			try {
 				await s.sessions.applySession(p);

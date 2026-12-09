@@ -15,7 +15,7 @@
 const h = require('./helpers.cjs');
 const { AxeBuilder } = require('@axe-core/playwright');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const SHOTS = process.env.PW_SHOTS || '';
 const shot = async (page, name) => SHOTS && page.screenshot({ path: SHOTS + '/' + name });
 

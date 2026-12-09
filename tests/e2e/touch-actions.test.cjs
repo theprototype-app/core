@@ -48,7 +48,7 @@ const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2.7, viewport
 const N6_FOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 380, height: 792 } };
 const N6_UNFOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 749, height: 747 } };
 
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const g = (page, expr) => page.evaluate(expr);
 const locked = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))()));
 const rig = (page) =>

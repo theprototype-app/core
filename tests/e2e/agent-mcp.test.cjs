@@ -14,12 +14,10 @@
 // branch (src/lib/agent/ present); AGENT_MCP_COMPAT=0|1 forces either.
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json } = require('./lib/agentBridge.cjs');
 const COMPAT = process.env.AGENT_MCP_COMPAT ? process.env.AGENT_MCP_COMPAT === '1' : !fs.existsSync(path.join(root, 'src/lib/agent'));
 const BASE = h.URL.replace(/\/+$/, '');
 
@@ -69,8 +67,6 @@ async function startBridge(args, onChanged) {
 	return { client, transport, log, exited, pid };
 }
 
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 async function waitJoined(client, ms = 90000) {
 	const t0 = Date.now();

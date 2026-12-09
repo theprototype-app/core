@@ -46,8 +46,8 @@ h.run(async () => {
 	// the canvas: the lazy loader's own state, and (any server) a fetched module whose name says it
 	const canvasState = () =>
 		page.evaluate((file) => ({
-			loaded: !!window.__stores.flowCanvasLazy?.loaded?.(),
-			hook: !!window.__stores.flowCanvasLazy,
+			loaded: !!window.__tp.test.v1.flowCanvasLazy?.loaded?.(),
+			hook: !!window.__tp.test.v1.flowCanvasLazy,
 			fetched: performance.getEntriesByType('resource').filter((e) => /FlowCanvas|editors\/Nodes\.svelte|@xyflow/.test(e.name) || (file && e.name.endsWith('/' + file))).length,
 			drawn: !!document.querySelector('.svelte-flow')
 		}), canvasFile);
@@ -55,7 +55,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	const c0 = await canvasState();
 	h.check(c0.hook && !c0.loaded && !c0.drawn, `premise: the Node editor canvas is not loaded at boot (${short(c0)})`);
-	const closed = await page.evaluate(() => { let v; window.__stores.flowGraphClose.subscribe((x) => (v = x))(); return v; });
+	const closed = await page.evaluate(() => { let v; window.__tp.test.v1.flowGraphClose.subscribe((x) => (v = x))(); return v; });
 	h.check(closed === true, 'premise: the Node editor panel is closed');
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------

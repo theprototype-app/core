@@ -43,7 +43,7 @@ const PI = Math.PI;
 const VIEWS = require('./level-views.cjs');
 
 function startRecorder() {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	let r;
 	s.globalRenderer.subscribe((v) => (r = v))();
 	const rec = { calls: 0, triangles: 0, renders: 0, frames: 0, last: 0, on: true, max: 0, cur: 0 };
@@ -82,28 +82,28 @@ async function probe(browser, slug, bytes) {
 	const out = { slug, views: [] };
 	try {
 		await page.evaluate(async (arr) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const payload = await s.sessions.importSessionZip(new Uint8Array(arr).buffer);
 			if (payload) await s.sessions.requestLoadSession(payload.id);
 		}, Array.from(bytes));
-		if (NO_INSTANCING) await page.evaluate(() => window.__stores.kitInstancing?.kitInstancingEnabled.set(false));
-		if (CELL) await page.evaluate((c) => window.__stores.kitInstancing?.setKitCellMetres(c), CELL);
+		if (NO_INSTANCING) await page.evaluate(() => window.__tp.test.v1.kitInstancing?.kitInstancingEnabled.set(false));
+		if (CELL) await page.evaluate((c) => window.__tp.test.v1.kitInstancing?.setKitCellMetres(c), CELL);
 		await page.waitForTimeout(1500);
-		await page.evaluate(() => window.__stores.packRefs.packRefsSettled());
+		await page.evaluate(() => window.__tp.test.v1.packRefs.packRefsSettled());
 		await page.waitForTimeout(2500);
 		out.objects = await page.evaluate(() => {
 			let g;
-			window.__stores.objectsGroup.subscribe((v) => (g = v))();
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			let meshes = 0;
 			g.traverse((n) => n.isMesh && meshes++);
-			return { top: g.children.length, meshes, behaviors: window.__stores.animatedImports.behaviorUuids?.().length ?? 0 };
+			return { top: g.children.length, meshes, behaviors: window.__tp.test.v1.animatedImports.behaviorUuids?.().length ?? 0 };
 		});
-		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
+		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__tp.test.v1.isLocked.set(true)));
 		await page.waitForTimeout(2500);
 		const views = VIEWS[slug] ?? [];
 		for (const mode of ['desktop', 'vr']) {
 			await page.evaluate((mode) => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				s.viewportOverrides.setRenderLayer('post', mode === 'desktop');
 				// a headset starts with shadows OFF (the governor's XR entry floor, qualityGovernorCore
 				// "step 1 = shadows off" — the protocol's "shadows off in Interact")
@@ -115,7 +115,7 @@ async function probe(browser, slug, bytes) {
 			for (const [label, feet, yaw] of views) {
 				await page.evaluate(
 					({ feet, yaw }) => {
-						const s = window.__stores;
+						const s = window.__tp?.test.v1;
 						let cam;
 						s.playerCam.subscribe((c) => (cam = c))();
 						const v = new s.THREE.Vector3(feet[0], feet[1] + 1.7, feet[2]);
@@ -129,7 +129,7 @@ async function probe(browser, slug, bytes) {
 				await page.waitForTimeout(600);
 				await page.evaluate(startRecorder);
 				await page.waitForTimeout(SECONDS * 1000);
-				const m = await page.evaluate(() => ({ ...window.__levelRec.stop(), batches: window.__stores.kitInstancing?.kitInstancingStats().batches ?? null, batched: window.__stores.kitInstancing?.kitInstancingStats().members ?? null }));
+				const m = await page.evaluate(() => ({ ...window.__levelRec.stop(), batches: window.__tp.test.v1.kitInstancing?.kitInstancingStats().batches ?? null, batched: window.__tp.test.v1.kitInstancing?.kitInstancingStats().members ?? null }));
 				out.views.push({ mode, label, ...m });
 				if (process.env.SHOTS) await page.screenshot({ path: path.join(OUT, `view-${LABEL}-${slug}-${mode}-${label.replace(/\W+/g, '-')}.png`) });
 			}
@@ -157,16 +157,16 @@ async function checkLevel(browser, slug, bytes, { seconds = 3, storage, settle }
 	const out = { slug, views: /** @type {any[]} */ ([]) };
 	try {
 		await page.evaluate(async (arr) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			const payload = await s.sessions.importSessionZip(new Uint8Array(arr).buffer);
 			if (payload) await s.sessions.requestLoadSession(payload.id);
 		}, Array.from(bytes));
 		await page.waitForTimeout(1500);
 		if (settle) await settle(page);
-		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
+		await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__tp.test.v1.isLocked.set(true)));
 		await page.waitForTimeout(2500);
 		await page.evaluate(() => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.viewportOverrides.setRenderLayer('post', false);
 			s.viewMode.set('shaded');
 			s.lightParams.shadowQuality.set('off');
@@ -195,7 +195,7 @@ async function checkLevel(browser, slug, bytes, { seconds = 3, storage, settle }
 async function placeCamera(page, feet, yaw) {
 	await page.evaluate(
 		({ feet, yaw }) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			let cam;
 			s.playerCam.subscribe((c) => (cam = c))();
 			const v = new s.THREE.Vector3(feet[0], feet[1] + 1.7, feet[2]);

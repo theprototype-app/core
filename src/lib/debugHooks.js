@@ -1,5 +1,6 @@
-// The debug hook — `window.__stores`, how e2e suites (and a curious developer) reach the app's
-// singletons. Opt-in: App.svelte installs it only when safeStorage holds `debugStores`.
+// The debug hook — the table behind `window.__tp.test.v1` (the test facade; called `__stores` in the
+// notes below, and published under that name on `window` until 1.98), how e2e suites (and a curious
+// developer) reach the app's singletons. Opt-in: App.svelte installs it only when safeStorage holds `debugStores`.
 //
 // 34 R4 (A2): ONE ROW PER HOOK, its name and its loader on the same line. This replaced App.svelte's
 // three POSITIONAL tails (a Promise.all import list, a destructured parameter list and the
@@ -16,7 +17,7 @@
 
 // 94 SP1: the runtime registry lives in a leaf (the play entry imports it without this table)
 import { safeStorage } from './safeStorage';
-import { registeredDebugHooks as registered, registerDebugHook } from './debugHookRegistry.js';
+import { attachDebugHookTable, registeredDebugHooks as registered, registerDebugHook } from './debugHookRegistry.js';
 export { registerDebugHook };
 
 /** @type {[string, () => Promise<any>][]} */
@@ -863,8 +864,9 @@ export const DEBUG_HOOKS = [
 /** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
 const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
 
-/** Load every row and publish `window.__stores` + the 101 F5 facade `window.__tp.test.v1` over it
- * (the facade forwards to this same live object, so a later registerDebugHook shows on both).
+/** Load every row and publish the 101 F5 facade `window.__tp.test.v1` over the table (the facade
+ * forwards to this same live object, so a later registerDebugHook shows on it; the `window.__stores`
+ * alias went in 1.98).
  * @param {{play?: boolean}} [opts] play = the player page (PlayApp): it has no dock editors to preload
  * @returns {Promise<Record<string, any>>} */
 export function installDebugHooks(opts = {}) {
@@ -908,7 +910,7 @@ export function installDebugHooks(opts = {}) {
 			if (name !== '*') stores[name] = mods[i];
 		});
 		Object.assign(stores, registered);
-		/** @type {any} */ (window).__stores = stores;
+		attachDebugHookTable(stores);
 		facade.installTestFacade(stores);
 		return stores;
 	});

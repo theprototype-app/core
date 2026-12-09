@@ -33,8 +33,8 @@ const seqs = (page) =>
 	page.evaluate(() => {
 		let m;
 		let a;
-		window.__stores.sequences.sequences.subscribe((v) => (m = v))();
-		window.__stores.sequences.activeSequence.subscribe((v) => (a = v))();
+		window.__tp.test.v1.sequences.sequences.subscribe((v) => (m = v))();
+		window.__tp.test.v1.sequences.activeSequence.subscribe((v) => (a = v))();
 		return { all: m, active: a };
 	});
 /** poll `fn` until it returns something truthy (or the time runs out); resolves the last value */
@@ -49,7 +49,7 @@ async function until(fn, timeout = 10000) {
 	return v;
 }
 const capText = (page) => page.evaluate(() => [...document.querySelectorAll('#game-captions .caption-sub')].map((e) => e.textContent.trim()));
-const capDbg = (page) => page.evaluate(() => window.__stores.captions.captionsDebug());
+const capDbg = (page) => page.evaluate(() => window.__tp.test.v1.captions.captionsDebug());
 
 /** client point of time t on the first lane of `kind` */
 async function pointAt(page, t, kind) {
@@ -91,7 +91,7 @@ h.run(async () => {
 	await pa.getByRole('button', { name: 'New sequence' }).click();
 	let st = await seqs(pa);
 	const id = st.active;
-	await pa.evaluate((sid) => window.__stores.sequences.updateSequence(sid, { duration: 6 }), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequences.updateSequence(sid, { duration: 6 }), id);
 	const addBtn = pa.locator('#timeline-add-caption');
 	h.check((await addBtn.count()) === 1, '1.1 the empty sequence offers a Captions track');
 	await addBtn.click();
@@ -108,34 +108,34 @@ h.run(async () => {
 	const capTrack = st.all[id].tracks.find((t) => t.kind === 'caption');
 	const cue = capTrack?.items?.[0];
 	h.check(!!cue && cue.text === 'Hello from the timeline' && cue.speaker === 'Ana' && Math.abs(cue.t - 1) < 0.1 && cue.dur === 2, `1.2 the cue holds text + speaker at ~1 s for 2 s (${JSON.stringify(cue)})`);
-	await pa.evaluate(({ sid, iid }) => window.__stores.sequences.updateItem(sid, iid, { t: 1, dur: 2 }), { sid: id, iid: cue.id });
+	await pa.evaluate(({ sid, iid }) => window.__tp.test.v1.sequences.updateItem(sid, iid, { t: 1, dur: 2 }), { sid: id, iid: cue.id });
 
 	// ---------- 2. scrub into the cue ----------
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 1.5), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 1.5), id);
 	await pa.waitForTimeout(300);
 	let lines = await capText(pa);
 	h.check(lines.length === 1 && lines[0] === 'Ana: Hello from the timeline', `2.1 a scrub into the cue shows "Ana: …" in the editor (${JSON.stringify(lines)})`);
 	h.check((await capDbg(pa)).shown === false, '2.2 … with the Accessibility Captions switch OFF (subtitles are content)');
 	await shot(pa, '01-subtitle-scrub-dark.png');
 	if (SHOTS) {
-		await pa.evaluate(() => window.__stores.themes.theme.set('light'));
+		await pa.evaluate(() => window.__tp.test.v1.themes.theme.set('light'));
 		await pa.waitForTimeout(300);
 		await shot(pa, '01-subtitle-scrub-light.png');
-		await pa.evaluate(() => window.__stores.themes.theme.set('dark'));
+		await pa.evaluate(() => window.__tp.test.v1.themes.theme.set('dark'));
 	}
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 3.2), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 3.2), id);
 	await pa.waitForTimeout(200);
 	h.check((await capText(pa)).length === 0, '2.3 outside the cue (3.2 s, end exclusive at 3.0) nothing shows');
-	await pa.evaluate(({ sid, tid }) => window.__stores.sequences.updateTrack(sid, tid, { muted: true }), { sid: id, tid: capTrack.id });
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 1.5), id);
+	await pa.evaluate(({ sid, tid }) => window.__tp.test.v1.sequences.updateTrack(sid, tid, { muted: true }), { sid: id, tid: capTrack.id });
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 1.5), id);
 	await pa.waitForTimeout(200);
 	h.check((await capText(pa)).length === 0, '2.4 a muted caption track shows nothing');
-	await pa.evaluate(({ sid, tid }) => window.__stores.sequences.updateTrack(sid, tid, { muted: false }), { sid: id, tid: capTrack.id });
+	await pa.evaluate(({ sid, tid }) => window.__tp.test.v1.sequences.updateTrack(sid, tid, { muted: false }), { sid: id, tid: capTrack.id });
 	await pa.waitForTimeout(200);
 	lines = await capText(pa);
 	h.check(lines.length === 1, `2.5 unmuting re-reads the parked playhead (no new scrub) (${JSON.stringify(lines)})`);
 	// a typed edit under a parked playhead shows at once
-	await pa.evaluate(({ sid, iid }) => window.__stores.sequences.updateItem(sid, iid, { text: 'Hello again' }), { sid: id, iid: cue.id });
+	await pa.evaluate(({ sid, iid }) => window.__tp.test.v1.sequences.updateItem(sid, iid, { text: 'Hello again' }), { sid: id, iid: cue.id });
 	await pa.waitForTimeout(200);
 	h.check((await capText(pa))[0] === 'Ana: Hello again', '2.6 editing the cue under the parked playhead updates the line');
 
@@ -146,23 +146,23 @@ h.run(async () => {
 		return tr?.items?.[0]?.text === 'Hello again' ? tr.items[0] : null;
 	}, 10000);
 	h.check(!!seen && seen.speaker === 'Ana', '3.1 the peer receives the caption track and its cue');
-	await pb.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 2), id);
+	await pb.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 2), id);
 	await pb.waitForTimeout(300);
 	lines = await capText(pb);
 	h.check(lines[0] === 'Ana: Hello again', `3.2 the peer's own scrub shows it (${JSON.stringify(lines)})`);
-	await pb.evaluate(() => window.__stores.sequencePlayer.releaseScrub());
+	await pb.evaluate(() => window.__tp.test.v1.sequencePlayer.releaseScrub());
 
 	// ---------- 4. preview play ----------
-	await pa.evaluate(() => window.__stores.sequencePlayer.releaseScrub());
+	await pa.evaluate(() => window.__tp.test.v1.sequencePlayer.releaseScrub());
 	await pa.waitForTimeout(150);
 	h.check((await capText(pa)).length === 0, '4.1 releasing the scrub takes the line down');
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.playSequence(sid, { mode: 'preview', from: 0 }), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.playSequence(sid, { mode: 'preview', from: 0 }), id);
 	const samples = [];
 	const t0 = Date.now();
 	while (Date.now() - t0 < 4200) {
 		const s = await pa.evaluate((sid) => {
 			let m;
-			window.__stores.sequencePlayer.seqTransport.subscribe((v) => (m = v))();
+			window.__tp.test.v1.sequencePlayer.seqTransport.subscribe((v) => (m = v))();
 			return { t: m[sid]?.t ?? -1, lines: [...document.querySelectorAll('#game-captions .caption-sub')].length };
 		}, id);
 		samples.push(s);
@@ -170,7 +170,7 @@ h.run(async () => {
 	}
 	const wrong = samples.filter((s) => s.t > 0.05 && Math.abs(s.t - 1) > 0.15 && Math.abs(s.t - 3) > 0.15 && (s.t >= 1 && s.t < 3 ? s.lines !== 1 : s.lines !== 0));
 	h.check(samples.some((s) => s.lines === 1) && samples.some((s) => s.t > 3.2 && s.lines === 0) && wrong.length === 0, `4.2 preview: the line shows exactly while the playhead is inside [1, 3) (${samples.length} samples, ${wrong.length} wrong)`);
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.stopSequence(sid), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.stopSequence(sid), id);
 
 	// ---------- 5. .vtt import + export through the menu ----------
 	const openCaptionsMenu = async () => {
@@ -190,7 +190,7 @@ h.run(async () => {
 	await openCaptionsMenu();
 	const [dl] = await Promise.all([pa.waitForEvent('download', { timeout: 10000 }), pa.locator('[role="menuitem"]', { hasText: 'Export .vtt' }).last().click()]);
 	const vttOut = fs.readFileSync(await dl.path(), 'utf8');
-	const parsed = await pa.evaluate((text) => window.__stores.subtitleFormat.parseSubtitles(text), vttOut);
+	const parsed = await pa.evaluate((text) => window.__tp.test.v1.subtitleFormat.parseSubtitles(text), vttOut);
 	h.check(dl.suggestedFilename() === 'Sequence.vtt' && vttOut.startsWith('WEBVTT') && parsed.cues.length === 3 && parsed.cues[0].t === 0.5 && parsed.cues[1].speaker === 'Ana' && parsed.cues[1].text === 'Hello again', `5.2 Export .vtt hands over the three cues in time order (${dl.suggestedFilename()}, ${parsed.cues.length})`);
 	await openCaptionsMenu();
 	const [dl2] = await Promise.all([pa.waitForEvent('download', { timeout: 10000 }), pa.locator('[role="menuitem"]', { hasText: 'Export .srt' }).last().click()]);
@@ -198,19 +198,19 @@ h.run(async () => {
 	h.check(/^1\n00:00:00,500 --> 00:00:01,500\nBo: Imported one\n/.test(srtOut) && srtOut.includes('Ana: Hello again'), '5.3 Export .srt numbers the cues with comma timestamps and "Speaker:" lines');
 
 	// ---------- 6. the VR strip ----------
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 2.5), id);
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 2.5), id);
 	await pa.waitForTimeout(200);
 	const vr = await pa.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const head = { position: new s.THREE.Vector3(0, 1.6, 0), quaternion: new s.THREE.Quaternion() };
 		return s.gameKit.vrGamePanel.vrGamePanelFrame({ head, hands: [null, null], force: true }).captions;
 	});
 	h.check(Array.isArray(vr) && vr.some((l) => l.includes('Hello again')) && vr.some((l) => l.includes('Imported two')), `6.1 the head-locked VR strip carries both live subtitles (${JSON.stringify(vr)})`);
-	await pa.evaluate(() => window.__stores.sequencePlayer.releaseScrub());
+	await pa.evaluate(() => window.__tp.test.v1.sequencePlayer.releaseScrub());
 
 	// ---------- 7. caption the speech (mocked self-hosted server) ----------
 	const sound = await pa.evaluate(async () => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const rate = 8000;
 		const n = 16000; // 2 s
 		const buf = new ArrayBuffer(44 + n * 2);
@@ -251,7 +251,7 @@ h.run(async () => {
 	});
 	await pa.evaluate(
 		async ({ sid, hash }) => {
-			const S = window.__stores;
+			const S = window.__tp?.test.v1;
 			S.aiStt.setSttConfig({ preset: 'custom', baseUrl: 'https://stt.test/v1', apiKey: '', model: 'whisper-1' });
 			const tr = S.sequences.addTrack(sid, 'audio');
 			S.sequences.addItem(sid, tr, { t: 4, dur: 2, sound: hash, name: 'line.wav' });
@@ -268,7 +268,7 @@ h.run(async () => {
 	h.check(!!auto && auto.items.length === 2 && Math.abs(auto.items[0].t - 4.2) < 0.01 && Math.abs(auto.items[0].dur - 0.9) < 0.01 && auto.items[0].text === 'Open the gate.' && auto.items[1].text === 'Now!' && Math.abs(auto.items[1].t - 5.3) < 0.01, `7.1 an "Auto captions" track with the segments at clip start + segment start (${JSON.stringify(auto?.items?.map((i) => [i.t, i.dur, i.text]))})`);
 	const call = calls[0];
 	h.check(calls.length === 1 && call.fields.response_format === 'verbose_json' && call.fields['timestamp_granularities[]'] === 'segment' && call.fields.model === 'whisper-1' && /speech\.wav audio\/wav/.test(call.fileType) && call.wavRate === 16000, `7.2 one request: verbose_json + segment timestamps + a 16 kHz WAV (${JSON.stringify(call?.fields)} ${call?.fileType} ${call?.wavRate})`);
-	await pa.evaluate(() => window.__stores.history.undo());
+	await pa.evaluate(() => window.__tp.test.v1.history.undo());
 	await pa.waitForTimeout(300);
 	st = await seqs(pa);
 	h.check(!st.all[id].tracks.some((t) => t.name === 'Auto captions'), '7.3 one undo removes the whole auto-caption track');
@@ -276,18 +276,18 @@ h.run(async () => {
 	h.check(onB, '7.4 … on the peer too');
 
 	// ---------- 8. burn-in ----------
-	await pa.evaluate((sid) => window.__stores.sequencePlayer.scrubSequence(sid, 1.5), id);
-	await pa.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create box'));
+	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 1.5), id);
+	await pa.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 	await pa.waitForTimeout(600);
 	const rec = async (captions) => {
 		const started = await pa.evaluate(async (captions) => {
-			const S = window.__stores;
+			const S = window.__tp?.test.v1;
 			window.__burnBefore = S.captionBurn.captionBurnDebug().frames;
 			return S.recording.startRecording({ mode: 'turntable', target: 'scene', resolution: '720p', fps: 30, duration: 1, captions, hideHelpers: true, frame: false });
 		}, captions);
-		if (!started) console.log('  recording did not start: ' + JSON.stringify(await pa.evaluate(() => { let v; window.__stores.recordingStores.recordingState.subscribe((x) => (v = x))(); return v.error; })));
-		await until(() => pa.evaluate(() => !window.__stores.recording.isRecording()), 20000);
-		return pa.evaluate(() => ({ ...window.__stores.captionBurn.captionBurnDebug(), before: window.__burnBefore }));
+		if (!started) console.log('  recording did not start: ' + JSON.stringify(await pa.evaluate(() => { let v; window.__tp.test.v1.recordingStores.recordingState.subscribe((x) => (v = x))(); return v.error; })));
+		await until(() => pa.evaluate(() => !window.__tp.test.v1.recording.isRecording()), 20000);
+		return pa.evaluate(() => ({ ...window.__tp.test.v1.captionBurn.captionBurnDebug(), before: window.__burnBefore }));
 	};
 	const on = await rec(true);
 	h.check(on.frames - on.before >= 10 && on.rows.join(' ').includes('Ana: Hello again'), `8.1 a 1-s recording burns the parked cue into its frames (${on.frames - on.before} frames, ${JSON.stringify(on.rows)})`);
@@ -301,7 +301,7 @@ h.run(async () => {
 		const g = c.getContext('2d');
 		g.fillStyle = '#ff00ff';
 		g.fillRect(0, 0, 1280, 720);
-		window.__stores.captionBurn.drawCaptionsOnto(g, 1280, 720, ['Burned line']);
+		window.__tp.test.v1.captionBurn.drawCaptionsOnto(g, 1280, 720, ['Burned line']);
 		const band = g.getImageData(400, 560, 480, 100).data;
 		let white = 0;
 		let dark = 0;
@@ -313,7 +313,7 @@ h.run(async () => {
 		return { white, dark, top: [...g.getImageData(640, 100, 1, 1).data] };
 	});
 	h.check(px.white > 200 && px.dark > 2000 && px.top[0] === 255 && px.top[1] === 0, `8.3 drawCaptionsOnto paints white text on a dark backing low in the frame, nothing at the top (${px.white} white, ${px.dark} dark)`);
-	await pa.evaluate(() => window.__stores.sequencePlayer.releaseScrub());
+	await pa.evaluate(() => window.__tp.test.v1.sequencePlayer.releaseScrub());
 
 	// ---------- 9. the phone layout (N6 folded + unfolded) ----------
 	// B's work is done; a third booting page on a loaded slot takes 50-90 s, so free it first
@@ -321,7 +321,7 @@ h.run(async () => {
 	const P = await h.setupPageQuiet(browser, 'P', [A], { context: { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.6 } });
 	await h.answerRestore(P).catch(() => false);
 	await P.page.evaluate(() => {
-		const S = window.__stores;
+		const S = window.__tp?.test.v1;
 		const id = S.sequences.createSequence('Phone');
 		const tr = S.sequences.addTrack(id, 'caption');
 		S.sequences.addItem(id, tr, { t: 0, dur: 5, text: 'A fairly long subtitle line that has to wrap on a folded phone screen', speaker: 'Ana' });

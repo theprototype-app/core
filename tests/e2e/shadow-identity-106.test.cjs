@@ -55,7 +55,7 @@ const LAND_ONLY = (process.env.LAND_ONLY ?? 'island-ocean').split(',').filter(Bo
 /** page side: load a shelf scene by slug (templates / examples / games), settle, return its camera pose */
 const loadScene = (page, slug) =>
 	page.evaluate(async (slug) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const read = (st) => {
 			let v;
 			st.subscribe((x) => (v = x))();
@@ -151,10 +151,10 @@ const refit = (page) =>
 				/* no water module: nothing to hold */
 			}
 			const sun =
-				window.__stores &&
+				window.__tp?.test.v1 &&
 				(() => {
 					let v;
-					window.__stores.globalScene.subscribe((x) => (v = x))();
+					window.__tp.test.v1.globalScene.subscribe((x) => (v = x))();
 					return v;
 				})()?.getObjectByName('env-rig-sun');
 			const c = sun?.shadow?.camera;
@@ -167,7 +167,7 @@ const refit = (page) =>
 /** page side: wait again until A holds still (it kept streaming while B loaded) */
 const loadSettleOnly = (page) =>
 	page.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const read = (st) => {
 			let v;
 			st.subscribe((x) => (v = x))();
@@ -193,7 +193,7 @@ const loadSettleOnly = (page) =>
 /** page side: pin the pose, draw one frame, describe it and read its pixels (grey-level-preserving downscale off) */
 const frame = (page, pose) =>
 	page.evaluate((pose) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const read = (st) => {
 			let v;
 			st.subscribe((x) => (v = x))();
@@ -305,7 +305,7 @@ function stillDiff(a1, a2, b1, b2) {
 	}
 	return { share: still ? n / still : 1, still: still / (a1.length / 4) };
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 h.run(async () => {
 	if (!BASE_URL) {
@@ -316,7 +316,7 @@ h.run(async () => {
 	const B = await h.setupPage(browser, 'B', { context: { viewport: VIEW } });
 	await B.page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 	await B.page.waitForFunction(
-		() => !!window.__stores?.environment && !!window.__stores?.sceneTemplates,
+		() => !!window.__tp?.test.v1?.environment && !!window.__tp?.test.v1?.sceneTemplates,
 		null,
 		{ timeout: 240000 }
 	);
@@ -441,7 +441,7 @@ h.run(async () => {
 				C = await h.setupPageQuiet(browser, 'C', [A, B], { context: { viewport: VIEW } });
 				await C.page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 				await C.page.waitForFunction(
-					() => !!window.__stores?.environment && !!window.__stores?.sceneTemplates,
+					() => !!window.__tp?.test.v1?.environment && !!window.__tp?.test.v1?.sceneTemplates,
 					null,
 					{ timeout: 240000 }
 				);

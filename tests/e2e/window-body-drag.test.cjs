@@ -25,7 +25,7 @@ const DESK = { viewport: { width: 1440, height: 900 } };
 const UNFOLDED = { viewport: { width: 770, height: 850 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
 const STORAGE = { theme: THEME, mobileUndockAllowed: 'true', objectListRect: JSON.stringify({ left: 380, top: 160, width: 300, height: 330 }) };
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 async function shot(page, name) {
 	if (!SHOTS) return;
 	fs.mkdirSync(SHOTS, { recursive: true });

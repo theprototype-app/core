@@ -210,7 +210,7 @@ async function press(page, label) {
 }
 
 /** the reference-ask debug view of a page (asked / allowed / refused / ownerAsked, kept answers) @param {any} page @param {any} [o] */
-const askState = (page, o) => page.evaluate((o) => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__stores?.referenceAsk)?.state(o) ?? null, o ?? null);
+const askState = (page, o) => page.evaluate((o) => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__tp?.test.v1?.referenceAsk)?.state(o) ?? null, o ?? null);
 
 const near = (/** @type {number} */ a, /** @type {number} */ b, eps = 0.02) => Math.abs(a - b) <= eps;
 

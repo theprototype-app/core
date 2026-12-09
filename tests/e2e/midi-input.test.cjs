@@ -54,7 +54,7 @@ const FAKE_MIDI = () => {
 
 const inPage = (page, body, arg) =>
 	page.evaluate(
-		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'mi', 'arg', src)(window.__stores, window.__stores.audioDevices, window.__stores.midiInput, a),
+		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'mi', 'arg', src)(window.__tp?.test.v1, window.__tp.test.v1.audioDevices, window.__tp.test.v1.midiInput, a),
 		[body, arg ?? null]
 	);
 
@@ -62,7 +62,7 @@ const inPage = (page, body, arg) =>
 const KINDS =
 	"window.__notes = [];" +
 	"ad.registerAudioDevice({ kind: 'mi-hold', label: 'MI hold', heldNotes: true, ports: { in: [], out: [{ id: 'out', kind: 'audio' }] }, params: []," +
-	"  build(ctx) { const out = ctx.createGain(); out.connect(window.__stores.audioEngine.bus('instruments')); return { output: out, out, ctx, voices: new Map(), dispose() { for (const o of this.voices.values()) o.stop(); out.disconnect(); } }; }," +
+	"  build(ctx) { const out = ctx.createGain(); out.connect(window.__tp.test.v1.audioEngine.bus('instruments')); return { output: out, out, ctx, voices: new Map(), dispose() { for (const o of this.voices.values()) o.stop(); out.disconnect(); } }; }," +
 	"  onNote(hd, e) { window.__notes.push({ kind: 'hold', note: e.note, velocity: e.velocity, gate: e.gate, off: !!e.off });" +
 	"    if (e.off) { const v = hd.voices.get(e.note); if (v) { v.stop(); hd.voices.delete(e.note); } return; }" +
 	"    const o = hd.ctx.createOscillator(); o.frequency.value = 440 * 2 ** ((e.note - 69) / 12); const g = hd.ctx.createGain(); g.gain.value = 0.3 * e.velocity; o.connect(g); g.connect(hd.out); o.start(); hd.voices.set(e.note, o); } });" +
@@ -75,10 +75,10 @@ const notesOf = (page) => page.evaluate(() => window.__notes.slice());
 const clearNotes = (page) => page.evaluate(() => (window.__notes.length = 0));
 const send = (page, bytes) => page.evaluate((b) => window.__fakeMidi.send(b), bytes);
 const openToolbox = async (page) => {
-	await page.evaluate(() => window.__stores.moduleToolboxes.openModuleToolbox('mod-core-music'));
+	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-music'));
 	await page.waitForSelector('#music-midi', { timeout: 8000 });
 };
-const midiOf = (page) => page.evaluate(() => ({ state: (() => { let v; window.__stores.midiInput.midiState.subscribe((x) => (v = x))(); return v; })(), debug: window.__stores.midiInput.midiDebug(), fake: { requests: window.__fakeMidi.requests, calls: window.__fakeMidi.calls } }));
+const midiOf = (page) => page.evaluate(() => ({ state: (() => { let v; window.__tp.test.v1.midiInput.midiState.subscribe((x) => (v = x))(); return v; })(), debug: window.__tp.test.v1.midiInput.midiDebug(), fake: { requests: window.__fakeMidi.requests, calls: window.__fakeMidi.calls } }));
 
 h.run(async () => {
 	fs.mkdirSync(EVIDENCE, { recursive: true });
@@ -208,10 +208,10 @@ h.run(async () => {
 	await page.locator('#midi-retry').click();
 	await h.eventually(() => midiOf(page), (m) => m.state.status === 'on', '8.3 allowed afterwards, Try again connects');
 	await page.locator('#music-midi').screenshot({ path: EVIDENCE + '/01-midi-row-dark.png' });
-	await page.evaluate(() => window.__stores.themes.theme.set('light'));
+	await page.evaluate(() => window.__tp.test.v1.themes.theme.set('light'));
 	await page.waitForTimeout(300);
 	await page.locator('#music-midi').screenshot({ path: EVIDENCE + '/02-midi-row-light.png' });
-	await page.evaluate(() => window.__stores.themes.theme.set('dark'));
+	await page.evaluate(() => window.__tp.test.v1.themes.theme.set('dark'));
 	await page.locator('#midi-disconnect').click();
 	h.check((await midiOf(page)).state.status === 'off' && (await page.evaluate(() => localStorage.getItem('midiInput'))) === '0', '8.4 Disconnect stops and remembers it');
 

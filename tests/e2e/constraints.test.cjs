@@ -21,7 +21,7 @@ const TOL = 0.01;
 /** in-page helpers (installed after every reload) */
 async function install(page) {
 	await page.evaluate(() => {
-		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__stores;
+		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__tp?.test.v1;
 		const get = (s) => new Promise((r) => s.subscribe(r)());
 		/** @type {any} */ (window).__ik = {
 			t,
@@ -255,11 +255,11 @@ h.run(async () => {
 		} catch {}
 	});
 	await P.goto(PROD_URL, { waitUntil: 'load', timeout: 120000 });
-	await P.waitForFunction(() => !!window.__stores?.sessions?.applySession, null, { timeout: 120000 });
+	await P.waitForFunction(() => !!window.__tp?.test.v1?.sessions?.applySession, null, { timeout: 120000 });
 	const version = await P.evaluate(() => fetch('/version.json').then((r) => r.json()).then((j) => j.version).catch(() => '?'));
 	// a scene saved by that release (built first, in its own empty scene) — opened here further down
 	const oldJson = await P.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create Box 1 1 1');
 		s.commandsHandler.sceneCommand('/group Old');
 		const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
@@ -276,7 +276,7 @@ h.run(async () => {
 	const openArm = (page, json, stores, resave) =>
 		page.evaluate(
 			async ({ json, stores, resave }) => {
-				const s = stores === 'ik' ? window.__ik.t : window.__stores;
+				const s = stores === 'ik' ? window.__ik.t : window.__tp?.test.v1;
 				await s.sessions.applySession(JSON.parse(json), { backup: false, replicate: false });
 				const read = async () => {
 					const g = await new Promise((r) => s.objectsGroup.subscribe(r)());

@@ -92,7 +92,7 @@ h.run(async () => {
 	const kept = (await state()).kept ?? [];
 	const app = kept[0]?.app;
 	h.check(kept.length === 1 && typeof app === 'string' && kept[0].always === true && kept[0].references.includes(r1.id), '4. the kept answer: one app, always (' + short(kept) + ')');
-	await page.evaluate((app) => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__stores.referenceAsk).revoke(app), app);
+	await page.evaluate((app) => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__tp.test.v1.referenceAsk).revoke(app), app);
 	await state({ reset: true });
 	const ask4 = await call('screenshot', { reference: r3.id }, 'read');
 	h.check(ask4.needsConfirm === true && !ask4.image, '4. after Revoke the picture asks again');

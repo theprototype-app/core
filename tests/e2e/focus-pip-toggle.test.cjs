@@ -13,7 +13,7 @@
 const h = require('./helpers.cjs');
 const THEME = process.env.THEME || 'dark';
 const OUT = process.env.OUT || null;
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 const look = (page) =>
 	S(page, () => {

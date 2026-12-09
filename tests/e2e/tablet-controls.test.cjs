@@ -4,7 +4,7 @@
 // (its bottom is --controls-inset); a PINNED column runs to the floor, so the bar moves over and centres
 // in the width that is left instead of sitting at the screen's middle under the column.
 const h = require('./helpers.cjs');
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 const look = (page) =>
 	page.evaluate(() => {

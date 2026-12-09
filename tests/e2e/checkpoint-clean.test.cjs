@@ -9,7 +9,7 @@
 const h = require('./helpers.cjs');
 
 const SHOTS = process.env.CC_SHOTS || '';
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const rows = (page) => S(page, () => new Promise((r) => window.__tp.test.v1.checkpoints.checkpoints.subscribe((v) => r(JSON.parse(JSON.stringify(v))))()));
 const storeVal = (page, path) =>
 	S(page, (path) => new Promise((r) => {

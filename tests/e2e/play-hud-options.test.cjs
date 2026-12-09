@@ -19,7 +19,7 @@ const OLD_NEVER = JSON.stringify({ visibility: 'never', showInEdit: false, hapti
 const OLD_ALWAYS = JSON.stringify({ visibility: 'always', showInEdit: false, haptics: true, scope: 'game' });
 const AUTOHIDE_MS = 4000;
 
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const lockedState = (page) =>
 	page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))()));
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('touchControlsPrefs') || 'null'));

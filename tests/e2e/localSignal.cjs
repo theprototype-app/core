@@ -25,7 +25,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const LOCAL_PEER_STORAGE = { peerServerConfig: JSON.stringify({ mode: 'local' }) };
 
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 function signalUp() {
 	return new Promise((resolve) => {

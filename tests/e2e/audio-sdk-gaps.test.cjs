@@ -18,7 +18,7 @@ require('fs').mkdirSync(EVIDENCE, { recursive: true });
 
 const inPage = (page, body, arg) =>
 	page.evaluate(
-		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'arg', src)(window.__stores, window.__stores.audioDevices, a),
+		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'arg', src)(window.__tp?.test.v1, window.__tp.test.v1.audioDevices, a),
 		[body, arg ?? null]
 	);
 
@@ -26,7 +26,7 @@ const inPage = (page, body, arg) =>
 const installGapsModule = (page) =>
 	page.evaluate(async () => {
 		window.__gaps = { calls: [], api: null };
-		await window.__stores.moduleSDK.initModules([
+		await window.__tp.test.v1.moduleSDK.initModules([
 			{
 				id: 'gaps',
 				name: 'SDK gaps test',
@@ -106,7 +106,7 @@ h.run(async () => {
 	const beforeIdle = (await calls(page)).length;
 	await page.waitForTimeout(600);
 	h.check((await calls(page)).length === beforeIdle, '1.6 a running transport does not call it per beat (changes only)');
-	await page.evaluate(() => window.__stores.moduleSDK.unloadModule('gaps'));
+	await page.evaluate(() => window.__tp.test.v1.moduleSDK.unloadModule('gaps'));
 	const beforeUnload = (await calls(page)).length;
 	await inPage(page, 's.musicClock.stopTransport()');
 	await h.eventually(() => calls(B.page), (c) => c.at(-1)?.playing === false, '1.7 (B still listening hears the Stop)');
@@ -118,12 +118,12 @@ h.run(async () => {
 	const imported = await page.evaluate(async (src) => {
 		const wav = new Function(src + 'return wav;')();
 		const item = await window.__gaps.api.audio.importSample(wav(0.25, 8000), 'tone.wav');
-		const row = window.__stores.explorer.itemByHash(item.hash);
+		const row = window.__tp.test.v1.explorer.itemByHash(item.hash);
 		return { item, kind: row?.kind ?? null, size: row?.size ?? null };
 	}, WAV);
 	h.check(/^[0-9a-f]{16,}$/.test(imported.item.hash) && imported.item.name === 'tone.wav', '2.1 bytes in, an item out ({hash, name}: ' + imported.item.hash.slice(0, 12) + '…)');
 	h.check(imported.kind === 'audio' && imported.size === 44 + 4000, '2.2 it is an Explorer AUDIO item holding those bytes (' + imported.size + ' B)');
-	await h.eventually(() => B.page.evaluate((hash) => !!window.__stores.explorer.itemByHash(hash), imported.item.hash), (x) => x, '2.3 the peer received the same bytes by hash', 20000);
+	await h.eventually(() => B.page.evaluate((hash) => !!window.__tp.test.v1.explorer.itemByHash(hash), imported.item.hash), (x) => x, '2.3 the peer received the same bytes by hash', 20000);
 	const decoded = await B.page.evaluate(async (hash) => {
 		const buffer = await window.__gaps.api.audio.sample(hash);
 		return buffer ? { duration: buffer.duration, channels: buffer.numberOfChannels } : null;
@@ -171,7 +171,7 @@ h.run(async () => {
 
 	console.log('\n=== 4. scale: log — the Music toolbox row and the VR knob ===');
 	await inPage(page, 'ad.setDeviceParam(arg, "cutoff", 200)', uuid);
-	await page.evaluate(() => window.__stores.moduleToolboxes.openModuleToolbox('mod-core-music'));
+	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-music'));
 	const tbxRow = '#music-tbx .music-param[data-key="cutoff"] input';
 	await page.waitForSelector(tbxRow, { timeout: 5000 });
 	await page.waitForTimeout(300);
@@ -179,10 +179,10 @@ h.run(async () => {
 	v = await cutoffOf(page, uuid);
 	h.check(near(v, 2000, 0.06), '4.1 the Music toolbox row scrubs in ratios too (' + v + ' Hz)');
 	await page.locator('#music-tbx').screenshot({ path: EVIDENCE + '/09-log-cutoff-toolbox.png' });
-	await page.evaluate(() => window.__stores.moduleToolboxes.closeModuleToolbox('mod-core-music'));
+	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.closeModuleToolbox('mod-core-music'));
 	await inPage(page, 'ad.setDeviceParam(arg, "cutoff", 200)', uuid);
 	const knob = await page.evaluate(async (id) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const THREE = s.THREE;
 		const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
 		const o = g.getObjectByProperty('uuid', id);

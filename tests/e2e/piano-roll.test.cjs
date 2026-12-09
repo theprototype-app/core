@@ -19,7 +19,7 @@ const LOW = 48;
 
 const inPage = (page, body, arg) =>
 	page.evaluate(
-		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'pr', 'arg', src)(window.__stores, window.__stores.audioDevices, window.__stores.pianoRoll, a),
+		([src, a]) => Object.getPrototypeOf(async function () {}).constructor('s', 'ad', 'pr', 'arg', src)(window.__tp?.test.v1, window.__tp.test.v1.audioDevices, window.__tp.test.v1.pianoRoll, a),
 		[body, arg ?? null]
 	);
 
@@ -32,7 +32,7 @@ const KINDS =
 	'return ad.devicesDebug().kinds';
 
 const rollOf = (page, uuid) => inPage(page, 'return pr.rollFor(arg)', uuid);
-const undoLen = (page) => page.evaluate(() => { let n = 0; window.__stores.history.undoStack.subscribe((v) => (n = v.length))(); return n; });
+const undoLen = (page) => page.evaluate(() => { let n = 0; window.__tp.test.v1.history.undoStack.subscribe((v) => (n = v.length))(); return n; });
 const keys = (roll) => roll.notes.map((n) => n.p + '@' + n.s).join(',');
 /** the client point of a grid cell (pitch, beat), scrolled into view */
 async function cellPoint(page, p, s) {
@@ -68,10 +68,10 @@ h.run(async () => {
 	await page.locator('#device-open-pianoroll').click();
 	await page.waitForSelector('#mod-core-pianoroll #piano-roll', { timeout: 5000 });
 	h.check((await page.locator('#pr-device').inputValue()) === ids.rec, "1.2 the Inspector's Piano roll button opens the editor on that device");
-	await page.evaluate(() => window.__stores.moduleToolboxes.openModuleToolbox('mod-core-music'));
+	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-music'));
 	await page.waitForSelector('#music-open-pianoroll', { timeout: 5000 });
 	h.check(true, '1.3 the Music toolbox offers it too (#music-open-pianoroll)');
-	await page.evaluate(() => window.__stores.moduleToolboxes.closeModuleToolbox('mod-core-music'));
+	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.closeModuleToolbox('mod-core-music'));
 	await page.waitForTimeout(300);
 
 	// ---------------------------------------------------------------- section 2
@@ -84,10 +84,10 @@ h.run(async () => {
 	h.check(keys(r) === '60@0' && r.notes[0].l === 1, '2.1 a click on C4 / beat 1 adds a quarter note (' + JSON.stringify(r.notes) + ')');
 	h.check((await undoLen(page)) - before === 1, '2.2 as ONE undo entry');
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => keys(x) === '60@0', '2.3 B holds the same clip');
-	await page.evaluate(() => window.__stores.history.undo());
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => rollOf(page, ids.rec), (x) => x.notes.length === 0, '2.4 undo removes it');
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => x.notes.length === 0, '2.5 on B too');
-	await page.evaluate(() => window.__stores.history.redo());
+	await page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => keys(x) === '60@0', '2.6 redo brings it back on both');
 	pt = await cellPoint(page, 64, 1);
 	await page.mouse.click(pt.x, pt.y);
@@ -98,7 +98,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- section 3
 	console.log('\n=== 3. a drag: throttled previews, ONE commit, undo to the start ===');
-	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__stores.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectParameters' && d.parameter === 'device') window.__sent++; return orig(d); }; });
+	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectParameters' && d.parameter === 'device') window.__sent++; return orig(d); }; });
 	before = await undoLen(page);
 	const nb = await noteEl(page, 67, 2).boundingBox();
 	await page.mouse.move(nb.x + 6, nb.y + nb.height / 2);
@@ -115,10 +115,10 @@ h.run(async () => {
 	h.check(sent >= 1 && sent <= 9, '3.2 the previews were THROTTLED (' + sent + ' sends for 12 moves) plus the commit');
 	h.check((await undoLen(page)) - before === 1, '3.3 the whole drag is ONE undo entry');
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => keys(x) === '60@0,64@1,69@2.75', '3.4 B follows');
-	await page.evaluate(() => window.__stores.history.undo());
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => rollOf(page, ids.rec), (x) => keys(x) === '60@0,64@1,67@2', '3.5 undo puts it back where the drag STARTED');
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => keys(x) === '60@0,64@1,67@2', '3.6 on B too');
-	await page.evaluate(() => { let peerRef; window.__stores.peers.subscribe((p) => (peerRef = p))(); peerRef.send = window.__origSend; });
+	await page.evaluate(() => { let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); peerRef.send = window.__origSend; });
 	const eb = await noteEl(page, 60, 0).boundingBox();
 	await page.mouse.move(eb.x + eb.width - 2, eb.y + eb.height / 2);
 	await page.mouse.down();
@@ -151,14 +151,14 @@ h.run(async () => {
 	// a known clip: four quarter notes on the beats of one bar
 	await inPage(page, 'pr.setRoll(arg, { bars: 1, on: true, notes: [[60, 0, 1, 0.8], [62, 1, 0.5, 0.8], [64, 2, 1, 0.8], [65, 3, 0.25, 0.8]] })', ids.rec);
 	await h.eventually(() => rollOf(B.page, ids.rec), (x) => x.notes.length === 4, '5.0 B holds the clip');
-	await inPage(page, 'window.__stores.musicClock.setBpm(120)');
+	await inPage(page, 'window.__tp.test.v1.musicClock.setBpm(120)');
 	await page.waitForTimeout(300);
-	await page.evaluate(() => { window.__notes.length = 0; window.__dn = 0; let peerRef; window.__stores.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); peerRef.send = (d) => { if (d?.type === 'devicenote') window.__dn++; return orig(d); }; });
+	await page.evaluate(() => { window.__notes.length = 0; window.__dn = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); peerRef.send = (d) => { if (d?.type === 'devicenote') window.__dn++; return orig(d); }; });
 	await B.page.evaluate(() => (window.__notes.length = 0));
 	await page.locator('#pr-transport').click();
 	await page.waitForTimeout(4400); // two loops of a 2 s bar, plus a margin
 	await page.locator('#pr-transport').click();
-	const started = await inPage(page, 'let t; window.__stores.musicClock.transport.subscribe((v) => (t = v))(); return t.startedAt');
+	const started = await inPage(page, 'let t; window.__tp.test.v1.musicClock.transport.subscribe((v) => (t = v))(); return t.startedAt');
 	const nA = (await page.evaluate(() => window.__notes.slice())).filter((e) => e.roll);
 	const nB = (await B.page.evaluate(() => window.__notes.slice())).filter((e) => e.roll);
 	const beatsA = nA.map((e) => Math.round(((e.at - started) / 500) * 100) / 100);
@@ -193,10 +193,10 @@ h.run(async () => {
 	await page.locator('#pr-transport').click();
 	await C.ctx.close();
 	await page.locator('#piano-roll').screenshot({ path: EVIDENCE + '/05-piano-roll-dark.png' });
-	await page.evaluate(() => window.__stores.themes.theme.set('light'));
+	await page.evaluate(() => window.__tp.test.v1.themes.theme.set('light'));
 	await page.waitForTimeout(300);
 	await page.locator('#piano-roll').screenshot({ path: EVIDENCE + '/06-piano-roll-light.png' });
-	await page.evaluate(() => window.__stores.themes.theme.set('dark'));
+	await page.evaluate(() => window.__tp.test.v1.themes.theme.set('dark'));
 
 	// ---------------------------------------------------------------- section 7
 	console.log('\n=== 7. the N6, folded and unfolded ===');
@@ -205,7 +205,7 @@ h.run(async () => {
 		const P = await h.setupPage(browser, 'n6-' + name, { context: { viewport: vp, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UA } });
 		await inPage(P.page, KINDS);
 		const u = await inPage(P.page, "return ad.addDevice('pr-rec', { position: [0, 0, 0], name: 'Roll synth' }).uuid");
-		await P.page.evaluate((id) => { window.__stores.pianoRoll.pianoRollPick.set(id); window.__stores.moduleToolboxes.openModuleToolbox('mod-core-pianoroll'); }, u);
+		await P.page.evaluate((id) => { window.__tp.test.v1.pianoRoll.pianoRollPick.set(id); window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-pianoroll'); }, u);
 		await P.page.waitForSelector('#piano-roll .pr-grid', { timeout: 5000 });
 		const sheet = await P.page.evaluate(() => !!document.querySelector('#mod-core-pianoroll')?.classList.contains('tbx-sheet'));
 		const p0 = await cellPoint(P.page, 60, 0);

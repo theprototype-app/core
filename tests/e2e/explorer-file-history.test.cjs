@@ -10,7 +10,7 @@
 // Run: APP_URL=https://theprototype.app:6995/ npm run e2e -- explorer-file-history
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 /** a solid-colour PNG as bytes the page can store */
 const pngIn = (page, colour, name) =>
 	S(

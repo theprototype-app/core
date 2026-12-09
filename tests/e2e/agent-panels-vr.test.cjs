@@ -24,10 +24,10 @@ const SPEC = {
 };
 
 const vr = (page) => page.evaluate(() => {
-	const d = window.__stores.agentPanelsVR.agentPanelsVRDebug();
+	const d = window.__tp.test.v1.agentPanelsVR.agentPanelsVRDebug();
 	return { mounted: d.mounted, visible: d.visible, position: d.position, hits: d.hits, hover: d.hover, draws: d.draws, presses: d.presses, lastPress: d.lastPress, shown: d.shown };
 });
-const pointOf = (page, id, u = 0.5) => page.evaluate(([id, u]) => window.__stores.agentPanelsVR.agentPanelsVRDebug().point(id, u), [id, u]);
+const pointOf = (page, id, u = 0.5) => page.evaluate(([id, u]) => window.__tp.test.v1.agentPanelsVR.agentPanelsVRDebug().point(id, u), [id, u]);
 
 /** aim the right controller from where it stands at a world point; returns the hover the board reports */
 async function aimAt(page, target) {
@@ -80,7 +80,7 @@ h.run(async () => {
 	const opened = await B.page.evaluate((spec) => window.tpAgent.exec('open_panel', { spec }), SPEC);
 	h.check(opened?.ok === true && opened.owner === A.id.toLowerCase(), `B opened the panel for A, the host (${JSON.stringify(opened).slice(0, 120)})`);
 	await h.eventually(
-		() => A.page.evaluate(() => new Promise((r) => window.__stores.agentPanels.agentPanels.subscribe((l) => r(l.length))())),
+		() => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentPanels.agentPanels.subscribe((l) => r(l.length))())),
 		(n) => n === 1,
 		'A shows the panel on the desktop first',
 		20000

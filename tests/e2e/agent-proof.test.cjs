@@ -20,12 +20,9 @@
 // The token never appears in this suite's output (links are printed with `invite=…`).
 // Run: APP_URL=https://preview-55.theprototype.pages.dev/ node tests/e2e/agent-proof.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const redact = (s) => String(s).replace(/invite=[A-Za-z0-9_-]+/g, 'invite=…');
 
@@ -84,8 +81,6 @@ async function startBridge(args) {
 	await client.connect(transport);
 	return { client, log, pid: transport.pid };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 async function waitJoined(client, ms = 120000) {
 	const t0 = Date.now();
 	let st = null;

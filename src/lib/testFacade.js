@@ -16,7 +16,7 @@
 //   row names it, so the common case is byte-for-byte the object `__stores` hands out).
 // - SPREADABLE. `{...t}`, `Object.keys(t)` and `name in t` see what `__stores` has, plus the
 //   v1 alias names.
-// - `__stores` stays as an alias for one release (the int's call), then goes.
+// - `window.__stores` was an alias for the same table until 1.98; it is gone (the facade is the only way in).
 //
 // ADDING A ROW: when you rename `foo` to `bar` inside hook `baz`, add `baz: { foo: 'bar' }` to
 // TEST_V1_RENAMED_EXPORTS. When a whole hook moves (`oldHook` now lives under `newHook`, or a
@@ -103,7 +103,7 @@ export function makeTestFacadeV1(stores, tables = {}) {
 export const TEST_FACADE_VERSIONS = Object.freeze(['v1']);
 
 /**
- * Publish `window.__tp.test.v1` over `stores` (called by installDebugHooks, after `__stores`).
+ * Publish `window.__tp.test.v1` over `stores` (called by installDebugHooks).
  * `__tp` and `__tp.test` are frozen objects: the facade is the only thing a suite reaches there.
  * @param {Record<string, any>} stores
  */

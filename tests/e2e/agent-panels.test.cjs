@@ -19,13 +19,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
-const { pathToFileURL } = require('url');
 const { AxeBuilder } = require('@axe-core/playwright');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const PIX = path.join(__dirname, 'fixtures', 'pixling');
 
@@ -101,8 +98,8 @@ const inPage = (peer, body, arg) =>
 	peer.page.evaluate(
 		([src, a]) => {
 			let pc = null;
-			window.__stores.peers.subscribe((v) => (pc = v))();
-			return Object.getPrototypeOf(async function () {}).constructor('s', 'pc', 'arg', src)(window.__stores, pc, a);
+			window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
+			return Object.getPrototypeOf(async function () {}).constructor('s', 'pc', 'arg', src)(window.__tp?.test.v1, pc, a);
 		},
 		[body, arg ?? null]
 	);
@@ -199,7 +196,7 @@ h.run(async () => {
 	// four pages render software GL on one box (A, E, V and the agent's). This suite reads every page through its
 	// stores and DOM, never its pixels, so their scene frames stop (the app's own overload pause): the box has
 	// room for the mesh, and A's pointer path keeps its frames (at ~1 frame/s a Playwright click never lands)
-	for (const P of [A, E, V]) await P.page.evaluate(() => window.__stores.overloadGuard.pauseRendering('e2e: agent-panels reads stores only'));
+	for (const P of [A, E, V]) await P.page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: agent-panels reads stores only'));
 	// the pause brings up the guard's own "Rendering paused" card over the page; it is not what this suite tests,
 	// and on A it would sit over every panel control the suite clicks
 	await A.page.addStyleTag({ content: '#render-paused { display: none !important; }' });
@@ -215,7 +212,7 @@ h.run(async () => {
 		 // agent joined and declared its tools, which told the viewer (67-panels-rebase run 1)
 		 import('/src/lib/cloudHooks.js').then(put).catch(() => {});
 		 (function poll() {
-		   const h = window.__stores && window.__stores.cloudHooks;
+		   const h = window.__tp?.test.v1 && window.__tp.test.v1.cloudHooks;
 		   if (!h || !h.rolesInfo) return setTimeout(poll, 200);
 		   put(h);
 		 })();`
@@ -290,13 +287,13 @@ h.run(async () => {
 							const el = document.querySelector(`[data-agent-panel="${key}"]`);
 							const r = el?.getBoundingClientRect();
 							let live = -1;
-							window.__stores.agentPanelsLive.subscribe((v) => (live = v))();
+							window.__tp.test.v1.agentPanelsLive.subscribe((v) => (live = v))();
 							return {
 								live,
 								bodies: document.querySelectorAll('[data-agent-panel]').length,
 								toolboxes: [...document.querySelectorAll('.toolbox')].map((t) => t.id + ':' + getComputedStyle(t).display + ':' + getComputedStyle(t).visibility),
 								rect: r ? [r.x, r.y, r.width, r.height] : null,
-								locked: (() => { let v; window.__stores.isLocked.subscribe((x) => (v = x))(); return v; })()
+								locked: (() => { let v; window.__tp.test.v1.isLocked.subscribe((x) => (v = x))(); return v; })()
 							};
 						}, pA?.key)
 					)

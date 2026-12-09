@@ -27,7 +27,7 @@ setTimeout(() => {
 }, 600000).unref();
 
 const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 /** @param {string} name @param {number[]} params @param {number[]} position */
 const box = (name, params, position) => ({ kind: 'primitive', primitive: 'Box', name, params, position, color: name === 'Post' ? '#8a5a3c' : '#c8c8c8' });
@@ -55,7 +55,7 @@ const OUTSIDE = { cam: [12, 7, -12], at: [8.8, 0, -5.2], pts: { S, L } };
 /** @param {any} page @param {{cam:number[], at:number[]}} v */
 const pose = (page, v) =>
 	page.evaluate(({ cam, at }) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		/** @type {any} */ let c;
 		/** @type {any} */ let oc;
 		s.globalCamera.subscribe((/** @type {any} */ x) => (c = x))();
@@ -89,8 +89,8 @@ async function sample(page, v) {
 		const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
 		ctx.drawImage(img, 0, 0);
 		/** @type {any} */ let cam;
-		window.__stores.globalCamera.subscribe((/** @type {any} */ x) => (cam = x))();
-		const V = new window.__stores.THREE.Vector3();
+		window.__tp.test.v1.globalCamera.subscribe((/** @type {any} */ x) => (cam = x))();
+		const V = new window.__tp.test.v1.THREE.Vector3();
 		/** @type {Record<string, number>} */
 		const out = {};
 		for (const [k, p] of Object.entries(pts)) {
@@ -130,7 +130,7 @@ async function settle(page, v, ok, ms = 20000) {
 const sunFlags = (page, set) =>
 	page.evaluate((set) => {
 		/** @type {any} */ let scene;
-		window.__stores.globalScene.subscribe((/** @type {any} */ x) => (scene = x))();
+		window.__tp.test.v1.globalScene.subscribe((/** @type {any} */ x) => (scene = x))();
 		/** @type {any[]} */
 		const out = [];
 		scene.traverse((/** @type {any} */ o) => {
@@ -156,18 +156,18 @@ h.run(async () => {
 		storage: { cinematicView: JSON.stringify({ on: true, quality: 'high', reflections: 'off', globalLight: 'off' }) }
 	});
 	const page = A.page;
-	await page.waitForFunction(() => !!window.__stores?.environment?.editRigComponent && !!window.__stores?.orbitControls, null, { timeout: 120000 });
+	await page.waitForFunction(() => !!window.__tp?.test.v1?.environment?.editRigComponent && !!window.__tp?.test.v1?.orbitControls, null, { timeout: 120000 });
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) h.fixtureMissing('the Cinematic view is not offered here (no WebGPU)');
 	await h.webgpuPremise(page);
-	await page.evaluate(() => window.__stores.qualityGovernor?.keepFullQuality?.());
+	await page.evaluate(() => window.__tp.test.v1.qualityGovernor?.keepFullQuality?.());
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
 	const mode = () => page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((/** @type {any} */ v) => (s = v))(); return s.mode; });
 	await h.eventually(mode, (m) => m === 'on', 'the Cinematic view is on', 120000);
 
 	// ---- 1. premise ----
 	console.log('--- 1. the view holds the redraw-on-change wrapper ---');
-	const three = await page.evaluate(() => window.__stores.THREE.REVISION);
+	const three = await page.evaluate(() => window.__tp.test.v1.THREE.REVISION);
 	console.log(`INFO three r${three}`);
 	h.check((await held(page)) === true, '1a the shadow-update wrapper is held while the view is on');
 	const f0 = await sunFlags(page);
@@ -182,18 +182,18 @@ h.run(async () => {
 	}, OBJECTS);
 	h.check(uuids.length === OBJECTS.length, `2a built ${uuids.length}/${OBJECTS.length} objects`);
 	const post = uuids[OBJECTS.length - 1];
-	await page.evaluate((p) => window.__stores.environment.editRigComponent('sun', { position: p }), SUN);
-	await page.evaluate(() => window.__stores.environment.setSceneShadowLevel('soft'));
+	await page.evaluate((p) => window.__tp.test.v1.environment.editRigComponent('sun', { position: p }), SUN);
+	await page.evaluate(() => window.__tp.test.v1.environment.setSceneShadowLevel('soft'));
 	await pose(page, OUTSIDE);
 	await sleep(4000);
 	const DARKER = 10; // luma: the post's shadow against open ground in this light measures about 19 (RTX 4090, d3d11)
 	const SAME = 5;
 	const outOn = await settle(page, OUTSIDE, (s) => s.L - s.S >= DARKER);
 	const inOn = await sample(page, INSIDE);
-	await page.evaluate((p) => window.__stores.environment.editRigComponent('sun', { position: p, intensity: 0 }), SUN);
+	await page.evaluate((p) => window.__tp.test.v1.environment.editRigComponent('sun', { position: p, intensity: 0 }), SUN);
 	const outOff = await settle(page, OUTSIDE, (s) => Math.abs(s.L - s.S) <= SAME);
 	const inOff = await sample(page, INSIDE);
-	await page.evaluate(([p, i]) => window.__stores.environment.editRigComponent('sun', { position: p, intensity: i }), [SUN, sunI]);
+	await page.evaluate(([p, i]) => window.__tp.test.v1.environment.editRigComponent('sun', { position: p, intensity: i }), [SUN, sunI]);
 	console.log(`MEASURE sun on  outside ${JSON.stringify(outOn)} inside ${JSON.stringify(inOn)}`);
 	console.log(`MEASURE sun off outside ${JSON.stringify(outOff)} inside ${JSON.stringify(inOff)}`);
 	const leak = Math.max(Math.abs((inOn?.f1 ?? 999) - (inOff?.f1 ?? 0)), Math.abs((inOn?.f2 ?? 999) - (inOff?.f2 ?? 0)));

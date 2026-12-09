@@ -21,7 +21,7 @@
 // Shots (dark + light): OUT/windows-polish-*.png.
 const h = require('./helpers.cjs');
 const OUT = process.env.OUT || '/tmp';
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

@@ -13,7 +13,7 @@ const rec = (page, uuid) =>
 	page.evaluate(
 		(uuid) =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g?.getObjectByProperty('uuid', uuid);
 					r(o ? JSON.parse(JSON.stringify(o.userData.geometryParams.params)) : null);
 				})()
@@ -25,7 +25,7 @@ const toWorld = (page, uuid, xy) =>
 	page.evaluate(
 		([uuid, xy]) =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g.getObjectByProperty('uuid', uuid);
 					o.updateMatrixWorld(true);
 					r(o.localToWorld(o.position.clone().set(xy[0], xy[1], 0)).toArray());
@@ -33,14 +33,14 @@ const toWorld = (page, uuid, xy) =>
 			),
 		[uuid, xy]
 	);
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
-const dbg = (page) => page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
+const dbg = (page) => page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 const onGrid = (v, step) => Math.abs(v / step - Math.round(v / step)) < 1e-4;
 const vectorUuids = (page) =>
 	page.evaluate(
 		() =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const out = [];
 					g.traverse((o) => o.userData?.geometryParams?.gtype === 'Vector' && out.push(o.uuid));
 					r(out);
@@ -58,14 +58,14 @@ h.run(async () => {
 	// lying on the floor, 4 mm up — the plane a pen click on the ground draws in
 	const rect = await A.page.evaluate(
 		() =>
-			window.__stores.vectorActions.addVectorShape(window.__stores.vectorRecord.vectorDefaults('rect'), {
+			window.__tp.test.v1.vectorActions.addVectorShape(window.__tp.test.v1.vectorRecord.vectorDefaults('rect'), {
 				position: [1.6, 0.004, 0.4],
 				quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 				select: false
 			})?.uuid
 	);
 	await h.eventually(() => rec(B.page, rect), (p) => !!p, 'B has the reference rectangle');
-	await A.page.evaluate(() => window.__stores.vectorTool.armVectorTool('pen'));
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.armVectorTool('pen'));
 	h.check(await A.page.locator('#vector-toolbar').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false), 'the pen is armed');
 	const before = await vectorUuids(A.page);
 	for (const w of [[-1.4, 0, 0.9], [-0.7, 0, -0.3], [0.1, 0, 0.8], [0.8, 0, -0.2]]) {
@@ -77,17 +77,17 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	const path = (await vectorUuids(A.page)).find((u) => !before.includes(u));
 	h.check(!!path, 'four clicks + Enter draw an open path');
-	await A.page.evaluate(() => window.__stores.vectorTool.disarmVectorTool());
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.disarmVectorTool());
 	await h.eventually(() => rec(B.page, path), (p) => p?.paths?.[0]?.nodes?.length === 4, 'B sees the 4-point path');
 
 	// ---- 1 pick three anchors with Shift, drag them with the grid on -----------------------
 	await A.page.evaluate(() => {
-		window.__stores.snapping.snapSettings.update((s) => ({ ...s, translate: 0.25 }));
-		window.__stores.snapping.snapEnabled.set(true);
+		window.__tp.test.v1.snapping.snapSettings.update((s) => ({ ...s, translate: 0.25 }));
+		window.__tp.test.v1.snapping.snapEnabled.set(true);
 		// the grid ALONE here: element snap / smart guides take an axis before the grid does (section 3)
-		window.__stores.snapping.snapTargets.update((t) => ({ ...t, enabled: false }));
+		window.__tp.test.v1.snapping.snapTargets.update((t) => ({ ...t, enabled: false }));
 	});
-	await A.page.evaluate((u) => window.__stores.vectorEdit.enterVectorEdit(u), path);
+	await A.page.evaluate((u) => window.__tp.test.v1.vectorEdit.enterVectorEdit(u), path);
 	h.check(await A.page.locator('#vector-edit-toolbar').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false), 'the Edit points strip appears');
 	let d = await dbg(A.page);
 	await A.page.mouse.click(d.screen[0][1][0], d.screen[0][1][1]);
@@ -131,8 +131,8 @@ h.run(async () => {
 
 	// ---- 3 smart guides: grid off, line an anchor up with the rectangle's corner -------------
 	await A.page.evaluate(() => {
-		window.__stores.snapping.snapEnabled.set(false);
-		window.__stores.snapping.snapTargets.update((t) => ({ ...t, enabled: true }));
+		window.__tp.test.v1.snapping.snapEnabled.set(false);
+		window.__tp.test.v1.snapping.snapTargets.update((t) => ({ ...t, enabled: true }));
 	});
 	d = await dbg(A.page);
 	await A.page.mouse.click(d.screen[0][0][0], d.screen[0][0][1]); // pick only anchor 0
@@ -143,7 +143,7 @@ h.run(async () => {
 	const corner = await A.page.evaluate(
 		([path, rect]) =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const p = g.getObjectByProperty('uuid', path);
 					const q = g.getObjectByProperty('uuid', rect);
 					p.updateMatrixWorld(true);
@@ -162,8 +162,8 @@ h.run(async () => {
 	const t = await h.projectPoint(A.page, targetWorld);
 	// the drag in explicit steps, each step's plane point kept (a miss says whether the pointer, the camera
 	// or the canvas moved)
-	const camOf = () => A.page.evaluate(() => new Promise((r) => window.__stores.globalCamera.subscribe((c) => r(c.position.toArray().map((v) => +v.toFixed(3))))()));
-	const rectOf = () => A.page.evaluate(() => new Promise((r) => window.__stores.globalRenderer.subscribe((g) => { const b = g.domElement.getBoundingClientRect(); r([b.left, b.top, b.width, b.height]); })()));
+	const camOf = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => r(c.position.toArray().map((v) => +v.toFixed(3))))()));
+	const rectOf = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalRenderer.subscribe((g) => { const b = g.domElement.getBoundingClientRect(); r([b.left, b.top, b.width, b.height]); })()));
 	const p0 = d.screen[0][0];
 	const cam0 = await camOf();
 	const rect0 = await rectOf();
@@ -176,7 +176,7 @@ h.run(async () => {
 		trail.push(ls ? ls.pointer.map((v) => +v.toFixed(3)) : null);
 	}
 	await A.page.waitForTimeout(150);
-	const mid = await A.page.evaluate(() => window.__stores.vectorSnap.snapGuidesDebug());
+	const mid = await A.page.evaluate(() => window.__tp.test.v1.vectorSnap.snapGuidesDebug());
 	h.check(mid.shown && mid.segments >= 1, 'a smart guide shows while the anchor lines up with the corner');
 	await A.page.mouse.up();
 	await A.page.waitForTimeout(300);
@@ -184,7 +184,7 @@ h.run(async () => {
 	h.check(Math.abs(d.paths[0].nodes[0].x - corner[0]) < 1e-6, `the anchor takes the corner's x exactly (${d.paths[0].nodes[0].x.toFixed(4)} vs ${corner[0].toFixed(4)})`);
 	if (Math.abs(d.paths[0].nodes[0].x - corner[0]) >= 1e-6)
 		console.log('  guide diag: ' + JSON.stringify({ node0, targetLocal, targetWorld, screen: t, p0, after: d.screen[0][0], cam0, cam1: await camOf(), rect0, rect1: await rectOf(), trail, lastSnap: d.lastSnap }));
-	h.check(!(await A.page.evaluate(() => window.__stores.vectorSnap.snapGuidesDebug())).shown, 'the guide goes on release');
+	h.check(!(await A.page.evaluate(() => window.__tp.test.v1.vectorSnap.snapGuidesDebug())).shown, 'the guide goes on release');
 
 	// ---- 4 close, split, delete a pair ---------------------------------------------------------
 	depth = await undoDepth(A.page);
@@ -211,7 +211,7 @@ h.run(async () => {
 	h.check((await dbg(A.page)).paths[0].nodes.length === 3, 'Delete removes both picked points');
 	h.check((await undoDepth(A.page)) === depth + 3, 'close, split and delete: one undo entry each');
 	await h.eventually(() => rec(B.page, path), (p) => p.paths[0].nodes.length === 3 && !p.paths[0].closed, 'B sees the 3-point open path');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => rec(B.page, path), (p) => p.paths[0].nodes.length === 5, 'one undo brings the two points back on B');
 
 	// ---- the strip's buttons say what is possible -------------------------------------------
@@ -222,7 +222,7 @@ h.run(async () => {
 	// ---- 5 the 2D toolbar's plane lock (src/lib/vector/tools2d.js -> armVectorTool(kind, {planeZ})) ------------
 	// 64-2d's flat view looks down -Z at the XY plane: a drag on empty space draws THERE, never on the floor behind
 	const before5 = await vectorUuids(A.page);
-	await A.page.evaluate(() => window.__stores.vectorTool.armVectorTool('rect', { planeZ: 0.5 }));
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.armVectorTool('rect', { planeZ: 0.5 }));
 	const q0 = await h.projectPoint(A.page, [-0.4, 0.9, 0.5]);
 	const q1 = await h.projectPoint(A.page, [0.3, 1.5, 0.5]);
 	await A.page.mouse.move(q0.x, q0.y);
@@ -230,13 +230,13 @@ h.run(async () => {
 	await A.page.mouse.move(q1.x, q1.y, { steps: 6 });
 	await A.page.mouse.up();
 	await A.page.waitForTimeout(300);
-	await A.page.evaluate(() => window.__stores.vectorTool.disarmVectorTool());
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.disarmVectorTool());
 	const locked = (await vectorUuids(A.page)).find((u) => !before5.includes(u));
 	const pose = locked
 		? await A.page.evaluate(
 				(u) =>
 					new Promise((r) =>
-						window.__stores.objectsGroup.subscribe((g) => {
+						window.__tp.test.v1.objectsGroup.subscribe((g) => {
 							const o = g.getObjectByProperty('uuid', u);
 							o.updateMatrixWorld(true);
 							const e = o.matrixWorld.elements;

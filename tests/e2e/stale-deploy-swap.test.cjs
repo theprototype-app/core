@@ -279,7 +279,7 @@ h.run(async () => {
 			.then(() => true, () => false);
 		if (!booted) {
 			console.log(`  B did not boot: url ${page.url()}, 404s ${JSON.stringify(missing.slice(afterReload).map((m) => m.url.split('/').slice(-2).join('/')).slice(0, 12))}, errors ${JSON.stringify(uncaught.slice(errsBefore)).slice(0, 600)}`);
-			const facade = await page.evaluate(() => ({ tp: !!window.__tp, test: !!window.__tp?.test, v1: !!window.__tp?.test?.v1, stores: !!(/** @type {any} */ (window).__stores) })).catch((e) => String(e));
+			const facade = await page.evaluate(() => ({ tp: !!window.__tp, test: !!window.__tp?.test, v1: !!window.__tp?.test?.v1, stores: !!(/** @type {any} */ (window).__tp?.test.v1) })).catch((e) => String(e));
 			const said = (page.__console || []).slice(consoleBefore).filter((/** @type {any} */ m) => m.type === 'error' || m.type === 'warning').map((/** @type {any} */ m) => m.text.slice(0, 300));
 			console.log(`  B facade ${JSON.stringify(facade)}; console errors/warnings after Reload (${said.length}): ${JSON.stringify(said.slice(0, 15))}`);
 			await page.screenshot({ path: path.join(WORK, '..', 'deploy-swap-b.png') }).catch(() => {});

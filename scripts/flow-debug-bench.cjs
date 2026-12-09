@@ -39,10 +39,10 @@ const PROFILE = arg('--profile', null);
 	});
 	const page = await ctx.newPage();
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-	await page.waitForFunction(() => window.__stores && !!window.__stores.flowRuntime && !!window.__stores.moduleSDK, null, { timeout: 120000 });
+	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
 	const info = await page.evaluate(async (chains) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const boxes = [];
 		for (let i = 0; i < chains; i++) {
 			s.commandsHandler.sceneCommand('/create box');
@@ -100,7 +100,7 @@ const PROFILE = arg('--profile', null);
 			if (cdp && scenario === 'idle') await cdp.send('Profiler.start');
 			const ms = await page.evaluate(
 				({ scenario, ticks, chains }) => {
-					const s = window.__stores;
+					const s = window.__tp?.test.v1;
 					const fr = s.flowRuntime;
 					// armed = a breakpoint on a node no event reaches (the cost of LOOKING, never pausing)
 					if (s.flowDebug) s.flowDebug.toggleBreakpoint('g0', scenario === 'armed');
@@ -137,7 +137,7 @@ const PROFILE = arg('--profile', null);
 		result[scenario] = { medianMs: Number(median(samples[scenario]).toFixed(4)), samples: samples[scenario].map((x) => Number(x.toFixed(4))) };
 		console.log(`${LABEL} ${scenario}: median ${result[scenario].medianMs} ms/tick  (${result[scenario].samples.join(', ')})`);
 	}
-	const paused = await page.evaluate(() => window.__stores.flowRuntime.flowDebugRuntime?.().paused ?? false);
+	const paused = await page.evaluate(() => window.__tp.test.v1.flowRuntime.flowDebugRuntime?.().paused ?? false);
 	result.neverPaused = !paused;
 	if (OUT) fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
 	if (PROFILE && profiles.length) {

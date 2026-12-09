@@ -106,7 +106,7 @@ export async function poseCharacter(spec) {
 	if ('error' in got) return got;
 	const { root, h, hr } = got;
 	const snap = hr.restSnapshotOf(root.uuid);
-	if (!snap) return { error: label(root) + ' has no rest pose recorded yet — try again once it has loaded' };
+	if (!snap) return { error: label(root) + ' has no rest pose recorded yet. Try again once it has loaded' };
 	const rest = restOf(snap);
 	const check = checkJoints(spec.joints, h.map, rest.bones);
 	if (!check.ok) return { error: 'nothing was posed: ' + check.errors.join('; '), joints: jointFacts(rest, h.map).joints };
@@ -121,7 +121,7 @@ export async function poseCharacter(spec) {
 	if (ref && spec.reset !== true) {
 		const { loadClip } = await import('./clipAssets.js');
 		const tp = await loadClip(ref.hash);
-		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer — try again in a moment, or reset: true to start from rest' };
+		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer. Try again in a moment, or reset: true to start from rest' };
 		prev = poseOfClip(tp);
 		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is a motion clip, not a pose: name the pose something else (clip), or reset: true to replace it' };
 	}

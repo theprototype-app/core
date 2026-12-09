@@ -33,7 +33,7 @@ export const BUILTIN_TOOLS = [
 		label: 'Select',
 		icon: 'mouse-pointer-2',
 		order: 10,
-		title: 'Select and move — click a sprite or a layer, drag the arrows to move it in the plane',
+		title: 'Select and move: click a sprite or a layer, drag the arrows to move it in the plane',
 		run: (ctx) => {
 			ctx.disarm();
 			transformMode.set('translate');
@@ -44,7 +44,7 @@ export const BUILTIN_TOOLS = [
 		label: 'Text',
 		icon: 'type',
 		order: 40,
-		title: 'Text — a text object in the middle of the view, on the active layer',
+		title: 'Text: a text object in the middle of the view, on the active layer',
 		run: async (ctx) => {
 			ctx.disarm();
 			const { spawnAtPoint } = await import('../addObjects.js');
@@ -57,7 +57,7 @@ export const BUILTIN_TOOLS = [
 		label: 'Layers',
 		icon: 'layers',
 		order: 60,
-		title: 'Layers — the 2D layers front to back: pick one, reorder, set its parallax',
+		title: 'Layers: the 2D layers front to back: pick one, reorder, set its parallax',
 		active: layersOpen,
 		run: () => layersOpen.update((v) => !v)
 	}

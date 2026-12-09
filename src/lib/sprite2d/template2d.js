@@ -288,7 +288,7 @@ export function build2dTemplate(base) {
 export async function open2dTemplate() {
 	// viewers cannot replace the shared scene (the loadRemoteScene gate; inert without roles)
 	if (isViewer()) {
-		warnViewerReadOnly('View-only — ask an editor to load a scene.');
+		warnViewerReadOnly('View-only. Ask an editor to load a scene.');
 		return false;
 	}
 	const sessions = await import('../sessions');

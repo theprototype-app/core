@@ -106,7 +106,7 @@ function fontUrlFor(rec, solid) {
 		if (fontAssetHere(rec.fontAsset)) return null;
 		if (!noticed.has(rec.fontAsset)) {
 			noticed.add(rec.fontAsset);
-			showToast(`The font “${rec.fontName || 'Font'}” is not on this device yet — showing Noto Sans until it arrives.`);
+			showToast(`The font “${rec.fontName || 'Font'}” is not on this device yet. Showing Noto Sans until it arrives.`);
 		}
 		return solid ? bundledSolidUrl('sans') : null;
 	}
@@ -557,7 +557,7 @@ export function tickTextPaths(root) {
 				if (!newerNoticed && isNewerTextRecord(e.recRef)) {
 					// TX4: drawn with what this build knows; the newer fields stay in the record
 					newerNoticed = true;
-					showToast('A text in this scene was made with a newer version of theprototype.app — it may look different here. Reload to update.');
+					showToast('A text in this scene was made with a newer version of theprototype.app. It may look different here. Reload to update.');
 				}
 				if (e.rec.fontAsset) shareFontAsset(e.rec.fontAsset);
 				if (e.rec.mode === 'extruded') ensureSolid(e, true);

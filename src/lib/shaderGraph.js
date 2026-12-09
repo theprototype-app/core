@@ -820,7 +820,7 @@ export async function fallBackFromBackend(key, label) {
 	showToast(
 		affected.length +
 			(affected.length === 1 ? ' shader graph uses' : ' shader graphs use') +
-			' the "' + (label || key) + '" backend, which is no longer loaded — using the built-in compiler instead.'
+			' the "' + (label || key) + '" backend, which is no longer loaded. Using the built-in compiler instead.'
 	);
 	return affected.length;
 }

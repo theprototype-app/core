@@ -216,7 +216,7 @@ export function executeVRMenuAction(name) {
 					vertexCount(object) +
 					' verts of ' +
 					get(vrVertexCap) +
-					') — raise them in Settings ▸ VR'
+					'). Raise them in Settings ▸ VR'
 			);
 			return;
 		}
@@ -316,7 +316,7 @@ export function executeVRMenuAction(name) {
 						vertexCount(object) +
 						' of ' +
 						get(vrVertexCap) +
-						' verts) — raise it in Settings ▸ VR'
+						' verts). Raise it in Settings ▸ VR'
 				);
 		} else if (mode === 'stretch') {
 			exitEditMode();
@@ -412,7 +412,7 @@ export function executeVRMenuAction(name) {
 			const next = !get(vrPassthrough);
 			vrPassthrough.set(next);
 			try { safeStorage.setItem('vrPassthrough', String(next)); } catch {}
-			showToast('Passthrough ' + (next ? 'on' : 'off') + ' — takes effect on the next VR entry');
+			showToast('Passthrough ' + (next ? 'on' : 'off') + '. Takes effect on the next VR entry');
 		} else if (key === 'sleeve') {
 			// K1: experimental forearm sleeve palette (default off)
 			vrSleeveEnabled.update((v) => !v);
@@ -662,7 +662,7 @@ export function executeVRMenuAction(name) {
 		} catch {}
 		showToast(
 			next === 'rigid'
-				? 'Grab: rigid (controller is the handle — stick reels + scales)'
+				? 'Grab: rigid (controller is the handle: stick reels + scales)'
 				: 'Grab: legacy ' + next
 		);
 	} else if (name === 'snap') {

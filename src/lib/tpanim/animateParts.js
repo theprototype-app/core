@@ -37,14 +37,14 @@ export async function animateParts(spec) {
 	const want = String(spec?.object ?? '');
 	const root = group?.getObjectByProperty('uuid', want) ?? group?.children.find((/** @type {any} */ c) => c.name === want) ?? null;
 	if (!root) return { error: refProblem(want) };
-	if (!Array.isArray(spec.tracks) || !spec.tracks.length) return { error: 'tracks is empty — pass [{part, keys: [{t, rot: [x, y, z]}]}]' };
+	if (!Array.isArray(spec.tracks) || !spec.tracks.length) return { error: 'tracks is empty. Pass [{part, keys: [{t, rot: [x, y, z]}]}]' };
 	if (!ensureClipModel(root)) return { error: '"' + root.name + '" is a functional item (it has its own behaviour) and cannot take a clip' };
 	const { tp, parts, missing } = buildPartsClip(root, spec, restPoseOf(root.uuid));
 	if (!tp) {
 		/** @type {string[]} */
 		const names = [];
 		root.traverse((/** @type {any} */ o) => o !== root && o.name && names.push(o.name));
-		return { error: 'none of the parts were found (or no keys had times) — the model has: ' + names.slice(0, 40).join(', '), missing };
+		return { error: 'none of the parts were found (or no keys had times). The model has: ' + names.slice(0, 40).join(', '), missing };
 	}
 	const keep = keepHistoryTag(); // build-history-tags: the clip's step is the caller's, though it lands after the write
 	const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + tp.name);

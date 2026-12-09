@@ -253,7 +253,7 @@ export function finishSpline() {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) peer.send({ type: 'object', element: mesh.toJSON() });
-	showToast('Spline created — right-click it ▸ Edit spline to reshape it');
+	showToast('Spline created. Right-click it ▸ Edit spline to reshape it');
 	return mesh;
 }
 

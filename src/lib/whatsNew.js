@@ -205,7 +205,7 @@ export function startWhatsNew() {
 	// they asked for is noise — the badge alone carries the news that boot.
 	if (welcomeThisBoot) return;
 	void loadChangelog().catch(() => {}); // the toast's button opens it: fetch it now
-	showToast('Updated to ' + APP_VERSION + (IS_DEV ? '-dev' : '') + ' — see what changed.', [
+	showToast('Updated to ' + APP_VERSION + (IS_DEV ? '-dev' : '') + '. See what changed.', [
 		{ label: "What's new", action: openWhatsNew }
 	]);
 }

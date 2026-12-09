@@ -109,7 +109,7 @@ export function saveLayout(name) {
 	const list = get(uiLayouts);
 	const updated = list.some((l) => l.name.toLowerCase() === clean.toLowerCase());
 	const next = upsertLayout(list, captureLayout(clean));
-	if (!next) return { ok: false, reason: `You can keep up to ${MAX_LAYOUTS} layouts — delete one first` };
+	if (!next) return { ok: false, reason: `You can keep up to ${MAX_LAYOUTS} layouts. Delete one first` };
 	persist(next);
 	const layout = next.find((l) => l.name.toLowerCase() === clean.toLowerCase());
 	setActive(layout.id);

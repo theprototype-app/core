@@ -685,7 +685,7 @@ async function persistSlots() {
 export function captureSlotFromObject(object) {
 	if (!object) return false;
 	if (get(sleeveSlots).length >= SLEEVE_MAX_SLOTS) {
-		showToast('Sleeve is full — clear a slot first (' + SLEEVE_MAX_SLOTS + ' max)');
+		showToast('Sleeve is full. Clear a slot first (' + SLEEVE_MAX_SLOTS + ' max)');
 		return false;
 	}
 	let element;

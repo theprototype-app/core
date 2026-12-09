@@ -46,7 +46,7 @@ import {
 export const CLOSE_WORDS = {
 	revoked: 'Claude’s access was revoked (Settings ▸ AI ▸ Connected apps). Turn on AI building in the AI window to connect again.',
 	replaced: 'Claude is now connected in another tab. Turn on AI building in this tab’s AI window to bring it back here.',
-	refused: 'The connection was refused — the pairing expired. Turn on AI building in the AI window to try again.'
+	refused: 'The connection was refused. The pairing expired. Turn on AI building in the AI window to try again.'
 };
 
 /**
@@ -264,7 +264,7 @@ export function createRelayClient(deps) {
 			if (gen !== generation) return;
 			socket = null;
 			const code = Number(ev?.code) || 1006;
-			if (shouldReconnect(code)) retry('The connection dropped — reconnecting.');
+			if (shouldReconnect(code)) retry('The connection dropped. Reconnecting.');
 			else finish(closeReason(code), String(ev?.reason ?? ''));
 		};
 		s.onerror = () => {
@@ -279,7 +279,7 @@ export function createRelayClient(deps) {
 			pingTimer = null;
 			if (gen !== generation || state.phase !== 'connected') return;
 			if (missedPongs >= 2) {
-				retry('The connection stopped answering — reconnecting.');
+				retry('The connection stopped answering. Reconnecting.');
 				return;
 			}
 			missedPongs++;

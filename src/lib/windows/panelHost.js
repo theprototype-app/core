@@ -120,7 +120,7 @@ export function mirrorAttributes(from, to) {
 
 /** a window's title bar text @param {LayoutWindow|null|undefined} lw */
 function docTitle(lw) {
-	return `${model.windowTitle(lw, panelTitle) || 'Window'} — ${APP}`;
+	return `${model.windowTitle(lw, panelTitle) || 'Window'} - ${APP}`;
 }
 
 /** an unused window name (a name that is still open would be REUSED — and wiped — by window.open) @param {LayoutWindow} lw */
@@ -201,7 +201,7 @@ async function mountContent(pop, doc) {
 		pop.w.focus();
 	} catch (err) {
 		console.warn('[panelHost] could not fill the window', err);
-		showToast('Could not open the window — the panel stays here.');
+		showToast('Could not open the window. The panel stays here.');
 		closeWindowById(pop.id);
 	}
 }

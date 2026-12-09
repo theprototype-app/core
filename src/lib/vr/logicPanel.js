@@ -186,7 +186,7 @@ function readOnly() {
 }
 
 /** short socket label: a catalog inputLabel up to its explanation @param {string} s */
-const shortLabel = (s) => String(s).split(/ — |: /)[0];
+const shortLabel = (s) => String(s).split(/ \u2014 |: /)[0];
 
 /**
  * What the socket tables declare for a node (logicGraphCore.nodeSockets adds every wired handle after).
@@ -424,7 +424,7 @@ function addNode(type) {
 	padPage = 0;
 	palette = null;
 	debug.writes.push('add:' + type);
-	say(`${node.data.label} added — trigger-drag it where you want it`);
+	say(`${node.data.label} added. Trigger-drag it where you want it`);
 }
 
 /** delete the selected node and its wires (one undo step) */
@@ -442,7 +442,7 @@ function deleteSelected() {
 	peer()?.send({ type: 'nodedelete', ids: [node.id], graphId });
 	flowGraphsRef.recordFlowNodesEntry({ op: 'delete', graphId, nodes: [handlersRef.serializeNode(node)], edges: gone.map(handlersRef.serializeEdge) });
 	debug.writes.push('delete');
-	say(`${node.data?.label ?? node.type} deleted — ↶ brings it back`);
+	say(`${node.data?.label ?? node.type} deleted. ↶ brings it back`);
 	selected = null;
 }
 
@@ -980,7 +980,7 @@ function panelView() {
 	if (!text) {
 		tone = 'info';
 		if (readOnly()) {
-			text = 'View only — you can look, but not change the logic';
+			text = 'View only. You can look, but not change the logic';
 			tone = 'warn';
 		} else if (drag?.kind === 'wire' && drag.moved) text = drag.ok === false ? 'Those sockets do not fit together' : drag.ok ? 'Let go to connect' : drag.detach ? 'Let go on a socket to move the wire, anywhere else to remove it' : 'Let go on a socket to connect';
 		else if (palette) text = 'Pick a node to add it in the middle of the view';
@@ -1015,7 +1015,7 @@ function panelView() {
 		rubber,
 		status: text,
 		statusTone: tone,
-		empty: graphId === SCENE_GRAPH ? 'The scene graph is empty — + Node adds one' : `${objectName(graphId)} has no logic yet — + Node starts it`,
+		empty: graphId === SCENE_GRAPH ? 'The scene graph is empty. + Node adds one' : `${objectName(graphId)} has no logic yet. + Node starts it`,
 		readOnly: readOnly(),
 		canUndo: !!historyRef && get(historyRef.canUndo),
 		canRedo: !!historyRef && get(historyRef.canRedo),
@@ -1192,7 +1192,7 @@ function onTriggerEnd(index) {
 		} else if (d.detach) {
 			removeEdges([d.detach]);
 			debug.writes.push('disconnect');
-			say('Wire removed — ↶ puts it back');
+			say('Wire removed. ↶ puts it back');
 		}
 		return true;
 	}

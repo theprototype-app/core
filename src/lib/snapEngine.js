@@ -960,7 +960,7 @@ export function startSnapAnchorPick() {
 	// a selection change), so every exit path below dismisses it by id
 	showInfoToast(
 		PICK_TOAST_ID,
-		'Click a point on the selected object — a nearby vertex wins (Esc cancels)',
+		'Click a point on the selected object. A nearby vertex wins (Esc cancels)',
 		[],
 		() => snapAnchorPicking.set(false) // its own ✕ leaves the mode too
 	);
@@ -1032,7 +1032,7 @@ export function snapAnchorClick(raycaster, clientPx) {
 	const local = anchorWorld.clone().applyMatrix4(object.matrixWorld.clone().invert());
 	snapAnchor.set({ mode: 'picked', uuid: object.uuid, local: local.toArray() });
 	setTransientPivot(anchorWorld);
-	showToast(`Snap origin picked (${kind}) — drags snap this point; ✕ in Snapping clears it`);
+	showToast(`Snap origin picked (${kind}). Drags snap this point; ✕ in Snapping clears it`);
 	return true;
 }
 
@@ -1077,7 +1077,7 @@ export function saveSnapAnchorAsOrigin() {
 	snapTargets.update((t) => ({ ...t, anchorMode: 'pivot' }));
 	snapAnchor.set({ mode: 'auto', uuid: null, local: null });
 	setTransientPivot(null);
-	showToast("Saved as the object's origin — shared with peers, undoable, and it survives reselecting");
+	showToast("Saved as the object's origin: shared with peers, undoable, and it survives reselecting");
 	return true;
 }
 

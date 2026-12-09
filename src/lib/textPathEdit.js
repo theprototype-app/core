@@ -196,7 +196,7 @@ export async function bakeTextToMesh(uuid) {
 	if (rec.mode !== 'extruded' || !isBlockText(rec)) return { ok: false, error: 'Only solid (extruded) text bakes to a mesh. Switch it to Solid first.' };
 	const m = await build3dModule();
 	const geo = object.geometry;
-	if (!geo || !m.ownsGeometry(geo) || !(geo.getAttribute?.('position')?.count > 0)) return { ok: false, error: 'The solid text is still being built — try again in a moment.' };
+	if (!geo || !m.ownsGeometry(geo) || !(geo.getAttribute?.('position')?.count > 0)) return { ok: false, error: 'The solid text is still being built. Try again in a moment.' };
 	bumpTextTurn(uuid);
 	object.geometry = m.bakeCopy(geo);
 	object.material = Array.isArray(object.material) ? object.material.map((/** @type {any} */ mt) => mt.clone()) : object.material;

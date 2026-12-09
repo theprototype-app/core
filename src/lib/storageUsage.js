@@ -139,7 +139,7 @@ export const CATEGORIES = [
 	{
 		key: 'versions',
 		label: 'Old scene versions',
-		note: 'Earlier versions of your scenes, kept so you can go back. The project keeps the RECORD either way — this is only the bytes on this machine.'
+		note: 'Earlier versions of your scenes, kept so you can go back. The project keeps the RECORD either way. This is only the bytes on this machine.'
 	},
 	{
 		key: 'bin',
@@ -169,7 +169,7 @@ export const CATEGORIES = [
 	{
 		key: 'structure',
 		label: 'Project structure',
-		note: 'The library index and the project manifest. Tiny, and everything else here is addressed THROUGH them — so they cannot be removed.'
+		note: 'The library index and the project manifest. Tiny, and everything else here is addressed THROUGH them. So they cannot be removed.'
 	},
 	{
 		key: 'prefabs',
@@ -179,7 +179,7 @@ export const CATEGORIES = [
 	{
 		key: 'thumbs',
 		label: 'Peer thumbnails',
-		note: 'Pictures of files other people shared but you never downloaded. Purely a cache — they come back the next time you see those files.'
+		note: 'Pictures of files other people shared but you never downloaded. Purely a cache: they come back the next time you see those files.'
 	},
 	{
 		// 39 P5: not in IndexedDB at all — the pack cache is CacheStorage (packCache.js)
@@ -221,7 +221,7 @@ export const CATEGORIES = [
 	{
 		key: 'other',
 		label: 'Other',
-		note: 'Keys no part of this build claims — left over from an older version, or from a module that is gone. These are the one thing here deleted directly, because there is nothing left to keep consistent with them.'
+		note: 'Keys no part of this build claims, left over from an older version, or from a module that is gone. These are the one thing here deleted directly, because there is nothing left to keep consistent with them.'
 	}
 ];
 
@@ -447,7 +447,7 @@ export async function scanStorage() {
 						bytes,
 						removable: !isKept,
 						reason: isKept
-							? 'The project points at this version — it is the current or a pinned one. Unpin it, or lower Settings ▸ Explorer ▸ versions kept, and it becomes removable.'
+							? 'The project points at this version. It is the current or a pinned one. Unpin it, or lower Settings ▸ Explorer ▸ versions kept, and it becomes removable.'
 							: undefined,
 						kind: inBin ? 'bin' : 'item',
 						ref: inBin ? binKey : id
@@ -460,7 +460,7 @@ export async function scanStorage() {
 						id: key,
 						category: 'other',
 						label: 'Orphaned file bytes',
-						sub: id.slice(0, 12) + (measured ? ' — no library record' : ' — size could not be read'),
+						sub: id.slice(0, 12) + (measured ? ': no library record' : ': size could not be read'),
 						bytes,
 						removable: true,
 						kind: 'item',
@@ -572,7 +572,7 @@ export async function scanStorage() {
 					sub: get(explorerItems).length + ' files · ' + get(hiddenItems).length + ' hidden',
 					bytes: valueBytes((await safeGet(key)).value),
 					removable: false,
-					reason: 'Every file above is addressed through this index. Removing it would lose the whole library while freeing almost nothing — delete the files instead and it shrinks with them.',
+					reason: 'Every file above is addressed through this index. Removing it would lose the whole library while freeing almost nothing. Delete the files instead and it shrinks with them.',
 					kind: 'none'
 				});
 				continue;

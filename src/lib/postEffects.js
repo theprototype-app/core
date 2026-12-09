@@ -249,7 +249,7 @@ registerPostEffect('ao', {
 				{ value: 'high', label: 'High' }
 			] },
 		{ key: 'halfRes', label: 'Half resolution', type: 'select', default: 'auto',
-			hint: 'Renders AO at half size — much cheaper, slightly softer.',
+			hint: 'Renders AO at half size. Much cheaper, slightly softer.',
 			options: [
 				{ value: 'auto', label: 'Auto (follow device)' },
 				{ value: 'on', label: 'On' },
@@ -397,7 +397,7 @@ registerPostEffect('lut', {
 		{ key: 'lut', label: 'LUT file', type: 'asset', default: '',
 			hint: 'A .cube LUT or a strip image from the Explorer. Shared with peers automatically.' },
 		{ key: 'tetrahedral', label: 'Smooth interpolation', type: 'bool', default: false,
-			hint: 'Tetrahedral sampling — slower, avoids banding on small LUTs.' }
+			hint: 'Tetrahedral sampling: slower, avoids banding on small LUTs.' }
 	],
 	make: (params) => {
 		// 16 is a neutral identity: it changes nothing until the real LUT lands

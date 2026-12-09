@@ -87,7 +87,7 @@ export function showPlaceFreeChip(at) {
 		chip.id = 'place-free-hint';
 		chip.className = 'place-free-chip';
 		chip.setAttribute('aria-hidden', 'true');
-		chip.textContent = `Placing without docking — release ${placeFreeKey()} to dock`;
+		chip.textContent = `Placing without docking: release ${placeFreeKey()} to dock`;
 		document.body.appendChild(chip);
 	}
 	// beside the pointer, and kept inside the window (near the right / bottom edge it flips to the other side)

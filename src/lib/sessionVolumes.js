@@ -375,7 +375,7 @@ async function answerVolumeSave(from, data) {
 	let result;
 	const now = Date.now();
 	if (!hostOf(from) || !sentTo.has(from)) result = { ok: false, error: 'only the session host can save on the host' };
-	else if (roleOf(from) === 'viewer') result = { ok: false, error: 'view-only peers cannot save on the host — Copy to my library instead' };
+	else if (roleOf(from) === 'viewer') result = { ok: false, error: 'view-only peers cannot save on the host. Copy to my library instead' };
 	else if (!sameRoomOrUnknown(from)) result = { ok: false, error: 'you are in another scene than the host' };
 	else if (hostSaving || now - (lastSaveAsk.get(from) ?? 0) < SAVE_GAP_MS) result = { ok: false, error: 'the host is busy saving, try again in a moment' };
 	else {
@@ -630,7 +630,7 @@ export function saveOnHost(volumeId, opts = {}) {
 	const vol = sessionVolumeById(volumeId);
 	if (!vol) return Promise.resolve({ ok: false, error: 'not in that session any more' });
 	if (vol.role === 'viewer') {
-		const error = "You're view-only in " + vol.host + "'s session — use Copy to my library instead";
+		const error = "You're view-only in " + vol.host + "'s session. Use Copy to my library instead";
 		if (!opts.quiet) showToast(error);
 		return Promise.resolve({ ok: false, error });
 	}

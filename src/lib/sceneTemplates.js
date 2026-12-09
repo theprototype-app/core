@@ -388,7 +388,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 	// capability gate), which would leave this client desynced. Inert without a
 	// roles plugin (isViewer() is false when no rolesInfo).
 	if (isViewer()) {
-		warnViewerReadOnly('View-only — ask an editor to load a scene.');
+		warnViewerReadOnly('View-only. Ask an editor to load a scene.');
 		return false;
 	}
 	if (!entry?.sceneUrl) return false;
@@ -426,7 +426,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 	} catch {
 		const mine = isLive(job);
 		endLoad(job);
-		if (mine) showToast(`Could not load "${entry.title}" — check your connection`);
+		if (mine) showToast(`Could not load "${entry.title}". Check your connection`);
 		return false;
 	} finally {
 		// a newer click on another card owns the spinner now
@@ -458,10 +458,10 @@ export async function saveRemoteSceneToLibrary(entry) {
 		// refuses in any name (`isValidName`) become dashes before the name is chosen
 		const name = freeSceneName(String(entry.title || entry.slug || 'Scene').replace(/[*\\/]+/g, '-'));
 		const item = await addSceneFromBytes(await res.arrayBuffer(), name, null);
-		if (item) showToast(`Saved to your Library as "${name}" — open it from the Explorer`);
+		if (item) showToast(`Saved to your Library as "${name}". Open it from the Explorer`);
 		return item;
 	} catch {
-		showToast(`Could not save "${entry.title}" — check your connection`);
+		showToast(`Could not save "${entry.title}". Check your connection`);
 		return null;
 	} finally {
 		loadingSlug.set(null);
@@ -497,7 +497,7 @@ export async function saveRemoteSceneToLibrary(entry) {
  */
 export async function confirmClearScene(opts = {}) {
 	if (isViewer()) {
-		warnViewerReadOnly('View-only — ask an editor to clear the scene.');
+		warnViewerReadOnly('View-only. Ask an editor to clear the scene.');
 		return null;
 	}
 	const blank = !!opts.blank;

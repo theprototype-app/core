@@ -154,7 +154,7 @@ export async function travelToPeerScene(peerId, onGo) {
 	]);
 	if (landed === null)
 		showToast(
-			'Could not fetch "' + scene + '" from your peers yet — it will still open if the bytes arrive.'
+			'Could not fetch "' + scene + '" from your peers yet. It will still open if the bytes arrive.'
 		);
 	return true;
 }

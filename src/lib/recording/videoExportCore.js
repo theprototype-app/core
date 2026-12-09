@@ -39,7 +39,7 @@ export const FORMAT_INFO = Object.freeze({
 	webm: { label: 'WebM video', ext: 'webm', note: 'Smaller files; plays in browsers.' },
 	gif: { label: 'GIF loop', ext: 'gif', note: 'Loops anywhere; 256 colours, large files. Keep it small and short.' },
 	webp: { label: 'Animated WebP loop', ext: 'webp', note: 'A loop like a GIF with full colour, transparency and much smaller files.' },
-	png: { label: 'PNG sequence (.zip)', ext: 'zip', note: 'One lossless PNG per frame, with transparency — for video editors.' }
+	png: { label: 'PNG sequence (.zip)', ext: 'zip', note: 'One lossless PNG per frame, with transparency, for video editors.' }
 });
 
 /** formats whose frames may keep transparency */
@@ -108,7 +108,7 @@ export function exportPlan(prefs, caps, canvas, sequence) {
 		else if (caps.mediaRecorder) {
 			path = 'mediarecorder';
 			ext = 'webm';
-			notes.push('This browser has no WebCodecs: the video is recorded live as WebM instead (not frame-exact — keep the tab in front).');
+			notes.push('This browser has no WebCodecs: the video is recorded live as WebM instead (not frame-exact: keep the tab in front).');
 			if (prefs.mode === 'timeline') notes.push('The timeline plays in real time while it records.');
 		} else blocker = 'This browser cannot write video (no WebCodecs, no MediaRecorder).';
 	}

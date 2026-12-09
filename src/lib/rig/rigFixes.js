@@ -73,7 +73,7 @@ async function runOp(uuid, label, fn) {
 	const bytes = animatedImportPayload(uuid);
 	if (!root || !bytes) return false;
 	if (!isGlb(bytes)) {
-		showToast('Rig fix-ups edit GLB / VRM files — download this one as GLB and import that.');
+		showToast('Rig fix-ups edit GLB / VRM files. Download this one as GLB and import that.');
 		return false;
 	}
 	rigBusy.set(true);

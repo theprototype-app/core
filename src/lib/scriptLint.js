@@ -34,14 +34,14 @@ const TIMER_WORDS = ['setTimeout', 'setInterval', 'requestAnimationFrame', 'queu
 
 /** dotted or call-shaped patterns, each with its rule and message */
 const PATTERNS = [
-	{ re: /\bMath\s*\.\s*random\b/g, rule: 'nondeterministic', message: 'Math.random differs per peer — wire a Random node into an input' },
-	{ re: /\bDate\s*\.\s*now\b/g, rule: 'nondeterministic', message: 'Date.now differs per peer — use `time` (the synced clock)' },
-	{ re: /\bnew\s+Date\b/g, rule: 'nondeterministic', message: 'new Date() differs per peer — use `time` (the synced clock)' },
-	{ re: /(?<![.\w$])(?<!new\s+)Date\s*\(/g, rule: 'nondeterministic', message: 'Date() differs per peer — use `time` (the synced clock)' },
-	{ re: /\bperformance\s*\.\s*now\b/g, rule: 'nondeterministic', message: 'performance.now differs per peer — use `time` (the synced clock)' },
+	{ re: /\bMath\s*\.\s*random\b/g, rule: 'nondeterministic', message: 'Math.random differs per peer. Wire a Random node into an input' },
+	{ re: /\bDate\s*\.\s*now\b/g, rule: 'nondeterministic', message: 'Date.now differs per peer. Use `time` (the synced clock)' },
+	{ re: /\bnew\s+Date\b/g, rule: 'nondeterministic', message: 'new Date() differs per peer. Use `time` (the synced clock)' },
+	{ re: /(?<![.\w$])(?<!new\s+)Date\s*\(/g, rule: 'nondeterministic', message: 'Date() differs per peer. Use `time` (the synced clock)' },
+	{ re: /\bperformance\s*\.\s*now\b/g, rule: 'nondeterministic', message: 'performance.now differs per peer. Use `time` (the synced clock)' },
 	{ re: /\bcrypto\s*\.\s*(getRandomValues|randomUUID)\b/g, rule: 'nondeterministic', message: 'crypto randomness differs per peer' },
-	{ re: /\bnew\s+Function\b/g, rule: 'dom', message: 'new Function compiles code at run time — not allowed in a script' },
-	{ re: /(?<![.\w$])import\s*\(/g, rule: 'dom', message: 'import() loads code at run time — not allowed in a script' }
+	{ re: /\bnew\s+Function\b/g, rule: 'dom', message: 'new Function compiles code at run time. Not allowed in a script' },
+	{ re: /(?<![.\w$])import\s*\(/g, rule: 'dom', message: 'import() loads code at run time. Not allowed in a script' }
 ];
 
 /** @param {string} masked @param {number} index */
@@ -101,7 +101,7 @@ function scanLoops(masked, out) {
 	const report = (/** @type {number} */ at) =>
 		out.push({
 			rule: 'unbounded-loop',
-			message: 'this loop has no exit (no break, return or throw) — it would run until the loop guard stops it',
+			message: 'this loop has no exit (no break, return or throw). It would run until the loop guard stops it',
 			...lineCol(masked, at)
 		});
 	for (const m of masked.matchAll(/(?<![.\w$])(while|for)\s*\(/g)) {
@@ -148,9 +148,9 @@ export function lintScript(code) {
 	if (masked === null) return [];
 	/** @type {LintIssue[]} */
 	const out = [];
-	scanWords(masked, DOM_WORDS, 'dom', (w) => '`' + w + '` reaches the page — a script reads the scene through its inputs', out);
-	scanWords(masked, STORAGE_WORDS, 'storage', (w) => '`' + w + '` is this device only — peers would disagree', out);
-	scanWords(masked, TIMER_WORDS, 'timers', (w) => '`' + w + '` fires between ticks on one peer — use `time` or a Delay node', out);
+	scanWords(masked, DOM_WORDS, 'dom', (w) => '`' + w + '` reaches the page. A script reads the scene through its inputs', out);
+	scanWords(masked, STORAGE_WORDS, 'storage', (w) => '`' + w + '` is this device only. Peers would disagree', out);
+	scanWords(masked, TIMER_WORDS, 'timers', (w) => '`' + w + '` fires between ticks on one peer. Use `time` or a Delay node', out);
 	for (const p of PATTERNS)
 		for (const m of masked.matchAll(p.re)) out.push({ rule: p.rule, message: p.message, ...lineCol(masked, m.index ?? 0) });
 	scanLoops(masked, out);

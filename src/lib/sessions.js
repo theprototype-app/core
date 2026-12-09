@@ -805,7 +805,7 @@ async function confirmModuleRequirements(payload) {
 		title: 'This scene uses modules',
 		message:
 			lines.join('\n') +
-			'\n\nEach player needs this module — installing it here installs it for you only.',
+			'\n\nEach player needs this module. Installing it here installs it for you only.',
 		choices
 	});
 	if (!answer) return false; // Cancel / Esc / outside-close: nothing has been touched
@@ -845,7 +845,7 @@ export async function enableRequired(entries, opts = {}) {
 	}
 	if (opts.quiet && !late.length) return;
 	showToast(
-		'Enabled ' + ids.join(', ') + (late.length ? ' — reload if a node still shows as missing' : '')
+		'Enabled ' + ids.join(', ') + (late.length ? '. Reload if a node still shows as missing' : '')
 	);
 }
 
@@ -875,13 +875,13 @@ async function installRequired(entries) {
 	if (installed)
 		showToast(
 			'Installed ' + installed + ' module' + (installed === 1 ? '' : 's') + ' from the gallery' +
-				' — every player needs their own copy'
+				'. Every player needs their own copy'
 		);
 	if (absent.length)
 		showInfoToast(
 			'scene-modules-missing',
 			'Could not install: ' + absent.join(', ') + '. The scene loads without ' +
-				(absent.length === 1 ? 'it' : 'them') + ' — nodes from ' +
+				(absent.length === 1 ? 'it' : 'them') + '. Nodes from ' +
 				(absent.length === 1 ? 'that module' : 'those modules') + ' will show as missing.',
 			[
 				{
@@ -968,7 +968,7 @@ function noteBundledVersions(entries) {
 	showToast(
 		'This scene file also carries ' + n + ' saved version' + (n === 1 ? '' : 's') +
 			' of the scene. ' + (n === 1 ? 'It is' : 'They are') +
-			' not loaded — unzip the file to open ' + (n === 1 ? 'it' : 'one') + '.'
+			' not loaded. Unzip the file to open ' + (n === 1 ? 'it' : 'one') + '.'
 	);
 	return n;
 }
@@ -1503,7 +1503,7 @@ function reportUnknownNodes(payload) {
 		'scene-unknown-nodes',
 		missing.length + ' node' + (missing.length === 1 ? '' : 's') + ' in this scene need a module' +
 			(provider.length ? ' (' + provider.join(', ') + ')' : '') + ': ' + kinds.join(', ') +
-			'. They are kept exactly as saved — install the module and they come back to life.',
+			'. They are kept exactly as saved. Install the module and they come back to life.',
 		[
 			{
 				label: 'Open Modules',
@@ -1714,7 +1714,7 @@ async function applySessionNow(payload, opts, job) {
 		else clearSceneLocal();
 		showToast(
 			'Stopped loading "' + (payload?.name ?? 'scene') + '"' +
-				((backup || backedUp) && hadContent ? ' — your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
+				((backup || backedUp) && hadContent ? '. Your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
 		);
 	});
 	/** @type {Promise<any>[]} kit pieces still refilling from their pack */
@@ -1959,7 +1959,7 @@ async function confirmSceneSize(payload) {
 			title: 'This scene is large',
 			message:
 				'"' + (payload?.name ?? 'This scene') + '" has ' + verdict.incoming +
-				' objects — above the ' + verdict.limit +
+				' objects, above the ' + verdict.limit +
 				' recommended for this device. It may be slow, and on a phone or headset the tab can be closed by the browser.',
 			choices: [{ value: 'open', label: 'Open anyway' }],
 			cancelLabel: 'Cancel'
@@ -2765,9 +2765,9 @@ async function askConnectDecision(sender, room, theirHash, count) {
 		message:
 			'You have ' +
 			objects +
-			' in a scene that was never saved. Peers tell worlds apart by scene name, so an unsaved one cannot be a room of its own — joining puts your work into ' +
+			' in a scene that was never saved. Peers tell worlds apart by scene name, so an unsaved one cannot be a room of its own. Joining puts your work into ' +
 			theirs +
-			'. Save this scene to your library and join clean, or dismiss your changes — a backup goes to Sessions, so nothing is lost either way. Closing this dialog disconnects instead, and leaves your scene exactly as it is.',
+			'. Save this scene to your library and join clean, or dismiss your changes. A backup goes to Sessions, so nothing is lost either way. Closing this dialog disconnects instead, and leaves your scene exactly as it is.',
 		choices: [
 			{ value: 'save', label: 'Save scene & connect' },
 			{ value: 'dismiss', label: 'Dismiss changes' }
@@ -2838,7 +2838,7 @@ async function saveAndJoin(sender, room, theirHash) {
 	explorerClose.set(false);
 	bottomDockActive.set('explorer');
 	armExplorerSceneSave(null, { consent: false });
-	showToast('Name your scene in the Explorer — you join as soon as it is saved.');
+	showToast('Name your scene in the Explorer. You join as soon as it is saved.');
 	/** @type {any} */
 	let levels = null;
 	try {
@@ -2928,7 +2928,7 @@ function disconnectFromDecision(sender) {
 	try {
 		/** @type {any} */ (get(peers))?.leaveSession?.();
 	} catch {}
-	showToast('Disconnected from ' + who + ' — your scene is unchanged. Connect again any time.');
+	showToast('Disconnected from ' + who + '. Your scene is unchanged. Connect again any time.');
 }
 
 /**

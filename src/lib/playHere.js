@@ -298,7 +298,7 @@ export function playHereItems() {
 		{ section: 'Start' },
 		{
 			label: 'Play here',
-			tooltip: (here === 'look' ? 'Start Play on the surface at the centre of the view' : 'Start Play where the camera is, on the surface under it') + ' — leaving Play brings this view back (Ctrl+Shift+Enter)',
+			tooltip: (here === 'look' ? 'Start Play on the surface at the centre of the view' : 'Start Play where the camera is, on the surface under it') + '. Leaving Play brings this view back (Ctrl+Shift+Enter)',
 			action: () => void playHere()
 		},
 		{ section: 'Play starts from (only you)' },

@@ -522,7 +522,7 @@ export function playAsItems() {
 			label: 'Enter VR',
 			checked: xr && !ar,
 			disabled: !vrOk,
-			tooltip: vrOk ? 'Immersive VR — the scene replaces your view' : 'No immersive-vr support detected',
+			tooltip: vrOk ? 'Immersive VR: the scene replaces your view' : 'No immersive-vr support detected',
 			action: () => {
 				choosePlayAs('vr');
 				requestPlay();
@@ -532,7 +532,7 @@ export function playAsItems() {
 			label: 'Enter AR passthrough',
 			checked: ar,
 			disabled: !arOk,
-			tooltip: arOk ? 'Mixed reality — the scene composites over your room' : 'No immersive-ar (passthrough) support detected',
+			tooltip: arOk ? 'Mixed reality: the scene composites over your room' : 'No immersive-ar (passthrough) support detected',
 			action: () => {
 				choosePlayAs('ar');
 				requestPlay();

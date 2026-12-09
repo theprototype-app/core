@@ -66,7 +66,7 @@ function sweep(cards) {
 		// off the store's own notification: approvePeer writes pendingApprovals
 		queueMicrotask(() => {
 			approvePeer(card.peerId);
-			const line = shortPeer(card.peerId) + ' joined the game — Auto-admit while playing is on.';
+			const line = shortPeer(card.peerId) + ' joined the game. Auto-admit while playing is on.';
 			showToast(line);
 			debug.announced.push(line);
 		});

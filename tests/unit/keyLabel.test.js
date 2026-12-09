@@ -88,7 +88,7 @@ describe('on a Mac', () => {
 		expect(PROSE.map(keyText)).toEqual([
 			'Save "Level 1" (Cmd+S)',
 			'Select 3 or 4 vertices (Cmd+click adds) to create a face',
-			'Click again to select behind — or Option+click to cycle through everything here',
+			'Click again to select behind, or Option+click to cycle through everything here',
 			'Snapping on (Option drags freely)',
 			'Everyone sees a pulse here (Cmd+Option+click pings anywhere)',
 			'Redo (Cmd+Shift+Z)',

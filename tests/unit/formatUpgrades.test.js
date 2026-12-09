@@ -9,6 +9,7 @@ import { openPayload, isSessionPayload } from '../../src/lib/format/open.js';
 import { ensureMainGraph } from '../../src/lib/mainGraph.js';
 import { shareGeometries } from '../../src/lib/sharedGeometryWrite.js';
 
+const APPLY = { apply: true };
 const freezeDeep = (v) => {
 	if (v && typeof v === 'object') {
 		Object.values(v).forEach(freezeDeep);
@@ -59,8 +60,8 @@ describe('the registry list', () => {
 	});
 	test('append-only: the shipped steps keep their place and their text', () => {
 		// a shipped step is never edited or moved; a fix is a NEW step at the end. Add a row per step.
-		const shipped = [['U02-main-graph', SHAPE, '1.23.0']];
-		expect(UPGRADE_STEPS.slice(0, shipped.length).map((s) => [s.id, s.minor, s.since])).toEqual(shipped);
+		const shipped = [['U02-main-graph', SHAPE, '1.23.0', 'apply']];
+		expect(UPGRADE_STEPS.slice(0, shipped.length).map((s) => [s.id, s.minor, s.since, s.when ?? 'door'])).toEqual(shipped);
 		expect(UPGRADE_STEPS.length).toBe(shipped.length);
 	});
 	test('the format numbers: format stays 1, sessions.js re-exports these very constants', () => {
@@ -88,7 +89,7 @@ describe('the registry list', () => {
 	test('the scene graph key matches the flow store', () => {
 		const store = readFileSync(new URL('../../src/stores/flowStore.js', import.meta.url), 'utf8');
 		expect(store).toMatch(/export const SCENE_GRAPH = 'scene';/);
-		expect(upgradePayload(oldScene()).graphs.scene.nodes.some((n) => n.data.main)).toBe(true);
+		expect(upgradePayload(oldScene(), APPLY).graphs.scene.nodes.some((n) => n.data.main)).toBe(true);
 	});
 });
 
@@ -127,7 +128,7 @@ describe('formatMinor has a job', () => {
 		expect(stepApplies(steps[0], 99)).toBe(true);
 	});
 	test('the file keeps its own stamp: an upgrade does not rewrite formatMinor or appVersion', () => {
-		const up = upgradePayload(oldScene({ formatMinor: 2 }));
+		const up = upgradePayload(oldScene({ formatMinor: 2 }), APPLY);
 		expect([up.format, up.formatMinor, up.appVersion]).toEqual([1, 2, '1.19.1']);
 	});
 });
@@ -140,19 +141,19 @@ describe('upgradePayload', () => {
 		const input = freezeDeep(oldScene());
 		const before = JSON.stringify(input);
 		const ran = [];
-		const up = upgradePayload(input, { ran });
+		const up = upgradePayload(input, { ran, apply: true });
 		expect(ran).toEqual(['U02-main-graph']);
 		expect(up).not.toBe(input);
 		expect(JSON.stringify(input)).toBe(before);
 	});
 	test('twice = once: the second run returns the same object, and a re-parsed copy the same bytes', () => {
-		const once = upgradePayload(oldScene());
-		expect(upgradePayload(once)).toBe(once);
+		const once = upgradePayload(oldScene(), APPLY);
+		expect(upgradePayload(once, APPLY)).toBe(once);
 		const bytes = JSON.stringify(once);
-		expect(JSON.stringify(upgradePayload(JSON.parse(bytes)))).toBe(bytes);
+		expect(JSON.stringify(upgradePayload(JSON.parse(bytes), APPLY))).toBe(bytes);
 	});
 	test('never drops what it does not know', () => {
-		const up = upgradePayload(oldScene({ fromTheFuture: { a: [1, 2] }, nodes: [{ id: 'legacy' }], edges: [] }));
+		const up = upgradePayload(oldScene({ fromTheFuture: { a: [1, 2] }, nodes: [{ id: 'legacy' }], edges: [] }), APPLY);
 		expect(up.fromTheFuture).toEqual({ a: [1, 2] });
 		expect(up.nodes).toEqual([{ id: 'legacy' }]);
 		expect(up.objects).toEqual([]);
@@ -164,30 +165,39 @@ describe('U02 main-graph (the fold moved into the list)', () => {
 		const p = oldScene();
 		const byHand = ensureMainGraph(structuredClone(p.graphs), { modules: p.modules, sceneKey: 'scene' });
 		expect(byHand.added).toEqual(['main-mod-minigolf', 'main-obj-obj-1']);
-		expect(upgradePayload(p).graphs).toEqual(byHand.graphs);
+		expect(upgradePayload(p, APPLY).graphs).toEqual(byHand.graphs);
 	});
 	test('a file from before the graphs map: its top-level nodes/edges become the scene graph the links join', () => {
 		const p = { format: 1, objects: [], modules: ['towers'], nodes: [{ id: 'n1', type: 'hudtext', position: { x: 0, y: 0 }, data: {} }], edges: [{ id: 'e1' }] };
-		const up = upgradePayload(p);
+		const up = upgradePayload(p, APPLY);
 		expect(up.graphs.scene.nodes.map((n) => n.id)).toEqual(['main-mod-towers', 'n1']);
 		expect(up.graphs.scene.edges).toEqual([{ id: 'e1' }]);
 		expect(up.nodes).toBe(p.nodes); // kept (dropping the old keys is a later, numbered step)
 	});
 	test('modules only, no graph at all: the links are the whole Main graph', () => {
-		const up = upgradePayload({ format: 1, objects: [], modules: [{ id: 'health' }] });
+		const up = upgradePayload({ format: 1, objects: [], modules: [{ id: 'health' }] }, APPLY);
 		expect(up.graphs.scene.nodes.map((n) => [n.id, n.data.main])).toEqual([['main-mod-health', 1]]);
 	});
 	test('nothing to link, or already linked: the same object comes back', () => {
 		const plain = { format: 1, objects: [], graphs: { scene: { nodes: [{ id: 'a', type: 'math', data: {} }], edges: [] } } };
-		expect(upgradePayload(plain)).toBe(plain);
+		expect(upgradePayload(plain, APPLY)).toBe(plain);
 		const authored = oldScene();
 		authored.graphs.scene.nodes.push({ id: 'b', type: 'behaviour', data: { main: 1 } });
-		expect(upgradePayload(authored)).toBe(authored);
+		expect(upgradePayload(authored, APPLY)).toBe(authored);
 		const bare = { format: 1, objects: [] };
-		expect(upgradePayload(bare)).toBe(bare);
+		expect(upgradePayload(bare, APPLY)).toBe(bare);
+	});
+	test('an apply step: reading a file adds no link, opening it as the scene does', () => {
+		const p = oldScene();
+		expect(upgradePayload(p)).toBe(p);
+		expect(openPayload(p)).toBe(p);
+		// a saved selection: object graphs, no scene graph. Read, it stays that way.
+		const selection = { format: 1, objects: [{}], graphs: { 'obj-1': { nodes: [{ id: 'o1', type: 'spin', data: {} }], edges: [] } } };
+		expect(Object.keys(openPayload(JSON.stringify(selection)).graphs)).toEqual(['obj-1']);
+		expect(Object.keys(upgradePayload(selection, APPLY).graphs)).toEqual(['obj-1', 'scene']);
 	});
 	test('runs whatever the file says its minor is (a shape step)', () => {
-		expect(upgradePayload(oldScene({ formatMinor: SESSION_FORMAT_MINOR })).graphs.scene.nodes[0].id).toBe('main-mod-minigolf');
+		expect(upgradePayload(oldScene({ formatMinor: SESSION_FORMAT_MINOR }), APPLY).graphs.scene.nodes[0].id).toBe('main-mod-minigolf');
 	});
 });
 
@@ -195,7 +205,9 @@ describe('openPayload: the one door', () => {
 	test('a text is parsed, checked and upgraded', () => {
 		const up = openPayload(JSON.stringify(oldScene()));
 		expect(isSessionPayload(up)).toBe(true);
-		expect(up.graphs.scene.nodes.map((n) => n.id)).toEqual(['main-mod-minigolf', 'main-obj-obj-1', 'h1']);
+		expect(up.graphs.scene.nodes.map((n) => n.id)).toEqual(['h1']); // the links are an apply step
+		const steps = [{ id: 'T06-six', minor: 6, since: '0.0.0', what: '', upgrade: (p) => ({ ...p, six: 1 }) }];
+		expect(upgradePayload(up, { steps }).six).toBe(1); // a door step runs without `apply`
 	});
 	test('a text that is not a scene throws; bad JSON throws its own error', () => {
 		expect(() => openPayload('{"a":1}')).toThrow('not a session file');
@@ -204,7 +216,8 @@ describe('openPayload: the one door', () => {
 		expect(() => openPayload('{nope')).toThrow(SyntaxError);
 	});
 	test('a stored object is upgraded; one that is not a scene comes back untouched', () => {
-		expect(openPayload(oldScene()).graphs.scene.nodes[0].data.main).toBe(1);
+		const stored = oldScene();
+		expect(openPayload(stored)).toBe(stored);
 		const odd = { name: 'no objects here' };
 		expect(openPayload(odd)).toBe(odd);
 		expect(openPayload(undefined)).toBe(undefined);
@@ -241,7 +254,7 @@ describe('every reader goes through the door', () => {
 		expect(sessions).toMatch(/function parseSessionJson\(json\) \{[^}]*return openPayload\(json\);/);
 		expect(sessions).toMatch(/async function readPayload\(key\) \{\s+return openPayload\(await readStored\(key\)\);/);
 		expect(sessions).toMatch(/return readPayload\(KEY \+ id\);/); // getSession
-		expect(sessions).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload\);/);
+		expect(sessions).toMatch(/async function applySessionNow\(payload, opts, job\) \{[\s\S]{0,700}?payload = upgradePayload\(payload, \{ apply: true \}\);/);
 		expect(read('projectFile.js')).toMatch(/payload = openPayload\(strFromU8\(json\)\)/);
 		expect(read('checkpoints.js').match(/openPayload\b/g)?.length).toBe(3); // the import + the restore + the compare view
 	});

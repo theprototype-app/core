@@ -1,6 +1,6 @@
 // @ts-nocheck — reads scene files as plain JSON
 // 2.0 format door: THE SAVE CORPUS. Every scene file this repository holds, opened through the one
-// door (format/open.js): the 42 built-in scenes as published with 1.96 (tests/fixtures/builtin-1.96,
+// door (format/open.js) and then upgraded as an apply does: the 42 built-in scenes as published with 1.96 (tests/fixtures/builtin-1.96,
 // saved by app 1.2.0 to 1.75.0) and the scene fixtures other suites keep. For each file:
 //   - it opens, and comes out in the newest shape (NEWEST_SHAPE below);
 //   - nothing the file held is lost (every key, every graph node, every object row);
@@ -20,6 +20,7 @@ import { upgradePayload, payloadMinor, UPGRADE_STEPS, SESSION_FORMAT, SESSION_FO
 const TESTS = fileURLToPath(new URL('..', import.meta.url));
 const TABLE = join(TESTS, 'fixtures', 'saves', 'corpus.json');
 const UPDATE = !!process.env.UPDATE_SAVE_CORPUS;
+const APPLY = { apply: true };
 
 /** every .tpscene under a folder, sorted @param {string} dir @returns {string[]} */
 function sceneFiles(dir) {
@@ -80,7 +81,10 @@ describe('the save corpus', () => {
 	test.each(FILES.map((f) => [key(f), f]))('%s', (name, file) => {
 		const text = sessionText(file);
 		const raw = JSON.parse(text);
-		const opened = openPayload(text);
+		// read (the door), then opened as the scene (the apply runs every step)
+		const read = openPayload(text);
+		expect(JSON.stringify(upgradePayload(read)) === JSON.stringify(read), name + ': a second door pass changes nothing').toBe(true);
+		const opened = upgradePayload(read, APPLY);
 
 		for (const [rule, holds] of NEWEST_SHAPE) expect(holds(opened), name + ': ' + rule).toBe(true);
 
@@ -95,15 +99,15 @@ describe('the save corpus', () => {
 
 		// which steps changed this file (on a fresh parse, so the recorded list is the registry's own)
 		const ran = [];
-		upgradePayload(JSON.parse(text), { ran });
+		upgradePayload(JSON.parse(text), { ran, apply: true });
 
 		// twice = once
-		expect(upgradePayload(opened), name + ': a second upgrade runs no step').toBe(opened);
+		expect(upgradePayload(opened, APPLY), name + ': a second upgrade runs no step').toBe(opened);
 		const bytes = JSON.stringify(opened);
 		const again = [];
-		expect(JSON.stringify(upgradePayload(JSON.parse(bytes), { ran: again })) === bytes, name + ': byte-equal after a second upgrade').toBe(true);
+		expect(JSON.stringify(upgradePayload(JSON.parse(bytes), { ran: again, apply: true })) === bytes, name + ': byte-equal after a second upgrade').toBe(true);
 		expect(again).toEqual([]);
-		expect(JSON.stringify(openPayload(bytes)) === bytes, name + ': byte-equal through the door again').toBe(true);
+		expect(JSON.stringify(upgradePayload(openPayload(bytes), APPLY)) === bytes, name + ': byte-equal through the door again').toBe(true);
 
 		const row = { app: raw.appVersion ?? null, minor: payloadMinor(raw), objects: raw.objects.length, nodes: rawNodes, ran, added };
 		seen[name] = row;

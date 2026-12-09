@@ -14,6 +14,10 @@
 //     `SHAPE` = a step from before `formatMinor` carried this meaning: it decides from the
 //     payload's shape and is tried on every file (its own test makes a second run a no-op).
 //   - `since` is the app version that first shipped the step, `what` one plain line.
+//   - `when: 'apply'` (optional) = the step runs only when the payload becomes THE scene
+//     (sessions.applySession), not when a payload is merely read (import objects out of it, compare
+//     a checkpoint, list or download a stored session). For a step that adds something a reader of
+//     the bare file must not see. Without it a step runs at the door and at the apply alike.
 //
 // RULES (each one a unit assert in tests/unit/formatUpgrades.test.js):
 //   - the list is ordered and append-only; a shipped step is never edited, a fix is a new step;
@@ -53,7 +57,7 @@ export const SHAPE = 'shape';
 const SCENE_KEY = 'scene';
 
 /**
- * @typedef {{ id: string, minor: number | 'shape', since: string, what: string, upgrade: (payload: any) => any }} UpgradeStep
+ * @typedef {{ id: string, minor: number | 'shape', since: string, what: string, when?: 'apply', upgrade: (payload: any) => any }} UpgradeStep
  */
 
 /** @type {readonly UpgradeStep[]} */
@@ -62,6 +66,9 @@ export const UPGRADE_STEPS = Object.freeze([
 		id: 'U02-main-graph',
 		minor: SHAPE,
 		since: '1.23.0',
+		// as it always was: the links appear when a scene is opened, never in a file that is only read
+		// (a saved selection has object graphs and no scene graph, and must stay that way)
+		when: 'apply',
 		what: 'The Main graph gains a link to each module and each object graph the scene uses, when it has none (mainGraph.js).',
 		/** @param {any} payload */
 		upgrade(payload) {
@@ -95,7 +102,8 @@ export function stepApplies(step, minor) {
  * The file's own `formatMinor` / `appVersion` stay what the file said (they tell where it came
  * from); the next save stamps the newest.
  * @param {any} payload
- * @param {{ steps?: readonly UpgradeStep[], ran?: string[] }} [opts] `ran` collects the ids of the steps that changed something
+ * @param {{ apply?: boolean, steps?: readonly UpgradeStep[], ran?: string[] }} [opts] `apply` = the payload is about to
+ *   become the scene (runs the `when: 'apply'` steps too); `ran` collects the ids of the steps that changed something
  * @returns {any}
  */
 export function upgradePayload(payload, opts = {}) {
@@ -103,7 +111,7 @@ export function upgradePayload(payload, opts = {}) {
 	const minor = payloadMinor(payload);
 	let out = payload;
 	for (const step of opts.steps ?? UPGRADE_STEPS) {
-		if (!stepApplies(step, minor)) continue;
+		if (!stepApplies(step, minor) || (step.when === 'apply' && !opts.apply)) continue;
 		const next = step.upgrade(out);
 		if (next && next !== out) {
 			out = next;

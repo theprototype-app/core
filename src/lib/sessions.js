@@ -1630,9 +1630,9 @@ async function backupBeforeLoad(payload, job, quiet = false) {
  * @param {import('./sceneLoader').LoadJob} job */
 async function applySessionNow(payload, opts, job) {
 	const { backup = true, replicate = true, game = true, workspace = true, quiet = false, backedUp = false } = opts;
-	// 2.0: every apply sees the newest shape. A payload that came through `openPayload` passes untouched;
-	// one built in memory or handed over by a peer (a level, a checkpoint, a template) is upgraded here.
-	payload = upgradePayload(payload);
+	// 2.0: every apply sees the newest shape: the steps `openPayload` ran are no-ops here, a payload built in
+	// memory (a level, a template) is upgraded now, and the steps kept for an apply (the Main graph links) run.
+	payload = upgradePayload(payload, { apply: true });
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);

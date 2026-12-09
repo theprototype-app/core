@@ -536,7 +536,7 @@
 </p>
 {#if $scenePost.effects.length && $viewMode === 'wireframe'}
 	<p class="text-[length:var(--fs-badge)] text-warn-text">
-		Your viewport is in Wireframe, which skips post-processing — the look is still there for
+		Your viewport is in Wireframe, which skips post-processing. The look is still there for
 		everyone else.
 	</p>
 {:else if $scenePost.effects.length && !$postEnabledLocal}

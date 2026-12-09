@@ -272,7 +272,7 @@
 	<!-- RW/B4: unseen-update cue. A dot, never a boot dialog — the menu's "What's new"
 	     row (and the one update toast) lead to the changelog. Class toggle, not an
 	     {#if}, so nothing is destroyed mid-flush when the cue clears (see the row). -->
-	<span class="update-dot" class:update-dot-on={$whatsNewUnseen} title="Updated — see what's new"></span>
+	<span class="update-dot" class:update-dot-on={$whatsNewUnseen} title="Updated. See what's new"></span>
 </button>
 
 {#if !$closeMenu}
@@ -359,7 +359,7 @@
 		     #format-tp — the id addresses the format, not the word — but the label reads
 		     "Project", because that is what the file is. 41b H14: the cog opens "Save options". -->
 		<div id="format-row" class="side-segs mb-0.5 mt-0.5 flex pl-9 pr-2">
-			<button id="format-tp" class="side-seg {saveFormat === 'tp' ? 'on' : ''}" title="Saves the whole project as .tp — the Explorer library, scene history and manifest" onclick={() => pickFormat('tp')}>Project</button>
+			<button id="format-tp" class="side-seg {saveFormat === 'tp' ? 'on' : ''}" title="Saves the whole project as .tp: the Explorer library, scene history and manifest" onclick={() => pickFormat('tp')}>Project</button>
 			<button id="format-tpscene" class="side-seg {saveFormat === 'tpscene' ? 'on' : ''}" title="Saves the open scene as .tpscene" onclick={() => pickFormat('tpscene')}>Scene</button>
 			<button id="export-settings-cog" class="side-seg" title="Save options…" aria-label="Save options" aria-haspopup="dialog" onclick={openSaveOptions}><Icon name="settings" size={16} aria-hidden="true" /></button>
 		</div>

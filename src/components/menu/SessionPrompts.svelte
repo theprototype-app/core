@@ -66,7 +66,7 @@
 	<ModalDialog bind:open={gateOpen} modal frame={false} width="sm" title="This scene is large for this device" id="ingest-gate-modal">
 		<div class="sp">
 			<p class="sp-msg">
-				It has {$ingestGate.count} objects — that would take this device to {$ingestGate.total}, above the
+				It has {$ingestGate.count} objects. That would take this device to {$ingestGate.total}, above the
 				{$ingestGate.limit} recommended here. Nothing is loaded until you choose.
 			</p>
 		</div>

@@ -222,8 +222,8 @@
 			style:order={ttOrder('multiselect')}
 			aria-pressed={$multiSelectMode}
 			title={$multiSelectMode
-				? 'Multi-select on — a tap adds to the selection, a drag on empty space boxes'
-				: 'Multi-select — tap to add objects, drag empty space to box-select'}
+				? 'Multi-select on. A tap adds to the selection, a drag on empty space boxes'
+				: 'Multi-select: tap to add objects, drag empty space to box-select'}
 			aria-label="Multi-select"
 			onclick={() => multiSelectMode.update((v) => !v)}
 		>

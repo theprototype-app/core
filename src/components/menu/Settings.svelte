@@ -703,7 +703,7 @@
 							{#if $cloudPluginInfo}
 								<KitRow id="about-cloud-plugin" label="Cloud plugin"><span class="settings-mono">{$cloudPluginInfo.name} {$cloudPluginInfo.version}</span></KitRow>
 							{/if}
-							<KitRow label="Diagnostics" description="Copies the version, this session’s peer and scene counts and the last 300 log lines to your clipboard — for a bug report.">
+							<KitRow label="Diagnostics" description="Copies the version, this session’s peer and scene counts and the last 300 log lines to your clipboard, for a bug report.">
 								<KitButton
 									id="about-copy-diagnostics"
 									size="sm"

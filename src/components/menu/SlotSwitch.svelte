@@ -166,7 +166,7 @@
 	use:minimalScroll
 >
 	<div class="ss-head">
-		<span class="ss-title">Switch material — {slotName}</span>
+		<span class="ss-title">Switch material: {slotName}</span>
 		<button type="button" class="ss-close" aria-label="Close" onclick={onclose}>Close</button>
 	</div>
 
@@ -221,7 +221,7 @@
 		>Browse materials… (Apply to {slotName})</button
 	>
 
-	<p class="ss-label">In this scene <span class="ss-hint">— shared: an edit changes both</span></p>
+	<p class="ss-label">In this scene <span class="ss-hint">(shared: an edit changes both)</span></p>
 	{#if inScene.length}
 		<ul class="ss-list" aria-label="Materials in this scene">
 			{#each inScene as entry (entry.where)}

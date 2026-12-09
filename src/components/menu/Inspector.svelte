@@ -4472,7 +4472,7 @@
 				<Section variant="panel" label="Light" clip={{ count: () => lightTargets.length, fans: true }}>
 					{#if lightTargets.length > 1}
 						<p id="light-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
-							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? '. Their colours differ (—), and picking one sets all' : ''}.
+							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? '. Their colours differ, and picking one sets all' : ''}.
 						</p>
 					{/if}
 					<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; setLights((light) => light.color.set(hex), (light) => !!light.color); })}>

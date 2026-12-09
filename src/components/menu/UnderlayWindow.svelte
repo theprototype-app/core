@@ -66,13 +66,13 @@
 			? [
 					{ section: $underlayDropMenu.files.length > 1 ? `${$underlayDropMenu.files.length} images` : $underlayDropMenu.files[0]?.name ?? 'Image' },
 					{
-						label: 'Use as reference — on the ground',
+						label: 'Use as reference, on the ground',
 						icon: 'image-up',
 						tooltip: 'A see-through, unclickable image lying on the ground to build over (hidden in Play, never exported)',
 						action: () => useAsReference($underlayDropMenu?.files ?? [], 'ground')
 					},
 					{
-						label: 'Use as reference — facing the view',
+						label: 'Use as reference, facing the view',
 						tooltip: 'A see-through, unclickable image standing in front of you, square to this view',
 						action: () => useAsReference($underlayDropMenu?.files ?? [], 'view')
 					},

@@ -120,7 +120,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
         const theirs = map?.[watching]?.scene ?? '';
         untrack(() => {
             exitSpectate();
-            showToast(theirs ? 'Stopped watching — they opened "' + theirs + '"' : 'Stopped watching — they left this scene');
+            showToast(theirs ? 'Stopped watching. They opened "' + theirs + '"' : 'Stopped watching. They left this scene');
         });
     });
 
@@ -235,7 +235,7 @@ function approvePeer(approval, role) {
         return;
     }
     if (sessionSize($peers) >= $softPeerCap)
-        showToast('That is ' + (sessionSize($peers) + 1) + ' people — voice and live gestures may lag on slower devices.');
+        showToast('That is ' + (sessionSize($peers) + 1) + ' people. Voice and live gestures may lag on slower devices.');
     $pendingApprovals = $pendingApprovals.filter((p) => p.peerId !== approval.peerId);
     if (approval.status === 'retry') {
         try { $peers.connections[approval.peerId]?.close(); } catch {}
@@ -432,7 +432,7 @@ $effect(() => {
     const n = ask.items.length;
     untrack(() =>
         showToast(
-            `${n} file${n === 1 ? '' : 's'} added — open the Explorer to share ${n === 1 ? 'it' : 'them'} with the session`,
+            `${n} file${n === 1 ? '' : 's'} added. Open the Explorer to share ${n === 1 ? 'it' : 'them'} with the session`,
             [{ label: 'Open Explorer', action: () => explorerClose.set(false) }]
         )
     );
@@ -545,7 +545,7 @@ style="z-index: var(--z-toast); pointer-events: none;"
                  which their side already turns into a clean cancel. -->
             <div class="cxreq-age" class:expired={rowAge(approval) > APPROVAL_WINDOW_MS}>
                 {#if rowAge(approval) > APPROVAL_WINDOW_MS}
-                    asked {Math.round(rowAge(approval) / 1000)}s ago — they may have given up
+                    asked {Math.round(rowAge(approval) / 1000)}s ago, so they may have given up
                 {:else}
                     asked {Math.max(1, Math.round(rowAge(approval) / 1000))}s ago
                 {/if}
@@ -565,7 +565,7 @@ style="z-index: var(--z-toast); pointer-events: none;"
                 {#if roomFull && hearsNo(approval)}
                     <button class="cxreq-btn cxreq-full" onclick={() => rejectPeer(approval, 'full')} title={'Tell them this session is full (' + HARD_PEER_CAP + ')'}>Tell them it's full</button>
                 {/if}
-                <button class="cxreq-btn cxreq-reject" onclick={() => rejectPeer(approval)} title={hearsNo(approval) ? 'Decline — they are told' : 'Decline'}>Reject</button>
+                <button class="cxreq-btn cxreq-reject" onclick={() => rejectPeer(approval)} title={hearsNo(approval) ? 'Decline: they are told' : 'Decline'}>Reject</button>
             </div>
         </div>
     </div>

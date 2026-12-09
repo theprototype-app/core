@@ -18,7 +18,7 @@ import { CHUNK_LOAD_RE } from './errorReportCore.js';
 export const RETRY_MS = 400;
 
 /** the suites' view */
-/** @type {{retries:number,recovered:number,failed:number,notices:number,autoReloads?:number}} */
+/** @type {{retries:number,recovered:number,failed:number,notices:number,autoReloads?:number,autoSkip?:string}} */
 export const chunkReloadDebug = { retries: 0, recovered: 0, failed: 0, notices: 0 };
 
 /** a browser's "this code chunk could not be fetched", in any engine's words @param {any} err */
@@ -86,15 +86,21 @@ export function setReloadGuard(/** @type {() => boolean} */ isDirty) {
 	dirtyProbe = isDirty;
 }
 
+/** the suites' view of why no automatic reload happened */
+function skip(/** @type {string} */ why) {
+	chunkReloadDebug.autoSkip = why;
+	return false;
+}
+
 /** reload by itself ONCE per session, only when nothing is unsaved; true = the reload was started @param {() => void} [reload] */
 export function tryAutoReload(reload = () => location.reload()) {
 	try {
-		if (!dirtyProbe || dirtyProbe()) return false;
+		if (!dirtyProbe || dirtyProbe()) return skip(dirtyProbe ? 'dirty' : 'no-guard');
 		const store = globalThis.sessionStorage;
-		if (!store || store.getItem(AUTO_RELOAD_KEY)) return false;
+		if (!store || store.getItem(AUTO_RELOAD_KEY)) return skip('already');
 		store.setItem(AUTO_RELOAD_KEY, '1');
 	} catch {
-		return false; // storage blocked: no guard against a loop, so keep the toast
+		return skip('storage'); // storage blocked: no guard against a loop, so keep the toast
 	}
 	chunkReloadDebug.autoReloads = (chunkReloadDebug.autoReloads || 0) + 1;
 	reload();

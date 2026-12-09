@@ -85,6 +85,9 @@ export function applyNodeDefsSnapshot(defs) {
 
 /** Create or update a definition @param {any} def */
 export function saveNodeDef(def) {
+	// FORM-23: an edit keeps the definition's version (the designer does not know the field)
+	const kept = findNodeDef(def?.id)?.v;
+	if (kept && def.v === undefined) def = { ...def, v: kept };
 	applyNodeDef(def);
 	// saved in a privately opened scene: it stays out of every later snapshot until that scene is shared
 	const scene = privateSceneNow();

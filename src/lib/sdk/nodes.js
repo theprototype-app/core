@@ -20,7 +20,10 @@ import { upgradeLiveNodes } from '../../stores/flowStore';
 function noteModuleVersion(key, name, def) {
 	if (def?.v === undefined && def?.upgrade === undefined) return false;
 	const errors = versionChainErrors(name, def);
-	if (errors.length) return void console.warn('[module nodes] version ignored:', errors.join('; ')) ?? false;
+	if (errors.length) {
+		console.warn('[module nodes] version ignored:', errors.join('; '));
+		return false;
+	}
 	noteNodeVersion(key, { v: def.v ?? 1, upgrade: def.upgrade });
 	return true;
 }

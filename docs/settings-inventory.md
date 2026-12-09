@@ -87,7 +87,7 @@ The fixture is the source of truth; where a value is stored, see [settings-stora
 | Move (translate) | button:Rebind Move (translate) |  |
 | Rotate | button:Rebind Rotate |  |
 | Scale | button:Rebind Scale |  |
-| Move (grab) — same as 1 | button:Rebind Move (grab) — same as 1 |  |
+| Move (grab): same as 1 | button:Rebind Move (grab): same as 1 |  |
 | Arm Move (in the UV editor) | button:Rebind Arm Move (in the UV editor) |  |
 | Arm Move (in the timeline) | button:Rebind Arm Move (in the timeline) |  |
 | Fly the camera (horizontal) | none |  |
@@ -105,7 +105,7 @@ The fixture is the source of truth; where a value is stored, see [settings-stora
 | Leave isolation (double-click view) | button:Rebind Leave isolation (double-click view) |  |
 | Delete selection (a group asks first) | button:Rebind Delete selection (a group asks first) |  |
 | Delete selection (Backspace) | button:Rebind Delete selection (Backspace) |  |
-| Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points | button:Rebind Enter mesh edit mode (inside it Tab cycles Vertices/E |  |
+| Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points | button:Rebind Enter mesh edit mode (inside it Tab cycles Vertices/E |  |
 | Edit / Interact mode (Interact: clicks play with the scene instead of selecting) | button:Rebind Edit / Interact mode (Interact: clicks play with the |  |
 | Add object at the cursor (enable in Settings) | button:Rebind Add object at the cursor (enable in Settings) |  |
 | Object list: show / bring to front / hide | button:Rebind Object list: show / bring to front / hide |  |
@@ -149,7 +149,7 @@ The fixture is the source of truth; where a value is stored, see [settings-stora
 | Frame all nodes | button:Rebind Frame all nodes |  |
 | Frame all nodes (Home) | button:Rebind Frame all nodes (Home) |  |
 | Add a node at the cursor (search) | button:Rebind Add a node at the cursor (search) |  |
-| Add a node at the cursor (search) — Space | button:Rebind Add a node at the cursor (search) — Space |  |
+| Add a node at the cursor (search): Space | button:Rebind Add a node at the cursor (search): Space |  |
 | Delete the selected nodes and wires | button:Rebind Delete the selected nodes and wires |  |
 | Delete the selected nodes and wires (X) | button:Rebind Delete the selected nodes and wires (X) |  |
 | Delete the selected nodes and wires (Backspace) | button:Rebind Delete the selected nodes and wires (Backspace) |  |

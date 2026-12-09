@@ -164,7 +164,7 @@ async function defaultModuleFork(ref, code) {
 	const name = (ref.moduleId ? ref.moduleId + '-' : '') + base + ' (copy).js';
 	const item = await addItemFromBytes(/** @type {ArrayBuffer} */ (new TextEncoder().encode(String(code ?? '')).buffer), name, null, {});
 	if (!item) return null;
-	showToast('Copied to your Library as ' + item.name + '. The module keeps running its own code — use "Use file…" on a Script node to run your copy.');
+	showToast('Copied to your Library as ' + item.name + '. The module keeps running its own code. Use "Use file…" on a Script node to run your copy.');
 	return { source: 'script', ref: { itemId: item.id } };
 }
 
@@ -508,7 +508,7 @@ async function saveNow(id, opts) {
 	const tab = tabById(id);
 	if (!tab) return { ok: false };
 	if (tab.readOnly) {
-		if (!opts.quiet) showToast('This source is read-only — use "Make editable copy" to change it');
+		if (!opts.quiet) showToast('This source is read-only. Use "Make editable copy" to change it');
 		return { ok: false };
 	}
 	const code = tab.code;
@@ -558,7 +558,7 @@ async function saveNow(id, opts) {
 	if (tab.lang === 'text' && tab.kind === 'file') return saveTextFile(id, tab, code);
 	if (error) {
 		patchTab(id, (t) => ({ ...t, error }));
-		markNodes(ids, 'edit not applied — line ' + error.line + ': ' + error.message);
+		markNodes(ids, 'edit not applied, line ' + error.line + ': ' + error.message);
 		return { ok: false, error };
 	}
 

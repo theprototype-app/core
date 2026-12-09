@@ -455,7 +455,7 @@ export function deletePickedPoint() {
 		next[si] = cur;
 	}
 	if (dropSubs.length >= next.length) {
-		showToast('A path needs at least two points — delete the shape instead');
+		showToast('A path needs at least two points. Delete the shape instead');
 		return false;
 	}
 	working = next.filter((_, si) => !dropSubs.includes(si));

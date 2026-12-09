@@ -662,14 +662,14 @@ export async function downloadProject(opts = {}) {
 		// a folder with no files and no subfolders would write a zip of nothing
 		if (!scope.hashes.size && scope.ids.size <= 1) {
 			showToast(
-				'"' + (scope.name || 'That folder') + '" is empty — there is nothing to export yet.'
+				'"' + (scope.name || 'That folder') + '" is empty. There is nothing to export yet.'
 			);
 			return null;
 		}
 	} else {
 		const hasLibrary = get(explorerItems).length > 0 || get(explorerFolders).length > 0;
 		if (!manifestInUse() && !hasLibrary) {
-			showToast('There is nothing here yet — save a scene and this becomes a project.', [
+			showToast('There is nothing here yet. Save a scene and this becomes a project.', [
 				{ label: 'Save a scene', action: () => void startSceneSaveBootstrap() }
 			]);
 			return null;
@@ -759,7 +759,7 @@ async function readProjectFile(buffer) {
 	}
 	const raw = entries['project.json'];
 	if (!raw) {
-		showToast('That .tp file has no project.json — it is not a project export.');
+		showToast('That .tp file has no project.json. It is not a project export.');
 		return null;
 	}
 	/** @type {any} */
@@ -1011,7 +1011,7 @@ export async function openProject(buffer) {
 	const ok = await showConfirm({
 		title: 'Open project' + (name ? ': ' + name : ''),
 		message:
-			'This replaces your current project — the Explorer library, its folders and the scene history. ' +
+			'This replaces your current project: the Explorer library, its folders and the scene history. ' +
 			(lastScene
 				? 'It opens "' + lastScene + '", the scene you had open.' + (sceneAtRisk() ? ' Unsaved changes to the scene on screen are lost.' : '') + ' Continue?'
 				: 'The scene on screen stays, but it no longer belongs to a saved project scene until you save it. Continue?'),
@@ -1045,7 +1045,7 @@ export async function openProject(buffer) {
 		'Project opened' + (name ? ': ' + name : '') + ' — ' + names.length + ' scene' +
 			(names.length === 1 ? '' : 's') + ', ' + (counts.items || counts.scenes + counts.assets) +
 			' library item' + ((counts.items || counts.scenes + counts.assets) === 1 ? '' : 's') +
-			(reopened ? '. Back in "' + lastScene + '".' : '. Nothing was loaded — travel to a scene when you are ready.')
+			(reopened ? '. Back in "' + lastScene + '".' : '. Nothing was loaded. Travel to a scene when you are ready.')
 	);
 	return counts;
 }
@@ -1239,7 +1239,7 @@ export async function importProjectAsSession(buffer, opts = {}) {
 	const saved = await importSessionPayload(payload);
 	if (saved)
 		showToast(
-			'"' + saved.name + '" is in Sessions now — a project with ' + items.length + ' file' +
+			'"' + saved.name + '" is in Sessions now: a project with ' + items.length + ' file' +
 				(items.length === 1 ? '' : 's') + '. Your library and manifest are untouched.'
 		);
 	return saved;

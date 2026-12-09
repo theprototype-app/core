@@ -20,7 +20,7 @@ const tools = [
 		icon: 'box',
 		order: 50,
 		title:
-			'Extrude — make the selected shape or text a 10 cm solid, or flat again (Back to 3D and drag its arrow for any depth)',
+			'Extrude: make the selected shape or text a 10 cm solid, or flat again (Back to 3D and drag its arrow for any depth)',
 		run: async (ctx) => {
 			ctx?.disarm?.();
 			const o = /** @type {any} */ (get(selectedObject));

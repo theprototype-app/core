@@ -137,7 +137,7 @@ export function enterColliderEdit(uuid) {
 	}
 	watchEditModes();
 	markColliderHistorySession(); // 15-F: seal this session with 'discard'
-	showToast('Editing the collider — each disconnected shell becomes one convex piece');
+	showToast('Editing the collider: each disconnected shell becomes one convex piece');
 	return true;
 }
 
@@ -178,7 +178,7 @@ export function addColliderPiece(kind) {
 		exitEditMode();
 		enterEditMode(proxy.uuid);
 	}
-	showToast('Added a ' + kind + ' piece — ' + colliderShellCount() + ' shells now');
+	showToast('Added a ' + kind + ' piece, ' + colliderShellCount() + ' shells now');
 	return true;
 }
 
@@ -224,7 +224,7 @@ export function commitColliderEdit() {
 				colliderVerts.length / 3 +
 				' of ' +
 				CUSTOM_MAX_FLOATS / 3 +
-				' verts) — delete some faces first'
+				' verts). Delete some faces first'
 		);
 		return false;
 	}
@@ -249,7 +249,7 @@ export function commitColliderEdit() {
 	pokeScene();
 	selectedObject.update((v) => v);
 	import('./physics').then((m) => m.physicsShapeChanged(uuid)); // live rebuild mid-sim
-	showToast('Custom collider saved — ' + colliderPieces.length + ' convex piece' + (colliderPieces.length === 1 ? '' : 's'));
+	showToast('Custom collider saved, ' + colliderPieces.length + ' convex piece' + (colliderPieces.length === 1 ? '' : 's'));
 	return true;
 }
 

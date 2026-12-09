@@ -65,7 +65,7 @@ export async function dropModelFile(file, opts = {}) {
 			const answer = await showChoiceEx({
 				id: 'model-drop-update',
 				title: 'Update "' + label + '"?',
-				message: file.name + ' was exported from "' + label + '". Put it back in place of that model — its position, links and flows stay — or add it as a new object?',
+				message: file.name + ' was exported from "' + label + '". Put it back in place of that model (its position, links and flows stay) or add it as a new object?',
 				choices: [
 					{ value: 'update', label: 'Update "' + label + '"' },
 					{ value: 'add', label: 'Add as a new object' }

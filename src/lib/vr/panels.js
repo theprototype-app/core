@@ -337,7 +337,7 @@ export function handlePropsAction(action) {
 		if (['x', 'y', 'z'].includes(axis)) nudgeTransform(object, kind, axis, parseInt(sign) || 1);
 	} else if (action.startsWith('lod:')) {
 		if (cycleForceLod(object.uuid, parseInt(action.slice('lod:'.length)) || 1) === null)
-			showToast('This object has no LOD levels — generate them in its properties on the desktop');
+			showToast('This object has no LOD levels. Generate them in its properties on the desktop');
 	}
 }
 

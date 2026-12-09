@@ -189,7 +189,7 @@ export async function closeProblemReport(answer) {
 		return result;
 	}
 	problemDraft.set(null);
-	showToast(result.sent ? 'Thanks — your report reached the team' + (result.error ? ' (' + result.error + ')' : '') : result.saved ? 'Report saved on this device (Profiler ▸ recordings)' : 'Report discarded — nothing to keep');
+	showToast(result.sent ? 'Thanks. Your report reached the team' + (result.error ? ' (' + result.error + ')' : '') : result.saved ? 'Report saved on this device (Profiler ▸ recordings)' : 'Report discarded: nothing to keep');
 	return result;
 }
 
@@ -209,7 +209,7 @@ export async function vrReportProblem(keyboard) {
 	const send = !!reporterAccount()?.signedIn;
 	const title = send
 		? 'What is wrong, and where? Enter SENDS it to the team (picture, note, frame data)'
-		: 'What is wrong, and where? (kept on this device — sign in to send)';
+		: 'What is wrong, and where? (kept on this device: sign in to send)';
 	const note = await new Promise((resolve) => {
 		if (!keyboard) return resolve('');
 		keyboard({ title, initial: '', onCommit: (t) => resolve(t), onCancel: () => resolve(null) });
@@ -219,6 +219,6 @@ export async function vrReportProblem(keyboard) {
 		return null;
 	}
 	const result = await finishProblem(draft, { note: String(note), marks: [], send });
-	showToast(result.sent ? 'Report sent — thank you' : result.error ? 'Not sent: ' + result.error : 'Report saved on this device');
+	showToast(result.sent ? 'Report sent, thank you' : result.error ? 'Not sent: ' + result.error : 'Report saved on this device');
 	return result;
 }

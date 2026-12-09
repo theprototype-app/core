@@ -185,15 +185,15 @@ function buildLodChain(doc, ratios, simplifier, report) {
 			const mesh = node.getMesh();
 			if (!mesh) continue;
 			if (node.getSkin()) {
-				report.skipped.push({ what: node.getName() || 'mesh', why: 'skinned — no LOD' });
+				report.skipped.push({ what: node.getName() || 'mesh', why: 'skinned: no LOD' });
 				continue;
 			}
 			if (node.listChildren().length) {
-				report.skipped.push({ what: node.getName() || 'mesh', why: 'has children — no LOD' });
+				report.skipped.push({ what: node.getName() || 'mesh', why: 'has children: no LOD' });
 				continue;
 			}
 			if (mesh.listPrimitives().some((/** @type {any} */ p) => p.listTargets().length)) {
-				report.skipped.push({ what: node.getName() || 'mesh', why: 'morph targets — no LOD' });
+				report.skipped.push({ what: node.getName() || 'mesh', why: 'morph targets: no LOD' });
 				continue;
 			}
 			if (meshTriangles(mesh) < LOD_MIN_TRIANGLES) continue;

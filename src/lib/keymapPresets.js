@@ -23,7 +23,7 @@ export const KEYMAP_PRESETS = [
 	{
 		id: 'unity',
 		label: 'Unity / Maya style',
-		hint: 'W / E / R pick Move / Rotate / Scale — with "Fly with WASD" set to the right mouse button, where those letters are free.'
+		hint: 'W / E / R pick Move / Rotate / Scale, with "Fly with WASD" set to the right mouse button, where those letters are free.'
 	}
 ];
 

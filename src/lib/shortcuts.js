@@ -224,7 +224,7 @@ export const shortcuts = [
 		keys: 'G',
 		group: 'Transform',
 		scope: 'viewport',
-		label: 'Move (grab) — same as 1',
+		label: 'Move (grab): same as 1',
 		action: () => setTransformMode('translate')
 	},
 	/*
@@ -236,9 +236,9 @@ export const shortcuts = [
 	 * The engine is lazy ($lib/modalTransform), so this costs the boot three rows.
 	 */
 	...[
-		['transform.now-move', 'translate', 'Move now — the selection follows the pointer'],
-		['transform.now-rotate', 'rotate', 'Rotate now — turns with the pointer'],
-		['transform.now-scale', 'scale', 'Resize now — scales with the pointer']
+		['transform.now-move', 'translate', 'Move now: the selection follows the pointer'],
+		['transform.now-rotate', 'rotate', 'Rotate now: turns with the pointer'],
+		['transform.now-scale', 'scale', 'Resize now: scales with the pointer']
 	].map(([id, mode, label]) => ({
 		id,
 		keys: '',
@@ -277,7 +277,7 @@ export const shortcuts = [
 	// locks): the gesture's own key hook reads them, so they act only while one runs. They stay in
 	// the UV scope: 'modal' would make them collide with the viewport's X / Y locks in Settings.
 	...[
-		['uv.now-move', 'Move now (in the UV editor) — the selection follows the pointer'],
+		['uv.now-move', 'Move now (in the UV editor): the selection follows the pointer'],
 		['uv.now-rotate', 'Rotate now (in the UV editor)'],
 		['uv.now-scale', 'Resize now (in the UV editor)'],
 		['uv.lock-u', 'Lock to U while a UV move / resize runs', 'X'],
@@ -329,7 +329,7 @@ export const shortcuts = [
 		keys: 'F6',
 		group: 'Navigation',
 		scope: 'global',
-		label: 'Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)',
+		label: 'Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)',
 		fixed: true,
 		fixedReason: 'keyboard navigation'
 	},
@@ -447,7 +447,7 @@ export const shortcuts = [
 		keys: 'Tab',
 		group: 'Objects',
 		scope: 'viewport',
-		label: 'Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points',
+		label: 'Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points',
 		// 53 A3: with nothing selected Tab has nothing to edit — leave it to focus navigation
 		// (declining here keeps the browser default: from a fresh load Tab reaches the skip link)
 		when: () => !!get(editingObject) || get(selectedObjects).length > 0,
@@ -777,7 +777,7 @@ export const shortcuts = [
 			// transport (pause/stop/reset) is discoverable.
 			if (!get(showSimControls) && typeof localStorage !== 'undefined' && !safeStorage.getItem('simHudHintSeen')) {
 				safeStorage.setItem('simHudHintSeen', '1');
-				showToast('Simulation controls are hidden — enable them in Settings → Scene to show the pause/stop/reset buttons.', [
+				showToast('Simulation controls are hidden. Enable them in Settings → Scene to show the pause/stop/reset buttons.', [
 					{
 						label: 'Open Settings',
 						action: () => {
@@ -815,7 +815,7 @@ export const shortcuts = [
 		keys: 'Ctrl+Shift+Enter',
 		group: 'Scene',
 		scope: 'global',
-		label: 'Play here — start from the editor camera',
+		label: 'Play here: start from the editor camera',
 		action: () => playHere()
 	},
 	{
@@ -881,7 +881,7 @@ export const shortcuts = [
 		keys: 'Ctrl+Space',
 		group: 'View',
 		scope: 'global',
-		label: 'Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore',
+		label: 'Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore',
 		action: () => toggleFocusAtPointer()
 	},
 	{
@@ -908,7 +908,7 @@ export const shortcuts = [
 		keys: 'W',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Move (translate) — in the viewport PiP',
+		label: 'Move (translate): in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('translate')
 	},
@@ -917,7 +917,7 @@ export const shortcuts = [
 		keys: 'E',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Rotate — in the viewport PiP',
+		label: 'Rotate: in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('rotate')
 	},
@@ -926,7 +926,7 @@ export const shortcuts = [
 		keys: 'R',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Scale — in the viewport PiP',
+		label: 'Scale: in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('scale')
 	},
@@ -980,7 +980,7 @@ export const shortcuts = [
 		['mesh.bisect', '', 'Arm Bisect (faces): two clicks draw the plane, Enter cuts'],
 		// 103 H4 row 5: start at once on the picked vertices / edges / faces (no key by default; the
 		// Blender preset binds G / R / S — WASD never flies inside a session that holds its keys)
-		['mesh.now-move', '', 'Move now — the picked vertices / edges / faces follow the pointer'],
+		['mesh.now-move', '', 'Move now: the picked vertices / edges / faces follow the pointer'],
 		['mesh.now-rotate', '', 'Rotate now (vertices / edges / faces)'],
 		['mesh.now-scale', '', 'Resize now (vertices / edges / faces)']
 	]),
@@ -998,7 +998,7 @@ export const shortcuts = [
 		['nodes.frame-all', 'A', 'frameAll', 'Frame all nodes'],
 		['nodes.frame-all-home', 'Home', 'frameAll', 'Frame all nodes (Home)'],
 		['nodes.add-search', 'Shift+A', 'addSearch', 'Add a node at the cursor (search)'],
-		['nodes.add-search-space', 'Space', 'addSearch', 'Add a node at the cursor (search) — Space'],
+		['nodes.add-search-space', 'Space', 'addSearch', 'Add a node at the cursor (search): Space'],
 		['nodes.delete', 'Delete', 'delete', 'Delete the selected nodes and wires'],
 		['nodes.delete-x', 'X', 'delete', 'Delete the selected nodes and wires (X)'],
 		['nodes.delete-backspace', 'Backspace', 'delete', 'Delete the selected nodes and wires (Backspace)'],
@@ -1060,7 +1060,7 @@ export const shortcuts = [
 		keys: 'Ctrl+K',
 		group: 'Help',
 		scope: 'global',
-		label: 'Command palette — search every command and setting',
+		label: 'Command palette: search every command and setting',
 		action: () => commandPaletteOpen.update((v) => !v)
 	},
 	{

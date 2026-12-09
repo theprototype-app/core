@@ -215,7 +215,7 @@ export async function instancesToObjects(what, opts = {}) {
 				count +
 				' instances become ' +
 				count +
-				' separate objects. Every one is synced, saved and drawn on its own — a scatter draws them together. One undo turns them back.',
+				' separate objects. Every one is synced, saved and drawn on its own. A scatter draws them together. One undo turns them back.',
 			confirmLabel: 'Make ' + count + ' objects'
 		});
 		if (!ok) return [];
@@ -247,7 +247,7 @@ export async function instancesToObjects(what, opts = {}) {
 					// peer before the template has anything to copy — each object is placed on its own instead
 					const one = await placer(source);
 					if (!one) {
-						showToast('Could not make ' + (source.name || source.item || 'the model') + (source.kind === 'pack' ? ' — its pack could not be reached' : ' — it is not in your Library'));
+						showToast('Could not make ' + (source.name || source.item || 'the model') + (source.kind === 'pack' ? '. Its pack could not be reached' : '. It is not in your Library'));
 						continue;
 					}
 					for (const i of list) {
@@ -260,7 +260,7 @@ export async function instancesToObjects(what, opts = {}) {
 				}
 				const template = await makeTemplate(source);
 				if (!template) {
-					showToast('Could not make ' + (source.name || source.type || source.item || 'the model') + (source.kind === 'pack' ? ' — its pack could not be reached' : ' — it is not in your Library'));
+					showToast('Could not make ' + (source.name || source.type || source.item || 'the model') + (source.kind === 'pack' ? '. Its pack could not be reached' : '. It is not in your Library'));
 					continue;
 				}
 				const lift = sink.multiply(template.offset);

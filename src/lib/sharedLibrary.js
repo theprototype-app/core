@@ -877,14 +877,14 @@ export async function stashIntoSessions() {
 	const { clearLibrary } = await import('./explorer');
 	const saved = await saveSessionWithLibrary('Before adopting ' + (get(projectManifest).name || 'the session'));
 	if (!saved) {
-		showToast('Could not save a session — nothing was cleared');
+		showToast('Could not save a session. Nothing was cleared');
 		return null;
 	}
 	await clearLibrary();
 	// the index is UNTOUCHED by the wipe: it is the project's document, not our library,
 	// so every shared row is now a row whose bytes we lack — which is the pull list
 	const pulling = pullAllShared();
-	showToast('Saved "' + saved.name + '" — fetching ' + pulling + ' file' + (pulling === 1 ? '' : 's') + ' from peers');
+	showToast('Saved "' + saved.name + '". Fetching ' + pulling + ' file' + (pulling === 1 ? '' : 's') + ' from peers');
 	return { saved: saved.name, cleared: mine, pulling };
 }
 
@@ -1002,8 +1002,8 @@ export function resolveShareAsk(choice, remember = false) {
 		shareNewFiles.set(choice === 'share' ? 'always' : 'never');
 		showToast(
 			choice === 'share'
-				? 'New files will now be shared automatically — change this in File settings'
-				: 'New files will now be kept local — change this in File settings'
+				? 'New files will now be shared automatically. Change this in File settings'
+				: 'New files will now be kept local. Change this in File settings'
 		);
 	}
 	if (choice === 'stash') {
@@ -2694,8 +2694,8 @@ export function noticeUnshared(n) {
 	if (n > 0)
 		showToast(
 			n === 1
-				? 'A shared file is no longer shared — your copy is still here'
-				: n + ' shared files are no longer shared — your copies are still here'
+				? 'A shared file is no longer shared. Your copy is still here'
+				: n + ' shared files are no longer shared. Your copies are still here'
 		);
 }
 

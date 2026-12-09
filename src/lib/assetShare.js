@@ -206,7 +206,7 @@ export async function sendAsset(hash) {
 	const blob = await itemBlob(item.id);
 	if (!blob) return;
 	if (blob.size > maxSharedBytes(item.kind)) {
-		showToast(item.name + ' is over the ' + Math.round(maxSharedBytes(item.kind) / 1048576) + ' MB sharing limit — peers will not receive it');
+		showToast(item.name + ' is over the ' + Math.round(maxSharedBytes(item.kind) / 1048576) + ' MB sharing limit. Peers will not receive it');
 		return;
 	}
 	const conns = Object.entries(peer.connections ?? {});

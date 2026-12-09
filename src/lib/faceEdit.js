@@ -426,7 +426,7 @@ function kernelOps() {
 	if (!ops) throw new Error(KERNEL_LOADING);
 	return ops;
 }
-const KERNEL_LOADING = 'Mesh tools are still loading — try again in a moment';
+const KERNEL_LOADING = 'Mesh tools are still loading. Try again in a moment';
 /** the refusal while the kernel chunk loads (a toast, false) */
 function kernelLoadingRefusal() {
 	showToast(KERNEL_LOADING);
@@ -629,7 +629,7 @@ export function bridgeFaces(cuts = 0, twist = 0, invert = false) {
 	if (parts.length !== 2) {
 		showToast(
 			parts.length < 2
-				? 'Bridge needs TWO separate pieces — the selected faces touch each other'
+				? 'Bridge needs TWO separate pieces. The selected faces touch each other'
 				: 'Bridge needs exactly TWO pieces (' + parts.length + ' separate pieces selected)'
 		);
 		return false;
@@ -1441,7 +1441,7 @@ function selectFaceLoopInner() {
 		return false;
 	}
 	if (quadIdOf(anchor) < 0) {
-		showToast('Loop select needs a QUAD — this triangle has no pair');
+		showToast('Loop select needs a QUAD. This triangle has no pair');
 		return false;
 	}
 	const signature = quadIdOf(anchor) + ':' + sel.length;
@@ -1557,7 +1557,7 @@ function loopCutRingPair(quiet = false) {
 		return { pick: [], alt: [] };
 	}
 	if (quadIdOf(anchor) < 0) {
-		if (!quiet) showToast('Loop cut needs a QUAD — this triangle has no pair');
+		if (!quiet) showToast('Loop cut needs a QUAD. This triangle has no pair');
 		return { pick: [], alt: [] };
 	}
 	const selQuads = new Set(sel.map((/** @type {number} */ ti) => quadIdOf(ti)).filter((/** @type {number} */ q) => q >= 0));
@@ -1603,7 +1603,7 @@ export function loopCutRingsOf(tris, picked) {
 export function loopCutSentence(cuts, quads, closed) {
 	return (
 		'Loop cut: ' + cuts + (cuts === 1 ? ' loop' : ' loops') + ' along ' + quads + (quads === 1 ? ' quad' : ' quads') +
-		(closed ? ', closed all the way round' : ' — the walk stops at a border or a face that is not a quad, so the loop does not close')
+		(closed ? ', closed all the way round' : '. The walk stops at a border or a face that is not a quad, so the loop does not close')
 	);
 }
 
@@ -2737,8 +2737,8 @@ export function deleteVertices(uuid, vertexKeys) {
 		inputTris,
 		(ops, om) => {
 			const drop = ops.trianglesTouching(om, ops.verticesOfKeys(om, vertexKeys));
-			if (!drop.length) return { error: 'Nothing to delete — no face uses those vertices' };
-			if (drop.length >= om.view.count) return { error: 'That would delete every face of the mesh — pick fewer vertices' };
+			if (!drop.length) return { error: 'Nothing to delete: no face uses those vertices' };
+			if (drop.length >= om.view.count) return { error: 'That would delete every face of the mesh. Pick fewer vertices' };
 			return ops.deleteTriangles(om, drop);
 		},
 		{ op: true, faces: stored ? undefined : (count) => Array.from({ length: count }, (_, t) => [t]) }
@@ -2816,7 +2816,7 @@ export function smoothVertices(uuid, vertexKeys, options = {}) {
 	}
 	const selected = vertexKeys.filter((k) => pos.has(k));
 	if (!selected.length) {
-		showToast('Nothing to smooth — those vertices are not on this mesh');
+		showToast('Nothing to smooth: those vertices are not on this mesh');
 		return false;
 	}
 	for (let pass = 0; pass < iterations; pass++) {
@@ -3060,7 +3060,7 @@ export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
 		// 110-mesh-kernel-fixes: a RUN of edges is one mitered bevel (bevelEdgeRunsCore), every edge of it
 		const r = bevelEdgeRunsCore(readTriangles(FS.object.geometry), /** @type {number[][]} */ (currentPartition()), selected, { width, segments: n, profile });
 		if (!r.done) {
-			showToast(r.refusedBranch ? 'Bevel: three or more of the picked edges meet at one vertex — pick a loop or a path (or bevel that vertex)' : 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into');
+			showToast(r.refusedBranch ? 'Bevel: three or more of the picked edges meet at one vertex. Pick a loop or a path (or bevel that vertex)' : 'Bevel needs an edge with a face on BOTH sides. A border edge has nothing to fold into');
 			return false;
 		}
 		const positions = trisToPositions(r.tris);
@@ -3113,8 +3113,8 @@ export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
 	if (!done) {
 		showToast(
 			refusedValence
-				? 'Bevel needs a CORNER at each end of the edge — an end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
-				: 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into'
+				? 'Bevel needs a CORNER at each end of the edge. An end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
+				: 'Bevel needs an edge with a face on BOTH sides. A border edge has nothing to fold into'
 		);
 		return false;
 	}
@@ -3205,7 +3205,7 @@ export function knifeClick(point, add = false) {
 	const pending = get(knifePreview);
 	if (!pending) {
 		knifePreview.set({ points: [point], from: point, to: point });
-		showToast('Knife: click the far end — Shift+click adds a corner, Enter ends, Esc cancels');
+		showToast('Knife: click the far end. Shift+click adds a corner, Enter ends, Esc cancels');
 		return 'started';
 	}
 	const last = pending.points[pending.points.length - 1];
@@ -3342,7 +3342,7 @@ export function knifePolyline(points) {
 	for (let i = 1; i < points.length; i++)
 		length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
 	if (length < 4) {
-		showToast('Knife: drag a line across the mesh — that cut was too short');
+		showToast('Knife: drag a line across the mesh. That cut was too short');
 		return false;
 	}
 	FS.object.updateMatrixWorld(true);
@@ -3949,8 +3949,8 @@ export function deleteSelectedEdges() {
 		(ops, om) => {
 			// 110-mesh-kernel-fixes: the whole faces (a quad goes as a quad; the triangles on the edge left half of each)
 			const drop = ops.facesOnSides(om, ops.edgesOfKeys(om, sel));
-			if (!drop.length) return { error: 'Nothing to delete — no face uses those edges' };
-			if (drop.length >= om.view.count) return { error: 'That would delete every face of the mesh — pick fewer edges' };
+			if (!drop.length) return { error: 'Nothing to delete: no face uses those edges' };
+			if (drop.length >= om.view.count) return { error: 'That would delete every face of the mesh. Pick fewer edges' };
 			return ops.deleteTriangles(om, drop);
 		},
 		() => {
@@ -4790,7 +4790,7 @@ export function connectVertices(uuid, vertexKeys) {
 	const after = { positions: out.positions, groups: out.groups, uvs: out.uvs, colors: out.colors, edges: out.edges, faces: out.faces, ids: out.ids };
 	if (!commitMeshGeoTriple(uuid, before, after, true, pick)) return false;
 	keepOpMesh(uuid, om, out, OBJECT_PARTNER);
-	showToast('Connected — the face is split in two');
+	showToast('Connected: the face is split in two');
 	return true;
 }
 
@@ -4821,7 +4821,7 @@ export function dissolveVertices(uuid, vertexKeys) {
 				? d
 				: {
 						error:
-							'Nothing to dissolve — the faces around that vertex do not form one closed outline (a vertex where two separate pieces only touch, or a face with a hole)'
+							'Nothing to dissolve: the faces around that vertex do not form one closed outline (a vertex where two separate pieces only touch, or a face with a hole)'
 					};
 		},
 		{ op: true, order: 'stored', explicitBefore: true }
@@ -4859,7 +4859,7 @@ export function fillHole() {
 	);
 	if (!r) return false;
 	showToast(
-		'Filled a ' + r.loopKeys.length + '-edge hole' + (r.centroid ? ' (fanned from its centre — the outline is not a flat convex polygon)' : '')
+		'Filled a ' + r.loopKeys.length + '-edge hole' + (r.centroid ? ' (fanned from its centre: the outline is not a flat convex polygon)' : '')
 	);
 	return true;
 }
@@ -4890,7 +4890,7 @@ export function separateSelectedFaces() {
 	const group = get(objectsGroup);
 	const source = FS.object;
 	if (!group || !group.getObjectByProperty('uuid', source.uuid)) {
-		showToast('Separate works on scene objects — not inside a collider edit');
+		showToast('Separate works on scene objects: not inside a collider edit');
 		return null;
 	}
 	const face = opTargetFace();
@@ -4900,7 +4900,7 @@ export function separateSelectedFaces() {
 	}
 	const sel = new Set(face.triIndices.filter((/** @type {number} */ ti) => hasTri(FS.frame, ti)));
 	if (sel.size >= FS.frame.count) {
-		showToast('That is the whole mesh — select part of it to separate');
+		showToast('That is the whole mesh. Select part of it to separate');
 		return null;
 	}
 	const ordered = [...sel].sort((x, y) => x - y);
@@ -5157,7 +5157,7 @@ export function triangulateMesh() {
 	const priorFaces = currentPartition();
 	const singles = allTris().map((ti) => [ti]);
 	if (partitionKey(priorFaces) === partitionKey(singles)) {
-		showToast('Already one face per triangle — nothing to split');
+		showToast('Already one face per triangle: nothing to split');
 		return false;
 	}
 	const before = {
@@ -5203,7 +5203,7 @@ export function trisToQuadsMesh() {
 		return false;
 	}
 	if (partitionKey(priorFaces) === partitionKey(paired)) {
-		showToast('Already paired — the stored faces are exactly these quads');
+		showToast('Already paired: the stored faces are exactly these quads');
 		return false;
 	}
 	const before = {
@@ -5623,7 +5623,7 @@ export function enterFaceEdit(uuid) {
 	if (!object || !object.geometry?.attributes?.position) {
 		// D7: a multi-mesh GROUP blocks face editing — say how to unblock it
 		if (object?.type === 'Group')
-			showToast('A group can’t be mesh-edited — Ungroup it first, then edit each mesh');
+			showToast('A group can’t be mesh-edited. Ungroup it first, then edit each mesh');
 		else showToast('Only meshes can be face-edited');
 		return;
 	}
@@ -5633,7 +5633,7 @@ export function enterFaceEdit(uuid) {
 				Math.round(triangleCount(object)) +
 				' of ' +
 				get(vrFaceCap) +
-				' triangles) — raise it in Settings ▸ VR'
+				' triangles). Raise it in Settings ▸ VR'
 		);
 		return;
 	}
@@ -6349,7 +6349,7 @@ export function duplicateSelectedFaces() {
 	if (typeof window !== 'undefined') attachFaceGizmo();
 	const count = authored.length || sel.length;
 	showToast(
-		'Duplicated ' + count + (count === 1 ? ' face' : ' faces') + ' — drag to move the copy'
+		'Duplicated ' + count + (count === 1 ? ' face' : ' faces') + '. Drag to move the copy'
 	);
 	return true;
 }
@@ -7933,10 +7933,10 @@ function runAdjustCore(a) {
 			if (!r.done)
 				return {
 					error: r.refusedBranch
-						? 'Bevel: three or more of the picked edges meet at one vertex — pick a loop or a path (or bevel that vertex)'
+						? 'Bevel: three or more of the picked edges meet at one vertex. Pick a loop or a path (or bevel that vertex)'
 						: r.refusedValence
-							? 'Bevel needs a CORNER at each end of the edge — an end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
-							: 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into'
+							? 'Bevel needs a CORNER at each end of the edge. An end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
+							: 'Bevel needs an edge with a face on BOTH sides. A border edge has nothing to fold into'
 				};
 			return {
 				tris: r.tris,
@@ -7956,8 +7956,8 @@ function runAdjustCore(a) {
 		if (!r.done)
 			return {
 				error: r.refusedValence
-					? 'Bevel needs a CORNER at each end of the edge — an end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
-					: 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into'
+					? 'Bevel needs a CORNER at each end of the edge. An end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
+					: 'Bevel needs an edge with a face on BOTH sides. A border edge has nothing to fold into'
 			};
 		return {
 			...opResult(om),
@@ -8041,7 +8041,7 @@ function runAdjustCore(a) {
 		if (!r.done)
 			return {
 				error:
-					'Edge extrude needs a BORDER edge — every picked edge has a face on BOTH sides. Delete a face first to open the mesh, or extrude the face instead.'
+					'Edge extrude needs a BORDER edge. Every picked edge has a face on BOTH sides. Delete a face first to open the mesh, or extrude the face instead.'
 			};
 		return {
 			tris: r.tris,
@@ -8061,7 +8061,7 @@ function runAdjustCore(a) {
 		if (!r.moved)
 			return {
 				error:
-					'Nothing to slide: no picked vertex has a single edge to run along on that side (a box corner has none — slide a loop that runs between quads)'
+					'Nothing to slide: no picked vertex has a single edge to run along on that side (a box corner has none: slide a loop that runs between quads)'
 			};
 		return {
 			tris: r.tris,
@@ -8200,13 +8200,13 @@ function adjustBeginToast(a, result) {
 				moved +
 				(moved === 1 ? ' vertex' : ' vertices') +
 				(poles ? ' (' + poles + ' held: no single rail on that side)' : '') +
-				' — scrub the factor'
+				': scrub the factor'
 		);
 	} else if (a.op === 'solidify' && result.info) {
 		showToast(
 			result.info.rim
-				? 'Solidified — ' + result.info.rim + ' rim quads join the back to the front'
-				: 'Solidified a closed selection — it is a hollow shell now (no border, so no rim)'
+				? 'Solidified: ' + result.info.rim + ' rim quads join the back to the front'
+				: 'Solidified a closed selection: it is a hollow shell now (no border, so no rim)'
 		);
 	} else if (a.op === 'edge-extrude' && result.info) {
 		const { done, refusedInterior } = result.info;
@@ -8215,7 +8215,7 @@ function adjustBeginToast(a, result) {
 				done +
 				(done === 1 ? ' edge' : ' edges') +
 				(refusedInterior
-					? ' (' + refusedInterior + ' skipped: interior edge — a face on both sides)'
+					? ' (' + refusedInterior + ' skipped: interior edge, a face on both sides)'
 					: '')
 		);
 	}
@@ -8398,7 +8398,7 @@ export function beginOpAdjust(op, params, opts = {}) {
 		if (parts.length !== 2) {
 			showToast(
 				parts.length < 2
-					? 'Bridge needs TWO separate pieces — the selected faces touch each other'
+					? 'Bridge needs TWO separate pieces. The selected faces touch each other'
 					: 'Bridge needs exactly TWO pieces (' + parts.length + ' separate pieces selected)'
 			);
 			return false;
@@ -9047,7 +9047,7 @@ function kernelOpOnObject(uuid, object, op, face, partition, tris, amount) {
 	const geometry = object.geometry;
 	const om = heldOpMesh(ops, geometry, () => partition, OBJECT_PARTNER);
 	if ((op === 'extrude' || op === 'bevel') && !ops.regionHasBorder(om, face.triIndices))
-		return { ok: false, error: op + ': the selection is a CLOSED surface (no border) — select fewer faces' };
+		return { ok: false, error: op + ': the selection is a CLOSED surface (no border). Select fewer faces' };
 	const before = {
 		positions: trisToPositions(tris),
 		groups: trisToGroups(tris),

@@ -60,7 +60,7 @@ h.run(async () => {
 	const j = await page.evaluate(() => window.__tp.test.v1.gameMenusKit.playJoins.playJoinsDebug());
 	h.check(j.admitted.includes(B.id), '2.2 counted as an automatic admission (' + JSON.stringify(j.admitted) + ')');
 	// a toast is gone again long before the dial finished: the runtime keeps what it announced
-	h.check(j.announced.some((t) => /joined the game — Auto-admit while playing is on/.test(t)), '2.3 the admission is announced (' + JSON.stringify(j.announced) + ')');
+	h.check(j.announced.some((t) => /joined the game. Auto-admit while playing is on/.test(t)), '2.3 the admission is announced (' + JSON.stringify(j.announced) + ')');
 	h.check((await val(page, 'isLocked')) === true, '2.4 the host never left Play');
 
 	console.log('\n=== 3. the joiner has the game ===');

@@ -505,7 +505,7 @@ export function analyze(source, specs = []) {
 			const near = nearestName(member, [...CONTEXT_MEMBERS, ...ownMethods]);
 			lintOut.push({
 				message:
-					'this.' + member + ' does not exist' + (near ? ' — did you mean this.' + near + '?' : '') + ' `this` has ' + CONTEXT_MEMBERS.join(', ') + (ownMethods.size ? ' and your methods (' + [...ownMethods].join(', ') + ')' : '') +
+					'this.' + member + ' does not exist' + (near ? '. Did you mean this.' + near + '?' : '') + ' `this` has ' + CONTEXT_MEMBERS.join(', ') + (ownMethods.size ? ' and your methods (' + [...ownMethods].join(', ') + ')' : '') +
 					'. A behaviour does not move, rotate, recolour or hide objects itself: give it an output (a state value or this.emit) and wire it into effect nodes',
 				line: n.loc?.start.line ?? 0,
 				col: (n.loc?.start.column ?? 0) + 1,
@@ -528,7 +528,7 @@ export function analyze(source, specs = []) {
 		for (const e of fn.emits ?? [])
 			if (!outputNames.includes(e)) lintOut.push({ message: 'this.emit(\'' + e + '\'): add \'' + e + '\' to outputs to wire it', line: fn.line, col: 1, level: 'warning' });
 	for (const n of inputs) {
-		if (RESERVED_INPUTS.includes(n)) errors.push({ message: 'input "' + n + '" is a built-in event name — call it e.g. "' + n + 'Pressed"', line: 1, col: 1, level: 'error' });
+		if (RESERVED_INPUTS.includes(n)) errors.push({ message: 'input "' + n + '" is a built-in event name. Call it e.g. "' + n + 'Pressed"', line: 1, col: 1, level: 'error' });
 		else if (!handlers.some((/** @type {any} */ h) => h.name === n)) lintOut.push({ message: 'input "' + n + '" has no on.' + n + ' handler', line: 1, col: 1, level: 'warning' });
 	}
 	for (const f of lintOut) if (f.level === 'error') errors.push(f);

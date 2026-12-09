@@ -113,19 +113,19 @@ export const HUD_ACTIONS = [
 	// 21-F3: the FULL reset. Not a duplicate of "Back to the menu": it also zeroes the
 	// round clock, and it goes through the very `resetGame()` the Users popover's admin
 	// entry calls, so the two ways a game is reset are one function.
-	{ key: 'resetgame', label: 'Reset the game', group: 'Game', role: 'press', node: 'setgamestate', data: { state: 'menu', reset: true }, handle: 'trigger', hint: 'Back to the menu AND the round clock to zero — collectibles read un-collected again.' },
+	{ key: 'resetgame', label: 'Reset the game', group: 'Game', role: 'press', node: 'setgamestate', data: { state: 'menu', reset: true }, handle: 'trigger', hint: 'Back to the menu AND the round clock to zero. Collectibles read un-collected again.' },
 	{ key: 'setvar', label: 'Set a variable', group: 'Game', role: 'press', node: 'setvariable', data: { name: 'score', op: 'add', value: 1 }, handle: 'trigger', hint: 'Add to, subtract from or set a shared number.' },
 	// 30 P4: keep the best on THIS device. The value is fed from the `score` variable by a
 	// `via` source (additive to the press role: absent everywhere else, so every other
 	// press action builds exactly what it built before).
-	{ key: 'savebest', label: 'Save best score', group: 'Game', role: 'press', node: 'storevalue', data: { key: 'best', mode: 'max' }, handle: 'trigger', via: { node: 'getvariable', data: { name: 'score' }, handle: 'value' }, hint: 'Keeps the highest “score” seen on this device (Store Value, max) — each player keeps their own.' },
+	{ key: 'savebest', label: 'Save best score', group: 'Game', role: 'press', node: 'storevalue', data: { key: 'best', mode: 'max' }, handle: 'trigger', via: { node: 'getvariable', data: { name: 'score' }, handle: 'value' }, hint: 'Keeps the highest “score” seen on this device (Store Value, max). Each player keeps their own.' },
 	// 21-F4: LEVEL COMPLETE — travel to a level. The destination is the AUTHOR'S PICK
 	// on the Travel card, deliberately not a "next by folder order": the Explorer
 	// library is LOCAL, so two peers can hold different orders and a computed "next"
 	// would send them to different levels. A hash in the replicated graph is the only
 	// shared truth about where "next" is.
-	{ key: 'travel', label: 'Level complete — travel to a level', group: 'Game', role: 'press', node: 'travel', handle: 'trigger', hint: 'Everyone travels together, the game state carries — pick the destination on the Travel card.' },
-	{ key: 'camera', label: 'Look through a camera', group: 'Camera', role: 'press', node: 'setcamera', handle: 'trigger', hint: 'Moves each peer`s own view — nothing is sent, the press already was.' },
+	{ key: 'travel', label: 'Level complete: travel to a level', group: 'Game', role: 'press', node: 'travel', handle: 'trigger', hint: 'Everyone travels together, the game state carries. Pick the destination on the Travel card.' },
+	{ key: 'camera', label: 'Look through a camera', group: 'Camera', role: 'press', node: 'setcamera', handle: 'trigger', hint: 'Moves each peer`s own view. Nothing is sent, the press already was.' },
 	{ key: 'showscreen', label: 'Show a HUD screen', group: 'HUD', role: 'press', node: 'hudscreen', data: { action: 'show' }, handle: 'trigger' },
 	{ key: 'hidescreen', label: 'Hide a HUD screen', group: 'HUD', role: 'press', node: 'hudscreen', data: { action: 'hide' }, handle: 'trigger' },
 	{ key: 'togglescreen', label: 'Toggle a HUD screen', group: 'HUD', role: 'press', node: 'hudscreen', data: { action: 'toggle' }, handle: 'trigger' },
@@ -172,7 +172,7 @@ export const HUD_ACTIONS = [
 	},
 
 	// --- what DRIVES a display element -------------------------------------------
-	{ key: 'showvar', label: 'Show a variable', group: 'Data', role: 'drives', node: '', via: { node: 'getvariable', data: { name: 'score' }, handle: 'value' }, hint: 'A shared number — a score, lives, a level.' },
+	{ key: 'showvar', label: 'Show a variable', group: 'Data', role: 'drives', node: '', via: { node: 'getvariable', data: { name: 'score' }, handle: 'value' }, hint: 'A shared number: a score, lives, a level.' },
 	{ key: 'showtime', label: 'Show the round time', group: 'Data', role: 'drives', node: '', via: { node: 'gametime', data: { read: 'remaining', length: 60 }, handle: 'value' }, hint: 'Derived from the shared start stamp, so every peer agrees.' },
 	{ key: 'showcount', label: 'Show a counter', group: 'Data', role: 'drives', node: '', via: { node: 'counter', data: { step: 1, op: 'up' }, handle: 'value' }, hint: 'Wire anything that pulses into the Counter to make it a score.' },
 	// 21-F3's "Show collectibles left" MOVED to the collectible module (R3a): its via-node
@@ -184,7 +184,7 @@ export const HUD_ACTIONS = [
 	// a list is WRITTEN INTO by id (the socket system has no arrays). So `writes` creates
 	// ONE node that names the element and fills it, which is what `hudrows` already does
 	// on an edge and what a scoreboard does continuously.
-	{ key: 'leaderboard', label: 'Show a leaderboard', group: 'Data', role: 'writes', node: 'leaderboard', data: { variable: 'laps', order: 'desc' }, hint: 'One row per player, from their own per-player variable — derived on every peer, so nothing is sent.' },
+	{ key: 'leaderboard', label: 'Show a leaderboard', group: 'Data', role: 'writes', node: 'leaderboard', data: { variable: 'laps', order: 'desc' }, hint: 'One row per player, from their own per-player variable, derived on every peer, so nothing is sent.' },
 
 	// --- 21-D4: what an INPUT's value can do -------------------------------------
 	// These create the SOURCE node and stop there, deliberately. A slider's value is

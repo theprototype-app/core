@@ -65,8 +65,8 @@ function describeFiles(files) {
 function networkHint(url, error) {
 	const message = error instanceof Error ? error.message : String(error);
 	if (/Failed to fetch|NetworkError|CORS/i.test(message))
-		return message + ' — the host must allow cross-origin requests (CORS). Check the URL opens in a browser tab.';
-	return message + ' — tried ' + url;
+		return message + '. The host must allow cross-origin requests (CORS). Check the URL opens in a browser tab.';
+	return message + ', tried ' + url;
 }
 
 async function persist() {
@@ -221,7 +221,7 @@ async function storeAndActivate(record) {
 			const message = error instanceof Error ? error.message : String(error);
 			showToast(
 				'"' + record.name + '" stored, but the new code failed to run (' + message +
-				') — the previous version keeps running until a reload'
+				'). The previous version keeps running until a reload'
 			);
 			return true;
 		}
@@ -257,7 +257,7 @@ export async function installZip(file) {
 		const manifestBytes = entries['manifest.json'];
 		if (!manifestBytes)
 			throw new Error(
-				'no manifest.json at the zip root — zip the CONTENTS of the module folder, not the folder itself'
+				'no manifest.json at the zip root. Zip the CONTENTS of the module folder, not the folder itself'
 			);
 		const manifest = validateManifest(JSON.parse(strFromU8(manifestBytes)));
 		if (!(await confirmModuleFormat(manifest))) {
@@ -279,7 +279,7 @@ export async function installZip(file) {
 					(previous && previous.version !== manifest.version ? ' (was v' + previous.version + ')' : ''),
 				describeFiles(files) + ' · from ' + file.name
 			);
-		else setStatus('error', 'Install failed', 'The module was stored but did not register — see the console.');
+		else setStatus('error', 'Install failed', 'The module was stored but did not register. See the console.');
 		return ok;
 	} catch (error) {
 		console.log('zip install failed', error);
@@ -314,7 +314,7 @@ export async function installUrl(url, opts = {}) {
 		if (!manifestResponse.ok)
 			throw new Error(
 				'manifest.json returned ' + manifestResponse.status + ' ' + manifestResponse.statusText +
-					' — the URL must be the FOLDER holding manifest.json (not the file, not the repo root)'
+					'. The URL must be the FOLDER holding manifest.json (not the file, not the repo root)'
 			);
 		const rawManifest = await manifestResponse.json();
 		const manifest = validateManifest(rawManifest);
@@ -349,7 +349,7 @@ export async function installUrl(url, opts = {}) {
 					(previous && previous.version !== manifest.version ? ' (was v' + previous.version + ')' : ''),
 				describeFiles(files) + ' · from ' + base
 			);
-		else report('error', 'Install failed', 'The module was stored but did not register — see the console.');
+		else report('error', 'Install failed', 'The module was stored but did not register. See the console.');
 		return ok;
 	} catch (error) {
 		console.log('url install failed', error);
@@ -436,7 +436,7 @@ export async function reloadUserModule(record) {
 	} catch (error) {
 		console.log('module dev reload failed', error);
 		const message = error instanceof Error ? error.message : String(error);
-		showToast('Reload failed: ' + message + ' — the previous version keeps running');
+		showToast('Reload failed: ' + message + '. The previous version keeps running');
 		return false;
 	}
 }

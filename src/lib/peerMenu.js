@@ -48,17 +48,17 @@ export function buildPeerMenuItems(f, a) {
 
 	items.push({ section: 'Find' });
 	if (f.privateRow) {
-		row('goto', 'Go to', 'locate-fixed', a.goTo, off('In a private scene — ask them to share it first'));
+		row('goto', 'Go to', 'locate-fixed', a.goTo, off('In a private scene: ask them to share it first'));
 	} else if (f.away) {
-		row('goto', 'Go to', 'locate-fixed', a.goToScene, { tooltip: 'In ' + f.away + ' — travel to their scene' });
+		row('goto', 'Go to', 'locate-fixed', a.goToScene, { tooltip: 'In ' + f.away + ': travel to their scene' });
 	} else if (f.hidden) {
-		row('goto', 'Go to', 'locate-fixed', a.goTo, off('You hid them — show them again first'));
+		row('goto', 'Go to', 'locate-fixed', a.goTo, off('You hid them. Show them again first'));
 	} else if (!f.hasAvatar) {
 		row('goto', 'Go to', 'locate-fixed', a.goTo, off('Their avatar is not in the scene yet'));
 	} else {
 		row('goto', 'Go to', 'locate-fixed', a.goTo, { tooltip: 'Fly your camera to them' });
 	}
-	const watchWhy = f.privateRow ? 'In a private scene' : f.away ? 'In ' + f.away + ' — go there to watch them' : f.hidden ? 'You hid them — show them again first' : '';
+	const watchWhy = f.privateRow ? 'In a private scene' : f.away ? 'In ' + f.away + '. Go there to watch them' : f.hidden ? 'You hid them. Show them again first' : '';
 	row('watch', f.watching ? 'Watching' : 'Watch', 'eye', a.watch, watchWhy ? off(watchWhy) : { checked: f.watching });
 	row('editing', 'Show what they’re editing', 'square-mouse-pointer', a.showEditing, f.editingUuid ? {} : off('They have nothing selected'));
 
@@ -68,12 +68,12 @@ export function buildPeerMenuItems(f, a) {
 
 	items.push({ section: 'Talk' });
 	row('mute', f.muted ? 'Unmute voice' : 'Mute voice', f.muted ? 'volume-2' : 'volume-x', a.toggleMute, { tooltip: 'For you only' });
-	if (f.privateRow) row('request-access', f.requestAsked ? 'Access requested' : 'Request access', 'message-square', a.requestAccess, f.requestAsked ? off('Asked — they decide') : {});
+	if (f.privateRow) row('request-access', f.requestAsked ? 'Access requested' : 'Request access', 'message-square', a.requestAccess, f.requestAsked ? off('Asked: they decide') : {});
 	if (f.canInvite) row('invite', 'Ask to join my scene', 'message-square', a.invite);
 
 	items.push({ section: 'For you only' });
 	row('hide', f.hidden ? 'Show again' : 'Hide', f.hidden ? 'eye' : 'eye-off', a.toggleHide, {
-		tooltip: f.hidden ? 'Draw their avatar, cursor and voice again' : 'Hide their avatar, cursor and voice on your screen — they are not told'
+		tooltip: f.hidden ? 'Draw their avatar, cursor and voice again' : 'Hide their avatar, cursor and voice on your screen. They are not told'
 	});
 
 	if (f.canModerate) {
@@ -81,21 +81,21 @@ export function buildPeerMenuItems(f, a) {
 		if (f.canChangeRole) row('role', 'Change role…', 'user-lock', a.changeRole);
 		row('changes', 'Show their recent changes', 'history', a.recentChanges);
 		row('remove', 'Remove from session…', 'x', a.remove, { danger: true, tooltip: 'They can ask to join again' });
-		row('block', 'Remove and block…', 'lock', a.removeBlock, { danger: true, tooltip: 'Refused for the rest of this session — Allow back in this panel' });
+		row('block', 'Remove and block…', 'lock', a.removeBlock, { danger: true, tooltip: 'Refused for the rest of this session. Allow back in this panel' });
 	}
 	// 113-final Q6b: a person's own connector (their AI in their tab) posts in the Chat; the host / an admin hides its lines
 	if (!f.isAgent && a.connectorMute) {
 		if (!f.canModerate) items.push({ section: 'Moderation' });
 		row('connector-mute', f.connectorMuted ? 'Unmute AI lines' : 'Mute AI lines', f.connectorMuted ? 'message-square' : 'eye-off', a.connectorMute, {
-			tooltip: f.connectorMuted ? 'Show the Chat lines their AI posts again' : 'Hide the Chat lines their AI posts, for everyone — their AI keeps working'
+			tooltip: f.connectorMuted ? 'Show the Chat lines their AI posts again' : 'Hide the Chat lines their AI posts, for everyone. Their AI keeps working'
 		});
 	}
 
 	if (f.isAgent) {
 		items.push({ section: 'AI agent' });
 		// 56 C5/C6: Stop = cancel what it is answering now; Mute = the host/an admin stops delivery
-		row('agent-stop', 'Stop request', 'circle-x', a.agentStop, a.agentStop ? { tooltip: 'Stop what it is answering — later steps return cancelled' } : off(f.agentBusy ? 'Only the person who asked, the host or an editor can stop it' : 'It is not answering anything right now'));
-		row('agent-mute', f.agentMuted ? 'Unmute agent' : 'Mute agent', f.agentMuted ? 'mic' : 'mic-off', a.agentMute, a.agentMute ? { tooltip: f.agentMuted ? 'Deliver messages to it again' : 'Messages are no longer delivered to it — it stays in the session' } : off('Only the session host or an admin can mute an agent'));
+		row('agent-stop', 'Stop request', 'circle-x', a.agentStop, a.agentStop ? { tooltip: 'Stop what it is answering. Later steps return cancelled' } : off(f.agentBusy ? 'Only the person who asked, the host or an editor can stop it' : 'It is not answering anything right now'));
+		row('agent-mute', f.agentMuted ? 'Unmute agent' : 'Mute agent', f.agentMuted ? 'mic' : 'mic-off', a.agentMute, a.agentMute ? { tooltip: f.agentMuted ? 'Deliver messages to it again' : 'Messages are no longer delivered to it. It stays in the session' } : off('Only the session host or an admin can mute an agent'));
 		if (f.inviteId && f.canModerate) row('agent-revoke', 'Revoke invite', 'unlink', a.revokeInvite);
 		// 67 P6: the tools it declared with a panel — the agent opens the panel for whoever asks (never a viewer)
 		for (const t of (f.agentTools ?? []).filter((t) => t.panel)) {

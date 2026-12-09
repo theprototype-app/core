@@ -60,7 +60,7 @@ export function cannotStart() {
 	const pc = get(peers);
 	if (!pc?.peer) return 'The session is still starting.';
 	const others = [...(pc.openedPeers ?? [])];
-	if (others.length) return 'Test with players runs in a session of your own — leave this session first.';
+	if (others.length) return 'Test with players runs in a session of your own. Leave this session first.';
 	return '';
 }
 

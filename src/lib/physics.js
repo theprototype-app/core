@@ -877,12 +877,12 @@ export function enablePhysicsOnSelection() {
 		if (next) count++;
 	});
 	if (count === 0) {
-		showToast('Select an object first — then Enable physics makes it fall and collide');
+		showToast('Select an object first. Then Enable physics makes it fall and collide');
 		return 0;
 	}
 	pokeScene();
 	selectedObject.update((v) => v);
-	showToast(count === 1 ? 'Physics enabled — dynamic, mass 1' : 'Physics enabled on ' + count + ' objects — dynamic, mass 1');
+	showToast(count === 1 ? 'Physics enabled: dynamic, mass 1' : 'Physics enabled on ' + count + ' objects: dynamic, mass 1');
 	return count;
 }
 
@@ -899,7 +899,7 @@ export async function toggleSimulation(opts) {
 	}
 	const busy = get(remoteSimulating);
 	if (busy) {
-		showToast(nameOf(busy) + ' is already simulating — one run at a time');
+		showToast(nameOf(busy) + ' is already simulating. One run at a time');
 		return;
 	}
 	// 55 (41's physics research): AN AI AGENT'S PAGE NEVER STEPS THE WORLD. It renders at ~2 fps, and
@@ -969,9 +969,9 @@ function specOf(object, p, dynamic) {
 function fallbackMessage(spec, p, object) {
 	const name = '"' + (object.name || object.type) + '"';
 	if (spec.reason === 'dynamic')
-		return 'Exact mesh collider is for static bodies — ' + name + ' is dynamic, so it uses a convex hull';
+		return 'Exact mesh collider is for static bodies. ' + name + ' is dynamic, so it uses a convex hull';
 	const what = p?.collider === 'custom' ? 'Custom collider' : spec.reason ? 'Exact mesh collider' : 'Convex hull';
-	return what + ' unavailable for ' + name + (spec.reason ? ' (' + spec.reason + ')' : '') + ' — using a box';
+	return what + ' unavailable for ' + name + (spec.reason ? ' (' + spec.reason + ')' : '') + ', using a box';
 }
 
 /**
@@ -1274,11 +1274,11 @@ async function startSimulation(opts = {}) {
 			dynamicUuids = [selected.uuid];
 			startFallback = selected.uuid; // 107: control_simulation says so (the toast is all a person gets)
 			showToast(
-				'No objects have physics yet — simulating the selected object with mass 1. Make it permanent in Inspector ▸ Physics.'
+				'No objects have physics yet. Simulating the selected object with mass 1. Make it permanent in Inspector ▸ Physics.'
 			);
 		} else {
 			showToast(
-				'Nothing to simulate — enable physics on an object first (select it → Inspector ▸ Physics, or wire a Mass node)'
+				'Nothing to simulate: enable physics on an object first (select it → Inspector ▸ Physics, or wire a Mass node)'
 			);
 			return;
 		}
@@ -1623,7 +1623,7 @@ function flushOutOfBoundsToast() {
 				? 'removed'
 				: 'returned to spawn';
 	oobCount = 0;
-	showToast(what + ' out of bounds — ' + fate, [
+	showToast(what + ' out of bounds: ' + fate, [
 		{ label: 'Physics settings', action: () => openSceneSection('Physics') }
 	]);
 }
@@ -2035,7 +2035,7 @@ registerMetricSource('physicsStepMs', () => {
 function stopForSlowSteps() {
 	slowStepWatch.reset();
 	stopSimulation({ reason: 'too slow' });
-	announceSelfStop('too slow', 'Physics stopped — the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', '');
+	announceSelfStop('too slow', 'Physics stopped: the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', '');
 }
 
 /** TEST-ONLY: feed `n` step durations of `ms` through the SAME watch the real step uses,
@@ -2710,7 +2710,7 @@ export function stopSimulation(opts = {}) {
 	simulating.set(false);
 	simPaused.set(false);
 	if (peer) peer.send({ type: 'simulate', running: false, peerId: peer.peer.id, epoch: myEpoch });
-	if (items.length > 0) showToast('Simulation stopped — Ctrl+Z restores the initial layout');
+	if (items.length > 0) showToast('Simulation stopped. Ctrl+Z restores the initial layout');
 	pokeScene();
 }
 
@@ -2877,7 +2877,7 @@ export function applySimulate(data) {
 			awayStats.epochYields++;
 			console.info('[physics] this page was away: ' + theirs + ' runs the game now (epoch ' + theirEpoch + ' over ' + myEpoch + ')');
 			showToast(nameOf(data.peerId) + ' runs the game now (this tab was in the background)', undefined, PLAY_NOTICE_USERS);
-		} else showToast(nameOf(data.peerId) + ' is simulating too — handing the physics over (lower id keeps it)');
+		} else showToast(nameOf(data.peerId) + ' is simulating too, handing the physics over (lower id keeps it)');
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	const before = get(remoteSimulating);

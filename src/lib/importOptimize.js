@@ -240,7 +240,7 @@ export async function maybeOptimizeImport(parsed, source) {
 						source.label +
 						'" (' +
 						String(/** @type {any} */ (error)?.message ?? error) +
-						') — it was imported as it is.'
+						'). It was imported as it is.'
 				);
 			}
 			report = null;

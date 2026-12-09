@@ -108,7 +108,7 @@ describe('kit.rules.checkGrab — reach from the BODY, then the vetoes', () => {
 		r.setReach(1);
 		let asked = 0;
 		r.extra.onGrabRequest(() => asked++);
-		expect(r.extra.checkGrab({ point: [5, 1, 0], eye, feetY: 0 }).reason).toBe('Too far — get closer');
+		expect(r.extra.checkGrab({ point: [5, 1, 0], eye, feetY: 0 }).reason).toBe('Too far. Get closer');
 		expect(asked).toBe(0);
 	});
 	it('`refused` is LOCAL: only the grabbing peer hears it, its node pulse stays local, a silent hover emits nothing', () => {
@@ -123,7 +123,7 @@ describe('kit.rules.checkGrab — reach from the BODY, then the vetoes', () => {
 		rulesOf(sim, 'b').extra.checkGrab({ point: [5, 1, 0], eye, feetY: 0 });
 		sim.settle();
 		expect(heard).toEqual({ a: 0, b: 1 });
-		expect(sim.peer('b').emitted).toEqual([{ piece: 'rules', event: 'refused', payload: expect.objectContaining({ reason: 'Too far — get closer' }), at: expect.any(Number), local: true }]);
+		expect(sim.peer('b').emitted).toEqual([{ piece: 'rules', event: 'refused', payload: expect.objectContaining({ reason: 'Too far. Get closer' }), at: expect.any(Number), local: true }]);
 		expect(sim.sent('kit').filter((m) => (m.msg.ev ?? []).some((/** @type {any} */ e) => e.name === 'refused'))).toEqual([]);
 	});
 	it('a veto is torn down by its off()', () => {

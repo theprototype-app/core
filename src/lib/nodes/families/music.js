@@ -14,7 +14,7 @@ export default {
 		// fix-batch-1: `value` is what the runtime writes (flowSockets types it) and had no
 		// socket — found by the audit's undrawn-input guard, the docs-1 Q1 class
 		{
-			type: 'deviceparam', label: 'Device Param', defaults: { key: 'level', value: 0 }, inputs: ['value'], inputLabels: { value: 'value — wire an LFO, a slider' }, params: [{ key: 'key', kind: 'text', placeholder: 'param key (level, freq, ...)', maxLength: 40 }],
+			type: 'deviceparam', label: 'Device Param', defaults: { key: 'level', value: 0 }, inputs: ['value'], inputLabels: { value: 'value: wire an LFO, a slider' }, params: [{ key: 'key', kind: 'text', placeholder: 'param key (level, freq, ...)', maxLength: 40 }],
 			// 23-B3: the music nodes (devicelevel / transportbeat are value nodes; their inputs
 			// and output types come from the moduleNodeIO registry they register through)
 			sockets: { out: 'effect', in: { value: 'number' } },

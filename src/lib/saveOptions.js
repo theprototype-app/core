@@ -16,13 +16,13 @@ import { normalizeSaveMany, SAVE_MANY_KEY } from './sessionVolumeCore';
  * `exportPreset` is the LAST CHOICE, remembered on this device. */
 export const EXPORT_PRESET_OPTIONS = [
 	{ value: 'full', label: 'Full quality', title: 'Today\'s output: textures and geometry exactly as they are' },
-	{ value: 'quest', label: 'For Quest / web', title: 'KTX2/Basis textures at most 2048 px, an LOD chain, and (GLTF) meshopt compression — smaller files, a fraction of the GPU memory' }
+	{ value: 'quest', label: 'For Quest / web', title: 'KTX2/Basis textures at most 2048 px, an LOD chain, and (GLTF) meshopt compression: smaller files, a fraction of the GPU memory' }
 ];
 
 export const SAVE_FORMATS = [
-	{ value: 'tp', label: 'Project', ext: '.tp', title: 'Saves the whole project as .tp — the Explorer library, scene history and manifest' },
+	{ value: 'tp', label: 'Project', ext: '.tp', title: 'Saves the whole project as .tp: the Explorer library, scene history and manifest' },
 	{ value: 'tpscene', label: 'Scene', ext: '.tpscene', title: 'Saves the open scene as .tpscene' },
-	{ value: 'gltf', label: 'GLTF', ext: '.gltf', title: 'Exports the selected objects as glTF (nothing selected: offers the whole scene) — for other tools, not for keeping your work' },
+	{ value: 'gltf', label: 'GLTF', ext: '.gltf', title: 'Exports the selected objects as glTF (nothing selected: offers the whole scene): for other tools, not for keeping your work' },
 	{ value: 'json', label: 'JSON', ext: '.json', title: 'Saves the scene as raw JSON' }
 ];
 

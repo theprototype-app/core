@@ -51,7 +51,7 @@ export function parseTpnode(text) {
 	if (!doc || typeof doc !== 'object' || typeof doc.tpnode !== 'number')
 		return { ok: false, error: 'That file is not a node group (.tpnode)' };
 	if (doc.tpnode > TPNODE_VERSION)
-		return { ok: false, error: 'That node group was saved by a newer version of the app — update to open it' };
+		return { ok: false, error: 'That node group was saved by a newer version of the app. Update to open it' };
 	if (!Array.isArray(doc.nodes) || !doc.nodes.length) return { ok: false, error: 'That node group is empty' };
 	if (doc.nodes.length > MAX_NODES) return { ok: false, error: 'That node group is too large' };
 	const nodes = [];

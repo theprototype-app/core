@@ -136,7 +136,7 @@ export function spawnFrom(nodeId, templateUuid, opts = {}) {
 				showToast(
 					'Spawn limit reached (' +
 						SPAWN_HARD_CEILING +
-						' spawned objects) — lower max alive, or stop the simulation to clear them'
+						' spawned objects). Lower max alive, or stop the simulation to clear them'
 				);
 			}
 			break;
@@ -180,7 +180,7 @@ export function spawnFrom(nodeId, templateUuid, opts = {}) {
 			showToast(
 				'Spawn: "' +
 					(template.name || template.type) +
-					'" has no physics, so the copies will not fall — select it and set Inspector ▸ Physics to Dynamic'
+					'" has no physics, so the copies will not fall. Select it and set Inspector ▸ Physics to Dynamic'
 			);
 		}
 	}

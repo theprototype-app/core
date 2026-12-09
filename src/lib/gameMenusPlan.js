@@ -17,7 +17,7 @@ export function gameMenusConfig() {
  */
 export function setGameMenus(patch) {
 	if (menusNewer(gameMenusConfig())) {
-		showToast('This game’s menus were made with a newer version of theprototype.app — update to change them here.');
+		showToast('This game’s menus were made with a newer version of theprototype.app. Update to change them here.');
 		return null;
 	}
 	const next = patchGameMenus(gameMenusConfig(), patch);

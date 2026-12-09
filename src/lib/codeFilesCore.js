@@ -65,9 +65,9 @@ export const FILE_TEMPLATES = [
 		ext: 'js',
 		defaultName: 'script.js',
 		icon: 'file-code',
-		tooltip: 'A behaviour with the lifecycle handlers stubbed out — bind it to a Behaviour node',
+		tooltip: 'A behaviour with the lifecycle handlers stubbed out. Bind it to a Behaviour node',
 		body: (name) =>
-			`// ${name} — a behaviour: game logic that runs ONCE, on the authority peer; \`state\` reaches everyone.
+			`// ${name}. A behaviour: game logic that runs ONCE, on the authority peer; \`state\` reaches everyone.
 // Bind it to a Behaviour node to run it. Handlers you do not need can go.
 export default behaviour({
 	name: '${jsQuote(titleOf(name))}',
@@ -92,7 +92,7 @@ export default behaviour({
 		ext: 'md',
 		defaultName: 'notes.md',
 		icon: 'file-text',
-		tooltip: 'A Markdown note — plain text everyone in the session can edit together',
+		tooltip: 'A Markdown note: plain text everyone in the session can edit together',
 		body: (name) => `# ${stemOf(name) || 'Notes'}\n\n`
 	},
 	{
@@ -101,7 +101,7 @@ export default behaviour({
 		ext: 'json',
 		defaultName: 'data.json',
 		icon: 'braces',
-		tooltip: 'A JSON document — settings or data a script can read',
+		tooltip: 'A JSON document: settings or data a script can read',
 		body: () => '{\n\t\n}\n'
 	},
 	{
@@ -110,7 +110,7 @@ export default behaviour({
 		ext: 'txt',
 		defaultName: 'text.txt',
 		icon: 'type',
-		tooltip: 'A plain text file — no formatting, nothing runs',
+		tooltip: 'A plain text file: no formatting, nothing runs',
 		body: () => ''
 	}
 ];
@@ -140,7 +140,7 @@ export function nameProblem(name, what = 'file') {
 	if (n.length > MAX_NAME) return 'A name can be at most ' + MAX_NAME + ' characters';
 	// the Code tab lists text files only: a rename to "notes.png" would make the file vanish
 	// from the very tree it was renamed in (it is still in the Explorer)
-	if (what === 'file' && !isTextFileName(n)) return 'The Code tab keeps .' + TEXT_EXTENSIONS.join(' .') + ' files — end the name with one';
+	if (what === 'file' && !isTextFileName(n)) return 'The Code tab keeps .' + TEXT_EXTENSIONS.join(' .') + ' files. End the name with one';
 	return null;
 }
 

@@ -524,7 +524,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 		showToast(
 			'That image is too big to read (' +
 				Math.round(file.size / 1048576) +
-				' MB) — save it smaller first'
+				' MB). Save it smaller first'
 		);
 		return null;
 	}

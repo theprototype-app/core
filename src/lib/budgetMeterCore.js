@@ -49,7 +49,7 @@ export const METRIC_WHY = /** @type {Record<Metric, string>} */ ({
 	textureMB: 'GPU memory for the textures in use, uncompressed (one upload per image). A headset or phone tab is killed when it runs out.',
 	lights: 'Real-time lights (ambient and hemisphere not counted). Every light adds shading cost to every pixel it reaches.',
 	shadowLights: 'Lights that cast shadows. Each one draws every shadow caster again.',
-	shadowCasters: 'Shadow-casting meshes drawn again, once per shadow-casting light (0 with no shadow light). Every mesh casts by default — turn Cast shadow off on small props.'
+	shadowCasters: 'Shadow-casting meshes drawn again, once per shadow-casting light (0 with no shadow light). Every mesh casts by default. Turn Cast shadow off on small props.'
 });
 
 /** amber from this share of the budget; red past the budget itself (the gate's line) */

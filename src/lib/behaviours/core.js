@@ -411,7 +411,7 @@ export function createBehaviourRuntime(host) {
 					warn(inst.name + ': emit("' + key + '") is for the authority (a local handler cannot fire outputs)');
 					return false;
 				}
-				if (!outputsOf(inst.def).includes(key)) warn(inst.name + ': emit("' + key + '") — add it to outputs to wire it');
+				if (!outputsOf(inst.def).includes(key)) warn(inst.name + ': emit("' + key + '"): add it to outputs to wire it');
 				inst.trace.calls['emit.' + key] = { at: host.now(), n: (inst.trace.calls['emit.' + key]?.n ?? 0) + 1 };
 				// the pulse leaves AFTER the handler's state document (dispatch drains this once it
 				// has flushed), so a peer's Announce wired to the event reads the state it produced

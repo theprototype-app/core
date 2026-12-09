@@ -121,7 +121,7 @@ function currentKey() {
 export function setRoomNudge(patch, opts = {}) {
 	const key = currentKey();
 	if (!key) {
-		if (!opts.silent) showToast('Colocate first — a fine-tune needs a room to adjust');
+		if (!opts.silent) showToast('Colocate first. A fine-tune needs a room to adjust');
 		return null;
 	}
 	const next = normalizeNudge({ ...(get(roomNudge) || NUDGE_ZERO), ...(patch || {}) });
@@ -234,13 +234,13 @@ function frameTick() {
 export function setNudgeMode(on) {
 	const next = on === undefined ? !get(nudgeMode) : !!on;
 	if (next && !currentKey()) {
-		showToast('Colocate first — a fine-tune needs a room to adjust');
+		showToast('Colocate first. A fine-tune needs a room to adjust');
 		return false;
 	}
 	nudgeMode.set(next);
 	lastTick = 0;
 	if (next)
-		showToast('Fine-tune armed — left stick slides the world, right stick lifts and turns it');
+		showToast('Fine-tune armed: left stick slides the world, right stick lifts and turns it');
 	return next;
 }
 

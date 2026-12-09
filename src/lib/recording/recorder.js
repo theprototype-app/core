@@ -92,8 +92,8 @@ export function recordingBlocker(prefs) {
 export function sceneBlocker(prefs) {
 	if (session || frameHooksNow()) return 'A recording is already running.';
 	if (!get(globalRenderer)) return 'The viewport is not ready yet.';
-	if (get(isVRMode)) return 'Leave VR to record — the headset owns the camera.';
-	if (get(isLocked) === true) return 'Leave Play to record — the recorder drives the editor camera.';
+	if (get(isVRMode)) return 'Leave VR to record. The headset owns the camera.';
+	if (get(isLocked) === true) return 'Leave Play to record. The recorder drives the editor camera.';
 	if (!get(orbitControls) || !get(globalCamera)) return 'The viewport is not ready yet.';
 	if (prefs?.mode === 'flythrough' && !flythroughViews()) return 'A flythrough needs at least two saved camera views (right-click the viewport ▸ Camera bookmarks ▸ Save current view).';
 	if (prefs?.mode === 'timeline' && !findSequence(get(sequences), prefs.sequence))

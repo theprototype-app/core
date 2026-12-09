@@ -373,7 +373,7 @@ export async function askResetAllSettings() {
 	const ok = await showConfirm({
 		title: 'Reset all settings?',
 		message:
-			'Every setting on this device goes back to its default — including window positions, saved AI providers and their keys. Your scenes, library and saved sessions are not touched.',
+			'Every setting on this device goes back to its default, including window positions, saved AI providers and their keys. Your scenes, library and saved sessions are not touched.',
 		confirmLabel: 'Reset all settings',
 		cancelLabel: 'Cancel'
 	});
@@ -385,7 +385,7 @@ export async function askResetAllSettings() {
 	resetAllSettings();
 	offerUndo({
 		id: 'reset-settings',
-		text: 'Settings reset — the defaults apply after a reload.',
+		text: 'Settings reset: the defaults apply after a reload.',
 		done: 'Settings restored',
 		undo: () => {
 			for (const [key, value] of saved) if (value !== null) safeStorage.setItem(key, value);

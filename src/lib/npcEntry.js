@@ -58,7 +58,7 @@ export async function ensureNavigationModule(opts = {}) {
 		const a = await waitForAction(8000);
 		return a
 			? { action: a }
-			: { error: 'The Navigation module is installed but did not start — reload and try again.' };
+			: { error: 'The Navigation module is installed but did not start. Reload and try again.' };
 	}
 	if (opts.ask !== false) {
 		const { showChoice } = await import('./confirmDialog');
@@ -83,7 +83,7 @@ export async function ensureNavigationModule(opts = {}) {
 	const ok = await installModuleJob(NAV_MODULE_ID, galleryInstallUrl(found));
 	if (!ok)
 		return {
-			error: 'Could not install the Navigation module — check Modules ▸ Browse for the reason.'
+			error: 'Could not install the Navigation module. Check Modules ▸ Browse for the reason.'
 		};
 	const a = await waitForAction(10000);
 	return a

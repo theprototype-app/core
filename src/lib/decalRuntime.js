@@ -423,7 +423,7 @@ export function tickDecals(root, now) {
 				e.rec = normalizeDecal(e.recRef);
 				if (!newerNoticed && isNewerDecalRecord(e.recRef)) {
 					newerNoticed = true;
-					showToast('A decal in this scene was made with a newer version of theprototype.app — it may look different here. Reload to update.');
+					showToast('A decal in this scene was made with a newer version of theprototype.app. It may look different here. Reload to update.');
 				}
 				if (e.rec.image) shareShaderTexture(e.rec.image);
 				e.imageReady = '';

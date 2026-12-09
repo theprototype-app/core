@@ -158,7 +158,7 @@ export function licenceWarning(name, licence, where) {
 		parts.push(
 			where === 'download'
 				? 'its licence does not allow passing the file on'
-				: 'its licence does not allow redistributing it — a published or exported game passes it on'
+				: 'its licence does not allow redistributing it: a published or exported game passes it on'
 		);
 	if (f.nonCommercial) parts.push('non-commercial use only');
 	if (f.noModification) parts.push('no modified versions');

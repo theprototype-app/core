@@ -162,7 +162,7 @@ export async function readClip() {
 		// permission refused
 	}
 	if (lastCopy) return lastCopy.json;
-	throw new Error(keyText('The clipboard cannot be read here — hover the field and press Ctrl+V'));
+	throw new Error(keyText('The clipboard cannot be read here. Hover the field and press Ctrl+V'));
 }
 
 /** The text the clipboard holds -> our exact JSON for it when we wrote it. @param {string} text */
@@ -197,10 +197,10 @@ async function copyOut(make, what) {
 		await loadFieldClipboard();
 		c = make();
 	} catch (err) {
-		return say('Copy failed — ' + (/** @type {any} */ (err)?.message ?? err));
+		return say('Copy failed: ' + (/** @type {any} */ (err)?.message ?? err));
 	}
 	const ok = await writeClip(c);
-	say(ok ? `Copied ${what}` : `Copied ${what} (inside the app only — the system clipboard refused)`);
+	say(ok ? `Copied ${what}` : `Copied ${what} (inside the app only: the system clipboard refused)`);
 }
 
 // ---- paste ---------------------------------------------------------------------------------
@@ -288,9 +288,9 @@ async function pasteWith(run) {
 	try {
 		await loadFieldClipboard();
 		const reason = await run();
-		if (reason) say('Paste refused — ' + reason);
+		if (reason) say('Paste refused: ' + reason);
 	} catch (err) {
-		say('Paste failed — ' + (/** @type {any} */ (err)?.message ?? err));
+		say('Paste failed: ' + (/** @type {any} */ (err)?.message ?? err));
 	}
 }
 
@@ -356,7 +356,7 @@ function sectionItems(s) {
 			await s.prepare?.();
 			const res = pasteSectionText(s, await readClip(), all);
 			if ('reason' in res) return res.reason;
-			if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length} — skipped: ${res.skipped.join(', ')}`);
+			if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length}, skipped: ${res.skipped.join(', ')}`);
 			return null;
 		});
 	const copy = (/** @type {boolean} */ pretty) => async () => {
@@ -641,12 +641,12 @@ function install() {
 		const text = json || preferJson(e.clipboardData?.getData('text/plain') ?? '');
 		if (spec.section) {
 			const res = pasteSectionText(spec, text);
-			if ('reason' in res) say('Paste refused — ' + res.reason);
-			else if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length} — skipped: ${res.skipped.join(', ')}`);
+			if ('reason' in res) say('Paste refused: ' + res.reason);
+			else if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length}, skipped: ${res.skipped.join(', ')}`);
 			return;
 		}
 		const reason = pasteFieldText(spec, text);
-		if (reason) say('Paste refused — ' + reason);
+		if (reason) say('Paste refused: ' + reason);
 	});
 }
 

@@ -17,7 +17,7 @@ import { sessionHost } from './connectionState';
  * @param {{hosting: boolean, role: string | null, private?: boolean}} facts */
 export function hostSaveRefusal(facts) {
 	if (!facts.hosting) return 'only the session host can save on the host';
-	if (facts.role === 'viewer') return 'view-only peers cannot save on the host — Copy to my library instead';
+	if (facts.role === 'viewer') return 'view-only peers cannot save on the host. Copy to my library instead';
 	if (facts.private) return "the host's scene is private";
 	return null;
 }

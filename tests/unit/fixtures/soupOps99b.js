@@ -469,7 +469,7 @@ export function fillHoleCore(tris, edgeKeys) {
 	if (picked.some((k) => uses.get(k)?.length !== 1))
 		return {
 			error:
-				'Fill needs BORDER edges — a picked edge has faces on both sides (or none). Pick the rim of a hole.'
+				'Fill needs BORDER edges. A picked edge has faces on both sides (or none). Pick the rim of a hole.'
 		};
 	/** the existing directed border edge: from -> to, as the one triangle using it winds it
 	 * @param {string} k */
@@ -500,11 +500,11 @@ export function fillHoleCore(tris, edgeKeys) {
 		const start = directed(picked[0]).from;
 		while (at !== start && loop.length <= byFrom.size) {
 			const k = byFrom.get(at);
-			if (!k) return { error: 'That border edge does not close a loop — pick the whole rim' };
+			if (!k) return { error: 'That border edge does not close a loop. Pick the whole rim' };
 			loop.push(k);
 			at = directed(k).to;
 		}
-		if (at !== start) return { error: 'That border edge does not close a loop — pick the whole rim' };
+		if (at !== start) return { error: 'That border edge does not close a loop. Pick the whole rim' };
 		picked = loop;
 	}
 	// the cap walks each border edge backwards: capNext(to) = from
@@ -517,7 +517,7 @@ export function fillHoleCore(tris, edgeKeys) {
 	for (const k of picked) {
 		const d = directed(k);
 		if (capNext.has(d.to))
-			return { error: 'The picked edges branch at a vertex — they must form ONE simple loop' };
+			return { error: 'The picked edges branch at a vertex. They must form ONE simple loop' };
 		capNext.set(d.to, d.from);
 		if (!corner.has(d.from)) corner.set(d.from, { pos: d.a, uv: d.uvA });
 		if (!corner.has(d.to)) corner.set(d.to, { pos: d.b, uv: d.uvB });
@@ -531,7 +531,7 @@ export function fillHoleCore(tris, edgeKeys) {
 	do {
 		loopKeys.push(at);
 		at = capNext.get(at);
-		if (at === undefined) return { error: 'The picked edges do not close — they must form ONE loop' };
+		if (at === undefined) return { error: 'The picked edges do not close. They must form ONE loop' };
 	} while (at !== startKey && loopKeys.length <= picked.length);
 	if (at !== startKey || loopKeys.length !== picked.length)
 		return {
@@ -625,7 +625,7 @@ export function solidifyCore(tris, triIndices, options = {}) {
 		if (border.some((d) => outside.has(d.ek)))
 			return {
 				error:
-					'Solidify thickens an OPEN surface — this selection’s border is shared with faces you did not pick. Select the whole piece (Shell), or delete a face to open the mesh first.'
+					'Solidify thickens an OPEN surface. This selection’s border is shared with faces you did not pick. Select the whole piece (Shell), or delete a face to open the mesh first.'
 			};
 	}
 	/** @type {Map<string, any>} */
@@ -970,7 +970,7 @@ export function dissolveEdgesSoup(tris, partition, partner, sel) {
 	if (!dissolved)
 		return {
 			error:
-				'Nothing to dissolve — an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
+				'Nothing to dissolve: an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
 		};
 	const survivors = cloneTris(tris.filter((_, ti) => !drop.has(ti)));
 	const next = [...survivors, ...added];
@@ -997,8 +997,8 @@ export function deleteEdgesSoup(tris, partition, sel) {
 			}
 		}
 	});
-	if (!drop.size) return { error: 'Nothing to delete — no face uses those edges' };
-	if (drop.size >= tris.length) return { error: 'That would delete every face of the mesh — pick fewer edges' };
+	if (!drop.size) return { error: 'Nothing to delete: no face uses those edges' };
+	if (drop.size >= tris.length) return { error: 'That would delete every face of the mesh. Pick fewer edges' };
 	const kept = cloneTris(tris.filter((_, ti) => !drop.has(ti)));
 	return { tris: kept, faces: composeFaces(partition, survivorOrigin(tris.length, drop), []), dropped: drop.size };
 }
@@ -1011,8 +1011,8 @@ export function deleteVerticesSoup(tris, stored, vertexKeys) {
 	tris.forEach((t, ti) => {
 		if (t.some((v) => keys.has(keyOf(v.x, v.y, v.z)))) drop.add(ti);
 	});
-	if (!drop.size) return { error: 'Nothing to delete — no face uses those vertices' };
-	if (drop.size >= tris.length) return { error: 'That would delete every face of the mesh — pick fewer vertices' };
+	if (!drop.size) return { error: 'Nothing to delete: no face uses those vertices' };
+	if (drop.size >= tris.length) return { error: 'That would delete every face of the mesh. Pick fewer vertices' };
 	const kept = cloneTris(tris.filter((_, ti) => !drop.has(ti)));
 	return { tris: kept, faces: composeFaces(stored, survivorOrigin(tris.length, drop), []), dropped: drop.size };
 }
@@ -1406,7 +1406,7 @@ export function subdivideEdgesSoup(tris, partition, sel) {
 			midpoints.set(key, t[e].clone().add(t[(e + 1) % 3]).multiplyScalar(0.5));
 		}
 	});
-	if (!midpoints.size) return { error: 'Nothing to subdivide — no face uses those edges' };
+	if (!midpoints.size) return { error: 'Nothing to subdivide: no face uses those edges' };
 	const priorFaces = partition;
 	/** @type {any[]} */
 	const out = [];

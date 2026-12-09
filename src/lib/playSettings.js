@@ -128,7 +128,7 @@ export function resolvePlaySettings(scene) {
 			publishers.length +
 				' modules define play behaviour (' +
 				publishers.map((/** @type {any} */ p) => p.name).join(', ') +
-				') — the last one listed wins'
+				'). The last one listed wins'
 		);
 	}
 	for (const publisher of publishers) {

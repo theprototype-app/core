@@ -107,7 +107,7 @@ export const BUDGETS = [
 		desktop: [2, 12],
 		vr: [1, 6],
 		phone: [6, 24],
-		why: 'the direct measure of "the window froze" — a task over 50ms blocks input'
+		why: 'the direct measure of "the window froze": a task over 50ms blocks input'
 	}
 ];
 
@@ -426,7 +426,7 @@ export function vsyncVerdict(stats) {
 	return {
 		onVsync: false,
 		hz,
-		say: 'the display refreshes at ' + hz + ' Hz, and the slowest frames (p95 ' + Math.round(p95 * 10) / 10 + ' ms) take about ' + refreshes + ' refreshes: frames miss vsync — lighten the scene (see top) to make it smooth'
+		say: 'the display refreshes at ' + hz + ' Hz, and the slowest frames (p95 ' + Math.round(p95 * 10) / 10 + ' ms) take about ' + refreshes + ' refreshes: frames miss vsync. Lighten the scene (see top) to make it smooth'
 	};
 }
 

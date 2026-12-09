@@ -246,7 +246,7 @@ export function maybeOffer() {
 	};
 	showInfoToast(
 		OFFER_TOAST,
-		'This is a preview build. Send anonymous performance reports (frame times, draw calls and module versions — no account, no scene content) so problems on your device get fixed? You can change it in Settings ▸ Interface.',
+		'This is a preview build. Send anonymous performance reports (frame times, draw calls and module versions, no account, no scene content) so problems on your device get fixed? You can change it in Settings ▸ Interface.',
 		[
 			{ label: 'Send reports', action: () => decide(true) },
 			{ label: 'No thanks', action: () => decide(false) }

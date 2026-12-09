@@ -247,7 +247,7 @@ export async function enableMotion() {
 		const answer = await DOE.requestPermission();
 		if (answer !== 'granted') {
 			patchUi({ sensor: 'denied' });
-			showToast('Motion is off — drag to look instead (Settings ▸ Safari ▸ Motion & Orientation Access)');
+			showToast('Motion is off. Drag to look instead (Settings ▸ Safari ▸ Motion & Orientation Access)');
 			return false;
 		}
 	} catch {

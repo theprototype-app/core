@@ -103,7 +103,7 @@ function patch(patch) {
 export function startWalk(from) {
 	if (rt.session || get(walk).starting) return;
 	if (get(walkEntry) !== 'ready') {
-		showToast('Walking needs AR — Chrome on an Android phone with Google Play Services for AR');
+		showToast('Walking needs AR: Chrome on an Android phone with Google Play Services for AR');
 		return;
 	}
 	const root = typeof document === 'undefined' ? null : document.getElementById('film-root');

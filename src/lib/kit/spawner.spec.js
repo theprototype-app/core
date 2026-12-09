@@ -18,8 +18,8 @@ export default {
 			owned: true,
 			args: [
 				{ key: 'kind', type: 'string', default: 'enemy' },
-				{ key: 'template', type: 'object', label: 'template — the object each entity is drawn as' },
-				{ key: 'at', type: 'vector3', default: null, label: 'at — where they appear' },
+				{ key: 'template', type: 'object', label: 'template: the object each entity is drawn as' },
+				{ key: 'at', type: 'vector3', default: null, label: 'at: where they appear' },
 				{ key: 'count', type: 'number', default: 1, min: 1, max: 20, step: 1 },
 				{ key: 'spread', type: 'number', default: 1, min: 0, max: 10, step: 0.1 },
 				{ key: 'hp', type: 'number', default: 10, min: 1, max: 1000, step: 1 },
@@ -75,7 +75,7 @@ export default {
 			name: 'emptied',
 			kind: 'event',
 			label: 'On all entities dead',
-			doc: 'The last living entity died or left — the wave is over.'
+			doc: 'The last living entity died or left. The wave is over.'
 		}
 	]
 };

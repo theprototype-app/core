@@ -1384,8 +1384,8 @@ function clashSentence(name, detail) {
 	const n = detail.novelLoser || 1;
 	const saves = n === 1 ? '1 diverging save' : n + ' diverging saves';
 	return detail.remoteWon
-		? `"${name}": their newer save is now current — your ${saves} ${n === 1 ? 'is' : 'are'} kept as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`
-		: `"${name}": your save stays current — their ${saves} ${n === 1 ? 'was' : 'were'} added as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`;
+		? `"${name}": their newer save is now current. Your ${saves} ${n === 1 ? 'is' : 'are'} kept as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`
+		: `"${name}": your save stays current. Their ${saves} ${n === 1 ? 'was' : 'were'} added as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`;
 }
 
 /** @param {string[]} clashes @param {string[]} pointerMoves
@@ -1445,7 +1445,7 @@ function surfaceMerge(clashes, pointerMoves, details) {
 			.join(', ');
 		showToast(
 			named +
-				" now points at a peer's newer save — earlier versions are kept in Version history"
+				" now points at a peer's newer save. Earlier versions are kept in Version history"
 		);
 	}
 }

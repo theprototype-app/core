@@ -92,7 +92,7 @@ function prefabInstanceMenu(object, group) {
 							{
 								label: 'Update from prefab',
 								icon: 'refresh-cw',
-								tooltip: 'Take the prefab’s newer version — this copy keeps its own changes',
+								tooltip: 'Take the prefab’s newer version. This copy keeps its own changes',
 								action: () => void links().then((m) => m.syncInstance(uuid))
 							}
 						]
@@ -106,7 +106,7 @@ function prefabInstanceMenu(object, group) {
 				{
 					label: 'Reset overrides',
 					icon: 'rotate-ccw',
-					tooltip: 'Make this copy match the prefab again — where it stands is kept (one undo)',
+					tooltip: 'Make this copy match the prefab again. Where it stands is kept (one undo)',
 					action: () => void links().then((m) => m.resetInstance(uuid))
 				},
 				{
@@ -121,7 +121,7 @@ function prefabInstanceMenu(object, group) {
 		label: 'Unlink from prefab',
 		icon: 'unlink',
 		tooltip: entry
-			? 'Make this an ordinary object — prefab updates will not reach it'
+			? 'Make this an ordinary object. Prefab updates will not reach it'
 			: 'This copy came from a prefab that is not in your library; unlinking makes it an ordinary object',
 		action: () => void links().then((m) => m.unlinkInstance(uuid))
 	});
@@ -154,7 +154,7 @@ function objectActionRows(uuid) {
 		{
 			label: enemy?.label || 'Make this an enemy…',
 			icon: enemy?.icon || 'swords',
-			tooltip: enemy?.tooltip || 'It patrols a Path, sees and hears the player, chases, attacks and gives up — set it up in one sheet',
+			tooltip: enemy?.tooltip || 'It patrols a Path, sees and hears the player, chases, attacks and gives up. Set it up in one sheet',
 			action: () => void import('./npcEntry.js').then((m) => m.openMakeEnemy(uuid))
 		},
 		...list
@@ -398,7 +398,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Retry loading',
 						icon: 'refresh-cw',
-						tooltip: "Fetch this piece's file again — every copy of the same piece comes back with it",
+						tooltip: "Fetch this piece's file again. Every copy of the same piece comes back with it",
 						action: () => import('./packRefs').then((m) => m.retryPlaceholder(object))
 					},
 					{
@@ -589,7 +589,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 							label: 'Sculpt terrain',
 							icon: 'brush',
 							disabled: locked,
-							tooltip: locked ? lockedTooltip : 'Brush raise/lower/smooth/flatten, paint layers and scatter models — drag on the terrain',
+							tooltip: locked ? lockedTooltip : 'Brush raise/lower/smooth/flatten, paint layers and scatter models. Drag on the terrain',
 							action: () => import('./terrainSculpt').then((m) => m.enterSculpt(uuid))
 						}
 					]
@@ -737,7 +737,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						disabled: locked,
 						tooltip: locked
 							? lockedTooltip
-							: 'Pick a model file — the object keeps its place, name, links, flows, physics and behaviours (one undo)',
+							: 'Pick a model file. The object keeps its place, name, links, flows, physics and behaviours (one undo)',
 						action: () => import('./modelReplace').then((m) => m.pickReplacementFile(uuid))
 					},
 					{
@@ -758,7 +758,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						label: 'Convert to mesh' + suffix,
 						icon: 'combine',
 						disabled: locked,
-						tooltip: locked ? lockedTooltip : 'Merge into a single mesh — every material is kept as a slot',
+						tooltip: locked ? lockedTooltip : 'Merge into a single mesh. Every material is kept as a slot',
 						action: () => convertToMesh(targets)
 					}
 				]
@@ -780,7 +780,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 								['intersect', 'Intersect', 'Keep only where they overlap']
 							].map(([op, label, tooltip]) => ({
 								label,
-								tooltip: tooltip + ' — the second object is removed (Ctrl+Z brings both back)',
+								tooltip: tooltip + '. The second object is removed (Ctrl+Z brings both back)',
 								action: () =>
 									import('./meshBoolean').then((m) => m.booleanObjects(targets[0], targets[1], /** @type {any} */ (op)))
 							})),
@@ -831,7 +831,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 			label: 'Simplify…',
 			icon: 'shrink',
 			disabled: locked,
-			tooltip: locked ? lockedTooltip : 'Fewer triangles, same look — pick a percentage or a count, preview, apply (Ctrl+Alt+D)',
+			tooltip: locked ? lockedTooltip : 'Fewer triangles, same look. Pick a percentage or a count, preview, apply (Ctrl+Alt+D)',
 			action: () => import('./meshSimplifyAction').then((m) => m.openSimplify(uuid))
 		}));
 
@@ -852,7 +852,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Weld together',
 											icon: 'tool:joint-weld',
-											tooltip: 'Fixed joint — they move as one during simulations',
+											tooltip: 'Fixed joint. They move as one during simulations',
 											action: () => createJoint('fixed', targets[0], targets[1])
 										},
 										...['x', 'y', 'z'].map((axis) => ({
@@ -866,7 +866,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Ball joint',
 											icon: 'tool:joint-ball',
-											tooltip: 'Ball and socket — the second object swings and twists freely about its own origin',
+											tooltip: 'Ball and socket. The second object swings and twists freely about its own origin',
 											action: () => createJoint('spherical', targets[0], targets[1])
 										},
 										{
@@ -882,7 +882,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Spring',
 											icon: 'tool:joint-spring',
-											tooltip: 'Pulls the two origins back to the distance they have now — tune stiffness in Properties',
+											tooltip: 'Pulls the two origins back to the distance they have now. Tune stiffness in Properties',
 											action: () => createJoint('spring', targets[0], targets[1])
 										},
 										{
@@ -920,7 +920,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					? [
 							{
 								label: 'Burst now' + suffix,
-								tooltip: 'Fire the burst emitters — every peer sees it',
+								tooltip: 'Fire the burst emitters. Every peer sees it',
 								action: forEach((u) => burstObjectParticles(u))
 							}
 						]
@@ -957,7 +957,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						label: 'Add flow to Scene graph',
 						icon: 'git-branch-plus',
 						disabled: locked,
-						tooltip: locked ? lockedTooltip : 'Embed this object’s flow as a node with its declared inputs/outputs — creates the flow if it has none',
+						tooltip: locked ? lockedTooltip : 'Embed this object’s flow as a node with its declared inputs/outputs. Creates the flow if it has none',
 						action: () =>
 							Promise.all([import('./flowGraphs'), import('../stores/appStore'), import('./objectActions')]).then(
 								([flowGraphs, appStore, objectActions]) => {
@@ -1014,7 +1014,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Use as scatter source',
 						icon: 'boxes',
-						tooltip: 'Scatter this model with a terrain\u2019s Scatter brush — its look only (model + materials), not its logic',
+						tooltip: 'Scatter this model with a terrain\u2019s Scatter brush. Its look only (model + materials), not its logic',
 						action: () => import('./scatterSources').then((m) => m.useAsScatterSource(uuid))
 					}
 				]),
@@ -1057,7 +1057,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Download…' + suffix,
 						icon: 'arrow-down-to-line',
-						tooltip: 'Download the model with the clips you pick: one GLB, model + .tpanim clips, or the model only — or one clip as .tpanim / .vrma / .bvh',
+						tooltip: 'Download the model with the clips you pick: one GLB, model + .tpanim clips, or the model only. Or one clip as .tpanim / .vrma / .bvh',
 						action: () => openDownload(targets.filter((t) => hasAnimatedImport(t)))
 					}
 				]

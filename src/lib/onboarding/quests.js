@@ -117,7 +117,7 @@ export function firstWinSteps({ quest, touch = false }) {
 		{
 			id: 'share',
 			title: 'You made a game!',
-			body: 'Invite a friend: copy your link and send it — they join you in this scene, no account needed.',
+			body: 'Invite a friend: copy your link and send it. They join you in this scene, no account needed.',
 			hint: touch ? 'Tap your ID to copy the link' : 'Click your ID to copy the link',
 			target: 'connect',
 			advanceOn: [SIGNALS.copied, SIGNALS.joined]

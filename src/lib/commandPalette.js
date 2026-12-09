@@ -57,20 +57,20 @@ function windowCommands() {
 		id: 'window:' + key,
 		kind: 'window',
 		label: titles[key] ?? key,
-		detail: 'Window — show or hide',
+		detail: 'Window: show or hide',
 		run: () => togglePanel(key)
 	}));
 	list.push(
-		{ id: 'window:chat', kind: 'window', label: 'Chat', detail: 'Window — show or hide', run: () => toggleChatTab('session') }, // uir-chat
-		{ id: 'window:ai', kind: 'window', label: 'AI assistant', detail: 'Window — show or hide', words: 'chat llm', run: () => toggleChatTab('assistant') },
-		{ id: 'window:notes', kind: 'window', label: 'Scene notes', detail: 'Window — show or hide', words: 'annotations', run: () => notesDrawerOpen.update((v) => !v) },
-		{ id: 'window:notifications', kind: 'window', label: 'Notifications', detail: 'Window — show or hide', words: 'history bell', run: () => notificationCenterOpen.update((v) => !v) }
+		{ id: 'window:chat', kind: 'window', label: 'Chat', detail: 'Window: show or hide', run: () => toggleChatTab('session') }, // uir-chat
+		{ id: 'window:ai', kind: 'window', label: 'AI assistant', detail: 'Window: show or hide', words: 'chat llm', run: () => toggleChatTab('assistant') },
+		{ id: 'window:notes', kind: 'window', label: 'Scene notes', detail: 'Window: show or hide', words: 'annotations', run: () => notesDrawerOpen.update((v) => !v) },
+		{ id: 'window:notifications', kind: 'window', label: 'Notifications', detail: 'Window: show or hide', words: 'history bell', run: () => notificationCenterOpen.update((v) => !v) }
 	);
 	// 70 W2/W5: pop an open panel out into its own browser window; bring every pop-out back
 	for (const key of POPPABLE)
 		if (canPopOut(key) && panelIsOpen(key) && !awayKeys().includes(key))
-			list.push({ id: 'popout:' + key, kind: 'window', label: `Pop out ${panelTitle(key)}`, detail: 'Window — its own browser window', words: 'popout monitor detach', run: () => popOutPanel(key) });
-	if (awayKeys().length) list.push({ id: 'window:bring-back', kind: 'window', label: 'Bring all windows back', detail: 'Window — every pop-out into the app', words: 'pop out popout dock restore', run: () => bringAllWindowsBack() });
+			list.push({ id: 'popout:' + key, kind: 'window', label: `Pop out ${panelTitle(key)}`, detail: 'Window: its own browser window', words: 'popout monitor detach', run: () => popOutPanel(key) });
+	if (awayKeys().length) list.push({ id: 'window:bring-back', kind: 'window', label: 'Bring all windows back', detail: 'Window: every pop-out into the app', words: 'pop out popout dock restore', run: () => bringAllWindowsBack() });
 	return list;
 }
 

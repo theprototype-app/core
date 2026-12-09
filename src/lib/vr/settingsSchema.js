@@ -320,10 +320,10 @@ export const VR_SETTINGS = [
 		get: () => get(vrPassthrough),
 		set: (v) => {
 			put(vrPassthrough, 'vrPassthrough', !!v);
-			showToast('Passthrough ' + (v ? 'on' : 'off') + ' — takes effect on the next VR entry');
+			showToast('Passthrough ' + (v ? 'on' : 'off') + '. Takes effect on the next VR entry');
 		},
 		keywords: ['mixed reality', 'ar', 'camera'],
-		note: 'Mixed reality — applies on the next VR entry'
+		note: 'Mixed reality: applies on the next VR entry'
 	},
 	// 73 AI9: off by default on Quest (one GPU hang there takes the whole browser down); elsewhere it changes nothing
 	{

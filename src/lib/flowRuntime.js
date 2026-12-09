@@ -1091,7 +1091,7 @@ function warnNoSimulation(type) {
 				: type === 'spawn'
 					? 'Spawn'
 					: 'Impulse';
-	showToast(label + ' fired, but no simulation is running — press P (or the play button) to start physics');
+	showToast(label + ' fired, but no simulation is running. Press P (or the play button) to start physics');
 }
 
 /**
@@ -2494,7 +2494,7 @@ function updateGameNodes(time, ctx) {
 				if (active !== target) {
 					lookSilentToasted = true;
 					showToast(
-						'Set Look changed a camera look, but nothing is looking through that camera — turn on "look through it too", or use a Set Active Camera node.'
+						'Set Look changed a camera look, but nothing is looking through that camera. Turn on "look through it too", or use a Set Active Camera node.'
 					);
 				}
 			}
@@ -2759,7 +2759,7 @@ function updateCharNodes(time, ctx) {
 			charMultipleWarned = true;
 			showToast(
 				declarations.length +
-					' Character Controller nodes are in this scene — the last one wins. Delete the others.'
+					' Character Controller nodes are in this scene. The last one wins. Delete the others.'
 			);
 		}
 		const d = resolveInputs(winner, nodes, edges, time, ctx);
@@ -3765,11 +3765,11 @@ export function scriptApi(nodeId, code, kind, ctx = null, time = NaN) {
 		},
 		keys() {
 			if (kind === 'value')
-				throw new Error('api.keys() is this device\'s input — read it in a script without outputs (an effect), never in a value every peer must agree on');
+				throw new Error('api.keys() is this device\'s input. Read it in a script without outputs (an effect), never in a value every peer must agree on');
 			return inputRuntimeRef ? [...inputRuntimeRef.getInput().codes] : [];
 		},
 		spawn(/** @type {any} */ command) {
-			if (kind === 'value') throw new Error('api.spawn() changes the scene — use it in a script without outputs (an effect)');
+			if (kind === 'value') throw new Error('api.spawn() changes the scene. Use it in a script without outputs (an effect)');
 			const cmd = String(command ?? '');
 			if (!/^\/create\s/.test(cmd)) throw new Error("api.spawn() takes a '/create …' command");
 			/** @type {any} */
@@ -5550,7 +5550,7 @@ function applyAnimation(object, base, anim, time, ctx) {
 		if (!object?.userData?.camera) {
 			if (!cameraRigWarned.has(anim.id)) {
 				cameraRigWarned.add(anim.id);
-				showToast('Camera Follow 2D moves camera objects only — wire it into an Object Selector that picks a camera.');
+				showToast('Camera Follow 2D moves camera objects only. Wire it into an Object Selector that picks a camera.');
 			}
 		} else {
 			const runtime = sprite2dRuntime();
@@ -5680,7 +5680,7 @@ function applyCameraRig(object, anim, data) {
 			const now = Date.now();
 			if (now - cameraRigWarnedAt > 5000) {
 				const what = object?.name ? ' ("' + String(object.name).slice(0, 40) + '" is not one)' : '';
-				showToast('Camera Rig moves camera objects only' + what + ' — wire it into an Object Selector that picks a camera.');
+				showToast('Camera Rig moves camera objects only' + what + '. Wire it into an Object Selector that picks a camera.');
 			}
 			cameraRigWarnedAt = now;
 		}

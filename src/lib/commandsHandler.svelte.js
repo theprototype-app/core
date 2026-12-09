@@ -192,7 +192,7 @@ export function sceneCommand(command) {
             {
                 // 15-J: viewer send-gate — peers drop a viewer's clearscene (cloud
                 // capability gate), so clearing locally would only desync this client.
-                if (isViewer()) { warnViewerReadOnly('View-only — ask an editor to clear the scene.'); return; }
+                if (isViewer()) { warnViewerReadOnly('View-only. Ask an editor to clear the scene.'); return; }
                 clearSceneLocal({ shared: true });
                 peer.send({type: 'clearscene', peerId: peer.peer.id});
             } else {
@@ -420,7 +420,7 @@ export function handleDisconnected(peerId) {
     if (loadingSender === peerId) {
         const left = /** @type {string[]} */ (get(loading)).length;
         clearLoadingBatch();
-        if (left) showToast('The scene transfer stopped — ' + peerId + ' left.');
+        if (left) showToast('The scene transfer stopped. ' + peerId + ' left.');
     }
 }
 
@@ -1103,7 +1103,7 @@ export function resolveIngestGate(answer) {
     if (answer === 'cancel') {
         const dropped = dropIngestQueue();
         clearLoadingBatch();
-        showToast('Cancelled — ' + open.count + ' objects were not loaded.');
+        showToast('Cancelled. ' + open.count + ' objects were not loaded.');
         return dropped;
     }
     ingestCap = answer === 'some' ? open.allowed : Infinity;

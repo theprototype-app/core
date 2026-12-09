@@ -19,7 +19,7 @@ export const isProxyCarrier = (o) => carrierKindOf(o) !== '';
 /** what Paint says when it is pointed at a carrier ('' = not one) @param {any} o @param {string} doing e.g. 'paint' */
 export function carrierRefusal(o, doing) {
 	const kind = carrierKindOf(o);
-	if (kind === 'decal') return 'A decal has no surface of its own to ' + doing + ' — change it in Properties ▸ Decal, or ' + doing + ' the object under it.';
+	if (kind === 'decal') return 'A decal has no surface of its own to ' + doing + '. Change it in Properties ▸ Decal, or ' + doing + ' the object under it.';
 	if (kind === 'splat') return 'A Gaussian splat is not a mesh, so there is no surface to ' + doing + '.';
 	return '';
 }

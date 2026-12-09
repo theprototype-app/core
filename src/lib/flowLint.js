@@ -102,7 +102,7 @@ export function lintFlowGraph(nodes, edges, opts = {}) {
 			edgeId: String(edge.id),
 			source: edge.source,
 			target: edge.target,
-			message: `Backwards wire: the Object Selector feeds ${trigger}, so ${trigger} never fires. ${trigger} has to feed the Object Selector — Reverse fixes it.`,
+			message: `Backwards wire: the Object Selector feeds ${trigger}, so ${trigger} never fires. ${trigger} has to feed the Object Selector. Reverse fixes it.`,
 			fix: { kind: 'reverse', source: edge.target, target: edge.source, sourceHandle: null, targetHandle: null }
 		});
 	}

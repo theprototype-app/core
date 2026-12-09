@@ -168,7 +168,7 @@ export const HUD_KIND_DEFS = [
 		group: 'Display',
 		icon: 'list',
 		defaultSize: { w: 200, h: 140 },
-		summary: 'Rows, one per line — a leaderboard, standings, an inventory. Type them here, push them from a HUD Rows node, or from a module.',
+		summary: 'Rows, one per line: a leaderboard, standings, an inventory. Type them here, push them from a HUD Rows node, or from a module.',
 		// 21-E7.1: `rowsText` is the AUTHORED row list, one row per line - the third door
 		// onto one store and the one that was missing. A list could ONLY be filled through
 		// `setHudRows`, which lived in flowRuntime and was reachable from neither the editor
@@ -234,7 +234,7 @@ export const HUD_KIND_DEFS = [
 		group: 'Display',
 		icon: 'bug',
 		defaultSize: { w: 250, h: 26 },
-		summary: 'Level, game state, round, variables, players, module lines and fps — a pill that expands on click.',
+		summary: 'Level, game state, round, variables, players, module lines and fps: a pill that expands on click.',
 		defaults: { compact: true },
 		styleDefaults: { size: 11, bg: 'rgb(10 12 16 / 0.85)', border: 'rgb(75 85 99 / 0.7)', radius: 6 },
 		fields: [{ key: 'compact', kind: 'toggle', label: 'start collapsed' }],
@@ -717,7 +717,7 @@ export const HUD_STYLE_PRESETS = [
 		label: 'Minimal',
 		// an EMPTY border is how HudElement is told to draw none, so this really does strip
 		// the chrome rather than painting a transparent one over it
-		hint: 'No boxes at all — just the text.',
+		hint: 'No boxes at all, just the text.',
 		style: { bg: 'transparent', border: '', color: '#f3f4f6', radius: 0, pad: 0, font: '', weight: '400' }
 	},
 	{

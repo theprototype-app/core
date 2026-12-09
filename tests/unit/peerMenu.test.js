@@ -67,7 +67,7 @@ describe('buildPeerMenuItems', () => {
 	it('disabled with the reason, never silently', () => {
 		const hidden = buildPeerMenuItems({ ...base, hidden: true }, {});
 		expect(byId(hidden, 'goto').disabled).toBe(true);
-		expect(byId(hidden, 'goto').tooltip).toMatch(/show them again/);
+		expect(byId(hidden, 'goto').tooltip).toMatch(/show them again/i);
 		expect(byId(hidden, 'hide').label).toBe('Show again');
 		expect(byId(buildPeerMenuItems(base, {}), 'editing').tooltip).toMatch(/nothing selected/);
 		expect(byId(buildPeerMenuItems({ ...base, editingUuid: 'u' }, {}), 'editing').disabled).toBeUndefined();

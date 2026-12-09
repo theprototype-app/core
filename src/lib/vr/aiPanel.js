@@ -163,7 +163,7 @@ export function agentRows(chat, log) {
 		const m = it.m;
 		if (m.kind === 'cli') return { role: 'user', content: '(terminal) ' + m.text };
 		if (m.kind === 'request')
-			return { role: 'user', content: (samePeer(m.from, me) ? '' : (m.name || peerLabel(m.from)) + ': ') + m.text + (m.cancelled ? ' — stopped' : '') };
+			return { role: 'user', content: (samePeer(m.from, me) ? '' : (m.name || peerLabel(m.from)) + ': ') + m.text + (m.cancelled ? ', stopped' : '') };
 		if (m.kind === 'ask') return { role: 'assistant', content: m.ask.question + (m.ask.options.length && !m.answered ? ' [' + m.ask.options.join(' / ') + ']' : '') };
 		return { role: 'assistant', content: m.text, streaming: !!m.partial };
 	});

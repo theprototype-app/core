@@ -416,7 +416,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 	}
 	const holder = lockedByOther(uuid);
 	if (holder) {
-		showToast('"' + (live.name || 'This object') + '" is being edited by someone else — ask for control first.');
+		showToast('"' + (live.name || 'This object') + '" is being edited by someone else. Ask for control first.');
 		return null;
 	}
 	if (get(simulating)) {
@@ -431,7 +431,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 		parsed = await parseReplacement(file, extension, opts.companions ?? []);
 	} catch (error) {
 		console.error('Replace model: could not read the file', error);
-		showToast('Could not read ' + (file?.name ?? 'that file') + ' — the file may be corrupt or an unsupported version.');
+		showToast('Could not read ' + (file?.name ?? 'that file') + '. The file may be corrupt or an unsupported version.');
 		return null;
 	}
 	if (!objectOf(uuid)) return null; // deleted while it parsed
@@ -474,7 +474,7 @@ export async function replaceModelFromFile(uuid, file, opts = {}) {
 			id: 'replace-model-sanity',
 			title: 'Replace "' + name + '"?',
 			message: (file?.name ?? 'The new file') + ' looks off:',
-			items: issues.map((i) => i.message + (i.fixable ? '' : ' — fix it in your tool and export again')),
+			items: issues.map((i) => i.message + (i.fixable ? '' : '. Fix it in your tool and export again')),
 			choices: [
 				...(fixable.length ? [{ value: 'fix', label: fixable.map((i) => i.fixLabel).join(' + ') + ', then replace' }] : []),
 				{ value: 'asis', label: 'Replace as it is' }

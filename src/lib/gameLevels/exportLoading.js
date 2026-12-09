@@ -27,7 +27,7 @@ export async function exportLoadingScreen(out, payload, warnings) {
 			cfg[key] = path;
 		} catch {
 			delete cfg[key];
-			warnings.push(`The loading screen's ${key} could not be copied — the export shows the screen without it.`);
+			warnings.push(`The loading screen's ${key} could not be copied. The export shows the screen without it.`);
 		}
 	}
 	return cfg;
@@ -59,7 +59,7 @@ export async function exportTitleImage(out, payload, warnings) {
 		out[path] = new Uint8Array(await blob.arrayBuffer());
 		return path;
 	} catch {
-		warnings.push('The title screen’s image could not be copied — the export shows the title without it.');
+		warnings.push('The title screen’s image could not be copied. The export shows the title without it.');
 		return null;
 	}
 }

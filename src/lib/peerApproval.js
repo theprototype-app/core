@@ -38,7 +38,7 @@ export function approvePeer(peerId) {
 	// VR panel's yes, a plugin), which used to approve straight past the cap.
 	if (peer && roomIsFull(peer)) {
 		denyPeer(peerId, 'full');
-		showToast('This session is full (' + HARD_PEER_CAP + ' people) — ' + label(peerId) + ' was told.');
+		showToast('This session is full (' + HARD_PEER_CAP + ' people). ' + label(peerId) + ' was told.');
 		return;
 	}
 	pendingApprovals.set(get(pendingApprovals).filter((/** @type {any} */ p) => p.peerId !== peerId));
@@ -244,7 +244,7 @@ export async function requestConnect(rawId, cloudMeta) {
 	const peer = get(peers);
 	if (!peer || !peerId) return;
 	if (!peer.peer?.open) {
-		showToast('Not connected to a signaling server yet — try again in a moment.');
+		showToast('Not connected to a signaling server yet. Try again in a moment.');
 		return;
 	}
 	maybeAskJoinName({ accountName: /** @type {any} */ (get(cloudIdentity))?.username, agent: !!myKind() });

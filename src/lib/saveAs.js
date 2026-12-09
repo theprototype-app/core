@@ -58,7 +58,7 @@ export const SAVE_AS_FORMATS = [
 		label: 'Prefab',
 		kind: 'prefab',
 		tooltip:
-			'Reusable copy in your Library, exactly as prefabs have always worked — local, and instances replicate.'
+			'Reusable copy in your Library, exactly as prefabs have always worked, local, and instances replicate.'
 	},
 	{
 		id: 'glb',
@@ -74,7 +74,7 @@ export const SAVE_AS_FORMATS = [
 		kind: 'prefab',
 		ext: 'tpscene',
 		tooltip:
-			'A prefab that IS a .tpscene: the objects plus their animation clips, object flow graphs, shader graphs and the joints between them. The scene itself — sky, look, gravity, music, HUD — stays behind. Drags to the Library as a .tpscene.'
+			'A prefab that IS a .tpscene: the objects plus their animation clips, object flow graphs, shader graphs and the joints between them. The scene itself (sky, look, gravity, music, HUD) stays behind. Drags to the Library as a .tpscene.'
 	},
 	{
 		id: 'download-glb',

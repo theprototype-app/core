@@ -105,7 +105,7 @@ export default {
 			label: 'Rotate / Motor',
 			defaults: { axis: 'x', rpm: 10, torque: 50, spinUp: 1, on: true },
 			inputs: ['on'],
-			inputLabels: { on: 'on — wire a boolean (off rests at its pose)' },
+			inputLabels: { on: 'on: wire a boolean (off rests at its pose)' },
 			params: [
 				{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] },
 				{ key: 'rpm', kind: 'range', min: -120, max: 120, step: 1 },
@@ -124,7 +124,7 @@ export default {
 			label: 'Float Along Flow',
 			defaults: { speed: 1, bob: 0.03, align: true },
 			inputs: ['path'],
-			inputLabels: { path: 'path — a Flow path (else the nearest)' },
+			inputLabels: { path: 'path: a Flow path (else the nearest)' },
 			params: [
 				{ key: 'speed', kind: 'range', min: 0, max: 5, step: 0.05 },
 				{ key: 'bob', kind: 'range', min: 0, max: 0.3, step: 0.01 },
@@ -166,7 +166,7 @@ export default {
 			label: 'Oscillate / Swing',
 			defaults: { property: 'rotation', axis: 'z', amplitude: 20, period: 2, phase: 0, damping: 0, wave: 'sine', pivot: 'top' },
 			inputs: ['trigger'],
-			inputLabels: { trigger: 'trigger — start a swing that dies away (optional)' },
+			inputLabels: { trigger: 'trigger: start a swing that dies away (optional)' },
 			params: [
 				{ key: 'property', kind: 'select', options: ['rotation', 'position', 'scale'] },
 				{ key: 'axis', kind: 'select', options: ['x', 'y', 'z', 'all'] },
@@ -215,7 +215,7 @@ export default {
 			label: 'Rotate To',
 			defaults: { axis: 'y', angle: 90, pivot: 'origin', duration: 1, easing: 'smooth', repeat: 'none' },
 			inputs: ['trigger', 'back', 'toggle', 'open', 'amount', 'to'],
-			inputLabels: { ...TWEEN_LABELS, to: 'to — match this object\'s rotation (optional)' },
+			inputLabels: { ...TWEEN_LABELS, to: 'to: match this object\'s rotation (optional)' },
 			params: [
 				{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] },
 				{ key: 'angle', kind: 'range', min: -360, max: 360, step: 1, doc: 'degrees from the rest pose' },
@@ -224,7 +224,7 @@ export default {
 				{ key: 'easing', kind: 'select', options: EASINGS },
 				{ key: 'repeat', kind: 'select', options: ['none', 'pingpong', 'loop'] }
 			],
-			note: 'A door: pivot left (or right), axis y, angle 90 — wire On Click into toggle.',
+			note: 'A door: pivot left (or right), axis y, angle 90. Wire On Click into toggle.',
 			sockets: { out: 'effect', in: { trigger: 'event', back: 'event', toggle: 'event', open: 'boolean', amount: 'number', to: 'object', angle: 'number', duration: 'number' } },
 			aliases: ['opendoor', 'door', 'turnto'],
 			flags: ['directTarget', 'tween', 'toggleTween'],
@@ -235,7 +235,7 @@ export default {
 			label: 'Scale To',
 			defaults: { factor: 2, axis: 'all', pivot: 'origin', duration: 1, easing: 'smooth', repeat: 'none' },
 			inputs: ['trigger', 'back', 'toggle', 'open', 'amount', 'to'],
-			inputLabels: { ...TWEEN_LABELS, to: 'to — match this object\'s size (optional)' },
+			inputLabels: { ...TWEEN_LABELS, to: 'to: match this object\'s size (optional)' },
 			params: [
 				{ key: 'factor', kind: 'range', min: 0, max: 10, step: 0.05, doc: 'times the rest size' },
 				{ key: 'axis', kind: 'select', options: ['all', 'x', 'y', 'z'] },
@@ -258,7 +258,7 @@ export default {
 			label: 'Path patrol',
 			defaults: { points: [], speed: 1, mode: 'loop', path: '', offset: 0, face: true },
 			inputs: ['path', 'trigger'],
-			inputLabels: { path: 'path — a Path object', trigger: 'trigger — starts a Once walk' },
+			inputLabels: { path: 'path: a Path object', trigger: 'trigger: starts a Once walk' },
 			// 78 F4: the Path object it walks
 			sockets: { out: 'effect', in: { path: 'object' } },
 			aliases: ['patrol', 'path', 'waypoints', 'walk', 'move'],
@@ -299,7 +299,7 @@ export default {
 				forward: '+z'
 			},
 			inputs: ['path'],
-			inputLabels: { path: 'path — a Spline or Flow path' },
+			inputLabels: { path: 'path: a Spline or Flow path' },
 			params: [
 				{ key: 'speed', kind: 'range', min: -5, max: 5, step: 0.05 },
 				{ key: 'offset', kind: 'range', min: 0, max: 1, step: 0.01 },
@@ -322,7 +322,7 @@ export default {
 			// off for a fish or a bird, which drift in 3-D within ry
 			defaults: { speed: 0.3, seed: 0, margin: 0.2, rx: 1, ry: 0.3, rz: 1, ground: true },
 			inputs: ['area'],
-			inputLabels: { area: 'area — stay inside this object' },
+			inputLabels: { area: 'area: stay inside this object' },
 			params: [
 				{ key: 'speed', kind: 'range', min: 0, max: 3, step: 0.05 },
 				{ key: 'seed', kind: 'range', min: 0, max: 999, step: 1 },
@@ -344,7 +344,7 @@ export default {
 			label: 'Ambient Animal',
 			defaults: { speed: 0.3, seed: 0, rx: 3, ry: 0.3, rz: 3, margin: 0.2, ground: true, rest: 0.35, restTime: 3, lookRadius: 4, fleeRadius: 0, fleeDistance: 2, turnSpeed: 4, forward: '+z', clips: true },
 			inputs: ['area'],
-			inputLabels: { area: 'area — stay inside this object (a pen, a tank)' },
+			inputLabels: { area: 'area: stay inside this object (a pen, a tank)' },
 			params: [
 				{ key: 'speed', kind: 'range', min: 0, max: 3, step: 0.05 },
 				{ key: 'rest', kind: 'range', min: 0, max: 0.9, step: 0.05, doc: 'the share of time it stands still (0 = never)' },
@@ -610,7 +610,7 @@ export default {
 			label: 'Set Animation Parameter',
 			defaults: { name: 'jump', mode: 'trigger', value: 0 },
 			inputs: ['trigger', 'value'],
-			inputLabels: { trigger: 'trigger — sets on the pulse', value: 'value — wire a number' },
+			inputLabels: { trigger: 'trigger: sets on the pulse', value: 'value: wire a number' },
 			params: [
 				{ key: 'name', kind: 'text', placeholder: 'speed / jump', maxLength: 40 },
 				{ key: 'mode', kind: 'select', options: ['trigger', 'set'] },
@@ -628,7 +628,7 @@ export default {
 			label: 'Attach to Socket',
 			defaults: { socket: '', action: 'attach', snap: true },
 			inputs: ['trigger', 'item'],
-			inputLabels: { trigger: 'trigger — attach on the pulse', item: 'item — the object to attach' },
+			inputLabels: { trigger: 'trigger: attach on the pulse', item: 'item: the object to attach' },
 			params: [
 				{ key: 'socket', kind: 'text', placeholder: 'hand_r', maxLength: 80 },
 				{ key: 'action', kind: 'select', options: ['attach', 'detach'] },
@@ -691,7 +691,7 @@ export default {
 			label: 'Set Joint Target',
 			defaults: { constraint: '', value: 45, speed: 0 },
 			inputs: ['trigger'],
-			inputLabels: { trigger: 'trigger — move now (unwired: follows the value)' },
+			inputLabels: { trigger: 'trigger: move now (unwired: follows the value)' },
 			params: [
 				{ key: 'constraint', kind: 'text', label: 'servo', doc: 'which servo: its number in Inspector > Constraints, or empty = the first servo' },
 				{ key: 'value', kind: 'range', min: -180, max: 180, step: 1, label: 'target', doc: 'degrees from the rest pose (a slide: metres)' },

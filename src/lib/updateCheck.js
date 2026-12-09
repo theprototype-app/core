@@ -31,7 +31,7 @@ async function poll() {
 		sessionStorage.setItem(SHOWN_KEY, 'true');
 		// 80a-fix4-ui aa: a missing chunk already put up the reload prompt for this deploy — one is enough
 		if (reloadPromptShown()) return;
-		showToastById(UPDATE_TOAST_ID, 'New version ' + remote.version + ' available — reload to update.', [
+		showToastById(UPDATE_TOAST_ID, 'New version ' + remote.version + ' available. Reload to update.', [
 			{ label: 'Reload', action: reloadToUpdate }
 		]);
 	} catch {

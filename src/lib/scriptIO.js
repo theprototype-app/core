@@ -198,6 +198,6 @@ export const SCRIPT_HELPERS = {
 
 /** The v2 template a new Script node starts from when it opts in. */
 export const SCRIPT_V2_TEMPLATE =
-	'// runs on every peer — a pure function of inputs and time\n' +
+	'// runs on every peer: a pure function of inputs and time\n' +
 	'// inputs.<name>: your declared sockets; helpers: dist, lerp, clamp\n' +
 	'return { out: inputs.a * 2 };\n';

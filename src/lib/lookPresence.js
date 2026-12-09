@@ -137,7 +137,7 @@ export function lookOf(peerId) {
  */
 export function watchLookNote(peerId) {
 	const row = lookOf(peerId);
-	if (!row) return 'showing your own look — they have not shared theirs';
+	if (!row) return 'showing your own look: they have not shared theirs';
 	if (row.overrides.post === false) return 'they have the scene look switched off';
 	return '';
 }

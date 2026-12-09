@@ -46,7 +46,7 @@ export default {
 			kind: 'event',
 			local: true,
 			label: 'On grab refused',
-			doc: 'Pulses on the player whose grab was refused (too far, or a game rule said no) — only for that player, so a "too far" sound or buzz is theirs alone.',
+			doc: 'Pulses on the player whose grab was refused (too far, or a game rule said no), only for that player, so a "too far" sound or buzz is theirs alone.',
 			args: []
 		}
 	]

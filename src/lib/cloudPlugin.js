@@ -122,12 +122,12 @@ export async function startCloudPlugin() {
 		// inert); only old-app + new-plugin refuses to register.
 		const needs = Number(mod.compatibleHooks ?? (mod.default && mod.default.compatibleHooks));
 		if (Number.isFinite(needs) && needs > CLOUD_HOOKS_VERSION) {
-			withoutRoles('Cloud plugin requires a newer app version — running in local mode, guests are view-only.');
+			withoutRoles('Cloud plugin requires a newer app version. Running in local mode, guests are view-only.');
 			return;
 		}
 		const register = mod.register || (mod.default && (mod.default.register || mod.default));
 		if (typeof register !== 'function') {
-			withoutRoles('Cloud plugin loaded but exports no register() — ignoring, guests are view-only.');
+			withoutRoles('Cloud plugin loaded but exports no register(). Ignoring, guests are view-only.');
 			return;
 		}
 		await primeSeams();
@@ -136,7 +136,7 @@ export async function startCloudPlugin() {
 		settleRoles();
 	} catch (e) {
 		console.error('cloud plugin failed to load:', e);
-		withoutRoles('Cloud plugin failed to load — running in local mode, guests are view-only.');
+		withoutRoles('Cloud plugin failed to load. Running in local mode, guests are view-only.');
 	} finally {
 		clearTimeout(tooLong);
 	}
@@ -786,7 +786,7 @@ export function makeCloudApi() {
 			if (!url) return null;
 			const { isViewer, warnViewerReadOnly } = await import('./objectPermissions');
 			if (isViewer()) {
-				warnViewerReadOnly('View-only — ask an editor to open a project.');
+				warnViewerReadOnly('View-only. Ask an editor to open a project.');
 				return null;
 			}
 			try {
@@ -798,7 +798,7 @@ export function makeCloudApi() {
 				const { openProject } = await import('./projectFile');
 				return await openProject(await res.arrayBuffer());
 			} catch {
-				showToast(`Could not open "${title || 'the project'}" — check your connection`);
+				showToast(`Could not open "${title || 'the project'}". Check your connection`);
 				return null;
 			}
 		},

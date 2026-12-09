@@ -104,12 +104,12 @@ export const isDecalObject = (o) => !!o?.userData?.decal && typeof o.userData.de
  */
 export function targetRefusal(facts) {
 	if (facts.none) return 'Click a surface to put the decal on.';
-	if (facts.decal) return 'A decal cannot go on another decal — click the surface under it.';
-	if (facts.splat) return 'A decal cannot go on a Gaussian splat (it has no surface) — click a mesh.';
+	if (facts.decal) return 'A decal cannot go on another decal. Click the surface under it.';
+	if (facts.splat) return 'A decal cannot go on a Gaussian splat (it has no surface). Click a mesh.';
 	if (facts.skinned) return 'Decals cannot go on animated characters (skinned meshes) in this version.';
 	// an animated import travels and saves as its original file, which cannot carry a decal
 	if (facts.animatedFile) return 'Decals cannot go on animated imported models in this version.';
-	if (facts.scattered || facts.instanced) return 'Decals cannot go on scattered copies in this version — place it on a single object.';
+	if (facts.scattered || facts.instanced) return 'Decals cannot go on scattered copies in this version. Place it on a single object.';
 	if ((facts.tris ?? 0) > DECAL_MAX_SOURCE_TRIS)
 		return 'That object is too detailed for a decal (' + Math.round((facts.tris ?? 0) / 1000) + 'k triangles, at most ' + DECAL_MAX_SOURCE_TRIS / 1000 + 'k).';
 	return null;

@@ -295,7 +295,7 @@ function guardOperand(csg, g, attributes, who, notes) {
 		}
 	if (!linked) return g;
 	if (linked > MAX_SELF_MERGE) {
-		notes.push(`the ${who} is ${count} pieces in one mesh and many of them overlap: the result may be wrong — Union the pieces first`);
+		notes.push(`the ${who} is ${count} pieces in one mesh and many of them overlap: the result may be wrong. Union the pieces first`);
 		return g;
 	}
 	/** @type {Map<number, number[]>} */

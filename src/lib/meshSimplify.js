@@ -487,12 +487,12 @@ export const NOTHING_TO_REMOVE = 'Nothing to remove: every triangle of this mesh
  */
 export function simplifyRefusal(f) {
 	// 102-int-2: a decal / splat is rebuilt from its record (its mesh is a placeholder or a proxy box)
-	if (f.carrier === 'decal') return 'A decal follows the surface under it — simplify that object instead.';
-	if (f.carrier === 'splat') return 'A Gaussian splat is not a mesh — use Crop in the Splat section, or a splat editor.';
-	if (f.scatter || f.instanced) return 'This is an instanced scatter — simplify its source object instead.';
+	if (f.carrier === 'decal') return 'A decal follows the surface under it. Simplify that object instead.';
+	if (f.carrier === 'splat') return 'A Gaussian splat is not a mesh. Use Crop in the Splat section, or a splat editor.';
+	if (f.scatter || f.instanced) return 'This is an instanced scatter. Simplify its source object instead.';
 	if (!f.mesh) return 'Nothing to simplify: pick a mesh or an imported model.';
 	if (f.parametric) return 'This shape is still parametric (its Geometry settings drive it). Bake it to a mesh first.';
-	if (f.vrm) return 'VRM avatars keep their own format — simplify the model in a VRM tool.';
+	if (f.vrm) return 'VRM avatars keep their own format. Simplify the model in a VRM tool.';
 	if (f.morph) return 'This mesh has morph targets (shape keys), which would not survive simplifying.';
 	// fw-mesh-features: the words are subdivProp.subdivRefusal's (this module stays import-free)
 	if (f.subdiv) return 'Apply subdivision first: this object shows a subdivided surface over its cage.';

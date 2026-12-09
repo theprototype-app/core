@@ -124,7 +124,7 @@ export function unloadModules(mods, why = 'Unloaded') {
 	}
 	debug.unloads.push(ids);
 	const gone = mods.filter((m) => ids.includes(m.id));
-	showToast(why + ' ' + namesOf(gone) + ' — switch ' + (gone.length === 1 ? 'it' : 'them') + ' back on in Modules.', [
+	showToast(why + ' ' + namesOf(gone) + '. Switch ' + (gone.length === 1 ? 'it' : 'them') + ' back on in Modules.', [
 		{ label: 'Modules', action: () => modulesOpen.set(true) }
 	]);
 	return ids;

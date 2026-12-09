@@ -64,7 +64,7 @@ async function clipOfRef(uuid, name) {
 	const ref = refOf(uuid, name);
 	if (!ref) return null;
 	const tp = await loadClip(ref.hash);
-	if (!tp) showToast('"' + name + '" is still arriving — try again in a moment');
+	if (!tp) showToast('"' + name + '" is still arriving. Try again in a moment');
 	return tp ? { ref, tp } : null;
 }
 
@@ -80,7 +80,7 @@ export async function loopClipAsset(uuid, name) {
 	if (!saved) return false;
 	swapRef(uuid, name, saved.hash);
 	const seam = loopSeam(looped);
-	showToast('Looped "' + name + '" — seam ' + seam.angle.toFixed(1) + '°');
+	showToast('Looped "' + name + '", seam ' + seam.angle.toFixed(1) + '°');
 	return true;
 }
 

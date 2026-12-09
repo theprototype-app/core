@@ -52,7 +52,7 @@ export function openLibraries(opts = {}) {
 			name: v.name,
 			active: v === activeSession,
 			canSave: v.role !== 'viewer',
-			...(v.role === 'viewer' ? { reason: "You're view-only in " + v.host + "'s session — use Copy to my library instead" } : {})
+			...(v.role === 'viewer' ? { reason: "You're view-only in " + v.host + "'s session. Use Copy to my library instead" } : {})
 		});
 	for (const m of get(mountedVolumes)) {
 		const saveable = !!m.dirty && !m.missing;
@@ -136,7 +136,7 @@ export async function saveProjectPressed(trigger, saveOwn) {
 	}
 	if (!verdict.save.length && libs.length > 1) {
 		const { showToast } = await import('../stores/appStore');
-		showToast('Nothing saved: the active library cannot be saved by you — Settings ▸ Save options decides what a Save does here');
+		showToast('Nothing saved: the active library cannot be saved by you. Settings ▸ Save options decides what a Save does here');
 	}
 	// 56 C15: my Library's project file holds saved scenes only, so the burger never drops the open
 	// scene's edits without a word (the dialog above has its own line for this)
@@ -195,7 +195,7 @@ export async function confirmSaveMany(ids, opts = {}) {
 		if (remembered) setSaveOptions({ saveMany: /** @type {any} */ (remembered) });
 		else {
 			const { showToast } = await import('../stores/appStore');
-			showToast('Not remembered — "Remember my choice" keeps "the active one" or "all I can"; pick one of those to remember it');
+			showToast('Not remembered. "Remember my choice" keeps "the active one" or "all I can"; pick one of those to remember it');
 		}
 	}
 	await saveLibraries(ids, own, { sceneFirst: !!opts.sceneFirst && state.trigger === 'burger' });

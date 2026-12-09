@@ -78,7 +78,7 @@ export async function askScenePrivacy(sceneName) {
 		message:
 			'This scene is not part of the session yet. Sharing lets the ' +
 			(others === 1 ? 'other person' : others + ' others') +
-			' see its name and open it. Editing privately keeps it on this machine — its name never leaves, and no edits cross in either direction until you share it.',
+			' see its name and open it. Editing privately keeps it on this machine: its name never leaves, and no edits cross in either direction until you share it.',
 		choices: [
 			{ value: 'share', label: 'Share with the session' },
 			{ value: 'private', label: 'Edit privately' }
@@ -305,7 +305,7 @@ export async function rejoinSession(opts = {}) {
 			? await travelToLevel(target.hash, target.scene)
 			: await travelToScene(target.scene);
 		if (!ok) {
-			showToast('Could not open "' + target.scene + '" yet — you are still editing privately.');
+			showToast('Could not open "' + target.scene + '" yet. You are still editing privately.');
 			return false;
 		}
 		showToast('Back in the session, in "' + target.scene + '".');
@@ -341,7 +341,7 @@ export async function rejoinSession(opts = {}) {
 	}
 	showToast(
 		asked
-			? 'Back in the session — asked ' + asked + ' peer' + (asked === 1 ? '' : 's') + ' for the shared world.'
+			? 'Back in the session. Asked ' + asked + ' peer' + (asked === 1 ? '' : 's') + ' for the shared world.'
 			: 'Back in the session.'
 	);
 	return true;

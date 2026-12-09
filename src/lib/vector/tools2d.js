@@ -23,7 +23,7 @@ export default [
 		label: 'Pen',
 		icon: 'pen-tool',
 		order: 20,
-		title: 'Pen — click for corners, drag for curves, click the first point to close; on the active layer',
+		title: 'Pen: click for corners, drag for curves, click the first point to close; on the active layer',
 		active: derived(vectorTool, (t) => t === 'pen'),
 		run: (/** @type {any} */ ctx) => arm('pen', ctx),
 		disarm: () => void tool().then((m) => m.disarmVectorTool())
@@ -33,7 +33,7 @@ export default [
 		label: 'Shapes',
 		icon: 'square-dashed', // a name Icon.svelte already has (no new boot icon)
 		order: 30,
-		title: 'Shapes — drag out a rectangle, ellipse, star or polygon (pick it in the shape bar); on the active layer',
+		title: 'Shapes: drag out a rectangle, ellipse, star or polygon (pick it in the shape bar); on the active layer',
 		active: derived(vectorTool, (t) => !!t && SHAPES.includes(t)),
 		run: (/** @type {any} */ ctx) => arm('rect', ctx),
 		disarm: () => void tool().then((m) => m.disarmVectorTool())

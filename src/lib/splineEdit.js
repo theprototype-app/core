@@ -241,7 +241,7 @@ export function enterSplineEdit(uuid) {
 	if (get(splineEditObject)) exitSplineEdit();
 	const object = splineObjectOf(uuid);
 	if (!splineDataOf(object)) {
-		showToast('Only spline objects can be spline-edited — use the Draw ▸ Spline tool to make one');
+		showToast('Only spline objects can be spline-edited. Use the Draw ▸ Spline tool to make one');
 		return false;
 	}
 	if (get(lockedObjects).find((lock) => lock[1] === uuid)) {

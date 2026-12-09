@@ -114,7 +114,7 @@ export function warnViewerReadOnly(message) {
 	const now = Date.now();
 	if (now - lastReadOnlyWarn < 4000) return;
 	lastReadOnlyWarn = now;
-	showToast(message || "View-only — you can't move objects shared by others. Ask an admin for edit access.");
+	showToast(message || "View-only. You can't move objects shared by others. Ask an admin for edit access.");
 }
 
 let lastLocalWarn = 0;
@@ -123,7 +123,7 @@ export function warnViewerLocalCreate() {
 	const now = Date.now();
 	if (now - lastLocalWarn < 4000) return;
 	lastLocalWarn = now;
-	showToast('Created locally only — you are view-only, so peers will not see this. Share it from the object list once you have edit access.');
+	showToast('Created locally only. You are view-only, so peers will not see this. Share it from the object list once you have edit access.');
 }
 
 /** Send-side gate (called from PeerConnection.send). If the local user is a VIEWER
@@ -274,7 +274,7 @@ export function noteLocalObjectsExcluded(excluded) {
 		showToast(what + ' — ' + (excluded === 1 ? 'it stays' : 'they stay') + ' on this device.');
 		return;
 	}
-	showToast(what + ' — share first?', [
+	showToast(what + ': share first?', [
 		{
 			label: excluded === 1 ? 'Share it' : 'Share them',
 			action: () => {

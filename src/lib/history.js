@@ -848,7 +848,7 @@ export function captureObjectSnapshot(object, quiet = false) {
 		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
 		const chars = JSON.stringify(element).length;
 		if (chars > SNAPSHOT_LIMIT) {
-			if (!quiet) showToast('Object is too large for undo history — this step will not be undoable');
+			if (!quiet) showToast('Object is too large for undo history. This step will not be undoable');
 			return null;
 		}
 		const group = get(objectsGroup);
@@ -1072,7 +1072,7 @@ export function undo() {
 	const stack = get(undoStack);
 	// 15-F: inside an edit session, undo stops at the session's first step
 	if (sessionBase >= 0 && stack.length <= sessionBase) {
-		showToast('Start of this edit session — press Done to undo earlier steps');
+		showToast('Start of this edit session. Press Done to undo earlier steps');
 		return;
 	}
 	if (stack.length === 0) {
@@ -1101,7 +1101,7 @@ export function redo() {
 	const stack = get(redoStack);
 	// 15-F: pre-session redo entries are protected while a session is open
 	if (sessionBase >= 0 && stack.length <= sessionRedoBase) {
-		showToast('That redo is outside this edit session — press Done first');
+		showToast('That redo is outside this edit session. Press Done first');
 		return;
 	}
 	if (stack.length === 0) {

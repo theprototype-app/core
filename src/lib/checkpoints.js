@@ -206,7 +206,7 @@ export async function saveCheckpoint(opts = {}) {
 		/** @type {any} */
 		const payload = buildSessionPayload(scene || name);
 		if (!payload || !hasContent(payload)) {
-			if (!quiet) showToast('Nothing to checkpoint yet — the scene is empty');
+			if (!quiet) showToast('Nothing to checkpoint yet. The scene is empty');
 			return null;
 		}
 		const sig = fingerprint(sceneSignature(payload));
@@ -226,7 +226,7 @@ export async function saveCheckpoint(opts = {}) {
 		const meta = metaOf(payload);
 		const plan = planEviction([meta, ...rows], capBytes, MAX_CHECKPOINTS, id);
 		if (!plan.fits) {
-			if (!quiet) showToast('Checkpoint storage is full of pinned checkpoints — unpin or delete some in the timeline');
+			if (!quiet) showToast('Checkpoint storage is full of pinned checkpoints. Unpin or delete some in the timeline');
 			return null;
 		}
 		await idbPut(KEY + id, payload);

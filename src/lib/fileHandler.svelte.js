@@ -287,13 +287,13 @@ function exportGltfNow(format, input, opts = {}) {
 					shaderDriven +
 						(shaderDriven === 1 ? ' shader was' : ' shaders were') +
 						' not exported (' + shaderSlots + ' on material slot' + (shaderSlots === 1 ? '' : 's') +
-						') — glTF has no node shaders, so each slot carries its plain material. Save a .tpscene to keep them.'
+						'). GlTF has no node shaders, so each slot carries its plain material. Save a .tpscene to keep them.'
 				);
 			else if (shaderDriven > 0)
 				showToast(
 					shaderDriven === 1
-						? 'One object’s shader graph was not exported — glTF has no node shaders, so it carries the plain material. Save a .tpscene to keep it.'
-						: shaderDriven + ' shader graphs were not exported — glTF has no node shaders, so objects carry their plain materials. Save a .tpscene to keep them.'
+						? 'One object’s shader graph was not exported. GlTF has no node shaders, so it carries the plain material. Save a .tpscene to keep it.'
+						: shaderDriven + ' shader graphs were not exported. GlTF has no node shaders, so objects carry their plain materials. Save a .tpscene to keep them.'
 				);
 		},
 		function (error) {
@@ -465,7 +465,7 @@ export function save(format) {
 	// downstream — the same honesty as the Quest preset's note about look animation.
 	// .tpscene (above) and sessions carry it; only this path cannot.
 	if (get(scenePost).effects.length)
-		showToast('Note: the scene look (post-processing) is not part of a GLTF file — save a Scene (.tpscene) to keep it.');
+		showToast('Note: the scene look (post-processing) is not part of a GLTF file. Save a Scene (.tpscene) to keep it.');
 	// B1.2: GLTF exports the SELECTION (it used to export the whole scene). No
 	// selection -> warn + offer the whole scene. JSON keeps its whole-scene behavior.
 	if (String(format).toLowerCase() === 'gltf') {
@@ -554,10 +554,10 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 	// 33 P2: nothing autoplays any more (registerAnimatedImport); say what does play it
 	showToast(
 		root.userData.behavior
-			? 'Placed "' + root.name + '" — it opens with a click in Interact or Play'
+			? 'Placed "' + root.name + '". It opens with a click in Interact or Play'
 			: result.animations.length
-				? 'Animated model: ' + result.animations.length + ' clip(s) — play them from the Animation panel'
-				: 'Rigged character — Inspector ▸ Character ▸ Apply clip…, or drop an animation clip (.tpanim) on it'
+				? 'Animated model: ' + result.animations.length + ' clip(s): play them from the Animation panel'
+				: 'Rigged character: Inspector ▸ Character ▸ Apply clip…, or drop an animation clip (.tpanim) on it'
 	);
 }
 
@@ -623,7 +623,7 @@ export function importGeneratedGlb(buffer, opts = {}) {
 							note: animated ? ANIMATED_NOTE : undefined
 						});
 						if (answer !== 'load' && answer !== 'reduce') {
-							reject(new Error('Import cancelled — the model is above this device\'s budget'));
+							reject(new Error('Import cancelled: the model is above this device\'s budget'));
 							return;
 						}
 						if (opts.provenance) {
@@ -642,7 +642,7 @@ export function importGeneratedGlb(buffer, opts = {}) {
 								reductionPlan(verdictFor(root))
 							);
 							if (placed) resolve(placed);
-							else reject(new Error('The reduction failed — nothing was imported'));
+							else reject(new Error('The reduction failed: nothing was imported'));
 							return;
 						}
 						if (result.animations?.length > 0 || hasSkin(root)) {
@@ -753,7 +753,7 @@ async function applyObjMaterials(loader, objFile, extras) {
 		return { applied: true, dropped, maps };
 	} catch (error) {
 		console.error('Could not read the .mtl material library', error);
-		showToast('Could not read ' + (mtl?.name ?? '.mtl') + ' — importing the mesh without materials');
+		showToast('Could not read ' + (mtl?.name ?? '.mtl') + '. Importing the mesh without materials');
 		return none;
 	}
 }
@@ -821,7 +821,7 @@ export function importModelFiles(list) {
 		importFile(file, file.name.replace(MODEL_EXT, ''), undefined, undefined, companions)
 	);
 	if (!models.length && !splats.length && companions.length)
-		showToast('Select the model file too — a .mtl or texture cannot be imported on its own');
+		showToast('Select the model file too. A .mtl or texture cannot be imported on its own');
 	if (skipped.length) showToast('Unsupported: ' + skipped.join(', '));
 	return { models: models.length, companions: companions.length, skipped };
 }
@@ -853,9 +853,9 @@ export async function parseModelFile(file, extension, extras) {
 		// stamp BEFORE addImported — that call is what replicates the object
 		stampImportedTextures(object, maps);
 		if (!applied && hasMtlReference(text))
-			notes.push('This .obj references a .mtl — pick both files together to import its materials');
+			notes.push('This .obj references a .mtl. Pick both files together to import its materials');
 		else if (dropped)
-			notes.push(dropped + ' texture(s) named by the .mtl were not included — add the image files to see them');
+			notes.push(dropped + ' texture(s) named by the .mtl were not included. Add the image files to see them');
 		return { root: object, animated: null, notes };
 	}
 	if (extension === 'stl') {
@@ -965,7 +965,7 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		parsed = await parseModelFile(file, extension, extras);
 	} catch (error) {
 		console.error('Error importing file:', error);
-		showToast('Could not import ' + (name ?? file.name ?? 'file') + ' — the file may be corrupt or an unsupported version');
+		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');
 		return null;
 	}
 	const label = defaultImportName(extension, name);
@@ -1054,7 +1054,7 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		return parsed.root.uuid;
 	} catch (error) {
 		console.error('Error importing file:', error);
-		showToast('Could not import ' + (name ?? file.name ?? 'file') + ' — the file may be corrupt or an unsupported version');
+		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');
 		return null;
 	}
 }
@@ -1120,7 +1120,7 @@ export function reductionSummary(name, report, stillOver) {
 		bits.push(report.skipped.length + ' mesh' + (report.skipped.length === 1 ? '' : 'es') + ' left as ' + (report.skipped.length === 1 ? 'it was' : 'they were') + ' (' + report.skipped[0].why + ')');
 	return (
 		'Reduced "' + name + '": ' + (bits.join('; ') || 'nothing needed reducing') +
-		(stillOver ? ' — still above what this device is recommended to hold.' : '.')
+		(stillOver ? ', still above what this device is recommended to hold.' : '.')
 	);
 }
 
@@ -1148,7 +1148,7 @@ async function placeReduced(parsed, source, label, position, plan) {
 	} catch (error) {
 		dismissToastById(progressId);
 		console.error('Could not reduce the model:', error);
-		showToast('Could not reduce "' + label + '" — nothing was imported. Import it again and choose Load anyway to keep the original.');
+		showToast('Could not reduce "' + label + '". Nothing was imported. Import it again and choose Load anyway to keep the original.');
 		disposeParsed(parsed.root);
 		return null;
 	}
@@ -1271,7 +1271,7 @@ registerHistoryKind('importswap', applyImportSwap);
 export async function restoreOriginalImport(uuid, opts = {}) {
 	const source = originalOf(uuid);
 	if (!source) {
-		showToast('The original file is no longer held — import it again to use it.');
+		showToast('The original file is no longer held. Import it again to use it.');
 		return false;
 	}
 	/** @type {any} */
@@ -1289,8 +1289,8 @@ export async function restoreOriginalImport(uuid, opts = {}) {
 	for (const note of parsed.notes) showToast(note);
 	showToast(
 		opts.label
-			? 'Placed the original "' + source.name + '" — Ctrl+Z to go back'
-			: 'Restored the original "' + source.name + '" — Ctrl+Z to go back to the reduced one'
+			? 'Placed the original "' + source.name + '". Ctrl+Z to go back'
+			: 'Restored the original "' + source.name + '". Ctrl+Z to go back to the reduced one'
 	);
 	return true;
 }
@@ -1308,7 +1308,7 @@ function swapInFresh(uuid, fresh, strip, label) {
 		return false;
 	}
 	if (!fresh) {
-		showToast('An animated model cannot be swapped in place — import it again instead.');
+		showToast('An animated model cannot be swapped in place. Import it again instead.');
 		return false;
 	}
 	// IDENTITY: the root keeps its uuid (flows, notes, joints and selection are keyed by

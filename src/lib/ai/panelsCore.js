@@ -15,7 +15,7 @@
 // never matched by substring, so "Profiler" is not "profile", "Statistics" opens and "Scene settings" is
 // Configure Scene (scene content, not app settings).
 
-import { aiPanels } from '../windows/windowTable.js';
+import { aiPanels } from '../windows/windowAiText.js';
 
 /**
  * @typedef {'toggle' | 'hosted' | 'inspector' | 'scene' | 'chat' | 'debugger' | 'dialog'} PanelVia

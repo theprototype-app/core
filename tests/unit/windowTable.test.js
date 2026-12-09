@@ -3,7 +3,8 @@
 // hold these keys), and checks that every row is bound to an open state somewhere.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { WINDOWS, WINDOW_BY_KEY, PHONE_TABS, AI_ORDER, keysWith, aiPanels } from '../../src/lib/windows/windowTable.js';
+import { WINDOWS, WINDOW_BY_KEY, PHONE_TABS, keysWith } from '../../src/lib/windows/windowTable.js';
+import { AI_TEXT, AI_ORDER, aiPanels } from '../../src/lib/windows/windowAiText.js';
 import { PANELS, BLOCKED, panelOf, blockedReason } from '../../src/lib/ai/panelsCore.js';
 
 const src = (/** @type {string} */ f) => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8');
@@ -41,6 +42,10 @@ describe('window table (EDIT-07)', () => {
 		expect(PANELS.find((p) => p.id === 'assistant')?.key).toBe('chat');
 		expect(PANELS.find((p) => p.id === 'flow')?.title).toBe('Flow editor');
 		expect(aiPanels().length).toBe(PANELS.length);
+		// the words are kept beside the table (off the boot): one entry per AI id, none without a row
+		expect(Object.keys(AI_TEXT).sort()).toEqual(WINDOWS.flatMap((w) => (w.ai ?? []).map((a) => a.id)).sort());
+		for (const p of PANELS) expect(p.description, p.id).toBeTruthy();
+		expect(src('lib/windows/windowTable.js')).not.toMatch(/description:|aliases:/);
 	});
 
 	it('the tiers: editing windows free; what sends out, replaces, installs or deletes is prepare-only; the rest unnamed', () => {

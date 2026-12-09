@@ -194,13 +194,28 @@ h.run(async () => {
 	const bar = page.locator('#restore-windows-open');
 	await bar.waitFor({ timeout: 10000 });
 	h.check((await bar.innerText()).includes(`Open ${saved.windows.length} windows`), 'the restore bar offers "Open N windows" (' + (await bar.innerText()) + ')');
-	await popupFrom(page, () => bar.click()).catch(async (e) => {
-		// which step did not happen: the press, the click, the app's open, or the browser's window
-		console.log('  no window after the click: events ' + JSON.stringify(await page.evaluate(() => window.__openLog)) + ', bar "' + (await bar.innerText().catch(() => 'gone')) + '"');
-		throw e;
-	});
+	// A click the page never received is not the app's answer. In 6 of 12 solo runs on the remote GPU browser the
+	// first click after the pop-ups closed resolved while the page (visible, focused) saw no pointerdown and no click
+	// at its window capture listeners, which no app code can swallow. So: a click that reaches no listener within 3 s
+	// is sent once more, and says so; a click that DID arrive and opened no window is still red.
+	const clickSeen = async () => {
+		const before = await page.evaluate(() => window.__openLog.length);
+		await bar.click();
+		const arrived = () => page.evaluate((n) => window.__openLog.length > n, before);
+		for (let i = 0; i < 15 && !(await arrived()); i++) await page.waitForTimeout(200);
+		if (await arrived()) return;
+		console.log('  the click reached no listener on the page (input lost before the page): clicking once more');
+		await bar.click();
+	};
+	const openOne = () =>
+		popupFrom(page, clickSeen).catch(async (e) => {
+			// which step did not happen: the press, the click, the app's open, or the browser's window
+			console.log('  no window after the click: events ' + JSON.stringify(await page.evaluate(() => window.__openLog)) + ', bar "' + (await bar.innerText().catch(() => 'gone')) + '"');
+			throw e;
+		});
+	await openOne();
 	h.check((await bar.innerText()).includes(`Open window 2 of ${saved.windows.length}`), 'a click opens ONE window, then "Open window 2 of N" (' + (await bar.innerText()) + ')');
-	await popupFrom(page, () => bar.click());
+	await openOne();
 	await h.eventually(() => page.locator('#restore-windows-bar').count(), (n) => n === 0, 'the last click opens the last window and the bar goes', 10000);
 	await S(page, () => (window.open = window.__realOpen));
 

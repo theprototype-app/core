@@ -19,7 +19,7 @@ import effects from './families/effects.js';
 import music from './families/music.js';
 import { buildRegistry, registryErrors } from './registry.js';
 import { REFERENCE_TYPES } from './referenceShape.js';
-import { CORE_NODE_VERSIONS } from './nodeVersions.js';
+import { CORE_NODE_VERSIONS, definitionVersion, liveDefinitionOf } from './nodeVersions.js';
 
 /** @type {import('./registry.js').NodeFamily[]} */
 export const NODE_FAMILIES = [
@@ -122,14 +122,14 @@ export function coreReferenceTypes() {
  * that is above 1 (absent = 1, so today every node saves unchanged). A node that already carries `v` keeps
  * it: it says what the node was MADE with. Mutates and returns the serialized copies.
  * @template {Record<string, {nodes?: any[]}>} G
- * @param {G} graphs @param {(type: string) => number} [versionOf]
+ * @param {G} graphs @param {(type: string, node?: any) => number} [versionOf] core by type, else a custom or module definition's (FORM-23)
  * @returns {G}
  */
-export function stampNodeVersions(graphs, versionOf = (type) => /** @type {any} */ (nodeDef(type))?.v ?? 1) {
+export function stampNodeVersions(graphs, versionOf = (type, node) => /** @type {any} */ (nodeDef(type))?.v ?? definitionVersion(liveDefinitionOf(node))) {
 	for (const g of Object.values(graphs ?? {}))
 		for (const n of g?.nodes ?? []) {
 			if (!n || n.v !== undefined) continue;
-			const v = versionOf(n.type);
+			const v = versionOf(n.type, n);
 			if (Number.isInteger(v) && v > 1) n.v = v;
 		}
 	return graphs;

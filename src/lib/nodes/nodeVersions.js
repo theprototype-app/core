@@ -149,6 +149,9 @@ export function upgradeGraphNodes(graphs, definitionOf) {
 	return out ?? graphs;
 }
 
+/** @type {Map<string, NodeVersioned>} FORM-23: `type`, or `def:<defId>` for a custom definition (noted below) */
+const EXTRA_NODE_VERSIONS = new Map();
+
 /** the type of a custom ("Node designer") node instance; its definition is `nodeDefs[i]`, found by `data.defId` */
 const CUSTOM_NODE = 'customnode';
 
@@ -161,8 +164,14 @@ const CUSTOM_NODE = 'customnode';
 export function payloadDefinitionOf(payload) {
 	const custom = new Map((Array.isArray(payload?.nodeDefs) ? payload.nodeDefs : []).filter((/** @type {any} */ d) => d && typeof d.id === 'string').map((/** @type {any} */ d) => [d.id, d]));
 	return (node) => {
-		if (node.type === CUSTOM_NODE) return custom.get(node.data?.defId) ?? null;
-		return Object.hasOwn(CORE_NODE_VERSIONS, node.type) ? CORE_NODE_VERSIONS[node.type] : null;
+		if (node.type === CUSTOM_NODE) {
+			const def = custom.get(node.data?.defId);
+			// the file's definition says the version; the steps (if a module shipped it) are the noted ones
+			return def ? { v: def.v, upgrade: EXTRA_NODE_VERSIONS.get(versionKeyOf(node))?.upgrade } : null;
+		}
+		if (Object.hasOwn(CORE_NODE_VERSIONS, node.type)) return CORE_NODE_VERSIONS[node.type];
+		// a module type that registered before this file was opened (FORM-23)
+		return EXTRA_NODE_VERSIONS.get(String(node.type)) ?? null;
 	};
 }
 
@@ -177,4 +186,79 @@ export function upgradePayloadNodes(payload) {
 	const nodes = upgradeNodeList(payload.nodes, definitionOf);
 	if (graphs === payload.graphs && nodes === payload.nodes) return payload;
 	return { ...payload, ...(graphs !== payload.graphs ? { graphs } : {}), ...(nodes !== payload.nodes ? { nodes } : {}) };
+}
+
+// --- FORM-23: the two node sources outside core -------------------------------------------------
+// A custom ("Node designer") definition is JSON: it carries `v` (absent = 1) and no steps of its
+// own. A module's node type, and a definition a module ships, may carry `v` + `upgrade` (code).
+// Both are known only after the door (modules load later), so they are noted here and their chains
+// run on the live graphs when they register (flowStore.upgradeLiveNodes).
+
+
+/** the key a node's definition is noted under @param {any} node @returns {string} */
+export function versionKeyOf(node) {
+	return node?.type === CUSTOM_NODE ? 'def:' + String(node.data?.defId ?? '') : String(node?.type ?? '');
+}
+
+/** the key of a custom definition @param {string} defId */
+export function defVersionKey(defId) {
+	return 'def:' + defId;
+}
+
+/** a definition's saved `v`, or undefined when it is 1 or unreadable (so files do not grow) @param {any} v @returns {number | undefined} */
+export function cleanDefinitionV(v) {
+	return Number.isInteger(v) && v > 1 && v <= MAX_NODE_VERSION ? v : undefined;
+}
+
+/** what is wrong with a `v` + `upgrade` pair (empty = whole): the rule core definitions are held to @param {string} name @param {any} def @returns {string[]} */
+export function versionChainErrors(name, def) {
+	const errors = [];
+	const v = def?.v;
+	if (v !== undefined && !(Number.isInteger(v) && v >= 1 && v <= MAX_NODE_VERSION)) return [`${name}: v must be a whole number from 1 to ${MAX_NODE_VERSION}`];
+	const target = v ?? 1;
+	if (def?.upgrade !== undefined && (!def.upgrade || typeof def.upgrade !== 'object')) return [`${name}: upgrade must be an object of steps`];
+	for (let from = 1; from < target; from++) if (typeof def?.upgrade?.[from] !== 'function') errors.push(`${name}: v ${target} needs upgrade[${from}]`);
+	for (const k of Object.keys(def?.upgrade ?? {})) if (!(Number.isInteger(+k) && +k >= 1 && +k < target)) errors.push(`${name}: upgrade[${k}] is not a step below v ${target}`);
+	return errors;
+}
+
+/**
+ * Note (or forget, with null) the version of a node source outside core. Fields merge: a custom
+ * definition's `v` comes from its JSON, its steps (if a module shipped it) from the module.
+ * A core type is never overridden. @param {string} key @param {NodeVersioned | null} def
+ */
+export function noteNodeVersion(key, def) {
+	if (Object.hasOwn(CORE_NODE_VERSIONS, key)) return;
+	if (!def) return void EXTRA_NODE_VERSIONS.delete(key);
+	const merged = { ...EXTRA_NODE_VERSIONS.get(key), ...def };
+	if (definitionVersion(merged) <= 1 && !merged.upgrade) EXTRA_NODE_VERSIONS.delete(key);
+	else EXTRA_NODE_VERSIONS.set(key, merged);
+}
+
+/** who answers for a LIVE node: core by type, else what was noted @param {any} node @returns {NodeVersioned | null} */
+export function liveDefinitionOf(node) {
+	if (!node || typeof node !== 'object') return null;
+	if (node.type !== CUSTOM_NODE && Object.hasOwn(CORE_NODE_VERSIONS, node.type)) return CORE_NODE_VERSIONS[node.type];
+	return EXTRA_NODE_VERSIONS.get(versionKeyOf(node)) ?? null;
+}
+
+/** was this live node made with a newer version of its definition than this page has? @param {any} node */
+export function liveNodeIsNewer(node) {
+	return nodeIsNewer(node, liveDefinitionOf(node));
+}
+
+/** @type {Set<string>} keys whose chain already ran over the live graphs on this page */
+const RAN_LIVE = new Set();
+
+/** the keys of `keys` whose chain has not run over the live graphs yet; marks them run (a module that registers twice does not upgrade twice) @param {string[]} keys @returns {string[]} */
+export function takeLiveRuns(keys) {
+	const fresh = keys.filter((k) => !RAN_LIVE.has(k) && EXTRA_NODE_VERSIONS.has(k));
+	fresh.forEach((k) => RAN_LIVE.add(k));
+	return fresh;
+}
+
+/** tests only */
+export function resetNotedVersionsForTest() {
+	EXTRA_NODE_VERSIONS.clear();
+	RAN_LIVE.clear();
 }

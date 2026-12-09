@@ -1,6 +1,6 @@
 <script>
 	import { nodeDesignerOpen } from '../../stores/flowStore';
-	import { saveNodeDef, deleteNodeDef } from '$lib/customNodes';
+	import { saveNodeDef, deleteNodeDef, findNodeDef } from '$lib/customNodes';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import CodeEditor from './CodeEditor.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -55,7 +55,9 @@
 						? { key: p.key.trim(), kind: 'select', options: (p.optionsText ?? (p.options ?? []).join(',')).split(',').map((s) => s.trim()).filter(Boolean) }
 						: { key: p.key.trim(), kind: 'range', min: +p.min || 0, max: +p.max || 10, step: +p.step || 0.1 }
 				),
-			code: code
+			code: code,
+			// FORM-23: an edit keeps the definition's version (a module may have shipped v2)
+			...(editingId && findNodeDef(editingId)?.v ? { v: findNodeDef(editingId).v } : {})
 		});
 		nodeDesignerOpen.set(null);
 	}

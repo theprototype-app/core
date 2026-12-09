@@ -3,6 +3,7 @@ import { safeStorage } from '../lib/safeStorage';
 import { loadFlowViews } from '../lib/flowView';
 import { objectsGroup } from './sceneStore';
 import { cleanFlowNode, cleanFlowEdge } from '../lib/flowClean.js';
+import { upgradeGraphNodes, liveDefinitionOf, versionKeyOf, takeLiveRuns } from '../lib/nodes/nodeVersions.js';
 // 102b-flows: the selector's boot half rides in THIS module's chunk (it is ~0.8 KB; as a chunk of its own
 // its name joined every lazy import's preload list, ~20 B in each of a hundred boot chunks)
 export { resolveTargets } from '../lib/selectorPick.js';
@@ -341,3 +342,22 @@ export const scriptErrors = writable({});
 // error: the node keeps running its last good code). Beside scriptErrors, set by codeWorkspace.
 /** @type {import('svelte/store').Writable<Record<string, string>>} */
 export const scriptFileErrors = writable({});
+
+/**
+ * FORM-23: a module's node types (and the definitions it ships) are known only after the door, so
+ * their steps run here, over every live graph, the first time they register on this page. Local and
+ * unrecorded, like the door: every peer with the module takes the same steps from the same data.
+ * @param {string[]} keys `type`, or `def:<defId>` (nodeVersions.versionKeyOf) @returns {number} nodes changed
+ */
+export function upgradeLiveNodes(keys) {
+	const want = new Set(takeLiveRuns(keys));
+	if (!want.size) return 0;
+	const all = get(flowGraphs);
+	const next = upgradeGraphNodes(all, (node) => (want.has(versionKeyOf(node)) ? liveDefinitionOf(node) : null));
+	if (next === all) return 0;
+	let changed = 0;
+	for (const [id, g] of Object.entries(next)) if (g !== all[id]) changed += g.nodes.filter((/** @type {any} */ n, /** @type {number} */ i) => n !== all[id].nodes[i]).length;
+	flowGraphs.set(next);
+	pushViewFromGraph(get(activeGraphId));
+	return changed;
+}

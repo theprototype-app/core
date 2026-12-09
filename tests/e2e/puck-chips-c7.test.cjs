@@ -613,6 +613,9 @@ h.run(async () => {
 		const box2 = await newBox(page, [0, 0.5, 0]);
 		await page.evaluate(() => window.__tp.test.v1.objectActions.selectObject(null)).catch(() => {});
 		await select(page, box2);
+		await page.waitForTimeout(1200);
+		await closeMenu(); // C5.3 above can leave its menu open (its row tap is unreliable on the Mac slots)
+		await page.waitForTimeout(300);
 		const yOf = () => page.evaluate(async (u) => (await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u)?.position.y, box2);
 		const objectRows = () => page.evaluate(async (u) => (await window.__tp.test.v1.objectMenu).buildObjectMenuItems(u).map((i) => i.label).filter(Boolean), box2);
 		const setHold = (v) => page.evaluate(async (x) => (await window.__tp.test.v1.gizmoPrefs).gizmoHoldOpens.set(x), v);

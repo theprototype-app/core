@@ -202,10 +202,12 @@ export function deviceClassOf(d) {
 /**
  * Where a page is served: the production host, a preview deployment or a developer's machine.
  * Staff look at production by default; previews are counted apart so a release candidate's
- * errors never read as the live app's. Pure.
- * @param {string} hostname @returns {'prod' | 'preview' | 'dev'}
+ * errors never read as the live app's. A browser driven by automation (`navigator.webdriver`)
+ * is a test run wherever it is pointed, the production host included: 'dev'. Pure.
+ * @param {string} hostname @param {boolean} [automated] @returns {'prod' | 'preview' | 'dev'}
  */
-export function envOf(hostname) {
+export function envOf(hostname, automated) {
+	if (automated === true) return 'dev';
 	const h = String(hostname || '').toLowerCase();
 	if (h === 'theprototype.app' || h === 'www.theprototype.app' || h === 'theprototype.pages.dev') return 'prod';
 	if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.local') || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return 'dev';

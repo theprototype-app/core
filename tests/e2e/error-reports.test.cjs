@@ -96,7 +96,9 @@ h.run(async () => {
 	// ================================================================ B. an endpoint
 	{
 		requests = [];
-		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK } });
+		// a person's browser: Playwright's own says `navigator.webdriver`, which reports as 'dev' (section E)
+		const person = () => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });
+		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK }, init: person });
 		const page = B.page;
 		await mock(B.ctx);
 		await openSettings(page, 'privacy');
@@ -204,6 +206,17 @@ h.run(async () => {
 		});
 		h.check((await page.evaluate(() => sessionStorage.getItem('tp.errorReports.alive'))) === null, 'D3 a clean unload (pagehide) clears the flag');
 		await h.closePeer(D);
+	}
+
+	// ================================================================ E. a driven browser
+	{
+		requests = [];
+		const E = await h.setupPage(browser, 'E', { storage: { 'errorReports:url': MOCK } });
+		await mock(E.ctx);
+		await throwUncaught(E.page, 'e2e: link down');
+		await waitRequests(E.page, 1);
+		h.check(requests[0]?.body?.env === 'dev', `E1 an error from an automated browser on the production host is filed as dev (${requests[0]?.body?.env})`);
+		await h.closePeer(E);
 	}
 
 	await h.finish(browser);

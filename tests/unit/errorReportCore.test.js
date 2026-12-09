@@ -99,6 +99,10 @@ describe('browserOf / deviceClassOf / envOf', () => {
 	});
 	it('tells production from previews and dev', () => {
 		expect(envOf('theprototype.app')).toBe('prod');
+		// a test run through a tunnel to the production host is not a person's error
+		expect(envOf('theprototype.app', true)).toBe('dev');
+		expect(envOf('preview-1-39.theprototype.pages.dev', true)).toBe('dev');
+		expect(envOf('theprototype.app', false)).toBe('prod');
 		expect(envOf('theprototype.pages.dev')).toBe('prod');
 		expect(envOf('preview-1-39.theprototype.pages.dev')).toBe('preview');
 		expect(envOf('localhost')).toBe('dev');

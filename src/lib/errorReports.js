@@ -145,7 +145,7 @@ function staticContext() {
 		device: deviceClassOf({ ua, coarse, minSide }),
 		browser,
 		os,
-		env: envOf(typeof location !== 'undefined' ? location.hostname : '')
+		env: envOf(typeof location !== 'undefined' ? location.hostname : '', nav.webdriver === true)
 	};
 }
 

@@ -70,11 +70,44 @@ export const DIALOGS = {
 		const m = await import('../storageUsage.js');
 		return flag(m.storageModalOpen, m.openStorageModal);
 	},
+	// Publish / Export: `show {action: "panel"}` hands an open to the Publish path (showMore.publishAction: the stamped
+	// draft, its own not-now rules). This open is what Back uses to put a closed form back, and it holds the form's
+	// buttons as that path does
 	publish: async () => {
 		const m = await import('../export/exportStores.js');
-		return flag(m.publishExportOpen, () => m.openPublishExport());
+		return flag(m.publishExportOpen, () => {
+			m.publishPressHold.set(Date.now() + m.PUBLISH_PRESS_HOLD_MS);
+			m.openPublishExport();
+		});
 	}
 };
+
+/** how long the person's presses wait after an app opened a prepare-only window (the Publish form's own figure) */
+export const PREPARE_HOLD_MS = 1500;
+let holdUntil = 0;
+let holdOn = false;
+/** @param {Event} e */
+function swallow(e) {
+	if (Date.now() >= holdUntil) return;
+	if (e.type === 'keydown' && !['Enter', ' ', 'Spacebar'].includes(/** @type {KeyboardEvent} */ (e).key)) return;
+	e.stopPropagation();
+	e.preventDefault();
+}
+/**
+ * THE PREPARE HOLD: a window an app opened must not land under a press the person had already started. For
+ * PREPARE_HOLD_MS after the open, no pointer press and no Enter / Space reaches the app (typing does); then the
+ * buttons are the person's. Returns the time the hold ends.
+ */
+export function holdPresses(ms = PREPARE_HOLD_MS) {
+	holdUntil = Math.max(holdUntil, Date.now() + ms);
+	if (!holdOn && typeof window !== 'undefined') {
+		holdOn = true;
+		for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'keydown']) window.addEventListener(t, swallow, { capture: true, passive: false });
+	}
+	return holdUntil;
+}
+/** is the prepare hold on now (debug hooks and tests) */
+export const pressesHeld = () => Date.now() < holdUntil;
 
 /** the dialog behind a `via: 'dialog'` panel @param {PanelDef} p @returns {Promise<Dialog>} */
 async function dialogOf(p) {
@@ -116,7 +149,14 @@ async function mods() {
 
 /** where one panel is open @param {PanelDef} p @param {Mods} m @returns {Promise<Where>} */
 async function whereOf(p, m) {
-	if (p.via === 'dialog') return (await dialogOf(p)).isOpen() ? 'dialog' : null;
+	if (p.via === 'dialog') {
+		// a dialog whose module cannot load (offline, a stale chunk) is not open: the read of every panel goes on
+		try {
+			return (await dialogOf(p)).isOpen() ? 'dialog' : null;
+		} catch {
+			return null;
+		}
+	}
 	if (p.via === 'debugger') {
 		const { debugOpen } = await import('../flowDebug');
 		if (!get(debugOpen)) return null;
@@ -323,7 +363,10 @@ export async function customPanelOf(name) {
 
 /** open a panel where it lives (or brings it forward when it is open) @param {PanelDef} p */
 export async function openPanel(p) {
-	if (p.via === 'dialog') return (await dialogOf(p)).open();
+	if (p.via === 'dialog') {
+		if (p.tier === 'prepare') holdPresses(); // before the window is on screen
+		return (await dialogOf(p)).open();
+	}
 	if (p.via === 'inspector') return showSidebar('properties', { focus: true });
 	const { focusWindow } = await import('../dockMenu');
 	if (p.via === 'scene') {

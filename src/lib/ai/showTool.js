@@ -477,6 +477,16 @@ async function panelAction(args, by) {
 			return fail(label + ' is a dialog over the app: it opens and closes (state: open, close, focus, toggle). It does not dock, move, maximize or pop out.');
 		const whyNot = state === 'close' ? '' : await P.dialogWhyNot(p);
 		if (whyNot) return fail(whyNot + '. Nothing was opened.');
+		const opening = state !== 'close' && !(await P.readPanel(id))?.open;
+		// Publish / Export has ONE prepared path (102b: the stamped draft, the form's press hold, its own not-now rules)
+		if (id === 'publish' && opening) {
+			const M = await import('./showMore.js');
+			const pctx = { by, fail, line, push, inVR };
+			return (await M.publishNotNow({}, pctx)) ?? { panel: label, prepareOnly: true, ...(await M.publishAction({}, pctx)) };
+		}
+		// a prepare-only window never opens over a dialog the person is already in
+		if (p.tier === 'prepare' && opening && get((await import('../../stores/appStore')).anyModalOpen))
+			return fail('a dialog is open on the person\'s screen: ask them to close it first. Nothing was opened.', { busy: true, retryAfter: 5 });
 	}
 	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click
 	if ((p.via === 'inspector' || p.via === 'scene') && (args.section !== undefined || args.filter !== undefined))

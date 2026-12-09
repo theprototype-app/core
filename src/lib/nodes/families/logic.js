@@ -429,7 +429,8 @@ export default {
 			sockets: { out: 'boolean', in: { a: 'object', b: 'object' } },
 			card: 'ObjectPairNode',
 			eval(node, { input, d, ctx }, rt) {
-				const pa = rt.pointOf(input('a', d.a), ctx);
+				// an unwired `a` in an object's own graph means that object (the effect nodes' rule); the scene graph has none
+				const pa = rt.pointOf(input('a', d.a) || rt.implicitOwnerOf(node), ctx);
 				// 78 F10: `to: player` measures to THIS peer's player — its body (feet..eye, the reach
 				// rule), so a pad on the floor is near a standing player. LOCAL by design: each peer
 				// reads its own player (the gamepadaxis rule); a SHARED reaction goes through On Enter.

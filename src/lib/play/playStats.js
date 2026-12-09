@@ -12,7 +12,7 @@
 // Settings ▸ Privacy ▸ "Count my visits anonymously" is off (the same switch as the usage counts),
 // or under test (`debugStores`) unless `playStatsUnderTest` is 'true'.
 import { get } from 'svelte/store';
-import { safeStorage } from '../safeStorage';
+import { allowedUnderTest } from '../debugFlags';
 import { coarsePointer } from '../inputDevice';
 import { isLocked } from '../../stores/sceneStore';
 import { gameState } from '../gameState';
@@ -28,8 +28,7 @@ export function playStatsAllowed() {
 	if (nav.doNotTrack === '1' || nav.globalPrivacyControl === true) return false;
 	if (typeof window !== 'undefined' && /** @type {any} */ (window).doNotTrack === '1') return false;
 	if (!get(funnelOn)) return false;
-	if (!safeStorage.getItem('debugStores')) return true;
-	return safeStorage.getItem('playStatsUnderTest') === 'true';
+	return allowedUnderTest('playStatsUnderTest');
 }
 
 /** the level to report: the kit's current level (a Levels table), else the scene's own name */

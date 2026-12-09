@@ -100,6 +100,40 @@ export function menuPoseFromController(THREE_NS, controllerPos, controllerQuat) 
 	};
 }
 
+let _sideP, _sideQ, _sideLift;
+
+/**
+ * EDIT-17: place a VR side-menu (edit / snap) above the menu-hand controller; the one copy of
+ * what both menus' useTask did. Returns false when there is no live XR session or controller.
+ * @param {any} THREE_NS @param {any} renderer @param {number} index controllerIndexFor(hand)
+ * @param {any} group the menu group @param {string} id the window-pose id (editmenu / snapmenu)
+ * @param {(g: any, id: string, pose: any) => void} apply applyWindowPose
+ */
+export function placeSideMenu(THREE_NS, renderer, index, group, id, apply) {
+	if (!group || !renderer.xr.isPresenting || !renderer.xr.getSession() || index < 0) return false;
+	_sideP ??= new THREE_NS.Vector3();
+	_sideQ ??= new THREE_NS.Quaternion();
+	_sideLift ??= new THREE_NS.Vector3(0, 0.14, 0);
+	const controller = renderer.xr.getController(index);
+	controller.getWorldPosition(_sideP);
+	controller.getWorldQuaternion(_sideQ);
+	const pose = menuPoseFromController(THREE_NS, _sideP, _sideQ);
+	pose.position.add(_sideLift.clone().applyQuaternion(_sideQ));
+	apply(group, id, pose);
+	return true;
+}
+
+/** EDIT-17: the shared row colour of the VR side-menus (hover, active, danger, sub-row, plain) @param {{action: string, active?: boolean, danger?: boolean, sub?: boolean}} row @param {string | null | undefined} hovered */
+export function sideMenuRowColor(row, hovered) {
+	// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
+	if (hovered === row.action) return '#ff4000';
+	if (row.active) return '#2f81f7';
+	if (row.danger) return '#5a2a2a';
+	if (row.sub) return '#1f2530';
+	return '#2a2f38';
+	// tokens-ok-end
+}
+
 // play-diet-195: the registry + ring navigation live in a boot leaf; re-exported so every importer is unchanged
 import { registry, vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';
 export { vrMenuPressed, activeRing, ringVersion, pushRing, popRing, resetRings, registerVRMenuEntry, unregisterVRMenuEntry, ringEntries, findMenuEntry } from './vr/menuRegistry.js';

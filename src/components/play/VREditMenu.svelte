@@ -9,7 +9,7 @@
 	import { editingObject, vertexSelectionSize } from '$lib/meshEdit'
 	import { faceEditObject, faceEditOp, faceEditGranularity, faceEditMulti, faceEditSelectedTris } from '$lib/faceEditState'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { placeSideMenu, sideMenuRowColor } from '$lib/vrRadialMenu'
 	import { colliderEditObject } from '$lib/colliderEdit' // 36 X4
 	import { meshPathSelect } from '$lib/meshToolParams' // 99 K8
 
@@ -95,32 +95,12 @@
 	let panelH = $derived(0.024 + TAB_H + 0.008 + bodyRows * ROW_H + 0.02)
 	const AXES = ['W', 'H', 'D']
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.14, 0)
-
 	useTask(() => {
-		if (!group || !$vrEditMenuOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
-		applyWindowPose(group, 'editmenu', pose)
+		if (!$vrEditMenuOpen) return
+		placeSideMenu(THREE, renderer, controllerIndexFor($vrMenuHand), group, 'editmenu', applyWindowPose) // 194/210: by handedness, reorder-safe
 	})
 
-	function rowColor(row: Row) {
-		// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
-		if ($vrHovered === row.action) return '#ff4000'
-		if (row.active) return '#2f81f7'
-		if (row.danger) return '#5a2a2a'
-		return '#2a2f38'
-	}
-	// tokens-ok-end
+	const rowColor = (row: Row) => sideMenuRowColor(row, $vrHovered)
 	// tab bar geometry (horizontal)
 	const TAB_GAP = 0.004
 	let tabW = $derived((WIDTH - TAB_GAP * (modeTabs.length - 1)) / modeTabs.length)

@@ -15,7 +15,7 @@
 
 import { get } from 'svelte/store';
 import { tours, activeTour } from './index.js';
-import { safeStorage } from '../safeStorage';
+import { allowedUnderTest } from '../debugFlags';
 import { isVRMode, vrMenuOpen, editorMode } from '../../stores/sceneStore';
 import { bindingOf, bindingLabel, vrBindings } from '../vr/bindings.js';
 import { showToast } from '../../stores/appStore.js';
@@ -35,8 +35,7 @@ export function editorTourId() {
 
 /** may a tour start by itself on this page? (see the header: not under test unless asked) */
 export function autoStartAllowed() {
-	if (!safeStorage.getItem('debugStores')) return true;
-	return safeStorage.getItem('toursUnderTest') === 'true';
+	return allowedUnderTest('toursUnderTest');
 }
 
 // 36-vr plan 55: the buttons are REMAPPABLE, so every step names and lights the control its action is

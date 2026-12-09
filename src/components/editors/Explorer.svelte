@@ -12,6 +12,7 @@
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
 	import EmptyState from '../ui/EmptyState.svelte';
+	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { FILE_TEMPLATES, nameTakenBy } from '$lib/codeFilesCore.js';
 	import { isViewer } from '$lib/objectPermissions';
 	// Explorer (95, tree v2 in 106): dockable asset browser — real file-manager
@@ -9294,30 +9295,18 @@
 
 <!-- N6: pack attribution / license (raw HTML fragment, like the Library popup).
      Backdrop is a <button> so no div needs a click handler (a11y-clean). -->
-{#if packAttribModal}
-	<button
-		class="fixed inset-0 z-(--z-window) cursor-default bg-scrim"
-		aria-label="Close attribution"
-		onclick={() => (packAttribModal = false)}
-	></button>
-	<div
-		id="pack-attrib-modal"
-		class="ui-panel fixed left-1/2 top-1/2 z-(--z-window) max-h-[70vh] w-96 -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg p-4 text-sm"
-		style="z-index: calc(var(--z-window) + 1)"
-		use:minimalScroll
-	>
-		{#if packAttribLoading}
-			<div class="flex items-center gap-2 p-4 text-sm text-text-muted">
-				<Icon name="loader-circle" size={16} class="animate-spin" aria-hidden="true" /> Loading attribution…
-			</div>
-		{:else}
-			<div class="prose prose-invert prose-sm max-w-none" use:safeHtml={packAttribHtml}></div>
-		{/if}
-		<div class="mt-3 flex justify-end">
-			<button class="ui-button-quiet" onclick={() => (packAttribModal = false)}>Close</button>
+<ModalDialog bind:open={packAttribModal} modal width="sm" title="Attribution" id="pack-attrib-modal" bodyClass="text-sm">
+	{#if packAttribLoading}
+		<div class="flex items-center gap-2 p-4 text-sm text-text-muted">
+			<Icon name="loader-circle" size={16} class="animate-spin" aria-hidden="true" /> Loading attribution…
 		</div>
+	{:else}
+		<div class="prose prose-invert prose-sm max-w-none" use:safeHtml={packAttribHtml}></div>
+	{/if}
+	<div class="mt-3 flex justify-end">
+		<button class="ui-button-quiet" onclick={() => (packAttribModal = false)}>Close</button>
 	</div>
-{/if}
+</ModalDialog>
 
 <style>
 	/* 38 NOTES-38 #24 (design page): the Explorer's sidebar + header in the redesign tokens */

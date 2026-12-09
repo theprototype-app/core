@@ -132,7 +132,7 @@ export const SECTIONS = [
 		label: 'Import, export and saving',
 		keys: [
 			'import:settings', 'export:prefs', 'exportPreset', 'saveFormat', 'showGltfFormat', 'showJsonFormat', 'gltfBakeConstraints',
-			'tpsceneAssets', 'tpsceneFlow', 'tpscenePacks', 'saveManyLibraries', 'photo:prefs', 'recording:prefs', 'moment:quality',
+			'tpsceneAssets', 'tpsceneFlow', 'tpscenePacks', 'tpProjectChats', 'saveManyLibraries', 'photo:prefs', 'recording:prefs', 'moment:quality',
 			'moment:logo', 'moment:record', 'moment:lastSeconds', 'gallery:license', 'gallery:author', 'chat:keepSentPictures'
 		]
 	},
@@ -267,6 +267,7 @@ export const EXCLUDED = {
 	'prefab-folders-v1': 'data: prefabs',
 	'user-modules-v1': 'data: your modules',
 	tpProjectVersions: 'data: project versions',
+	tpProjectChatIds: 'data: chat ids of this device',
 	'project:manifest': 'data: project',
 	'underlays:v1': 'data: reference underlays',
 	'shared:appliedDeletes': 'data: sync bookkeeping',

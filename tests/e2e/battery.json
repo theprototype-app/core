@@ -561,6 +561,7 @@
 	},
 	"suites": {
 		"a11y-axe": 168,
+		"a11y-labels-axe": 120,
 		"a11y-reader": 64,
 		"a11y-scale": 192,
 		"add-flow-scene": 100,

@@ -1,5 +1,0 @@
-- **A menu on every chat in History**: in the chat window's History, each chat has a "..." button (right-click and long press open the same menu): Rename, Continue in new chat, Save to Explorer, Download as (Chat file .tpchat or Markdown .md) and Delete.
-- **Save to Explorer**: puts the chat into the scene's Chats folder as a chat file and shows "Saved to Chats folder" with a Show button that takes you to it. Saving the same chat again updates that file; it does not make a copy. A chat that already lives in the Chats folder offers "Show in Chats folder" instead.
-- **Assistant chats say where they live**: chats with the in-app assistant carry the line "Kept on this device only" in History, until you save one to the Explorer or download it.
-- **Rename sticks**: a chat you renamed keeps your title; later replies no longer re-title it.
-- Session logs of other scenes keep a single choice, Delete. The old bin button on History rows is now inside the menu.

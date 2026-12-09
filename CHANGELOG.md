@@ -6,6 +6,38 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.99.0 — A menu on every chat, chats in project files
+
+### Chat
+- **A menu on every chat in History**: in the chat window's History, each chat has a "..." button (right-click and long press open the same menu): Rename, Continue in new chat, Save to Explorer, Download as (Chat file .tpchat or Markdown .md) and Delete. The old bin button on History rows is now inside the menu; session logs of other scenes keep a single choice, Delete.
+- **Save to Explorer**: puts the chat into the scene's Chats folder as a chat file and shows "Saved to Chats folder" with a Show button that takes you to it. Saving the same chat again updates that file instead of making a copy. A chat that already lives in the Chats folder offers "Show in Chats folder".
+- **Assistant chats in a project file**: Save options has a new row under "A project (.tp) includes": "Assistant and agent chats" with None (the default), Pick and All. Chats kept on this device then travel in the .tp as chat files, and the file says how many it left out.
+- **Assistant chats say where they live**: chats with the in-app assistant carry the line "Kept on this device only" in History, until you save one to the Explorer or download it.
+- **Rename sticks**: a chat you renamed keeps your title; later replies no longer re-title it.
+- **Undo after Resend**: Retry, Resend and Edit & resend show an Undo button that puts the cut rows (and the saved chat) back.
+
+### Version history
+- **Restore no longer adds versions**: Restore now only loads the older version. Before, each restore added a row, and two restores could push two real versions out of the 10 that are kept. Unsaved changes are still checkpointed first; an untouched scene adds nothing. A new version appears when you change something and save.
+- **Pin is easier to find**: a labelled Pin / Unpin button, a "Pinned" badge on the row, and a "Pinned" filter in the header.
+
+### Animation
+- **Part animations survive a reload**: keys on a part of an imported animated model (a lid, a wheel, a door) are still there after you save the scene and open it again, and they now reach everyone in the session. Before, they were lost at the next open, also when the connected AI had made them.
+- A model inside a group keeps the clips made for its parts after save and open, and a downloaded .tpscene now carries those clip files.
+
+### Accessibility
+- **The main menu no longer greys its bottom row**: Settings and the version stay clear, and the scroll fade sits just above them, only while more rows are hidden below (and at the top once you have scrolled).
+- **Fields have names for a screen reader**: a setting's text, number and password boxes, the search and filter boxes (assets, objects, shortcuts, models, elements, nodes), the custom node parameter fields, the HUD value box and the settings backup passwords are announced by their label ("Host", "API key", "Search assets") instead of by their placeholder or nothing. Nothing looks different.
+- **Edit profile**: the picture is now a real button. Tab reaches it, Enter or Space opens the file chooser, and a screen reader announces "Choose a picture".
+- **Explorer**: files and folders you share now show a diamond, and ones shared by someone else a circle, so the two no longer differ by colour alone. Each also carries a spoken label.
+- **Assistant chat**: the action row under a message (Copy, Details, Raw, Retry) can be reached with the Tab key on a touch screen with a keyboard too.
+
+### Plainer wording
+- **Shorter, plainer text across the app**: menus, windows, toasts and tooltips were reread and rewritten without long dashes and asides. Two examples: an unexpected error now says "Unexpected error: (what happened). Copy diagnostics to report it." and a failed undo says "Could not undo" with the reason, or "Try again."
+
+### Fixes
+- **Proximity in an object's own graph**: with nothing wired into `a`, it now measures from that object (before, `to: player` was never true). Run inspection calls a value node a value node instead of asking it for an event source.
+- **Error reports**: errors from automated test browsers no longer count as production errors, and a report whose message says nothing now carries the error's name and the first place in the app it came from.
+
 ## 1.98.0 — Clearer words for the connected AI
 
 ### Agents and the connected AI

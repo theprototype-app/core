@@ -1440,7 +1440,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   real pieces (prev..end, start..now) because the naive interval between the two
   positions is the part NOT travelled — measured with the branch removed: the late
   marker never fired, the early one twice, and one in the MIDDLE spuriously.
-  F3 `ghostBase(uuid, object)` = a TRANSFORM-ONLY, read-only base for onion skin),
+  F3 `ghostBase(uuid, object)` = a TRANSFORM-ONLY, read-only base for onion skin.
+  199 (row M, #1044): a set on an INNER node of a re-parsed model carries `part`
+  (`partKeys.js`); `resolvePartSets` moves it onto the node after the model lands;
+  `animationsSnapshot` keeps it while the model stands; `sweepPartsModels` and the
+  clipAssets asset source walk the whole tree, so a model inside a group keeps its
+  parts' clips),
   `onionSkin` (17-E F6: faint SCENE-ROOT clones of the selected object at the keys
   either side of the playhead, the colliderHelpers/cameraHelpers pattern —
   `showOnionSkin` LOCAL pref, default OFF, per-frame `updateOnionSkin` from Scene's

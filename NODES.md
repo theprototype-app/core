@@ -153,7 +153,7 @@ node types and the design notes that used to be this page are in [`docs/nodes-au
 | Loop | `loop` | number | - | Sweeps a number from one value to another over time, repeating - a ready-made animation ramp. |
 | Timer | `timer` | number | `a` number | A delay line: outputs its input as it was a set number of seconds ago. |
 | Distance | `distance` | number | `a` object, `b` object | Measures the live distance between two things in the scene. |
-| Proximity | `proximity` | boolean | `a` object, `b` object | True while two things are within a radius of each other - a distance sensor with the threshold built in. Set to: player to measure from object a to YOUR player (each peer reads its own player). |
+| Proximity | `proximity` | boolean | `a` object, `b` object | True while two things are within a radius of each other - a distance sensor with the threshold built in. Set to: player to measure from object a to YOUR player (each peer reads its own player). Leave a unwired in an object's own graph to measure from that object. |
 | Look At | `lookat` | effect | `target` object | Keeps the connected object facing a target - another object or a fixed point - every frame. |
 | Set Color | `setcolor` | effect | `color` color | Paints the connected object's material with a color, re-applied every frame. |
 | Visibility | `visibility` | effect | `on` boolean | Shows or hides the connected object based on a boolean. |

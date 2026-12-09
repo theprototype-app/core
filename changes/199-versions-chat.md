@@ -1,3 +1,0 @@
-- Version history: Restore now only loads the older version. It no longer adds a new row (two restores used to push two real versions out of the keep-10 window). Unsaved changes are still checkpointed first; an untouched scene adds nothing. A new version appears when you change something and save.
-- Version history: Pin is easier to find: a labelled Pin / Unpin button, a "Pinned" badge on the row, and a "Pinned" filter in the header.
-- Assistant chat: Retry, Resend and Edit & resend show an Undo button that puts the cut rows (and the saved chat) back.

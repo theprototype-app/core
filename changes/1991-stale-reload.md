@@ -1,0 +1,1 @@
+- A tab left open across an update now reloads itself once when a new part of the app fails to load and nothing is unsaved. With unsaved changes it keeps the "A new version is ready" card, so nothing is lost.

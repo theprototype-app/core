@@ -130,7 +130,7 @@
   // 54i c: no WebGL 2 context at boot → this screen instead of the <Canvas> (and one report)
   import NoWebGLScreen from './components/NoWebGLScreen.svelte'
   import { probeWebGL2, reportNoWebGL } from '$lib/webglSupport.js'
-  import { installChunkReload } from '$lib/chunkReload.js'
+  import { installChunkReload, setReloadGuard } from '$lib/chunkReload.js'
   // 26-G: the frame-freeze half of Stage 4 (the context-loss half is the overlay above)
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte'
   import './lib/overloadGuard'
@@ -159,7 +159,7 @@
   import { startHudViewportDrag } from '$lib/hudViewportDrag'
   import { startPossess } from '$lib/possess'
   import { startHandModels } from '$lib/handModels'
-  import { startAutosave } from '$lib/autosave'
+  import { startAutosave, isDirty } from '$lib/autosave'
   import { startSceneAssets } from '$lib/sceneAssets'
   import { startNetworkQuality } from '$lib/networkQuality'
   import { startAudioDevices } from './lib/audioDevices'
@@ -256,6 +256,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   const webglOk = probeWebGL2()
   // 54i aa: one retry for a lazy chunk that failed to load, then "A new version is ready – Reload".
   // Before the markup too: the {#await import()} panels below start loading as it mounts.
+  setReloadGuard(isDirty)
   installChunkReload()
 
   // node graph animations keep running even when the flow drawer is closed

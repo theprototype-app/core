@@ -87,6 +87,8 @@ h.run(async () => {
 		// 80a-fix4-ui: framenavigated also fires for same-document URL changes (the hash), so a reload is judged by a
 		// mark on the window — a reload is a new window
 		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
+		// 1.99.1: a clean tab now reloads by itself ONCE; this scenario is the second time (see stale-auto-reload)
+		await page.evaluate(() => sessionStorage.setItem('tp-stale-auto-reload', '1'));
 		const sameWindow = () => page.evaluate(() => /** @type {any} */ (window).__staleChunkMark === true).catch(() => false);
 		await openProfiler(page);
 		const toast = h.toast(page, toastText).first();
@@ -148,6 +150,52 @@ h.run(async () => {
 		const staleToasts = await page.locator('.tp-toast', { hasText: 'A new version is ready' }).count();
 		h.check(d.retries === 1 && d.recovered === 1 && d.notices === 0 && staleToasts === 0, `B2 ...by the one retry, with no "new version" toast (${staleToasts} toasts, ${JSON.stringify(d)})`);
 		await h.closePeer(B);
+	}
+
+	// ============================================================ D. unsaved changes: today's toast, no reload
+	fs.renameSync(onDisk, bak);
+	try {
+		const D = await h.setupPage(browser, 'D', { context: { serviceWorkers: 'block' } });
+		const page = D.page;
+		// autosave writes the first change at once, so "unsaved" is made deterministic: the guard says a change is waiting
+		await page.evaluate(() => window.__tp.test.v1.chunkReload.setReloadGuard(() => true));
+		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
+		await openProfiler(page);
+		const toast = h.toast(page, toastText).first();
+		await toast.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+		h.check(await toast.isVisible().catch(() => false), `D1 unsaved change: the toast shows (${JSON.stringify(await dbg(page).catch(() => null))})`);
+		h.check(await page.evaluate(() => /** @type {any} */ (window).__staleChunkMark === true).catch(() => false), 'D2 and the page does not reload');
+		await h.closePeer(D);
+	} finally {
+		restore();
+	}
+
+	// ============================================================ C. 1.99.1 T99-5: a clean tab reloads by itself, once
+	fs.renameSync(onDisk, bak);
+	try {
+		const C = await h.setupPage(browser, 'C', { context: { serviceWorkers: 'block' } });
+		const page = C.page;
+		// an object, then an idle tab: autosave's 30 s debounce has written it, so nothing is unsaved
+		await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
+		await page.waitForTimeout(40000);
+		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
+		await openProfiler(page);
+		await page.waitForFunction(() => !(/** @type {any} */ (window).__staleChunkMark), null, { timeout: 15000 }).catch(() => {});
+		const reloaded = await page.evaluate(() => !(/** @type {any} */ (window).__staleChunkMark)).catch(() => false);
+		h.check(reloaded, `C1 nothing unsaved: the missing chunk reloads the page by itself (${JSON.stringify(reloaded ? null : await dbg(page).catch(() => null))})`);
+		h.check((await page.evaluate(() => sessionStorage.getItem('tp-stale-auto-reload')).catch(() => null)) === '1', 'C2 the once-per-session guard is set');
+		await page.waitForLoadState('load');
+		await h.answerRestore(C, 'dismiss');
+		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
+		// the chunk is still missing after the reload: the second failure keeps the toast and does not reload again
+		await openProfiler(page);
+		const toast = h.toast(page, toastText).first();
+		await toast.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+		h.check(await toast.isVisible().catch(() => false), 'C3 second time in the session: the toast shows');
+		h.check(await page.evaluate(() => /** @type {any} */ (window).__staleChunkMark === true).catch(() => false), 'C4 and the page does not reload again');
+		await h.closePeer(C);
+	} finally {
+		restore();
 	}
 
 	await h.finish(browser);

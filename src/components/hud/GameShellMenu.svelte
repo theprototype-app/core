@@ -367,7 +367,7 @@
 			aria-label={row.label + ': ' + codeLabel(now) + (waiting ? ', waiting for a press' : '. Press to change')}
 			aria-pressed={waiting}
 			onclick={() => (waiting ? stopCapture() : startCapture(kind, row.code))}
-			>{#if waiting}…{:else if kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} props={{ code: now, as: 'pad', raw: true }}>{#snippet pending()}{codeLabel(now)}{/snippet}</Lazy>{:else}{codeLabel(now)}{/if}</button
+			>{#if waiting}…{:else if kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} code={now} as="pad" raw={true}>{#snippet pending()}{codeLabel(now)}{/snippet}</Lazy>{:else}{codeLabel(now)}{/if}</button
 		>
 	</div>
 {/snippet}

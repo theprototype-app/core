@@ -673,7 +673,7 @@
 {:else if kind === 'keyhint'}
 	<div class="hud-el hud-keyhint" style={boxStyle}>
 		{#if $activeInput.kind === 'pad' || element?.code || Object.keys($accessRemap.keys ?? {}).length}
-			<span class="hud-kbd hud-kbd-glyph"><Lazy load={() => import('../ui/InputGlyph.svelte')} props={{ code: element?.code ?? '', name: element?.keyName ?? '' }}>{#snippet pending()}{element?.keyName ?? ''}{/snippet}</Lazy></span>
+			<span class="hud-kbd hud-kbd-glyph"><Lazy load={() => import('../ui/InputGlyph.svelte')} code={element?.code ?? ''} name={element?.keyName ?? ''}>{#snippet pending()}{element?.keyName ?? ''}{/snippet}</Lazy></span>
 		{:else}
 			<kbd class="hud-kbd" data-glyph="key">{element?.keyName ?? ''}</kbd>
 		{/if}

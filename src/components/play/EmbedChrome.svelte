@@ -70,7 +70,7 @@
 
 {#if $embedMode && !$isVRMode}
 	<div id="embed-chrome" class="embed-chrome" data-play-chrome>
-		{#if $momentStatus.loaded}<Lazy load={() => import('../moment/MomentButton.svelte')} props={{ id: 'embed-moment', variant: 'embed' }} />{/if}
+		{#if $momentStatus.loaded}<Lazy load={() => import('../moment/MomentButton.svelte')} id="embed-moment" variant="embed" />{/if}
 		{#if hasInfoPoints}<Lazy load={() => import('./InfoPoints.svelte')} />{/if}
 		{#if canFullscreen}
 			<button

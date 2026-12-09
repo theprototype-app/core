@@ -67,7 +67,7 @@
 			</select>
 		{:else}
 			<!-- 102b-flows: the set fields + live count are a lazy chunk (a One object card never loads it) -->
-			<Lazy load={() => import('./SelectorSetFields.svelte')} props={{ id, data, pick, match }} />
+			<Lazy load={() => import('./SelectorSetFields.svelte')}>{#snippet children(m)}<m.default {id} {data} {pick} {match} />{/snippet}</Lazy>
 		{/if}
 	</div>
 	<Socket kind="target" nodeType={data.type} position={Position.Left} />

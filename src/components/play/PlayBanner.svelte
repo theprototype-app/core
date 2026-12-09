@@ -40,7 +40,7 @@
 			<span class="pb-hint" data-custom="true">{custom}</span>
 		{:else if !coarse}
 			<!-- 92-input GC3: the pad's own Menu / Options button when the player is on a pad -->
-			<span class="pb-hint">Press {#if $activeInput.kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} props={{ code: 'Escape' }} />{:else}<kbd data-glyph="key">Esc</kbd>{/if} {game ? 'for the menu' : 'to stop'}</span>
+			<span class="pb-hint">Press {#if $activeInput.kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} code="Escape" />{:else}<kbd data-glyph="key">Esc</kbd>{/if} {game ? 'for the menu' : 'to stop'}</span>
 		{/if}
 		{#if $momentStatus.loaded}<Lazy load={() => import('../moment/MomentButton.svelte')} />{/if}
 		{#if !game && !coarse}

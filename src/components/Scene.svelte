@@ -2173,7 +2173,7 @@ position={[0, 2, 3]}
      headset, the phone's AR walk): Film's own DOM controls are the whole UI, and a head-locked panel
      would be filmed (on a phone's AR framebuffer it smeared across every frame) -->
 {#if !$vrUiHidden}
-{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} props={{ part: 'menu' }} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="menu" />{/if}
 <!-- 94 SP1: the editor's VR panels load when they open, never with a play link's boot. Each one's
      markup sat entirely inside its own open store already, and none has script side effects, so
      mounting it on open is the same panel. -->
@@ -2181,7 +2181,7 @@ position={[0, 2, 3]}
 {#if $vrPaletteOpen}<Lazy load={() => import('./play/VRColorPalette.svelte')} />{/if}
 {#if $vrPropsPanelOpen}<Lazy load={() => import('./play/VRPropertiesPanel.svelte')} />{/if}
 {#if $vrPrefabsPanelOpen}<Lazy load={() => import('./play/VRPrefabsPanel.svelte')} />{/if}
-{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} props={{ part: 'panels' }} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="panels" />{/if}
 <!-- 94 SP1 (94-routes Q2 F2): the VR AI panel is an editing tool — a lazy chunk in the editor (it still
      mounts at boot: it registers the VR menu's AI entry) and absent from the play entry, whose boot it
      filled with the whole AI stack (providers, speech-to-text) -->
@@ -2190,7 +2190,7 @@ position={[0, 2, 3]}
 {#if $vrSnapMenuOpen}<Lazy load={() => import('./play/VRSnapMenu.svelte')} />{/if}
 <!-- 92-dialogue (GC6): an open talk in a headset is a world-locked panel (lazy) -->
 {#if $isVRMode && $dialogueView}<Lazy load={() => import('./play/VRDialoguePanel.svelte')} />{/if}
-{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} props={{ part: 'keyboard' }} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="keyboard" />{/if}
 <VRSelectionShell />
 <!-- the wrist Asset Browser (52) and the logic panel (74 VH1) only add radial entries + their
      planes inside an XR session, so they mount with the session -->

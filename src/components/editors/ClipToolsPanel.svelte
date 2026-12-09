@@ -373,7 +373,7 @@
 	</div>
 	{#if statesOpen}
 		<!-- a lazy chunk: the states editor (and its graph module) loads only when opened -->
-		<Lazy load={() => import('./AnimStatesWindow.svelte')} props={{ uuid, onclose: () => (statesOpen = false) }} />
+		<Lazy load={() => import('./AnimStatesWindow.svelte')} {uuid} onclose={() => (statesOpen = false)} />
 	{/if}
 
 	<!-- join: pick two or more clip files, in order -->

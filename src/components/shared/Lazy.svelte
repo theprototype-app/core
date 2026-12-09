@@ -3,9 +3,10 @@
 	//   <Lazy load={() => import('./X.svelte')} />                    loads as it mounts (put it in an {#if})
 	//   <Lazy load={...} when={$open} keep />                         loads the first time `when` is true and then
 	//                                                                 STAYS MOUNTED, closed or open
-	//   <Lazy load={...} props={{ object }} />                        the part's own props
+	//   <Lazy load={...} {object} onclose={fn} />                     the part's own props, written as on the part
 	//   <Lazy load={...} pick="AgentPanelsView" />                    a named export instead of the default
-	//   <Lazy load={...}>{#snippet children(m)}...{/snippet}</Lazy>   the markup needs the module itself (a bind:)
+	//   <Lazy load={...}>{#snippet children(m)}...{/snippet}</Lazy>   the markup needs the module itself (a bind:, or
+	//                                                                 a prop of the part named like one of these)
 	//   {#snippet pending()}...{/snippet}                             what shows until the part has loaded
 	// THE RULES (they were spread over five wrappers and 74 inline `{#await import()}` sites):
 	// - RETRY is the BUILD's, not this component's: vite's preload helper hands every failed lazy import() to
@@ -20,6 +21,9 @@
 	// - `openOnly` (with `keep`): the part is first mounted while `when` is true; closed before its chunk landed,
 	//   it waits for the next open (a part that restores things when it sees its store closed must not do that
 	//   as its first act).
+	// - THE PART'S PROPS ARE REST PROPS, never one object: each stays its own signal, as on an inline tag. Handed
+	//   over as one `props={{...}}` object, a change to ANY of them re-ran every effect in the part that read ONE
+	//   (found by e2e undo, 'redo restores the pose the object had when it left the scene': red with the object, green so).
 	// - a part loaded once is shown again at once (the module is kept, no second wait).
 
 	/**
@@ -31,10 +35,9 @@
 	 *   hold?: boolean,
 	 *   close?: () => void,
 	 *   pick?: string,
-	 *   props?: Record<string, any>,
 	 *   pending?: import('svelte').Snippet,
 	 *   children?: import('svelte').Snippet<[any]>
-	 * }}
+	 * } & Record<string, any>}
 	 */
 	let {
 		load,
@@ -44,9 +47,9 @@
 		hold = false,
 		close,
 		pick = 'default',
-		props = {},
 		pending,
-		children
+		children,
+		...rest
 	} = $props();
 
 	/** @type {any} */
@@ -98,7 +101,7 @@
 </script>
 
 {#if shown}
-	{#if children}{@render children(mod)}{:else}<Part {...props} />{/if}
+	{#if children}{@render children(mod)}{:else}<Part {...rest} />{/if}
 {:else if pending && when}
 	{@render pending()}
 {/if}

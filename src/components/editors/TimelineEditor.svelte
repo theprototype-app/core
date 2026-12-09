@@ -1840,7 +1840,7 @@
 						/>
 					{/if}
 					{#if kind === 'camera' || kind === 'video' || kind === 'title' || kind === 'audio'}
-						<Lazy load={() => import('./CutInspector.svelte')} props={{ kind, item: it, patch: patchItem, scrubStart, scrubEnd, playhead }} />
+						<Lazy load={() => import('./CutInspector.svelte')} {kind} item={it} patch={patchItem} {scrubStart} {scrubEnd} {playhead} />
 					{:else if kind === 'event'}
 						<input
 							class="tl-event-name"

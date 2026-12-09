@@ -129,7 +129,7 @@
 	{/if}
 	<!-- 103 H5: the keymap preset + the two fly prefs, a LAZY card (the boot rule: the preset tables
 	     load only when this page or a stored preset needs them) -->
-	<Lazy load={() => import('./KeymapSettings.svelte')} props={{ onchange: () => version++ }} />
+	<Lazy load={() => import('./KeymapSettings.svelte')} onchange={() => version++} />
 	{#key `${version}:${$settingsResetTick}:${$keymapPreset}:${$flyWithWasd}`}
 		<div id="shortcut-grid" class="sc-groups">
 			{#each groups as group (group)}

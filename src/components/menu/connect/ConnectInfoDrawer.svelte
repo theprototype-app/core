@@ -293,7 +293,7 @@
 					{/each}
 					<!-- 71 AS4: the collapsed failed-invite row (lazy) -->
 					{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}
-						<li class="cxd-toast cxd-live" data-kind="request"><Lazy load={() => import('../FailedInviteJoins.svelte')} props={{ inDrawer: true }} /></li>
+						<li class="cxd-toast cxd-live" data-kind="request"><Lazy load={() => import('../FailedInviteJoins.svelte')} inDrawer={true} /></li>
 					{/if}
 					{#each pendingOut as w (w[0])}
 						<li class="cxd-toast cxd-live" data-kind="waiting">

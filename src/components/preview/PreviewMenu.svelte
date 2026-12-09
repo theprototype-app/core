@@ -17,7 +17,7 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import { viewMode, objectsGroup } from '../../stores/sceneStore';
 	import { openSceneSection } from '../../stores/appStore';
-	import { cinematicState, cinematicPrefs, cinematicCosts, setCinematic, setCinematicQuality, setCinematicLight } from '$lib/cinematic/cinematicState.js';
+	import { cinematicState, cinematicPrefs, cinematicCosts, probeCinematic, setCinematic, setCinematicQuality, setCinematicLight } from '$lib/cinematic/cinematicState.js';
 	import { QUALITY, QUALITY_HINT, QUALITY_STEPS, HIGH_MAX_PIXELS, LIGHT_SWITCHES, LIGHT_LABEL, LIGHT_HINT, costText } from '$lib/cinematic/cinematicCore.js';
 	import { drawAs, DRAW_ROWS, DRAW_AS_LABEL, DRAW_AS_HINT, drawRowOf, pickDrawRow } from '$lib/drawAs.js';
 	import { qualityPreset, gameQualityState } from '$lib/qualityGovernor';
@@ -35,6 +35,12 @@
 
 	/** judge = the Judge for group (desktop); cine = the Cinematic view group (where it is offered) */
 	let { judge = true, cine = false, onclose = () => {} } = $props();
+
+	// where the view is not offered the section stays as one disabled row that says why (the reason cinematicOffer
+	// gives); the probe is the one this module already imports, so a phone or a headset downloads nothing more
+	onMount(() => {
+		if (!cine) void probeCinematic();
+	});
 
 	const QUALITY_PRESETS = [
 		{ value: 'auto', label: 'Auto', title: 'Full quality, lowered on its own when the scene is heavy' },
@@ -171,6 +177,14 @@
 				<Segmented id={'preview-light-' + k + '-mode'} labelledby={'pm-light-' + k} full disabled={!lightOk} options={LIGHT_MODES} value={$cinematicPrefs[k]} onchange={(/** @type {any} */ v) => setCinematicLight(k, v)} />
 			</div>
 		{/each}
+	{:else if $cinematicState.why}
+		<p class="pm-g" id="pm-g-cine">Cinematic view</p>
+		<div class="pm-rows" id="preview-cinematic-off">
+			<button type="button" id="preview-cine-unavailable" class="pm-row" aria-disabled="true" aria-describedby="preview-cine-why" onclick={(e) => e.preventDefault()}>
+				<span class="pm-mark" aria-hidden="true"></span>Cinematic view
+			</button>
+		</div>
+		<p class="pm-note" id="preview-cine-why">{$cinematicState.why}</p>
 	{/if}
 
 	<p class="pm-g" id="pm-g-look">Look</p>

@@ -34,11 +34,11 @@
 		const state = visualState(load, now, stuckSeconds * 1000);
 		const progress = progressOf(load);
 		let label = 'Waiting for its file…';
-		if (load?.phase === 'failed') label = 'Failed — ' + (load.error?.reason ?? 'unknown error') + (load.error?.status ? ' (HTTP ' + load.error.status + ')' : '');
+		if (load?.phase === 'failed') label = 'Failed: ' + (load.error?.reason ?? 'unknown error') + (load.error?.status ? ' (HTTP ' + load.error.status + ')' : '');
 		else if (load?.phase === 'waiting')
-			label = 'Retrying in ' + Math.max(0, Math.ceil((load.retryAt - now) / 1000)) + ' s — ' + (load.error?.reason ?? '') + ' (attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1) + ')';
+			label = 'Retrying in ' + Math.max(0, Math.ceil((load.retryAt - now) / 1000)) + ' s: ' + (load.error?.reason ?? '') + ' (attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1) + ')';
 		else if (load?.phase === 'parsing') label = 'Preparing the model…';
-		else if (load && state === VIS_STUCK) label = 'Stuck — no data for ' + Math.round((now - load.lastByteAt) / 1000) + ' s';
+		else if (load && state === VIS_STUCK) label = 'Stuck: no data for ' + Math.round((now - load.lastByteAt) / 1000) + ' s';
 		else if (load) label = 'Loading ' + (progress >= 0 ? Math.round(progress * 100) + '% · ' : '') + formatBytes(load.loaded) + (load.total ? ' of ' + formatBytes(load.total) : '');
 		const tone = state === VIS_FAILED ? 'var(--icon-danger)' : state === VIS_STUCK ? 'var(--icon-warning, var(--icon-danger))' : 'var(--accent)';
 		return { ...info, state, progress, label, tone, tip: describeLoad(load) };
@@ -87,7 +87,7 @@
 				<Icon name="trash-2" size={16} />Remove
 			</button>
 		</div>
-		<p class="text-[10px] italic opacity-70">You can move, rotate and scale it now — the model arrives where the box is.</p>
+		<p class="text-[10px] italic opacity-70">You can move, rotate and scale it now. The model arrives where the box is.</p>
 	</div>
 {/if}
 

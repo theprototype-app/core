@@ -40,10 +40,10 @@
 	const statusText = $derived.by(() => {
 		const who = agent?.name || 'The agent';
 		if (!st) return who + ' has not said whether it is listening yet';
-		if (st.muted) return who + ' is muted by the host — messages are not delivered';
+		if (st.muted) return who + ' is muted by the host, so messages are not delivered';
 		if (st.status === 'listening') return who + ' is listening';
 		if (st.status === 'working') return who + ' is working…';
-		return who + ' is away — it reads your message when it is back';
+		return who + ' is away. It reads your message when it is back';
 	});
 
 	// autoscroll on new content (a streamed reply grows the last bubble)
@@ -73,7 +73,7 @@
 
 	/** @param {any} m @param {string} option */
 	function answer(m, option) {
-		if (!sendToAgent(option, { agentId: m.from, chatId: m.chatId, answers: m.id })) showToast('Not connected — the answer was not sent.');
+		if (!sendToAgent(option, { agentId: m.from, chatId: m.chatId, answers: m.id })) showToast('Not connected. The answer was not sent.');
 	}
 
 	/** @param {any} m */

@@ -82,7 +82,7 @@
 		const url = await pictureFromFile(file);
 		pictureBusy = false;
 		if (url) picture = url;
-		else showToast('That picture could not be used — try a PNG or JPEG');
+		else showToast('That picture could not be used. Try a PNG or JPEG');
 	}
 	let seeded = '';
 	$effect(() => {
@@ -311,7 +311,7 @@
 					<Icon name="pencil" size={16} aria-hidden="true" />
 				</button>
 			{/if}
-			<button class="note-icon" title={inDrawer ? 'Close — back to the notes list' : 'Close'} aria-label={inDrawer ? 'Close note, back to the notes list' : 'Close note'} onclick={close}>
+			<button class="note-icon" title={inDrawer ? 'Close and go back to the notes list' : 'Close'} aria-label={inDrawer ? 'Close note, back to the notes list' : 'Close note'} onclick={close}>
 				<Icon name="x" size={16} aria-hidden="true" />
 			</button>
 		</div>
@@ -359,7 +359,7 @@
 				</div>
 				<!-- shape is a VR-only distinction now: every 2D marker is the same pill
 				     so the overlay reads consistently (user call) -->
-				<span class="note-caption">Pin shape — VR only</span>
+				<span class="note-caption">Pin shape (VR only)</span>
 				<div class="note-shapes" role="group" aria-label="Pin shape">
 					{#each NOTE_SHAPES as s (s)}
 						{@const shapeIcon = SHAPE_ICONS[s]}
@@ -376,7 +376,7 @@
 						</button>
 					{/each}
 				</div>
-				<span class="note-caption">Label — groups notes in the drawer</span>
+				<span class="note-caption">Label: groups notes in the drawer</span>
 				<input
 					class="ui-input w-full"
 					list="note-labels"
@@ -420,7 +420,7 @@
 					<input id="note-visitors" type="checkbox" class="note-switch" bind:checked={visitors} />
 					<span>Show to visitors in Play</span>
 				</label>
-				<span class="note-caption">Picture — shown with the note</span>
+				<span class="note-caption">Picture: shown with the note</span>
 				<div class="note-camera">
 					{#if picture}
 						<img class="note-picture-thumb" src={picture} alt="" />

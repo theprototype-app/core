@@ -569,7 +569,7 @@
 							role="radio"
 							aria-checked={selected === p.id}
 							data-character={p.id}
-							title={p.id === 'auto' ? 'Picked from your id — what peers see you as by default' : `${p.name} with its own look`}
+							title={p.id === 'auto' ? 'Picked from your id. This is what peers see you as by default' : `${p.name} with its own look`}
 							onclick={() => pickPreset(p.id)}>{p.name}</button
 						>
 					{/each}

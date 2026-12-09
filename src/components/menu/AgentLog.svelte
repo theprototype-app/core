@@ -49,7 +49,7 @@
 		// hold would refuse); the unlock leaves on the same ordered link ahead of the request
 		const p = /** @type {any} */ (get(peers));
 		if (e.uuids?.length && e.peer !== String(p?.peer?.id || 'me').toLowerCase()) letGoOf(e.uuids.filter((/** @type {string} */ u) => heldByMe(u)));
-		if (!requestAgentUndo(e)) showToast('The AI agent has left — nobody holds that step any more.');
+		if (!requestAgentUndo(e)) showToast('The AI agent has left. Nobody holds that step any more.');
 	}
 
 	// 113 row 7 (flag ai-together-3, Q8): the person's own "Undo <agent>'s steps" on an agent's group. Steps
@@ -76,7 +76,7 @@
 		if (answer?.value !== 'undo') return;
 		// what we hold of those steps goes first (as the one-line Undo does)
 		if (g.peer !== me) letGoOf(plan.undo.flatMap((e) => e.uuids ?? []).filter((u) => heldByMe(u)));
-		if (!requestAgentUndos(plan.undo)) showToast('The AI agent has left — nobody holds that step any more.');
+		if (!requestAgentUndos(plan.undo)) showToast('The AI agent has left. Nobody holds that step any more.');
 	}
 
 	// a connector runs in a person's tab: its group says whose, by the roster (never the line's words)
@@ -118,7 +118,7 @@
 											type="button"
 											class="alog-undo"
 											disabled={!online.has(e.peer)}
-											title={online.has(e.peer) ? 'Undo this step (the agent undoes it for everyone)' : 'The agent has left — this step can no longer be undone from here'}
+											title={online.has(e.peer) ? 'Undo this step (the agent undoes it for everyone)' : 'The agent has left. This step can no longer be undone from here'}
 											onclick={() => undo(e)}>Undo</button
 										>
 									{/if}

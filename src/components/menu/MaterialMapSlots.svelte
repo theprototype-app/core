@@ -104,7 +104,7 @@
 
 {#if slots.length}
 	<div id="material-maps" class="flex flex-col gap-1">
-		<p class="ui-section-label">Maps{many ? ` — applies to all ${targets.length}` : ''}</p>
+		<p class="ui-section-label">Maps{many ? ` (applies to all ${targets.length})` : ''}</p>
 		{#each slots as slot (slot.key)}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div

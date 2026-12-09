@@ -76,7 +76,7 @@
 
 	function create() {
 		if (!myId || !$peers?.peer?.open) {
-			showToast('Not connected to the signaling server yet — try again in a moment.');
+			showToast('Not connected to the signaling server yet. Try again in a moment.');
 			return;
 		}
 		const { record, refused: no } = createInvite({
@@ -102,7 +102,7 @@
 			await navigator.clipboard.writeText(text);
 			showToast(what + ' copied.');
 		} catch {
-			showToast('Could not reach the clipboard — select the text and copy it.');
+			showToast('Could not reach the clipboard. Select the text and copy it.');
 		}
 	}
 
@@ -151,9 +151,9 @@
 	<div id="invite-sheet" class="inv" data-tab={tab}>
 		<p class="inv-lead">
 			{#if tab === 'agent'}
-				A link an AI agent (Claude Code, Claude Desktop) uses to join — no approval card. It joins as an AI, with no character.
+				A link an AI agent (Claude Code, Claude Desktop) uses to join, with no approval card. It joins as an AI, with no character.
 			{:else}
-				A link a friend opens to join straight away — no approval card.
+				A link a friend opens to join straight away, with no approval card.
 			{/if}
 		</p>
 		{#if tab === 'agent' && $connectorAvailable}
@@ -228,7 +228,7 @@
 				{/if}
 				{#if playLink}
 					<div class="inv-field">
-						<span class="inv-label" id="invite-play-label">Play link — opens straight into the game, no editor</span>
+						<span class="inv-label" id="invite-play-label">Play link: opens straight into the game, no editor</span>
 						<div class="inv-copy">
 							<input id="invite-play-link" class="ui-input inv-text" readonly value={playLink} aria-labelledby="invite-play-label" />
 							<Button variant="secondary" size="sm" id="invite-copy-play-link" icon="play" onclick={() => copyText(playLink, 'Play link')}>Copy</Button>
@@ -268,7 +268,7 @@
 		{/if}
 		<p class="inv-note">
 			<Icon name="info" size={16} aria-hidden="true" />
-			<span>The link holds a one-off key in the part after <code>#</code>, which browsers never send to a server. Anyone you forward it to can use it — revoke it in Users.</span>
+			<span>The link holds a one-off key in the part after <code>#</code>, which browsers never send to a server. Anyone you forward it to can use it. Revoke it in Users.</span>
 		</p>
 	</div>
 </ModalDialog>

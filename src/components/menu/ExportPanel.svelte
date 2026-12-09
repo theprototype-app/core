@@ -227,7 +227,7 @@
 			aria-label="Viewport height"
 			onchange={(e) => setExportPrefs({ viewportH: Number(/** @type {HTMLInputElement} */ (e.currentTarget).value) })}
 		/>
-		<span class="ex-dim">px — {preset === 'itch' ? 'type these into itch.io’s “Viewport dimensions”' : preset === 'embed' ? 'the iframe’s size' : 'how big the page’s frame is'}</span>
+		<span class="ex-dim">px: {preset === 'itch' ? 'type these into itch.io’s “Viewport dimensions”' : preset === 'embed' ? 'the iframe’s size' : 'how big the page’s frame is'}</span>
 	</div>
 
 	{#if preset === 'embed'}
@@ -277,8 +277,8 @@
 			<ul id="export-itch-notes" class="ex-notes">
 				<li>Upload the zip as is · Kind of project: <strong>HTML</strong> · tick “This file will be played in the browser”.</li>
 				<li>Embed options: <strong>Embed in page</strong> with Viewport dimensions {$exportPrefs.viewportW} × {$exportPrefs.viewportH} (or “Click to launch in fullscreen”), tick <strong>Fullscreen button</strong>{#if $exportPrefs.mobile}, and tick <strong>Mobile friendly</strong>{/if}.</li>
-				<li>Leave <strong>SharedArrayBuffer support</strong> off — the engine does not use it.</li>
-				<li>itch.io limits: ≤ 1,000 files, ≤ 500 MB extracted, ≤ 200 MB per file, paths ≤ 240 characters — checked before anything is downloaded.</li>
+				<li>Leave <strong>SharedArrayBuffer support</strong> off, because the engine does not use it.</li>
+				<li>itch.io limits: ≤ 1,000 files, ≤ 500 MB extracted, ≤ 200 MB per file, paths ≤ 240 characters. These are checked before anything is downloaded.</li>
 			</ul>
 		{:else if preset === 'crazygames'}
 			<ul id="export-crazygames-notes" class="ex-notes">
@@ -290,7 +290,7 @@
 		{/if}
 		{#if preset !== 'embed'}
 			<!-- 63-int: the docs page, step by step with pictures (updating an upload, taking a game down) -->
-			<p class="ex-note"><a id="export-guide" class="ex-link" href={PUBLISH_GUIDE_URL} target="_blank" rel="noopener">Step by step: Publish your game</a> — uploading, updating a game you already uploaded, what the checks mean.</p>
+			<p class="ex-note"><a id="export-guide" class="ex-link" href={PUBLISH_GUIDE_URL} target="_blank" rel="noopener">Step by step: Publish your game</a>. It covers uploading, updating a game you already uploaded, and what the checks mean.</p>
 		{/if}
 
 		<div class="ex-label" id="export-checks-label">Checks</div>

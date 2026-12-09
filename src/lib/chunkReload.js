@@ -18,6 +18,7 @@ import { CHUNK_LOAD_RE } from './errorReportCore.js';
 export const RETRY_MS = 400;
 
 /** the suites' view */
+/** @type {{retries:number,recovered:number,failed:number,notices:number,autoReloads?:number}} */
 export const chunkReloadDebug = { retries: 0, recovered: 0, failed: 0, notices: 0 };
 
 /** a browser's "this code chunk could not be fetched", in any engine's words @param {any} err */
@@ -74,9 +75,39 @@ export function quietly(load) {
 	return load().finally(() => quiet--);
 }
 
-/** say so ONCE per page; the person decides when to reload */
+/** 1.99.1 (T99-5): sessionStorage key: the automatic reload happens at most once per tab session (no reload loop) */
+export const AUTO_RELOAD_KEY = 'tp-stale-auto-reload';
+
+/** @type {(() => boolean) | null} */
+let dirtyProbe = null;
+
+/** App.svelte hands in "is a change waiting to be saved?" (autosave's isDirty); without it nothing reloads by itself */
+export function setReloadGuard(/** @type {() => boolean} */ isDirty) {
+	dirtyProbe = isDirty;
+}
+
+/** reload by itself ONCE per session, only when nothing is unsaved; true = the reload was started @param {() => void} [reload] */
+export function tryAutoReload(reload = () => location.reload()) {
+	try {
+		if (!dirtyProbe || dirtyProbe()) return false;
+		const store = globalThis.sessionStorage;
+		if (!store || store.getItem(AUTO_RELOAD_KEY)) return false;
+		store.setItem(AUTO_RELOAD_KEY, '1');
+	} catch {
+		return false; // storage blocked: no guard against a loop, so keep the toast
+	}
+	chunkReloadDebug.autoReloads = (chunkReloadDebug.autoReloads || 0) + 1;
+	reload();
+	return true;
+}
+
+/** say so ONCE per page; a clean scene reloads once by itself, otherwise the person decides when to reload */
 export function noteStaleCode() {
 	if (noticed || quiet) return;
+	if (tryAutoReload()) {
+		noticed = true;
+		return;
+	}
 	noticed = true;
 	chunkReloadDebug.notices++;
 	dismissToastById(UPDATE_TOAST_ID);

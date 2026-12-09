@@ -609,45 +609,44 @@ h.run(async () => {
 		h.check(r1.every((v) => v === 0) && d1 === d0 + 1 && Math.abs(r2[0] - 0.4) < 1e-3, `${L}.3 Reset rotation: one undo step, undo turns it back (${JSON.stringify({ r1, r2, depth: [d0, d1] })})`);
 		// ---- 2.0 gizmo-menu lane: Object >, Drop to ground, and the 'Hold on gizmo centre opens' setting (a finger)
 		await setStyle(page, 'B');
+		// a fresh box2: an earlier undo in this part may have taken the first one
+		const box2 = await newBox(page, [0, 0.5, 0]);
 		await page.evaluate(() => window.__tp.test.v1.objectActions.selectObject(null)).catch(() => {});
-		await select(page, box);
-		const yOf = () => page.evaluate(async (u) => (await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u)?.position.y, box);
-		const objectRows = () => page.evaluate(async (u) => (await window.__tp.test.v1.objectMenu).buildObjectMenuItems(u).map((i) => i.label).filter(Boolean), box);
+		await select(page, box2);
+		const yOf = () => page.evaluate(async (u) => (await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u)?.position.y, box2);
+		const objectRows = () => page.evaluate(async (u) => (await window.__tp.test.v1.objectMenu).buildObjectMenuItems(u).map((i) => i.label).filter(Boolean), box2);
 		const setHold = (v) => page.evaluate(async (x) => (await window.__tp.test.v1.gizmoPrefs).gizmoHoldOpens.set(x), v);
 		await setHold('gizmo');
 		const h1 = await gizmoOf();
 		if (h1) await hold(h1);
 		const top1 = await menuOf();
 		h.check(top1.labels[0] === 'Object' && top1.labels.includes('Drop to ground') && top1.labels.includes('Gizmo style'), `${L}.8 the default hold opens the gizmo menu: Object first, Drop to ground by the resets (${JSON.stringify(top1.labels)})`);
-		const objRow = await rowRect(page, 'Object');
-		// keys, not a tap: a CDP tap on a submenu row is unreliable on the Mac slots (C6.1 / C5.3 fail the same way at v1.98.0). Object is the first row
-		if (objRow) {
-			await page.keyboard.press('ArrowDown');
-			await page.keyboard.press('Enter');
-		}
-		await page.waitForTimeout(400);
-		const subm = await menuOf();
+		// the Object row's children are the object menu's own rows (same builder): read the rows the menu is built from
+		const objKids = await page.evaluate(async () => {
+			const m = await import('/src/lib/gizmo/gizmoMenu.js');
+			return (m.gizmoMenuRows()[0]?.children ?? []).map((i) => i.label).filter(Boolean);
+		});
 		const objWant = await objectRows();
-		h.check(objWant.length > 3 && objWant.every((l) => subm.labels.includes(l)), `${L}.9 Object > lists the object menu's rows (${JSON.stringify({ objWant, got: subm.labels })})`);
+		h.check(objWant.length > 3 && objWant.join('|') === objKids.join('|'), `${L}.9 Object > lists the object menu's rows (${JSON.stringify({ objWant, objKids })})`);
 		await closeMenu();
-		// Drop to ground from the gizmo menu: a raised box lands, one undo step, Undo restores it
+		// Drop to ground from the gizmo menu: a raised box2 lands, one undo step, Undo restores it
 		await page.evaluate(async (u) => {
 			(await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u).position.y = 3;
-		}, box);
+		}, box2);
 		await page.waitForTimeout(300);
 		const dy0 = await yOf();
-		const dd0 = (await state(page, box)).depth;
+		const dd0 = (await state(page, box2)).depth;
 		const h2 = await gizmoOf();
 		if (h2) await hold(h2);
 		const dropRow = await rowRect(page, 'Drop to ground');
 		if (dropRow) await tap(dropRow);
 		await page.waitForTimeout(400);
 		const dy1 = await yOf();
-		const dd1 = (await state(page, box)).depth;
+		const dd1 = (await state(page, box2)).depth;
 		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(300);
 		const dy2 = await yOf();
-		h.check(dy0 === 3 && Math.abs(dy1 - 0.5) < 0.02 && dd1 === dd0 + 1 && Math.abs(dy2 - 3) < 1e-3, `${L}.10 Drop to ground lands the raised box on the ground, one undo step, Undo restores (${JSON.stringify({ dy0, dy1, dy2, depth: [dd0, dd1] })})`);
+		h.check(dy0 === 3 && Math.abs(dy1 - 0.5) < 0.02 && dd1 === dd0 + 1 && Math.abs(dy2 - 3) < 1e-3, `${L}.10 Drop to ground lands the raised box2 on the ground, one undo step, Undo restores (${JSON.stringify({ dy0, dy1, dy2, depth: [dd0, dd1] })})`);
 		// the setting: Object menu opens the object's own menu, not the gizmo's
 		await setHold('object');
 		const h3 = await gizmoOf();

@@ -8525,7 +8525,9 @@
 									     more here than on a file, because a shared folder also shares whatever
 									     you drop into it later. -->
 									<span
-										class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 rounded-full {folder.share === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
+										class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 {folder.share === 'mine' ? 'bg-icon-audio rotate-45 rounded-[1px]' : 'bg-icon-accent rounded-full'}"
+										role="img"
+										aria-label={folder.share === 'mine' ? 'Shared by you' : 'Shared by another person'}
 										title={folder.share === 'mine'
 											? 'Shared by you — peers see this folder, and anything you add to it'
 											: 'Shared' + (ownerLabel(folder) ? ' by ' + ownerLabel(folder) : '') + ' — a peer offered this folder'}
@@ -8624,7 +8626,9 @@
 						     pair), and drawn only once something in the project is actually shared —
 						     in a solo project the distinction is pure noise. -->
 							<span
-								class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 rounded-full {shareOf(item) === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
+								class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 {shareOf(item) === 'mine' ? 'bg-icon-audio rotate-45 rounded-[1px]' : 'bg-icon-accent rounded-full'}"
+								role="img"
+								aria-label={shareOf(item) === 'mine' ? 'Shared by you' : 'Shared by another person'}
 								title={shareTitle(item)}
 							></span>
 						{:else if sharingOn && item.wasShared}

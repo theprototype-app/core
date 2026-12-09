@@ -325,6 +325,18 @@ h.run(async () => {
 	h.check(/^2 words · 4 tokens sent$/.test((await text('.ai-sum'))[0] || ''), '8.3 the summary under the sent message (' + (await text('.ai-sum'))[0] + ')');
 	await page.click(W + '.ai-reply');
 	h.check(await page.evaluate((w) => document.querySelector(w + '.ai-reply + .ai-acts')?.classList.contains('ai-acts-on') === true, W), '8.4 a tap on the message opens its action row');
+	// a11y-controls A6: a closed action row is still in the Tab order; Tab into it shows the row (focus-within)
+	await page.click(W + '.ai-reply'); // a second tap closes it
+	const tabbed = await page.evaluate((w) => {
+		const row = document.querySelector(w + '.ai-reply + .ai-acts');
+		const btn = row?.querySelector('[data-act="copy"]');
+		const closed = !row?.classList.contains('ai-acts-on');
+		btn?.focus();
+		const cs = row ? getComputedStyle(row) : null;
+		return { closed, focused: document.activeElement === btn, opacity: cs?.opacity, display: cs?.display, h: Math.round(row?.getBoundingClientRect().height ?? 0) };
+	}, W);
+	h.check(tabbed.closed && tabbed.focused && tabbed.opacity === '1' && tabbed.display !== 'none' && tabbed.h > 0, '8.4b a closed action row takes focus from the keyboard and shows itself (' + JSON.stringify(tabbed) + ')');
+	await page.click(W + '.ai-reply');
 	await act('reply', 'copy');
 	h.check((await copied()) === 'With the line', '8.5 Copy copies the message text');
 

@@ -1,0 +1,4 @@
+- The main menu no longer greys its bottom row: Settings and the version stay clear, and the scroll fade sits just above them, only while more rows are hidden below (and at the top once you have scrolled).
+- Edit profile: the picture is now a real button. Tab reaches it, Enter or Space opens the file chooser, and a screen reader announces "Choose a picture".
+- Explorer: files and folders you share now show a diamond, and ones shared by someone else a circle, so the two no longer differ by colour alone. Each also carries a spoken label.
+- Assistant chat: the action row under a message (Copy, Details, Raw, Retry) can be reached with the Tab key on a touch screen with a keyboard too.

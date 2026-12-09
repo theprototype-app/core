@@ -102,6 +102,6 @@ describe('a Chat line\'s agent mark (fable-read-193)', () => {
 		expect(src('src/lib/peerHandler.svelte.js')).toMatch(/const \{ sender, agent \} = receivedChatAuthor\(conn\.peer, data\);/);
 		expect(src('src/lib/peerHandler.svelte.js')).not.toMatch(/type: 'received', sender: data\.sender/);
 		expect(src('src/stores/appStore.js').match(/cleanAgentMark\(/g)?.length).toBeGreaterThanOrEqual(3);
-		expect(src('src/components/menu/ChatSession.svelte')).toMatch(/chatAuthorName\(\{ agent: m\.agent/);
+		expect(src('src/components/menu/chat/ChatSession.svelte')).toMatch(/chatAuthorName\(\{ agent: m\.agent/);
 	});
 });

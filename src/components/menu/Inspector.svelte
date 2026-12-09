@@ -32,7 +32,7 @@
 	import WaterPanel from '../water/WaterPanel.svelte';
 	import SliderRow from '../ui/SliderRow.svelte';
 	import { fogKindOf } from '$lib/fogModes.js';
-	import SceneLodSection from './SceneLodSection.svelte'; // 46 P2
+	import SceneLodSection from './inspector/SceneLodSection.svelte'; // 46 P2
 	import PropRow from '../ui/PropRow.svelte';
 	import Badge from '../ui/Badge.svelte';
 	import PlayStartFrom from '../play/PlayStartFrom.svelte';
@@ -60,7 +60,7 @@
 	import FluidInteractionRow from '../sim/FluidInteractionRow.svelte'; // 36-fb F23
 	import FlowPathSection from '../sim/FlowPathSection.svelte'; // 36-fb F24
 	import LevelObjectSection from './inspector/LevelObjectSection.svelte'; // 93 LP1/LP3
-	import TextPathSection from './TextPathSection.svelte'; // 64 D2
+	import TextPathSection from './inspector/TextPathSection.svelte'; // 64 D2
 	import { offers2dLayer } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d (the sections themselves are lazy)
 	import TextOnPathButton from './TextOnPathButton.svelte'; // 64 D2
 	import PathSection from './inspector/PathSection.svelte'; // 78 F4
@@ -3667,7 +3667,7 @@
 			<!-- 102 M3: a decal's look is its own section, first (where a model's source sits) -->
 			{#if !multiCount && $selectedObject.userData?.decal}
 				<!-- a lazy chunk: the boot never pays for decals -->
-				{#await import('./DecalSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				{#await import('./inspector/DecalSection.svelte') then m}<m.default object={$selectedObject} />{/await}
 			{/if}
 			{#if !multiCount && isReplaceableModel($selectedObject) && !$selectedObject.userData?.decal}
 				<!-- 59 T1/T2/T7a: Replace model… / Edit in Blender… / the watched file -->
@@ -5058,7 +5058,7 @@
 				</Section>
 			{/if}
 
-			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}{#await import('./MaterialVariantsSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102b-embed row 16 -->
+			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}{#await import('./inspector/MaterialVariantsSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102b-embed row 16 -->
 			{#if $selectedObject.userData?.fluid}<FluidTankSection object={$selectedObject} />{/if}<!-- 36-sim U2b -->
 			{#if $selectedObject.userData?.fluidEmitter}<FluidEmitterSection object={$selectedObject} />{/if}<!-- 36-fb F23 -->
 			{#if $selectedObject.userData?.flowPath}<FlowPathSection object={$selectedObject} />{/if}<!-- 36-fb F24 -->
@@ -5066,7 +5066,7 @@
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
 			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}{#await import('../sprite2d/SpriteSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
 			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}{#await import('../sprite2d/Layer2dSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
-			{#if $selectedObject.userData?.splat}{#await import('./SplatSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102: a lazy chunk (off the boot path) -->
+			{#if $selectedObject.userData?.splat}{#await import('./inspector/SplatSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
 					{#if multiCount}

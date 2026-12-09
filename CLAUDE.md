@@ -328,7 +328,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   imports AND mounts through `importProjectAsSession`. Disk-folder mounting is a LATER
   provider behind the same namespace (`showDirectoryPicker` is Chromium-only and
   undrivable by Playwright - project mounts live in idb, which is why they came first).
-- `src/lib/storageUsage.js` + `components/menu/StorageModal.svelte` (R22 round 13, a
+- `src/lib/storageUsage.js` + `components/menu/dialogs/StorageModal.svelte` (R22 round 13, a
   LEAF) — WHAT IS USING THE DISK. The whole app has ONE flat idb store, so the scan is
   `idbKeys()` + prefix classification; `explorer:blob:*` splits by shelf (Library files /
   Hidden versions / recycle-bin membership via `deletedLog`), `session:*` by
@@ -925,7 +925,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   in battery.json); at about 2 fps a pose trailing a contact by over 400 ms is not counted (use a pc slot). AI: no tool
   change. Suites: vitest `playGuestGate`, `playGuestSeam`, `peerRateGate`; e2e `play-viewer-plays` (host, viewer, a
   third editor).
-- `components/menu/ConnectClaude.svelte` + `src/lib/connector/connector.js` / `connectorStore.js` (mac-connect-any-ai
+- `components/menu/connect/ConnectClaude.svelte` + `src/lib/connector/connector.js` / `connectorStore.js` (mac-connect-any-ai
   #777, ai-window-wording #816) — THE AI WINDOW'S CARD IS AN "AI BUILDING" SWITCH FOR THIS TAB, FOR ANY AI APP. One set
   of steps with an app pick (the public links live in `connectorLinks.js`); the same kit Toggle sits in Settings > AI
   (`ConnectedAppsSettings.svelte`, `#connected-apps-switch`). ONE TAB PER ACCOUNT: a second tab switched on stays off and
@@ -981,7 +981,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `sendJoinResult(…, pool)` = 'user' (card clicks, never limited) | 'auto' (5/s, 20 in flight) | 'stranger' (2/s, 5); 1/s per peer, a newer answer replaces the one in flight; caps keep small primitives; `prunePeerProto` keeps peerProto/peerCaps/protoRefused to 256 each, oldest first, never a live or in-flight link. Test hooks:
   `localStorage.debugWireProto` (beside debugStores) and `__stores.wireProto` (setProto for links
   made from then on, applied(peer), budget.peaks()/limits). Suites `wire-proto`, `wire-flood`.
-- `src/components/menu/Connect.svelte` — a 3-state pill (`data-state`
+- `src/components/menu/connect/Connect.svelte` — a 3-state pill (`data-state`
   idle/pending/connected): idle dial + blue Connect; pending amber Cancel; connected
   green `Connected · <host>` + red Disconnect. A chevron toggles `ConnectInfoDrawer`
   (slide-down: Session/Server-with-ping+discovery/`drawerSlot` cloud mount). The

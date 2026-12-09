@@ -439,7 +439,7 @@ describe('197-chat-actions: build files', () => {
 		for (const f of [
 			'lib/ai/assistant.js',
 			'lib/ai/aiState.js',
-			'components/menu/ChatAssistant.svelte'
+			'components/menu/chat/ChatAssistant.svelte'
 		])
 			expect(read(f)).not.toMatch(/chatActionsRun/);
 		expect(read('lib/ai/assistant.js')).not.toMatch(/chatActionsCore/);

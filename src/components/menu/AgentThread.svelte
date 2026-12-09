@@ -9,7 +9,7 @@
 	import { get } from 'svelte/store';
 	import Icon from '../ui/Icon.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
-	import ChatImages from './ChatImages.svelte'; // 56 C8
+	import ChatImages from './chat/ChatImages.svelte'; // 56 C8
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { agentLog } from '$lib/agentLog';
 	import { threadItems, samePeer } from '$lib/agentChatCore';

@@ -1641,7 +1641,7 @@
 					"core:src/lib/terrainSurface.js"
 				],
 				"terrainScatter": [
-					"core:src/components/menu/SculptToolbar.svelte",
+					"core:src/components/menu/toolbars/SculptToolbar.svelte",
 					"core:src/components/menu/inspector/ScatterFillRows.svelte",
 					"core:src/components/menu/inspector/ScatterSection.svelte",
 					"core:src/lib/physics.js",
@@ -1666,7 +1666,7 @@
 				],
 				"textPath": [
 					"core:src/components/menu/Inspector.svelte",
-					"core:src/components/menu/TextPathSection.svelte",
+					"core:src/components/menu/inspector/TextPathSection.svelte",
 					"core:src/lib/ai/geometryTools.js",
 					"core:src/lib/ai/textTools.js",
 					"core:src/lib/commandsHandler.svelte.js",

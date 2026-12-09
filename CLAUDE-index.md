@@ -17,7 +17,7 @@ Grep this file for a word, then read CLAUDE.md from that line (`Read CLAUDE.md o
   235  - `src/lib/exportView.js` (a LEAF, imports nothing) + `parkHooks.outermostPark` (fix-autosave-stamp-2, #797) …
   250  - `src/lib/sharedLibrary.js` + `src/lib/transferLedger.js` + `components/editors/
   307  - `src/lib/mountedVolumes.js` (R22 round 13, a LEAF: svelte/store + idb + toast; `sessions`
-  331  - `src/lib/storageUsage.js` + `components/menu/StorageModal.svelte` (R22 round 13, a
+  331  - `src/lib/storageUsage.js` + `components/menu/dialogs/StorageModal.svelte` (R22 round 13, a
   349  - `src/lib/shareDownload.js` (a LEAF, imports nothing) + `Explorer.svelte` — WHO SHARED A FILE, AND THE DOWNLOAD
   366  - `src/lib/svg/svgSanitize.js` (81 X2) — the SVG allow-list sanitiser: the output is BUILT from tables, …
   371  - `src/lib/explorerView.js` (R22 round 9, a LEAF — stores + arithmetic, imports NOTHING
@@ -56,11 +56,11 @@ Grep this file for a word, then read CLAUDE.md from that line (`Read CLAUDE.md o
   884  - `src/lib/objectPermissions.js` (#14, store-only) — viewer object permissions, ONLY
   898  - `src/lib/hideMyIp.js` + `peerRateLimit.js` + `peerRateGate.js` (71 TR4, TR7) — the session's own protections,
   909  - `src/lib/playGuestGate.js` (PURE: verdict tables + `createPlayGuestGate(world)`) + `playGuest.js` (the …
-  928  - `components/menu/ConnectClaude.svelte` + `src/lib/connector/connector.js` / `connectorStore.js` …
+  928  - `components/menu/connect/ConnectClaude.svelte` + `src/lib/connector/connector.js` / `connectorStore.js` …
   943  - `src/lib/inviteLimits.js` (71 AS4, PURE: imports only inviteCore) + `peerModeration.blockToast` /
   957  - `src/lib/connectionState.js` (store-only) — `sessionHost` (peer that approved OUR
   963  - `src/lib/wireProto.js` + `src/lib/wireBudget.js` (101 F1/F4, both LEAVES) — A SESSION THAT CAN
-  984  - `src/components/menu/Connect.svelte` — a 3-state pill (`data-state`
+  984  - `src/components/menu/connect/Connect.svelte` — a 3-state pill (`data-state`
  1005  - `src/lib/commandsHandler.svelte.js` — receive-side scene appliers + `sendObjects`
  1007  - Domain modules in `src/lib/`: `objectActions`, `geometries.svelte.js`,
  1035      · The mesh is a triangle soup, but the face TOPOLOGY IS STORED NOW

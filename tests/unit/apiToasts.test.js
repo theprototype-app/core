@@ -186,7 +186,7 @@ describe('where it is drawn: the stack, the drawer’s Toasts tab and the histor
 		expect(t).toMatch(/name=\{toast\?\.source \? apiSourceIcon\(toast\.source\) : 'info'\}/);
 	});
 	it('the drawer’s Toasts tab and the notification history name the source; their buttons are plain', () => {
-		const d = read('components/menu/ConnectInfoDrawer.svelte');
+		const d = read('components/menu/connect/ConnectInfoDrawer.svelte');
 		expect(d).toMatch(/\{#if t\?\.source\}<div class="cxd-toast-src">/);
 		expect(d).toMatch(/class=\{t\.source \? 'cxd-cancel' : 'cxd-approve'\}/);
 		const n = read('components/menu/NotificationCenter.svelte');

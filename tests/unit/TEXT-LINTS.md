@@ -35,15 +35,15 @@ tests that name it in the same commit.
 - `src/components/film/FilmMode.svelte`: actionToastSites
 - `src/components/hud/HudElement.svelte`: iconLint
 - `src/components/hud/SaveSlotList.svelte`: playNotices
-- `src/components/menu/Chat.svelte`: actionToastSites
-- `src/components/menu/ChatAssistant.svelte`: chatActions197
-- `src/components/menu/ChatSession.svelte`: chatTokens
-- `src/components/menu/Connect.svelte`: actionToastSites
-- `src/components/menu/ConnectInfoDrawer.svelte`: actionToastSites, apiToasts
+- `src/components/menu/chat/Chat.svelte`: actionToastSites
+- `src/components/menu/chat/ChatAssistant.svelte`: chatActions197
+- `src/components/menu/chat/ChatSession.svelte`: chatTokens
+- `src/components/menu/connect/Connect.svelte`: actionToastSites
+- `src/components/menu/connect/ConnectInfoDrawer.svelte`: actionToastSites, apiToasts
 - `src/components/menu/Controls.svelte`: fbInput
 - `src/components/menu/MeshEditPopup.svelte`: iconLint
 - `src/components/menu/NotificationCenter.svelte`: apiToasts
-- `src/components/menu/SculptToolbar.svelte`: iconLint
+- `src/components/menu/toolbars/SculptToolbar.svelte`: iconLint
 - `src/components/menu/SessionsManager.svelte`: containerType
 - `src/components/menu/Toasts.svelte`: actionToastSites, apiToasts
 - `src/components/menu/settings/TouchControlsSettings.svelte`: touchExitRemark
@@ -216,11 +216,11 @@ tests that name it in the same commit.
 
 ## By test
 
-- `actionToastSites.test.js` (82): src/App.svelte, src/components/AutoQualityNotice.svelte, src/components/RenderPausedOverlay.svelte, src/components/editors/AnimationWindow.svelte, src/components/editors/AssetBrowser.svelte, src/components/editors/Explorer.svelte, src/components/editors/Nodes.svelte, src/components/film/FilmMode.svelte, src/components/menu/Chat.svelte, src/components/menu/Connect.svelte, src/components/menu/ConnectInfoDrawer.svelte, src/components/menu/Toasts.svelte, src/components/menu/scene/GameMenusSection.svelte, src/components/play/PlayNotices.svelte, src/lib/addObjects.js, src/lib/agent/confirmGate.js, src/lib/agent/meshRelay.js, src/lib/agent/offerKinds.js, src/lib/agent/tpAgent.js, src/lib/agentChat.js, src/lib/agentLog.js, src/lib/ai/lookTools.js, src/lib/ai/perfRecordTool.js, src/lib/ai/personAsk.js, src/lib/ai/playTool.js, src/lib/ai/referenceAsk.js, src/lib/ai/sceneTool.js, src/lib/ai/showLayout.js, src/lib/ai/showTool.js, src/lib/ai/uiStateTool.js, src/lib/ai/worldTools.js, src/lib/annotationsHandler.js, src/lib/assetCache.js, src/lib/autosave.js, src/lib/checkpoints.js, src/lib/chunkReload.js, src/lib/connector/handover.js, src/lib/explorer.js, src/lib/explorerDrop.js, src/lib/faceEditState.js, src/lib/fileHandler.svelte.js, src/lib/film/filmMode.js, src/lib/film/filmPresence.js, src/lib/flowRuntime.js, src/lib/importOptimize.js, src/lib/launchInbox.js, src/lib/levels.js, src/lib/lockControl.js, src/lib/materialsHandler.js, src/lib/meshSimplifyAction.js, src/lib/modelReplace.js, src/lib/modelWatch.js, src/lib/moduleSDK.js, src/lib/objectMenu.js, src/lib/objectPermissions.js, src/lib/onboarding/firstWin.js, src/lib/peerApproval.js, src/lib/peerHandler.svelte.js, src/lib/peerModeration.js, src/lib/peerRateGate.js, src/lib/perf/beacon.js, src/lib/perf/liveSource.js, src/lib/photo/photoMode.js, src/lib/physics.js, src/lib/placeholders.js, src/lib/prefabLinks.js, src/lib/projectFile.js, src/lib/proposalAccept.js, src/lib/proposalStopped.js, src/lib/scenePrivacy.js, src/lib/sceneSwitch.js, src/lib/sceneTemplates.js, src/lib/sessions.js, src/lib/settings/settingsImportNotice.js, src/lib/shortcuts.js, src/lib/staleModules.js, src/lib/tours/builtin.js, src/lib/undoToast.js, src/lib/updateCheck.js, src/lib/whatsNew.js, src/lib/windows/panelHost.js, src/stores/appStore.js
+- `actionToastSites.test.js` (82): src/App.svelte, src/components/AutoQualityNotice.svelte, src/components/RenderPausedOverlay.svelte, src/components/editors/AnimationWindow.svelte, src/components/editors/AssetBrowser.svelte, src/components/editors/Explorer.svelte, src/components/editors/Nodes.svelte, src/components/film/FilmMode.svelte, src/components/menu/chat/Chat.svelte, src/components/menu/connect/Connect.svelte, src/components/menu/connect/ConnectInfoDrawer.svelte, src/components/menu/Toasts.svelte, src/components/menu/scene/GameMenusSection.svelte, src/components/play/PlayNotices.svelte, src/lib/addObjects.js, src/lib/agent/confirmGate.js, src/lib/agent/meshRelay.js, src/lib/agent/offerKinds.js, src/lib/agent/tpAgent.js, src/lib/agentChat.js, src/lib/agentLog.js, src/lib/ai/lookTools.js, src/lib/ai/perfRecordTool.js, src/lib/ai/personAsk.js, src/lib/ai/playTool.js, src/lib/ai/referenceAsk.js, src/lib/ai/sceneTool.js, src/lib/ai/showLayout.js, src/lib/ai/showTool.js, src/lib/ai/uiStateTool.js, src/lib/ai/worldTools.js, src/lib/annotationsHandler.js, src/lib/assetCache.js, src/lib/autosave.js, src/lib/checkpoints.js, src/lib/chunkReload.js, src/lib/connector/handover.js, src/lib/explorer.js, src/lib/explorerDrop.js, src/lib/faceEditState.js, src/lib/fileHandler.svelte.js, src/lib/film/filmMode.js, src/lib/film/filmPresence.js, src/lib/flowRuntime.js, src/lib/importOptimize.js, src/lib/launchInbox.js, src/lib/levels.js, src/lib/lockControl.js, src/lib/materialsHandler.js, src/lib/meshSimplifyAction.js, src/lib/modelReplace.js, src/lib/modelWatch.js, src/lib/moduleSDK.js, src/lib/objectMenu.js, src/lib/objectPermissions.js, src/lib/onboarding/firstWin.js, src/lib/peerApproval.js, src/lib/peerHandler.svelte.js, src/lib/peerModeration.js, src/lib/peerRateGate.js, src/lib/perf/beacon.js, src/lib/perf/liveSource.js, src/lib/photo/photoMode.js, src/lib/physics.js, src/lib/placeholders.js, src/lib/prefabLinks.js, src/lib/projectFile.js, src/lib/proposalAccept.js, src/lib/proposalStopped.js, src/lib/scenePrivacy.js, src/lib/sceneSwitch.js, src/lib/sceneTemplates.js, src/lib/sessions.js, src/lib/settings/settingsImportNotice.js, src/lib/shortcuts.js, src/lib/staleModules.js, src/lib/tours/builtin.js, src/lib/undoToast.js, src/lib/updateCheck.js, src/lib/whatsNew.js, src/lib/windows/panelHost.js, src/stores/appStore.js
 - `agentToolGaps.test.js` (2): src/lib/ai/flowTools.js, src/lib/ai/tools.js
 - `aiCanDo114.test.js` (2): src/components/menu/settings/AiSettings.svelte, src/components/menu/settings/AssistantViewSettings.svelte
 - `allowAll114.test.js` (1): tools/agent/catalog.json
-- `apiToasts.test.js` (4): src/components/menu/ConnectInfoDrawer.svelte, src/components/menu/NotificationCenter.svelte, src/components/menu/Toasts.svelte, src/lib/a11y/announcers.js
+- `apiToasts.test.js` (4): src/components/menu/connect/ConnectInfoDrawer.svelte, src/components/menu/NotificationCenter.svelte, src/components/menu/Toasts.svelte, src/lib/a11y/announcers.js
 - `avatarRig.test.js` (2): src/lib/export/exportBoot.js, src/lib/gltfLoader.js
 - `avatars.test.js` (1): static/avatars/avatars.json
 - `basisNoEval.test.js` (1): static/basis/basis_transcoder.js
@@ -239,9 +239,9 @@ tests that name it in the same commit.
 - `broughtFilesStatic.test.js` (1): src/lib/sharedLibrary.js
 - `browserFloor.test.js` (1): static/boot-prefs.js
 - `characterDownload.test.js` (1): static/avatars/knight.glb
-- `chatActions197.test.js` (5): src/components/menu/ChatAssistant.svelte, src/lib/ai/aiState.js, src/lib/ai/assistant.js, src/lib/ai/chatActionsCore.js, src/lib/ai/chatActionsRun.js
+- `chatActions197.test.js` (5): src/components/menu/chat/ChatAssistant.svelte, src/lib/ai/aiState.js, src/lib/ai/assistant.js, src/lib/ai/chatActionsCore.js, src/lib/ai/chatActionsRun.js
 - `chatErrors197.test.js` (1): src/lib/ai/aiErrors.js
-- `chatTokens.test.js` (3): src/components/menu/ChatSession.svelte, src/lib/peerHandler.svelte.js, src/stores/appStore.js
+- `chatTokens.test.js` (3): src/components/menu/chat/ChatSession.svelte, src/lib/peerHandler.svelte.js, src/stores/appStore.js
 - `cinematicWaterCover.test.js` (1): src/lib/cinematic/waterCover.js
 - `cloudHooksFloor.test.js` (1): src/lib/peerHandler.svelte.js
 - `confirmRelayDispatch.test.js` (1): src/lib/peerHandler.svelte.js
@@ -263,7 +263,7 @@ tests that name it in the same commit.
 - `hdriCore.test.js` (1): src/lib/environment.js
 - `hudFormat.test.js` (1): src/lib/flowRuntime.js
 - `humanoidMap.test.js` (1): static/avatars/knight.glb
-- `iconLint.test.js` (11): src/components/hud/HudElement.svelte, src/components/menu/MeshEditPopup.svelte, src/components/menu/SculptToolbar.svelte, src/components/ui/Checkbox.svelte, src/components/ui/Icon.svelte, src/components/ui/ToolIcon.svelte, src/lib/codeProject.js, src/lib/touchActions.js, src/lib/touchIcons.js, src/lib/vr/settingsSchema.js, src/lib/vrRadialMenu.js
+- `iconLint.test.js` (11): src/components/hud/HudElement.svelte, src/components/menu/MeshEditPopup.svelte, src/components/menu/toolbars/SculptToolbar.svelte, src/components/ui/Checkbox.svelte, src/components/ui/Icon.svelte, src/components/ui/ToolIcon.svelte, src/lib/codeProject.js, src/lib/touchActions.js, src/lib/touchIcons.js, src/lib/vr/settingsSchema.js, src/lib/vrRadialMenu.js
 - `importFileCore.test.js` (3): tests/e2e/fixtures/campfire-named.glb, tests/e2e/fixtures/pixling/knight.pixling.json, tests/e2e/fixtures/pixling/knight_walk.png
 - `importModelCore.test.js` (1): tests/e2e/fixtures/campfire-named.glb
 - `importRetry.test.js` (2): src/lib/updateCheck.js, src/stores/appStore.js

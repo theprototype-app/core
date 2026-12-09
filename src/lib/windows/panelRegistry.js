@@ -66,7 +66,7 @@ const ENTRIES = [
 		open: () => setDebugOpen(true),
 		close: () => setDebugOpen(false)
 	},
-	{ key: 'chat', title: dockTitle('chat'), icon: DOCK_ICONS.chat, load: () => import('../../components/menu/Chat.svelte'), ...hiddenClass(chatHidden) } // uir-chat: Session | Assistant
+	{ key: 'chat', title: dockTitle('chat'), icon: DOCK_ICONS.chat, load: () => import('../../components/menu/chat/Chat.svelte'), ...hiddenClass(chatHidden) } // uir-chat: Session | Assistant
 ];
 
 /** key -> entry */

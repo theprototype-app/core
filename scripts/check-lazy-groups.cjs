@@ -40,7 +40,7 @@ const ALLOWED = {
 	'record-bake': {
 		momentCore: 'recording / moment export sizes and paths',
 		recorder: 'the recorder',
-		'src/components/menu/RecordingDialog.svelte': 'the recording dialog',
+		'src/components/menu/dialogs/RecordingDialog.svelte': 'the recording dialog',
 		'src/components/moment/MomentDialog.svelte': 'the moment dialog',
 		'src/lib/bake/bakeApply.js': 'a baked scene applied',
 		'src/lib/bake/bakeRunner.js': 'a bake run',

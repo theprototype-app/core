@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Chat from './menu/Chat.svelte';
+	import Chat from './menu/chat/Chat.svelte';
 	import AiAssistant from './menu/AiAssistant.svelte';
 	import MeshJobsCard from './menu/MeshJobsCard.svelte';
 	import Toasts from './menu/Toasts.svelte';
@@ -8,7 +8,7 @@
 	import FramingGuide from './menu/FramingGuide.svelte';
 	import FocusPickOverlay from './menu/FocusPickOverlay.svelte';
 	import CameraPipWindow from './menu/CameraPipWindow.svelte';
-	import Connect from './menu/Connect.svelte';
+	import Connect from './menu/connect/Connect.svelte';
 	import Controls from './menu/Controls.svelte';
 	// 103 H11: the Preview pill (it replaced 46 B1's budget chip and 100 C1's Cinematic switch) and the phone
 	// drawer are LAZY; the boot half is the store + the chrome-button entry
@@ -57,7 +57,7 @@
 	let menuModalsPending: Promise<any> | null = null;
 	function loadMenuModals(): Promise<any> {
 		if (MenuModals) return Promise.resolve(MenuModals);
-		menuModalsPending ??= import('./menu/MenuModals.svelte').then(
+		menuModalsPending ??= import('./menu/dialogs/MenuModals.svelte').then(
 			(m) => (MenuModals = m.default),
 			(err) => {
 				menuModalsPending = null;

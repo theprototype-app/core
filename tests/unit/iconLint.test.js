@@ -23,7 +23,7 @@ const OTHER_SYSTEMS = new Set([
 	'src/lib/vrRadialMenu.js',
 	'src/lib/codeProject.js',
 	'src/components/menu/MeshEditPopup.svelte',
-	'src/components/menu/SculptToolbar.svelte'
+	'src/components/menu/toolbars/SculptToolbar.svelte'
 ]);
 
 /** @param {string} dir @param {string[]} [out] @returns {string[]} */

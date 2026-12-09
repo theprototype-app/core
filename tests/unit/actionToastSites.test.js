@@ -35,7 +35,7 @@ const SITES = {
 	'src/components/editors/AssetBrowser.svelte': { person: 1 },
 	'src/components/editors/Explorer.svelte': { person: 5 },
 	'src/components/film/FilmMode.svelte': { person: 2 },
-	'src/components/menu/Connect.svelte': { person: 1 },
+	'src/components/menu/connect/Connect.svelte': { person: 1 },
 	'src/components/menu/Toasts.svelte': { person: 4 },
 	'src/lib/agent/confirmGate.js': { person: 2 }, // +1 fable-read-193: the inviter's Chat card is a sticky ask (the person's, withdrawn on expiry)
 	'src/lib/agent/meshRelay.js': { person: 1 }, // 1.92.2: the host's Allow for a guest's first mesh request (an ask card)
@@ -106,7 +106,7 @@ const SITES = {
  * read by hand: none passes an `offer`. @type {Record<string, number>} */
 const HANDED = {
 	'src/components/editors/Nodes.svelte': 1,
-	'src/components/menu/Chat.svelte': 1,
+	'src/components/menu/chat/Chat.svelte': 1,
 	'src/components/menu/scene/GameMenusSection.svelte': 1,
 	'src/lib/addObjects.js': 1,
 	'src/lib/explorer.js': 1,
@@ -116,7 +116,7 @@ const HANDED = {
 /** file -> how many times it writes the toast stack directly (adds or removes a row), outside the store's
  * own file. Read by hand: none of the rows carries an `offer`. @type {Record<string, number>} */
 const RAW = {
-	'src/components/menu/ConnectInfoDrawer.svelte': 1,
+	'src/components/menu/connect/ConnectInfoDrawer.svelte': 1,
 	'src/components/play/PlayNotices.svelte': 1,
 	'src/lib/agent/tpAgent.js': 1,
 	'src/lib/explorerDrop.js': 2,

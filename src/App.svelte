@@ -42,16 +42,16 @@
   import Menu from './components/Menu.svelte'
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
-  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte' // boot-diet-190: loaded on the first confirm
+  import ConfirmModal from './components/menu/dialogs/ConfirmModalLazy.svelte' // boot-diet-190: loaded on the first confirm
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
   // module is ALSO what registers explorer.js's duplicate-resolver seam, which is why
   // the whole feature turns on here rather than inside the leaf.
-  import ImportDuplicatesModal from './components/menu/ImportDuplicatesModal.svelte'
+  import ImportDuplicatesModal from './components/menu/dialogs/ImportDuplicatesModal.svelte'
   // R22 round 13 P2: the storage breakdown. Mounted here beside the other panel modals
   // and OUTSIDE the {#if !$isLocked} block is deliberately NOT wanted - it is an editor
   // panel, so it sits with ConfirmModal where every entry point can reach it.
-  import StorageModal from './components/menu/StorageModal.svelte'
-  import ReplaceModelModal from './components/menu/ReplaceModelModal.svelte'
+  import StorageModal from './components/menu/dialogs/StorageModal.svelte'
+  import ReplaceModelModal from './components/menu/dialogs/ReplaceModelModal.svelte'
   // 59 T2; 102-boot-diet-3: the Edit-in-Blender card loads when something opens it (the store stays in the boot)
   import { editInBlenderCard } from '$lib/editInBlenderState'
   // 57: Apply clip… / Download… / the Skeleton view — a tiny host, the dialogs load on open
@@ -88,13 +88,13 @@
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
   import CommandPalette from './components/menu/CommandPaletteLazy.svelte' // boot-diet-190: loaded on first open
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
-  import DrawToolbar from './components/menu/DrawToolbar.svelte'
+  import DrawToolbar from './components/menu/toolbars/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
   import '$lib/vector/vectorKeys.js' // 64-vector / 102-boot-diet-4: Alt+V + the order keys + the extrude watch; vectorBoot.js (VR rows, pen / point keys) loads on first use
-  import SculptToolbar from './components/menu/SculptToolbar.svelte'
-  import SplineToolbar from './components/menu/SplineToolbar.svelte'
-  import MeasureToolbar from './components/menu/MeasureToolbar.svelte' // 47 M1
-  import PathCaptureToolbar from './components/menu/PathCaptureToolbar.svelte' // fix-batch-2
+  import SculptToolbar from './components/menu/toolbars/SculptToolbar.svelte'
+  import SplineToolbar from './components/menu/toolbars/SplineToolbar.svelte'
+  import MeasureToolbar from './components/menu/toolbars/MeasureToolbar.svelte' // 47 M1
+  import PathCaptureToolbar from './components/menu/toolbars/PathCaptureToolbar.svelte' // fix-batch-2
   import { view2d } from './lib/sprite2d/view2d.js' // 64-2d D6
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
   import TourChip from './components/menu/TourChip.svelte' // 113-consent Q2 (flag ai-together-3)
@@ -594,7 +594,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <CharacterDialogs />
 <DrawToolbar />
 <!-- 64-vector: the shapes toolbar, a lazy chunk mounted only while the draw tool or Edit points is on -->
-{#if $vectorTool || $vectorEditObject}{#await import('./components/menu/VectorToolbar.svelte') then m}<m.default />{/await}{/if}
+{#if $vectorTool || $vectorEditObject}{#await import('./components/menu/toolbars/VectorToolbar.svelte') then m}<m.default />{/await}{/if}
 <SculptToolbar />
 <SplineToolbar />
 <MeasureToolbar />
@@ -617,18 +617,18 @@ import { startMusicToolbox } from './lib/musicToolbox'
      the boot nothing and the editor runs exactly as before until somebody asks to export -->
 <!-- 102 M1: Simplify — the lazy-modal idiom: mounted (and its simplifier loaded) only while open -->
 {#if $simplifyDialog}
-{#await import('./components/menu/SimplifyDialog.svelte') then m}<m.default />{/await}
+{#await import('./components/menu/dialogs/SimplifyDialog.svelte') then m}<m.default />{/await}
 {/if}
 <!-- 102 M2: Export for 3D print / AR — same idiom (writers, zip and USDZExporter load with it) -->
 {#if $export3dDialog}
-{#await import('./components/menu/Export3dDialog.svelte') then m}<m.default />{/await}
+{#await import('./components/menu/dialogs/Export3dDialog.svelte') then m}<m.default />{/await}
 {/if}
 {#if $publishExportOpen}
-{#await import('./components/menu/PublishExportModal.svelte') then m}<m.default />{/await}
+{#await import('./components/menu/dialogs/PublishExportModal.svelte') then m}<m.default />{/await}
 {/if}
 <!-- 36-share: Tools ▸ Recording — mounted while open or while a recording runs (its progress bar) -->
 {#if $recordingOpen || $recordingState.status !== 'idle'}
-{#await import('./components/menu/RecordingDialog.svelte') then m}<m.default />{/await}
+{#await import('./components/menu/dialogs/RecordingDialog.svelte') then m}<m.default />{/await}
 {/if}
 <!-- 98 P2: Photo mode (a path-traced still) — loaded only while open; the tracer is a further chunk -->
 {#if $photoOpen && !$embedMode}

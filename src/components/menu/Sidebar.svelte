@@ -46,7 +46,7 @@
 	import { globalRenderer } from '../../stores/sceneStore'; // 41 G3a
 	import { saveOptions, saveOptionsOpen, setSaveOptions, SAVE_FORMATS } from '$lib/saveOptions'; // 41b H14
 	import { projectActionsLayout } from '$lib/projectActions'; // 41b H14
-	import SaveOptionsModal from './SaveOptionsModal.svelte'; // 41b H14
+	import SaveOptionsModal from './dialogs/SaveOptionsModal.svelte'; // 41b H14
 	import { saveManyDialog } from '$lib/saveManyState'; // 56 C13
 	import { openAssetBrowser } from '$lib/cc0/assetBrowserState.js'; // 47-cc0
 	import { openWindowHere, burgerWindowItems, closeAllFloating } from '$lib/dockMenu'; // dock-fixes D: opens where you work; showhide-v8 §6 Windows ▸
@@ -522,7 +522,7 @@
 <SaveOptionsModal />
 <!-- 56 C13: the "Save which libraries?" dialog, mounted only while it is open (lazy chunk) -->
 {#if $saveManyDialog}
-	{#await import('./SaveManyDialog.svelte') then m}<m.default />{/await}
+	{#await import('./dialogs/SaveManyDialog.svelte') then m}<m.default />{/await}
 {/if}
 <!-- showhide-v8 §6: the burger's Windows ▸ and Save as… menus, at the root for the same backdrop-filter reason -->
 {#if windowsMenu}<ContextMenu x={windowsMenu.x} y={windowsMenu.y} items={windowsItems()} sizeKey="burger-windows" onclose={() => (windowsMenu = null)} />{/if}

@@ -295,7 +295,7 @@
 		class="min-w-0 flex-1"
 		items={[
 			{ value: POST_SCENE_KEY, name: 'The scene (everyone)' },
-			...cameras.map((cam) => ({ value: cam.uuid, name: (cam.name || 'Camera') + ' — camera' }))
+			...cameras.map((cam) => ({ value: cam.uuid, name: (cam.name || 'Camera') + ' (camera)' }))
 		]}
 		value={docKey}
 		onchange={(v) => {
@@ -321,7 +321,7 @@
 		{/snippet}
 	</PropRow>
 	<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-		This look applies while anyone is looking through that camera — switch camera (a Set
+		This look applies while anyone is looking through that camera. Switch camera (a Set
 		Active Camera node, or Control on the camera) and the grade switches with it.
 	</p>
 {/if}
@@ -341,7 +341,7 @@
 
 {#if doc.effects.length === 0}
 	<p class="text-xs text-text-muted">
-		No look yet. Add ambient occlusion, colour grading or a camera effect below — the stack runs top
+		No look yet. Add ambient occlusion, colour grading or a camera effect below. The stack runs top
 		to bottom over the finished frame, and everyone in the session sees it.
 	</p>
 {:else}
@@ -356,7 +356,7 @@
 					<span
 						id={'post-grip-' + entry.id}
 						class="cursor-grab select-none px-1 text-text-muted hover:text-text-2"
-						title="Drag to reorder — the stack runs top to bottom"
+						title="Drag to reorder: the stack runs top to bottom"
 						use:grip={{ id: entry.id, index }}>⠿</span
 					>
 					<input
@@ -372,7 +372,7 @@
 						id={'post-open-' + entry.id}
 						class="flex-1 truncate text-left text-xs text-text-2 hover:text-text"
 						title={isUnknown(entry)
-							? 'This effect comes from a newer version — it is kept and shared, but this build cannot render it'
+							? 'This effect comes from a newer version. It is kept and shared, but this build cannot render it'
 							: 'Show parameters'}
 						onclick={() => (openId = openId === entry.id ? '' : entry.id)}
 					>

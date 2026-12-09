@@ -60,7 +60,7 @@
 	} from '../../stores/appStore.js';
 	import { isViewer, shareObject } from '$lib/objectPermissions';
 	function shareLocal(/** @type {any} */ obj) {
-		if (isViewer()) { showToast('You need edit access to share — ask an admin.'); return; }
+		if (isViewer()) { showToast('You need edit access to share. Ask an admin.'); return; }
 		if (shareObject(obj)) showToast('Shared "' + (obj.name || 'object') + '".');
 	}
 

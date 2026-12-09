@@ -54,7 +54,7 @@
 				class="tp-seg-btn"
 				data-collides={g.id}
 				aria-pressed={collides.includes(g.id)}
-				title={g.id === 'player' ? 'The player walking in Play — leave it out for a ghost wall' : 'Collide with group ' + g.label}
+				title={g.id === 'player' ? 'The player walking in Play. Leave it out for a ghost wall' : 'Collide with group ' + g.label}
 				onclick={() => toggleCollides(g.id)}>{g.id === 'water' ? 'Water' : g.label}</button
 			>
 		{/each}

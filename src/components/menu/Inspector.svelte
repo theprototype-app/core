@@ -2409,7 +2409,7 @@
 				<!-- 78-int PL17 (scene panel item 7): Background and Fog are rows of the environment, so they
 				     live here now (they sat eleven sections below it). The deep links "Background" / "Fog" are
 				     this section's aliases and land on these sub-headings. -->
-				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Background', () => $backgroundColor, (hex) => setBackground(hex))}>
 				<ColorPicker
 					isAlpha={false}
@@ -2431,7 +2431,7 @@
 					onInput={(/** @type {any} */ c) => setBackground(c.hex)}
 				/>
 				</FieldClip>
-				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Fog color', () => envFog?.color ?? FOG_DEFAULT, (hex) => editEnvSky({ fog: { color: hex } }), FOG_DEFAULT)}>
 				<ColorPicker
 					isAlpha={false}
@@ -3569,7 +3569,7 @@
 					</div>
 				{/if}
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					A picked origin is local and lasts until you select something else — save it to keep it.
+					A picked origin is local and lasts until you select something else. Save it to keep it.
 				</p>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 					Snapping is per-device; the same steps drive the viewport menu.

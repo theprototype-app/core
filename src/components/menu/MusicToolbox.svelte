@@ -249,7 +249,7 @@
 		</div>
 		{#if current}
 			{#if !current.spec}
-				<div class="tbx-row music-empty">"{current.doc.kind}" is not installed here — its settings are kept, not editable.</div>
+				<div class="tbx-row music-empty">"{current.doc.kind}" is not installed here. Its settings are kept, not editable.</div>
 			{:else if !params.length}
 				<div class="tbx-row music-empty">This device has no settings.</div>
 			{/if}

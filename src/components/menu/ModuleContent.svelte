@@ -130,7 +130,7 @@
 			id="module-content-head"
 			type="button"
 			class="flex w-full items-center gap-1 px-1 py-0.5 text-left text-[11px] font-semibold uppercase tracking-wide text-text-faint"
-			title="Content built by modules — listed read-only; the module owns it"
+			title="Content built by modules, listed read-only (the module owns it)"
 			aria-expanded={open}
 			onclick={toggleOpen}
 		>
@@ -158,7 +158,7 @@
 							type="button"
 							class="module-content-name min-w-0 flex-1 truncate text-left"
 							class:opacity-50={!row.visible}
-							title={'Made by the ' + row.moduleName + ' module — click to select and frame it'}
+							title={'Made by the ' + row.moduleName + ' module: click to select and frame it'}
 							onclick={() => select(row)}
 						>
 							{row.label}

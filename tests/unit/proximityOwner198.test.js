@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import logic from '../../src/lib/nodes/families/logic.js';
 import { explainNode } from '../../src/lib/ai/runtimeCore.js';
 
-const proximity = logic.nodes.find((/** @type {any} */ n) => n.type === 'proximity');
+const proximity = /** @type {any} */ (logic.nodes.find((/** @type {any} */ n) => n.type === 'proximity'));
 const where = { owner: new THREE.Vector3(0, 0, 0), far: new THREE.Vector3(10, 0, 0), near: new THREE.Vector3(1, 0, 0) };
 
 /** @param {any} d @param {Record<string, any>} wired @param {string | null} owner */

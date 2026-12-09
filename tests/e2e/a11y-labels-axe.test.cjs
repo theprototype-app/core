@@ -63,6 +63,7 @@ h.run(async () => {
 	total += await scan(page, 'explorer', null);
 	await page.evaluate(() => window.__tp.test.v1.explorerClose.set(true));
 	await page.waitForTimeout(400);
+	await page.evaluate(() => window.__tp.test.v1.enableShiftAdd.set(true));
 	await page.keyboard.press('Shift+KeyA');
 	await page.locator('#add-search-input').waitFor({ state: 'visible', timeout: 15000 });
 	h.check(true, 'premise: add menu search is on screen');

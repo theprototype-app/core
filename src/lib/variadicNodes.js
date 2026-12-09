@@ -27,9 +27,9 @@ export const MAX_SOCKETS = INPUT_LETTERS.length;
 export const MAX_SWITCHER_ITEMS = 16;
 
 /** ops that fold over every input. sub/div fold LEFT (a - b - c), as a calculator does @type {readonly string[]} */
-const FOLD_MATH = Object.freeze(['add', 'sub', 'mul', 'div', 'min', 'max']);
+export const FOLD_MATH = Object.freeze(['add', 'sub', 'mul', 'div', 'min', 'max']);
 /** xor over N inputs = an ODD number of them true (parity), the chained-XOR reading @type {readonly string[]} */
-const FOLD_GATE = Object.freeze(['and', 'or', 'xor']);
+export const FOLD_GATE = Object.freeze(['and', 'or', 'xor']);
 
 /** what a Switcher's item sockets may carry @type {readonly string[]} */
 export const SWITCHER_TYPES = Object.freeze(['number', 'boolean', 'vector3', 'color', 'object']);

@@ -7401,6 +7401,20 @@ screen-reader live region (`ui/LiveRegions.svelte`, `#a11y-live-polite`), so `ge
 (`../theprototype-lane-*`) + own dev server port (5174-5177) + `$env:APP_URL`
 override for e2e — never share 5173 (the user's main-checkout server).
 
+## Wording house rules (2.0)
+
+Text people read (app UI, tooltips, messages, docs, READMEs, the changelog from 2.0 on):
+
+1. No em dash: use a full stop, colon or comma.
+2. No aside between two dashes: use parentheses or a second sentence.
+3. Ranges and minus signs keep their own characters (en dash 0.5–3×, U+2212 minus); never touch them.
+
+`scripts/check-wording.cjs` (`npm run check:wording`, CI) is a ratchet on rules 1 and 2 in `src/` (comments, `src/lib/ai`,
+the bare "—" value glyph and "— none —" placeholders excluded; `wording-ok` on a line). Its counts live in
+`scripts/wording-baseline.json` and may only go down: lower them with `node scripts/check-wording.cjs --write` in the
+commit that removes the dashes. Kept as written: changelog history before 2.0 and the `## x.y.z — Title` heading
+(`whats_new.py` parses it).
+
 ## Workflow preferences (user)
 
 - One commit per phase/feature; message style: `[feat]/[fix] lowercase summary` + body

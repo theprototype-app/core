@@ -188,6 +188,7 @@
 			<input
 				class="hud-input"
 				placeholder={VALUE_EXAMPLE}
+				aria-label="{label} value"
 				value={text}
 				onchange={(/** @type {any} */ e) => onchange(e.currentTarget.value)}
 			/>

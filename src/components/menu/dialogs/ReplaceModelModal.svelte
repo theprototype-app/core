@@ -116,7 +116,7 @@
 			<div class="w-1/2">
 				<ThemedSelect id="replace-model-source" items={sources} bind:value={source} onchange={() => (touched = true)} />
 			</div>
-			<input id="replace-model-search" class="ui-input w-1/2" type="text" placeholder="Search…" bind:value={query} />
+			<input id="replace-model-search" class="ui-input w-1/2" type="text" placeholder="Search…" aria-label="Search models" bind:value={query} />
 		</div>
 		<div class="replace-grid" data-count={rows.length} use:minimalScroll>
 			{#if loading}

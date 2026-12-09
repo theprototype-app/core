@@ -40,6 +40,32 @@
 	} = $props();
 
 	const descId = $derived(id ? `${id}-desc` : undefined);
+	const uid = $props.id();
+	const nameId = `${uid}-name`;
+
+	// A11Y: the visible label names the row's control. With `labelFor` the <label for> does it; without
+	// one (most of the ~250 uses) the first UNNAMED field in the control slot gets aria-labelledby
+	// pointing at the label. Only fields a screen reader announces by name (text/number/range inputs,
+	// select, textarea, switch/slider/combobox roles) and only when nothing else names them: a button
+	// with its own text, an aria-label, or a <label for> is left alone.
+	const FIELD = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=file]):not([type=image]), select, textarea, [role=switch], [role=slider], [role=combobox], [role=spinbutton], [role=textbox], [role=checkbox]';
+	/** @param {HTMLElement} node */
+	function nameControl(node) {
+		const apply = () => {
+			if (!label || labelFor) return;
+			for (const el of node.querySelectorAll(FIELD)) {
+				if (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')) continue;
+				if (/** @type {HTMLInputElement} */ (el).labels?.length) continue;
+				if (el.matches('input[type=radio]')) continue;
+				el.setAttribute('aria-labelledby', nameId);
+				break;
+			}
+		};
+		apply();
+		const mo = new MutationObserver(apply);
+		mo.observe(node, { childList: true, subtree: true });
+		return { destroy: () => mo.disconnect() };
+	}
 </script>
 
 <div
@@ -59,7 +85,7 @@
 			{#if labelFor}
 				<label class="sr-name" for={labelFor}>{label}</label>
 			{:else}
-				<span class="sr-name">{label}</span>
+				<span class="sr-name" id={nameId}>{label}</span>
 			{/if}
 			{#if badge}<Badge tone="scope" text={badge} />{/if}
 		</div>
@@ -70,7 +96,7 @@
 		{/if}
 	</div>
 	{#if children}
-		<div class="sr-control">{@render children()}</div>
+		<div class="sr-control" use:nameControl>{@render children()}</div>
 	{/if}
 	{#if extra}
 		<div class="sr-extra">{@render extra()}</div>

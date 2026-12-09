@@ -179,7 +179,7 @@
 			bind:this={inputEl}
 			type="text"
 			class="tp-field w-full"
-			placeholder="Search objects…"
+			placeholder="Search objects…" aria-label="Search objects"
 			value={query}
 			use:inputContextMenu
 			oninput={(e) => { query = e.currentTarget.value; selectedIndex = 0; }}

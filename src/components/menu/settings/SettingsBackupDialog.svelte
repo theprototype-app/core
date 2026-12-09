@@ -163,8 +163,8 @@
 					</label>
 					{#if keyLock === 'password'}
 						<div class="sx-pw">
-							<input id="sx-password" type="password" autocomplete="new-password" placeholder="Password (8 characters or more)" bind:value={pw} />
-							<input id="sx-password2" type="password" autocomplete="new-password" placeholder="Repeat the password" bind:value={pw2} />
+							<input id="sx-password" type="password" autocomplete="new-password" placeholder="Password (8 characters or more)" aria-label="Password" bind:value={pw} />
+							<input id="sx-password2" type="password" autocomplete="new-password" placeholder="Repeat the password" aria-label="Repeat the password" bind:value={pw2} />
 							{#if pwProblem && (pw || pw2)}<span class="sx-muted" id="sx-password-problem">{pwProblem}</span>{/if}
 						</div>
 					{/if}
@@ -226,7 +226,7 @@
 						<span class="sx-muted">{checked.encrypted ? 'protected with a password' : 'stored as plain text in this file'}</span>
 					</div>
 					{#if importKeys && checked.encrypted}
-						<input id="sx-import-password" type="password" autocomplete="current-password" placeholder="The file’s password" bind:value={ipw} />
+						<input id="sx-import-password" type="password" autocomplete="current-password" placeholder="The file’s password" aria-label="The file’s password" bind:value={ipw} />
 					{/if}
 				{/if}
 				<p class="sx-muted">Your current settings are kept first, on this device, for 7 days: Undo import puts them back in one click.</p>

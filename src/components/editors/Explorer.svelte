@@ -9163,6 +9163,7 @@
 					id="explorer-search"
 					class="tp-field tp-field-sm w-48 shrink-0"
 					placeholder="Search assets…"
+					aria-label="Search assets"
 					bind:value={search}
 				/>
 				{@render filterChip()}
@@ -9239,6 +9240,7 @@
 							id="explorer-search"
 							class="tp-field tp-field-sm w-44 shrink-0"
 							placeholder="Search assets…"
+							aria-label="Search assets"
 							bind:value={search}
 						/>
 					{/if}

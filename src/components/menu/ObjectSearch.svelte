@@ -81,7 +81,7 @@
 			bind:this={inputEl}
 			type="text"
 			class="ui-input w-full"
-			placeholder="Search scene objects…"
+			placeholder="Search scene objects…" aria-label="Search scene objects"
 			value={query}
 			use:inputContextMenu
 			oninput={(/** @type {any} */ e) => { query = e.currentTarget.value; selectedIndex = 0; }}

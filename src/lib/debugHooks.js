@@ -362,6 +362,7 @@ export const DEBUG_HOOKS = [
 	['packs', () => import('./packs')],
 	['customNodes', () => import('./customNodes')],
 	['convertToCode', () => import('./convertToCode')],
+	['nodeVersions', () => import('./nodes/nodeVersions')],
 	['nodesHandler', () => import('./nodesHandler')],
 	['nodeCatalog', () => import('./nodeCatalog')],
 	['objectMenu', () => import('./objectMenu')],

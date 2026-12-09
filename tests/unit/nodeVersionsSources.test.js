@@ -90,5 +90,10 @@ describe('made with a newer version', () => {
 		const w = { triggers: {}, isSource: () => false, isAction: () => false };
 		expect(nodeRuntime(w, { id: 'n', type: 'switcher', v: 99, data: {} }).newer).toMatch(/newer version/);
 		expect('newer' in nodeRuntime(w, { id: 'n', type: 'switcher', v: 2, data: {} })).toBe(false);
+		// a core type with no chain is at version 1; an unknown type is not called newer
+		const wk = { ...w, knownType: (/** @type {string} */ t) => t === 'onclick' };
+		expect(nodeRuntime(wk, { id: 'n', type: 'onclick', v: 2, data: {} }).newer).toMatch(/newer version/);
+		expect('newer' in nodeRuntime(wk, { id: 'n', type: 'onclick', data: {} })).toBe(false);
+		expect('newer' in nodeRuntime(wk, { id: 'n', type: 'nope', v: 2, data: {} })).toBe(false);
 	});
 });

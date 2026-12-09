@@ -12,7 +12,7 @@ import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-pro
 // reaches an object only DOWNSTREAM (On Click → … → Object Selector) or as the owner of its own object graph:
 // the selector wired INTO the On Click is the wrong way round and never fires (R8).
 
-import { liveNodeIsNewer } from '../nodes/nodeVersions.js'; // a leaf
+import { liveNodeIsNewer, liveDefinitionOf, nodeVersion } from '../nodes/nodeVersions.js'; // a leaf
 import { isManySelector, describeSelector } from '../selectorCore.js'; // 102b-flows: a pure leaf, like this file
 
 /** a node's display name: its label, else its type @param {any} n */
@@ -45,6 +45,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   isSource: (type: string) => boolean,
  *   isAction: (type: string) => boolean,
  *   isObjectEffect?: (type: string) => boolean,
+ *   knownType?: (type: string) => boolean,
  *   inputsOf: (type: string) => {name: string, type: string}[],
  *   edgeTypeProblem?: (source: any, target: any, sourceHandle?: string, targetHandle?: string) => ({refuse?: string, warn?: string} | null),
  *   edgeHandleProblems?: (source: any, target: any, sourceHandle?: string, targetHandle?: string) => string[]
@@ -392,7 +393,8 @@ export function nodeRuntime(w, n) {
 	const row = { id: n.id, type: n.type, name: nodeName(n), graph: n.__graph ?? 'scene' };
 	if (row.graph !== 'scene') row.graphName = objName(w, row.graph);
 	// 2.0 per-node versions: say it, never guess at settings this build does not know
-	if (liveNodeIsNewer(n)) row.newer = 'made with a newer version of this node type: leave its settings as they are';
+	// a core type with no chain of its own is at version 1: a saved v above that is newer too
+	if (liveNodeIsNewer(n) || (nodeVersion(n) > 1 && !liveDefinitionOf(n) && n.type !== 'customnode' && !!w.knownType?.(n.type))) row.newer = 'made with a newer version of this node type: leave its settings as they are';
 	if (trig && Number.isFinite(trig.lastT)) {
 		row.lastFired = { secondsAgo: r1(Math.max(0, stampAge(trig.lastT, w.now ?? trig.lastT))) };
 		if (Number.isFinite(trig.count)) row.count = trig.count;

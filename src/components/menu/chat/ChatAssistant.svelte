@@ -969,8 +969,13 @@
 		font: inherit;
 	}
 	@media (pointer: coarse) {
-		.ai-acts:not(.ai-acts-on) {
-			display: none;
+		/* a11y-controls A6: collapsed, not display:none: a keyboard on a touch screen (a foldable with a keyboard) still Tabs
+		   into the buttons, and focus-within opens the row */
+		.ai-acts:not(.ai-acts-on):not(:focus-within) {
+			height: 0;
+			min-height: 0;
+			overflow: hidden;
+			margin: 0;
 		}
 		.ai-acts {
 			margin-top: 0;

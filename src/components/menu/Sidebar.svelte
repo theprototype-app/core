@@ -2,6 +2,16 @@
 	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
+
+	/** a-11y-controls: the pinned footer's height goes to the menu as --fade-foot, so the bottom scroll fade sits above it and never greys it */
+	function footHeight(node: HTMLElement) {
+		const nav = node.parentElement;
+		const set = () => nav?.style.setProperty('--fade-foot', node.offsetHeight + 'px');
+		const ro = new ResizeObserver(set);
+		ro.observe(node);
+		set();
+		return { destroy: () => ro.disconnect() };
+	}
 	import Icon from '../ui/Icon.svelte';
 	import SheetGrip from '../ui/SheetGrip.svelte';
 	import { readSheetH, saveSheetH } from '$lib/ui/sheetDrag.js';
@@ -499,7 +509,7 @@
 			</button>
 		</div>
 		<!-- showhide-v8 §6: Settings + the version, a footer that stays in view while the rows scroll; the version opens What's new -->
-		<div class="side-foot">
+		<div class="side-foot" use:footHeight>
 			<button id="open-settings" class="side-row" onclick={() => { settingsOpen.set(!$settingsOpen); closeMenu.set(true); }}>
 				<span class="side-ico"><Icon name="settings" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Settings</span>
 			</button>

@@ -1862,19 +1862,19 @@
 	     #update-username. -->
 	<div class="modal-content pf-list">
 		<div class="pf-row">
-			<span class="pf-label">Picture<small>Click it to choose an image</small></span>
+			<span class="pf-label">Picture<small>Press it to choose an image</small></span>
 			<input type="file" id="avatar-file" style="display: none" onchange={e => avatar_load(e)}/>
 			<div class="flex items-center gap-3">
 				<!-- reset to the signed-in account's picture (or the default) -->
 				{#if avatarImage || (typeof localStorage !== 'undefined' && safeStorage.getItem('avatar'))}
 				<UiButton id="avatar-reset" variant="ghost" size="sm" onclick={resetAvatarToDefault}>Reset to {cid?.avatar ? 'account picture' : 'default'}</UiButton>
 				{/if}
+				<!-- a11y-controls A3: the picture is a real button (Tab, Enter / Space), so the keyboard and a screen reader can change it -->
+				<button type="button" id="avatar-pick" class="pf-avatar-btn" aria-label="Choose a picture" title="Choose a picture" onclick={() => document.getElementById('avatar-file').click()}>
 				{#if effAvatar}
-				<img id="avatar-preview" src={effAvatar} alt="avatar" class="pf-avatar"
-				onclick={() => document.getElementById('avatar-file').click()}
-				/>
+				<img id="avatar-preview" src={effAvatar} alt="" class="pf-avatar" />
 				{:else}
-				<svg onclick={() => document.getElementById('avatar-file').click()}
+				<svg aria-hidden="true"
 				fill="currentColor"
 				viewBox="0 0 16 16"
 				xmlns="http://www.w3.org/2000/svg"
@@ -1885,6 +1885,7 @@
 					clip-rule="evenodd"
 				></path></svg>
 				{/if}
+				</button>
 			</div>
 		</div>
 		<div class="pf-row">
@@ -2146,6 +2147,15 @@
 	}
 	.pf-mono {
 		font-family: var(--font-ui-mono);
+	}
+	.pf-avatar-btn {
+		display: inline-flex;
+		flex-shrink: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		border-radius: 50%;
+		cursor: pointer;
 	}
 	.pf-avatar {
 		width: 48px;

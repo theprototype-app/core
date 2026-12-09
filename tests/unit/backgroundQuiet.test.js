@@ -1,5 +1,5 @@
 // A phone backgrounding the tab: two pieces of noise the owner saw on 1.57.0 (OPPO Find N6,
-// Android Chrome) — a "Something went wrong: ResizeObserver loop…" toast, and the 3D-view
+// Android Chrome) — a "Unexpected error: ResizeObserver loop…" toast, and the 3D-view
 // overlay + error report for a WebGL context the browser handed straight back on return.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { toastsUncaught } from '$lib/diagnostics.js';
@@ -34,7 +34,7 @@ describe('the error toast skips what error reports skip', () => {
 		'Unable to preload CSS for https://theprototype.app/_app/immutable/assets/Profiler.DBcNg3Gr.css',
 		'Failed to fetch dynamically imported module: https://theprototype.app/_app/immutable/chunks/cm70kyiT.js',
 		'Importing a module script failed.'
-	])('no "Something went wrong" toast for a missing chunk: %s', (m) => {
+	])('no "Unexpected error" toast for a missing chunk: %s', (m) => {
 		expect(toastsUncaught(m)).toBe(false);
 	});
 	it('one list: every message agrees between the two', () => {

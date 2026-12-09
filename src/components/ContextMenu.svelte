@@ -440,7 +440,7 @@
 		// 54i: re-placed on the NEXT frame, never inside the observer callback — reposition writes the
 		// menu's own max-height (the search list takes its own height once you type), and resizing the
 		// observed box inside its callback left minimalScroll's observer on the same box undelivered:
-		// "ResizeObserver loop completed with undelivered notifications", toasted as Something went wrong
+		// "ResizeObserver loop completed with undelivered notifications", toasted as Unexpected error
 		let raf = 0;
 		const observer = new ResizeObserver(() => {
 			if (raf || (node.offsetWidth === lastW && node.offsetHeight === lastH)) return;

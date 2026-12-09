@@ -477,7 +477,7 @@
 			{ section: 'Bar' },
 			{ label: 'Move left', tooltip: 'Move Play one place left on the bar', disabled: at <= 0, action: () => editBar(moveItem($phoneBar, 'play', -1)) },
 			{ label: 'Move right', tooltip: 'Move Play one place right on the bar', disabled: at < 0 || at >= list.length - 1, action: () => editBar(moveItem($phoneBar, 'play', 1)) },
-			{ label: 'Arrange the bar…', tooltip: 'Open More — press and hold any item to drag it to or from the bar', action: () => phoneSheet.set('more') }
+			{ label: 'Arrange the bar…', tooltip: 'Open More: press and hold any item to drag it to or from the bar', action: () => phoneSheet.set('more') }
 		];
 	}
 	function toggleMore() {
@@ -533,7 +533,7 @@
 	const ACTIONS = {
 		play: { label: 'Play', icon: 'play', run: fromMore(() => requestPlay()) },
 		// 60 Q1: Play from where the camera is (More ▸ Tools & View; placeable on the bar)
-		playhere: { label: 'Play here', short: 'Here', hint: 'Play here — start from this view', icon: 'map-pin', run: fromMore(() => playHere()) },
+		playhere: { label: 'Play here', short: 'Here', hint: 'Play here: start from this view', icon: 'map-pin', run: fromMore(() => playHere()) },
 		add: { label: 'Add', icon: 'plus', run: () => add() },
 		// 41b H1/H5: Objects, Configure Scene and Notes are dock tabs — the bar shows / minimizes them
 		objects: { label: 'Objects', icon: 'list', run: fromMore(() => phoneBarTap('objects')), pressed: () => $visibleDockKey === 'objects' && !$dockMinimized },
@@ -757,7 +757,7 @@
 		const before = $phoneBar;
 		if (d.over === 'bar') {
 			const res = placeItem(before, d.key, d.at);
-			if (res.refused === 'full') showToast(`The bar holds ${MAX_ITEMS} — drag one off first`);
+			if (res.refused === 'full') showToast(`The bar holds ${MAX_ITEMS}. Drag one off first`);
 			else editBar(res.list);
 		} else if (d.over === 'more' && d.from === 'bar') {
 			const res = removeItem(before, d.key);
@@ -833,7 +833,7 @@
 					class="ps-chip-mic"
 					class:on={$micActive || $pttActive}
 					aria-pressed={$micActive}
-					aria-label={$micActive ? 'Microphone on — tap to mute' : 'Microphone off — tap to talk'}
+					aria-label={$micActive ? 'Microphone on, tap to mute' : 'Microphone off, tap to talk'}
 					onclick={toggleMic}
 				>
 					<Icon name={$micActive || $pttActive ? 'mic' : 'mic-off'} size={16} />

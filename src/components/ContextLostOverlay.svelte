@@ -25,8 +25,8 @@
 			<h2 id="gl-lost-title">The 3D view has stopped</h2>
 			<p>
 				The browser took back this page's graphics context. That is usually temporary, and
-				it often comes back by itself. <strong>Your scene is still here</strong> — it lives
-				in the page, not on the graphics card — so you can save it right now.
+				it often comes back by itself. <strong>Your scene is still here</strong>. It lives
+				in the page, not on the graphics card, so you can save it right now.
 			</p>
 			<div class="gl-lost-actions">
 				<button class="gl-lost-btn gl-lost-primary" onclick={saveScene}>Save scene</button>

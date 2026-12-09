@@ -38,7 +38,7 @@
 		data-head-popout={key}
 		class={btnClass}
 		aria-label="Pop out {name}"
-		title="Pop out — open {name} in its own browser window (drag it to another monitor)"
+		title="Pop out: open {name} in its own browser window (drag it to another monitor)"
 		onclick={() => (onpopout ? onpopout() : popOutPanel(key))}><Icon name="external-link" size={16} aria-hidden="true" /></button
 	>
 {/if}

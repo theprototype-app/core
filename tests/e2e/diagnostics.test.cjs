@@ -102,9 +102,9 @@ h.run(async () => {
 		!!caught.last && String(caught.last.message).includes('boom-diagnostics'),
 		'…and in the lastUncaught store the toast mirrors'
 	);
-	const toast = h.toast(page, 'Something went wrong').first();
+	const toast = h.toast(page, 'Unexpected error').first();
 	await toast.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
-	h.check(await toast.isVisible().catch(() => false), 'one sticky toast says something went wrong');
+	h.check(await toast.isVisible().catch(() => false), 'one sticky toast reports the unexpected error');
 
 	// ---- 4. an unhandled rejection takes the same path -----------------------------
 	await page.evaluate(() => {

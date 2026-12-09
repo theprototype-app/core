@@ -79,7 +79,7 @@ export function offerUndo({ id, text, undo, ms = undoTiming.ms, done = 'Undone',
 							(error) => {
 								debug.failed++;
 								console.warn('[undo] failed', error);
-								showToast('Could not undo: ' + (error?.message ?? 'something went wrong'));
+								showToast('Could not undo' + (error?.message ? ': ' + error.message : '. Try again.'));
 							}
 						);
 				}

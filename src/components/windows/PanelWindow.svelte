@@ -166,7 +166,7 @@
 								role="tab"
 								aria-selected={key === win.active}
 								draggable="true"
-								title={`${titleOf(key)} — drag to move it, right-click for more`}
+								title={`${titleOf(key)}: drag to move it, right-click for more`}
 								onclick={() => api.activate(key)}
 								oncontextmenu={(e) => tabMenu(e, key)}
 								ondragstart={(e) => onDragStart(e, key)}
@@ -192,7 +192,7 @@
 						role="tab"
 						aria-selected="true"
 						draggable="true"
-						title={`${titleOf(key)} — drag to move it, right-click to dock it back or move it`}
+						title={`${titleOf(key)}: drag to move it, right-click to dock it back or move it`}
 						oncontextmenu={(e) => tabMenu(e, key)}
 						ondragstart={(e) => onDragStart(e, key)}
 						ondragend={(e) => onDragEnd(e, key)}

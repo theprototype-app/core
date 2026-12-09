@@ -5,7 +5,7 @@ module.exports = {
 	kind: 'template',
 	slug: 'physics-playground',
 	title: 'Physics playground',
-	description: 'Static floor and ramp, a dynamic cube pyramid, dominos and a bouncy ball — press P to simulate',
+	description: 'Static floor and ramp, a dynamic cube pyramid, dominos and a bouncy ball. Press P to simulate',
 	license: 'CC0-1.0',
 	author: 'theprototype',
 	tags: ['physics', 'sandbox'],

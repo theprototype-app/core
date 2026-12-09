@@ -160,7 +160,7 @@
 	// no guard (its TransformControls sibling guards exactly this), and Chromium refuses a
 	// capture with InvalidStateError while the page holds a pointer lock — which is every
 	// press in play, since the editor controls stay mounted there. The throw lands before
-	// `_addPointer`, so it fired once per press and surfaced as "Something went wrong".
+	// `_addPointer`, so it fired once per press and surfaced as "Unexpected error".
 	// Two halves: the controls stand down while playing (syncOrbitForPlay, per frame), and
 	// the capture itself is guarded on the element they listen on — the smaller of the two
 	// ways to reach it (a subclass would mean replacing threlte's <OrbitControls> with a
@@ -724,7 +724,7 @@
 				if (stack.length > 1 && !selectBehindHinted) {
 					selectBehindHinted = true;
 					safeStorage.setItem('hint:selectBehind', 'true');
-					showToast('Click again to select behind — or Alt+click to cycle through everything here');
+					showToast('Click again to select behind, or Alt+click to cycle through everything here');
 				}
 			}
 			if (target) {

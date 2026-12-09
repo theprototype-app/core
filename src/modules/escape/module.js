@@ -77,7 +77,7 @@ const TWIST_STEP = 0.32;
 
 const ROOMS = [
 	{ name: 'The Study', spawn: [-8, 0, 2.6], yaw: 0, hint: 'The desk drawer sticks, but it opens. A key opens more than one lock.' },
-	{ name: 'The Workshop', spawn: [-2.6, 0, 0], yaw: -Math.PI / 2, hint: 'The note says {code} for the dials, and {levers} for the levers. The crank fits the socket by the gate — keep turning it.' },
+	{ name: 'The Workshop', spawn: [-2.6, 0, 0], yaw: -Math.PI / 2, hint: 'The note says {code} for the dials, and {levers} for the levers. The crank fits the socket by the gate, so keep turning it.' },
 	{ name: 'The Vault', spawn: [5.4, 0, 0], yaw: -Math.PI / 2, hint: 'Each pedestal wants the gem of its colour: gold sun, pale moon, violet star.' }
 ];
 const HINT_AFTER = 60;
@@ -86,7 +86,7 @@ export default {
 	id: 'escape',
 	name: "The Alchemist's Escape",
 	version: '2.0.0',
-	description: "The Alchemist's Escape: three rooms of drawers, keys, dials, levers and a crank to twist — find the gems and get out. Best time saved on this device.",
+	description: "The Alchemist's Escape: three rooms of drawers, keys, dials, levers and a crank to twist: find the gems and get out. Best time saved on this device.",
 
 	/** @param {any} api */
 	register(api) {
@@ -216,7 +216,7 @@ export default {
 			}
 			if (!USABLE.has(name)) return false;
 			if (!escape.listening('use')) {
-				say('Nothing happens.', { sub: 'The rules of this house are not running — open the Escape rules node.', color: '#ffb86b' });
+				say('Nothing happens.', { sub: 'The rules of this house are not running. Open the Escape rules node.', color: '#ffb86b' });
 				return true;
 			}
 			emitAll('use', { name, by: me() });
@@ -236,7 +236,7 @@ export default {
 				sound('sparkle');
 				return;
 			}
-			say('Hint — ' + ROOMS[room].name, { sub: hintText(room), ms: 7000, color: '#9ee6ff' });
+			say('Hint: ' + ROOMS[room].name, { sub: hintText(room), ms: 7000, color: '#9ee6ff' });
 			sound('sparkle');
 		};
 
@@ -331,7 +331,7 @@ export default {
 				api.effects?.burst?.(posOf('Sun gem') ?? [0, 1, 0], { kind: 'sparkle', color: '#ffd45e' });
 			}
 			if (rose(F.studyDoor)) {
-				say('Click — the study door unlocks.', { color: '#ffd45e' });
+				say('Click. The study door unlocks.', { color: '#ffd45e' });
 				sound('door', posOf('Study door'));
 			}
 			if (rose(F.hatch)) {
@@ -343,7 +343,7 @@ export default {
 				sound('sparkle');
 			}
 			if (rose(F.levers)) {
-				say('Gears whirr — something rolls into the tray.', { sub: 'The star gem.', color: '#d6b8ff' });
+				say('Gears whirr, and something rolls into the tray.', { sub: 'The star gem.', color: '#d6b8ff' });
 				sound('success', posOf('Star tray'));
 			}
 			if (rose(F.star)) {
@@ -351,7 +351,7 @@ export default {
 				sound('sparkle');
 			}
 			if (rose(F.fitted)) {
-				say('The crank fits the socket.', { sub: 'Now TURN it — click again and again.', color: '#ffd9a0' });
+				say('The crank fits the socket.', { sub: 'Now TURN it. Click again and again.', color: '#ffd9a0' });
 				sound('click', posOf('Crank socket'));
 			}
 			if (turns > prevTurns && !(f & F.gate)) sound('gate', posOf('Workshop gate'));
@@ -494,10 +494,10 @@ export default {
 					if (!(f & F.gate))
 						return (
 							'Open the iron gate · dials ' + dials().join(' · ') + ' · crank ' + Math.min(v(V.turns), turnsMax()) + '/' + turnsMax() +
-							(f & F.note ? '  —  note: ' + codeWords().replace(/ /g, '') + ', levers ' + leverWords().replace(/([A-Z])[A-Z]*/g, '$1').replace(/ /g, '') : '')
+							(f & F.note ? ' · note: ' + codeWords().replace(/ /g, '') + ', levers ' + leverWords().replace(/([A-Z])[A-Z]*/g, '$1').replace(/ /g, '') : '')
 						);
 					if (!(f & F.vault)) return 'Place the three gems on their pedestals';
-					return 'The door is open — escape!';
+					return 'The door is open. Escape!';
 				}
 				case 'result':
 					return 'You escaped in ' + fmt(lastTime);
@@ -537,7 +537,7 @@ export default {
 			"You are locked in the alchemist's house. Three rooms, three gems, one way out.",
 			'Click things to use them (VR: point and pull the trigger). What you pick up is listed at the top.',
 			'Walk with WASD (VR: stick or teleport). Turn the crank by clicking it again and again.',
-			'Stuck? Touch the blue hint crystal in each room, or press H — a hint arrives after a minute in a room.'
+			'Stuck? Touch the blue hint crystal in each room, or press H. A hint arrives after a minute in a room.'
 		];
 		/** @type {null | (() => void)} */ let helpOff = null;
 		// 36 U8: touch — tap to use what the crosshair is on, and the hint key as a button

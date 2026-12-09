@@ -225,7 +225,7 @@ export default {
 			if (!me || state.paddles[side]) return true; // taken — still consume the click
 			state.paddles[side] = me;
 			mirrorUserData();
-			api.toast('You control the ' + side + ' paddle — move the mouse over the table');
+			api.toast('You control the ' + side + ' paddle. Move the mouse over the table');
 			api.send({ op: 'claim', side: side, peerId: me });
 			return true;
 		});

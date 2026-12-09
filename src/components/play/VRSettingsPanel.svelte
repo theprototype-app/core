@@ -61,7 +61,7 @@
 		if (row.kind === 'binding' || row.kind === 'locked') {
 			const pending = $vrRemapPending
 			if (pending && pending.action === row.rowId)
-				return 'Taken by ' + actionLabel(pending.other) + ' — press to swap'
+				return 'Taken by ' + actionLabel(pending.other) + '. Press to swap'
 			const b = bindingOf(row.rowId ?? '')
 			return controlName(b.hand, b.control)
 		}

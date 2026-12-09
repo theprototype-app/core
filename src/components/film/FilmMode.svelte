@@ -459,7 +459,7 @@
 			}
 			scalePop = false;
 			setMotion(handheldMotion(), { remember: false });
-			showToast(`${FALLBACK_WHY[why] ?? 'Walking stopped'}${recording ? ' — the take paused at a mark' : ''}. Filming with the thumbstick now.`, [
+			showToast(`${FALLBACK_WHY[why] ?? 'Walking stopped'}${recording ? ' (the take paused at a mark)' : ''}. Filming with the thumbstick now.`, [
 				{ label: 'Recentre', action: () => recentre() }
 			]);
 		}
@@ -891,7 +891,7 @@
 						aria-expanded={scalePop}
 						title="Walking scale: 1 m walked = this many metres in the scene"
 						onclick={() => (scalePop = !scalePop)}
-						>{$walk.starting ? 'Starting AR…' : $walk.lost > 0 ? 'Hold still — finding the room…' : $walk.tracking ? `Walking ×${$walk.scale}` : 'Finding the room…'}</button
+						>{$walk.starting ? 'Starting AR…' : $walk.lost > 0 ? 'Hold still, finding the room…' : $walk.tracking ? `Walking ×${$walk.scale}` : 'Finding the room…'}</button
 					><button id="film-walk-stop" class="film-chip film-chip-x" title="Stop walking" aria-label="Stop walking" onclick={() => stopWalk()}>✕</button>
 				</span>
 				{#if scalePop}
@@ -918,7 +918,7 @@
 				<button id="film-tripod-chip" class="film-chip" title="Back to handheld" onclick={() => setMotion(handheldMotion())}>Tripod ✕</button>
 			{/if}
 			{#if lowBattery}<span id="film-battery" class="film-chip film-warn">Battery low</span>{/if}
-			{#if slow}<span id="film-heat" class="film-chip film-warn" title="Frames are slow — the phone may be hot or busy">Slow frames · phone hot?</span>{/if}
+			{#if slow}<span id="film-heat" class="film-chip film-warn" title="Frames are slow: the phone may be hot or busy">Slow frames · phone hot?</span>{/if}
 		</div>
 
 		{#if mapOpen}
@@ -1015,7 +1015,7 @@
 					aria-label="Camera settings"
 					onclick={() => (settingsOpen = !settingsOpen)}><Icon name="sliders-horizontal" size={20} /></button
 				>
-				<button id="film-recentre" class="film-btn" title="Recentre: point the phone, press — that is straight ahead (R)" aria-label="Recentre" onclick={onRecentre}>
+				<button id="film-recentre" class="film-btn" title="Recentre: point the phone, press to set straight ahead (R)" aria-label="Recentre" onclick={onRecentre}>
 					<Icon name="locate-fixed" size={20} />
 				</button>
 			</div>
@@ -1078,9 +1078,9 @@
 					data-state={$take.state}
 					aria-label={$take.state === 'recording' ? 'Pause recording' : $take.state === 'paused' ? 'Resume recording' : 'Record'}
 					title={viewer
-						? 'Only editors can record — ask the host for editor access'
+						? 'Only editors can record. Ask the host for editor access'
 						: $take.state === 'recording'
-							? 'Pause — the shot so far goes into the Timeline'
+							? 'Pause: the shot so far goes into the Timeline'
 							: 'Record into the Timeline (the timeline plays while you film)'}
 					disabled={viewer || ($take.saving && $take.state !== 'recording')}
 					onclick={onRecord}
@@ -1103,10 +1103,10 @@
 			<div id="film-resume" class="film-sheet" use:minimalScroll role="dialog" aria-label="Resume how?">
 				<p class="film-sheet-title">Continue from here as…</p>
 				<button id="film-resume-cut" class="film-sheet-btn primary" onclick={() => onResume('cut')}>
-					<Icon name="scissors" size={20} /><span><strong>Cut</strong> — a new shot starts here</span>
+					<Icon name="scissors" size={20} /><span><strong>Cut</strong>: a new shot starts here</span>
 				</button>
 				<button id="film-resume-move" class="film-sheet-btn" onclick={() => onResume('move')}>
-					<Icon name="move-3d" size={20} /><span><strong>Move</strong> — fly from the last frame to here, same shot</span>
+					<Icon name="move-3d" size={20} /><span><strong>Move</strong>: fly from the last frame to here, same shot</span>
 				</button>
 				<button class="film-sheet-btn film-sheet-cancel" onclick={() => take.update((t) => ({ ...t, choosing: false }))}>Not yet</button>
 			</div>
@@ -1211,7 +1211,7 @@
 						settingsOpen = false;
 						helpStep = 0;
 						helpOpen = true;
-					}}><Icon name="circle-help" size={20} /><span><strong>How to film</strong> — the three cards again</span></button
+					}}><Icon name="circle-help" size={20} /><span><strong>How to film</strong>: the three cards again</span></button
 				>
 			</div>
 		{/if}
@@ -1232,7 +1232,7 @@
 					</button>
 				{/each}
 				{#if $walkEntry === 'unsupported'}
-					<p class="film-note">Walk needs AR — Chrome on an Android phone with Google Play Services for AR.</p>
+					<p class="film-note">Walk needs AR: Chrome on an Android phone with Google Play Services for AR.</p>
 				{:else}
 					<p class="film-sheet-title">While walking</p>
 					<div class="film-row">
@@ -1243,7 +1243,7 @@
 							{/each}
 						</div>
 					</div>
-					<p class="film-note">Off shows the scene's own sky, On the scene over the room, Dimmed the room faint behind it. Only the live view changes — never the recorded take or its export.</p>
+					<p class="film-note">Off shows the scene's own sky, On the scene over the room, Dimmed the room faint behind it. Only the live view changes, never the recorded take or its export.</p>
 					<div class="film-row">
 						<span>Walking scale</span>
 						<div id="film-walk-scales" class="film-seg">
@@ -1384,10 +1384,10 @@
 			<div id="film-export-sheet" class="film-sheet" role="dialog" aria-label="Export video">
 				<p class="film-sheet-title">Export {n} shots</p>
 				<button id="film-export-joined" class="film-sheet-btn primary" onclick={() => exportShots(true)}>
-					<Icon name="video" size={20} /><span><strong>One video</strong> — the shots joined in recorded order</span>
+					<Icon name="video" size={20} /><span><strong>One video</strong>: the shots joined in recorded order</span>
 				</button>
 				<button id="film-export-each" class="film-sheet-btn" onclick={() => exportShots(false)}>
-					<Icon name="clapperboard" size={20} /><span><strong>One file per shot</strong> — each goes to Explorer ▸ Recordings</span>
+					<Icon name="clapperboard" size={20} /><span><strong>One file per shot</strong>: each goes to Explorer ▸ Recordings</span>
 				</button>
 				<button class="film-sheet-btn film-sheet-cancel" onclick={() => (exportAsk = false)}>Cancel</button>
 			</div>

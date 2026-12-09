@@ -309,7 +309,7 @@ $effect(() => {
     if (err)
         showInfoToast(
             'diagnostics-error',
-            `Something went wrong: ${err.message}`,
+            `Unexpected error: ${err.message}. Copy diagnostics to report it.`,
             [
                 {
                     label: 'Copy diagnostics',

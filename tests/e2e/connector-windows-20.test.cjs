@@ -1,0 +1,175 @@
+// 2.0 EDIT-07 (the one window table): `show {action: "panel"}` names 11 more windows. Through a real connector tab,
+// against the fake relay; one page, no frames (DOM + stores).
+//   1. first use asks: a prepare-only window (Sessions) does not open before the person answers
+//   2. `show {action: "panels"}` lists 29 panels; the six prepare-only ones say so, the free ones do not
+//   3. a free dialog (Film mode, Notes) opens and closes, and the listing follows
+//   4. a dialog does not dock, move, maximize or take a pane: one sentence, nothing changes
+//   5. Layers belongs to the 2D view: a 3D view says so and opens nothing
+//   6. a prepare-only window (Sessions): the answer says the person presses; for 1.5 s after the open a press that
+//      was already on its way does nothing; after it the button is the person's
+//   7. a prepare-only window does not open over a dialog the person is in; close works
+//   8. Publish / Export by its panel name goes the one prepared Publish way (draft stamped, form held, no press)
+//   9. the never list is still refused by name, with its reason; nothing opens
+// Run: APP_URL='https://theprototype.app:7350/' npm run e2e -- connector-windows-20
+const h = require('./helpers.cjs');
+const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
+
+h.run(async () => {
+	const browser = await h.launch();
+	const A = await h.setupPage(browser, 'A');
+	const page = A.page;
+	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
+	const relay = await fakeRelay(page);
+	await installProvider(page);
+	await page.locator('#connect-claude-switch').click();
+	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
+	let seq = 0;
+	const call = async (tool, args = {}, timeout = 60000) => {
+		const id = 'w' + ++seq;
+		relay.call(id, tool, args, 'edit');
+		return relay.answer(id, timeout);
+	};
+	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
+	const reset = () => page.evaluate(() => window.__tp.test.v1.showTool.showToolResetForTest());
+	const show = async (args) => {
+		await reset(); // the pace of show is its own suite (connector-show-pace-113)
+		return call('show', args);
+	};
+	const res = (r) => r?.result ?? {};
+	const errOf = (r) => (r?.type === 'error' ? r.error?.message ?? '' : String(r?.result?.error ?? ''));
+	const listed = async (id) => res(await show({ action: 'panels' })).panels?.find((p) => p.id === id);
+	const seen = (sel) => page.locator(sel).first().isVisible().catch(() => false);
+	const SESS = '#session-save';
+
+	// ---- 1 ----------------------------------------------------------------------------------------------------
+	await page.evaluate(() => {
+		window.__tp.test.v1.safeStorage.removeItem('show:allow:panel');
+		window.__tp.test.v1.showGrants.sessionAnswers.clear();
+	});
+	const ask = await show({ action: 'panel', name: 'Sessions' });
+	h.check(res(ask).needsConfirm === true && (res(ask).choices ?? []).includes('No'), `1 first use asks before a prepare-only window opens (${short(ask)})`);
+	h.check(!(await seen(SESS)), '1 Sessions is not on screen before the person answers');
+	const no = (await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('No'))) ? 'hook' : 'none';
+	h.check(no === 'hook', '1 the person answers No');
+	await page.waitForTimeout(300);
+	h.check(!(await seen(SESS)), '1 after No, Sessions stays closed');
+	await page.evaluate(() => {
+		window.__tp.test.v1.showGrants.sessionAnswers.clear();
+		window.__tp.test.v1.safeStorage.setItem('show:allow:panel', 'always');
+	});
+
+	// ---- 2 ----------------------------------------------------------------------------------------------------
+	const all = res(await show({ action: 'panels' })).panels ?? [];
+	h.check(all.length === 29, `2 panels lists 29 panels (${all.length})`);
+	const prep = all.filter((p) => p.prepareOnly).map((p) => p.id).sort();
+	h.check(prep.join() === 'checkpoints,modules,publish,sessions,storage,templates', `2 the prepare-only panels are the six (${prep.join()})`);
+	h.check(['notes', 'layouts', 'film', 'photo', 'layers'].every((id) => all.some((p) => p.id === id && !p.prepareOnly)), '2 the five free dialogs are listed without prepareOnly');
+	h.check(!all.some((p) => /settings|account|sign|consent|payment/i.test(p.id + ' ' + p.title)), '2 no never-tier window is listed');
+
+	// ---- 3 ----------------------------------------------------------------------------------------------------
+	const film = await show({ action: 'panel', name: 'Film mode' });
+	h.check(res(film).panel === 'Film mode' && res(film).state === 'open' && !res(film).prepareOnly && !errOf(film), `3 Film mode opens, free tier (${short(film)})`);
+	h.check(await h.eventually(() => seen('#film-root'), (v) => v === true, 'film root', 8000).then(() => true, () => false), '3 Film mode is on the person\'s screen');
+	h.check((await listed('film'))?.open === true, '3 the listing says Film mode is open');
+	const filmX = await show({ action: 'panel', name: 'film', state: 'close' });
+	h.check(!errOf(filmX), `3 Film mode closes (${short(filmX)})`);
+	h.check(await h.eventually(() => seen('#film-root'), (v) => v === false, 'film gone', 8000).then(() => true, () => false), '3 Film mode left the screen');
+	const notes = await show({ action: 'panel', name: 'Notes' });
+	h.check(res(notes).state === 'open' && !res(notes).prepareOnly, `3 Notes opens, free tier (${short(notes)})`);
+	h.check((await listed('notes'))?.open === true, '3 the listing says Notes is open');
+	await show({ action: 'panel', name: 'Notes', state: 'close' });
+	h.check((await listed('notes'))?.open !== true, '3 Notes closes');
+
+	// ---- 4 ----------------------------------------------------------------------------------------------------
+	const mv = await show({ action: 'panel', name: 'Film mode', to: 'left' });
+	h.check(/dialog over the app/.test(errOf(mv)), `4 a dialog does not move to a side (${errOf(mv).slice(0, 160)})`);
+	const mx = await show({ action: 'panel', name: 'Photo', state: 'maximize' });
+	h.check(/dialog over the app/.test(errOf(mx)), `4 a dialog does not maximize (${errOf(mx).slice(0, 160)})`);
+	h.check(!(await seen('#film-root')) && (await listed('photo'))?.open !== true, '4 a refused call opened nothing');
+
+	// ---- 5 ----------------------------------------------------------------------------------------------------
+	const lay = await show({ action: 'panel', name: 'Layers' });
+	h.check(/2D view/.test(errOf(lay)) && /Nothing was opened/.test(errOf(lay)), `5 Layers in a 3D view says where it belongs (${errOf(lay).slice(0, 160)})`);
+
+	// ---- 6 ----------------------------------------------------------------------------------------------------
+	// warm the window's code first, so the timed open below is not a first load
+	await show({ action: 'panel', name: 'Sessions' });
+	await h.eventually(() => seen(SESS), (v) => v === true, 'sessions warm', 15000);
+	await show({ action: 'panel', name: 'Sessions', state: 'close' });
+	await h.eventually(() => seen(SESS), (v) => v === false, 'sessions closed', 8000);
+	await page.waitForTimeout(1700); // the warm open's own hold is over
+	const t0 = Date.now();
+	const sess = await show({ action: 'panel', name: 'Sessions' });
+	h.check(res(sess).prepareOnly === true && /theirs to press/.test(res(sess).note ?? ''), `6 Sessions opens prepare-only and says the person presses (${short(sess)})`);
+	await h.eventually(() => seen(SESS), (v) => v === true, 'sessions open', 1000);
+	const box = await page.locator(SESS).boundingBox();
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+	const early = Date.now() - t0;
+	await page.waitForTimeout(150);
+	h.check(early < 1400, `6 (premise) the early press landed inside the hold (${early} ms after the call)`);
+	h.check(!(await seen('#session-save-name')), '6 a press inside the 1.5 s hold does nothing');
+	await page.waitForTimeout(1700);
+	const box2 = await page.locator(SESS).boundingBox();
+	await page.mouse.click(box2.x + box2.width / 2, box2.y + box2.height / 2);
+	h.check(await h.eventually(() => seen('#session-save-name'), (v) => v === true, 'save name', 5000).then(() => true, () => false), '6 after the hold the button is the person\'s');
+
+	// ---- 7 ----------------------------------------------------------------------------------------------------
+	const over = await show({ action: 'panel', name: 'Storage' });
+	h.check(/dialog is open/.test(errOf(over)) && /Nothing was opened/.test(errOf(over)), `7 a prepare-only window does not open over a dialog (${short(over)})`);
+	h.check((await listed('storage'))?.open !== true, '7 Storage stayed closed');
+	const sx = await show({ action: 'panel', name: 'Sessions', state: 'close' });
+	h.check(!errOf(sx) && (await h.eventually(() => seen(SESS), (v) => v === false, 'sessions gone', 8000).then(() => true, () => false)), `7 Sessions closes (${short(sx)})`);
+
+	// ---- 8 ----------------------------------------------------------------------------------------------------
+	const pub0 = await show({ action: 'panel', name: 'Publish' });
+	console.log('  publish without a Publish tab: ' + short(pub0));
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1.exportStores;
+		window.__publishPresses = 0;
+		s.publishExportOpen.set(false);
+		s.publishDraft.set(null);
+		s.publishSlot.set((el) => {
+			const f = document.createElement('form');
+			const b = document.createElement('button');
+			b.id = 'tp-publish-go';
+			b.type = 'submit';
+			b.textContent = 'Publish';
+			f.onsubmit = (e) => {
+				e.preventDefault();
+				window.__publishPresses = (window.__publishPresses ?? 0) + 1;
+			};
+			f.append(b);
+			el.append(f);
+			setTimeout(() => b.focus(), 0);
+			return () => f.remove();
+		});
+	});
+	await page.waitForTimeout(1700);
+	const pub = await show({ action: 'panel', name: 'Publish / Export' });
+	const ps = await page.evaluate(() => {
+		const s = window.__tp.test.v1.exportStores;
+		const read = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		return { open: read(s.publishExportOpen), draft: read(s.publishDraft), left: read(s.publishPressHold) - Date.now(), presses: window.__publishPresses ?? 0 };
+	});
+	h.check(res(pub).prepareOnly === true && !errOf(pub), `8 Publish / Export by its panel name answers prepare-only (${short(pub)})`);
+	h.check(ps.open === true && ps.left > 0 && ps.presses === 0, `8 the form is open, its buttons held, nothing pressed (${short(ps)})`);
+	h.check(ps.draft !== null && typeof ps.draft === 'object', `8 it went the prepared Publish way: the draft is stamped (${short(ps.draft)})`);
+	await page.keyboard.press('Enter');
+	await page.waitForTimeout(200);
+	h.check((await page.evaluate(() => window.__publishPresses ?? 0)) === 0, '8 Enter inside the hold publishes nothing');
+	await show({ action: 'panel', name: 'Publish', state: 'close' });
+	h.check((await listed('publish'))?.open !== true && (await page.evaluate(() => window.__publishPresses ?? 0)) === 0, '8 Publish / Export closes; no press was made by any call');
+
+	// ---- 9 ----------------------------------------------------------------------------------------------------
+	for (const [name, word] of [['Settings', /setting/i], ['Account', /account/i], ['Share a moment', /shar/i], ['Connected apps', /connect/i]]) {
+		const r = await show({ action: 'panel', name });
+		h.check(!!errOf(r) && word.test(errOf(r)), `9 ${name} is refused by name with its reason (${errOf(r).slice(0, 140)})`);
+	}
+	h.check(!(await seen('#settings-modal')) && !(await seen(SESS)), '9 nothing opened');
+
+	await h.finish(browser);
+});

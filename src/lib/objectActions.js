@@ -551,7 +551,7 @@ function recallLastSelection() {
 	);
 	const gone = memory.uuids.length - alive.length;
 	if (!alive.length) {
-		showToast(gone === 1 ? 'Nothing to reselect — the object is gone or locked by a peer' : 'Nothing to reselect — the objects are gone or locked by a peer');
+		showToast(gone === 1 ? 'Nothing to reselect: the object is gone or locked by a peer' : 'Nothing to reselect: the objects are gone or locked by a peer');
 		return;
 	}
 	applySelectionSet(alive, false);
@@ -1844,7 +1844,7 @@ export function isolateObjects(uuids) {
 	}
 	isolationSnapshot = snapshot;
 	pokeScene();
-	if (hidden) showToast('Isolated — press Esc to bring the scene back');
+	if (hidden) showToast('Isolated. Press Esc to bring the scene back');
 	return hidden;
 }
 

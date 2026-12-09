@@ -664,7 +664,7 @@ export class PeerConnection {
 			const wait = Math.max(OPEN_WATCH_MS, backoffDelay(++watchAttempt, RETRY_BACKOFF) ?? 8000);
 			later(() => {
 				if (p !== this.peer || retired.has(p) || p.open || p.destroyed || p.disconnected) return;
-				log('warn', 'net', 'signaling link never opened — rebuilding', { id: p.id, after: wait });
+				log('warn', 'net', 'signaling link never opened, rebuilding', { id: p.id, after: wait });
 				recreatePeer(this.didFallback);
 			}, wait);
 		};
@@ -699,7 +699,7 @@ export class PeerConnection {
 			this.canFallback = false;
 			// 41 G21: a status the user did not ask about — the notification centre, not a toast
 			// (the chevron's warn dot already says it while it lasts)
-			pushNotification('Your peer server is unreachable — switched to the public PeerJS server.');
+			pushNotification('Your peer server is unreachable. Switched to the public PeerJS server.');
 			recreatePeer(true);
 		};
 
@@ -759,9 +759,9 @@ export class PeerConnection {
 					}
 					if (pinned) {
 						rebuild(previous);
-						showToast('Could not reach ' + label + ' — back on your previous peer server.');
+						showToast('Could not reach ' + label + '. Back on your previous peer server.');
 					} else {
-						showToast('Could not reach ' + label + ' — check Settings ▸ Connection, or reload.');
+						showToast('Could not reach ' + label + '. Check Settings ▸ Connection, or reload.');
 					}
 					peers.update((value) => value);
 					resolve(false);
@@ -778,7 +778,7 @@ export class PeerConnection {
 			noteSignalingRetry(attempt);
 			if (attempt >= GIVE_UP_ATTEMPTS && !this.signalingNotified) {
 				this.signalingNotified = true;
-				pushNotification("Can't reach the peer server — still retrying. Peers you are connected to are unaffected; check your connection or Settings ▸ Connection.");
+				pushNotification("Can't reach the peer server. Still retrying. Peers you are connected to are unaffected; check your connection or Settings ▸ Connection.");
 			}
 		};
 
@@ -912,7 +912,7 @@ export class PeerConnection {
 			if (err.type === 'unavailable-id' && ownHeld && this.idRetries < 3) {
 				this.idRetries++;
 				const wait = backoffDelay(this.idRetries, RETRY_BACKOFF) ?? 8000;
-				log('warn', 'net', 'id still held by the old registration — rebuilding', { wait });
+				log('warn', 'net', 'id still held by the old registration, rebuilding', { wait });
 				noteSignalingRetry(this.idRetries);
 				later(() => { if (live() && !p.open) recreatePeer(this.didFallback); }, wait);
 				return;
@@ -923,7 +923,7 @@ export class PeerConnection {
 				this.registeredOn.clear(); // a fresh id is registered nowhere yet
 				this.myId = createPeer();
 				if (this.rejoinHost) { this.rejoinHost = null; settleRejoin('failed'); } // the host would not know a new id
-				log('warn', 'net', 'session id collided — retrying', { id: this.myId });
+				log('warn', 'net', 'session id collided, retrying', { id: this.myId });
 				recreatePeer(this.didFallback);
 				return;
 			}
@@ -966,7 +966,7 @@ export class PeerConnection {
 			} else if (quietPeerError(err.type, { lastLeaveAt: this.lastLeaveAt, reconnecting: this.reconnecting.size, now: Date.now() })) {
 				// F-3: the tail of a leave or a drop (late candidates for a closed link) — the
 				// leave itself is what the user hears about
-				log('info', 'net', 'peer error during a leave — not shown', { type: err.type });
+				log('info', 'net', 'peer error during a leave, not shown', { type: err.type });
 			} else {
 				showToast('Connection error: ' + err.type, undefined, { play: 'wifi-off' });
 			}
@@ -1074,7 +1074,7 @@ export class PeerConnection {
 			// The host decides for a joiner; a mesh-fill dial meets the same rule at every peer.
 			const theirProto = protoOf(conn?.metadata?.proto);
 			if (protoVerdict(theirProto) !== 'ok') {
-				log('info', 'net', 'protocol mismatch — refused', { peer: conn.peer, theirs: theirProto, mine: WIRE_PROTO });
+				log('info', 'net', 'protocol mismatch, refused', { peer: conn.peer, theirs: theirProto, mine: WIRE_PROTO });
 				const hears = !!conn?.metadata?.jr;
 				try { conn.close(); } catch {}
 				// a blocked peer is refused as blocked (below), and a protocol that is not a number is closed quietly
@@ -1178,11 +1178,11 @@ export class PeerConnection {
 					// 55 A4: an invite's dial-back says the role it carried — no approval happened
 					const invited = conn?.metadata?.invited;
 					if (invited || dialingWithInvite(conn.peer)) {
-						showToast('Joined ' + String(element[0]).slice(0, 6).toUpperCase() + "'s session by invite" + (invited === 'edit' ? ' — you can edit.' : invited === 'view' ? ' — view-only.' : '.'));
+						showToast('Joined ' + String(element[0]).slice(0, 6).toUpperCase() + "'s session by invite" + (invited === 'edit' ? '. You can edit.' : invited === 'view' ? '. View-only.' : '.'));
 					} else
 					// with roles active (cloud), joiners default to view-only — say so + link docs
 					if (get(rolesInfo)) {
-						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' approved your request. You joined with view-only access — an admin can grant edit access.', [{ label: 'Read more', action: () => { try { window.open('https://docs.theprototype.app', '_blank'); } catch {} } }]);
+						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' approved your request. You joined with view-only access. An admin can grant edit access.', [{ label: 'Read more', action: () => { try { window.open('https://docs.theprototype.app', '_blank'); } catch {} } }]);
 					} else {
 						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' has approved your connection request.');
 					}
@@ -1257,7 +1257,7 @@ export class PeerConnection {
 							this.send({ type: 'userdata', userdata: get(userdata) });
 							this.approveDialBack(conn.peer);
 						}
-						log('info', 'net', 'a guest proved it is back — re-admitted', { peer: conn.peer });
+						log('info', 'net', 'a guest proved it is back, re-admitted', { peer: conn.peer });
 					}
 					// 61 G3: a bot this tab started, over its local link — admitted with no card and no toast
 					const testBot = !found && !!testSeams.botAdmit?.(conn);
@@ -1303,7 +1303,7 @@ export class PeerConnection {
 					// included: the card, saying why. A bot this tab started is the tab's own and still admits.
 					if (authorized && !testBot && get(requireApproval)) {
 						authorized = false;
-						knockLabel = invite?.ok ? 'Has a working invite link — you asked to approve everyone who joins' : knockLabel || 'You asked to approve everyone who joins';
+						knockLabel = invite?.ok ? 'Has a working invite link. You asked to approve everyone who joins' : knockLabel || 'You asked to approve everyone who joins';
 					}
 					if (authorized) {
 						// the OSS build has no roles: an invite simply admits, and everyone edits
@@ -1443,7 +1443,7 @@ export class PeerConnection {
 				// fix-agenttest 4: a peer that told us its page went hidden (a phone in the background)
 				// keeps its link through the grace; the poll comes back and closes it after that
 				if (!silenceCloseAllowed(this.awayPeers.get(conn.peer), Date.now())) return;
-				log('warn', 'net', 'link silent — closing it so the peer is redialled or dropped', { peer: conn.peer, why });
+				log('warn', 'net', 'link silent, closing it so the peer is redialled or dropped', { peer: conn.peer, why });
 				this.silentDrops.add(conn.peer);
 				try { conn.close(); } catch (e) { /* already dead */ }
 			};
@@ -3167,7 +3167,7 @@ export class PeerConnection {
 			this.finalizeDisconnect(peerId, false);
 			return;
 		}
-		log('warn', 'net', 'connection dropped without a goodbye — trying to get them back', { peer: peerId });
+		log('warn', 'net', 'connection dropped without a goodbye, trying to get them back', { peer: peerId });
 		this.windowOpenedAt.set(peerId, Date.now());
 		this.scheduleReconnect(peerId, 1);
 	}
@@ -3372,7 +3372,7 @@ export class PeerConnection {
 		const peerId = conn.peer;
 		const stale = this.connections[peerId];
 		if (!stale || stale === conn || !stale.open || !conn.open) return;
-		log('warn', 'net', 'relink: the peer closed our old link — this conn replaces it', { peer: peerId });
+		log('warn', 'net', 'relink: the peer closed our old link, this conn replaces it', { peer: peerId });
 		this.connections[peerId] = conn;
 		conn.on('close', () => this.onConnClose(peerId, conn));
 		this.fastLinks.close(peerId);
@@ -3862,7 +3862,7 @@ export class PeerConnection {
 		confirmRosterRows(hostId); // 80a R1
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);
 		settleRejoin('joined');
-		log('info', 'net', 'the host proved it is back — linked again', { peer: hostId });
+		log('info', 'net', 'the host proved it is back, linked again', { peer: hostId });
 		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.', undefined, { play: 'wifi' });
 	}
 
@@ -3882,7 +3882,7 @@ export class PeerConnection {
 		waitingForApproval.set(/** @type {any} */ (get(waitingForApproval)).filter((/** @type {any} */ w) => w[0] !== hostId));
 		settleRejoin('failed');
 		peers.update((value) => value);
-		log('warn', 'net', reason === 'proof' ? 'the host could not be verified — not linked' : 'the host did not come back', { peer: hostId });
+		log('warn', 'net', reason === 'proof' ? 'the host could not be verified, not linked' : 'the host did not come back', { peer: hostId });
 		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.', undefined, { play: 'wifi-off' });
 	}
 

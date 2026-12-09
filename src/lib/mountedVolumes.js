@@ -309,7 +309,7 @@ export async function mountVolume(sessionId) {
 		return null;
 	}
 	if (!payload.library) {
-		showToast('"' + (payload.name ?? 'That entry') + '" is a scene, not a project — nothing to mount');
+		showToast('"' + (payload.name ?? 'That entry') + '" is a scene, not a project. Nothing to mount');
 		return null;
 	}
 	const { folders, items } = rowsFromPayload(payload);
@@ -352,7 +352,7 @@ export async function refreshVolume(id) {
 	const payload = await getSession(volume.sessionId);
 	if (!payload?.library) {
 		await write((list) => list.map((v) => (v.id === id ? { ...v, missing: true } : v)));
-		showToast('"' + volume.name + '" is no longer saved — its files cannot be read');
+		showToast('"' + volume.name + '" is no longer saved. Its files cannot be read');
 		return false;
 	}
 	const { folders, items } = rowsFromPayload(payload);
@@ -597,7 +597,7 @@ export async function saveVolume(id) {
 	const ok = await writeSessionLibrary(volume.sessionId, library);
 	if (!ok) {
 		write((list) => list.map((v) => (v.id === id ? { ...v, missing: true } : v)));
-		showToast('Could not save "' + volume.name + '" — that saved entry is gone');
+		showToast('Could not save "' + volume.name + '". That saved entry is gone');
 		return false;
 	}
 	// the buffered Blobs are now IN the session, so the mount can go back to resolving

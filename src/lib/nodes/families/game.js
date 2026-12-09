@@ -98,7 +98,7 @@ export default {
 			label: 'Camera Rig',
 			defaults: { mode: 'both', space: 'world', ox: 0, oy: 2, oz: 5, damping: 0.25, aim: 0 },
 			inputs: ['target', 'offset'],
-			inputLabels: { target: 'target — what to follow / look at', offset: 'offset — wire a Vector 3 (else ox/oy/oz)' },
+			inputLabels: { target: 'target: what to follow / look at', offset: 'offset: wire a Vector 3 (else ox/oy/oz)' },
 			params: [
 				{ key: 'mode', kind: 'select', options: ['both', 'follow', 'lookat'] },
 				{ key: 'space', kind: 'select', options: ['world', 'target'] },
@@ -121,7 +121,7 @@ export default {
 			label: 'Camera Follow 2D',
 			defaults: { deadW: 1, deadH: 1, ox: 0, oy: 0, damping: 0.15, followX: true, followY: true, bounds: false, minX: -20, maxX: 20, minY: -10, maxY: 10, ppu: 0 },
 			inputs: ['target'],
-			inputLabels: { target: 'target — what to follow' },
+			inputLabels: { target: 'target: what to follow' },
 			params: [
 				{ key: 'deadW', kind: 'range', min: 0, max: 20, step: 0.1, label: 'dead zone width' },
 				{ key: 'deadH', kind: 'range', min: 0, max: 20, step: 0.1, label: 'dead zone height' },
@@ -244,7 +244,7 @@ export default {
 			defaults: { name: 'score', value: 0, op: 'set', scope: 'shared' },
 			// fix-batch-1 (docs-1 Q1): sockets for what the runtime reads (the setgamestate note)
 			inputs: ['trigger', 'value'],
-			inputLabels: { value: 'value — wire a number or, for op text, words (else the value below)' },
+			inputLabels: { value: 'value: wire a number or, for op text, words (else the value below)' },
 			// 102b-hud (row 14): `toggle` flips a flag (0 / 1), `text` holds words (shared scope only)
 			params: [
 				{ key: 'name', kind: 'text', placeholder: 'score', maxLength: 40 },
@@ -284,12 +284,12 @@ export default {
 			label: 'Store Value',
 			defaults: { key: 'best', mode: 'max', value: 0 },
 			inputs: ['trigger', 'value'],
-			inputLabels: { value: 'value — wire a Counter, a variable, a score' },
+			inputLabels: { value: 'value: wire a Counter, a variable, a score' },
 			params: [
 				{ key: 'key', kind: 'text', placeholder: 'best', maxLength: 60 },
 				{ key: 'mode', kind: 'select', options: ['set', 'max', 'min', 'add'] }
 			],
-			note: 'Saved on this device only — never sent to other players, never in the scene file.',
+			note: 'Saved on this device only. Never sent to other players, never in the scene file.',
 			// 30 P4
 			sockets: { out: 'effect', in: { trigger: 'event', value: 'number' } },
 			// 30 P4: the device-local pair (the second registry — the catalog is the first)
@@ -303,7 +303,7 @@ export default {
 				{ key: 'key', kind: 'text', placeholder: 'best', maxLength: 60 },
 				{ key: 'output', kind: 'select', options: ['number', 'text'] }
 			],
-			note: 'Reads what THIS device saved — each player sees their own.',
+			note: 'Reads what THIS device saved. Each player sees their own.',
 			// 30 P4: the readable half of Store Value (a number socket; `output: text` carries a
 			// string down the same channel, the hudtext precedent)
 			sockets: { out: 'number' },
@@ -463,7 +463,7 @@ export default {
 				{ key: 'seconds', kind: 'range', min: 0.3, max: 15, step: 0.1 },
 				{ key: 'color', kind: 'text', placeholder: '#ffd76a', maxLength: 20 }
 			],
-			note: 'A big banner on every screen (and in VR) in Play — each player sees it from the same pulse. In Edit it goes to the Debugger console instead.',
+			note: 'A big banner on every screen (and in VR) in Play. Each player sees it from the same pulse. In Edit it goes to the Debugger console instead.',
 			// 30b (core-games): the Game Feel family — an event, a wired number for {v}, a PLACE
 			// (an object: an undeclared handle types as 'number' and would refuse an Object
 			// Selector), and Game Music's on/off
@@ -483,7 +483,7 @@ export default {
 				// 53 (A6): blank = "[sound name]" for players with Captions on; '-' = no caption
 				{ key: 'caption', kind: 'text', placeholder: 'caption (blank = [name], - = none)', maxLength: 120 }
 			],
-			note: 'Built-in sounds, no files — played on each device, at the wired object when there is one.',
+			note: 'Built-in sounds, no files. Played on each device, at the wired object when there is one.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode'
 		},
@@ -499,7 +499,7 @@ export default {
 				{ key: 'lift', kind: 'range', min: -2, max: 4, step: 0.1 },
 				{ key: 'color', kind: 'text', placeholder: 'the kind\'s own colours', maxLength: 20 }
 			],
-			note: 'A short particle burst, pooled — any number of these costs nothing between pulses.',
+			note: 'A short particle burst, pooled. Any number of these costs nothing between pulses.',
 			sockets: { out: 'effect', in: { trigger: 'event', at: 'object' } },
 			card: 'AnimationNode'
 		},
@@ -651,7 +651,7 @@ export default {
 				{ key: 'hold', kind: 'range', min: 0, max: 1, step: 0.05, label: 'held for (s)' },
 				{ key: 'cooldown', kind: 'range', min: 0.2, max: 5, step: 0.1, label: 'at most one per (s)' }
 			],
-			note: 'VR, in Interact or Play. `point` is where the hands met — wire it into a Spawn\'s place or an Effect Burst.',
+			note: 'VR, in Interact or Play. `point` is where the hands met. Wire it into a Spawn\'s place or an Effect Burst.',
 			// 31: the clap — the pulse unnamed, `point` (vector3) and `byMe` named (OUTPUT_HANDLES)
 			// 31
 			sockets: { out: 'event', in: { enabled: 'boolean' }, outHandles: { point: 'vector3', byMe: 'boolean' } },

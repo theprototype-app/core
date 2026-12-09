@@ -48,9 +48,9 @@ export function buildPeerMenuItems(f, a) {
 
 	items.push({ section: 'Find' });
 	if (f.privateRow) {
-		row('goto', 'Go to', 'locate-fixed', a.goTo, off('In a private scene — ask them to share it first'));
+		row('goto', 'Go to', 'locate-fixed', a.goTo, off('In a private scene: ask them to share it first'));
 	} else if (f.away) {
-		row('goto', 'Go to', 'locate-fixed', a.goToScene, { tooltip: 'In ' + f.away + ' — travel to their scene' });
+		row('goto', 'Go to', 'locate-fixed', a.goToScene, { tooltip: 'In ' + f.away + ': travel to their scene' });
 	} else if (f.hidden) {
 		row('goto', 'Go to', 'locate-fixed', a.goTo, off('You hid them — show them again first'));
 	} else if (!f.hasAvatar) {

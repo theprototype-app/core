@@ -37,7 +37,7 @@ export default {
 			label: 'Light Switch',
 			defaults: { on: true, fade: 0.3, glow: true },
 			inputs: ['trigger', 'back', 'toggle', 'on'],
-			inputLabels: { trigger: 'switch on', back: 'switch off', toggle: 'toggle — each pulse flips it', on: 'on — wire a boolean' },
+			inputLabels: { trigger: 'switch on', back: 'switch off', toggle: 'toggle: each pulse flips it', on: 'on: wire a boolean' },
 			params: [
 				{ key: 'on', kind: 'toggle', label: 'on at start' },
 				{ key: 'fade', kind: 'range', min: 0, max: 5, step: 0.05 },
@@ -89,7 +89,7 @@ export default {
 			label: 'Highlight',
 			defaults: { color: '#ffd54a', strength: 0.6, fade: 0.15 },
 			inputs: ['on'],
-			inputLabels: { on: 'on — unwired: while you point at it' },
+			inputLabels: { on: 'on: unwired: while you point at it' },
 			params: [
 				{ key: 'color', kind: 'color' },
 				{ key: 'strength', kind: 'range', min: 0, max: 3, step: 0.05, doc: 'how bright the glow is' },
@@ -108,7 +108,7 @@ export default {
 			label: 'Press Button',
 			defaults: { axis: '-y', depth: 0.04, down: 0.08, hold: 0.1, up: 0.3 },
 			inputs: ['trigger'],
-			inputLabels: { trigger: 'press — On Click into here' },
+			inputLabels: { trigger: 'press: On Click into here' },
 			params: [
 				{ key: 'axis', kind: 'select', options: ['-y', '+y', '-z', '+z', '-x', '+x'], doc: 'the way it goes in, in the object\'s own frame' },
 				{ key: 'depth', kind: 'range', min: 0, max: 0.5, step: 0.005, doc: 'metres' },

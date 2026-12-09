@@ -186,7 +186,7 @@ function readOnly() {
 }
 
 /** short socket label: a catalog inputLabel up to its explanation @param {string} s */
-const shortLabel = (s) => String(s).split(' — ')[0];
+const shortLabel = (s) => String(s).split(/ — |: /)[0];
 
 /**
  * What the socket tables declare for a node (logicGraphCore.nodeSockets adds every wired handle after).

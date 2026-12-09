@@ -335,7 +335,7 @@ export function startMeshPivotMove() {
 	// the gizmo IS the control here, so say so when there is none rather than
 	// leaving the button looking dead (no selection / gizmo switched off / VR)
 	if (!gizmoSeated())
-		showToast('Move pivot: no gizmo is seated — select something in the mesh first');
+		showToast('Move pivot: no gizmo is seated. Select something in the mesh first');
 	return true;
 }
 

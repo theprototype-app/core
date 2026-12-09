@@ -117,10 +117,10 @@ export default {
 			},
 			inputs: ['trigger', 'at', 'source', 'position'],
 			inputLabels: {
-				at: 'at — offset from the template (wire a Vector 3)',
+				at: 'at: offset from the template (wire a Vector 3)',
 				// 31: a PLACE (the On Clap point) wins over the offset
-				position: 'place — copies land exactly here (e.g. an On Clap point)',
-				source: 'template — the object copies are made from'
+				position: 'place: copies land exactly here (e.g. an On Clap point)',
+				source: 'template: the object copies are made from'
 			},
 			// `count`/`maxAlive` are CLAMPED again in spawner.js (20 and 200): a param is
 			// an authored value, never a limit — a peer's edited node arrives as data.
@@ -131,7 +131,7 @@ export default {
 				{ key: 'spread', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			// the two things that WILL be reported otherwise
-			note: 'Copies exist only while the simulation runs — never saved. The host spawns; every peer receives the copy.',
+			note: 'Copies exist only while the simulation runs. Never saved. The host spawns; every peer receives the copy.',
 			// B7: a spawner's Object Selector names the TEMPLATE it copies, not a target it
 			// writes to — but the channel is the same one, so no coercion table change
 			// B7: `source` is the alternative to an Object Selector edge (impulse's `target`
@@ -155,10 +155,10 @@ export default {
 			defaults: { size: 0.4, depth: 0.3, lifetime: 10, cap: 64 },
 			inputs: ['trigger', 'source', 'target', 'point', 'normal'],
 			inputLabels: {
-				source: 'look — a Decal object to copy the image, tint and opacity from',
-				target: 'on — the object to mark (default: what the wired On Impact hit)',
-				point: 'at — a world point (default: where the wired On Impact touched)',
-				normal: 'facing — the surface direction at that point (default: up)'
+				source: 'look: a Decal object to copy the image, tint and opacity from',
+				target: 'on: the object to mark (default: what the wired On Impact hit)',
+				point: 'at: a world point (default: where the wired On Impact touched)',
+				normal: 'facing: the surface direction at that point (default: up)'
 			},
 			params: [
 				{ key: 'size', kind: 'range', min: 0.05, max: 5, step: 0.05, label: 'size (m)' },

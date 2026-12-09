@@ -159,7 +159,7 @@ export default {
 			label: 'Impulse',
 			defaults: { mode: 'impulse', space: 'world', x: 0, y: 5, z: 0 },
 			inputs: ['trigger', 'force', 'target'],
-			inputLabels: { force: 'force — wire a Vector 3', target: 'target object' },
+			inputLabels: { force: 'force: wire a Vector 3', target: 'target object' },
 			// no x/y/z dials: a vector belongs in a Vector 3 node, and carrying both
 			// only raises the question of which one wins. `defaults` still holds
 			// (0, 5, 0), so an unwired Impulse hops rather than doing nothing.
@@ -181,8 +181,8 @@ export default {
 			defaults: { mode: 'once', x: 0, y: 0, z: 0 },
 			inputs: ['trigger', 'linear', 'angular', 'target'],
 			inputLabels: {
-				linear: 'linear — wire a Vector 3',
-				angular: 'angular — wire a Vector 3',
+				linear: 'linear: wire a Vector 3',
+				angular: 'angular: wire a Vector 3',
 				target: 'target object'
 			},
 			params: [{ key: 'mode', kind: 'select', options: ['once', 'continuous'] }],
@@ -199,7 +199,7 @@ export default {
 			inputs: ['trigger', 'a', 'b'],
 			// the handle IDS stay a/b (the wire and the docs call them that); the CARD
 			// says which end of the joint each one is
-			inputLabels: { a: 'a — anchor', b: 'b — attached' },
+			inputLabels: { a: 'a: anchor', b: 'b: attached' },
 			params: [
 				{ key: 'kind', kind: 'select', options: ['revolute', 'weld', 'ball', 'slider', 'spring', 'rope'] }, // 102b
 				{ key: 'axis', kind: 'select', options: ['x', 'y', 'z'] },

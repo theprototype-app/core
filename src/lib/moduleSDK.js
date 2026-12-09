@@ -216,7 +216,7 @@ export function checkModuleVersions(remote, peerId) {
 	});
 	loadedModules.forEach((m) => {
 		if (!remote.find((r) => r.id === m.id))
-			showToast('Peer does not have module "' + m.id + '" — things may look different', openManager);
+			showToast('Peer does not have module "' + m.id + '". Things may look different', openManager);
 	});
 }
 
@@ -229,7 +229,7 @@ export function checkPeerAppVersion(remote) {
 	if (!remote || typeof remote !== 'string') return; // pre-1.0 peers omit the field
 	if (remote === APP_VERSION || warnedAppVersions.has(remote)) return;
 	warnedAppVersions.add(remote);
-	showToast('Peer runs app ' + remote + ' (you have ' + APP_VERSION + ') — features may behave differently.');
+	showToast('Peer runs app ' + remote + ' (you have ' + APP_VERSION + '). Features may behave differently.');
 }
 
 /** Send all module states to a peer (handshake reply) @param {string} peerId */

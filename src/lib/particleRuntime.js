@@ -425,7 +425,7 @@ export function updateParticles(pairs, sceneObjects, time) {
 	candidates.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	if (candidates.length > MAX_EMITTERS && !capToasted) {
 		capToasted = true;
-		showToast(`Particle emitter cap (${MAX_EMITTERS}) reached — extra emitters are not rendered`);
+		showToast(`Particle emitter cap (${MAX_EMITTERS}) reached. Extra emitters are not rendered`);
 	}
 	const live = candidates.slice(0, MAX_EMITTERS);
 

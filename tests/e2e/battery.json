@@ -604,7 +604,7 @@
 		"agent-host-leaves": 206,
 		"agent-lattice": 120,
 		"agent-deform-motion": 120,
-		"agent-subpart-anim-reload": 240,
+		"agent-subpart-anim-reload": 90,
 		"agent-level-proof": 224,
 		"agent-list-since": 114,
 		"agent-live-edits-110": 194,

@@ -14,11 +14,11 @@ const { applySeed, sendSeedBeforeNodes, restoreSessionSeed } = await import('../
 
 /** @param {string} id */
 function link(id) {
-	return { peer: id, open: true, /** @type {any[]} */ sent: [], send(/** @type {any} */ m) { this.sent.push(m); } };
+	return { peer: id, open: true, sent: /** @type {any[]} */ ([]), send(/** @type {any} */ m) { this.sent.push(m); } };
 }
 /** @param {any[]} links */
 function session(links) {
-	const p = { /** @type {any[]} */ sent: [], send(/** @type {any} */ m) { this.sent.push(m); }, connections: Object.fromEntries(links.map((l) => [l.peer, l])) };
+	const p = { sent: /** @type {any[]} */ ([]), send(/** @type {any} */ m) { this.sent.push(m); }, connections: Object.fromEntries(links.map((l) => [l.peer, l])) };
 	peersBox.current = p;
 	return p;
 }

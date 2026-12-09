@@ -39,8 +39,9 @@ describe('the realm is the guard', () => {
 		["(0, eval)('Math.random()')", /Math\.random is not available/],
 		["new Function('return Math.random()')()", /Math\.random is not available/]
 	];
-	for (const [code, message] of spellings)
-		it('throws: ' + code, () => {
+	for (const [c, message] of spellings)
+		it('throws: ' + c, () => {
+			const code = String(c);
 			const body = /return|const/.test(code) ? code : 'return ' + code + ';';
 			expect(() => value(body, 1)).toThrow(message);
 		});

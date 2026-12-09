@@ -380,7 +380,7 @@ export function scriptSandboxReady() {
 }
 
 /**
- * Compile `body` (already linted + loop-guarded) under `key` for one of scriptRuntime's shapes.
+ * Compile `body` (already loop-guarded) under `key` for one of scriptRuntime's shapes.
  * Returns '' on success, the compile error's text otherwise, or null while the engine loads.
  * @param {string} key @param {string} shape @param {string} body
  */

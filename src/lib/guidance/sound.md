@@ -34,3 +34,8 @@ Files: `src/lib/soundEdits.js:95` (`editedBuffer`), `src/lib/soundEdits.js:67` (
 - `SoundEditPanel.svelte` is lazy, in FilePreviewWindow for a library sound: E opens it, I / O mark in file time (while the edit plays, the player's clock starts at the edit's start).
 - Agent tools place_sound / set_music take `trim`.
 - Suites: unit `soundEdits`; e2e `sound-trim-102b`.
+
+## Safari: audio resume and clipboard writes
+Files: `src/lib/audioEngine.js:171` (`resumeAudio`), `src/lib/audioEngine.js:160` (`resumable`), `src/lib/diagnostics.js:306` (`copyDiagnostics`), `src/components/moment/MomentDialog.svelte:253` (`copyPicture`)
+- Resume audio through `audioEngine.resumeAudio` (`resumable` = suspended | interrupted), never a local `state === 'suspended'` check. Why: WebKit's AudioContext has a fourth state, 'interrupted'.
+- A clipboard write must be issued inside the click before any await: pass the slow part as a promised ClipboardItem value (`copyDiagnostics`, MomentDialog copyPicture).

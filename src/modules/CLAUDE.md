@@ -21,3 +21,7 @@ Files: `src/lib/dungeonPlay.js:2` (`userData.play` consumer), `src/components/pl
 - The dungeon's play layer stays in core: `$lib/dungeonPlay`, DungeonMinimap, and the spawn and collision code in PointerLockControls and VRControls.
 - The dungeon module only publishes `userData.play` = {grid,width,height,minX,minY,rooms,floorValue}, and core consumes it.
 - `userData.play` is a public contract that any module may publish. Do not change its fields without treating it as SDK surface.
+
+## The modules manager's User tab label grows a count
+Files: `tests/helpers.cjs` (modules repo)
+- After an install it reads "User (1)", so an `exact: true` locator hangs on a second install: match `/^User/` (the shared `tests/helpers.cjs` does). Four flights (door-keypad, sabers, template-install, tutorial-room) keep their own exact locator and time out on the second open.

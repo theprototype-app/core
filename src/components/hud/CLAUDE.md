@@ -25,3 +25,7 @@ Files: `src/components/hud/HudElementPicker.svelte`, `src/lib/hudDocs.js:575` (`
 - Picking a reference is not editing a layout: the armed click changes no selection and moves nothing.
 - Escape cancels the pick before it cancels anything else (the mesh editor's pending-cut order).
 - Also here: `HudPalette.svelte` (renders from `hudKinds`), `HudActionsSection.svelte` (a view on the graph, see src/lib/guidance/hud.md, "HUD actions").
+
+## A HUD text box is a flex row, so `text-align` alone never centres a single line
+Files: `src/components/hud/HudElement.svelte:400`
+- The row takes `justify-content` from the same `align` (text/timer; guarded in game-towers). Why: the anonymous text item shrinks to its words and sits flush left whatever `align` says.

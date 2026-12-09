@@ -136,3 +136,17 @@ Files: `src/lib/lodGroupActions.js:35` (`setLodGroup`), `src/lib/wireValidate.js
 - The level preview, the "Show LOD level" overlay and the current level are local, never replicated.
 - `api.lod` handles have `force(n)` and `levels()`. The VR props panel has a LOD row.
 - Suites `lod-group`, `lod-panel` (two peers), `lod-real-packs` (needs LOD_PACKS_DIR) and `vr-props-panel`.
+
+## A history kind handler reads its direction by identity
+Files: `src/lib/history.js:1006` (`applyState`), `src/lib/shaderSync.js`, `src/lib/hudSync.js`
+- `applyState(entry, state)` passes `entry.before` or `entry.after` as `state`, so every kind tests `state === entry.before` (scenePost's `look`, animationPreview's `anim`, flowGraphs' `flowgraph`). Why: `shaderSync` read `state.present`, which no graph document has, so redo restored `before` while undo looked perfect.
+- A module cloned as a template brings its bugs (`hudSync` copied that line). The new suite covers both kinds.
+
+## Draw the click target of a tiny object
+Files: `src/lib/tinyMarkers.js`
+- An object scaled to nothing gets a drawn dot (`tinyMarkers.js`), so what is aimed at is what is hit. Why: a 10px hit proxy at the centre alone helps nobody; a user clicks where the shape used to be.
+
+## "Too small to see" is not "under N css px"
+Files: `src/lib/tinyMarkers.js:48` (`wantsTinyDot`), `tests/e2e/edit-cat-squares.test.cjs`
+- The dot is for an object with no size left: `wantsTinyDot` needs under 2 device px and under 5 mm in the world. The pick proxy keeps its 8 css px rule. Why: 8 css px at DPR 2.6 is a visible 21-device-px part, and small parts were covered by flat 14 px squares in Edit.
+- A stand-in drawn over a scene object is measured in device pixels and tested on a phone viewport (`edit-cat-squares` e2e compares named regions in Edit against Interact / Play).

@@ -195,3 +195,128 @@ Files: `src/lib/meshEdit.js:1836` (`commitFalloffSnapshot`), `src/lib/meshGeoApp
 - That commit is applied locally as well as broadcast. Why: `applyMeshGeo` rebuilds the receiver index-expanded while a `/create Plane` is indexed, so both sides must swap together or the sender's next `verts` indices address a layout the peer no longer holds.
 - The selection is re-found by position after the swap, not by index.
 - `applyPivotTransform` covers the falloff for rotate and scale by slerping the rotation and lerping the scale toward identity per vertex.
+
+## A new selection path re-runs what the click path does afterwards
+Files: `src/lib/faceEdit.js:7542` (`attachFaceGizmo`), `src/lib/meshEdit.js:232` (`setAnchor`)
+- `attachFaceGizmo` is called explicitly from the click handler; vertices get their gizmo free from `setAnchor`. Why: box-selected faces had no gizmo while vertices had one.
+
+## `edgeKey` takes two welded vertex keys, not two positions
+Files: `src/lib/faceEdit.js:748` (`edgeKey` idiom), `src/lib/faceEdit.js:2258` (`pickEdgeAt`), `src/lib/faceEdit.js:2329` (`realEdgeMap`)
+- Call `edgeKey(keyOf(...), keyOf(...))`, the `pickEdgeAt` idiom. Why: keys built from positions match nothing in `realEdgeMap`, so an edge box-select returned zero while the face one worked.
+
+## `faceEditObject`, `editingObject` and `sculptObject` hold a uuid string
+Files: `src/lib/faceEditState.js:165`, `src/lib/meshEdit.js:84`, `src/lib/terrainSculpt.js:46`
+- Not an object: reading `.uuid` off them captures no session while one is open. Tests make the same mistake.
+
+## One cap can hide another: `vrFaceCap` gates `enterFaceEdit`
+Files: `src/lib/faceEditState.js:35` (`vrFaceCap`), `src/lib/faceEdit.js:5620` (`enterFaceEdit`)
+- `vrFaceCap` (1000 triangles, Settings, VR) is the tighter gate; raising the commit ceiling does not make a dense GLB face-editable.
+- A suite must check the session opened. Why: on a 19k-triangle sphere it did not, and "no preview was streamed" passed vacuously.
+
+## Screen gesture to geometry: weld per edge, correct for perspective
+Files: `src/lib/meshOps/knife.js:28` (`perspectiveParam`)
+- Compute crossings per welded edge, not per triangle plane. Why: non-coplanar neighbours get different points, a crack on every crease.
+- Convert a screen-space edge parameter with view-space depth (`u = t*w0 / (w1 + t*(w0 - w1))`), or the split drifts toward the camera.
+
+## Splitting a triangle: walk the boundary to pair the remaining polygon
+Files: `src/lib/meshOps/knife.js:469`
+- Round corner -> other0 -> other1, a cut leaving at q and re-entering at p leaves the polygon q, other0, other1, p. Why: another pairing covers a different quad; the halves overlap, non-manifold.
+- Split a triangle with only one crossing too, or its neighbour meets a T-junction.
+
+## Symmetrize clips straddling triangles and flips the mirrored winding
+Files: `src/lib/meshOps/subdivide.js:507` (`symmetrize`)
+- Clip against the plane (Sutherland-Hodgman) and pin each crossing onto it so shared edges weld. Why: classifying by centroid left 8 odd edges on a plain box.
+- A reflection flips handedness: winding copied verbatim is inside out.
+
+## Vertex and edge bevels remove the corner per logical face
+Files: `src/lib/meshOps/bevel.js:992` (`bevelEdges`), `src/lib/meshOps/bevel.js:114`
+- A face bevel is inset plus push, watertight for free. A vertex or edge bevel must remove the corner and give each face its offset points, or the mesh cracks (12 non-manifold edges on a box).
+- Per logical face: the boundary names the two real edges at the corner, offsets are keyed by edge so both faces land on the same point, and the face is re-fanned.
+- A multi-segment edge bevel makes the strip side a chain: the endpoint face needs every point (else 2 odd edges per extra segment).
+- Clamp the width per edge to 0.45 of its length, or two bevels cross.
+
+## `commitMeshGeoSnapshot` is positions-only
+Files: `src/lib/faceEdit.js:6641` (`commitMeshGeoSnapshot`), `src/lib/faceEdit.js:2691` (`commitMeshGeoTriple`)
+- Outside a face session use `commitMeshGeoTriple` (it carries the stored topology). Why: a triangle-count change loses groups and uvs through the snapshot commit.
+
+## Session-indexed helpers return nothing outside a face session
+Files: `src/lib/faceEdit.js:1245` (`quadRingKeys`), `src/lib/faceEdit.js:739` (`internalEdgeSet`)
+- `quadRingKeys(a, b)` takes triangle indices and reads the session's `workingTris`. For "which edges are real" without a session use `internalEdgeSet(geometry)`/`edgeKeyOf(a, b)`.
+- `diagonalEdgeKeys` reads the shared edge off the two triangles. Why: on `quadRingKeys` it was empty with no session, so the vertex-mode wireframe was raw triangles and vertex slide offered diagonals.
+- A check against a raw `WireframeGeometry` asserts the bug.
+
+## A constrained gizmo drag re-seats the proxy when it ends
+Files: `src/lib/meshEdit.js:744` (`setAnchor`)
+- Call `setAnchor(selectedHandle)` at drag end (vertex slide, any constrained transform). Why: the proxy stays where the pointer left it, and the next gesture reads that offset as its delta.
+
+## Vertex handles are screen-space sized through instance matrices
+Files: `src/lib/meshEdit.js:144` (`vertexHandleAdaptive`), `src/lib/meshEdit.js:435` (`tickMeshEdit`)
+- Each dot covers about 9 CSS pixels via a camera-distance scale in its instance matrix (`vertexHandleAdaptive`, default on). `vertexHandleScale` multiplies the pixel size, or the world size in `fixed` mode (1.2% of the object diagonal).
+- Size goes in the matrices, not the geometry (baked in, the multiplier cancelled out).
+- `tickMeshEdit` watches the camera as well as the object.
+- The pixel figure is a diameter, the sphere parameter a radius.
+
+## Gizmo prefs belong to the session, not to one element mode
+Files: `src/lib/faceEditState.js:210` (`faceGizmoSpace`, `meshGizmoEnabled`), `src/lib/faceEdit.js:7542` (`attachFaceGizmo`)
+- All three element modes honour `meshGizmoEnabled` + `faceGizmoSpace`: `attachFaceGizmo` gates on both, meshEdit's `setAnchor` reads them through `registerGizmoPrefListener`.
+- A control shown in one mode only must be a decision, not an accident of where its markup sits.
+
+## Bridge walls face inward through one shell, outward between two
+Files: `src/lib/faceEdit.js:614` (`bridgeFaces`)
+- `bridgeFaces` picks the winding with a shell test. Why: caps deleted from one shell make a hole whose inner surface is seen; two shells make an exterior tube.
+- Test trap: a unit cube's full top and bottom is the degenerate case (8 odd edges). Inset both caps first.
+
+## `highlightFaceByTriangle` clears a selection it finds stale
+Files: `src/lib/faceEdit.js:5769` (`highlightFaceByTriangle`)
+- `healStale` (default true) empties the selection when the picked unit is not a subset of it. Pass `false` after `faceEditSelectedTris.set(...)`. Why: granularity can resolve a bigger unit (an inset cap plus its coplanar ring is 10 triangles).
+
+## Per-geometry state needs the carry at every swap site
+Files: `src/lib/faceEdit.js:5520` (`carryOrDeriveFaces`), `src/lib/faceEdit.js:6731` (`liveGeometryUpdate`)
+- Route any per-geometry channel through `carryOrDeriveFaces` at all (about 13) `applyGeometrySnapshot`/`applyMeshGeo` sites. Why: `liveGeometryUpdate` builds a fresh BufferGeometry when the layout changes, so the state is gone before the commit's carry runs.
+
+## An auto-applying tool defaults to a non-destructive armed op
+Files: `src/lib/faceEditState.js:174` (`faceAutoApply`), `src/lib/faceEditState.js:170` (`faceEditOp`)
+- When a plain click commits the armed op (`faceAutoApply`), default to Move and keep destructive ops one key away. Why: with `extrude` armed, every selection click extruded the face.
+
+## The op target in the mesh and face tools is `opTargetFace()`
+Files: `src/lib/faceEdit.js:5401` (`opTargetFace`), `src/lib/faceEdit.js:6937` (`beginFaceGrab`), `src/lib/faceEdit.js:7542` (`attachFaceGizmo`)
+- Never `faces[faceEditHighlight]`: it is one coplanar group, so Face/Triangle/Shell/Object granularity and the Multi set are silently ignored (a Shell pick dragged only the surface under the cursor).
+- `beginFaceGrab` accepts a synthesized target carrying its own `triIndices`; `attachFaceGizmo` stashes it. Why: on a gizmo handle the live hover no longer describes the pick.
+- Do not expand a pick to whole logical faces (`bridgeFaces` did): split the actual selection into connected components (`componentsOfTris`).
+
+## Mesh ops must survive a closed region and a multi-shell pick
+Files: `src/lib/faceEdit.js:410` (`edgeOutward`), `src/lib/faceEdit.js:467` (`insetFace`)
+- Refuse and explain an extrude of a closed selection (Select-all/Shell/Object). Why: no boundary edges, so walls degenerate and the object just slides along the averaged normal.
+- A multi-shell selection arrives as one synthetic face whose centroid sits in the gap, so no op may reason from a face centroid. Derive wall directions locally (`edgeOutward`: edge cross the owning triangle's normal) and shrink per connected component (`insetFace`), never from the union.
+
+## New geometry needs its UVs authored, not copied
+Files: `src/lib/meshGeoApply.js:430` (`applyMeshGeo`), `src/lib/meshGeoApply.js:82` (`preserveUVs`)
+- `applyMeshGeo` carries `uv`; rebuilding from positions alone destroys a textured mesh's mapping.
+- An extrude wall's far corners must not reuse the base corner's uv (the v range collapses and one texel line smears). Advance in uv space by world distance times the base edge's uv-per-world-unit, so the aspect ratio holds.
+- `preserveUVs` reads through the previous index when the new count matches `index.count`. Why: weld, entering sculpt and create-face snapshot index-expanded positions.
+
+## The meshgeo channel carries a triangle soup: go non-indexed first
+Files: `src/lib/meshGeoApply.js:430` (`applyMeshGeo`), `src/lib/terrainSculpt.js:395` (`enterSculpt`)
+- `applyMeshGeo` builds a BufferGeometry with no index, so call `toNonIndexed()` before committing through it, as `enterSculpt` does. Why: a Terrain's 625 indexed positions are not divisible by 3 and the mesh shattered.
+- The expanded count then matches the previous index count, the case `preserveUVs` handles, so uvs survive.
+
+## "Nothing moved" has two causes: report which
+Files: `src/lib/terrainCarve.js:106` (`carveAlongSpline`)
+- `carveAlongSpline` returns the count of vertices it reached (tagged on the array, the `withSlot` idiom); the caller picks the message. Why: no terrain under the road and an already flat bed look identical by movement.
+
+## `toJSON` always writes the vertex buffer: parametric does not shrink a scene file
+Files: `src/lib/meshGeoApply.js:430` (`applyMeshGeo`)
+- A 48-segment terrain tile in a `.tpscene` (a zip): parametric is 330.6 KB raw / 116.5 KB zipped; carved is 142.5 KB raw / 32.9 KB zipped (3.5x smaller). Why: `applyMeshGeo` rebuilds from Float32 positions, which stringify shorter and compress better.
+- For a few-KB template ship no geometry: `{geometryParams, spline}` is 220 bytes zipped per tile (2.1 KB for ten) and a node re-runs `/create Terrain` + `applyGeometry` + the carve at load (all pure functions of those numbers).
+
+## A carve is a mesh edit, so it locks the parametric rows
+Files: `src/lib/meshGeoApply.js:430` (`applyMeshGeo`)
+- `applyMeshGeo` stamps `faceEdited`: after carving, the seed cannot be nudged without Regenerate discarding the carve.
+
+## meshEdit has two vertex-selection notions
+Files: `src/lib/meshEdit.js:559` (`vertexSelectionWorldPoint`), `src/lib/editSessionState.js:82` (`selectedHandle`)
+- The `vertexSelection` set (ctrl-click, `vertexSelectionSize`) and the anchored `selectedHandle` of a plain click. Do not gate UI on the size store alone (it hid the origin's hinge button): `vertexSelectionWorldPoint()` falls back to the anchor. Prefer "always offered, toast when nothing is picked".
+
+## An attribute index from before a meshgeo commit is stale
+Files: none (general rule)
+- A `meshgeo` commit rebuilds the mesh index-expanded (81 entries become 384, triangle order). Re-find fixtures and handle maps by position.

@@ -25,3 +25,8 @@ Files: `src/components/menu/connect/Connect.svelte:757`, `src/components/menu/co
 - Toasts are `.tp-toast` cards (dark, close x, underline link actions, an `autoDismiss` action).
 - Roles UI: a per-peer role dropdown in the Users popover next to Watch (via `rolesInfo`), a name tooltip and a scrollable list. The connection-request toast is an on-scheme card (View only / Editor access / Reject).
 - Connect state derives from `$peers.openedPeers`: see src/lib/guidance/network.md, "Connection state and the shared dial".
+
+## Close an overlay under the Connect pill with a window listener
+Files: `src/components/menu/connect/ConnectInfoDrawer.svelte:213`
+- A viewport-sized `position:fixed` click-catcher cannot work there: `.connect-wrap`'s `translateX(-50%)` makes it the containing block for fixed descendants. Close the ConnectInfoDrawer on an outside click via `<svelte:window onpointerdown>`, excluding the toggle.
+- Svelte's `slide` animates height, not transform, so the pill's centering survives it.

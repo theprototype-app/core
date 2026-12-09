@@ -34,3 +34,15 @@ Files: `src/lib/shadows/shadowLevelParams.js:15` (`TIER_CONTACT`), `src/lib/shad
 - The march starts off the surface's depth-rebuilt normal and skips surfaces turned from the sun.
 - Suites: unit `shadowLevel106`; e2e `shadow-sync-106`, `shadow-levels-106`, `shadow-identity-106` (release gate against BASE_URL).
 - Frames driver `shadow-frames-106.cjs` with its page half `shadow-s0-106.page.js` (also evaluated on the HONOR phone over raw CDP).
+
+## Shadows are redrawn only when something changes
+Files: `src/lib/render/shadowUpdates.js:719` (`markShadowsDirty`), `:730` (`setShadowUpdatesEnabled`), `:764` (`shadowUpdateWhy`), `:146` (`MATRIX_EPS`)
+- `render/shadowUpdates.js` wraps `renderer.shadowMap.render` and drives three's per-light `shadow.autoUpdate/needsUpdate`. Casters are checked on the first shadow pass of a frame (a frame = one task, closed by a microtask), lights on every pass.
+- Instanced casters compare by content (instance matrices, the same MATRIX_EPS as plain casters: kit batches hold resting physics bodies), skinned by pose, a view-fitted frustum through updateMatrices.
+- Whole-world changes call `markShadowsDirty(reason)` (Play, scene load, Shadow detail, governor, drawn level). Code that changes casters and renders again synchronously in the same task must call markShadowsDirty.
+- The editor draws the scene 3x a frame, the later passes with every object hidden. Anything per-pass that compares scene state reads those passes as changes.
+- A/B: `setShadowUpdatesEnabled(false)` = three's every-frame redraw. Why a map redrew: `shadowUpdateWhy()`. Suite `shadow-updates` (battery).
+
+## Swapping a light's shadow class corrupts the old shadow's mapSize
+Files: `src/lib/shadows/shadowLevels.js:31` (`mapSizeBack`)
+- Whoever swaps `light.shadow` restores the own shadow's mapSize (`shadowLevels.js mapSizeBack`). Why: three r186 WebGLLights caches uniforms by light id; the directional branch stores `shadowUniforms.shadowMapSize = shadow.mapSize` by reference and the sun branch then runs `shadowUniforms.shadowMapSize.copy(mapSize).multiply(extents)` into it (2048 -> 4096x2048 after one Far frame).

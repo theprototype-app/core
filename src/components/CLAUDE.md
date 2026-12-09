@@ -18,3 +18,4 @@ change one of these (grep it for the component name first). `hud/`, `menu/` and 
 - `src/lib/guidance/scene-objects.md`: `CameraPreview.svelte`.
 - `src/lib/guidance/shaders.md`: `editors/ShaderEditor.svelte`, `editors/ShaderSidebar.svelte`, `editors/nodes/ShaderNode.svelte`, `editors/nodes/ShaderTexturePicker.svelte`, `editors/nodes/ShaderVectorInput.svelte`, `editors/ShaderCodePane.svelte`.
 - `src/lib/guidance/uv-editor.md`: `editors/UvEditor.svelte`.
+- `src/lib/guidance/svelte.md` and `src/lib/guidance/css-layout.md`: every component (runes, stores, actions, layout, z-index).

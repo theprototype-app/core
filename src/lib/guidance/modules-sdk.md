@@ -37,3 +37,31 @@ Files: `src/lib/sandbox/scripts.js:602` (`missing`), `src/lib/scriptRuntime.js:1
 - `scriptRuntime` turns that into `API_NEWER` ("needs a newer version of the app"), not "not a function".
 - `'name' in api` stays false, so a script can test `api.version` (now 3) or membership.
 - Suite: vitest `scriptApiNewer`.
+
+## An installed user module never updates itself
+Files: `src/lib/moduleRequirements.js:110` (`classifyRequirements`), `tests/e2e/module-update-on-load.test.cjs`
+- A scene asking for a newer module version than installed gets an Update offer in the load prompt (`classifyRequirements().outdated`, suite module-update-on-load).
+- When a device report contradicts the tests, ask which module version the device ran before bisecting. Why: a device kept an old module across app versions and its old bug read as a new regression.
+
+## A module counting on a stamp edge needs a first-sight rule
+Files: `src/lib/flowRuntime.js:206` (`actionSeenAt`)
+- Record when the node was first seen and treat older stamps as history (`actionSeenAt`'s rule, module-side). Why: a joiner seeds while the trigger log is empty; history lands later and the sweep banks a point per already-collected object.
+
+## Do not document an API that does not exist
+Files: `src/lib/sdk/ui.js:63` (`registerToolbox`)
+- Before a JSDoc promise about a returned handle, grep for its consumer. Why: `registerToolbox` returned an id "to open/close it with" that nothing could open; `api.hud.rows` and moduleSDK's sidebar Modules section were promised the same way.
+
+## A module's node-data write is one undo entry
+Files: `src/lib/sdk/flow.js:202` (`setNodesData`)
+- `api.flow.setNodeData` records one `flownodes` op:'data' entry (moduleId-attributed, before-values structuredClone'd); `setNodesData` one across graphs. Why: 60 `nodedata` messages (7.1 ms) left zero undo entries and Ctrl+Z undid the nodes' creation.
+- The wire stays per-node `nodedata`. Data undo replays in reverse (a batch may write a node twice). A key absent before undoes to `{key: undefined}`: nodedata cannot delete keys.
+
+## A module effect node pins its target's pose; two clocks
+Files: `src/lib/gameState.js:226` (`roundCutoff`)
+- The runtime re-seats an effect target's base every frame. An object that must move (a walking enemy) is named through a `target` object input on a value node.
+- `api.game.roundCutoff()`/`startedAt` are session ms; `api.now()` and trigger stamps are seconds of day. `nodeValue` republishes at about 6 Hz.
+
+## A spawned copy is a transient clone with no flow nodes
+Files: `src/lib/sdk/flow.js:1`, `src/lib/flowRuntime.js:567`
+- Its uuid is minted by the initiator, it lives only while the sim runs, and a `nodetrigger` carries only `{id, t}`: per-copy state (health) cannot ride the trigger log. Enemies with state are pre-placed.
+- A module can author and pulse core's `spawn` node via `api.flow.addNodes` + `fireNodeTrigger`.

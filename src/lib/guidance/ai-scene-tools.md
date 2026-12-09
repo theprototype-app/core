@@ -246,3 +246,8 @@ Files: `src/lib/ai/geometryTools.js:201` (`fill2`), `src/lib/ai/geometryTools.js
 - wait_for_edit ignores the agent's own last edit.
 - A radians field past a full turn warns.
 - Suite: e2e `agent-defects-110`.
+
+## `status().peers[]` carries each person's selection and last ping
+Files: `src/lib/agent/contract.js:113` (`selectionMore`, `lastPing`), `src/lib/agent/agentCore.js:455`, `tests/e2e/agent-context-110.test.cjs`
+- `status().peers[]` gives per person `selection` (at most 20 + `selectionMore`) and `lastPing` {id, at, secondsAgo, position, object}. It is read-only from the lock table and the ping log: no wire change.
+- Limit (open ruling): in "Lock while selected" the person's selection is their lock, so an agent's edit of "these five" is skipped until they let go. Suite: e2e `agent-context-110`.

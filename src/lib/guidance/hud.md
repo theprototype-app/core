@@ -68,3 +68,17 @@ Files: `src/components/editors/HudEditor.svelte`, `src/lib/hudArrange.js:63` (`a
 - The HUD is hidden in the viewport while authoring: `viewportOverrides` has a `hud` key (the first real `renderLayer` caller) with `hudPreviewInViewport` (`src/lib/hudDocs.js:119`) as the eye toggle.
 - The eyedropper seam is two write-once stores, `hudPickArm` / `hudPickResult` (`src/lib/hudDocs.js:575`), not a callback, with a token. Why: the field lives in the node editor and the artboard in the HUD editor, and a second armed field must not consume the first one's answer.
 - Components in `src/components/hud/` (HudLayer, HudElement, HudElementPicker): see `src/components/hud/CLAUDE.md`. Game shell, menu input mode and pause: see src/lib/guidance/game.md.
+
+## A registry that renders `{#each}` rows asserts key uniqueness over itself
+Files: `src/lib/hudKinds.js:432` (`progressradial`), `src/lib/hudKinds.js:80` (`TEXT_STYLE`), `tests/e2e/hud-content.test.cjs`
+- A kind must not list a style field its base carries. Why: `progressradial` repeated a `TEXT_STYLE` field, the duplicate `{#each}` key made svelte throw and the properties pane died. The `hud-content` suite asserts the invariant across the registry.
+
+## A reference field accepts a name as well as an id
+Files: `src/lib/hudDocs.js:374` (`resolveScreen`), `src/lib/hudDocs.js:561` (`resolveElement`)
+- `resolveScreen` takes either. Why: a picker shows names, so a node authored by hand, a template or an AI carries either, and `hudscreen` given a screen name rendered nothing, silently.
+- `resolveElement` exists for the same reason: a field showing a raw id cannot tell a real button from nothing, which made a `<datalist>` read as a filter.
+
+## `interactive` does not mean "fires a press"
+Files: `src/lib/hudActions.js:67`
+- Do not key an action catalog on `interactive`. Why: a slider is interactive and emits nothing; it was offered "Start the game", a binding that could never fire.
+- When a flag gains a second population, re-read every consumer that uses it as a proxy for something narrower.

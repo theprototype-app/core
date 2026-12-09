@@ -101,3 +101,57 @@ Files: `src/lib/postGraphs.js:431` (`registerPostDomain` call), `src/lib/shaderG
 - `src/lib/postGraphs.js` + `postGraphPresets.js` make a shader graph whose output is a post-processing effect.
 - `shaderGraph`'s `registerPostDomain` seam keeps the compiler core shared: `createCompiler(graph, outputType)` in `shaderCompile.js` serves both surface and post graphs. Do not fork the compiler for post.
 - The post domain differs only in its inputs (SceneColor, SceneDepth, SceneNormal, UV, Time, Resolution) and its terminal (`postOutput`), plus `EffectAttribute.DEPTH` and a NormalPass added on demand.
+
+## A uniform's value must be runtime-ready, not the authored form
+Files: `src/lib/shaderCompile.js`
+- Convert colour uniform values sRGB to linear, like literals. Why: `'#e62610'` handed to three throws `uniform3fv ... cannot be converted to a sequence` in the render loop every frame.
+- A sampler's value starts `null`, with the asset reference alongside. Why: three cannot upload a hash string.
+
+## three's varyings are conditional, so a generated shader must ask for them
+Files: `src/lib/shaderCompile.js:447` (`USE_UV`)
+- A graph reading UV sets `USE_UV` in `material.defines`. Why: otherwise `vUv` is not declared on an untextured material.
+- A body injected before `<normal_fragment_begin>` reads the varying `vNormal`. Why: three's shaded `normal` does not exist yet.
+
+## Per-object compile is already cheap and deduped: do not share one material
+Files: `src/lib/shaderGraph.js:928` (`applyMaterial`)
+- Do not compile once and clone per object. Why: compile-and-install costs 0.73-0.88 ms per object (24 objects in 17-21 ms), and programs go only 22 -> 23 for 24 objects because `customProgramCacheKey` hashes the injected code.
+- Each object's own `base.clone()` is what keeps per-object base colours; sharing flattens them. The number is kept as an assertion.
+
+## A cache beside the tree must poke the store its observers read
+Files: `src/lib/shaderGraph.js:928` (`applyMaterial`)
+- `applyMaterial` calls `objectsGroup.update(v=>v)` after installing a material; so must any module keeping scene state in a Map. Why: THREE trees are not reactive, so the Inspector's shader notice and its `material` derived saw nothing.
+
+## Shader Detach deletes the graph document
+Files: `src/lib/shaderGraph.js:1046` (`detachFrom`), `src/lib/shaderGraph.js:739` (`reconcileShaderGraphs`)
+- Detach deletes the document. Why: with the document left, the objectsGroup reconcile (there for late joiners) sees "a graph whose target is not driven" and re-installs it.
+- For a scene-inherited graph there is nothing to delete: explain, offer no button.
+
+## The backend fallback lives in the registry lookup, not the disable path
+Files: `src/lib/shaderBackends.js:81` (`fellBackFrom`)
+- Fall back where the lookup happens. Why: a peer that never installed the module gets the same document and cannot act on a compile refusal.
+- Stamp what it fell back from and keep the document's original key, so re-enabling restores the intent.
+
+## A multi-output node's temp takes the node's own `nativeType`
+Files: `src/lib/shaderCatalog.js:23` (`nativeType`)
+- One temp per node, typed by `nativeType`; each output's type comes from the catalog. Why: typed by the first output read, a Texture reached through `.a` emitted `float t = texture2D(...)`, an error that depended on edge order. Split exists because of this rule.
+
+## A stage-specific value that exists in the other stage fails silently
+Files: `src/lib/shaderCompile.js:69`
+- Translate stage defaults in one central table, not per socket. Why: `vUv` is an `out` in the vertex stage, so a vertex body reading it compiles and samples nothing.
+- Refuse a node that cannot work in a stage (no view vector, no `dFdx` in a vertex shader) with a message naming both stages.
+
+## A sampler with nothing in it is black, not neutral
+Files: `src/lib/shaderTextures.js:95`
+- An unpicked Texture node emits opaque white (no sampler); an unresolved hash holds a 1x1 white placeholder. Why: three's empty texture samples to zero, which blackens albedo before a pick and for a late joiner still pulling.
+
+## A graph document without node positions crashes xyflow on mount
+Files: `src/lib/shaderGraph.js:196` (`normalizeShaderGraph`)
+- Fill `node.position` at normalize time on a deterministic grid. Why: xyflow dereferences it while adopting nodes (documents from code, a peer or a tool lack it), and a deterministic grid keeps peers byte-identical.
+
+## A type check cannot tell a shader-driven material from its base
+Files: none (general rule)
+- The injected material is a clone, so both read `MeshStandardMaterial`. Measure identity.
+
+## A constant in a shader graph must be a Float node
+Files: `src/lib/shaderGraph.js`
+- Arithmetic nodes take operands from sockets and have no params: authored `{b: 0.5}` node data is silently ignored.

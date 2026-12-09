@@ -59,3 +59,12 @@ Files: `scripts/perf-levels.cjs`, `scripts/level-views.cjs`, `scripts/level-temp
 - `scripts/perf-levels.cjs` and `level-views.cjs` measure the General-tab levels per viewpoint.
 - The levels live in `scripts/templates/<slug>.cjs` and are listed by `scripts/level-templates.cjs`. There are six: Castle, Forest, Tavern, Wizard's Tower, Market Square and the kit Architecture shell.
 - The Architecture shell's greybox stays the offline seed through the author-templates `remote: false` def field.
+
+## A level with no dynamic body starts no simulation
+Files: `tests/unit/levelTemplates.test.js`
+- A level with no dynamic body starts no simulation, so its walker collides with nothing. Every kit level ships a crate or a barrel for that reason (levelTemplates unit test).
+
+## Known, not fixed: nested imports and moves during the placeholder
+Files: none named in the source
+- A nested import (a Group with children) doubles its offset on peers: the receiver parents it under the import root and adds the root position again per level. Kits ship flat to stay clear.
+- A `move` landing while the peer still shows the loading placeholder is lost.

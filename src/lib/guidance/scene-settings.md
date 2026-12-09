@@ -57,3 +57,30 @@ Files: `src/lib/cameraObjects.js:80` (`setCameraFor`), `src/lib/post/filmLookFra
 - A posed `look.<kind>.<param>` is a local live override (`postEffects` `def.live` setters, `applyLiveLook` per frame, matched by entry id to the camera document's entry). Never write it into the replicated document.
 - `get` reads the authored value through the resolver postEffects installs, so a propPlayback base/restore leaves no override.
 - None of it runs in XR, because the composer does not; suite `film-look-iwer` proves it.
+
+## A flat ground disc ends in a band, not a horizon
+Files: `src/lib/environment.js`
+- Past the arena a solid ground reads as an olive strip under a plain sky. Close the fog in past the play space (Towers: near 16, far 75) so the ground fades into the sky's own haze colour.
+
+## A sender that hand-lists fields drops the next one
+Files: `src/lib/scenePost.js:609` (`scenePostState`)
+- `scenePostState` spreads the document, as every `normalize*` does. Why: listing `{enabled, effects, changedAt}` kept a camera document's `mode` local, so the peer composed when the author chose `replace`.
+
+## A warm-up counts frames, not composer frames
+Files: `src/components/Outline.svelte:347` (`postWarm`), `src/lib/scenePost.js:297` (`effectivePostStack`)
+- `postWarm` flips after N frames, composed or not. Why: the composer is skipped when there is nothing to composite, so no composer frame came, `postWarm` never flipped and `effectivePostStack` stayed empty: a deadlock. Signature: a stack that can never compile a pass in one mode.
+
+## `renderer.toneMapping` never reaches a composed frame
+Files: `src/components/Outline.svelte:178`, `src/lib/environment.js:433` (`registerToneMappingOwner`)
+- three applies tone mapping only when the render target is the canvas or an XR target (WebGLPrograms: `if (currentRenderTarget === null || isXRRenderTarget)`). The EffectComposer renders into a target, so while post runs `renderer.toneMapping` and `toneMappingExposure` change 0 pixels, and a ToneMapping effect does not grade twice. Only WebXR and the camera PiP inset render straight to the canvas.
+- The stand-down is `stackTonemaps && !renderer.xr.isPresenting`. Why: post is skipped in a headset, so standing down there leaves no tone mapping at all.
+- environment.js learns the owner through a seam (`registerToneMappingOwner`), never an import. Why: environment reaching scenePost, history, flowRuntime TDZ-crashes the SSR prerender.
+
+## An asset that arrives later needs a watch, not a rebuild
+Files: `src/lib/postEffects.js:471` (`loadLutInto`)
+- `loadLutInto` subscribes to `explorerItems` until the hash appears and unsubscribes on dispose. Why: a LUT is pulled by content hash and arriving bytes do not change the stack, so nothing recompiles and the peer grades through the neutral identity LUT for good while its stack, Explorer and pass count look correct.
+- Test trap: take the baseline before the state arrives and do not touch the view mode after. Why: flipping the mode rebuilds and loads the file anyway, so the check passed with the watch removed.
+
+## `LookupTexture.from` needs a real `<img>`
+Files: `src/lib/postEffects.js:437`
+- `LookupTexture.from` tests `image instanceof Image`. Its strip-unfolding path needs a real `<img>` from a blob URL; a canvas or an ImageBitmap silently takes the raw-data branch and comes out wrong.

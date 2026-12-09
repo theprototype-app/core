@@ -51,3 +51,20 @@ Files: `src/lib/objectMenuLazy.js:28` (`loadObjectMenu`), `src/lib/objectMenu.js
 - Test pages preload the menu; `localStorage.debugFirstUse = 'cold'` keeps the real path.
 - Suite `menu-on-demand` (built app; two peers with the check's chunk throttled, a built 1.84 peer via `OLD_APP_URL`).
 - flattenActions is reached by a dynamic import from objectMenu (see src/lib/guidance/scene-objects.md, "Flatten: terrain carve and spline drape").
+
+## UI that loads on first use must answer when its chunk is held or fails
+Files: `src/lib/chunkReload.js:34` (`retryImport`), `src/lib/confirmDialog.js:37` (`resolveConfirm`), `src/lib/touchActions.js:663` (`closeTouchLayoutEditor`), `src/lib/playGuestGate.js`, `src/lib/diagnostics.js:363` (`toastsUncaught`), `scripts/check-lazy-groups.cjs:29` (`ALLOWED`)
+- Lazy at first use: the gizmo orientation chip + `orientationActions` (`gizmo/orientationLazy.js`, first selection), the command palette (`CommandPaletteLazy.svelte`), the confirm dialog (`ConfirmModalLazy.svelte`), the touch layout editor (`TouchPlayControls`), the Modules manager (`ModulesManagerLazy.svelte`, mounts when first open). GizmoControls stays static via `gizmo/gizmoComponent.js`, so the first gizmo press never waits.
+- Each rule runs after `chunkReload.retryImport`. C1: a failed confirm chunk answers the pending question false (`resolveConfirm(false)`) and clears the load.
+- C2: while the palette is open and not mounted, a window capture keydown takes every key (Escape closes, the rest is dropped) and a failed load sets `commandPaletteOpen` false (the manager: the same). Why: with the chunk held, Delete removed the selection.
+- C3: a failed layout editor chunk calls `closeTouchLayoutEditor()`.
+- `playGuestGate.js` loads when this peer enters Play with a policy installed (`cloudHooks.playGuestPolicyInstalled`, or the policy arrives during Play), never on a message. Not loaded = dropped (no queue, no default allow); a failed load stays closed until the next Play; a Stop during the load means it never opens.
+- Not lazy on purpose: `exportView` (no await before the view), `playHere.js` (`registerEditorStart`), the drag-time frame maths.
+- Boot lines (`perf/boot-budget.json`): play 1730.0 KB, editor 2625.0 KB.
+- Tests hold or fail a chunk with CDP `Fetch`, not `page.route`. Suites: e2e `lazy-ui-held`, `gizmo-orientations` B0; vitest `playGuestLoad`.
+- Stale deploy: `chunkReload.noteStaleCode` uses `showInfoToast('stale-code', ...)`, a sticky card outside the 3-card cap, once per page, never an automatic reload. `diagnostics.toastsUncaught` gives a chunk-load failure (`CHUNK_LOAD_RE`) no error card; the error report still files it.
+- A lazy group (vite.config `priority: 50`) holds only modules nothing imports statically: one static import loads the whole group early. `node scripts/check-lazy-groups.cjs` (CI, after boot-size) fails on a group in a boot set or imported statically by a file not in its `ALLOWED` doors, and names the file.
+
+## Prime a dynamically imported module before the first click
+Files: `src/components/menu/Inspector.svelte`
+- Both carve entry points import `carveActions` on demand (no static edge into history's subtree); the Inspector primes the import while a road is selected (the moduleSDK idiom). Why: a cold fetch measured ~1.2s in dev, which looks like a dead button and lets a 900ms test wait pass with nothing run.

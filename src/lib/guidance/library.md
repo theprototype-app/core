@@ -280,3 +280,51 @@ Files: `src/lib/modelReplace.js:250` (`installVersion`), `src/lib/modelReplace.j
 - Wire: `delete {replacing: true}`, then `objectfile` (animated) or `sendObjects` (static).
 - `modelDrop.js`: a file carrying `extras.theprototype.uuid` (the app's own Edit in Blender export) asks "Update <name>?" wherever it is dropped; a drop on the selected object asks Replace / Add.
 - Suites: vitest `modelReplace`; e2e `model-replace`.
+
+## A mount save clears dirty only if nothing moved underneath
+Files: `src/lib/mountedVolumes.js:605` (save, `rev` check), `src/lib/mountedVolumes.js:431` (`rev` bump)
+- Volumes carry a `rev`; the save captures it and clears `dirty` only when it is unchanged (the held-body `lastWritten` rule). Why: a save is several awaits long, so an edit made during it is not in the bytes written.
+
+## A gate must not disable the gesture that undoes its own state
+Files: `src/components/editors/FilePreviewWindow.svelte:476` (image pan)
+- Do not gate image panning on `zoom > 1`. Why: pan to a corner, zoom out, and the only gesture that recentres is off. In general, if the excluded state is reachable from a permitted one, the gate must survive the trip.
+
+## Frame to seconds to frame is not the identity
+Files: `src/lib/filePreview.js:291` (`frameAt`)
+- `frameAt` floors with a `1e-6` epsilon. Why: `n / fps` then `t * fps` loses a frame (`123 / 30` is 4.1, `4.1 * 30` is 122.99999999999999), which wedges a stepper that computes its successor from the readout.
+- A fixture shorter than the first failing case proves nothing: 60 frames end before index 123.
+
+## Scene thumbnails come from the live renderer
+Files: `src/lib/sessions.js:156` (`viewportThumbnail`), `src/lib/sessions.js:185` (`renderSceneThumbnail`)
+- `viewportThumbnail` is primary: a fresh frame on the live renderer, read from its canvas (works without `preserveDrawingBuffer` because the render is fresh), as the cloud room thumbnails do.
+- `renderSceneThumbnail` is the VR fallback only. Why: it needs a second WebGL context (capped) and `new ObjectLoader().parse(group.toJSON())` throws on e.g. a `WireframeGeometry` (as `editOverlays` adds); the catch returns `null` and the card silently shows a generic icon.
+
+## A drag payload can carry more than the drop reads
+Files: `src/components/editors/Explorer.svelte:6180` (`dragPayloadFor`), `src/components/editors/Explorer.svelte:3739` (`dropInto`)
+- `dropInto` moves the payload's `items`, not only `payload.id`. Why: `dragPayloadFor` attaches the multi-selection as `items`. When a payload grows a field, grep its other consumers.
+
+## A class with no CSS can be load-bearing
+Files: `src/components/editors/Explorer.svelte:7383` (card markers), `src/components/editors/Explorer.svelte:6832` (`gridBackgroundClick`)
+- `.explorer-card` / `.explorer-folder-card` match no stylesheet; three `#explorer-grid` handlers use `closest('.explorer-card, …')` to tell card from background. A new way to draw an item carries them. Why: a bare `<tr>` was selected then deselected by `gridBackgroundClick`, started a marquee and got the background menu.
+- Grep a class before calling it decoration.
+
+## An owner stamp can be empty
+Files: `src/lib/sharedLibrary.js:155` (`meAsOwner`), `src/components/editors/Explorer.svelte:754`
+- An unattributed row is its own case: not mine, not theirs. Why: `meAsOwner` stamps `peer.id`, empty before the mesh assigns one, and the `'peer ' + id.slice(0,4)` fallback rendered "Deleted by peer".
+
+## Progress percentages are batch-scoped
+Files: `src/lib/transferLedger.js`
+- Aggregate over the current batch, not every ledger row. Why: else item fifty reads 50/51 before a byte moves.
+
+## A name-based migration must be writer-only
+Files: `src/lib/levels.js:454` (`foldSceneVersions`), `src/lib/projectManifest.js:584` (`adoptSceneVersions`)
+- Fold or adopt duplicate scene cards by name only on the writer. Why: a matching filename proves nothing across two machines.
+- Adopting on a joiner files its unrelated `Arena.tpscene` into the host's history and broadcasts it. Folding on a joiner hides the only copy it holds (measured: zero cards left). Local data may never disappear because a remote document reused a name.
+
+## A gate on bytes must also gate what the document claims
+Files: `src/lib/projectFile.js:184`
+- When the `.tp` "scene version history" switch leaves old versions' bytes out, trim the embedded manifest too. Why: otherwise every row the recipient opens says "Not held", a dead pointer.
+
+## addItemFromBytes time-boxes its thumbnail
+Files: `src/lib/explorer.js:901` (`addItemFromBytes`)
+- The decorative thumbnail is a Promise.race of 4 s. Why: a wedged GLB parse silently blocked storing shared bytes.

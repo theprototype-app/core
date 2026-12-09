@@ -41,3 +41,7 @@ Files: `src/lib/agent/toolFamilies.js:13` (`create_shape`), `src/lib/ai/geometry
 - `checkBuild` findings: floating (box contacts within 1 cm, down to y 0 or a terrain; it says above what); inside (box >= 90% inside + the centre inside the mesh by ray parity, or under the floor); open edges / holes / pieces (welded at 0.1 mm); scale against the median other object and against a person.
 - The check answers names and counts, 10 per finding, with a `note` that names are data.
 - Create and loft edits answer with the check's result.
+
+## A heavy shape or loft keeps its record in the undo step
+Files: none named in the source (loft and vector shape create / delete undo)
+- A heavy vector shape or loft keeps its record in its create / delete undo step, not its triangles. Why: a 36k-triangle loft passed the 5 MB snapshot limit and could not be undone.

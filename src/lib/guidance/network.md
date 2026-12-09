@@ -107,3 +107,56 @@ Files: `src/lib/lookPresence.js:87` (`publishLookState`), `src/lib/lookPresence.
 - The look is sent on change and in the `getmodulestate` reply, and dropped at both `finalizeDisconnect` sites. A new disconnect path must drop it too.
 - Watching a peer resolves the post chain from that peer's row (`Outline.svelte`).
 - The quality governor still applies on top while watching. Why: the governor is this machine giving up post to hold its frames, which watching must not undo.
+
+## A wire rotation may carry Euler's order string
+Files: `src/lib/wireValidate.js:110` (`isQuatOrEuler`), `tests/e2e/move-wire-shape.test.cjs`
+- three's `Euler.toArray()` is `[x, y, z, 'XYZ']`. `isQuatOrEuler` accepts the order string. Why: a validator that took 3 or 4 finite numbers only refused every `move` from the gizmo, Align to ground and an Explorer drop (`invalid:move`) and the peer kept the old pose. Suite move-wire-shape.
+
+## An invalid ICE server throws and kills all connectivity
+Files: `src/lib/peerServer.js:71` (`iceServers`)
+- `iceServers()` needs both TURN username and credential; it drops a partial entry, keeps STUN and says so once. Never emit `credential: c.turnCredential || ''`. Why: Chromium refuses the RTCPeerConnection (`InvalidAccessError: ICE server parsing failed`) while signaling still hands out a peer id, so no data channel ever opens.
+- Reachable from the Settings TURN fields, not only `.env`.
+
+## An explicit env host beats the hostname sniff
+Files: `src/lib/peerServer.js:126` (`HAS_SELF_HOSTED`), `src/lib/peerHandler.svelte.js:607` (`isLocalDev`)
+- In `peerServer` default mode `VITE_PEER_HOST` (`HAS_SELF_HOSTED`) wins; `isLocalDev` (hostname not ending .io/.app) is the no-`.env` fallback; the localhost server is a fourth mode.
+- Suites run on `theprototype.app:5173` and never take the localhost branch. When a heuristic and a setting disagree, check which is asked first and whether the test URL dodges it.
+
+## `GLTFExporter` options are the fourth argument of `parse()`
+Files: `src/lib/commandsHandler.svelte.js:1748` (`onlyVisible: false`)
+- three's constructor takes none, so `new GLTFExporter({...})` discards them silently (`commandsHandler`'s old `{outputEncoding: 'json'}` never did anything).
+- Export for a peer with `onlyVisible: false`. Why: `onlyVisible` defaults to true, so a locally hidden object is never sent: a local hide is a delete for every late joiner (a joiner got `"cameras": 0`, because the camera preview hides its marker). A hidden object must replicate, and the receiver shows it.
+
+## A latest-wins stamp must be monotonic per key
+Files: `src/lib/shaderGraph.js:302` (`changedAt`)
+- Bump past the previous stamp. Why: a gesture writes several times in one millisecond, the edits share a `Date.now()`, and a `>=` guard drops all but the first: drag and undo fail to replicate.
+- Refuse only a strictly older document. Why: on an ordered DataConnection an equal stamp arrived later.
+
+## A per-object document can arrive before its object
+Files: `src/lib/shaderGraph.js:739` (`reconcileShaderGraphs`)
+- Reconcile off `objectsGroup` (debounced). Why: the handshake requests objects and per-object records together and the small reply wins, so the apply finds no target and nothing retries. This also covers undoing an object delete.
+
+## Connected means `$peers.openedPeers`, not `userdata.length`
+Files: `src/lib/peerHandler.svelte.js:471` (`openedPeers`)
+- Derive "connected" from `openedPeers`; `$peers` ticks (`peers.update`) on every open and close. Why: dialing whitelists the target in `userdata` at dial time, before approval, so a roster-length check shows a phantom peer while pending.
+
+## `peer.id` survives a signaling drop; "is signaling up" is `peer.open`
+Files: `src/lib/peerDrop.js:182` (`keepPeerId`), `src/lib/peerHandler.svelte.js:627`, `tests/e2e/net-drop.test.cjs`
+- Never use `peer.id` to ask whether signaling is up: use `peer.open`.
+- peerjs's `Peer.disconnect()` runs on every signaling socket drop and nulls `id` until re-registration. `peerDrop.keepPeerId` puts an own getter on the one Peer core builds (live id, else the id it was created with); peerjs's `_id`/`_lastServerId`/`open`/`disconnected` are untouched and `reconnectDial` checks `peer.disconnected` itself. Why: with a null id the cloud roles plugin (`getPeers().peer.id`) counted itself alone and wiped its role map (a joiner came back a viewer), and own avatar, own locks, shared-library owner, chat and `atscene` were wrong.
+- Suite `net-drop` checks the own id at the cut and roles unchanged by the heal. `E2E_CLOUD_PLUGIN=https://theprototype.pages.dev/cloud-plugin.js` runs any two-peer suite in the deployed condition on a dev server (which loads no plugin by default).
+
+## Object locks: the receiver gates
+Files: `src/stores/sceneStore.js:17` (`lockedObjects`), `src/lib/lockHeld.js:19` (`myLocks`), `src/lib/lockControl.js:379` (`gateLockedEdit`), `src/lib/lockTrust.js`, `src/lib/wireValidate.js`, `src/lib/lockMode.js:23`, `src/lib/peerHandler.svelte.js:2587` (`sendHandshake`)
+- `lockedObjects` holds remote rows only (`[peerId, uuid, at]`, holder first); own holds are `lockHeld.myLocks`. A `lock` carries the whole held set, `unlock` lets go.
+- `gateLockedEdit`: an edit of an object someone else holds is dropped and answered `lockreject`, which heals the sender. Replacing counts as an edit: `object` / `group` / `objectfile` with `override` (`objectfile`: or `replace`) pass the gate for every object they name (`lockTrust.gatedUuids`); the holder's own override passes.
+- A glTF `object`'s `uuids` is one id string per node, 1..64, none twice (`wireValidate.isObjectUuidList`, rechecked in the applier, which writes a `refused:object` wireErrors row and never throws). No inbound message may name the receiver's objects group (`addressedUuids`). Suite `wire-uuids-shape` fences its negative rows with a valid object sent after them; every page call has a time limit.
+- A tie goes to the earlier `at`, then the lower id. The handshake carries the whole held set (caps flag `lk`, OPEN-CORE.md).
+- A held object is read-only in Properties (`HeldBanner`, `heldReadOnly.js`), its flow opens view-only, and the viewport shows the holder's avatar (`lock-avatar` child of the highlight; suites counting highlight boxes skip it).
+- Letting go: Release / Keep holding in the row menu, Object list chips, 5 min idle expiry asked 30 s before (`lockIdle.js`, never while alone), and both sides let go at the top of `sendHandshake(..., {heal:true})`.
+- Room lock mode (`lockMode.js`): `select` (default) or `edit`, where the first sent edit takes the object (claim ahead of the edit on the same ordered conns) and it frees 3 s after the last. Host-only writer (an admin under roles); `lockmode {mode, at}` latest-wins; the host's handshake carries it only once set.
+- Roster changes are tied to the connection that made them (`rosterOrigin.js`). Suites: lock-gate, lock-held-ui, lock-release, lock-mode, roster-origin.
+
+## Connect: adopt an open inbound conn, wire data on outgoing conns
+Files: `src/lib/peerHandler.svelte.js:1043` (`wireData`)
+- The host closes the joiner's original conn before approval; WebRTC often never signals it and a reopen can wedge mid-ICE. So peerHandler adopts an open inbound conn as the send channel when the outgoing one is dead, wires `wireData` on outgoing conns too (the remote may answer over them), and `restoreConnection` closes the stale conn, then retries with backoff.

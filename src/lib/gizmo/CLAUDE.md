@@ -73,3 +73,21 @@ Files: `src/lib/gizmo/gizmoPrefs.js:87` (`gizmoChips`), `src/lib/gizmo/gizmoMenu
 - The orientation pill's menu ends with "Gizmo menu...". `ContextMenu` has an opt-in `fitSheet`.
 - Do not add a gizmoMenu test hook. Why: one split gizmoMenu.js into its own chunk; without it the export manifest is back to 885.
 - Suite: e2e `puck-chips-c7`.
+
+## A new gizmo instance is re-seated
+Files: `src/lib/objectActions.js:249` (`reseatGizmo`), `src/lib/objectActions.js:209` (`seatGizmo`), `src/lib/objectActions.js:268` (`applySelectionSet`), `src/lib/playMode.js:181` (`exitPlay`), `tests/e2e/play-gizmo-restore.test.cjs`
+- The transform gizmo is unmounted for Play and for VR and made again afterwards. A new TransformControls sits on an empty group at the origin until something attaches it.
+- `objectActions.reseatGizmo()` seats it on the selection that still stands (tool and pivot too) or detaches it. It is the attach decision of `applySelectionSet`, one function: `seatGizmo`. Scene calls it once per new instance.
+- The agent's play/stop goes through the same `playMode.exitPlay()`. Suite: play-gizmo-restore.
+
+## The app itself disables orbiting during a gizmo drag
+Files: `src/components/Scene.svelte:528` (`dragging-changed`), `src/lib/cameraPreview.js` (`activeOrbit`), `src/components/GizmoControls.svelte:179` (`getHelper()`)
+- Scene's `dragging-changed` hook suppresses orbiting through `activeOrbit`. Why: threlte's `<TransformControls>` disables OrbitControls against its own context slot; when the editor's OrbitControls remounts (camera preview), the suppression points at a dead instance and a drag also orbits.
+- dispose() a dropped OrbitControls. Why: three keeps its DOM listeners and it keeps steering the camera.
+- Gizmo visuals live in `getHelper()`, so `controls.visible = false` hides nothing.
+
+## A gizmo re-seat is not a new selection and always leaves a gizmo
+Files: `src/lib/multiTransform.js:305` (`reseatPivot`), `src/lib/multiTransform.js:259` (`commitOriginDrag`)
+- `reseatPivot()` (after every origin write) keeps `pivotOnly` and a hand-placed origin; only a new selection clears them. Why: resetting cancelled "Move origin" at once and the drag moved the object.
+- It always leaves a gizmo attached. Why: a zero offset (Centre on a centred primitive, Reset) clears the origin, and the object must take the gizmo back or it vanishes until reselect.
+- Drag end is `commitOriginDrag()`, shared by the handler and headless tests.

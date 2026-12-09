@@ -260,3 +260,14 @@ Files: `src/lib/ai/showGrants.js:29` (`GRANT_KINDS`), `src/lib/ai/personAsk.js:8
 - No hand-over starts while the tab is hidden (code `hidden`). Why: the line with Stop is the consent surface under Always. A run already going goes on, and its closing line is a sticky card that stays until closed.
 - While a run goes, the sticky toast `handover-line` shows the app, the first 120 characters of the task and Stop. Stop is `aiState.setHandedRun` stop, which the chat window's Stop also calls.
 - The closing line offers Undo only while the run's step is still on top of the history.
+
+## The assistant's text field stays enabled while it works
+Files: `src/components/menu/chat/ChatAssistant.svelte:170` (`submit`, `runPrompt`), `tests/e2e/ai-chat-focus.test.cjs`
+- ChatAssistant sets `disabled` on the field only for an agent chat. Why: a focused input that becomes disabled drops focus to `<body>`, so typed keys went to the viewport for a whole run (and for a connector `assistant_task` handover, which also sets aiBusy).
+- `submit()` and `runPrompt` refuse a second send while busy: Enter keeps the text, the button still shows busy. Consent and permission focus rules are unchanged. Suite: ai-chat-focus.
+
+## Local models: a mismatched tool-call parser loses or invents calls
+Files: `src/lib/ai/toolCallText.js:129`, `src/lib/ai/client.js:441` (`turnUnusable`), `src/lib/ai/tools.js:1281` (`repairToolCall`)
+- Worked case: vLLM 0.26 + Qwen3.5 with `--tool-call-parser hermes` (Qwen emits `<function=X><parameter=k>` XML, hermes expects JSON; server fix `qwen3_xml`). Unstreamed, the call arrives as content (`<tool_call><function=NAME><parameter=K>…`) with no `tool_calls`. Streamed, one `tool_calls` delta has an invented name ("Cube", "campfire_flame") and empty arguments, or nothing. Symptom: "Applied N action(s)", empty viewport.
+- `ai/toolCallText.js` recovers calls from text and holds streamed markup out of the transcript; `turnUnusable` retries unstreamed and sets a session `brokenStreaming` flag; each provider has a `stream`/`temperature` setting; `repairToolCall` fixes alias and case, and maps an invented name with object-spec args to create_objects.
+- `delta.reasoning`/`reasoning_content` is never chat content or transcript: it only feeds the `aiStatus` "Thinking" line.

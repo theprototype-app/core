@@ -168,3 +168,28 @@ Files: `src/lib/peerScenes.js:486` (`peersAtScene`), `src/lib/peerScenes.js:345`
 - "Join <peer>" menu entries appear on held cards and on not-on-this-device cards, and route through `travelToPeerScene` (the guarded Go-to path).
 - The invite link carries no scene hint. Why: the link is the session; where the host stands is presence.
 - Suite `session-scenes` (36 checks, three peers).
+
+## A guard must not save into a store the guarded action wipes
+Files: `src/lib/sceneOpenGuard.js:61` (`guardSceneReplace`), `src/lib/sceneOpenGuard.js:45` (`sceneAtRisk`)
+- A project Open replaces the whole library, so `guardSceneReplace`'s Save option (which writes into that library) is a lie there. Fold the unsaved fact into the Open's own confirm and point at Save project, which survives (a session is its own idb record).
+- Use `sceneAtRisk()` as the predicate, never `$sceneDirty`. Why: the store is throttled 2s and misses the unnamed-with-content case.
+
+## Record consent before the write that publishes it
+Files: `src/lib/projectManifest.js:1281` (`noteSceneOpened`), `src/lib/projectManifest.js:542` (`publishSceneVersion`), `src/lib/projectManifest.js:508` (`commitManifest`)
+- Call `noteSceneOpened` before `publishSceneVersion`/`commitManifest`. Why: that write is the broadcast, so a later note scopes out the version it meant to release and nothing sends until the next manifest write.
+- General: when a filter reads a set and the publish is synchronous with the act, write the set first.
+
+## A hash in currentLevel means "these are the bytes I loaded"
+Files: `src/lib/levels.js:778` (`publishCurrentIfChanged`), `src/lib/fileHandler.svelte.js` (loose-scene shape)
+- A joiner adopting the host's scene identity stores the name only in `currentLevel` (fileHandler's loose-scene shape), never the host's hash. Why: readers take the hash as loaded bytes ("Open here" refuses by hash, `publishCurrentIfChanged` places versions beside it), so the remote-scene card said "already in it" and the bytes were never fetched.
+- `unsaved` is a fact about this machine; no arriving document settles it.
+
+## A re-sync request is not a join: getobjects carries arriving
+Files: `src/lib/peerHandler.svelte.js:2560` (`requestFullState`), `src/lib/peerScenes.js:731` (travel re-sync)
+- The travel re-sync's getobjects carries `arriving: true` (additive; absent = false). It only skips the merge question between peers already in one room and records no verdict. Why: a traveller holds the scene it just loaded, which reads as two worlds merging and popped share-or-stash on the whole room.
+
+## A content signature must strip replication stamps
+Files: `src/lib/levels.js:193` (`sceneSignature`), `src/lib/levels.js:276` (`stripStamps`)
+- `sceneSignature` drops each block's `changedAt` via `stripStamps`; fix on the reading side, never the restores. Why: every singleton restore (environment, scenePhysics, sceneMusic, scenePost, hudDocs, shaderGraph) re-stamps `Date.now()` on purpose so the local write wins: `{preset:"sunset",…,changedAt:1787721934690}` returns with only the stamp changed.
+- Symptoms with the stamp in: the open-scene guard offers to save nothing, and `publishCurrentIfChanged` mints a version per idle hop.
+- Suspect any hash or diff over stamped state: a stamp says when, a signature asks what.

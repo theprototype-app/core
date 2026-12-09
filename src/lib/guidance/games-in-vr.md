@@ -122,3 +122,26 @@ Files: `src/lib/clapGesture.js:21` (`CLAP_DEFAULTS`), `src/lib/clap.js:62` (`tic
 - `clapGesture.js` is pure. `clap.js` drives the On Clap node. A spawned copy answers to its template through `transientObjects.spawnedFromOf`.
 - `pointGrab.js`: the Point Grab node gates the VR grip ray and the desktop carry. Touch still holds.
 - The Game Setting flow node belongs to this group.
+
+## The problem report judges the device like the Statistics window
+Files: `src/lib/sceneBudget.js:1053` (`budgetSummary`), `src/lib/sceneBudget.js:975` (`agentBudgetReport`), `tests/unit/sceneBudgetPhone.test.js`, `tests/e2e/quality-phone.test.cjs`
+- `sceneBudget.budgetSummary()` feeds the report's `scene-budget` section and the diagnostics bundle. The profile is `phone` on a phone, not `vr` for any coarse pointer.
+- A frame time that is the display's refresh is unjudged: the row keeps its value and a `display` line says why (`agentBudgetReport`'s rule). Unit sceneBudgetPhone, e2e quality-phone.
+
+## A headset's eye buffer is never lowered
+Files: `src/lib/qualityGovernorCore.js:217` (`XR_FRAMEBUFFER_SCALE`), `tests/e2e/vr-panel-sharpness.test.cjs`
+- `XR_FRAMEBUFFER_SCALE = 1`. Why: a 0.85 to 0.5 framebuffer scale handed to three for the next session made every panel's text soft while the panel textures were unchanged.
+- Suite vr-panel-sharpness measures the board's text edge energy at the scale the next entry gets.
+
+## HELPER_LAYER must never be 1 or 2
+Files: `src/lib/helperLayer.js:43` (`HELPER_LAYER`)
+- HELPER_LAYER is 30. Why: three's WebXRManager gives the left eye layer 1 and the right eye layer 2, so helpers on layer 1 drew into one eye in a headset.
+
+## An additive burst vanishes against a bright sky; no banner at a round's end
+Files: none (general rule)
+- Pair an additive burst with a normal-blended one. Why: additive alone vanishes against a bright sky.
+- Do not show a banner at a round's end. Why: it doubles the results panel, which carries the words.
+
+## A module on a Quest cannot rely on the DOM HUD
+Files: `src/lib/vr/vrGamePanel.js`
+- Core draws no DOM HUD in a headset, so a Start button that only exists there leaves the round unstarted. vrGamePanel is core's answer; a module may still add its own board.

@@ -95,3 +95,15 @@ Files: `src/lib/sceneTemplates.js:498` (`confirmClearScene`), `src/lib/sceneSwit
 Files: `tests/e2e/sceneSwitchShared.cjs`, `tests/e2e/scene-switch.test.cjs`, `tests/unit/sceneScope.test.js`
 - Suites `scene-switch`, `scene-switch-keep` (`-keep`), `scene-switch-clear` (`-clear`) and `scene-switch-games` (`-games`) share `sceneSwitchShared.cjs` and use real .tpscene files and zips.
 - An open into a non-empty world takes 35-50 s on the shared box (the backup stash + the load; the same on a pristine tree). Keep a suite to at most 5 opens.
+
+## A sliced load changes what "right after" means
+Files: `src/lib/sessions.js:1574` (`applySession`)
+- `applySession` empties the objects before it replaces the HUD and the play block, so a check that reads `isGame` the instant the objects are gone reads the old scene. Wait for the state, never for the first observable side effect.
+
+## `saveSnapshot` refuses to write an empty snapshot
+Files: `src/lib/autosave.js:276` (`saveSnapshot`), `src/lib/autosave.js:922` (`isDirty`)
+- A scene with no objects and no nodes never produces a snapshot, so `isDirty()` never settles. An autosave test needs at least one real object as its premise.
+
+## Any GLTF round trip must stamp and restore uuids
+Files: `src/lib/autosave.js:234`, `src/lib/autosave.js:879` (`restoreSnapshot`)
+- GLTFLoader mints new uuids on parse, orphaning uuid-keyed data (object flows, annotations). autosave stamps `userData.__uuid` at export and restoreSnapshot re-assigns before adding or re-broadcasting. Any new GLTF round trip needs the same. sessions.js does not (toJSON/ObjectLoader keeps uuids).

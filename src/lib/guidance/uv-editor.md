@@ -54,3 +54,7 @@ Files: `src/lib/uvUnwrap.js:33` (`registerUnwrapBackend`)
 - A backend maps triangles to UVs and the caller commits. Why: that makes backends testable by property (inside 0..1, aspect preserved, islands do not overlap) instead of by pinning floats.
 - `normalizeAspect` never stretches per axis. Why: that shears the texture.
 - `unwrapSeam` shifts triangles that straddle the u wrap. Why: otherwise one face smears across the whole map.
+
+## Viewing UVs and editing UVs have separate gates
+Files: `src/lib/uvEditor.js:196` (`uvViewable`)
+- `uvViewable` vs `uvEditable`; the UI says which refuses. Why: the meshgeo snapshot cap is for geometry commits, not viewing or painting, yet it gated the whole canvas and every real model is over it.

@@ -255,3 +255,65 @@ Files: `src/lib/gameLevels/loading.js:30` (`SHOW_AFTER_MS`), `src/lib/gameLevels
 - `packTracker` remembers parsed files. Why: loadStates forgets a parsed file.
 - A scene that is preload-ready skips the screen.
 - An export boots on the author's screen (`coverFirstLoad`).
+
+## A touch test reads the walk's path, not its end position
+Files: `src/lib/walkPath.js:37` (`noteWalk`), `src/lib/walkPath.js:51` (`walkReader`), `src/lib/walkPath.js:74` (`pathBodyDistance`), `src/lib/walkPath.js:92` (`pathPoints`), `src/lib/walkPath.js:114` (`sweptShapeHit`), `src/lib/dungeonPlay.js:68` (`slideMove`), `tests/unit/walkSweep.test.js`
+- The walk is per second with a 1 s frame cap, so one long frame moves the player 6 m (12 m sprinting). A test that asks only "is the body in it now?" never touches a 0.5 m gem, a 0.9 m portal door or a finish-line sensor between two frame positions.
+- The walk notes its own move (`walkPath.noteWalk`, after its collision: PointerLockControls' walk + fly steps, the VR stick walk). Each touch reader keeps its own cursor (`walkReader()`): kit pickups (`pathBodyDistance`), checkpoints/portals (`pathPoints`), player sensors (`sweptShapeHit`, rapier's shape cast; walked through = On Enter then On Exit).
+- A teleport is not a walk move, so it crosses nothing. A new per-frame proximity test reads a walkReader too.
+- `slideMove` sub-steps (the raster can only answer per point). The rapier walls need nothing: the character controller already sweeps.
+
+## A toast a player must see passes `{ play: '<icon>' }`
+Files: `src/stores/appStore.js:919` (`showToast`), `:959` (`apiToast`), `:973` (`apiToastLine`), `:827` (`API_TOAST_PER_SOURCE`), `src/lib/play/playNotices.js:143` (`apiShape`), `:40` (`PLAY_API_QUEUE`), `src/components/play/PlayNotices.svelte`
+- Entry points: `showToast(msg, actions, {play})`, `showLastingToast`, `showToastById`, `showInfoToast`'s 6th arg, the cloud API's `toast`, the game shell's `seams.toast`. The toast, its timer and the notification history are unchanged.
+- The words are also queued in `lib/play/playNotices.js` (a svelte/store leaf) and drawn by `PlayNotices.svelte` (App and PlayApp, after HudLayer at --z-hud): one at a time, transients ahead of stickies, at most 3 waiting, the toast's own lifetimes (5 s / 15 s / sticky until `dismissToastById`). A press or the close also removes the editor's row. A Play stint's transients drop on entering / leaving Play.
+- The set is a decision pinned by `tests/unit/playNotices`: connection lost / back / host gone, removed, a held world, a failed game save / load / level read, a script or module error that stopped the game, a peer's question that blocks play. Never an editor hint, an offer or an update note.
+- The card drops below `[data-hud-avoid]`, `#play-join-card` and every HUD control (`dropBelow`), and carries `data-play-chrome` so a top-anchored HUD moves below it.
+- It is static on purpose (+1.8 KB gz on the play boot): a lazy chunk is two more build files at the 900-file ceiling. No debugHooks row either: an `import()` of a module that is already boot code changes its grouping signature (boot-chunk-groups.cjs), +2 files and +0.9 KB on both pages.
+- HudLayer's capture key listener leaves a focused `#play-notice` button alone (Enter / Space press it). Not in VR (DOM).
+- An API notice is never the app's own card: a module's / the cloud plugin's `api.toast`, a scene script's error and an installed module's load failure carry someone else's words, so they go through `appStore.apiToast(source)`, never `showToast`.
+- Editor: the toast row carries the source as a line above the words with the kind's icon and every button the caller passed, plain (the drawer's Toasts tab and the history entry name it too). One source keeps at most `API_TOAST_PER_SOURCE` (3) rows; older ones stay in the history. A Script node's error is one live line per node (`apiToastLine`, updated in place with its history entry). Suite `editor-notices-api`, unit `apiToasts`.
+- Play: the line is queued with `source` = the registered name (the module's `name`, `setPluginInfo`'s, the scene's `currentLevel.name` via `setScriptSceneName`), which rides a module-private Symbol so no caller can forge it.
+- The queue (`apiShape`) gives it a visible source line, the kind's icon, at most one plain button (label <= 20) plus the close, no key, never sticky, an `api:` key (it cannot replace an app line by speaking the same words), behind every app notice, at most 3 queued (`PLAY_API_QUEUE`; drops counted in one console line a second).
+- A new third-party entry point hands out `apiToast`; `tests/unit/playNotices` pins the four. Suite `play-notices-api`. A `{ play: '<icon>' }` core call site carries only the app's own words.
+
+## Play's start goes through playStart and playHere
+Files: `src/lib/playStart.js:124` (`ordinaryStart`), `src/lib/playStart.js:111` (`isStartPointObject`), `src/lib/playHere.js:182` (`playFrom`), `src/lib/playHere.js:116` (`startPoints`), `src/lib/playMode.js:405` (`requestPlay`), `src/lib/playMode.js:401` (`registerEditorStart`), `src/lib/charController.js:959` (`setPlayFloorProbe`), `src/lib/charController.js:976` (`pinFloorAt`)
+- Play's start is `playStart.ordinaryStart` (pure) + `playHere.playFrom(here|look|point)`, hooked into `playMode.requestPlay` via `registerEditorStart` (`opts.asIs` skips it). Gates: embedMode, a joined session, isVRMode, fly scenes.
+- A round sets the charController floor probe (`setPlayFloorProbe`) so the built-in walk's pin (`pinFloorAt`, with or without a world) and a walk Character Controller stand on the probed mesh floor.
+- Start points come only through `playHere.startPoints()` / `playStart.isStartPointObject`.
+
+## A perRound latch reads un-set the instant the round ends
+Files: `src/lib/flowRuntime.js:299` (`perRound`)
+- A Round-over screen must read stored values: Store Value `max` + a `set` 0 on round start. Why `max`: a sensor re-firing after the round writes 0.
+
+## Particle emitters are counted per pair
+Files: none named in the source
+- One particle node wired to 24 selectors is 24 of the scene's 8 emitters. Pool one emitter on an anchor a Script node moves onto the object just hit.
+
+## Desktop Play spawns at Scene.svelte's fixed Player position
+Files: `src/components/Scene.svelte:2166` (`<Player position={[0, 2, 3]}>`)
+- Outside a dungeon desktop Play spawns at `<Player position={[0, 2, 3]}>`, whatever the def's `view` says. Keep that eye line clear.
+
+## A pulled gameState always loses to the traveller's carried state
+Files: `src/lib/levels.js:1227` (`travelToLevel`), `src/lib/gameState.js:386` (`gameStateRestore`)
+- Do not add a getgame to the arrival re-sync: it is inert. Why: travelToLevel re-asserts the carried state through gameStateRestore, which re-stamps Date.now() on purpose, so the room's reply is always older and refused. The room's next transition reaches the traveller.
+- When adding a puller for latest-wins state, check who re-stamps.
+
+## A per-camera feature does nothing until that camera is active
+Files: `src/lib/cameraPreview.js:25` (`cameraPreview`), `src/lib/nodes/families/game.js:89` (`setcamera`)
+- A camera's look composes only while `cameraPreview.uuid` is that camera. In play mode it is null unless a `setcamera` node put the player there.
+- A node that targets a per-camera or per-viewpoint document says so on the card. Why: a switch already on and a target not active are both silent no-ops, and look like a dead wire.
+
+## A latch that guards an idempotent call is set on success, never on intent
+Files: `src/lib/cameraPreview.js:238` (`startCameraPreview`), `src/lib/flowRuntime.js:2629` (`syncGameCameraNow`)
+- `startCameraPreview` builds a camera from the marker object and refuses when there is none, the normal case for a late joiner (state arrives before the scene). With the uuid stamped up front the failure was permanent: `syncGameCameraNow`, the one-shot for a peer that saw no transition, returned early on its own latch, and the joiner stayed in the editor view while every store read looked correct.
+
+## `isLocked` is a three-state store
+Files: `src/stores/sceneStore.js:32` (`isLocked`), `src/components/menu/Controls.svelte`
+- `null` = editor, ready to play. `true` = playing. `false` = just exited, which Controls' own effect turns back to `null` with a 2s `allowPlay` cooldown.
+- "Not playing" is `!== true`. Why: `=== false` reads the transient value and fails a moment later.
+
+## The dungeon module's userData.play contract
+Files: `src/lib/dungeonPlay.js:2`
+- The dungeon module publishes grid, rooms and floorValue on its group's `userData.play`; `dungeonPlay.js` consumes it. Keep it stable.

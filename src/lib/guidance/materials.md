@@ -47,3 +47,19 @@ Files: `src/lib/gltfLookPointers.js:44` (`pointerTracksFor`), `src/lib/gltfLookE
 - GLTFLoader ignores pointers, so look animation does not come back on re-import.
 - `bakedForExporter`: GLTFExporter wants animations per root. Why: without it a several-object export lost all authored movement silently.
 - Suites: vitest `gltfLookPointers`; e2e `look-animation-export`.
+
+## A hook that reads state must know the caller's write order
+Files: `src/lib/materialsHandler.js:382` (`recordMaterialChange`), `src/lib/materialsHandler.js:990` (`setMaterialParam`)
+- Auto-key hooks `recordMaterialChange`, the funnel of every material edit, and reads in a `queueMicrotask`. Why: `setMaterialParam` records the history entry before mutating; the colour picker mutates first and records at the end of its debounced gesture. A synchronous read is right half the time; the microtask runs after the caller's block either way.
+- Suspect this for anything that observes a funnel, not the action itself.
+
+## Autosave is one GLTF export: what GLTF cannot round-trip rides beside it
+Files: `src/lib/autosave.js:645` (`restoreMultiMaterial`)
+- Such state replaces its GLTF twin on restore, keyed by the `__uuid` stamp: `animated` for rigs, `multiMaterial` for slot arrays (`restoreMultiMaterial`). Why: a material array returns as a Group of single-material meshes, pixel-identical but slotless.
+- `.tpscene` and sessions use toJSON and are unaffected.
+- New per-object state: check the wire, autosave, sessions and undo. They share no serializer.
+
+## Texture sampler state is not part of a texture swap
+Files: `src/lib/materialMapTextures.js:46` (`copyTextureParams`), `src/lib/uvEditor.js:1180` (`canvasY`)
+- Replacing `material.map`: use `copyTextureParams`, capturing the old map before `dispose()`. Why: keeping only `colorSpace` flips `flipY` false to true (glTF false, CanvasTexture/TextureLoader true: a permanent mirror once GLTFExporter bakes it), turns `wrapS/T` Repeat into ClampToEdge, and drops KHR_texture_transform's repeat/offset/rotation, `channel`, anisotropy and filters.
+- UV-to-pixel mapping branches on `flipY` (`canvasY`): with `flipY=false`, canvas y = v*h, not (1-v)*h.

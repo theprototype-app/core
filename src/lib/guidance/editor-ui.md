@@ -98,3 +98,102 @@ Files: `src/lib/fpsMeter.js:26` (`perfStatsShown`), `src/components/menu/setting
 - There is one desktop `FpsCounter` and a head-locked `vrPerfStrip.js` in VR. Keep it one meter with one implementation.
 - Draw calls turn amber above 120 and red above 150.
 - XR frames feed the draw-call sampler through `sceneBudget.noteExternalFrame`. Why: the window rAF stops in a headset.
+
+## A window that mounts hidden is placed one frame after it first has a box
+Files: `src/lib/dragWindow.js:390` (`data-placing`), `tests/e2e/ro-loop-guard.test.cjs`
+- An observed box is never written inside its own ResizeObserver callback. Why: dragWindow resolved the default place inside the delivery of the first visible frame, and on a short screen the placing capped the height: "ResizeObserver loop completed with undelivered notifications".
+- The window is transparent for that frame (inline opacity + `data-placing`, both gone once placed). A suite that reads such a window's box in the frame it opens waits for `data-placing` to go. Suite: ro-loop-guard "owner" group.
+
+## Number fields do maths
+Files: `src/lib/numberMaths.js:189` (`classifyNumberText`), `src/components/ui/DragRow.svelte:27` (`onrelative`)
+- In DragRow a plain number still applies live. Text that `classifyNumberText` calls maths waits for Enter/blur and is evaluated by `$lib/numberMaths`, never eval.
+- A relative edit (`+=`) on a multi-selection needs the owner's `onrelative`; without it a mixed field refuses it.
+
+## The editor grid draws at y = 0
+Files: `src/lib/environment.js:365` (ground disc at -0.01)
+- Put a floor's top a hair above 0. Why: a floor whose top is exactly 0 z-fights the grid.
+- The custom sky's ground disc sits at -0.01, under the grid. The grid is hidden in Play.
+
+## ConfirmModal restores focus after the next surface mounts
+Files: `src/components/menu/dialogs/ConfirmModal.svelte`
+- After answering the modal (e.g. showChoice) and before arming an input, wait for the modal's own button to leave the DOM, never a timer. Why: focus is restored after the input mounts and keystrokes go to the restored target; 300ms passed idle and failed under load.
+
+## A grouped window is placed by its group, and dragWindow is told
+Files: `src/lib/windowTabs.js:67` (`applyMember`), `src/lib/windowTabs.js:99` (`applyGroups`), `src/lib/dragWindow.js:470` (reveal re-clamp)
+- `applyMember` stamps `data-tab-member` and `dragWindow`'s reveal stands down for it. Why: dragWindow re-clamps from the window's own rect on hidden to visible, and a tab switch is that (`display: none` members), so the member jumped to its `defaultRect`; `applyGroups` then re-derived the group rect from it and moved the strip.
+- windowTabs clears the flag on every path out of a group. Why: else a torn-off window never reveals properly again.
+- In checks compare the strip to the window it sits on, not the member to itself.
+
+## Zero is not a width
+Files: `src/lib/windowTabs.js:67` (`applyMember`)
+- A layout reacting to its own measured size keeps the last real measurement when it reads 0. Why: tab members hidden with `display: none` measure 0px and trip every threshold; zero means "not on screen", not "no room".
+
+## A tab group's minimum is the worst case across its members
+Files: `src/lib/windowTabs.js:244` (`groupFloor`), `src/lib/windowTabs.js:492` (`tabbable`)
+- Members declare `minW`/`minH` through `tabbable`; `groupFloor` takes the max of those, of what the tab strip needs, and of the usable-window floor. Why: a size that suits the visible member can wreck the one behind (the node editor declares 460x320; a flat 260 broke it).
+
+## ContextMenu checked is bold plus a tinted pill, never a tick
+Files: `src/components/ContextMenuItems.svelte:280` (`ctx-checked`)
+- `ContextMenu` documents `checked?`; `ContextMenuItems` renders bold plus a tinted pill, so assert computed style, not a glyph. Why: the accent is salmon and tinted text would sit beside `danger` red.
+- Rows are `[role=menuitem]` divs; a `button` selector returns [].
+
+## Toasts are one system
+Files: `src/stores/appStore.js:919` (`showToast`), `src/stores/appStore.js:1041` (`showInfoToast`), `src/components/menu/Toasts.svelte:466`
+- `showToast(msg, actions?)` is transient (5s/15s). `showInfoToast(id, text, actions?, onDismiss?)` is a sticky teal info prompt: never auto-dismissed, never folded by the "+N more" cap, removed via `dismissToastById(id)`. Restore-session, first-run notice and share-or-stash are state-mirrored `$effect`s in Toasts.svelte.
+- Both z-tiers live in one `.toasts-stack` wrapper, centred by auto margins. Why: a transform would trap the children's z-index and break approvals-above-modals.
+- Connection requests are `.tp-toast--req` cards capped at 3 + a fold line. "Watching X" is a mode banner pinned as the stack's first child, not a toast.
+- `anyModalOpen` (appStore, derived) gates shortcuts.js, editorNavigation and inputRuntime behind the non-modal dialogs.
+
+## A decision somebody waits on uses `showAskToast`, never a timed action toast
+Files: `src/stores/appStore.js:1095` (`showAskToast`), `src/stores/appStore.js:1124` (`withdrawAskToast`), `tests/unit/decisionToasts.test.js`
+- Use `showAskToast(id, text, actions, onDismiss, opts)`. Why: a plain action toast closes after 15 s from under the finger.
+- One sticky card per ask id (a second call replaces it), marked `ask: true` so `tpAgent` never offers it to an agent, closed only by the answer or `withdrawAskToast(id)`. Its buttons also live on the notification bell entry (`askEntries`) until answered.
+- `tests/unit/decisionToasts.test.js` scans every timed toast with buttons and fails an ask on one.
+
+## Toast action buttons are 44x44 on a coarse pointer
+Files: `src/components/menu/Toasts.svelte`
+- Every toast action button, ask cards included.
+
+## The service worker caches nothing; `dragWindow` `resizable` and `axis`
+Files: `static/sw.js`, `src/App.svelte:353`, `src/lib/dragWindow.js:120` (`dragWindow`)
+- `static/sw.js` is a deliberate no-cache passthrough (install prompt without stale-build risk; `version.json` polling stays the update path). Never add caching without wiring skipWaiting to the version poll. Registered in App.svelte onMount, PROD only.
+- `dragWindow` has opt-in `resizable` (persists `{w,h}` in the same `win:<key>` record) and `axis: 'x'|'xy'` (default 'xy'). `'x'` is a width-only grip that persists just `w` and leaves height `auto`, so a toolbox reflows its grid instead of growing a scrollbar.
+
+## Grid follow snaps by the section period
+Files: `src/extensions/Grid.svelte:75`
+- Snap grid/pattern follow by `cell × sectionEvery`, not one cell. Why: a cell step hops every thick line one cell per step.
+
+## Configure Scene deep links use `openSceneSection`, never `showSidebar`
+Files: `src/stores/appStore.js:304` (`openSceneSection`), `src/components/ui/Section.svelte:167`
+- `openSceneSection('Grid')`, or `'Camera:Saved views'` for a `data-anchor` sub-heading. `showSidebar` toggles and closes an open panel.
+- Section.svelte scrolls the container with the sticky header height as offset (plain `scrollIntoView` tucks the label under it): measure, scroll, re-measure, correct with an instant scroll. Why: a `smooth` scroll is cancelled by the expanding section's reflow.
+- Find the scroller by real scrollability (computed overflow + scrollHeight), not class names.
+
+## A window bigger than the screen can never be shrunk again
+Files: `src/lib/windowSize.js:101` (`clampWinSize`), `src/lib/windowSize.js:118` (`clampResize`), `src/components/ui/ToolboxWindow.svelte:185` (`--dw-top`)
+- The bottom-right grip is the only resize control, so it must stay reachable. Why: off screen, `document.elementFromPoint` returns nothing there (toolbox grip at y=830 on a 720px viewport).
+- `clampWinSize` (load and viewport shrink): position-independent, the viewport cap wins over the minimum (`Math.max(minW, ...)` last can end wider than the screen), top chrome subtracted (no window under the Connect bar).
+- `clampResize` (while dragging): the corner stops at the viewport edge. Why: the OS rule; it also stops the window jumping from under the cursor.
+- A window that grows gets its position re-clamped (ResizeObserver). Why: consumers apply their height after dragWindow has clamped.
+- `--dw-top` caps a content-height window against the space below it (`max-height: 100vh` ignores the offset).
+- Double-click on any grip resets the size, keeps the position.
+
+## A context menu resizes while open, so place() re-runs
+Files: `src/components/ContextMenu.svelte:380` (`place`)
+- `place()` re-runs on size changes (ResizeObserver, guarded against the maxHeight write looping). Why: the filter row and match list grow an open menu off the bottom edge.
+
+## The Inspector edits the selection set
+Files: `src/components/menu/Inspector.svelte:840` (`fanOn`), `src/lib/materialsHandler.js:560` (`setObjectsTexture`), `src/components/ui/DragRow.svelte:55` (`mixed`)
+- Material, colour, object-flag, shadow, particle and physics writes fan through `fanOn()` over the same per-uuid entry points (wire byte-identical); N>1 sits in one `beginHistoryBatch`, so one undo restores each object's value. Disagreeing rows show a dash (`mixed` on DragRow/SliderRow).
+- Not fanned: name, uuid, group (hidden for a set), particles (use the counted context-menu ops), geometry beyond one primitive type.
+- Transform rows of a multi-selection drive the selection origin (pivot). Why: an absolute value collapsed the set onto one plane.
+- Textures fan through `setObjectsTexture(uuids, file)`, decoding once. Why: re-reading one `File` per object fails on the third `createImageBitmap`.
+
+## A handle past a docked window's edge is clipped
+Files: `src/lib/dragWindow.js`
+- Docked windows are `overflow-hidden`: a handle hung past the edge takes no pointer events. The divider sits inside the top panel; the width grip works because half of its 6px is inside.
+
+## A row with its own menu under a PaneHandle pane uses use:ownMenu
+Files: `src/lib/ui/ownMenu.js:33` (`ownMenu`), `tests/unit/ownMenuGuard.test.js`
+- Use `use:ownMenu` (`$lib/ui/ownMenu.js`). Why: the pane's top band opens the pane menu on right-click or long press unless the target carries `data-own-menu`, which only this action sets. Its `contextmenu` listener is direct and runs before the pane's; a Svelte `oncontextmenu=` is delegated and runs after.
+- `{menu, hold}` adds a `touchHold` menu. `tests/unit/ownMenuGuard.test.js` fails an `oncontextmenu=` or hold menu without it under a `PaneHandle`.

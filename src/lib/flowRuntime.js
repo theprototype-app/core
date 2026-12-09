@@ -3311,10 +3311,9 @@ function applyColorTo(source, uuid) {
 		if (base) base.scale = [factor, factor, factor];
 		else object.scale.set(factor, factor, factor);
 	} else if (source.type === 'switcher' && object.geometry) {
-		// 4.4: items[index] drives the swap; legacy saved graphs fall back to shape
-		const items = Array.isArray(source.data?.items) && source.data.items.length ? source.data.items : ['cube', 'pyramid'];
-		const rawIdx = source.data?.index ?? Math.max(items.indexOf(source.data?.shape ?? 'cube'), 0);
-		const shape = items[Math.min(Math.max(num(rawIdx), 0), items.length - 1)] ?? 'cube';
+		// 4.4: items[index] drives the swap (2.0: a node saved with only `shape` is upgraded when its file opens)
+		const items = switcherItems(source.data);
+		const shape = items[Math.min(Math.max(num(source.data?.index ?? 0), 0), items.length - 1)] ?? 'cube';
 		if (object.userData.switcherShape !== shape) {
 			object.userData.switcherShape = shape;
 			object.geometry.dispose();

@@ -71,8 +71,8 @@ describe('86 T1 describe_node_types', () => {
 		expect(r.types.length).toBe(1); // duplicates collapse
 		expect(r.note).toMatch(String(MAX_TYPES));
 	});
-	it('paramsOf skips legacy params and the label default', () => {
-		expect(paramsOf({ defaults: { label: 'x', a: 1 }, params: [{ key: 'old', kind: 'number', legacy: true }] })).toEqual([{ key: 'a', type: 'number', default: 1 }]);
+	it('paramsOf skips the label default (2.0: no `legacy` key any more, a param reads like any other)', () => {
+		expect(paramsOf({ defaults: { label: 'x', a: 1 }, params: [{ key: 'old', kind: 'number', legacy: true }] })).toEqual([{ key: 'old', type: 'number' }, { key: 'a', type: 'number', default: 1 }]);
 		expect(paramsOf({ defaults: { c: '#ff0000' } })).toEqual([{ key: 'c', type: 'color', default: '#ff0000' }]);
 	});
 });

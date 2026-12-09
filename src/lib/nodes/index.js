@@ -19,6 +19,7 @@ import effects from './families/effects.js';
 import music from './families/music.js';
 import { buildRegistry, registryErrors } from './registry.js';
 import { REFERENCE_TYPES } from './referenceShape.js';
+import { CORE_NODE_VERSIONS, definitionVersion, liveDefinitionOf } from './nodeVersions.js';
 
 /** @type {import('./registry.js').NodeFamily[]} */
 export const NODE_FAMILIES = [
@@ -90,6 +91,15 @@ export function coreRegistryErrors() {
 	const flagged = coreReferenceTypes();
 	if ([...flagged].sort().join() !== [...REFERENCE_TYPES].sort().join())
 		errors.push(`referenceJs flags (${flagged.join(', ')}) are not referenceShape.REFERENCE_TYPES (${REFERENCE_TYPES.join(', ')})`);
+	// 2.0 per-node versions: the door reads the chains from nodeVersions.js (a leaf), the definitions carry the
+	// same `v` + `upgrade`; a definition versioned on its own, or a chain without a definition, would be skipped
+	for (const [type, def] of registry.defs) {
+		const chain = CORE_NODE_VERSIONS[type];
+		if ((def.v ?? 1) > 1 || def.upgrade) {
+			if (!chain || chain.v !== def.v || chain.upgrade !== def.upgrade) errors.push(`${type}: v / upgrade are not CORE_NODE_VERSIONS.${type} (nodes/nodeVersions.js)`);
+		} else if (chain) errors.push(`${type}: CORE_NODE_VERSIONS has a chain the definition does not carry`);
+	}
+	for (const type of Object.keys(CORE_NODE_VERSIONS)) if (!registry.defs.has(type)) errors.push(`CORE_NODE_VERSIONS.${type}: no such core node type`);
 	return errors;
 }
 
@@ -112,14 +122,14 @@ export function coreReferenceTypes() {
  * that is above 1 (absent = 1, so today every node saves unchanged). A node that already carries `v` keeps
  * it: it says what the node was MADE with. Mutates and returns the serialized copies.
  * @template {Record<string, {nodes?: any[]}>} G
- * @param {G} graphs @param {(type: string) => number} [versionOf]
+ * @param {G} graphs @param {(type: string, node?: any) => number} [versionOf] core by type, else a custom or module definition's (FORM-23)
  * @returns {G}
  */
-export function stampNodeVersions(graphs, versionOf = (type) => /** @type {any} */ (nodeDef(type))?.v ?? 1) {
+export function stampNodeVersions(graphs, versionOf = (type, node) => /** @type {any} */ (nodeDef(type))?.v ?? definitionVersion(liveDefinitionOf(node))) {
 	for (const g of Object.values(graphs ?? {}))
 		for (const n of g?.nodes ?? []) {
 			if (!n || n.v !== undefined) continue;
-			const v = versionOf(n.type);
+			const v = versionOf(n.type, n);
 			if (Number.isInteger(v) && v > 1) n.v = v;
 		}
 	return graphs;

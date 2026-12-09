@@ -8,6 +8,25 @@ import {
 	unregisterModuleNodeInputs
 } from '../moduleNodeIO';
 import { moduleNodeGroups, moduleEffects, moduleNodeComponents } from './registries.js';
+import { noteNodeVersion, versionChainErrors, defVersionKey, cleanDefinitionV } from '../nodes/nodeVersions.js';
+import { upgradeLiveNodes } from '../../stores/flowStore';
+
+/**
+ * FORM-23: note a module definition's `v` + `upgrade` (the rule core definitions follow: v above 1
+ * needs a step for every lower version) and bring the live nodes to it. A pair that breaks the rule
+ * is refused in the console and the definition counts as version 1.
+ * @param {string} key @param {string} name @param {any} def @returns {boolean} noted
+ */
+function noteModuleVersion(key, name, def) {
+	if (def?.v === undefined && def?.upgrade === undefined) return false;
+	const errors = versionChainErrors(name, def);
+	if (errors.length) {
+		console.warn('[module nodes] version ignored:', errors.join('; '));
+		return false;
+	}
+	noteNodeVersion(key, { v: def.v ?? 1, upgrade: def.upgrade });
+	return true;
+}
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkNodes(ctx) {
@@ -28,6 +47,9 @@ export function sdkNodes(ctx) {
 			// untagged item makes that underivable. Tagged copies are built ONCE so
 			// the onDispose filter below can still match them by identity.
 			const items = group.items.map((/** @type {any} */ item) => ({ ...item, moduleId }));
+			// FORM-23: an item may carry `v` + `upgrade: {1: (node) => node, ...}`; nodes saved before run the steps once
+			const versioned = items.filter((/** @type {any} */ item) => noteModuleVersion(item.type, item.type, item)).map((/** @type {any} */ item) => item.type);
+			if (versioned.length) upgradeLiveNodes(versioned);
 			moduleNodeGroups.update((list) => {
 				const existing = list.find((g) => g.group === group.group);
 				if (existing)
@@ -46,6 +68,7 @@ export function sdkNodes(ctx) {
 						.filter((g) => g.items.length > 0)
 				);
 				Object.keys(components ?? {}).forEach((type) => delete moduleNodeComponents[type]);
+				versioned.forEach((/** @type {string} */ type) => noteNodeVersion(type, null));
 			}, 'nodeGroup');
 		},
 		/**
@@ -108,7 +131,7 @@ export function sdkNodes(ctx) {
 		 * kind:'range'|'select', min?, max?, step?, options?}], code} — the code
 		 * runs like a Script node (pure function of object/base/data/time; keep
 		 * it deterministic, golden rule).
-		 * @param {{key: string, name: string, params?: any[], code: string}[]} defs
+		 * @param {{key: string, name: string, params?: any[], code: string, v?: number, upgrade?: Record<number, (node: any) => any>}[]} defs
 		 */
 		registerNodeDefs(defs) {
 			// T2: the disposer is journaled SYNCHRONOUSLY and a seeding that resolves after
@@ -125,8 +148,14 @@ export function sdkNodes(ctx) {
 				if (disposed) return;
 				for (const def of defs ?? []) {
 					const id = 'mod-' + moduleId + '-' + def.key;
+					// FORM-23: `v` rides the definition (JSON), `upgrade` stays with the module (code)
+					const v = cleanDefinitionV(def.v);
+					if (noteModuleVersion(defVersionKey(id), id, def)) {
+						upgradeLiveNodes([defVersionKey(id)]);
+						undo.push(() => noteNodeVersion(defVersionKey(id), null));
+					}
 					if (m.findNodeDef(id)) continue; // user edits win over reseeds
-					const seeded = { id, name: def.name ?? def.key, params: def.params ?? [], code: def.code ?? '' };
+					const seeded = { id, name: def.name ?? def.key, params: def.params ?? [], code: def.code ?? '', ...(v ? { v } : {}) };
 					m.applyNodeDef(seeded);
 					const seededJson = JSON.stringify(seeded);
 					// teardown removes ONLY a def still byte-equal to what we seeded —
@@ -139,7 +168,8 @@ export function sdkNodes(ctx) {
 							id: current.id,
 							name: current.name,
 							params: current.params ?? [],
-							code: current.code ?? ''
+							code: current.code ?? '',
+							...(current.v ? { v: current.v } : {})
 						});
 						if (snapshot === seededJson) m.applyNodeDefDelete(id);
 					});

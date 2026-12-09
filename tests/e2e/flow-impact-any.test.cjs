@@ -25,8 +25,8 @@ h.run(async () => {
 		`a NEW On Impact node is seeded direction 'any' (${JSON.stringify(spec.defaults)})`
 	);
 	h.check(
-		spec.direction?.legacy === 'down',
-		`the Flow panel reads a node saved without it as 'down' (${JSON.stringify(spec.direction)})`
+		!!spec.direction && spec.direction.legacy === undefined,
+		`the old default is no longer read at run time: the node's upgrade step writes it once (${JSON.stringify(spec.direction)})`
 	);
 
 	const ids = await A.page.evaluate(() => {
@@ -103,7 +103,11 @@ h.run(async () => {
 		});
 		nodes.push(sel('sSpin', u.target, 1600));
 		edges.push({ id: 'e-spin1-sSpin', source: 'spin1', target: 'sSpin' });
-		window.__tp.test.v1.flowNodes.set(nodes);
+		// 2.0 per-node versions: a node saved before the option existed comes in through the door, where its
+		// upgrade step writes direction 'down' once (the same runner a file load uses)
+		const upgraded = window.__tp.test.v1.nodeVersions.upgradePayloadNodes({ nodes }).nodes;
+		window.__oldImpacts = upgraded.filter((n) => n.type === 'onimpact' && /Old$/.test(n.id)).map((n) => [n.data.direction, n.v]);
+		window.__tp.test.v1.flowNodes.set(upgraded);
 		window.__tp.test.v1.flowEdges.set(edges);
 		// count every fire WITH what it hit: the trigger log keeps only the latest stamp per
 		// node, and `other` is set just before the stamp (fireContact). A rolling ball that
@@ -145,6 +149,8 @@ h.run(async () => {
 			p.setBodyVelocity(window.__fx.ballT.uuid, [6, 0, 0], null)
 		];
 	});
+	const oldImpacts = await A.page.evaluate(() => window.__oldImpacts);
+	h.check(oldImpacts.length === 3 && oldImpacts.every(([d, v]) => d === 'down' && v === 2), `the three nodes saved before the option were upgraded to direction 'down', v 2 (${JSON.stringify(oldImpacts)})`);
 	h.check(pushed[0] && pushed[1], `premise: both balls were rolled sideways at 6 m/s (${pushed})`);
 	await h.eventually(
 		() => A.page.evaluate(() => [window.__fx.ballW.position.x, window.__fx.ballT.position.x]),

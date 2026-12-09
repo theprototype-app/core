@@ -604,6 +604,10 @@ function plan(argv = []) {
 	if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, line);
 }
 
+// exported BEFORE the command runs: `run` loads tests/e2e/localSignal.cjs, which loads helpers.cjs, which reads
+// ciEnvError from this module while it is still running (a require cycle sees only what is exported so far)
+module.exports = { load, assign, shardCount, onlyMatrix, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };
+
 if (require.main === module) {
 	const [cmd, ...argv] = process.argv.slice(2);
 	const ciError = ciEnvError(process.env);
@@ -620,5 +624,3 @@ if (require.main === module) {
 		process.exit(2);
 	}
 }
-
-module.exports = { load, assign, shardCount, onlyMatrix, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };

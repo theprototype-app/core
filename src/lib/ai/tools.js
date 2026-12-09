@@ -61,6 +61,7 @@ import {
 	physicsToolsEnabled,
 	aiNodeVocabulary,
 	createFlowNodesTool,
+	codeModulesReady,
 	updateFlowNodesTool,
 	describeNodeTypesTool,
 	setPhysicsTool,
@@ -1765,12 +1766,14 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return await assistTool(name, args, opts);
 
 		case 'create_flow_nodes':
+			await codeModulesReady(args); // LIB-01: a node({...}) module in `code`
 			return createFlowNodesTool(args, { physics });
 
 		case 'describe_node_types':
 			return await describeNodeTypesTool(args, { physics });
 
 		case 'update_flow_nodes':
+			await codeModulesReady(args);
 			return updateFlowNodesTool(args);
 
 		case 'create_behaviour':
@@ -2728,6 +2731,10 @@ export function buildSystemPrompt(opts) {
 		'"reset" zeroes it.',
 		'script {code, inputs: [{name, type}], outputs: [{name, type}]}: a small deterministic',
 		'JS function — `return { out: inputs.a * 2 }` feeds its outputs; no Math.random/Date.now.',
+		'A script\'s `code` may instead be ONE module that declares its own sockets:',
+		'`export default node({ inputs: { speed: { id: "a", type: "number", value: 1 } }, outputs: { out: { id: "out", type: "number" } }, params: { gain: 2 }, eval(inputs, params) { return { out: inputs.speed * params.gain }; } })`',
+		'(run(inputs, params, { object, base, time }) instead of eval = an effect). Wires hold the socket id, the code reads the key:',
+		'to rename a socket change its key and keep its id. An existing socket keeps its id for ever.',
 		'Moving-creature recipe (e.g. "a moving spider"): create the body parts, group them, put',
 		"ONE pathpatrol node on the GROUP's graph, and a bounce node on each leg's graph.",
 		'Existing node ids/data appear in the scene summary ("flow"/"sceneFlow") — tune or remove',

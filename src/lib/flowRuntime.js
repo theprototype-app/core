@@ -3606,13 +3606,6 @@ function pointOf(v, ctx) {
 /** per node: the tick time + data its value was computed for @type {Map<string, {time: number, data: any, value: any}>} */
 const scriptValueMemo = new Map();
 
-/**
- * A declared input's value as the script sees it. An OBJECT socket carries a uuid on the
- * wire; the script gets a read-only VIEW instead — {uuid, name, position} — so a reach rule
- * reads `inputs.piece.position` rather than reaching into the scene (which the lint forbids
- * and which a value script has no handle on anyway).
- * @param {{name: string, type: string}} socket @param {any} raw @param {any} ctx
- */
 /** LIB-01: a node({...}) node that may not run (its library entry is missing, changed or pinned
  * to another text; its own module does not parse) says why on its card. True = do not run it.
  * @param {string} nodeId @param {any} data */
@@ -3649,6 +3642,13 @@ function runCodeNodeValue(nodeId, cn, byId, time, outputs, ctx) {
 	}
 }
 
+/**
+ * A declared input's value as the script sees it. An OBJECT socket carries a uuid on the
+ * wire; the script gets a read-only VIEW instead — {uuid, name, position} — so a reach rule
+ * reads `inputs.piece.position` rather than reaching into the scene (which the lint forbids
+ * and which a value script has no handle on anyway).
+ * @param {{name: string, type: string}} socket @param {any} raw @param {any} ctx
+ */
 function scriptInputValue(socket, raw, ctx) {
 	if (socket.type !== 'object') return coerceInput(socket.type, raw);
 	const uuid = typeof raw === 'string' ? raw : null;

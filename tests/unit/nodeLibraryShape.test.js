@@ -1,3 +1,4 @@
+// @ts-nocheck
 // LIB-01 (a): the node({...}) module shape, the embedded library map and its checks.
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';

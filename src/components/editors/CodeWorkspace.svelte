@@ -74,7 +74,7 @@
 	import { isDirty } from '$lib/codeTabs';
 	import { BUILTIN_CODE } from '$lib/builtinCode.js';
 	import { explorerItems, revealItem } from '$lib/explorer';
-	import { scriptInputs, scriptOutputs, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
+	import { scriptInputs, scriptOutputs, isCodeModule, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
 	import { setScriptSockets, upgradeScriptToV2 } from '$lib/scriptSockets';
 	import { lintScript } from '$lib/scriptLint';
 	import { dragWindow } from '$lib/dragWindow';
@@ -231,7 +231,8 @@
 
 	// ------------------------------------------------------------- script sockets (from ScriptPanel)
 
-	const sNode = $derived(socketNode?.node ?? null);
+	// LIB-01: a node({...}) module (or a library instance) declares its sockets in its code: no socket rows
+	const sNode = $derived(socketNode && !isCodeModule(socketNode.node.data) ? socketNode.node : null);
 	const sInputs = $derived(sNode ? scriptInputs(sNode.data) : null);
 	const sOutputs = $derived(sNode ? scriptOutputs(sNode.data) : []);
 	const sV2 = $derived(!!sInputs || sOutputs.length > 0);

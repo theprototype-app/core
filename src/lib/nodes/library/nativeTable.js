@@ -33,7 +33,7 @@ export const nativeEvalFor = (hash) => table.get(hash)?.fn ?? null;
 /** every entry, for the parity suite: the table may not hold a hash whose text is not parity-tested */
 export const nativeEntries = () => [...table].map(([hash, e]) => ({ hash, ...e }));
 
-/** tests only */
+/** tests only @param {string} hash */
 export function forgetNative(hash) {
 	table.delete(hash);
 }

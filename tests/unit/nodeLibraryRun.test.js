@@ -1,3 +1,4 @@
+// @ts-nocheck
 // LIB-01 (a) + (b): a node({...}) code node and a library instance resolved and RUN: in the sandbox
 // guest by default, natively only when the instance's pinned hash is in the app's table.
 import { describe, it, expect, beforeAll } from 'vitest';

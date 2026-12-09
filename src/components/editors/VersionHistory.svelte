@@ -355,7 +355,7 @@
 		opacity: 0.65;
 	}
 	.vh-badge-pinned {
-		background: var(--accent-soft, rgba(255, 200, 80, 0.2));
+		background: var(--accent-soft);
 	}
 	.vh-filter {
 		font-size: 0.75rem;

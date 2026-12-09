@@ -1,17 +1,9 @@
 <script lang="ts">
 	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
+	import { arrowNav } from '$lib/arrowNav.js'; // menu-fade-2: Up / Down walk every row, the pinned ones too
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
 
-	/** a-11y-controls: the pinned footer's height goes to the menu as --fade-foot, so the bottom scroll fade sits above it and never greys it */
-	function footHeight(node: HTMLElement) {
-		const nav = node.parentElement;
-		const set = () => nav?.style.setProperty('--fade-foot', node.offsetHeight + 'px');
-		const ro = new ResizeObserver(set);
-		ro.observe(node);
-		set();
-		return { destroy: () => ro.disconnect() };
-	}
 	import Icon from '../ui/Icon.svelte';
 	import SheetGrip from '../ui/SheetGrip.svelte';
 	import { readSheetH, saveSheetH } from '$lib/ui/sheetDrag.js';
@@ -290,9 +282,10 @@
 		id="sidebar70"
 		use:backClose={() => closeMenu.set(true)}
 		use:clearToolbar={!$phoneShellActive}
-		use:edgeFade={$phoneShellActive ? 'off' : 'y'}
+		use:arrowNav={{ item: 'button:not(:disabled)' }}
 		transition:fade={{ duration: motionMs(130) }}
 		class="app-sidebar tp-ui tp-menu tp-noscrollbar fixed"
+		class:split={!$phoneShellActive}
 		style="--side-top: {$connectDocked ? $connectBarHeight + 64 : 64}px; {$phoneShellActive ? `--menu-sheet-h: ${menuShown}px` : ''}"
 	>
 		{#if $phoneShellActive}
@@ -310,10 +303,13 @@
 		<!-- showhide-v8 §6 (burger direction A, owner 2026-11-09): File · Scene · Versions · Window · Help, the command
 		     search on top and Settings + the version as a footer. Every id and handler is unchanged; only the order and a few
 		     words move ("Load" -> "Open…", "Clear scene…" last in Scene behind a divider). No Undo / Redo row (owner). -->
-		<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
-			<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
-			{@render hint('Ctrl+K')}
-		</button>
+		<div class="side-top">
+			<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
+				<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
+				{@render hint('Ctrl+K')}
+			</button>
+		</div>
+		<div class="side-scroll" use:edgeFade={$phoneShellActive ? 'off' : 'y'} onfocusin={(e) => (e.target as HTMLElement)?.scrollIntoView?.({ block: 'nearest' })}>
 		<div class="side-label">File</div>
 		{#if $projectActionsLayout === 'compact'}
 			<!-- 41b H14 — COMPACT (the desktop / unfolded default): a strict two-column grid at list-row
@@ -508,8 +504,9 @@
 				<span class="side-ico"><Icon name="bug" size={16} aria-hidden="true" /></span><span class="help-label">Report a bug</span>
 			</button>
 		</div>
+		</div>
 		<!-- showhide-v8 §6: Settings + the version, a footer that stays in view while the rows scroll; the version opens What's new -->
-		<div class="side-foot" use:footHeight>
+		<div class="side-foot">
 			<button id="open-settings" class="side-row" onclick={() => { settingsOpen.set(!$settingsOpen); closeMenu.set(true); }}>
 				<span class="side-ico"><Icon name="settings" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Settings</span>
 			</button>
@@ -698,6 +695,53 @@
 	}
 	.side-foot .side-row {
 		flex: 1 1 auto;
+	}
+	/* menu-fade-2 (owner 9 Dec): on the desktop and the unfolded phone the panel is a flex column: the search row and the Settings
+	   footer are pinned (never move, never faded), the rows scroll in .side-scroll and clip at its edges, so they slide UNDER the
+	   pinned rows. The fade is a mask on the scroll area (ui.utilities [data-fade-y]), so it always matches the panel in any theme,
+	   and each edge fades only while rows are hidden that way. A hairline shows under the search row / above the footer only
+	   while rows are scrolled under it. The folded phone sheet keeps its single scrolling panel (.side-scroll is display: contents). */
+	.side-scroll {
+		display: contents;
+	}
+	.app-sidebar.split {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+	.app-sidebar.split .side-scroll {
+		display: block;
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+		touch-action: pan-y;
+		scroll-padding: 4px 0;
+	}
+	.app-sidebar.split {
+		max-height: calc(100vh - var(--side-top, 64px) - 8px - env(safe-area-inset-bottom, 0px));
+		max-height: calc(100dvh - var(--side-top, 64px) - 8px - env(safe-area-inset-bottom, 0px));
+	}
+	.app-sidebar.split .side-scroll::-webkit-scrollbar {
+		display: none;
+	}
+	.app-sidebar.split .side-top {
+		flex: 0 0 auto;
+		padding-bottom: 4px;
+		border-bottom: 1px solid transparent;
+	}
+	.app-sidebar.split .side-foot {
+		position: static;
+		margin: 0;
+		padding: 4px 0 0;
+		flex: 0 0 auto;
+		border-top-color: transparent;
+	}
+	.app-sidebar.split:has(> .side-scroll[data-fade-y='start'], > .side-scroll[data-fade-y='both']) .side-top,
+	.app-sidebar.split:has(> .side-scroll[data-fade-y='end'], > .side-scroll[data-fade-y='both']) .side-foot {
+		border-color: var(--border);
 	}
 	.side-version {
 		flex: 0 0 auto;

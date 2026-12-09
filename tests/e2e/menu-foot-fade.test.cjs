@@ -1,10 +1,8 @@
-// a11y-controls (owner bug, 9 Dec 2026): the main menu opened from the logo tile drew its bottom scroll fade over the PINNED
-// footer row (Settings + version), so the footer looked greyed. The footer is never faded now; the bottom fade sits just above
-// it, the top fade at the list top, each only while rows are hidden in that direction (a list that fits has none).
-//
-// Per size: the footer's computed mask stop is the footer's top edge (--fade-foot = the footer's height), the fade attribute
-// follows the overflow, and a scrolled-to-end menu fades only its top. Desktop 1280x560 (overflows), 1280x1000 (fits),
-// unfolded phone 749x747 (touch + mobile UA, like menu-mobile-scroll).
+// menu-fade-2 (owner, 9 Dec 2026): the main menu (logo tile) on the desktop and the unfolded phone is a flex column:
+// [pinned Search row][scroll area][pinned Settings footer]. Pinned rows never move; the rows clip at the scroll area and slide
+// UNDER them; the fade is a mask on the scroll area (each edge only while rows are hidden that way); the menu opens at scrollTop 0;
+// Up / Down reach the pinned rows; no fade animation under prefers-reduced-motion. Desktop 1280x560 (overflows) + 1280x1100 (fits)
+// and an unfolded phone 749x747 (touch + mobile UA, like menu-mobile-scroll), wheel and touch drag.
 // Run: APP_URL=https://localhost:<port>/ npm run e2e -- menu-foot-fade
 const h = require('./helpers.cjs');
 const UA =
@@ -16,82 +14,125 @@ async function open(page) {
 		window.__tp.test.v1.settingsOpen.set(false);
 		window.__tp.test.v1.closeMenu.set(false);
 	});
-	await page.waitForSelector('#sidebar70', { timeout: 10000 });
+	await page.waitForSelector('#sidebar70 .side-scroll', { timeout: 10000 });
 	await page.waitForTimeout(700);
 }
 
 /** @param {any} page */
-async function read(page) {
-	return page.evaluate(
-		() =>
-			new Promise((res) => {
-				const nav = /** @type {HTMLElement} */ (document.getElementById('sidebar70'));
-				const foot = /** @type {HTMLElement} */ (nav.querySelector('.side-foot'));
-				const more = nav.scrollHeight - nav.clientHeight;
-				const state = (tag) => {
-					const fr = foot.getBoundingClientRect();
-					const mid = document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2);
-					const cs = getComputedStyle(nav);
-					const m = cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : cs.webkitMaskImage || '';
-					const px = [...m.matchAll(/calc\(([\d.]+)px\)|([\d.]+)px/g)].map((x) => Math.round(parseFloat(x[1] || x[2])));
-					return {
-						tag,
-						more: Math.round(more),
-						fade: nav.dataset.fadeY || '',
-						footH: Math.round(foot.offsetHeight),
-						varPx: Math.round(parseFloat(nav.style.getPropertyValue('--fade-foot')) || -1),
-						navH: Math.round(nav.getBoundingClientRect().height),
-						footTop: Math.round(fr.top - nav.getBoundingClientRect().top),
-						footOnTop: !!mid && foot.contains(mid),
-						footOpacity: getComputedStyle(foot).opacity,
-						stops: px,
-						mask: m.slice(0, 220)
-					};
-				};
-				nav.scrollTop = 0;
-				setTimeout(() => {
-					const top = state('top');
-					nav.scrollTop = nav.scrollHeight;
-					setTimeout(() => res({ top, end: state('end') }), 200);
-				}, 200);
-			})
-	);
+function snap(page) {
+	return page.evaluate(() => {
+		const nav = /** @type {HTMLElement} */ (document.getElementById('sidebar70'));
+		const sc = /** @type {HTMLElement} */ (nav.querySelector('.side-scroll'));
+		const box = (el) => {
+			const r = el.getBoundingClientRect();
+			return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',');
+		};
+		const top = /** @type {HTMLElement} */ (nav.querySelector('.side-top'));
+		const foot = /** @type {HTMLElement} */ (nav.querySelector('.side-foot'));
+		const m = getComputedStyle(sc).maskImage;
+		const sr = sc.getBoundingClientRect();
+		const tr = top.getBoundingClientRect();
+		const fr = foot.getBoundingClientRect();
+		// clipped: no scroll row paints inside a pinned box (hit-test the pinned boxes' middle: it must be a pinned element)
+		const hit = (r) => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		return {
+			st: Math.round(sc.scrollTop),
+			more: Math.round(sc.scrollHeight - sc.clientHeight),
+			fade: sc.dataset.fadeY || '',
+			mask: m === 'none' ? '' : m,
+			navBox: box(nav),
+			topBox: box(top),
+			footBox: box(foot),
+			scOverflow: getComputedStyle(sc).overflowY,
+			scrollInsidePins: sr.top >= tr.bottom - 1 && sr.bottom <= fr.top + 1,
+			pinsOnTop: top.contains(hit(tr)) && foot.contains(hit(fr)),
+			topLine: getComputedStyle(top).borderBottomColor,
+			footLine: getComputedStyle(foot).borderTopColor,
+			navScroll: nav.scrollTop,
+			pageScroll: Math.round(window.scrollY),
+			navFits: nav.getBoundingClientRect().bottom <= window.innerHeight
+		};
+	});
 }
 
-/** @param {any} r @param {string} name @param {boolean} overflows */
-function judge(r, name, overflows) {
-	const t = r.top;
-	const e = r.end;
-	h.check(t.varPx === t.footH && t.footH > 20, `${name}: --fade-foot is the footer's height (${t.varPx} vs ${t.footH})`);
-	h.check(t.footOpacity === '1' && t.footOnTop, `${name}: the footer is opaque and on top (opacity ${t.footOpacity}, hit ${t.footOnTop})`);
-	if (overflows) {
-		h.check(t.more > 1 && t.fade === 'end', `${name}: rows hidden below -> bottom fade only at the top of the list (${t.fade}, more ${t.more})`);
-		// the gradient measures from the menu's bottom edge: solid until footer+36 up, clear at the footer's top edge, solid below it
-		h.check(t.stops[0] === t.footH + 36 && t.stops[1] === t.footH && t.stops[2] === t.footH, `${name}: the fade ends at the footer's top edge, the footer zone is solid (stops ${JSON.stringify(t.stops)})`);
-		h.check(e.fade === 'start', `${name}: scrolled to the end -> only the top fade (${e.fade})`);
-		h.check(e.mask.startsWith('linear-gradient(to top'), `${name}: scrolled to the end only the top fade remains, none near the footer (${e.mask})`);
+/** @param {any} page @param {boolean} touch @param {number} dy */
+async function scrollBy(page, touch, dy) {
+	const r = await page.evaluate(() => {
+		const b = document.querySelector('#sidebar70 .side-scroll').getBoundingClientRect();
+		return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+	});
+	if (touch) {
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send('Input.synthesizeScrollGesture', { x: r.x, y: r.y, yDistance: -dy, gestureSourceType: 'touch', speed: 800 });
+		await cdp.detach();
 	} else {
-		h.check(t.more <= 1 && t.fade === '' && e.fade === '', `${name}: the list fits -> no fade at all (${t.fade}/${e.fade}, more ${t.more})`);
-		h.check(t.mask === '' || t.mask === 'none', `${name}: no mask on a short list (${t.mask})`);
+		await page.mouse.move(r.x, r.y);
+		await page.mouse.wheel(0, dy);
 	}
+	await page.waitForTimeout(500);
+}
+
+/** @param {any} page @param {string} name @param {boolean} overflows @param {boolean} touch */
+async function judge(page, name, overflows, touch) {
+	await open(page);
+	const a = await snap(page);
+	h.check(a.st === 0, `${name}: opens scrolled to the top (${a.st})`);
+	h.check(a.scOverflow === 'auto' && a.scrollInsidePins && a.navFits, `${name}: scroll area sits between the pinned rows, inside the viewport`);
+	if (!overflows) {
+		h.check(a.more <= 1 && a.fade === '' && a.mask === '', `${name}: the list fits -> no fade, no mask (${a.fade}, ${a.mask.slice(0, 40)})`);
+		return;
+	}
+	h.check(a.more > 1 && a.fade === 'end' && a.mask.includes('to bottom') && !a.mask.includes('transparent,'), `${name}: at the top only the bottom edge fades (${a.fade}: ${a.mask.slice(0, 80)})`);
+	h.check(/0, 0, 0, 0\)|transparent/.test(a.topLine) && /0, 0, 0, 0\)|transparent/.test(a.footLine) === false, `${name}: hairline only above the footer while rows are under it (top ${a.topLine}, foot ${a.footLine})`);
+	await scrollBy(page, touch, 120);
+	const b = await snap(page);
+	h.check(b.st > 0 && b.more - b.st > 1 && b.fade === 'both' && b.mask.includes('transparent'), `${name}: mid-scroll fades both edges (${b.fade}, st ${b.st})`);
+	await scrollBy(page, touch, 4000);
+	const c = await snap(page);
+	h.check(c.fade === 'start' && c.mask.includes('to top'), `${name}: scrolled to the end only the top edge fades (${c.fade}: ${c.mask.slice(0, 60)})`);
+	h.check(a.topBox === b.topBox && a.topBox === c.topBox && a.footBox === b.footBox && a.footBox === c.footBox && a.navBox === b.navBox && a.navBox === c.navBox, `${name}: search row, footer and panel never move (${a.topBox} / ${a.footBox} / ${c.footBox})`);
+	h.check(b.pinsOnTop && c.pinsOnTop && c.navScroll === 0 && c.pageScroll === 0, `${name}: pinned rows on top, rows clipped, the panel and page never scroll (nav ${c.navScroll}, page ${c.pageScroll})`);
+	h.check(b.topLine !== 'rgba(0, 0, 0, 0)' && c.topLine !== 'rgba(0, 0, 0, 0)' && c.footLine === 'rgba(0, 0, 0, 0)', `${name}: top hairline while scrolled, none above the footer at the end (${c.topLine} / ${c.footLine})`);
+	// keyboard: arrows from the search row walk down; End reaches the Settings footer, scrolled into view
+	await page.evaluate(() => {
+		document.querySelector('#sidebar70 .side-scroll').scrollTop = 0;
+		document.getElementById('open-command-palette').focus();
+	});
+	await page.keyboard.press('ArrowDown');
+	const second = await page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent?.slice(0, 20));
+	await page.keyboard.press('End');
+	await page.waitForTimeout(300);
+	const end = await page.evaluate(() => ({ id: document.activeElement?.id, cls: document.activeElement?.className }));
+	h.check(second && second !== 'open-command-palette', `${name}: ArrowDown moves off the search row (${second})`);
+	h.check(end.id === 'open-version' || end.id === 'open-settings', `${name}: End reaches the pinned footer (${end.id})`);
+	await page.keyboard.press('Home');
+	const home = await page.evaluate(() => document.activeElement?.id);
+	h.check(home === 'open-command-palette', `${name}: Home reaches the pinned search row (${home})`);
 }
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const D = await h.setupPage(browser, 'foot-desk', { context: { viewport: { width: 1280, height: 560 } } });
-	await open(D.page);
-	judge(await read(D.page), 'desktop 1280x560', true);
+	await judge(D.page, 'desktop 1280x560 wheel', true, false);
 	await D.page.setViewportSize({ width: 1280, height: 1100 });
 	await D.page.waitForTimeout(600);
-	judge(await read(D.page), 'desktop 1280x1100', false);
+	await judge(D.page, 'desktop 1280x1100', false, false);
+	// reduced motion: the menu draws with no fade transition on its masks / hairlines
+	await D.page.emulateMedia({ reducedMotion: 'reduce' });
+	await D.page.setViewportSize({ width: 1280, height: 560 });
+	await open(D.page);
+	const rm = await D.page.evaluate(() => {
+		const q = (s) => getComputedStyle(document.querySelector(s));
+		return [q('#sidebar70 .side-scroll').transitionDuration, q('#sidebar70 .side-top').transitionDuration, q('#sidebar70 .side-foot').transitionDuration];
+	});
+	h.check(rm.every((x) => /^0s(, 0s)*$/.test(x)), `reduced motion: no fade or hairline transition (${rm})`);
 	await D.ctx.close();
 
 	const U = await h.setupPage(browser, 'foot-unfolded', {
 		context: { viewport: { width: 749, height: 747 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UA }
 	});
 	await open(U.page);
-	const ur = await read(U.page);
-	console.log('  unfolded: ' + JSON.stringify(ur.top));
-	judge(ur, 'unfolded 749x747', ur.top.more > 1);
+	const more = (await snap(U.page)).more;
+	await judge(U.page, 'unfolded 749x747 touch drag', more > 1, true);
 	await h.finish(browser);
 });

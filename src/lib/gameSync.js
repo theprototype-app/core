@@ -13,6 +13,7 @@ import { get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
+import { retryUntilOpen } from './netBackoff.js';
 import {
 	gameState,
 	normalizeGameState,
@@ -47,7 +48,7 @@ export function sendGameState(peerId, attempt = 0) {
 	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (attempt < 40) setTimeout(() => sendGameState(peerId, attempt + 1), 250);
+		retryUntilOpen(attempt, 40, 250, (n) => sendGameState(peerId, n));
 		return;
 	}
 	conn.send(gameStatePayload());

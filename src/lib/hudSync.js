@@ -24,6 +24,7 @@ import { get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
+import { retryUntilOpen } from './netBackoff.js';
 import {
 	hudDocs,
 	hudDocOf,
@@ -66,7 +67,7 @@ export function sendHuds(peerId, tries = 0) {
 	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendHuds(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendHuds(peerId, n));
 		return;
 	}
 	/** @type {Record<string, any>} */
@@ -147,7 +148,7 @@ export function sendHudValues(peerId, tries = 0) {
 	const values = sharedHudValues();
 	if (!Object.keys(values).length) return;
 	if (!conn || !conn.open) {
-		if (tries < 20) setTimeout(() => sendHudValues(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 20, 250, (n) => sendHudValues(peerId, n));
 		return;
 	}
 	conn.send({ type: 'hudvalues', values });

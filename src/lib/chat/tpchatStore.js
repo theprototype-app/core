@@ -33,6 +33,7 @@ import { get, writable, derived } from 'svelte/store';
 import { peers, showToast } from '../../stores/appStore';
 import { sessionNow } from '../sessionClock';
 import { rolesInfo } from '../cloudHooks';
+import { retryUntilOpen } from '../netBackoff.js';
 import {
 	normalizeChat,
 	normalizeImage,
@@ -303,7 +304,7 @@ export function sendTpchats(peerId, tries = 0) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendTpchats(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendTpchats(peerId, n));
 		return;
 	}
 	const all = Object.values(get(chats));

@@ -6,6 +6,7 @@ import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { originWorld } from './objectOrigin';
 import { jointKindOf, jointParamsFor, jointEditPatch, normalizeJointDef, TWO_POINT_KINDS, AXIS_KINDS } from './physicsTuning';
+import { retryUntilOpen } from './netBackoff.js';
 
 // Physics joints (P-B): a REPLICATED list of joint definitions between object
 // pairs (the annotations pattern — a joint references two uuids, so it can't
@@ -283,7 +284,7 @@ export function sendJoints(peerId, attempt = 0) {
 	if (list.length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendJoints(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendJoints(peerId, n));
 		return;
 	}
 	conn.send({ type: 'joints', joints: list });

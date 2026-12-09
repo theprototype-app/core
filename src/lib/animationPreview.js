@@ -12,6 +12,7 @@ import {
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { retryUntilOpen } from './netBackoff.js';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
 import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
@@ -1099,7 +1100,7 @@ export function sendAnimations(peerId, attempt = 0) {
 	if (!Object.keys(sets).length) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendAnimations(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendAnimations(peerId, n));
 		return;
 	}
 	conn.send({ type: 'animations', sets, playback: get(playback) });

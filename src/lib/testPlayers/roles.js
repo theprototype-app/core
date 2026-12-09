@@ -1,10 +1,14 @@
 // 61 G3 — Test with players: WHAT EACH BOT ROLE MAY SEND. Pure (imports nothing), shared by the runner's
 // receive-side gate (host.js, via cloudHooks.setTestPlayersGate) and the unit test.
 
+/** the viewer floor: what anyone may send whatever their role (presence and chat). One list: the
+ * roles plugin's viewer set, the bots' gate below and cloudPlugin's no-roles fallback all read it. */
+export const VIEWER_FLOOR = ['sent', 'info', 'ping', 'camera', 'specator', 'agentview'];
+
 /** what a viewer bot may send (the roles plugin's own VIEWER_ALLOWED, kept equal to it: the cloud repo's
  * plugin tests compare the two): presence and chat, nothing that edits. `playmode` is presence too
  * ("X is in play mode"): a viewer may play, it just cannot edit or move things */
-export const VIEWER_ALLOWED = new Set(['sent', 'info', 'ping', 'camera', 'specator', 'agentview', 'playmode']);
+export const VIEWER_ALLOWED = new Set([...VIEWER_FLOOR, 'playmode']);
 /** what a player adds: being in Play and what Play itself sends — triggers, per-player variables, HUD values, game state */
 export const PLAYER_ALLOWED = new Set([...VIEWER_ALLOWED, 'nodetrigger', 'triggers', 'peervars', 'hudvalue', 'game', 'handmodel']);
 /** and only WHILE that player is in Play: what moves things (a grabbed or thrown body, a possessed object) */

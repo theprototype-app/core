@@ -20,6 +20,7 @@ import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { normalizeBakeRecord } from './bake/bakeRecord.js'; // boot-diet-196: the boot half
 import { registerSceneEntrySource } from './sceneAssets';
+import { retryUntilOpen } from './netBackoff.js';
 
 /** the scene's bake record (normalized) or null @type {import('svelte/store').Writable<any | null>} */
 export const bakeRecord = writable(null);
@@ -125,7 +126,7 @@ export function sendSceneBake(peerId, attempt = 0) {
 	if (!peer || (!get(bakeRecord) && !changedAt)) return;
 	const conn = peer.connections?.[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendSceneBake(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendSceneBake(peerId, n));
 		return;
 	}
 	conn.send(sceneBakeState());

@@ -23,6 +23,7 @@ import { loadedModules, messageHandlers, stateSyncs, moduleAssets } from './sdk/
 import { disposeRegistrations, track } from './sdk/lifecycle.js';
 import { moduleScopeOf } from './sdk/moduleScope.js';
 import { registerPerfContext } from './perf/perfMarks.js';
+import { retryUntilOpen } from './netBackoff.js';
 export {
 	moduleNodeGroups,
 	modulePrimitiveGroups,
@@ -248,7 +249,7 @@ export function sendModuleStates(peerId, attempt = 0) {
 	if (Object.keys(states).length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendModuleStates(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendModuleStates(peerId, n));
 		return;
 	}
 	conn.send({ type: 'modulestate', states: states });

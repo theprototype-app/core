@@ -208,7 +208,7 @@
 	 * problems the panel reads itself, live) @param {any} tab @returns {{message: string, line?: number}[]} */
 	function runtimeOf(tab) {
 		const out = [];
-		if (tab.error && tab.kind !== 'graph') out.push({ message: 'not saved — line ' + tab.error.line + ': ' + tab.error.message, line: tab.error.line });
+		if (tab.error && tab.kind !== 'graph') out.push({ message: 'not saved, line ' + tab.error.line + ': ' + tab.error.message, line: tab.error.line });
 		for (const b of boundNodesOf(tab)) {
 			const label = b.node.data?.name || b.node.data?.label || b.node.type;
 			if ($scriptErrors[b.node.id]) out.push({ message: label + ': ' + $scriptErrors[b.node.id] });
@@ -296,7 +296,7 @@
 	async function save() {
 		if (!active) return;
 		const r = await saveCodeTab(active.id);
-		if (r.ok && r.nodes && r.nodes > 1) showToast('Saved — ' + r.nodes + ' nodes reloaded');
+		if (r.ok && r.nodes && r.nodes > 1) showToast('Saved: ' + r.nodes + ' nodes reloaded');
 	}
 
 	let menu = $state(/** @type {{x: number, y: number, items: any[]} | null} */ (null));
@@ -615,7 +615,7 @@
 			<span class="code-kind" data-kind={active.kind}>{kindLabel(active)}</span>
 			<span class="flex-1"></span>
 			{#if active.readOnly && (active.kind === 'node' || active.kind === 'behaviour')}
-				<span id="script-readonly" class="code-muted">a module's code — read-only</span>
+				<span id="script-readonly" class="code-muted">a module's code, read-only</span>
 				<button id="script-make-editable" class="ui-button-quiet" title="Copy this code into a script file you own; the node then runs your copy" onclick={() => forkNodeTab(active.id)}><Icon name="copy" size={16} aria-hidden="true" />Make editable copy</button>
 				{#if bound.length}
 					<button id="code-ws-goto" class="ui-button-quiet" title="Show the node in the Node editor" onclick={openGoto}><Icon name="crosshair" size={16} aria-hidden="true" />Go to node</button>
@@ -647,7 +647,7 @@
 					<label class="code-live" title={keyLabel('Apply inline node edits as you type (otherwise Ctrl+S)')}><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
 				{/if}
 				{#if active.stale || isDirty(active)}
-					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits — everyone\'s in this shared file — and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
+					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits (everyone\'s in this shared file) and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
 				{/if}
 				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? keyLabel('Apply the flow code to the graph (Ctrl+S)') : keyLabel('Apply the JSON to the graph (Ctrl+S)')) : keyLabel('Save and reload what runs it (Ctrl+S)')} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
 			{/if}
@@ -682,14 +682,14 @@
 	{#if problems.length}
 		<div id="code-ws-error" class="code-banner code-banner-bad" role="alert">
 			<button class="code-banner-text" title={active?.error ? 'Go to the line' : ''} onclick={revealError}><Icon name="triangle-alert" size={16} class="inline-block shrink-0 align-[-2px]" /> {problems[0]}{problems.length > 1 ? ' (+' + (problems.length - 1) + ' more)' : ''}</button>
-			{#if active?.error && bound.length}<span class="code-muted">not applied — the nodes keep the last good version</span>{/if}
+			{#if active?.error && bound.length}<span class="code-muted">not applied: the nodes keep the last good version</span>{/if}
 		</div>
 	{/if}
 	{#if sNode && active && !active.readOnly}
 		<div id="script-sockets" class="flex max-h-[30%] shrink-0 flex-col gap-1 overflow-auto px-1 pb-1 text-xs" use:minimalScroll>
 			{#if !sV2}
 				<div class="flex items-center gap-2">
-					<span class="code-muted flex-1">Inputs a, b, c (numbers) — no outputs.</span>
+					<span class="code-muted flex-1">Inputs a, b, c (numbers). No outputs.</span>
 					<button id="script-upgrade-v2" class="ui-button-quiet" title="Declare typed inputs and outputs (the code returns its outputs)" onclick={() => socketNode && upgradeScriptToV2(socketNode.node.id, socketNode.graphId)}>Typed sockets…</button>
 				</div>
 			{:else}
@@ -712,8 +712,8 @@
 				<button id="script-back-v1" class="code-muted self-start underline" onclick={() => socketNode && setScriptSockets(socketNode.node.id, { inputs: null, outputs: null }, socketNode.graphId)}>Back to a, b, c</button>
 			{/if}
 			<p class="code-muted">
-				{#if sV2}inputs.&lt;name&gt;, time, dist/lerp/clamp — {sOutputs.length ? 'return { ' + sOutputs.map((o) => o.name).join(', ') + ' }' : 'drives its object (object, base, data)'}. No DOM, Math.random, Date.now or storage: peers must agree.
-				{:else}object, base ({'{'}pos, rot, scale, visible{'}'}), data, time — keep it a pure function of these so peers stay in sync.{/if}
+				{#if sV2}inputs.&lt;name&gt;, time, dist/lerp/clamp: {sOutputs.length ? 'return { ' + sOutputs.map((o) => o.name).join(', ') + ' }' : 'drives its object (object, base, data)'}. No DOM, Math.random, Date.now or storage: peers must agree.
+				{:else}object, base ({'{'}pos, rot, scale, visible{'}'}), data, time. Keep it a pure function of these so peers stay in sync.{/if}
 			</p>
 			{#if advice.length}
 				<p id="script-lint-advice" class="code-warn">line {advice[0].line}: {advice[0].message}{advice.length > 1 ? ' (+' + (advice.length - 1) + ' more)' : ''}</p>
@@ -732,7 +732,7 @@
 					label={tab.title + ' — ' + kindLabel(tab)}
 					shareKey={sharedDocKey(tab)}
 					onChange={(/** @type {string} */ c, /** @type {{remote: boolean}} */ meta) => setTabCode(tab.id, c, meta)}
-					onSave={() => saveCodeTab(tab.id).then((r) => r.ok && r.nodes && r.nodes > 1 && showToast('Saved — ' + r.nodes + ' nodes reloaded'))}
+					onSave={() => saveCodeTab(tab.id).then((r) => r.ok && r.nodes && r.nodes > 1 && showToast('Saved: ' + r.nodes + ' nodes reloaded'))}
 					reveal={jump && jump.tabId === tab.id ? jump : revealLineOf(tab)}
 					diagnostic={tab.error ? { line: tab.error.line, message: tab.error.message } : null}
 				/>
@@ -790,7 +790,7 @@
 					<ul class="code-muted mb-3 max-h-24 overflow-auto text-xs" use:minimalScroll>
 						{#each dirtyTabs() as t (t.id)}<li>● {t.title}</li>{/each}
 					</ul>
-					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved — their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
+					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved. Their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
 					<div class="flex justify-end gap-2">
 						<button id="code-ws-confirm-all-cancel" data-choice="cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
 						<button id="code-ws-confirm-all-discard" data-choice="discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>

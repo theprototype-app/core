@@ -200,7 +200,7 @@
 				</p>
 			{:else if caps.nearest}
 				<p class="pf-note">
-					No capture inside the selection — showing the nearest one, {fmtSec(
+					No capture inside the selection. Showing the nearest one, {fmtSec(
 						Math.abs(caps.distance)
 					)}
 					{caps.distance > 0 ? 'later' : 'earlier'}.
@@ -271,7 +271,7 @@
 								<button
 									class="pf-name"
 									title={node.kind === 'mesh'
-										? `${node.label} — ${node.material || 'no material'}${node.transparent ? ' (transparent)' : ''}`
+										? `${node.label}: ${node.material || 'no material'}${node.transparent ? ' (transparent)' : ''}`
 										: node.label}
 									aria-expanded={node.children.length ? expanded.has(node.id) : undefined}
 									onclick={() =>
@@ -302,7 +302,7 @@
 									{@const src = liveSourceTris(node.uuid)}
 									{#if src && src > node.tris * 1.05}<span
 											class="pf-sub"
-											title="drawn this many — the mesh holds {src} (auto-LOD drew a lighter level)"
+											title="drawn this many: the mesh holds {src} (auto-LOD drew a lighter level)"
 										>
 											/ {fmtCount(src)}</span
 										>{/if}
@@ -366,7 +366,7 @@
 				<p id="profiler-editor-note" class="pf-sub mt-1">
 					The editor's own drawing (gizmo, grid, helpers) added {fmtCount(
 						ranked.totals.editorCalls
-					)} calls — gone in Play, so left out of these lists; it is the last owner in the Tree.
+					)} calls, gone in Play, so left out of these lists; it is the last owner in the Tree.
 				</p>
 			{/if}
 		{/if}
@@ -423,7 +423,7 @@
 					<p class="pf-sub">
 						Over {stats.cpu.frames} frame{stats.cpu.frames === 1 ? '' : 's'}.
 						{#if gpuMean !== null}GPU {fmtMs(gpuMean)} per frame (timer query).{:else}GPU time: not
-							measurable in this browser — counts and CPU ms are what the device can report.{/if}
+							measurable in this browser: counts and CPU ms are what the device can report.{/if}
 					</p>
 				</div>
 			{/if}

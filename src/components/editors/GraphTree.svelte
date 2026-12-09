@@ -140,7 +140,7 @@
 				class:gt-active={sceneActive}
 				id={'graph-tree-' + kind + '-scene'}
 				onclick={() => deselectObject()}
-				title={kind === 'flow' ? 'Main — the scene-wide graph every game\'s logic is reachable from (deselects everything)' : 'The scene-wide graph — deselect everything'}
+				title={kind === 'flow' ? 'Main: the scene-wide graph every game\'s logic is reachable from (deselects everything)' : 'The scene-wide graph. Deselect everything'}
 			>
 				<span class="gt-ico"><Icon name="waypoints" size={16} aria-hidden="true" /></span>
 				<!-- 36 (G1): the scene's flow graph IS "Main" -->
@@ -155,7 +155,7 @@
 					onclick={() => !row.missing && applySelectionSet([row.uuid])}
 					disabled={row.missing}
 					title={row.missing
-						? row.name + ' — the object is gone; the graph is dropped on the next save'
+						? row.name + ': the object is gone; the graph is dropped on the next save'
 						: 'Edit ' + row.name + "'s own graph"}
 				>
 					<span class="flex-1 truncate text-left">{row.name}</span>
@@ -186,7 +186,7 @@
 			{#if !rows.length}
 				<p class="gt-empty">
 					{kind === 'shader'
-						? 'No object has its own shader yet — select one and create it.'
+						? 'No object has its own shader yet. Select one and create it.'
 						: 'No object has its own flow yet.'}
 				</p>
 			{/if}

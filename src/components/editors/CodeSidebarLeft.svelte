@@ -292,7 +292,7 @@
 			e.kind === 'folder' && (c.files || c.folders > 1)
 				? ' and everything in it (' + [c.folders > 1 ? c.folders - 1 + (c.folders === 2 ? ' folder' : ' folders') : '', c.files ? c.files + (c.files === 1 ? ' file' : ' files') : ''].filter(Boolean).join(', ') + (c.hidden ? ', ' + c.hidden + ' not listed here' : '') + ')'
 				: '';
-		const after = $recycleBinEnabled ? ' It goes to Deleted in the Explorer — Undo or Restore brings it back.' : ' The recycle bin is off: this cannot be undone.';
+		const after = $recycleBinEnabled ? ' It goes to Deleted in the Explorer. Undo or Restore brings it back.' : ' The recycle bin is off: this cannot be undone.';
 		confirmDel = { kind: e.kind, id: e.id, name: e.name, key, text: 'Delete "' + e.name + '"' + inside + '?' + after };
 	}
 	function confirmDelete() {
@@ -611,7 +611,7 @@
 					{#if node.readOnly}<Icon name="lock" size={16} aria-hidden="true" />{/if}
 				</button>
 				{#if node.fork}
-					<button class="cs-act" tabindex="-1" data-fork-key={node.key} title="Make editable copy — copy this code into a script you own" aria-label="Make editable copy of {node.label}" onclick={() => forkLeaf(node)}><Icon name="copy" size={16} aria-hidden="true" /></button>
+					<button class="cs-act" tabindex="-1" data-fork-key={node.key} title="Make editable copy: copy this code into a script you own" aria-label="Make editable copy of {node.label}" onclick={() => forkLeaf(node)}><Icon name="copy" size={16} aria-hidden="true" /></button>
 				{/if}
 			</div>
 		{/if}
@@ -634,7 +634,7 @@
 				<div class="cs-leaf-wrap cs-open" class:cs-on={tab.id === $activeCodeTab} data-open-tab={tab.id} aria-current={tab.id === $activeCodeTab ? 'true' : undefined}>
 					<button
 						class="cs-row cs-leaf"
-						title={tab.title + ' — drag to reorder, Delete closes'}
+						title={tab.title + '. Drag to reorder, Delete closes'}
 						tabindex={tab.id === ($activeCodeTab ?? $codeTabs[0]?.id) ? 0 : -1}
 						onclick={() => activeCodeTab.set(tab.id)}
 					>
@@ -671,7 +671,7 @@
 					aria-label="New file"
 					aria-haspopup="menu"
 					aria-disabled={viewer ? 'true' : undefined}
-					title={viewer ? VIEWER_REASON : 'New file — a script, a note or JSON, in the folder you are on'}
+					title={viewer ? VIEWER_REASON : 'New file: a script, a note or JSON, in the folder you are on'}
 					onclick={(e) => !viewer && headerNewFile(e)}><Icon name="file-plus" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -679,7 +679,7 @@
 					class="cs-head-btn"
 					aria-label="New folder"
 					aria-disabled={viewer ? 'true' : undefined}
-					title={viewer ? VIEWER_REASON : 'New folder — in the folder you are on'}
+					title={viewer ? VIEWER_REASON : 'New folder: in the folder you are on'}
 					onclick={() => !viewer && startNew('new-folder', folderAt(treeFocus))}><Icon name="folder-plus" size={16} aria-hidden="true" /></button
 				>
 			</span>
@@ -706,7 +706,7 @@
 			{#if filtering && !shown.length}<p class="cs-empty">No script matches "{query}".</p>{/if}
 		</div>
 		{#if cut}
-			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}" — {keyText('Ctrl+V')} on a folder (or Files) puts it there, Esc cancels.</p>
+			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}": {keyText('Ctrl+V')} on a folder (or Files) puts it there, Esc cancels.</p>
 		{/if}
 		{#if confirmDel}
 			<div id="code-ws-delete-confirm" class="cs-confirm" role="alertdialog" aria-labelledby="code-ws-delete-text" tabindex="-1" onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), cancelDelete())}>

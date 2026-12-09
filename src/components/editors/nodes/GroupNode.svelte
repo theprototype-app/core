@@ -23,7 +23,7 @@
 <div
 	class="tp-group-node"
 	on:dblclick|stopPropagation={() => runNodeAction('enterGroup', id)}
-	title="Group — double-click or Tab to open it"
+	title="Group. Double-click or Tab to open it"
 >
 	<NodeWrapper type="group" label={'⧉ ' + (data?.label ?? 'Group')} accent="var(--accent)">
 		<div class="flex w-full flex-col gap-0.5">

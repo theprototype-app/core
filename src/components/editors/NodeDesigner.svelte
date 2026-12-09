@@ -104,7 +104,7 @@
 			</div>
 		</div>
 
-		<span class="text-sm">Code (object, base, data, time — controls arrive in data)</span>
+		<span class="text-sm">Code (object, base, data, time; controls arrive in data)</span>
 		<div class="min-h-0 flex-1">
 			<CodeEditor value={code} onChange={(c) => (code = c)} />
 		</div>

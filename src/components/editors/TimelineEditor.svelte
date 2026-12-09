@@ -1135,7 +1135,7 @@
 			items: [
 				...(isTrackKind(track.kind)
 					? []
-					: [{ label: 'Made in a newer version — read-only here', disabled: true }]),
+					: [{ label: 'Made in a newer version. Read-only here', disabled: true }]),
 				{ label: 'Rename…', action: () => (renamingTrack = track.id) },
 				...(track.kind === 'prop'
 					? [
@@ -1209,7 +1209,7 @@
 			{ section: ' ' },
 			{
 				label: 'Caption the speech in audio clips',
-				tooltip: 'Transcribes the selected audio clips (or all of them) onto a new caption track — on this device with the Captions module, else your speech-to-text server (Settings ▸ AI)',
+				tooltip: 'Transcribes the selected audio clips (or all of them) onto a new caption track. It runs on this device with the Captions module, else your speech-to-text server (Settings ▸ AI)',
 				action: () => captionJobs().then((m) => m.autoCaption(id))
 			}
 		];
@@ -1354,7 +1354,7 @@
 							class="tl-seq-pick-btn"
 							aria-current={s.id === seqId ? 'true' : 'false'}
 							data-seq-id={s.id}
-							title="{s.name} — double-click to rename"
+							title="{s.name}. Double-click to rename"
 							onclick={() => pickSequence(s.id)}
 							ondblclick={() => startRename(s.id)}
 						>
@@ -1392,7 +1392,7 @@
 			size="sm"
 			variant={playing ? 'primary' : 'secondary'}
 			icon={playing ? 'pause' : 'play'}
-			title={playing ? 'Pause (Space)' : 'Preview (Space) — local to you; graph events fire only in Play'}
+			title={playing ? 'Pause (Space)' : 'Preview (Space). Local to you; graph events fire only in Play'}
 			id="timeline-play"
 			onclick={togglePlay}
 		/>
@@ -1413,12 +1413,12 @@
 			size="sm"
 			variant="ghost"
 			icon="shrink"
-			title="Ripple delete — remove and close the gap (Shift+Del)"
+			title="Ripple delete: remove and close the gap (Shift+Del)"
 			id="timeline-ripple"
 			disabled={!selection.length}
 			onclick={rippleSelection}
 		/>
-		<Button size="sm" variant="ghost" icon="flag" title="Marker at the playhead (M) — again on it removes it" id="timeline-marker" onclick={toggleMarker} />
+		<Button size="sm" variant="ghost" icon="flag" title="Marker at the playhead (M); press again on it to remove it" id="timeline-marker" onclick={toggleMarker} />
 		{#if shuttle}<span class="tl-live" id="timeline-shuttle">{shuttle > 0 ? '▶' : '◀'} {Math.abs(shuttle)}×</span>{/if}
 		{#if renamingMarker}
 			{@const mk = (seq.markers ?? []).find((m: any) => m.id === renamingMarker)}
@@ -1499,7 +1499,7 @@
 							style="left: {xOf(m.t)}px"
 							data-marker-id={m.id}
 							aria-label="Marker {m.name || ''} at {formatTime(m.t, seq.fps)}"
-							title="{m.name || 'Marker'} · {formatTime(m.t, seq.fps)} — click to go there, right-click for more"
+							title="{m.name || 'Marker'} · {formatTime(m.t, seq.fps)}. Click to go there, right-click for more"
 							onpointerdown={(e) => {
 								e.stopPropagation();
 								if (e.button === 0) scrubTo(m.t, true);
@@ -1559,7 +1559,7 @@
 							<!-- svelte-ignore a11y_no_static_element_interactions -->
 							<span
 								class="tl-track-name"
-								title="{track.kind === 'prop' ? propTrackLabel(track) : track.name} — double-click to rename"
+								title="{track.kind === 'prop' ? propTrackLabel(track) : track.name}. Double-click to rename"
 								ondblclick={() => (renamingTrack = track.id)}>{track.kind === 'prop' ? propTrackLabel(track) : track.name}</span
 							>
 						{/if}
@@ -1598,7 +1598,7 @@
 						title={!isTrackKind(track.kind)
 							? NEWER_NOTE
 							: track.kind === 'prop'
-								? propTrackLabel(track) + ' · ' + (track.keys?.length ?? 0) + ' keys — the curve button edits them'
+								? propTrackLabel(track) + ' · ' + (track.keys?.length ?? 0) + ' keys. The curve button edits them'
 								: track.kind === 'video'
 									? 'Double-click to add a clip, or drop a video / image here'
 									: 'Double-click to add ' + (track.kind === 'event' ? 'an event' : 'a ' + TRACK_LABELS[track.kind].toLowerCase() + ' item')}
@@ -1631,7 +1631,7 @@
 										(Number(item.dur ?? item.len) || 0) * pps
 									)}px; --tl-kind: var(--text-faint)"
 									data-item-id={item.id}
-									title="Made in a newer version — read-only here"
+									title="Made in a newer version. Read-only here"
 								>
 									<span class="tl-label">{item.name ?? item.text ?? track.kind}</span>
 								</div>
@@ -1926,7 +1926,7 @@
 							maxlength="60"
 							placeholder="Speaker"
 							aria-label="Speaker"
-							title="Who says it (optional) — shown before the line and written as a voice in .vtt"
+							title="Who says it (optional): shown before the line and written as a voice in .vtt"
 							onkeydown={(e) => {
 								if (e.key === 'Enter') e.currentTarget.blur();
 								e.stopPropagation();
@@ -1955,7 +1955,7 @@
 			</div>
 		{:else if selection.length > 1}
 			<div class="tl-pane" id="timeline-inspector-many">
-				<span class="tl-hint">{selection.length} items — drag to move together, ←/→ to nudge, Del to delete</span>
+				<span class="tl-hint">{selection.length} items. Drag to move together, ←/→ to nudge, Del to delete</span>
 			</div>
 		{:else}
 			<div class="tl-pane" id="timeline-inspector-none">

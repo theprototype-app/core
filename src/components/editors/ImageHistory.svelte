@@ -32,7 +32,7 @@
 		busy = true;
 		try {
 			const res = await restoreImageVersion(item.id, hash);
-			if (res) showToast('Restored ' + label + (res.textures ? ' — updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : ''));
+			if (res) showToast('Restored ' + label + (res.textures ? ', updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : ''));
 		} finally {
 			busy = false;
 		}

@@ -53,6 +53,6 @@
 			</span>
 			<Socket kind="source" nodeType={data.type} position={Position.Right} id="byMe" forceType="boolean" style="top: 50%;" />
 		</div>
-		<p class="text-[10px] text-text-muted">VR: bring both hands together and hold — the point is where they met</p>
+		<p class="text-[10px] text-text-muted">VR: bring both hands together and hold. The point is where they met</p>
 	</div>
 </NodeWrapper>

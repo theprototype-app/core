@@ -177,12 +177,12 @@
 	);
 	const scopeLabel = $derived(
 		isPost
-			? ownerName + ' — post effect'
+			? ownerName + ': post effect'
 			: scope === SCENE_GRAPH_KEY
 				? 'Scene default material'
 				: activeSlot
-					? ownerName + (chip === 'slot' ? ' — slot ' + activeSlot.name : ' — all slots')
-					: ownerName + ' — own material'
+					? ownerName + (chip === 'slot' ? ': slot ' + activeSlot.name : ': all slots')
+					: ownerName + ': own material'
 	);
 	/** 105-slot-shaders: "Only this slot" / "All slots" moves the document between the two keys (one undo step) */
 	const moveTarget = $derived(
@@ -918,7 +918,7 @@
 								{/each}
 							</div>
 							<p class="text-[11px] text-text-faint">
-								A post effect runs over the finished frame — add it to a look in Configure
+								A post effect runs over the finished frame. Add it to a look in Configure
 								Scene ▸ Post-processing
 							</p>
 						{:else}
@@ -1103,7 +1103,7 @@
 							     something to address. Without this the name is only discoverable by
 							     reading the compiler's naming rule. -->
 							{#if uniformNames.length}
-								<p class="shader-hint">uniforms — paste into a Set Shader Uniform node:</p>
+								<p class="shader-hint">uniforms. Paste into a Set Shader Uniform node:</p>
 								{#each uniformNames as name (name)}
 									<code class="shader-uniform-name">{name}</code>
 								{/each}

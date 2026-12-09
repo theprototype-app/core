@@ -354,7 +354,7 @@
 		wasRecording = id;
 		say(
 			recMode === 'detailed'
-				? `Recording in detail${detailedSecs ? ` for ${detailedSecs} s` : ''} — per-object captures every second cost frame time.`
+				? `Recording in detail${detailedSecs ? ` for ${detailedSecs} s` : ''}. Per-object captures every second cost frame time.`
 				: 'Recording. Stop when you have what you need.'
 		);
 	}
@@ -374,7 +374,7 @@
 			name: `Last 30 s ${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
 		});
 		if (!d.frames.length)
-			return say('Nothing recorded yet — the app has not drawn a frame.', 'warn');
+			return say('Nothing recorded yet. The app has not drawn a frame.', 'warn');
 		const id = await saveDocument(d);
 		await refresh();
 		await select('rec:' + id);
@@ -549,11 +549,11 @@
 	/** @param {{uuid: string | null, label: string, scene: boolean}} row */
 	function pick(row) {
 		picked = row.uuid;
-		if (!row.uuid) return say(`${row.label} is a material — pick an object to select it.`);
+		if (!row.uuid) return say(`${row.label} is a material. Pick an object to select it.`);
 		// 41 G17: Settings ▸ "Select picked objects in the scene" off = only the Details tab follows
-		if (!get(profilerPrefs).selectInScene) return say(`${row.label} — its numbers are in Details.`);
+		if (!get(profilerPrefs).selectInScene) return say(`${row.label}: its numbers are in Details.`);
 		const r = selectDrawn(row.uuid);
-		if (r.ok) say(`Selected ${r.name}${r.lod ? ' — its LOD group is in the properties' : ''}.`);
+		if (r.ok) say(`Selected ${r.name}${r.lod ? ', its LOD group is in the properties' : ''}.`);
 		else if (r.reason === 'missing')
 			say(
 				`${row.label} is not in the open scene (the recording was made elsewhere, or it was deleted).`,
@@ -561,7 +561,7 @@
 			);
 		else
 			say(
-				`${row.label} belongs to ${r.owner} — module and editor content cannot be selected.`,
+				`${row.label} belongs to ${r.owner}. Module and editor content cannot be selected.`,
 				'warn'
 			);
 	}
@@ -737,14 +737,14 @@
 				class="tp-seg-btn"
 				id="profiler-mode-light"
 				aria-pressed={recMode === 'light'}
-				title="Frame time, draw calls, triangles and quality — always cheap"
+				title="Frame time, draw calls, triangles and quality: always cheap"
 				onclick={() => (recMode = 'light')}>Light</button
 			>
 			<button
 				class="tp-seg-btn"
 				id="profiler-mode-detailed"
 				aria-pressed={recMode === 'detailed'}
-				title="Also per-object draw attribution and CPU phases — costs frame time"
+				title="Also per-object draw attribution and CPU phases: costs frame time"
 				onclick={() => (recMode = 'detailed')}>Detailed</button
 			>
 		</div>
@@ -925,7 +925,7 @@
 						</div>
 					{:else}
 						<p class="pf-hint">
-							Record a few seconds of the scene — <b>Light</b> costs nothing, <b>Detailed</b> also says
+							Record a few seconds of the scene: <b>Light</b> costs nothing, <b>Detailed</b> also says
 							which objects the draw calls go to. Or import a <code>.tpprof</code>.
 						</p>
 					{/if}

@@ -48,13 +48,13 @@
 		class="fixed right-0 top-16 z-(--z-window) flex h-[70%] w-[520px] max-w-[92vw] flex-col gap-2 rounded-bl-lg bg-surface-1 p-3 text-xs text-text-2 shadow-xl"
 	>
 		<div class="flex items-center gap-2">
-			<span class="text-sm font-semibold text-text">Module source — {open.module}</span>
+			<span class="text-sm font-semibold text-text">Module source: {open.module}</span>
 			<span id="module-source-readonly" class="rounded-sm bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-2">read-only</span>
 			<span class="flex-1"></span>
 			<button id="module-source-close" class="rounded-sm bg-surface-active px-2" onclick={close} aria-label="Close">✕</button>
 		</div>
 		{#if files.length === 0}
-			<p class="text-text-muted">This module's source is not available here — it is not installed on this device.</p>
+			<p class="text-text-muted">This module's source is not available here. It is not installed on this device.</p>
 		{:else}
 			<div class="flex flex-wrap gap-1" role="tablist" aria-label="Files">
 				{#each files as f (f.file)}

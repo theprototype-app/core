@@ -1,7 +1,7 @@
 # src/components: guidance for agents
 
 Rules for components sit with their logic, by topic, in `src/lib/guidance/`. Read the topic file before you
-change one of these (grep it for the component name first). `hud/` and `menu/connect/` have their own `CLAUDE.md`.
+change one of these (grep it for the component name first). `hud/`, `menu/` and `menu/connect/` have their own `CLAUDE.md`.
 
 - `src/lib/guidance/boot-diet.md`: `editors/LazyDockWindow.svelte`.
 - `src/lib/guidance/editor-ui.md`: `menu/CameraPipWindow.svelte`.

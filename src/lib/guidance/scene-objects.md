@@ -97,3 +97,42 @@ Files: `src/lib/annotationsHandler.js:97` (`normalizeAnnotation`), `src/lib/anno
 Files: `src/lib/geometryEdit.js:75`, `src/lib/geometryParams.js`, `src/lib/lightParams.js`, `src/lib/avatarModel.js`
 - `geometryEdit` + `geometryParams`: parametric geometry editing. `lightParams` also holds the local shadow-quality caps.
 - `avatarModel`: avatar defaults, the photo-card rule, per-shape hat anchors.
+
+## A visible flip must call noteVisibility
+Files: `src/stores/sceneStore.js:326` (`noteVisibility`), `src/stores/sceneStore.js:324` (`visibilityRevision`), `src/components/menu/Objects.svelte:33` (`isHidden`), `src/lib/commandsHandler.svelte.js:662` (`noteVisibility()` call)
+- Any code that flips a three.js `visible` must call `sceneStore.noteVisibility()`. Why: `visible` is a plain field nothing observes, so the object list's hidden marker reads `visibilityRevision`, which only that call and a poke flush advance.
+- `noteVisibility()` is coalesced to one bump per microtask.
+- A flow effect calls it only when the final visibility differs from the last tick.
+- `visibilityRevision` is local and never goes on the wire.
+
+## Preview windows cascade through clearStep
+Files: `src/lib/dragWindow.js:98` (`clearStep` option), `src/components/editors/FilePreviewWindow.svelte:850` (`clearStep: index * 28`)
+- Preview windows cascade under the clear-the-toolbar move through `dragWindow`'s `clearStep`.
+- The step is 28 px and holds at 1280x720. Suite `preview-animation` covers it.
+
+## LOD groups: data shape and render-time swap
+Files: `src/lib/lodGroupCore.js:93` (`normalizeLodGroup`), `src/lib/lodGroup.js:951` (`registerLodPass` call), `src/lib/lod.js:136` (`registerLodPass`), `src/lib/lodLevelEdit.js:11` (`isLodLevelProxy`), `src/components/menu/LodGroupPanel.svelte`
+- The files: `lodGroupCore.js` is pure (with vitest), `lodGroup.js` is the runtime, `lodGroupActions.js` is the write path, plus `lodLevelEdit.js` and `menu/LodGroupPanel.svelte`.
+- Never put a THREE.LOD node in the tree. Why: objectsGroup is the replicated document, and an animated item's mixer binds by node name, so three copies would freeze two.
+- A group is `userData.lod = {mode: auto|forced, forced?, bias?, cull?, levels: [{source: self|pack|generated|explorer|object, ref?, ratio?, screenSize, offset?, material?}]}`.
+- The group is applied at render time through lod.js's `registerLodPass` seam.
+- A level whose meshes match by node name is a per-mesh geometry swap on the same tree: LOD0's own material stays, animation keeps playing, and picking, physics and serializers see LOD0.
+- A level that is an unrelated model is a scene-root local substitute. Culled means hidden for that render.
+
+## LOD thresholds and pack rows
+Files: `src/lib/lodGroupCore.js:43` (`defaultScreenSizes`), `src/lib/lodGroupCore.js:34` (`LOD_HYSTERESIS`), `src/lib/lodGroupCore.js:239` (`groupFromPackLods`), `src/lib/lodGroupCore.js:277` (`thresholdsOf`)
+- `screenSize` is the projected bounding-sphere height divided by the viewport height (Unity's transition height).
+- Defaults are 25 % and 10 %; `defaultScreenSizes` multiplies by 0.4 per level (0.25, 0.10, 0.04 for three levels). An earlier note gave 0.30/0.12/0.04 for three levels, which the code does not produce.
+- Hysteresis is 15 %. Why: a head bob switches once.
+- The governor's `lodBias` divides every threshold.
+- A pack row's `lods: [{file, ratio}]` becomes the placed piece's group.
+- A piece placed before its pack had lods gets an implicit group from the row. The implicit group is not saved.
+
+## LOD replication, undo and local state
+Files: `src/lib/lodGroupActions.js:35` (`setLodGroup`), `src/lib/wireValidate.js:673` (`parameter === 'lod'`), `src/lib/objectActions.js:1028` (`props` undo of `lod`), `src/lib/lod.js:498` (`levels`), `src/lib/vr/panels.js:201` (VR props panel LOD row)
+- Replication is `objectParameters {parameter: 'lod'}`. wireValidate constrains only that parameter.
+- Undo is the `props` kind's `lod` key.
+- A threshold drag is one history entry and one message.
+- The level preview, the "Show LOD level" overlay and the current level are local, never replicated.
+- `api.lod` handles have `force(n)` and `levels()`. The VR props panel has a LOD row.
+- Suites `lod-group`, `lod-panel` (two peers), `lod-real-packs` (needs LOD_PACKS_DIR) and `vr-props-panel`.

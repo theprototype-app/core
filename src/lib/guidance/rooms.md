@@ -130,3 +130,41 @@ Files: `src/lib/projectManifest.js:1048` (`mergeManifests`), `src/lib/projectMan
 ## Who keeps the world when two peers simulate
 Files: `src/lib/simAuthority.js:55` (`simulateVerdict`)
 - When two peers both start the physics sim, the lower peer id keeps the world. See src/lib/guidance/physics.md, "Dual simulators: the lower peer id keeps the world".
+
+## The vocabulary: session, scene, room
+Files: `src/lib/peerScenes.js:320` (`roomOf`)
+- The vocabulary is locked.
+- A **session** is the mesh, one per invite link. It owns the project: its library, manifest, scenes and who is where.
+- A **scene** is where a peer currently is inside the session. It is a tag on the peer, not a second connection.
+- A **room** is the PocketBase discovery record only.
+- New core and plugin surface uses these words. No PB field was renamed, so do not rename one to match.
+
+## Scene rename: the renames record and folding
+Files: `src/lib/sceneRename.js:141` (`foldRenamedScenes`), `src/lib/sceneRename.js:63` (`resolveSceneName`), `src/lib/sceneRename.js:182` (`rewriteTravelNodes`)
+- `src/lib/sceneRename.js` is a leaf that imports nothing. Keep it that way.
+- `manifest.renames = {from:{to,at}}` is what lets a rename survive the union merge. Why: the wipe protection would otherwise resurrect the old key from any stale document.
+- `foldRenamedScenes` folds a scene under a renamed key into where the name points, by lineage (a shared hash). A fresh scene that reuses an old name stays, and spends the record.
+- `resolveSceneName` is transitive, with a cycle limit.
+- `rewriteTravelNodes` patches by-name (`sceneName`) and by-hash (`levelName`) Travel nodes and is idempotent.
+
+## Scene rename: applying it to graphs, travel and the library
+Files: `src/lib/levels.js:908` (`applySceneRenames`), `src/lib/levels.js:959` (`renameScene`), `src/lib/levels.js:997` (`travelToScene`), `src/lib/levels.js:1227` (`travelToLevel`), `src/lib/explorer.js:1146` (`renameItemsWhere`)
+- Graphs in files on disk are not rewritten on a rename. Why: that would mint a version of every referencing scene.
+- The live graphs are rewritten on every peer locally from the replicated record (`levels.applySceneRenames`). It is deterministic and nothing is sent.
+- `travelToScene` resolves a stale name at fire time.
+- `travelToLevel` names an arrived scene by `sceneOfHash` first. Why: a renamed scene's file keeps the old name inside.
+- The applier re-stamps the open scene's signature after a rewrite. Why: otherwise the dirty check honestly reads "differs from the saved version".
+- A module-level `projectManifest.subscribe` in levels.js sits last in the file (the TDZ rule) and applies renames in a microtask. Why: the applier renames library records and the shared-library sweep writes the manifest back.
+- `explorer.renameItemsWhere(hashes, from, to)` renames on both shelves, by hash and by name.
+- `levels.renameScene(from, to)` handles a project scene (replicated) and a loose scene (file + open name) differently.
+- `duplicateScene(item, name, {folderId})` takes `folderId` as an additive option. A pasted scene mints a scene copy under the copy name; the per-kind rule stays for every other kind.
+- Suites `scene-rename` (46 checks, two peers), `scene-duplicate` (29), vitest `sceneRename`.
+
+## Per-scene roster and the Explorer presence badge
+Files: `src/lib/peerScenes.js:486` (`peersAtScene`), `src/lib/peerScenes.js:345` (`roomCtx`), `src/components/editors/Explorer.svelte:7513` (`.explorer-here`), `src/lib/sceneOpenGuard.js:141` (`travelToPeerScene`)
+- `peerScenes.peersAtScene(map, scene, mine, host)` is the per-scene session roster, the local peer included.
+- It goes through the same `roomOf`/`roomCtx` the popover uses, so card and popover cannot disagree. Do not compute the roster another way.
+- Explorer scene cards carry a presence badge in both views: `.explorer-here`, `data-here=<count>`, and a coloured dot per person.
+- "Join <peer>" menu entries appear on held cards and on not-on-this-device cards, and route through `travelToPeerScene` (the guarded Go-to path).
+- The invite link carries no scene hint. Why: the link is the session; where the host stands is presence.
+- Suite `session-scenes` (36 checks, three peers).

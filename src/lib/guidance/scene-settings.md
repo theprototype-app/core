@@ -37,3 +37,23 @@ Files: `src/lib/scenePost.js:320` (`sceneProvidesAo`), `src/lib/viewMode.js:91` 
 Files: `src/lib/environment.js:8` (`passthroughActive`), `src/lib/sceneMusic.js:13`
 - `environment`: presets plus a scene-root rig, latest-wins sync, and `passthroughActive` as a local sky lift. The sun casts with a scene-fit frustum, and there is an env-shadow-catcher ShadowMaterial disc.
 - `sceneMusic`: one shared background track as a latest-wins `music` singleton, not piggybacked on environment. Loop offset uses the synced clock. Volume / mute are a local overlay.
+
+## Film look modules
+Files: `src/lib/filmLookCore.js:25` (`lensOf`), `src/lib/post/filmLookMath.js:7` (`dofFromLens`), `src/lib/filmLook.js:19` (`setLookCamera`), `src/lib/lookProps.js:170` (`registerLookProps`), `src/lib/focusPick.js:15` (`focusPickArm`)
+- `filmLookCore.js` is a leaf with `lensOf`; the per-frame maths `dofFromLens`, `easeFocus`, `matteBars` and `framingAspect` live in `src/lib/post/filmLookMath.js`.
+- `easeFocus` eases a focus pull in diopters.
+- `filmLook.js` decides which camera's look is on screen: Outline calls `setLookCamera(throughCamera)` and `setRenderCamera`.
+- `desiredFocus` returns the focus target's point as view-axis depth.
+- `lookProps.js` is a leaf: `LOOK_PROPS` in the propTracks PropDef shape; `registerLookProps(PROPS)` is the one line propTracks needs.
+- `focusPick.js` + `FocusPickOverlay.svelte` are tap to focus; on a phone it minimizes the dock while armed. The Inspector part is `inspector/FilmLookSection.svelte`.
+- Suites: vitest `filmLook`; e2e `film-look` (two peers, shots, toolbox folded and unfolded), `film-look-iwer`.
+
+## The lens is camera data, the effects are the camera's look document
+Files: `src/lib/cameraObjects.js:80` (`setCameraFor`), `src/lib/post/filmLookFrame.js:151` (`applyLiveLook`), `src/lib/post/filmLookFrame.js:123` (`def.live`), `src/lib/postEffects.js:755` (`applyLiveLook`)
+- The lens is camera data on `userData.camera`: `focus`, `aperture`, `focusTarget`, `focusPoint` (in the target's local frame), `focusPull`. Write it through `setCameraFor`.
+- The effects are entries in the camera's own look document: `dof` (the same kind and params as the video export's depth of field, a superset) and `letterbox`.
+- `letterbox` is a matte rendered into the frame and cut from the camera framing, not the canvas.
+- Because they live in the camera's document, the effects show only through that camera, and switching shots switches them.
+- A posed `look.<kind>.<param>` is a local live override (`postEffects` `def.live` setters, `applyLiveLook` per frame, matched by entry id to the camera document's entry). Never write it into the replicated document.
+- `get` reads the authored value through the resolver postEffects installs, so a propPlayback base/restore leaves no override.
+- None of it runs in XR, because the composer does not; suite `film-look-iwer` proves it.

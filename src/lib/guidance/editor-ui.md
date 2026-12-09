@@ -27,3 +27,74 @@ Files: `src/lib/bottomDock.js:20`, `src/lib/menuFilter.js:14`, `src/lib/windowTa
 - `gridSettings`: local grid look (cell size, match-snap-step, major lines, colours, fade, extent, follow, origin axes; follow modes off/lookat/camera, cell-snapped), read by `extensions/Grid.svelte`.
 - `cameraPip`: the camera preview window's rect + target stores and the DOM -> gl y-flip. `CameraPipWindow.svelte` is chrome only; the inset is drawn by Outline.
 - Also here, no special rules recorded: `pathCapture`, `measure`, `editorNavigation`, `lightHelpers`, `sceneAssets` (derived Scene manifest: audio/config/textures in use).
+
+## A docked window's rect belongs to docking.js
+Files: `src/lib/docking.js:49` (`docked`), `src/lib/docking.js:198` (`dockToSide`), `src/lib/dragWindow.js:268` (`node.dataset.docked` stand-down)
+- In `docking.js`, `docked` is `{left: string[], right: string[]}`: the windows docked to each edge.
+- A docked window's rect belongs to docking.js, so `dragWindow`'s reveal clamp and the object list's reveal clamp stand down for it, exactly as they do for a tab member.
+- An edge is one column and every window docked to it is a tab of that column. The earlier shape, two stacked panels per edge with a `dockSplit:<side>` share, is retired: a stored pair restores as two tabs and `dockSplit:<side>` is no longer read. Do not write code that depends on a vertical split.
+
+## Editor mode: Edit and Interact
+Files: `src/stores/sceneStore.js:53` (`editorMode`), `src/lib/objectActions.js:350` (`setEditorMode`), `src/components/menu/Controls.svelte:1222` (`editor-mode-toggle`), `src/lib/shortcuts.js:1269` (`registerKeySessionProbe`), `src/lib/sdk/scene.js:167` (`editorMode`)
+- `sceneStore.editorMode` is 'edit' or 'interact'. It is local: never replicated, never saved. It is written through `objectActions.setEditorMode`.
+- The toggle is the `mode` cell at the right end of the default Controls bar (`#editor-mode-toggle`, a `<button aria-pressed>`). It is placed by loadLayout's own append rule for a default added later, which keeps the play well's slot.
+- Key I toggles the mode through the shortcut registry. It stands down in text fields, in mesh sessions and in any session a module reports through the `shortcuts.registerKeySessionProbe` seam (sculpt, spline and draw use it).
+- Edit always selects.
+- `api.editorMode()` is the module-side read of the store.
+
+## Interact: play's hands without play's lock
+Files: `src/lib/playInteract.js:214` (`editorInteractActive`), `src/lib/playInteract.js:234` (`cursorGrabStart`), `src/lib/playInteract.js:301` (`interactClick`), `src/lib/sdk/registries.js:78` (`runClickHandlers`), `src/lib/sdk/scene.js:77` (`registerClickHandler`)
+- Interact goes through `playInteract.editorInteractActive`, `cursorGrabStart`, `cursorGrabMove` and `cursorGrabEnd`: a press on a dynamic body of a running simulation carries it along the cursor ray with the exact hold play uses. `grab.cursor` picks the cursor ray, otherwise the play aim is used.
+- `interactClick(ray)` runs in this order: module groups, then the first opaque hit offered to 'interact' handlers, then its On Click, then the miss. It never selects anything.
+- `moduleSDK.runClickHandlers(object, mode)` is the one dispatch for click handlers.
+- `registerClickHandler(fn, {modes})` defaults to `['interact','play']`, so a game piece does not eat editor clicks. An editor tool passes `{modes:['edit']}`.
+- VR's trigger has no editor mode: it still offers every handler first.
+
+## Pointer capture must not throw under a pointer lock
+Files: `src/components/Scene.svelte:171` (`setPointerCapture` guard), `src/components/Scene.svelte:195` (`syncOrbitForPlay`), `tests/e2e/pointer-capture-play.test.cjs:1`
+- three 0.185's OrbitControls calls `setPointerCapture` unguarded, and the editor controls stay mounted in play. Under a pointer lock that throws an InvalidStateError per press (about 100 in one Quest session, then "Something went wrong" on exit).
+- The editor OrbitControls stand down per frame while `isLocked === true` and are restored after.
+- The capture is guarded on the controls' element while a pointer lock exists.
+- Suite `pointer-capture-play` covers this.
+
+## Select-through and the click stack
+Files: `src/lib/selectThrough.js:162` (`pickStack`), `src/lib/selectThrough.js:189` (`primaryIndex`), `src/lib/objectActions.js:1177` (`setPickThrough`), `src/components/menu/Inspector.svelte:4170` (`inspector-pick-through`), `src/lib/commandsHandler.svelte.js:911` (`'pick'`)
+- `selectThrough.js` is a pure leaf with vitest coverage.
+- `pickStack(hits, topLevelOf)` plus `primaryIndex`: the pick prefers the first opaque top-level target.
+- A target is see-through when `userData.pick === 'through'`, when its effective opacity is below 0.25, or when it is a hidden node.
+- A plain repeat click within 4 px cycles down the stack and wraps, but only after the 400 ms double-click window and within 1500 ms. Why: inside 400 ms the click is the configurable double-click action, and a cycle there would kill open-properties wherever anything sits behind the cursor.
+- A one-time hint "Click again to select behind" is shown.
+- Inspector > Object "Click-through in the viewport" (`#inspector-pick-through`) calls `objectActions.setPickThrough`: props undo plus an `objectParameters` message with parameter 'pick', received in commandsHandler.
+- Interact's click uses the same stack.
+
+## Module content in the object list
+Files: `src/lib/moduleContent.js:26` (`LIST_CAP`), `src/lib/moduleContent.js:179` (`Box3Helper` proxy), `src/components/menu/ModuleContent.svelte:1`, `src/lib/sdk/scene.js:134` (`registerListedGroup`), `src/components/menu/Inspector.svelte:3583` (`module-content-card`)
+- `moduleContent.js` is a leaf. `ModuleContent.svelte` sits under the scene tree.
+- There is one read-only row per module scene-root group. A group is registered through `registerInteractiveGroup` or `registerSystemGroup` and its name is humanised ('untangle-module' becomes 'Untangle module'), or it is named by `api.registerListedGroup(name, {label, icon})`.
+- Children are listed to depth 2, capped at 200, with a "+N more" line.
+- Each row has a local hide eye, a menu (Frame it / Open <toolbox> / Hide in viewport) and an Inspector card (`#module-content-card`).
+- Clicking a row selects a proxy: a scene-root `Box3Helper` on the helper layer, never in objectsGroup (golden rule 5 holds).
+- An Edit viewport click on module content selects its proxy too.
+
+## The module pointer ray
+Files: `src/lib/sdk/player.js:82` (`pointerRay`), `src/lib/sdk/pointer.js:49` (`pointerRayNow`), `src/lib/playCursor.js:48` (`playCursorSetting`)
+- `api.pointerRay()` returns the crosshair ray while `isLocked === true`, a pointer lock is held and the menu substate is not active.
+- Otherwise it returns the mouse ray. That includes a free-cursor game, which is decided by `playCursor.playCursorSetting()`: the one leaf both sides read.
+
+## Default Controls bar
+Files: `src/components/menu/Controls.svelte:1155` (`DEFAULT_ORDER`)
+- The default Controls bar is Move / Rotate / Scale, Interact, Play, list, nodes, Explorer, Animation.
+- An untouched stored default migrates to the new default; a customised bar wins.
+- The Interact toggle's ring is keyboard-only (`focus-visible`), and the well halves answer `*:hover`.
+
+## Edit mode in a game scene: parked bodies and VR scenery
+Files: `src/lib/physics.js:1745` (`editParking`), `src/lib/physics.js:1764` (`releaseParkedBodies`), `src/lib/vr/grip.js:816` (selected scenery held in Edit)
+- In Edit inside a game scene, a gizmo release parks a dynamic body (physics hold `'edit'`). It is released at rest on leaving Edit.
+- In VR, a selected wall or floor is grip-held in Edit. Unselected scenery still moves the world.
+
+## FPS and draw calls meter
+Files: `src/lib/fpsMeter.js:26` (`perfStatsShown`), `src/components/menu/settings/InterfaceSettings.svelte:360` (`#show-perf-stats`), `src/components/hud/FpsCounter.svelte:7` (thresholds), `src/lib/vr/vrPerfStrip.js:9` (thresholds), `src/lib/fpsMeter.js:139` (`noteExternalFrame`)
+- Settings > Interface > "FPS and draw calls" is `fpsMeter.perfStatsShown`, toggle `#show-perf-stats`.
+- There is one desktop `FpsCounter` and a head-locked `vrPerfStrip.js` in VR. Keep it one meter with one implementation.
+- Draw calls turn amber above 120 and red above 150.
+- XR frames feed the draw-call sampler through `sceneBudget.noteExternalFrame`. Why: the window rAF stops in a headset.

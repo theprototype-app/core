@@ -48,3 +48,20 @@ Files: `src/lib/onionSkin.js:136` (`updateOnionSkin`), `:22` (`showOnionSkin`), 
 - `depthWrite` stays true (the documented postprocessing trap). Each ghost owns its material and re-asserts its faintness after `poseAt`.
 - The clone keeps only `userData.origin` (poseAt hinges on it) and is lifted into the object's parent frame afterwards. Why: poseAt writes a local pose.
 - Disposal frees the materials this module made and never the geometry. Why: the clone shares geometry with the real mesh.
+
+## Clip layers on an imported rig
+Files: `src/lib/tpanim/clipLayers.js:132` (`poseLayers`), `src/lib/tpanim/clipLayers.js:107` (`layerMixWeight`), `src/lib/animatedImports.js:934` (`poseLayers` call)
+- A `.tpanim` ref can carry `mask` / `additive` / `layer` / `weight`. With all absent it is a plain ref, byte for byte.
+- mask keeps the tracks of the named branches. additive is the delta from the first frame.
+- Layers play over the transport on the synced clock (`tpanim/clipLayers.js` `poseLayers`).
+- three's PropertyMixer folds normal actions into a weighted mean, so an override layer at `w` over a base of 1 needs mixer weight W = w/(1-w) (`layerMixWeight`).
+- An additive layer uses `w` as it is. w >= 1 gives 1e6, never Infinity.
+- Suite: `clip-layers`.
+
+## One pose order per frame
+Files: `src/components/Scene.svelte:485` (`preparePoseStage`), `src/lib/flowRuntime.js:5287` (`preparePoseStage`), `src/lib/flowRuntime.js:5298` (`runPoseStage`), `src/lib/rig/constraintHub.js:50` (`tickConstraints`), `src/lib/animatedImports.js:888` (`forceMixerWrite`)
+- The order in Scene's frame task is mixer, then script, then gait, then constraints. Why: a script's offset always sits on the clip's pose.
+- `preparePoseStage` puts staged parts back on base before the mixers, `runPoseStage` runs after them, and `constraintHub` runs last.
+- Pose-stage trap: `PropertyMixer.apply` writes only when the mixed value differs from last frame's. A staged part put back on base by `preparePoseStage` then stays on base on a repeated clock, and the script adds its offset to that (one frame of base plus offset).
+- `animatedImports.forceMixerWrite(part)` poisons the accumulators so the next apply writes. Use it for staged parts only.
+- Suites: `pose-order-96`, vitest `poseStageWrite`.

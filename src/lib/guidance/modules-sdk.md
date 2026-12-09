@@ -24,3 +24,16 @@ Files: `src/lib/moduleToolboxes.js:44` (`openToolboxes`), `:123` (`buildToolboxI
 - A toolbox is local, and hidden in Play mode unless it passes `playMode: true`.
 - `api.openToolbox` / `closeToolbox` / `toggleToolbox` take the id `registerToolbox` returns.
 - `openToolbox` also dismisses the Modules manager, the one chrome that can cover a toolbox. Pair it with `registerMenu`, which renders a button on the module's own card.
+
+## Where the docs live
+Files: `MODULES.md:1` (`# Writing modules`), `.gitignore:43` (`/docs/`)
+- SDK authoring docs live on the public docs site (theprototype-docs: module-sdk.md and module-package.md). `MODULES.md` is committed in this repo.
+- All planning docs live in the private cloud repo (`theprototype-app/cloud`, folder `plans/core/`, checked out locally at `../cloud` beside this checkout). Do not commit planning docs here.
+- This repo's `/docs` is gitignored scratch space, with pointer READMEs inside.
+
+## Script API: a member this build lacks is one typed error
+Files: `src/lib/sandbox/scripts.js:602` (`missing`), `src/lib/scriptRuntime.js:108` (`API_NEWER`), `tests/unit/scriptApiNewer.test.js:1`
+- The guest api's `missing(k)` throws `ScriptApiMissing`.
+- `scriptRuntime` turns that into `API_NEWER` ("needs a newer version of the app"), not "not a function".
+- `'name' in api` stays false, so a script can test `api.version` (now 3) or membership.
+- Suite: vitest `scriptApiNewer`.

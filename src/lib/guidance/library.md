@@ -268,3 +268,15 @@ Files: `src/lib/sessions.js:1275` (`sessionLibraryTree`), `src/lib/sessions.js:1
 - `sessionFileList` / `sessionFilePayload`: the manager's picker has two levels: the files in a saved entry, then the objects inside whichever is a scene. A scene-only entry lists the one file it is, not an empty list. A texture is offered but refuses with the reason.
 - Saved library rows carry their `thumbnail` (copy it; it is on the record).
 - `viewportThumbnail` is the primary picture path: a fresh frame on the live renderer, read from its canvas. The offscreen render is kept as the VR fallback. See the thumbnail gotcha for why.
+
+## Replace a model from a file
+Files: `src/lib/modelReplace.js:250` (`installVersion`), `src/lib/modelReplace.js:56` (`MODEL_BOUND`), `src/lib/modelClips.js:36` (`clipKeepPlan`), `src/lib/modelSanity.js:53` (`sanityIssues`), `src/lib/modelDrop.js:9` (auto-match on `extras.theprototype.uuid`)
+- `lib/modelReplace.js` is lazy. Its order: parse, then the keep plans, then the sanity check (`modelSanity`), then `installVersion` swaps the tree at the live uuid, then one `modelreplace` history entry holding both versions.
+- Undo, redo and the replace itself all share `installVersion`.
+- Embedded clips kept by bone name are written into the new GLB's bytes (`modelClips.clipKeepPlan` + `glbEdit`, .glb only).
+- `.tpanim` refs stay refs (`clipRefKeepPlan`), belong to the version (a dropped one returns with the undo), and never reach the bytes.
+- `liveClips` reads `record.embedded`, not `record.actions`. Why: `record.actions` also holds the asset actions.
+- `MODEL_BOUND` is the userData that belongs to the file; everything else stays with the object.
+- Wire: `delete {replacing: true}`, then `objectfile` (animated) or `sendObjects` (static).
+- `modelDrop.js`: a file carrying `extras.theprototype.uuid` (the app's own Edit in Blender export) asks "Update <name>?" wherever it is dropped; a drop on the selected object asks Replace / Add.
+- Suites: vitest `modelReplace`; e2e `model-replace`.

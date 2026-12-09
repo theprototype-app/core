@@ -47,3 +47,13 @@ Files: `src/lib/cloudHooks.js:471` (`scenePresence`), `src/lib/cloudPlugin.js:41
 - The popover host also opens on cross-scene presence alone. Why: being alone in your scene is when "where is everyone" matters.
 - cloudApi v2.4 adds `setScenePresence` / `currentScene` / `playModes` / `peerRoster`.
 - Plugin half (cloud repo): rooms records carry `{scene, members, invites}` (PB fields in `pocketbase-setup.md`), presence is a 30 s poll, invites ride the sender's own room record (self-expiring after about 2 min), and Join = `connectToPeer` (the ordinary join sync lands them in the scene). Plan: cloud `plans/core/roadmap-21g-projects-presence.md`.
+
+## Licence and trademark hygiene
+Files: `src/lib/export/exportCore.js:218` (`licencesText`), `src/lib/export/exportBuilder.js:29` (LICENSE `?raw` import), `scripts/third-party-notices.cjs:256` (`renderText`), `scripts/export-manifest.cjs:52` (`third-party-notices.txt` left out)
+- `LICENSE` stays the exact MIT text; only the copyright line (`2024-2026 AlexZ005 and contributors`) is its own. Do not add a preface or a trailing note. Why: GitHub's licensee read either as NOASSERTION (measured).
+- The files that are not under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are listed in `TRADEMARKS.md`, never inside `LICENSE`.
+- Every export zip carries `LICENSES.txt` beside `CREDITS.txt`, built by `exportCore.licencesText`: the engine's LICENSE first, then `third-party-notices.txt`.
+- The engine's LICENSE is a static `?raw` import in exportBuilder. Why: a lazy import was a build file of its own (the build file ceiling).
+- `third-party-notices.txt` is the text twin of the notices page (`renderText` in `scripts/third-party-notices.cjs`, emitted by the build). It is left out of the export manifest because its text rides `LICENSES.txt`.
+- The export's README.txt carries `README_OWNERSHIP_LINE`.
+- Suite `export-licences` runs on the built app; `LICENCE_BASELINE=1` runs the before-proof assertions instead.

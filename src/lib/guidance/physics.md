@@ -78,3 +78,21 @@ Files: `src/lib/joints.js:55` (`sceneJoints`)
 - Joints are replicated `sceneJoints` defs: weld, and revolute with motor.
 - Anchors are object-local and converted to body-local at sim start. They anchor on the object's origin (`userData.origin`).
 - Wire: `jointcreate` / `jointdelete` plus a `getjoints` handshake. Undo: the `'joint'` history kind. Deleting an object cascades on the sender side. Sessions persist joints.
+
+## A hand knocks a body: the pure maths
+Files: `src/lib/knockMath.js:94` (`contactOf`), `src/lib/knockMath.js:127` (`knockResponse`), `src/lib/knockMath.js:151` (`cooldownStep`), `src/lib/knockMath.js:30` (`PROBE_WINDOW_MS`)
+- `knockMath` is the pure leaf of `src/lib/knock.js` + `knockMath.js`: it imports only THREE and `throwVelocity`. Keep stores, scene and wire out of it.
+- The probe ring holds 6 samples over 100 ms.
+- `contactOf` tests a sphere against a bounding sphere; `approach` is the closing speed along the normal.
+- `knockResponse` computes `v' = v_body + n * approach * gain` with an infinite-mass hand. Spin comes from the tangential slip. Why: a sphere contact is central, so `r × Δv` is zero by construction.
+- `cooldownStep` is the per-probe, per-body cooldown.
+
+## Knock runtime, wire message and prediction
+Files: `src/lib/knock.js:345` (`type: 'hit'` send), `src/lib/physics.js:1901` (`applyHit`), `src/lib/peerHandler.svelte.js:1734` (`hit` receive), `src/lib/scenePhysics.js:51` (`knock` block), `src/lib/sessionClock.js:174` (`sessionNow`)
+- `knock.js` is the runtime. VR hands arrive through a seam that `Scene.svelte` passes in; knock.js never imports vrControls.
+- The desktop camera is a 0.35 m head probe. Both probes are carried into the objects group's frame.
+- The hitter broadcasts `{type:'hit'}`, whoever it is. The initiator applies it with `physics.applyHit`, the sibling of the throw: `clampThrow` plus the scene's `maxSpeed`, and CCD over 5 m/s.
+- A non-initiator predicts locally behind `knock.predict` and withdraws the prediction after 400 ms.
+- `hit` is content: gateable and room-scoped. Its `by` is stamped from the connection, never trusted from the sender.
+- The `at` of a `hit` is `sessionNow()`. Why: it is folded into the trigger log beside every other stamp, so it has to be on the session clock, not the sender's raw clock.
+- `scenePhysics` carries the nested `knock` block with `enabled:false`. Why: that default is what keeps every saved scene byte-identical.

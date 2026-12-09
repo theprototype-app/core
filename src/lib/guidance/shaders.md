@@ -95,3 +95,9 @@ Files: `src/lib/postBackends.js:144` (`compilePostShader`)
 - `postBackends` turns a post shader description into a postprocessing `Effect`. Keep it separate from shaderBackends. Why: that one's output is a material, a different object with a different lifecycle, and merging them would hide the difference at the one place it matters.
 - The fallback lives in the registry, not in the module-disable path. Why: a peer who never had the module reaches the same unknown key.
 - `compilePostShader` falls back to the built-in and reports `fellBackFrom`; the document keeps its original key.
+
+## Post graphs: a shader graph whose output is a post effect
+Files: `src/lib/postGraphs.js:431` (`registerPostDomain` call), `src/lib/shaderGraph.js:380` (`registerPostDomain`), `src/lib/shaderCompile.js:196` (`createCompiler`), `src/lib/postGraphPresets.js`
+- `src/lib/postGraphs.js` + `postGraphPresets.js` make a shader graph whose output is a post-processing effect.
+- `shaderGraph`'s `registerPostDomain` seam keeps the compiler core shared: `createCompiler(graph, outputType)` in `shaderCompile.js` serves both surface and post graphs. Do not fork the compiler for post.
+- The post domain differs only in its inputs (SceneColor, SceneDepth, SceneNormal, UV, Time, Resolution) and its terminal (`postOutput`), plus `EffectAttribute.DEPTH` and a NormalPass added on demand.

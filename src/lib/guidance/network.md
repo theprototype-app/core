@@ -100,3 +100,10 @@ Files: `src/lib/lockControl.js:20` (`peerColor`), `src/lib/networkQuality.js:11`
 - `voiceChat`: spatial PannerNodes, VR push-to-talk, `setMicMode`.
 - Cross-scene presence (`cloudHooks.scenePresence`): see src/lib/guidance/open-core.md, "Cross-scene presence seam".
 - Peer-owned variables (`peervars`): see src/lib/guidance/game.md, "Peer-owned variables and per-player chains".
+
+## A peer's look is presence
+Files: `src/lib/lookPresence.js:87` (`publishLookState`), `src/lib/lookPresence.js:102` (`sendLookState`), `src/lib/lookPresence.js:115` (`dropPeerLook`), `src/lib/peerHandler.svelte.js:82` (look imports), `src/components/Outline.svelte:361` (`$peerLooks`)
+- `src/lib/lookPresence.js` carries a peer's look as presence, in the `campreview` shape: `{camera, mode, overrides:{post,shaders}, look}`.
+- The look is sent on change and in the `getmodulestate` reply, and dropped at both `finalizeDisconnect` sites. A new disconnect path must drop it too.
+- Watching a peer resolves the post chain from that peer's row (`Outline.svelte`).
+- The quality governor still applies on top while watching. Why: the governor is this machine giving up post to hold its frames, which watching must not undo.

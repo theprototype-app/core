@@ -188,3 +188,10 @@ Files: `src/lib/triFrame.js:259` (`normalPlan`), `src/lib/faceEdit.js:6792` (`en
 - The kernel itself: see `src/lib/meshKernel/CLAUDE.md`.
 - faceEdit is a lazy chunk and has boot halves (`faceEditState.js`, `meshGeoApply.js`, `meshSoup.js`, `faceEditLazy.js`): see src/lib/guidance/boot-diet.md, "faceEdit is a lazy chunk".
 - UV writes are geometry edits through `meshgeo`: see src/lib/guidance/uv-editor.md.
+
+## A proportional drag ends in one whole-geometry commit
+Files: `src/lib/meshEdit.js:1836` (`commitFalloffSnapshot`), `src/lib/meshGeoApply.js:430` (`applyMeshGeo`), `src/lib/multiTransform.js:326` (`applyPivotTransform`)
+- In `meshEdit.js` a proportional drag ends in one whole-geometry `meshgeo` commit (`commitFalloffSnapshot`).
+- That commit is applied locally as well as broadcast. Why: `applyMeshGeo` rebuilds the receiver index-expanded while a `/create Plane` is indexed, so both sides must swap together or the sender's next `verts` indices address a layout the peer no longer holds.
+- The selection is re-found by position after the swap, not by index.
+- `applyPivotTransform` covers the falloff for rotate and scale by slerping the rotation and lerping the scale toward identity per vertex.

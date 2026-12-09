@@ -119,3 +119,139 @@ Files: `src/lib/peerVars.js:130` (`peervars` send), `src/lib/flowRuntime.js:315`
 ## Dungeon play
 Files: `src/lib/dungeonPlay.js:24` (`dungeonData`)
 - `dungeonPlay` builds raster collision and spawns from the dungeon module's `userData.play` contract.
+
+## Embed mode: the ?embed=1 boot flag
+Files: `src/lib/playMode.js:129` (`embedMode`), `src/lib/playMode.js:131` (`embedSceneId`), `src/lib/playMode.js:136` (`embedOpenUrl`), `src/components/Menu.svelte:152` (`#editor-chrome`), `src/components/play/EmbedChrome.svelte:94` (`#embed-open-link`)
+- `playMode.js` exports `embedMode`, `embedSceneId` and `embedOpenUrl()`. They come from the additive `?embed=1` boot flag.
+- The flag is read once at module evaluation. Why: that is before the cloud plugin clears the query. Do not read it later.
+- Menu's chrome wrapper is `#editor-chrome`, hidden on `$isLocked || $embedMode`.
+- App.svelte gates the editor windows on `!$embedMode` and drops the dock inset.
+- An embed draws the two things it owns: `#embed-open-link` ("Open in theprototype.app", opens a new tab) and `#embed-play` (a play button shown while not playing, so an Esc inside the frame has a way back in).
+- With the flag absent the app behaves exactly as without the feature.
+- The community Worker's `/e/<id>` frames the app at `/?s=<id>&play=1&embed=1`. There is no separate viewer build; do not add one.
+- Suite `embed-boot` (20 checks).
+
+## What makes a scene a game, and the game chip
+Files: `src/lib/hudDocs.js:98` (`isGameHud`), `src/lib/hudDocs.js:106` (`hudIsGame`), `src/components/hud/GameChip.svelte:27` (`game-chip`), `src/lib/gamePresence.js:380` (`testPlay`), `src/components/hud/HudLayer.svelte:474`
+- `hudDocs.isGameHud(docs)` / `hudIsGame`: a scene is a game when any HUD doc holds a screen with `showWhile` set. A wiring from `hudbutton` to `setgamestate` alone does not count. Why: nothing masquerades as a game without a state-bound screen, and it keeps hudDocs a leaf.
+- Outside Play `HudLayer` hides a game's screens. The HUD editor's preview eye shows them inert and fully click-through. Why: a preview is a picture of the menu, and this stops HUD menus eating editor clicks.
+- `GameChip.svelte` is mounted in App.svelte beside HudLayer, with ids `#game-chip`, `#game-chip-preview` and `#game-chip-test`. It shows the word Game, a middle dot and the current state.
+- Test play is `gamePresence.testPlay()`: reset to the menu, enter Play, the Start screen in front. The play button's right-click row "Test play (start from the menu)" does the same.
+
+## The abandon watch
+Files: `src/lib/gamePresence.js:49` (`ABANDON_MS`)
+- The abandon reset has a host-only writer.
+- Every non-menu state is a round.
+- Solo, leaving resets immediately. With peers the 10 s window stands.
+- Ticks are edge-driven.
+- Leaving a game clears this peer's screen overrides.
+
+## Free-cursor games
+Files: `src/lib/playCursor.js:69` (`playAimNdc`), `src/lib/playCursor.js:54` (`playCursorFree`), `src/lib/playSettings.js:101` (`resolvePlaySettings`), `src/extensions/Grid.svelte:84` (`editor-grid`), `src/lib/helperLayer.js:48` (`helpersInPlay`)
+- `playCursor.js` is a leaf on sceneStore, playSettings and canvasRect. It is the one answer to "where does the player aim": `playAimNdc()` (the cursor in free-cursor play, the crosshair (0,0) otherwise), `playCursorFree()`, `cursorClient()`, `playCursorSetting()`.
+- The setting is `scenePhysics.play.cursor: 'free'`. It is omitted at the 'locked' default, so saves stay byte-identical.
+- A module can publish `userData.play.cursor = 'free'` on its scene-root group instead. resolvePlaySettings merges it field by field.
+- When the cursor is free: PLC never asks for a pointer lock, PlayReticle hides, and playInteract aims and carries along the cursor ray.
+- In free-cursor play playInteract takes only viewport presses. A HUD button, a toast and the close button are not world gestures.
+- The editor grid hides in Play (`extensions/Grid.svelte`, mesh named `editor-grid`). `helpersInPlay` keeps it visible.
+
+## Local game storage
+Files: `src/lib/gameStorage.js:40` (`MODULE_STORAGE_CAP`), `src/lib/sdk/storage.js:33` (`storage`), `src/lib/nodes/families/game.js:283` (`storevalue`), `src/lib/nodes/families/game.js:299` (`storedvalue`), `src/lib/hudActions.js:121` (`savebest`)
+- `gameStorage.js` is a leaf on safeStorage with vitest coverage.
+- `api.storage` offers get, set, remove, keys, clear and bytes. Values are JSON under the key `tp:mod:<moduleId>:<key>`, capped at 256 KB per module.
+- Module storage is local: never replicated, never saved into a scene. It survives disabling or removing the module. `clear()` is the reset.
+- The flow nodes Store Value (op set/max/min/add, on its trigger's stamp edge) and Stored Value read `tp:scene:<scene name or 'untitled'>:<key>`.
+- A Games-tab load leaves the scene unnamed, so every template must use a game-specific key (`towers-best`, `stars-best`, `jam-best-bpm`). Why: otherwise two games' best scores collide under 'untitled'.
+- The hudActions entry "Save best score" is an additive `via` on the press role.
+
+## Console hygiene
+Files: `src/lib/render/mainRenderer.js:31` (`MAIN_SHADOW_MAP`), `src/lib/shallowHistory.js:29` (`pushShallow`), `src/lib/playMode.js:231` (`playMarkerState`), `src/lib/physics.js:318` (rapier warning filter), `tests/e2e/helpers.cjs:413` (`page.__console`)
+- The main canvas uses PCF shadows, `<Canvas shadows={PCFShadowMap}>`. Why: PCFSoft is deprecated in three 0.18x and warns.
+- The play back-marker is a SvelteKit shallow entry: `shallowHistory.js` (`goto('', {shallow})`) plus `playMarkerState()`.
+- rapier-compat's own init warning is filtered for that one call only, by exact prefix, and console.warn is restored in `finally`. Why: the call is inside the frozen dependency.
+- helpers.cjs `page.__console` captures every console message from before the first navigation. Suite `console-hygiene` reads it.
+
+## Grab reach limit
+Files: `src/lib/playReach.js:72` (`carryLimit`), `src/lib/playInteract.js:86` (`playInteractState`), `src/lib/vr/grip.js:781` (`gripTargetOf`), `src/lib/vr/grip.js:873` (`lastGripRefusalDebug`), `src/components/menu/Inspector.svelte:2537` (Limit grab reach)
+- `playReach.js` is a pure leaf with vitest coverage.
+- `play.reach` (metres, omitted when absent) limits Interact and Play grabs to that distance from the player's body. The body is the segment from feet to eye, never the eye alone. Why: a crate at the feet is 1.7 m from the eye.
+- Desktop Play: `playInteractState.mode = 'toofar'` (the crosshair says "Too far, get closer"), the press carries nothing, and a carry is held inside the reach by `carryLimit`.
+- The editor's Interact cursor carry has no body and is not limited.
+- VR: `gripTargetOf` refuses an out-of-reach body (`lastGripRefusalDebug`) and the grip buzzes `fail`.
+- The setting is "Limit grab reach" in the Play section of Configure Scene (alias "Play mode", formerly a block inside Physics).
+- Suite `play-reach-jump` covers reach and the VR jump.
+
+## Jump in VR
+Files: `src/lib/vr/locomotion.js:790` (`vrJumpHeight`), `src/lib/vr/frame.js:329` (`pttByA`), `src/lib/nodes/families/character.js:22` (`jumpHeight`)
+- The Character Controller node's `jumpHeight` jumps on right A while walking in Interact (`vrJumpHeight()`).
+- Otherwise A stays push-to-talk. `pttByA` exists so a switch mid-hold cannot strand the mic.
+- Desktop walk mode always jumps on Space.
+- The capsule stands on dynamic pieces through a query shape: it never shoves them.
+
+## The Towers core module
+Files: `src/modules/towers/module.js:645` (`towerswobble`), `src/modules/towers/module.js:56` (`FRESH_PRESS`), `src/modules/towers/levels.js:21` (`SHAPES`), `scripts/templates/towers.cjs:76` (`block`)
+- `src/modules/towers/` is a core module, following the pong precedent: it may reach core internals through primed dynamic imports. `api.spawn` still does not exist.
+- The module is dormant unless the scene holds the `Towers game` marker.
+- `levels.js` is the pure leaf: 12 levels, stars (win, par pieces, par time), unlock (a star on the level before), the rack layout, the tower measure, the judge, the gust schedule and the outline cells.
+- `module.js` has one authority: the physics initiator, else the lowest peer id. Only the authority deals pieces (as transient duplicates of templates parked on a vault under the floor), judges about 10 times per second, pushes gusts and writes the `tw*` game variables.
+- Every peer derives the rest locally: the HUD words through the `towersinfo` value node wired into HUD Text's format, the moments, and saving stars via `api.storage`.
+- HUD presses carry no presser. So every peer watches the hudbutton stamps and only the authority acts. First sight of a stamp is history, and an `age` above 2.5 s is a joiner's history: neither is a fresh press.
+- Unlocks read the authority's progress.
+- `towerswobble` is a module effect, so the plate is a kinematic body.
+- A module effect's `base` is `{pos, rot: [x,y,z], scale}` as arrays, not THREE objects. Reading `base.rotation` throws every frame into noteFrameFailure, silently.
+- The shell's `api.game.levels`, `setHelp` and `onRestart` are feature-detected.
+- The template def is the arena, the templates, the HUD and a small graph. `block` (Wedge/Arch/Corner/Stairs) and `thumb.dress` (card-only objects) are author-kit fields.
+- Suites `play-reach-jump`, `towers-levels`, `game-towers`.
+
+## A join request is answerable in Play in any scene
+Files: `src/lib/gameShell.js:228` (`shellJoinsOnly`), `src/lib/gameShell.js:215` (`shellMenuAvailable`), `src/lib/gameShell.js:187` (`shellJoinCards`), `src/lib/gameShell.js:451` (`shellMenuItems`), `src/lib/playJoins.js:93` (`admitFromPlay`)
+- In a scene that is not a game `shellMenuAvailable()` is false. Without more, Escape (or losing the pointer lock) ends Play and the in-game card's "Esc to answer" opens nothing. That is the trap this rule closes.
+- Desktop Play (`isLocked`, not VR, no game menu) with a join card waiting for this peer as host (`shellJoinCards()`) offers the pause menu in `GameShellMenu.svelte` as a short one: `shellMenuItems` gives Resume, Join requests (n), Back to editor.
+- `shellJoinsOnly()` stays true while the menu is open. Why: answering the last card must not strand the pointer.
+- Admit and Decline are the existing Join requests page (`admitFromPlay` / `declineFromPlay`). The answer stays the person's press. Admit means viewer under the cloud roles.
+- No role, wire or consent rule changes here. VR keeps its own approve card. A joiner never gets the menu. With nobody waiting Escape leaves Play. Game scenes are unchanged.
+- AI: no. Answering a join request is a consent answer, in the never tier.
+- Trap for tests: the Toasts card is hidden in Play by design, so an in-Play reach row reads the Join requests page, not the toast.
+- Suites: e2e `play-join-answer-reachable` (cloud plugin loaded, optional in battery.json until measured on a runner), neighbours `play-mode-menu`, `game-menus-92-join`, `game-menus-92`, `game-shell`, and vitest `gameMenus`.
+
+## Game modules in VR and on phones
+Files: `src/lib/vr/vrGamePanel.js:293` (`footerLayout`), `src/lib/vr/vrGamePanel.js:95` (`SCALE`), `src/lib/qualityGovernorCore.js:194` (`PHONE_START_LEVEL`), `src/lib/inputRuntime.js:92` (`claimInput`), `src/lib/gameSettings.js:183` (`onLevels`)
+- A game keeps per-hand VR `grabs[]`. Why: with one slot a second hand's grab overwrote it and froze the first block.
+- `footerLayout` and `fitLabel` keep the VR board footer inside a 720-px board.
+- `PHONE_START_LEVEL` is 4. Why: phones are judged heavy like headsets.
+- Board `SCALE` is 2 and `WRIST_RES` is 2, so every canvas panel has at least 1 texel per Quest pixel.
+- `api.claimInput('sticks')` claims both sticks. With it comes the world-pan stick reel (`worldReelStep` in `src/lib/vr/grip.js`): stick Y pushes or pulls a one-grip world, as Edit does an object.
+- `addSetting({onLevels: true})` draws a choice as tabs on the VR Levels page, which lists every level.
+
+## The Levels table and travel
+Files: `src/lib/gameLevels/table.js:68` (`normalizeLevelsTable`), `src/lib/gameLevels/runtime.js:27` (`syncKitLevels`), `src/lib/gameLevels/travel.js:104` (`hopTo`), `src/lib/levels.js:1199` (`registerTravelCarry`)
+- There is one Levels table per game, on the scene-settings singleton (`scenePhysics.levels`), normalized in `gameLevels/table.js`.
+- Table shape: rows `{id,name,scene?,spawn?,goal?}`, `unlock`, `keep` and `loading`.
+- `keep` lists score / inventory / health / `var:<name>`. An empty `keep` means everything carries (the behaviour before the table existed).
+- `gameLevels/runtime.js syncKitLevels` defines `kit.levels` from the table on every peer, so the Kit: Levels nodes, the portals and the agent's `game_setup {levels}` read one list.
+- `travel.js` is the hop: `hopTo` loads the scene under `withLoadingScreen`, then goes to the start object.
+- `registerTravelCarry` (in `src/lib/levels.js`) is the seam that carries only the keep list.
+- Go to level / Next level move everyone. A portal moves only its walker (`solo`; the `selected` listeners stay put).
+- Agent: `ai/levelsTools.js` (`set_levels/set_portal/set_checkpoint/set_loading`, one history batch per call) sits behind the connector's existing `game_setup`. Do not add tool names.
+- Template: `scripts/templates/two-levels.cjs`.
+- Suites: units `levels*`; e2e `levels-progress` (two peers + one player; the cold hop runs at 6x CPU so the bar has steps) and `levels-export` (built app only: serve-build + `E2E_PC=`; it skips without export-manifest.json).
+
+## Portals, checkpoints and saves
+Files: `src/lib/gameLevels/play.js:58` (`show: false` portal), `src/lib/gameLevels/objects.js:148` (`userData.portal`), `src/lib/gameLevels/checkpoints.js:202` (`checkpointsForTest`), `src/lib/gameLevels/save.js:38` (`upgradeSave`), `src/lib/kit/levels.spec.js:22` (`local: true`)
+- Portal and Checkpoint object kinds carry `userData.portal` / `userData.checkpoint` records. They replicate as `objectParameters` and undo as `props`.
+- `play.js` scans them twice a second while `gameFeelActive()` (locked, or `editorMode === 'interact'`), and preloads a portal's scene when the player is near (`preload.js`).
+- A `show:false` portal is hidden in Play only: a local visibility flip restored by a park hook, never saved.
+- A checkpoint's `show` is its reached message, not pad visibility.
+- Checkpoints (`checkpoints.js`) are per player and local. The arrival through a portal counts as one, noted before the transition opens.
+- Back to checkpoint / New game are kit actions marked `local: true` in spec.js: no authority op, and the kitTable invariant skips them.
+- Saves (`save.js`): key `tp:levels-save:<gameId>`, version 1, 256 KB cap. `upgradeSave` drops removed levels (the player goes to the first level) and vars the game no longer keeps.
+- Saves are written only in an export (`exportMode`; test seam `checkpointsForTest({persist})`), but measured in the editor too, so the cap sentence (`saveProblem`) shows in Configure Scene > Levels.
+
+## Level loading screen
+Files: `src/lib/gameLevels/loading.js:30` (`SHOW_AFTER_MS`), `src/lib/gameLevels/loading.js:70` (`packTracker`), `src/lib/gameLevels/loading.js:192` (`coverFirstLoad`), `src/lib/gameLevels/loadingConfig.js`
+- `loading.js` plus the leaf `loadingConfig.js`: five presets, a 150 ms show delay, a 400 ms minimum.
+- Progress comes from the preload bytes, every `sceneLoad` publish and `packTracker`.
+- `sceneLoad` is subscribed, not only polled. Why: a fast build finished inside one 100 ms poll and the bar read 0 then 1.
+- `packTracker` remembers parsed files. Why: loadStates forgets a parsed file.
+- A scene that is preload-ready skips the screen.
+- An export boots on the author's screen (`coverFirstLoad`).

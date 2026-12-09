@@ -122,14 +122,24 @@ async function playEye(page, walker = false) {
 			)
 			.then(() => page.waitForTimeout(1500))
 			.catch(() => {});
-	const eye = await page.evaluate(() => {
-		const s = window.__tp.test.v1;
-		let cam, ctrl;
-		s.playerCam.subscribe((c) => (cam = c))();
-		s.charController?.charControl?.subscribe((v) => (ctrl = v))();
-		cam?.updateWorldMatrix?.(true, false);
-		return { y: cam ? cam.matrixWorld.elements[13] : null, from: ctrl?.sourceNodeId ?? null };
-	});
+	const read = () =>
+		page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			let cam, ctrl;
+			s.playerCam.subscribe((c) => (cam = c))();
+			s.charController?.charControl?.subscribe((v) => (ctrl = v))();
+			cam?.updateWorldMatrix?.(true, false);
+			return { y: cam ? cam.matrixWorld.elements[13] : null, from: ctrl?.sourceNodeId ?? null };
+		});
+	// the player settles (the view eases in, a walker lands): read until two reads half a second apart agree, 12 s at most
+	let eye = await read();
+	for (let i = 0; i < 24; i++) {
+		await page.waitForTimeout(500);
+		const next = await read();
+		const still = eye.y !== null && next.y !== null && Math.abs(next.y - eye.y) < 0.002;
+		eye = next;
+		if (still) break;
+	}
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	await page.waitForTimeout(600);
 	return eye;

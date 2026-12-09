@@ -1,4 +1,5 @@
 <script>
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from '../shared/Lazy.svelte';
 	// 57 — the character tools' lazy HOST: App mounts this one tiny component; each dialog's code
 	// (and the retarget / VRM / rig code behind it) loads only when its store opens it.
@@ -6,11 +7,11 @@
 </script>
 
 {#if $applyClipRequest}
-	<Lazy load={() => import('./ApplyClipDialog.svelte')} />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./ApplyClipDialog.svelte')} />
 {/if}
 {#if $downloadRequest}
-	<Lazy load={() => import('./DownloadDialog.svelte')} />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./DownloadDialog.svelte')} />
 {/if}
 {#if $skeletonTarget}
-	<Lazy load={() => import('./SkeletonWindow.svelte')} />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./SkeletonWindow.svelte')} />
 {/if}

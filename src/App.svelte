@@ -16,7 +16,7 @@
   /** @type {Promise<any> | null} */
   let previewWinLoading = null
   function loadPreviewWin() {
-    previewWinLoading ??= import('./components/editors/FilePreviewWindow.svelte').then(
+    previewWinLoading ??= (import.meta.env.SSR ? notOnServer() : import('./components/editors/FilePreviewWindow.svelte')).then(
       (m) => (FilePreviewWin = m.default),
       (e) => {
         previewWinLoading = null
@@ -43,7 +43,7 @@
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
   import Lazy from './components/shared/Lazy.svelte' // 2.0 EDIT-06: every part that loads on first need
-  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts'
+  import { loadConfirmModal, loadGameShellMenu, notOnServer } from '$lib/lazyParts'
   import { loadCommandPalette, loadModulesManager, loadUnderlayWindow } from '$lib/lazyPartsEditor'
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog'
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
@@ -634,19 +634,19 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <Lazy load={() => import('./components/menu/dialogs/Export3dDialog.svelte')} />
 {/if}
 {#if $publishExportOpen}
-<Lazy load={() => import('./components/menu/dialogs/PublishExportModal.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/menu/dialogs/PublishExportModal.svelte')} />
 {/if}
 <!-- 36-share: Tools ▸ Recording — mounted while open or while a recording runs (its progress bar) -->
 {#if $recordingOpen || $recordingState.status !== 'idle'}
-<Lazy load={() => import('./components/menu/dialogs/RecordingDialog.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/menu/dialogs/RecordingDialog.svelte')} />
 {/if}
 <!-- 98 P2: Photo mode (a path-traced still) — loaded only while open; the tracer is a further chunk -->
 {#if $photoOpen && !$embedMode}
-<Lazy load={() => import('./components/photo/PhotoDialog.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/photo/PhotoDialog.svelte')} />
 {/if}
 <!-- 68 V1: Film mode (the phone as a scene camera's viewfinder) — loaded only while open -->
 {#if $filmOpen && !$embedMode}
-<Lazy load={() => import('./components/film/FilmMode.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/film/FilmMode.svelte')} />
 {/if}
 <DungeonMinimap />
 <StatsOverlay />
@@ -657,7 +657,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 {/if}
 <!-- 47-cc0: the Asset Browser — loaded the first time it opens, so the boot carries none of it -->
 {#if $assetBrowserOpen}
-<Lazy load={() => import('./components/editors/AssetBrowser.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/editors/AssetBrowser.svelte')} />
 {/if}
 <PlayReticle />
 <!-- 38 R8 (NOTES-38 #4): "Playing · Press Esc to stop" — scene-configurable, play-only -->

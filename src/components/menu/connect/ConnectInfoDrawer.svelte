@@ -1,4 +1,5 @@
 <script>
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from '../../shared/Lazy.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { sessionPeople } from '$lib/sessionPeople';
@@ -293,7 +294,7 @@
 					{/each}
 					<!-- 71 AS4: the collapsed failed-invite row (lazy) -->
 					{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}
-						<li class="cxd-toast cxd-live" data-kind="request"><Lazy load={() => import('../FailedInviteJoins.svelte')} inDrawer={true} /></li>
+						<li class="cxd-toast cxd-live" data-kind="request"><Lazy load={import.meta.env.SSR ? notOnServer : () => import('../FailedInviteJoins.svelte')} inDrawer={true} /></li>
 					{/if}
 					{#each pendingOut as w (w[0])}
 						<li class="cxd-toast cxd-live" data-kind="waiting">

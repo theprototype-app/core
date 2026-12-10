@@ -71,9 +71,15 @@ h.run(async () => {
 		const stairs = g.children.find((c) => c.name === 'Stairs');
 		delete stairs.userData.colliderHint;
 		delete stairs.userData.geometryParams;
-		return window.__tp.test.v1.colliderSpec.colliderSpecOf(stairs).kind;
+		// 2.0: the name is never asked (a block without its hint is a box) ...
+		const bare = window.__tp.test.v1.colliderSpec.colliderSpecOf(stairs).kind;
+		// ... a block from before the hint gets it stamped once, where its file is opened (upgrade step U06)
+		const hint = window.__tp.test.v1.formatUpgrades.snapshotColliderHint(stairs, 0);
+		if (hint) stairs.userData.colliderHint = hint;
+		return { bare, kind: window.__tp.test.v1.colliderSpec.colliderSpecOf(stairs).kind };
 	});
-	h.check(legacy === 'hull', `legacy block name infers hull (${legacy})`);
+	h.check(legacy.bare === 'box', `a block without its hint is a box: its name says nothing (${legacy.bare})`);
+	h.check(legacy.kind === 'hull', `legacy block: the upgrade step stamps the hint, it infers hull (${legacy.kind})`);
 
 	// the new cone kind: sane spec dims on a scaled cone (physics desc + viz
 	// wireframe both consume this same spec)

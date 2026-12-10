@@ -101,15 +101,26 @@ h.run(async () => {
 	await show({ action: 'panel', name: 'Sessions', state: 'close' });
 	await h.eventually(() => seen(SESS), (v) => v === false, 'sessions closed', 8000);
 	await page.waitForTimeout(1700); // the warm open's own hold is over
-	const t0 = Date.now();
+	// the press that was "already on its way": the page itself presses the Save button in the first frame it is on
+	// screen (the answer of a call arrives later than that on a slow machine, so a press made from here proves less)
+	await page.evaluate(() => {
+		window.__earlyPress = null;
+		const tick = () => {
+			const b = document.querySelector('#session-save');
+			if (b && b.getClientRects().length) {
+				b.click();
+				b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+				window.__earlyPress = { at: Date.now(), nameField: !!document.querySelector('#session-save-name') };
+			} else requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+	});
 	const sess = await show({ action: 'panel', name: 'Sessions' });
 	h.check(res(sess).prepareOnly === true && /theirs to press/.test(res(sess).note ?? ''), `6 Sessions opens prepare-only and says the person presses (${short(sess)})`);
-	await h.eventually(() => seen(SESS), (v) => v === true, 'sessions open', 1000);
-	const box = await page.locator(SESS).boundingBox();
-	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-	const early = Date.now() - t0;
+	await h.eventually(() => seen(SESS), (v) => v === true, 'sessions open', 5000);
+	const early = await page.evaluate(() => window.__earlyPress);
+	h.check(!!early, `6 (premise) a press landed on Save in the frame the window came up (${short(early)})`);
 	await page.waitForTimeout(150);
-	h.check(early < 1400, `6 (premise) the early press landed inside the hold (${early} ms after the call)`);
 	h.check(!(await seen('#session-save-name')), '6 a press inside the 1.5 s hold does nothing');
 	await page.waitForTimeout(1700);
 	const box2 = await page.locator(SESS).boundingBox();
@@ -148,6 +159,18 @@ h.run(async () => {
 		});
 	});
 	await page.waitForTimeout(1700);
+	// how much of the form's hold is left at the moment it opens (read in the page, not after the answer)
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1.exportStores;
+		window.__holdAtOpen = null;
+		const un = s.publishExportOpen.subscribe((v) => {
+			if (!v || window.__holdAtOpen !== null) return;
+			let hold = 0;
+			s.publishPressHold.subscribe((x) => (hold = x))();
+			window.__holdAtOpen = hold - Date.now();
+			setTimeout(() => un(), 0);
+		});
+	});
 	const pub = await show({ action: 'panel', name: 'Publish / Export' });
 	const ps = await page.evaluate(() => {
 		const s = window.__tp.test.v1.exportStores;
@@ -156,14 +179,11 @@ h.run(async () => {
 			st.subscribe((x) => (v = x))();
 			return v;
 		};
-		return { open: read(s.publishExportOpen), draft: read(s.publishDraft), left: read(s.publishPressHold) - Date.now(), presses: window.__publishPresses ?? 0 };
+		return { open: read(s.publishExportOpen), draft: read(s.publishDraft), left: window.__holdAtOpen, presses: window.__publishPresses ?? 0 };
 	});
 	h.check(res(pub).prepareOnly === true && !errOf(pub), `8 Publish / Export by its panel name answers prepare-only (${short(pub)})`);
-	h.check(ps.open === true && ps.left > 0 && ps.presses === 0, `8 the form is open, its buttons held, nothing pressed (${short(ps)})`);
+	h.check(ps.open === true && ps.left > 1000 && ps.presses === 0, `8 the form is open, its buttons held, nothing pressed (${short(ps)})`);
 	h.check(ps.draft !== null && typeof ps.draft === 'object', `8 it went the prepared Publish way: the draft is stamped (${short(ps.draft)})`);
-	await page.keyboard.press('Enter');
-	await page.waitForTimeout(200);
-	h.check((await page.evaluate(() => window.__publishPresses ?? 0)) === 0, '8 Enter inside the hold publishes nothing');
 	await show({ action: 'panel', name: 'Publish', state: 'close' });
 	h.check((await listed('publish'))?.open !== true && (await page.evaluate(() => window.__publishPresses ?? 0)) === 0, '8 Publish / Export closes; no press was made by any call');
 

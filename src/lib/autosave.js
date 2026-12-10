@@ -44,7 +44,7 @@ import { peers, showToast, showInfoToast, dismissToastById } from '../stores/app
 import { isMultiMaterial, serializeMeshWithGroups } from './materialsHandler';
 import { lightsSnapshot, restoreLights, withoutPunctualLights } from './lightSnapshot';
 import { idbGet, idbPut, idbDelete } from './idb';
-import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
+import { SESSION_FORMAT, SESSION_FORMAT_MINOR, payloadMinor, upgradeSnapshotFields, snapshotColliderHint } from './format/upgrades.js';
 import { APP_VERSION } from './version.js';
 // 27-B: recovery paths report through the diagnostics ring instead of console.log,
 // so a user can hand over what happened (hardening audit H4). A zero-import leaf.
@@ -704,6 +704,8 @@ async function applyRestore(snapshot, offer = null) {
 	const job = beginLoad('your last session', snapshot?.objects ?? 0, { phase: 'reading', verb: 'Restoring' });
 	/** @type {Promise<any>[]} */
 	const refills = [];
+	// 2.0: the side fields as the upgrade steps leave them (a snapshot from an older build says less: format/upgrades.js)
+	const sideFields = upgradeSnapshotFields(snapshot);
 	try {
 		// 36 L2: the saved view first, before any object exists (startView.js)
 		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(snapshot.physics) });
@@ -746,7 +748,11 @@ async function applyRestore(snapshot, offer = null) {
 			// flows/annotations are keyed by them, and the re-broadcast below then
 			// carries the same uuids to peers
 			stripEditOverlays(container); // a wireframe an older build baked into the snapshot
+			const savedMinor = payloadMinor(snapshot);
 			container.traverse((/** @type {any} */ child) => {
+				// 2.0 (step U06): a snapshot from before the step gets its building blocks' collider hint here
+				const hint = snapshotColliderHint(child, savedMinor);
+				if (hint) (child.userData ??= {}).colliderHint = hint;
 				if (!child.userData || !('__uuid' in child.userData)) return;
 				// a stamp that is not a usable id is dropped: the object keeps the loader's fresh id
 				const saved = savedUuid(child.userData.__uuid);
@@ -817,7 +823,7 @@ async function applyRestore(snapshot, offer = null) {
 		// twin the GLTF export wrote — and authored tracks from the snapshot
 		await animatedImportsRestore(snapshot.animated ?? [], true, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
-		animationsRestore(snapshot.animations ?? {});
+		animationsRestore(sideFields.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(snapshot.nodeDefs, true);
 		if (snapshot.graphs && typeof snapshot.graphs === 'object') {
@@ -832,7 +838,7 @@ async function applyRestore(snapshot, offer = null) {
 		// A6.1: and so do the sky and the gravity (absent = the scene's default, which
 		// is what an older snapshot without these fields means)
 		// (the environment was restored before the objects — see the build loop)
-		scenePhysicsRestore(snapshot.physics, true);
+		scenePhysicsRestore(sideFields.physics, true);
 		embedRestore(snapshot.embed);
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely

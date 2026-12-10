@@ -174,9 +174,11 @@ h.run(async () => {
 		'sp.scenePhysicsRestore(sp.DEFAULT_SCENE_PHYSICS);' + 'return sp.scenePhysicsSnapshot()'
 	);
 	// 197-int (owner ruling, read old, write new): a scene that never said where its walker's feet stand keeps the old
-	// eye height, and the file now says so: the snapshot is the defaults plus play.feet 'capsule', nothing else
+	// eye height, and the file now says so: the snapshot is the defaults plus play.feet 'capsule', nothing else.
+	// 2.0 (upgrade step U05): play.walker is always written too; a block that does not say is on (a FILE that does not
+	// say is opened with walker: false, suite scene-steps)
 	h.check(
-		noKey !== null && noKey.play?.feet === 'capsule' && JSON.stringify(Object.keys(noKey.play)) === JSON.stringify(['interaction', 'grounded', 'simOnPlay', 'feet']),
+		noKey !== null && noKey.play?.feet === 'capsule' && noKey.play?.walker === true && JSON.stringify(Object.keys(noKey.play)) === JSON.stringify(['interaction', 'grounded', 'simOnPlay', 'walker', 'feet']),
 		`5.1 a DEFAULT scene snapshots to the defaults with its old eye height written out (play ${JSON.stringify(noKey?.play ?? null)})`
 	);
 

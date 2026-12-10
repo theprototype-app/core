@@ -3,6 +3,8 @@
 // the host we joined, or a peer we asked to join. Anybody else speaks only for itself: its own row (name,
 // picture, look, kind) and its own goodbye.
 
+import { wireMap, wireRow } from './wire/registry.js';
+
 /**
  * @param {any} row
  * @param {{from: string, speaksForSession: boolean}} ctx
@@ -49,24 +51,8 @@ export function acceptsGoneReport(peerId, { from, speaksForSession }) {
  * mesh still knows it by the old one.)
  * @type {Record<string, string>}
  */
-export const SELF_SPOKEN = {
-	sent: 'sender',
-	info: 'sender',
-	camera: 'peerId',
-	specator: 'peerId',
-	cameraSettings: 'peerId',
-	vrhands: 'peerId',
-	handmodel: 'peerId',
-	peervars: 'peerId',
-	atscene: 'peerId',
-	playmode: 'peerId',
-	colocated: 'peerId',
-	campreview: 'peerId',
-	lookstate: 'peerId'
-};
+export const SELF_SPOKEN = wireMap('sender');
 
-/** the requests that are not `get…`: the clock handshake (its samples are filed under `sender`) */
-const CLOCK_TYPES = new Set(['clockping', 'clockpong']);
 
 /**
  * 80a K12: requests (`get…`) and the clock handshake name the asker in `sender`, and the answer goes there. Every
@@ -75,7 +61,10 @@ const CLOCK_TYPES = new Set(['clockping', 'clockpong']);
  * @param {string} type
  */
 export function repliesToSender(type) {
-	return CLOCK_TYPES.has(type) || /^get[a-z]{2,}$/.test(type);
+	// a registered type says so in its row (`ask`: the `get…` pulls and the clock handshake, whose samples are filed
+	// under `sender`); a `get…` this build does not know is a newer peer's request and is read the same way
+	const row = wireRow(type);
+	return row ? !!row.ask : /^get[a-z]{2,}$/.test(type);
 }
 
 /**

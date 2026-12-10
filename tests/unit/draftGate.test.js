@@ -2,6 +2,7 @@
 // 80a D1: the one outbound gate for drafts. The type list is GENERATED from the three registries a
 // message type has to appear in to mean anything (the receive dispatcher's branches, the shape table
 // and ROOM_SCOPED), so a type added later is covered without anyone remembering this file.
+import { wireSet, wireTypes } from '$lib/wire/registry.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { scrubDrafts, draftMentions } from '../../src/lib/draftGateCore.js';
@@ -13,15 +14,13 @@ const S = 'shared-1111-uuid';
 const isDraft = (u) => u === D || u === D2;
 
 const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-// ROOM_SCOPED read from its source (peerScenes.js pulls the whole scene stack into a unit run)
-const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
-const roomBlock = scenesSrc.slice(scenesSrc.indexOf('export const ROOM_SCOPED = new Set(['));
-const ROOM_SCOPED = [...roomBlock.slice(0, roomBlock.indexOf(']);')).replace(/\/\/.*$/gm, '').matchAll(/'([a-zA-Z0-9_]+)'/g)].map((m) => m[1]);
+// ROOM_SCOPED is the registry's `room` column (peerScenes.js pulls the whole scene stack into a unit run)
+const ROOM_SCOPED = [...wireSet('room')];
 
 /** every `type` the dispatcher, the shape table or ROOM_SCOPED knows */
 function registryTypes() {
 	const types = new Set();
-	for (const m of peerSrc.matchAll(/data\.type\s*===?\s*'([a-zA-Z0-9_]+)'/g)) types.add(m[1]);
+	for (const k of wireTypes((row) => row.layer !== 'gone' && !row.rejoinProof)) types.add(k); // what the dispatcher and the protocol gate read
 	for (const k of Object.keys(VALIDATORS)) types.add(k);
 	for (const k of ROOM_SCOPED) types.add(k);
 	return [...types].sort();

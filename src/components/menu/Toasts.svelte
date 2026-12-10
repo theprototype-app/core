@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 import Lazy from '../shared/Lazy.svelte';
 import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the parked auto-quality card
 	import Icon from '../ui/Icon.svelte';
@@ -573,7 +574,7 @@ style="z-index: var(--z-toast); pointer-events: none;"
 </div>
 {/each}
 <!-- 71 AS4: invite dials whose proof failed — ONE row, never a card (lazy) -->
-{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}<Lazy load={() => import('./FailedInviteJoins.svelte')} />{/if}
+{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./FailedInviteJoins.svelte')} />{/if}
 <!-- 15-P: a rush of joiners folds like any other burst — the drawer lists them all -->
 {#if $pendingApprovals.length > MAX_REQUESTS}
 <div class="my-1 text-center">

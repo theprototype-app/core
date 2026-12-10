@@ -356,6 +356,9 @@ function hiddenWhy(st) {
 	return '';
 }
 
+/** 2.0 EDIT-07: a prepare-only window: the AI opens it, the person presses @param {string} id */
+const prepareNote = (id) => (SHOW_PANELS[id]?.prepare ? 'You opened it for the person: every button inside it is theirs to press. Say what you checked and what they should press.' : '');
+
 /** @param {string} id */
 const readOnlyNote = (id) => (SHOW_PANELS[id]?.readOnly ? { readOnly: true, note: 'A read-only panel: it shows figures; it changes nothing in the scene.' } : {});
 
@@ -385,10 +388,10 @@ async function targetAction(tid, state, by) {
  * when it closes, and watching someone else's view holds the same snapshot.
  * @returns {Promise<{error: string, extra: any} | null>}
  */
-async function panelsNotNow() {
+async function panelsNotNow(ownDialog = false) {
 	if (get(isLocked) === true) return { error: 'the person is playing: panels belong to Edit, and Play hides them. Nothing was opened. Ask them to press Esc to go back to Edit, then call again', extra: { refused: true, playing: true } };
 	const { anyModalOpen } = await import('../../stores/appStore');
-	if (get(anyModalOpen)) return { error: 'a dialog is open on the person\'s screen (Settings, Sessions, Modules, ...): it puts the panels back as they were when it closes. Ask them to close it first', extra: { busy: true, retryAfter: 5 } };
+	if (!ownDialog && get(anyModalOpen)) return { error: 'a dialog is open on the person\'s screen (Settings, Sessions, Modules, ...): it puts the panels back as they were when it closes. Ask them to close it first', extra: { busy: true, retryAfter: 5 } };
 	if (get(specatorMode)) return { error: 'the person is watching someone else\'s view: their panels come back when they press Exit', extra: { refused: true } };
 	return null;
 }
@@ -442,6 +445,13 @@ async function customPanelAction(p, args, by) {
 	return { panel: label, custom: true, state: 'open', front: true, values: now?.values ?? {}, ...(done.length ? { done } : {}) };
 }
 
+/** is the panel this call names a dialog window that is open now @param {any} args @returns {Promise<boolean>} */
+async function ownDialogOpen(args) {
+	const core = await import('./panelsCore.js');
+	const dlg = core.PANEL_BY_ID[core.panelOf(String(args?.name ?? args?.panel ?? '')) ?? ''];
+	return dlg?.via === 'dialog' && !!(await (await import('./panels.js')).readPanel(dlg.id))?.open;
+}
+
 /** @param {any} args @param {string} by */
 async function panelAction(args, by) {
 	const core = await import('./panelsCore.js');
@@ -456,7 +466,9 @@ async function panelAction(args, by) {
 		const e = core.unknownPanelError(asked);
 		return fail(e.error, { valid: e.valid, blocked: e.blocked });
 	}
-	const notNow = await panelsNotNow();
+	// 2.0 EDIT-07: a dialog window that is open IS the dialog on the screen: closing it (or asking for it again) is
+	// not a panel change behind a dialog. Every other call waits for the person to close what they are in.
+	const notNow = await panelsNotNow(await ownDialogOpen(args));
 	if (notNow) return fail(notNow.error, notNow.extra);
 	// a `to` without a state opens it (when closed) and puts it there: the open path below moves it too
 	const state = String(args.state ?? 'open');
@@ -468,6 +480,23 @@ async function panelAction(args, by) {
 	const P = await import('./panels.js');
 	const STATES = ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout'];
 	if (!STATES.includes(state)) return fail('state: ' + STATES.join(', '));
+	// 2.0 EDIT-07: a dialog over the app opens and closes; it has no dock tab, no place to move to, no panes
+	if (p.via === 'dialog') {
+		if (!['open', 'close', 'focus', 'toggle'].includes(state) || args.to !== undefined || args.pane !== undefined)
+			return fail(label + ' is a dialog over the app: it opens and closes (state: open, close, focus, toggle). It does not dock, move, maximize or pop out.');
+		const whyNot = state === 'close' ? '' : await P.dialogWhyNot(p);
+		if (whyNot) return fail(whyNot + '. Nothing was opened.');
+		const opening = state !== 'close' && !(await P.readPanel(id))?.open;
+		// Publish / Export has ONE prepared path (102b: the stamped draft, the form's press hold, its own not-now rules)
+		if (id === 'publish' && opening) {
+			const M = await import('./showMore.js');
+			const pctx = { by, fail, line, push, inVR };
+			return (await M.publishNotNow({}, pctx)) ?? { panel: label, prepareOnly: true, ...(await M.publishAction({}, pctx)) };
+		}
+		// a prepare-only window never opens over a dialog the person is already in
+		if (p.tier === 'prepare' && opening && get((await import('../../stores/appStore')).anyModalOpen))
+			return fail('a dialog is open on the person\'s screen: ask them to close it first. Nothing was opened.', { busy: true, retryAfter: 5 });
+	}
 	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click
 	if ((p.via === 'inspector' || p.via === 'scene') && (args.section !== undefined || args.filter !== undefined))
 		return L1M.inspectorAction(p, args, layoutCtx(by));
@@ -608,7 +637,7 @@ async function panelAction(args, by) {
 	if (changed) line(by + (was ? ' brought ' + label + ' forward' : ' opened ' + label));
 	const why = st.visible ? '' : hiddenWhy(st);
 	const ro = readOnlyNote(id);
-	const notes = [ro.note, behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
+	const notes = [ro.note, prepareNote(id), behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
 	return {
 		panel: label,
 		...sameAs,
@@ -616,6 +645,7 @@ async function panelAction(args, by) {
 		changed,
 		...st,
 		...(ro.readOnly ? { readOnly: true } : {}),
+		...(SHOW_PANELS[id]?.prepare ? { prepareOnly: true } : {}),
 		...(notes.length ? { note: notes.join(' ') } : {})
 	};
 }
@@ -1059,7 +1089,7 @@ async function showToolInner(a, ctx, by) {
 	}
 	// 107-panels: nobody is asked about a panel change that cannot happen now (Play, a dialog, spectating)
 	if (raw === 'panel' || raw === 'layout' || raw === 'arrange' || MORE_KIND[raw]) {
-		const notNow = await panelsNotNow();
+		const notNow = await panelsNotNow(raw === 'panel' && (await ownDialogOpen(a)));
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")

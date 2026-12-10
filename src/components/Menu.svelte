@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
 	import Lazy from './shared/Lazy.svelte';
 	import Chat from './menu/chat/Chat.svelte';
 	import AiAssistant from './menu/AiAssistant.svelte';
@@ -58,7 +59,7 @@
 	let menuModalsPending: Promise<any> | null = null;
 	function loadMenuModals(): Promise<any> {
 		if (MenuModals) return Promise.resolve(MenuModals);
-		menuModalsPending ??= import('./menu/dialogs/MenuModals.svelte').then(
+		menuModalsPending ??= (import.meta.env.SSR ? notOnServer() : import('./menu/dialogs/MenuModals.svelte')).then(
 			(m) => (MenuModals = m.default),
 			(err) => {
 				menuModalsPending = null;
@@ -166,10 +167,10 @@
 <!-- 103 H11: the Preview pill (Preview + the judged devices' budget + the menu) at the top right of the free
      viewport; never on a phone (folded: the phone shell; unfolded: its own toolbar) — they get the drawer -->
 {#if !$phoneShell && !$unfoldedPhone}
-	<Lazy load={() => import('./preview/PreviewPill.svelte')} />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewPill.svelte')} />
 {/if}
 {#if $previewDrawerOpen}
-	<Lazy load={() => import('./preview/PreviewDrawer.svelte')} />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewDrawer.svelte')} />
 {/if}
 <!-- 70 W2: in a pop-out window the Inspector is unmounted here (one panel, one place) -->
 {#if !$panelAway.inspector}<Inspector />{#if $inspectorDual}<Inspector pane="scene" />{/if}{/if}<!-- uir-polish E5: Configure Scene in its own column -->

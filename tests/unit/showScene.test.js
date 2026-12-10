@@ -10,7 +10,7 @@ const tool = (name) => PERSON_AI_TOOLS.find((t) => t.function.name === name)?.fu
 
 describe('show: panels', () => {
 	it('the allow-list is the registry (107-panels), by their names and the words people use', () => {
-		expect(Object.values(SHOW_PANELS).map((p) => p.label)).toEqual(['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics', 'Free assets', 'Preview', 'Debugger', 'Chat', 'Assistant']);
+		expect(Object.values(SHOW_PANELS).map((p) => p.label)).toEqual(['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics', 'Free assets', 'Preview', 'Debugger', 'Chat', 'Assistant', 'Notes', 'Layouts', 'Film mode', 'Photo', 'Layers', 'Checkpoints', 'Templates', 'Modules', 'Sessions', 'Storage', 'Publish / Export']); // 2.0 EDIT-07: + the dialogs
 		expect(panelOf('Explorer')).toBe('explorer');
 		expect(panelOf('the Library')).toBe('explorer');
 		expect(panelOf('library')).toBe('explorer');
@@ -23,8 +23,10 @@ describe('show: panels', () => {
 		expect(panelOf('UV editor')).toBe('uv');
 		expect(panelOf('Animation')).toBe('animation');
 	});
-	it('rule 2: sign-in, account, consent, publish, connected apps, payment and settings are denied', () => {
-		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Publish', 'Connected apps', 'Connect Claude', 'Connect AI', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Export']) expect(deniedPanel(n)).toBe(true);
+	it('rule 2: sign-in, account, consent, sharing a moment, connected apps, payment and settings are denied', () => {
+		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Share a moment', 'Connected apps', 'Connect Claude', 'Connect AI', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Invite']) expect(deniedPanel(n)).toBe(true);
+		// 2.0 EDIT-07 (owner Q10): Publish / Export is prepare-only (opened through the Publish path), no longer denied
+		for (const n of ['Publish', 'Export']) expect(deniedPanel(n)).toBe(false);
 		for (const n of ['Explorer', 'Objects', 'Inspector', 'Flow editor', 'Code', 'Timeline', 'Assets', 'Preview', 'Chat', 'Profiler', 'Statistics']) expect(deniedPanel(n)).toBe(false);
 	});
 	it('rule 7: 6 a minute, one camera move per 2 s', () => {

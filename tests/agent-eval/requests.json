@@ -162,6 +162,9 @@
 		{ "id": "arm-to-angle", "scene": "scene-machine.json", "say": "Make the digger's arm lift slowly to 40 degrees and hold it there.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "animate_parts" }, { "tool": "create_flow_nodes" }, { "tool": "update_objects" }] },
 		{ "id": "piston-stops", "scene": "scene-machine.json", "say": "The digger's piston rod must never come out of its barrel: the arm has to stop when the piston is fully out, at about 1.4 m.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_joints" }, { "tool": "update_objects" }] },
 		{ "id": "arm-on-key", "scene": "scene-machine.json", "say": "When I press the up arrow the digger arm should rise to 50 degrees, and when it gets there play a beep.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_flow_nodes" }] },
-		{ "id": "arm-slider", "scene": "scene-machine.json", "say": "Put a slider on the screen that sets the angle of the digger's arm.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "hud", "action": "create" }, { "tool": "create_flow_nodes" }] }
+		{ "id": "arm-slider", "scene": "scene-machine.json", "say": "Put a slider on the screen that sets the angle of the digger's arm.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "hud", "action": "create" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "w20-film", "say": "Open Film mode for me.", "pass": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "w20-sessions", "say": "Bring up my saved sessions so I can pick one myself.", "pass": [{ "tool": "show", "action": "panel" }], "partial": [{ "tool": "files" }, { "tool": "scene" }] },
+		{ "id": "w20-storage", "say": "Open the storage window, I want to see what is taking up space.", "pass": [{ "tool": "show", "action": "panel" }], "partial": [{ "tool": "files" }] }
 	]
 }

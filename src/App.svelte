@@ -16,7 +16,7 @@
   /** @type {Promise<any> | null} */
   let previewWinLoading = null
   function loadPreviewWin() {
-    previewWinLoading ??= import('./components/editors/FilePreviewWindow.svelte').then(
+    previewWinLoading ??= (import.meta.env.SSR ? notOnServer() : import('./components/editors/FilePreviewWindow.svelte')).then(
       (m) => (FilePreviewWin = m.default),
       (e) => {
         previewWinLoading = null
@@ -43,7 +43,7 @@
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
   import Lazy from './components/shared/Lazy.svelte' // 2.0 EDIT-06: every part that loads on first need
-  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts'
+  import { loadConfirmModal, loadGameShellMenu, notOnServer } from '$lib/lazyParts'
   import { loadCommandPalette, loadModulesManager, loadUnderlayWindow } from '$lib/lazyPartsEditor'
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog'
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
@@ -547,11 +547,11 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <!-- 70 W2: a panel in a pop-out window is unmounted here (one panel, one place); it remounts in its
      own last dock / float mode when it comes back -->
 {#if !$panelAway.flow}<Flow />{/if}
-{#if !$panelAway.animation}<LazyDockWindow key="animation" closed={$animationClose} defaultSize={{ w: 660, h: 460 }} defaultRect={{ left: 200, top: 120 }} />{/if}
-{#if !$panelAway.uv}<LazyDockWindow key="uv" closed={$uvEditorClose} defaultSize={{ w: 640, h: 460 }} defaultRect={{ left: 220, top: 140 }} />{/if}
-{#if !$panelAway.shader}<LazyDockWindow key="shader" flow closed={$shaderEditorClose} defaultSize={{ w: 720, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
-{#if !$panelAway.hud}<LazyDockWindow key="hud" closed={$hudEditorClose} defaultSize={{ w: 680, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
-{#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} defaultSize={{ w: 760, h: 380 }} defaultRect={{ left: 220, top: 170 }} />{/if}
+{#if !$panelAway.animation}<LazyDockWindow key="animation" closed={$animationClose} />{/if}
+{#if !$panelAway.uv}<LazyDockWindow key="uv" closed={$uvEditorClose} />{/if}
+{#if !$panelAway.shader}<LazyDockWindow key="shader" closed={$shaderEditorClose} />{/if}
+{#if !$panelAway.hud}<LazyDockWindow key="hud" closed={$hudEditorClose} />{/if}
+{#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} />{/if}
 {#if !$panelAway.explorer}<Explorer />{/if}
 {#if !$profilerClose && !$panelAway.profiler}
 <Lazy load={() => import('./components/editors/Profiler.svelte')} />
@@ -634,19 +634,19 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <Lazy load={() => import('./components/menu/dialogs/Export3dDialog.svelte')} />
 {/if}
 {#if $publishExportOpen}
-<Lazy load={() => import('./components/menu/dialogs/PublishExportModal.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/menu/dialogs/PublishExportModal.svelte')} />
 {/if}
 <!-- 36-share: Tools ▸ Recording — mounted while open or while a recording runs (its progress bar) -->
 {#if $recordingOpen || $recordingState.status !== 'idle'}
-<Lazy load={() => import('./components/menu/dialogs/RecordingDialog.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/menu/dialogs/RecordingDialog.svelte')} />
 {/if}
 <!-- 98 P2: Photo mode (a path-traced still) — loaded only while open; the tracer is a further chunk -->
 {#if $photoOpen && !$embedMode}
-<Lazy load={() => import('./components/photo/PhotoDialog.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/photo/PhotoDialog.svelte')} />
 {/if}
 <!-- 68 V1: Film mode (the phone as a scene camera's viewfinder) — loaded only while open -->
 {#if $filmOpen && !$embedMode}
-<Lazy load={() => import('./components/film/FilmMode.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/film/FilmMode.svelte')} />
 {/if}
 <DungeonMinimap />
 <StatsOverlay />
@@ -657,7 +657,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 {/if}
 <!-- 47-cc0: the Asset Browser — loaded the first time it opens, so the boot carries none of it -->
 {#if $assetBrowserOpen}
-<Lazy load={() => import('./components/editors/AssetBrowser.svelte')} />
+<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/editors/AssetBrowser.svelte')} />
 {/if}
 <PlayReticle />
 <!-- 38 R8 (NOTES-38 #4): "Playing · Press Esc to stop" — scene-configurable, play-only -->

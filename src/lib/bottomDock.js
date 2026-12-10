@@ -4,6 +4,7 @@ import { onLayoutRestore } from './uiLayoutsCore';
 import { safeStorage } from './safeStorage';
 import { scaledPx } from './uiScale'; // 53 A1: the dock's default + minimum height follow the UI scale
 import { phoneShell } from './ui/phoneShell.js';
+import { WINDOWS, PHONE_TABS, keysWith } from './windows/windowTable.js'; // 2.0 EDIT-07: the families, titles and icons are the window table's
 
 // Bottom dock: the dock shows exactly ONE panel at a time, and every panel that is
 // docked+open is a notebook TAB in it — the Flow family (Node editor / Flow Code /
@@ -17,9 +18,9 @@ import { phoneShell } from './ui/phoneShell.js';
 // so drawers/edge-docked windows sit above it.
 // This module imports NO app stores — it is dock bookkeeping and nothing else.
 
-export const FLOW_FAMILY = ['flow', 'flowcode', 'animation', 'uv', 'shader', 'hud', 'timeline'];
+export const FLOW_FAMILY = keysWith((w) => w.dock === 'flow'); // flow, flowcode, animation, uv, shader, hud, timeline
 /** every panel that can be a dock tab, in strip order (Node editor first) */
-export const DOCK_FAMILY = [...FLOW_FAMILY, 'explorer', 'profiler', 'code'];
+export const DOCK_FAMILY = keysWith((w) => w.dock); // the flow family, then explorer, profiler, code
 /**
  * 41b H1 — the PHONE's content tabs. On a phone the content panels that are side drawers or
  * floating windows on a wider screen (the Inspector as Properties / Configure Scene, the Objects
@@ -36,7 +37,7 @@ export const DOCK_FAMILY = [...FLOW_FAMILY, 'explorer', 'profiler', 'code'];
 // 78 PL23 (owner bug G19, option a): Chat, the AI assistant and Free assets too — on a fold they became floating
 // sheets piled over the bar (they were docked a moment before); they are phone dock tabs now, and take their
 // wider-screen place back on the unfold (bottom dock, a sidebar column or floating: their own mode, untouched)
-export const PHONE_DOCK_TABS = ['properties', 'objects', 'notes', 'layouts', 'scene', 'stats', 'chat', 'assets']; // uir-chat: the AI assistant is Chat's Assistant tab
+export const PHONE_DOCK_TABS = PHONE_TABS; // properties, objects, notes, layouts, scene, stats, chat, assets // uir-chat: the AI assistant is Chat's Assistant tab
 /**
  * 42 I6 — floating windows that have NO docked layout of their own (no `docked` flag, no
  * second render branch) and still dock as tabs on a wider screen: the dock frame HOSTS their
@@ -46,7 +47,7 @@ export const PHONE_DOCK_TABS = ['properties', 'objects', 'notes', 'layouts', 'sc
  * (file/model previews, the text viewer), What's new and the tool palettes keep floating.
  */
 // uir-timeline: 'meshGen' = the Generate window (prompt, jobs, history)
-export const HOSTED_DOCK_TABS = ['objects', 'stats', 'chat', 'assets', 'preview', 'meshGen']; // uir-chat: Chat + AI = one window
+export const HOSTED_DOCK_TABS = keysWith((w) => w.hosted); // objects, stats, chat, assets, preview, meshGen // uir-chat: Chat + AI = one window
 /** every key the strip can hold (the tab order may name any of them) */
 export const DOCK_KEYS = [...new Set([...DOCK_FAMILY, ...PHONE_DOCK_TABS, ...HOSTED_DOCK_TABS])];
 /**
@@ -60,11 +61,13 @@ export const FLOAT_DOCKABLE = [...DOCK_FAMILY, ...HOSTED_DOCK_TABS];
 export function canDockFloating(key) {
 	return FLOAT_DOCKABLE.includes(key);
 }
+/** the rows the dock names: its own views, the phone tabs, the hosted windows and the keys old layouts hold @param {import('./windows/windowTable.js').WindowRow} w */
+const inDock = (w) => !!(w.dock || w.phone || w.hosted || w.legacy);
 /** @type {Record<string, string>} */
-export const DOCK_TITLES = { flow: 'Node editor', flowcode: 'Flow Code', animation: 'Animation', uv: 'UV editor', shader: 'Shader editor', hud: 'HUD editor', timeline: 'Timeline', explorer: 'Explorer', profiler: 'Profiler', code: 'Code', imageEditor: 'Image editor', properties: 'Properties', objects: 'Objects', notes: 'Notes', layouts: 'Layouts', scene: 'Configure Scene', stats: 'Statistics', chat: 'Chat', aiAssistant: 'AI assistant', assets: 'Free assets', preview: 'Preview', meshGen: 'Generate 3D' };
+export const DOCK_TITLES = Object.fromEntries(WINDOWS.filter(inDock).map((w) => [w.key, w.title]));
 /** 38 NOTES-38 #23: the view icon each dock tab shows before its name (ui/Icon names) */
 /** @type {Record<string, string>} */
-export const DOCK_ICONS = { flow: 'workflow', flowcode: 'code', animation: 'clapperboard', uv: 'grid-3x3', shader: 'sparkles', hud: 'app-window', timeline: 'video', explorer: 'folder-open', profiler: 'activity', code: 'code', imageEditor: 'image', properties: 'sliders-horizontal', objects: 'list', notes: 'sticky-note', layouts: 'panels-top-left', scene: 'sun', stats: 'gauge', chat: 'message-square', aiAssistant: 'sparkles', assets: 'package-open', preview: 'eye', meshGen: 'wand-sparkles' };
+export const DOCK_ICONS = Object.fromEntries(WINDOWS.filter(inDock).map((w) => [w.key, w.icon]));
 
 const ls = typeof localStorage !== 'undefined' ? localStorage : null;
 

@@ -57,6 +57,9 @@ function rowValues(p) {
 	return (p.values ?? []).map((v) => v.replace(/_/g, ' ')).join(', ');
 }
 
+/** a row's default, in the words rowValues uses @param {import('../src/lib/ai/prefsCore.js').Pref} p */
+const rowDefault = (p) => (p.type === 'bool' ? (p.default ? 'on' : 'off') : String(p.default).replace(/_/g, ' '));
+
 /** everything the page says that comes from code; the test renders a changed copy of it (the counterfactual) */
 export function aiCanDoData() {
 	for (const f of FREE_SHOW) if (!isFreeShow(f.step)) throw new Error('ai-can-do: "' + f.words + '" is no longer a free show step');
@@ -65,7 +68,7 @@ export function aiCanDoData() {
 	return {
 		kinds: Object.entries(KIND_WORDS).map(([kind, words]) => ({ kind, words })),
 		look: LOOK_GRANT_KINDS.map((kind) => ({ kind, words: LOOK_KIND_WORDS[kind] })),
-		prefs: PREFS.map((p) => ({ label: p.label, group: p.group, where: p.where, values: rowValues(p) })),
+		prefs: PREFS.map((p) => ({ name: p.name, label: p.label, group: p.group, where: p.where, values: rowValues(p), initial: rowDefault(p) })),
 		groups: [...PREF_GROUPS],
 		prefsPerMinute: PREFS_PER_MINUTE,
 		free: FREE_SHOW.map((f) => f.words),
@@ -132,8 +135,8 @@ export function renderAiCanDo(d = aiCanDoData()) {
 		'opens the Settings window, and it changes at most ' + d.prefsPerMinute + ' a minute.',
 		''
 	);
-	L.push('| Row | Group | Where in Settings | Values |', '| --- | --- | --- | --- |');
-	for (const p of d.prefs) L.push('| ' + p.label + ' | ' + cap(p.group) + ' | ' + p.where.replace(/ > /g, ' ▸ ') + ' | ' + p.values + ' |');
+	L.push('| Row | Name an AI uses | Group | Where in Settings | Values | Default |', '| --- | --- | --- | --- | --- | --- |');
+	for (const p of d.prefs) L.push('| ' + p.label + ' | `' + p.name + '` | ' + cap(p.group) + ' | ' + p.where.replace(/ > /g, ' ▸ ') + ' | ' + p.values + ' | ' + p.initial + ' |');
 	L.push('');
 	L.push('Every other Settings row is yours alone to change.', '');
 

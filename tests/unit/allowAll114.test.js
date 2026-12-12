@@ -34,7 +34,7 @@ beforeEach(() => {
 	safeStorage.removeItem(GRANTS_KEY);
 	safeStorage.removeItem(ALL_ROWS_KEY);
 	toastStore.set([]);
-	gizmoStyle.set('auto');
+	gizmoStyle.set('B');
 	panEnabled.set(true);
 	pinchZoomEnabled.set(true);
 	reversePan.set(false);
@@ -164,7 +164,7 @@ describe('114: show {preference, name: "all"}', () => {
 		safeStorage.setItem(GRANTS_KEY, JSON.stringify(store));
 		safeStorage.setItem(ALL_ROWS_KEY, JSON.stringify({ 'An AI app': PREFS.map((p) => p.name) }));
 		expect((await pref({ name: 'gizmo_style', value: 'box' }, 'An AI app')).needsConfirm).toBe(true);
-		expect(get(gizmoStyle)).toBe('auto');
+		expect(get(gizmoStyle)).toBe('B');
 	});
 	it('No: nothing granted, and that app cannot ask again this session (no prompt loops)', async () => {
 		const no = await allowAll('No');

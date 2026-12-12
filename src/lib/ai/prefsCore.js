@@ -19,7 +19,12 @@ export const PREF_GROUPS = /** @type {const} */ (['quality', 'controls', 'gizmo'
 /**
  * @typedef {object} Pref
  * @property {string} name what a call says
- * @property {'quality' | 'controls' | 'gizmo' | 'layout'} group
+ * @property {'ask' | 'prepare'} tier the AI tier (prefs question, or the person's Apply)
+ * @property {'device'} scope this device's own storage
+ * @property {string} key the storage key its store uses (never changed by a rename)
+ * @property {string} [field] the one field of the JSON value under `key`
+ * @property {boolean | string | number} default what a device that never chose has, as a call says it
+ * @property {'quality' | 'controls' | 'gizmo' | 'layout' | 'prepare'} group
  * @property {string} label the row's own name in Settings
  * @property {string} where the Settings page that holds it (for the person; an app never opens it)
  * @property {'bool' | 'enum' | 'number'} type
@@ -32,28 +37,40 @@ export const PREF_GROUPS = /** @type {const} */ (['quality', 'controls', 'gizmo'
 
 const ON_OFF_AUTO = Object.freeze(['auto', 'on', 'off']);
 
-/** @type {readonly Pref[]} every preference an app may change, and nothing else */
-export const PREFS = Object.freeze(
-	/** @type {Pref[]} */ ([
-		{ name: 'quality', group: 'quality', label: 'Quality preset', where: 'Settings > Scene > Performance', type: 'enum', values: ['auto', 'high', 'medium', 'low'] },
-		{ name: 'shift_add_menu', group: 'controls', label: 'Shift+A opens the Add menu', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'note_double_click', group: 'controls', label: 'Double-click to open notes', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'trackpad_gestures', group: 'controls', label: 'Trackpad gestures', where: 'Settings > Controls', type: 'enum', values: ON_OFF_AUTO },
-		{ name: 'two_finger_pan', group: 'controls', label: 'Two-finger pan', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'reverse_trackpad_pan', group: 'controls', label: 'Reverse trackpad pan', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'pinch_zoom', group: 'controls', label: 'Pinch zoom', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'pen_only_draws', group: 'controls', label: 'Pen only draws', where: 'Settings > Controls', type: 'bool' },
-		{ name: 'gamepad', group: 'controls', label: 'Use a connected gamepad', where: 'Settings > Input', type: 'bool' },
-		{ name: 'swap_sticks', group: 'controls', label: 'Swap sticks', where: 'Settings > Input', type: 'bool' },
-		{ name: 'invert_look_y', group: 'controls', label: 'Invert look Y', where: 'Settings > Input', type: 'bool' },
-		{ name: 'stick_deadzone', group: 'controls', label: 'Stick deadzone', where: 'Settings > Input', type: 'number', min: 0.05, max: 0.4 },
-		{ name: 'look_sensitivity', group: 'controls', label: 'Look sensitivity', where: 'Settings > Input', type: 'number', min: 0.5, max: 3 },
+// 2.0 (EDIT-14, names part) -- THE ONE NAMES TABLE. Every preference an app can change or prepare, with its FINAL name:
+//   name     what a call says. Final from 2.0: a name written here keeps its name (2.3 only adds rows). The rule: the
+//            Settings label in lower case with underscores; an area word in front where the label alone is unclear
+//            (gamepad_*, quality_preset), as the tier table below already does (touch_*, export_*).
+//   key      the storage key the row's own store reads and writes (`field`: the one field of a JSON value). Said here
+//            so the table is whole; the stores keep reading storage themselves and NO key changes with a name.
+//   type     bool / enum / number (with values, or min and max)
+//   default  what a device that never chose has, as a call says it
+//   scope    'device': this device's own storage, never the scene, never sent to anyone. Every row.
+//   tier     'ask' (changed after the one `prefs` question) or 'prepare' (the person presses Apply on a card)
+// show {action: "preference"} reads its list, its names and its values from this table and from nowhere else;
+// tests/unit/prefNames20.test.js pins every column. A new row, or a row moved to a freer tier, needs claude:9's read.
+/** @type {readonly Pref[]} */
+export const PREF_TABLE = Object.freeze(
+	/** @type {any[]} */ ([
+		{ name: 'quality_preset', key: 'quality:preset', default: 'auto', group: 'quality', label: 'Quality preset', where: 'Settings > Scene > Performance', type: 'enum', values: ['auto', 'high', 'medium', 'low'] },
+		{ name: 'shift_add_menu', key: 'enableShiftAdd', default: false, group: 'controls', label: 'Shift+A opens the Add menu', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'note_double_click', key: 'noteDoubleClickToOpen', default: false, group: 'controls', label: 'Double-click to open notes', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'trackpad_gestures', key: 'trackpadMode', default: 'auto', group: 'controls', label: 'Trackpad gestures', where: 'Settings > Controls', type: 'enum', values: ON_OFF_AUTO },
+		{ name: 'two_finger_pan', key: 'trackpadPanEnabled', default: true, group: 'controls', label: 'Two-finger pan', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'reverse_trackpad_pan', key: 'trackpadReversePan', default: false, group: 'controls', label: 'Reverse trackpad pan', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'pinch_zoom', key: 'trackpadPinchZoom', default: true, group: 'controls', label: 'Pinch zoom', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'pen_only_draws', key: 'penOnlyDraws', default: true, group: 'controls', label: 'Pen only draws', where: 'Settings > Controls', type: 'bool' },
+		{ name: 'gamepad', key: 'gamepadPrefs', field: 'enabled', default: true, group: 'controls', label: 'Use a connected gamepad', where: 'Settings > Input', type: 'bool' },
+		{ name: 'gamepad_swap_sticks', key: 'gamepadPrefs', field: 'swapSticks', default: false, group: 'controls', label: 'Swap sticks', where: 'Settings > Input', type: 'bool' },
+		{ name: 'gamepad_invert_look_y', key: 'gamepadPrefs', field: 'invertY', default: false, group: 'controls', label: 'Invert look Y', where: 'Settings > Input', type: 'bool' },
+		{ name: 'gamepad_deadzone', key: 'gamepadPrefs', field: 'deadzone', default: 0.15, group: 'controls', label: 'Stick deadzone', where: 'Settings > Input', type: 'number', min: 0.05, max: 0.4 },
+		{ name: 'gamepad_look_sensitivity', key: 'gamepadPrefs', field: 'lookSensitivity', default: 1, group: 'controls', label: 'Look sensitivity', where: 'Settings > Input', type: 'number', min: 0.5, max: 3 },
 		// fw-voice-replies (owner, 5 Dec 2026): the AI window's "Speak replies" switch. Only the switch: the voice engine, its
 		// address and key stay refused by name (NEVER: voice, speech, key, server), and nothing here opens the microphone
 		// fable-read-193: the switch makes sound and, with a server engine, sends each reply's text to it: the answer says so
 		// (`effect`), never "nothing was sent"
 		{
-			name: 'speak_replies',
+			name: 'speak_replies', key: 'aiSpeak', default: false,
 			group: 'controls',
 			label: 'Speak replies',
 			where: 'Settings > AI > Voice',
@@ -65,7 +82,7 @@ export const PREFS = Object.freeze(
 		// these two values: the provider's address, key and model stay refused by name (NEVER: provider, key, model list).
 		// The level changes time and tokens on the person's own key, so the answer says so (`effect`).
 		{
-			name: 'thinking_effort',
+			name: 'thinking_effort', key: 'aiProviders', field: 'thinking', default: 'default',
 			group: 'controls',
 			label: 'Thinking',
 			where: 'Settings > AI > Chat providers',
@@ -73,27 +90,41 @@ export const PREFS = Object.freeze(
 			values: ['default', 'off', 'low', 'medium', 'high'],
 			effect: 'How much the model of this person\'s own in-app chat thinks before it answers (their active chat provider only; nothing else of the provider changes). More is slower and spends more tokens on their own key; a model without the setting may refuse a value other than default.'
 		},
-		{ name: 'reply_details', group: 'controls', label: 'Always show details line', where: 'Settings > AI', type: 'bool' },
-		{ name: 'node_editor_mouse', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
+		{ name: 'reply_details', key: 'aiReplyStats', default: false, group: 'controls', label: 'Always show details line', where: 'Settings > AI', type: 'bool' },
+		{ name: 'node_editor_mouse', key: 'flow:mouseBindings', default: 'classic', group: 'controls', label: 'Node editor mouse', where: 'Settings > Input', type: 'enum', values: ['classic', 'select'] },
 		{
-			name: 'gizmo_style',
+			name: 'gizmo_style', key: 'gizmoStyle', default: 'all_in_one',
 			group: 'gizmo',
 			label: 'Gizmo style',
 			where: 'Settings > Scene > Gizmo',
 			type: 'enum',
-			values: ['auto', 'separate', 'all_in_one', 'touch_puck', 'box'],
+			values: ['all_in_one', 'touch_puck', 'separate', 'box'],
 			stored: { separate: 'A', all_in_one: 'B', touch_puck: 'C', box: 'D' }
 		},
-		{ name: 'gizmo_size', group: 'gizmo', label: 'Handle size', where: 'Settings > Scene > Gizmo', type: 'enum', values: ['small', 'medium', 'large'], stored: { small: 'S', medium: 'M', large: 'L' } },
-		{ name: 'gizmo_hold', group: 'gizmo', label: 'Hold on gizmo centre opens', where: 'Settings > Scene > Gizmo', type: 'enum', values: ['gizmo_menu', 'object_menu'], stored: { gizmo_menu: 'gizmo', object_menu: 'object' } },
-		{ name: 'vertex_dot_size', group: 'gizmo', label: 'Vertex dot size', where: 'Settings > Scene > Colours', type: 'number', min: 0.2, max: 3 },
-		{ name: 'triangulation_wire', group: 'gizmo', label: 'Show triangulation', where: 'Settings > Scene > Colours', type: 'bool' },
-		{ name: 'sidebar_handles', group: 'layout', label: 'Show viewport sidebar handles', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
-		{ name: 'sidebar_handles_dim', group: 'layout', label: 'Dim the handles at rest', where: 'Settings > Interface', type: 'bool' },
-		{ name: 'panels_button', group: 'layout', label: 'Panels button', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
-		{ name: 'undock_button', group: 'layout', label: 'Undock button', where: 'Settings > Interface', type: 'enum', values: ['active', 'group'] }
-	]).map((p) => Object.freeze(p))
+		{ name: 'gizmo_size', key: 'gizmoSize', default: 'medium', group: 'gizmo', label: 'Handle size', where: 'Settings > Scene > Gizmo', type: 'enum', values: ['small', 'medium', 'large'], stored: { small: 'S', medium: 'M', large: 'L' } },
+		{ name: 'gizmo_hold', key: 'gizmoHold', default: 'gizmo_menu', group: 'gizmo', label: 'Hold on gizmo centre opens', where: 'Settings > Scene > Gizmo', type: 'enum', values: ['gizmo_menu', 'object_menu'], stored: { gizmo_menu: 'gizmo', object_menu: 'object' } },
+		{ name: 'vertex_dot_size', key: 'vertexHandleScale', default: 1, group: 'gizmo', label: 'Vertex dot size', where: 'Settings > Scene > Colours', type: 'number', min: 0.2, max: 3 },
+		{ name: 'triangulation_wire', key: 'meshEditTriWire', default: false, group: 'gizmo', label: 'Show triangulation', where: 'Settings > Scene > Colours', type: 'bool' },
+		{ name: 'sidebar_handles', key: 'sidebarHandles', default: 'auto', group: 'layout', label: 'Show viewport sidebar handles', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
+		{ name: 'sidebar_handles_dim', key: 'sidebarHandles:dim', default: true, group: 'layout', label: 'Dim the handles at rest', where: 'Settings > Interface', type: 'bool' },
+		{ name: 'panels_button', key: 'panelsButton', default: 'auto', group: 'layout', label: 'Panels button', where: 'Settings > Interface', type: 'enum', values: ON_OFF_AUTO },
+		{ name: 'undock_button', key: 'dockUndockMode', default: 'active', group: 'layout', label: 'Undock button', where: 'Settings > Interface', type: 'enum', values: ['active', 'group'] },
+		// the prepare rows an app can fill today (each bound by hand in prepareCard.js; the other prepare rows answer
+		// "cannot be prepared yet"). Names are the map's names (SETTINGS_MAP)
+		{ name: 'autosave', tier: 'prepare', key: 'autosave', default: true, label: 'Autosave', where: 'Settings > Scene', type: 'bool' },
+		{ name: 'auto_restore_on_load', tier: 'prepare', key: 'autoRestore', default: false, label: 'Auto-restore on load', where: 'Settings > Scene', type: 'bool' },
+		{ name: 'keep_automatic_checkpoints', tier: 'prepare', key: 'checkpoints:auto', default: true, label: 'Keep automatic checkpoints', where: 'Settings > Scene > Checkpoints', type: 'bool' },
+		{ name: 'auto_checkpoints_on_large_scenes', tier: 'prepare', key: 'checkpoints:autoLarge', default: false, label: 'Auto checkpoints on large scenes', where: 'Settings > Scene > Checkpoints', type: 'bool' },
+		{ name: 'automatic_checkpoint_every', tier: 'prepare', key: 'checkpoints:every', default: '10', label: 'Automatic checkpoint every', where: 'Settings > Scene > Checkpoints', type: 'enum', values: ['5', '10', '30', '60'], stored: { 5: 5, 10: 10, 30: 30, 60: 60 } },
+		{ name: 'keep_versions_per_scene', tier: 'prepare', key: 'project:keepVersions', default: 10, label: 'Keep versions per scene', where: 'Settings > Explorer', type: 'number', min: 0, max: 200 },
+		{ name: 'keep_a_recycle_bin', tier: 'prepare', key: 'shared:recycleBin', default: true, label: 'Keep a recycle bin', where: 'Settings > Explorer', type: 'bool' },
+		{ name: 'keep_deleted_files_after_a_reload', tier: 'prepare', key: 'shared:keepRecycleBin', default: false, label: 'Keep deleted files after a reload', where: 'Settings > Explorer', type: 'bool' },
+		{ name: 'deleted_files_log', tier: 'prepare', key: 'shared:deletedLog', default: true, label: 'Deleted files log', where: 'Settings > Explorer', type: 'bool' }
+	]).map((p) => Object.freeze({ tier: 'ask', scope: 'device', ...(p.tier === 'prepare' ? { group: 'prepare' } : {}), ...p }))
 );
+
+/** @type {readonly Pref[]} every preference an app may change after the one question, and nothing else */
+export const PREFS = Object.freeze(PREF_TABLE.filter((p) => p.tier === 'ask'));
 
 /** a name as it is compared: lower case, every run of other characters one underscore @param {unknown} text */
 export const prefKey = (text) =>
@@ -106,7 +137,7 @@ export const prefKey = (text) =>
 /** the group a name says, or '' @param {unknown} name @returns {string} */
 export function prefGroup(name) {
 	const k = prefKey(name);
-	return /** @type {readonly string[]} */ (PREF_GROUPS).includes(k) && k !== 'quality' ? k : '';
+	return /** @type {readonly string[]} */ (PREF_GROUPS).includes(k) ? k : '';
 }
 
 /** the row a name says (its name or its Settings label, exactly), or null: never the nearest one @param {unknown} name @returns {Pref | null} */
@@ -167,8 +198,8 @@ const MAP_LINES = /** @type {Record<string, string[]>} */ ({
 		'r39 ask Pinch zoom =pinch_zoom', 'r40 ask Pen only draws =pen_only_draws', 'r41 prepare Allow browser pinch zoom', 'r42 read Wheel diagnostics'
 	],
 	Input: [
-		'r43 ask Gamepad =gamepad', 'r44 ask Swap sticks =swap_sticks', 'r45 ask Invert look Y =invert_look_y', 'r46 ask Stick deadzone =stick_deadzone',
-		'r47 ask Look sensitivity =look_sensitivity', 'r48 ask Per-game controls', 'r49 ask Mouse bindings =node_editor_mouse'
+		'r43 ask Gamepad =gamepad', 'r44 ask Swap sticks =gamepad_swap_sticks', 'r45 ask Invert look Y =gamepad_invert_look_y', 'r46 ask Stick deadzone =gamepad_deadzone',
+		'r47 ask Look sensitivity =gamepad_look_sensitivity', 'r48 ask Per-game controls', 'r49 ask Mouse bindings =node_editor_mouse'
 	],
 	'Touch controls': [
 		'r50 ask Show touch controls', 'r51 ask Show in edit @touch_show_in_edit', 'r52 ask Haptic tick', 'r53 ask Look speed @touch_look_speed',
@@ -379,6 +410,7 @@ export function prefItem(row, value) {
 		group: row.group,
 		label: row.label,
 		...(row.type === 'bool' ? { values: [true, false] } : row.type === 'number' ? { range: [row.min, row.max] } : { values: [...(row.values ?? [])] }),
+		default: row.default,
 		...(row.effect ? { effect: row.effect } : {}),
 		...(value === undefined ? {} : { value })
 	};
@@ -445,21 +477,8 @@ const cardValue = (v) => (v === true ? 'on' : v === false ? 'off' : String(v));
 export const prepareText = (agent, row, old, now) =>
 	PREPARE_WORDS.prompt.replace('<agent name>', agent).replace('<row>', row).replace('<old>', cardValue(old)).replace('<new>', cardValue(now));
 
-/** the prepare rows an app can fill today (each bound by hand in prepareCard.js; the other prepare rows answer "cannot be
- * prepared yet"). Names are the map's names (SETTINGS_MAP), shapes are PREFS' (prefValue reads them) @type {readonly Pref[]} */
-export const PREPARE_PREFS = Object.freeze(
-	/** @type {any[]} */ ([
-		{ name: 'autosave', label: 'Autosave', where: 'Settings > Scene', type: 'bool' },
-		{ name: 'auto_restore_on_load', label: 'Auto-restore on load', where: 'Settings > Scene', type: 'bool' },
-		{ name: 'keep_automatic_checkpoints', label: 'Keep automatic checkpoints', where: 'Settings > Scene > Checkpoints', type: 'bool' },
-		{ name: 'auto_checkpoints_on_large_scenes', label: 'Auto checkpoints on large scenes', where: 'Settings > Scene > Checkpoints', type: 'bool' },
-		{ name: 'automatic_checkpoint_every', label: 'Automatic checkpoint every', where: 'Settings > Scene > Checkpoints', type: 'enum', values: ['5', '10', '30', '60'], stored: { 5: 5, 10: 10, 30: 30, 60: 60 } },
-		{ name: 'keep_versions_per_scene', label: 'Keep versions per scene', where: 'Settings > Explorer', type: 'number', min: 0, max: 200 },
-		{ name: 'keep_a_recycle_bin', label: 'Keep a recycle bin', where: 'Settings > Explorer', type: 'bool' },
-		{ name: 'keep_deleted_files_after_a_reload', label: 'Keep deleted files after a reload', where: 'Settings > Explorer', type: 'bool' },
-		{ name: 'deleted_files_log', label: 'Deleted files log', where: 'Settings > Explorer', type: 'bool' }
-	]).map((p) => Object.freeze({ ...p, group: 'prepare' }))
-);
+/** the prepare rows an app can fill today: the names table's prepare rows @type {readonly Pref[]} */
+export const PREPARE_PREFS = Object.freeze(PREF_TABLE.filter((p) => p.tier === 'prepare'));
 
 /** a prepare row an app can fill, by its map name @param {string} name */
 export const findPreparePref = (name) => PREPARE_PREFS.find((p) => p.name === name) ?? null;

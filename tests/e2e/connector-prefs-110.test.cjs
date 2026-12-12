@@ -86,14 +86,14 @@ h.run(async () => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.gizmoPrefs.gizmoSize.set('M');
 		s.trackpadNav.panEnabled.set(true);
 	});
 	await page.waitForTimeout(1200);
 	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: connector-prefs-110 asserts no frame'));
 	const start = await stored();
-	h.check(start.style === 'auto' && start.size === 'M' && start.pan === true, `premise: gizmo style auto, handle size M, two-finger pan on (${short(start)})`);
+	h.check(start.style === 'B' && start.size === 'M' && start.pan === true, `premise: gizmo style all in one, handle size M, two-finger pan on (${short(start)})`);
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the agent package lists it ===');
@@ -124,12 +124,12 @@ h.run(async () => {
 	const card = (await cards())[0]?.text ?? '';
 	h.check(/^Let Claude change this device's preferences \(quality, controls, gizmo and layout\)\? First: Gizmo style: box\. Each change shows here and can be put back\. Privacy, safety, sign-in, account and connection are never changed\.$/.test(card), `the card, word for word (${short(card)})`);
 	h.check(!/open and close|move your view|open code|Undo and Redo|names and values/.test(card), 'the card names only preferences, never show\'s other kinds');
-	h.check((await stored()).style === 'auto', 'nothing changed before the answer');
+	h.check((await stored()).style === 'B', 'nothing changed before the answer');
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always');
 	const done = await call(SHOW, pref(undefined, undefined, { confirmId: res(ask).confirmId, wait: 10 }));
-	h.check(res(done).preference === 'gizmo_style' && res(done).value === 'box' && res(done).was === 'auto', `applied: gizmo_style auto -> box (${short(done)})`);
+	h.check(res(done).preference === 'gizmo_style' && res(done).value === 'box' && res(done).was === 'all_in_one', `applied: gizmo_style all_in_one -> box (${short(done)})`);
 	const ch = res(done).changed ?? {};
-	h.check(JSON.stringify(ch.preferences) === '[{"name":"gizmo_style","before":"auto","after":"box"}]' && Array.isArray(ch.objects) && ch.objects.length === 0 && /this device only/.test(String(ch.say)), `the answer carries changed (${short(ch)})`);
+	h.check(JSON.stringify(ch.preferences) === '[{"name":"gizmo_style","before":"all_in_one","after":"box"}]' && Array.isArray(ch.objects) && ch.objects.length === 0 && /this device only/.test(String(ch.say)), `the answer carries changed (${short(ch)})`);
 	h.check((await stored()).style === 'D', 'the gizmo store holds the box style (D)');
 	const line = (await toasts()).find((t) => t.id === 'show-line');
 	h.check(line?.text === 'Claude set Gizmo style to box on this device.' && line.actions.includes('Back'), `a line with Back on the person's screen (${short(line)})`);
@@ -162,7 +162,7 @@ h.run(async () => {
 	await h.eventually(async () => (await stored()).pan, (v) => v === true, 'the person\'s Back puts two-finger pan back on', 5000);
 	h.check(pressed, 'the person pressed Back on the line');
 	const back = await call(SHOW, { action: 'back' });
-	h.check(res(back).back === true && /Gizmo style back to auto/.test(String(res(back).did)) && (await stored()).style === 'auto', `show {back} puts the gizmo style back (${short(back)})`);
+	h.check(res(back).back === true && /Gizmo style back to all_in_one/.test(String(res(back).did)) && (await stored()).style === 'B', `show {back} puts the gizmo style back (${short(back)})`);
 	// Q27: the two mesh-edit display rows go through the same question (already Always) and write the toolbar's own keys.
 	// After the Back rows (194-int): two more changes in section 4 would be the newest on the Back line, so Back took them instead of the gizmo style
 	const dot = await call(SHOW, pref('vertex_dot_size', 2));
@@ -217,7 +217,7 @@ h.run(async () => {
 	const near = await call(SHOW, pref('shadowz', 'low'));
 	h.check(/no preference "shadowz": nothing changed\. Nearest: shadow_quality/.test(err(near)) && err(near).length < 700, `no such row names the 5 nearest (${short(err(near)).slice(0, 130)})`);
 	const wrong = await call(SHOW, pref('gizmo_style', 'banana'));
-	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'auto', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
+	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'B', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
 	h.check((await cards()).length === 0 && (await toasts()).filter((t) => t.id !== 'show-line').length <= n0, 'none of them put a question up');
 	h.check(!(await page.locator('#settings-main').first().isVisible().catch(() => false)) && !(await page.locator('#settings-search').first().isVisible().catch(() => false)), 'the Settings dialog never opened');
 
@@ -317,14 +317,14 @@ h.run(async () => {
 	const qNo = await call('set_look', { action: 'quality', quality: { confirmId: res(qAsk).confirmId, wait: 10 } });
 	h.check(res(qNo).cancelled === true && (await stored()).quality === q0, `No: the preset stays ${q0} (${short(qNo)})`);
 	const after = await call(SHOW, pref('gizmo_style', 'box'));
-	h.check(/said no/.test(err(after)) && (await stored()).style === 'auto', 'the No covers show {preference} too: one question, one answer');
+	h.check(/said no/.test(err(after)) && (await stored()).style === 'B', 'the No covers show {preference} too: one question, one answer');
 
 	// leave the device as it was found
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.gizmoPrefs.gizmoSize.set('M');
 		s.trackpadNav.panEnabled.set(true);
 	});

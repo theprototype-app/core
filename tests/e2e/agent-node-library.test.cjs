@@ -9,6 +9,9 @@
 //   5  library_update re-pins the node and runs the upgrade step (the param is renamed), one undo step
 //   6  undo_last brings the old version back
 // Run: e2e-slot --remote-only --dev <tree> <port> -- node tests/e2e/agent-node-library.test.cjs
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const h = require('./helpers.cjs');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 
@@ -18,8 +21,30 @@ const mod = ({ version, param, extra = '', expr }) =>
 	`export default node({\n\tlib: "std/scale",\n\tversion: "${version}",\n\tname: "Scale",\n\tdoc: "Multiplies a speed by a gain.",\n\tfamily: "Math",\n\tinputs: {\n\t\tspeed: { id: "a", type: "number", value: 2 }\n\t},\n\toutputs: {\n\t\tresult: { id: "out", type: "number" }\n\t},\n\tparams: { ${param}: 3 },${extra}\n\teval(inputs, params) {\n\t\treturn { result: ${expr} };\n\t}\n});\n`;
 const V1 = mod({ version: '1.0.0', param: 'gain', expr: 'inputs.speed * params.gain' });
 const V2 = mod({ version: '1.1.0', param: 'factor', extra: '\n\tupgrade: { "1.0.0": { rename: { gain: "factor" } } },', expr: 'inputs.speed * params.factor + 1' });
-const ship = (page, use, code, v2) =>
-	page.evaluate(({ use, code, v2 }) => window.__tp.test.v1.nativeTable.registerNative(use, code, v2 ? (i, p) => ({ result: i.speed * p.factor + 1 }) : (i, p) => ({ result: i.speed * p.gain })), { use, code, v2 });
+// The tools answer in the AGENT's own page, so that page is the app that "ships" the library: an init
+// script (the package's test seam, TP_AGENT_INIT_SCRIPT) registers 1.0.0 once the app is up, and 1.1.0
+// when a node labelled SHIP_V2 appears in the scene (the test's way to say "the app was updated").
+// The host ships nothing: it runs the text the scene carries.
+const SHIP_V2 = 'ship std/scale 1.1.0';
+const initScript = () => {
+	const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tp-lib-')), 'ship.js');
+	fs.writeFileSync(file, `(() => {
+	const V1 = ${JSON.stringify(V1)}, V2 = ${JSON.stringify(V2)}, MARK = ${JSON.stringify(SHIP_V2)};
+	let one = false, two = false;
+	const timer = setInterval(() => {
+		const t = window.__tp && window.__tp.test && window.__tp.test.v1;
+		if (!t || !t.nativeTable || !t.flowGraphs) return;
+		if (!one) { one = true; t.nativeTable.registerNative('std/scale@1.0.0', V1, (i, p) => ({ result: i.speed * p.gain })); }
+		let g; t.flowGraphs.subscribe((x) => (g = x))();
+		if (!two && Object.values(g || {}).some((x) => (x.nodes || []).some((n) => n.data && n.data.label === MARK))) {
+			two = true; clearInterval(timer);
+			t.nativeTable.registerNative('std/scale@1.1.0', V2, (i, p) => ({ result: i.speed * p.factor + 1 }));
+		}
+	}, 250);
+})();
+`);
+	return file;
+};
 const value = (page, id) =>
 	page.evaluate((id) => {
 		let v;
@@ -40,6 +65,7 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	let changed = 0;
+	process.env.TP_AGENT_INIT_SCRIPT = initScript();
 	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
 	try {
 		await h.approveButton(A.page).click({ timeout: 120000 });
@@ -50,7 +76,7 @@ h.run(async () => {
 			if (!(st.joined && !st.loading)) await new Promise((r) => setTimeout(r, 1000));
 		}
 		h.check(st?.joined && !st.loading, 'the agent joined the session');
-		await ship(A.page, 'std/scale@1.0.0', V1, false);
+		await h.eventually(async () => json(await call(B.client, 'describe_node_types', { search: 'scale' })).results?.[0]?.type, (t) => t === 'std/scale', 'the agent\'s app ships std/scale 1.0.0', 60000);
 
 		console.log('\n=== 1. describe_node_types { search } ===');
 		const found = json(await call(B.client, 'describe_node_types', { search: 'scale' }));
@@ -96,8 +122,10 @@ h.run(async () => {
 		h.check(/no param "gian" \(params: gain\)/.test(short(badParam)), '3. an unknown param is named with the real ones: ' + short(badParam));
 
 		console.log('\n=== 4. a newer version is offered, not applied ===');
-		await ship(A.page, 'std/scale@1.1.0', V2, true);
-		const offer = json(await call(B.client, 'describe_node_types', { search: 'scale' }));
+		const mark = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'number', data: { label: SHIP_V2 } }] }));
+		h.check(!mark.error, '4. premise: the marker node that makes the agent\'s app ship 1.1.0');
+		let offer = null;
+		await h.eventually(async () => (offer = json(await call(B.client, 'describe_node_types', { search: 'scale' }))).results?.[0]?.library, (l) => l === 'std/scale@1.1.0', '4. the agent\'s app now ships 1.1.0', 30000);
 		h.check(/1\.0\.0 here, 1\.1\.0 available/.test(offer.results?.[0]?.update ?? '') && /library_update/.test(offer.results[0].update), '4. search says "1.0.0 here, 1.1.0 available" and names library_update: ' + short(offer.results?.[0]?.update));
 		await A.page.waitForTimeout(1500);
 		h.check((await node(A.page, id.s)).use === 'std/scale@1.0.0' && (await value(A.page, id.s)) === 20, '4. the node still pins 1.0.0 and reads 20');

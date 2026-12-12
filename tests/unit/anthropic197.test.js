@@ -295,7 +295,7 @@ describe('197 anthropic: the request', () => {
 		});
 		expect(w.messages[3].content[0].text).toBe('never mind');
 	});
-	it('thinking blocks go back whole in the running exchange, and are left out of older turns', () => {
+	it('thinking blocks go back whole, in the running exchange and in older turns (the cached bytes stay the same)', () => {
 		const blocks = [
 			{ type: 'thinking', thinking: 'hm', signature: 'S' },
 			{ type: 'tool_use', id: 't1', name: 'a', input: {} }
@@ -322,7 +322,7 @@ describe('197 anthropic: the request', () => {
 			{ role: 'assistant', content: 'done' },
 			{ role: 'user', content: 'more' }
 		]);
-		expect(older.messages[1].content).toEqual([blocks[1]]);
+		expect(older.messages[1].content).toEqual(blocks);
 		expect(
 			anthropicMessages([{ role: 'user', content: 'go' }, turn, result], { stripThinking: true })
 				.messages[1].content
@@ -408,7 +408,11 @@ describe('197 anthropic: the stream', () => {
 			{ type: 'tool_use', id: 'toolu_01', name: 'create_objects', input: { kind: 'cube' } }
 		]);
 		// cached tokens count as input; output_tokens is a running total
-		expect(s.usage()).toEqual({ prompt_tokens: 125, completion_tokens: 40 });
+		expect(s.usage()).toEqual({
+			prompt_tokens: 125,
+			completion_tokens: 40,
+			prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 0 }
+		});
 	});
 	it('a turn cut at the token limit runs no half-written call', () => {
 		const s = anthropicStream();
@@ -471,11 +475,14 @@ describe('197 anthropic: the chat against a fake endpoint', () => {
 			model: 'claude-haiku-5-5',
 			stream: true,
 			max_tokens: 64000,
-			system: 'You build scenes.',
-			messages: [{ role: 'user', content: [{ type: 'text', text: 'Add a cube' }] }]
+			// 2.0 prompt-cache: the instructions end in a cache mark, and so does the newest message
+			system: [{ type: 'text', text: 'You build scenes.', cache_control: { type: 'ephemeral' } }],
+			messages: [
+				{ role: 'user', content: [{ type: 'text', text: 'Add a cube', cache_control: { type: 'ephemeral' } }] }
+			]
 		});
 		expect(calls[0].body.tools).toBeUndefined();
-		expect(stats).toMatchObject({ status: 200, inTokens: 125, outTokens: 15, finish: 'stop' });
+		expect(stats).toMatchObject({ status: 200, inTokens: 125, outTokens: 15, cachedTokens: 100, finish: 'stop' });
 		expect(seen.phases).toContain('streaming');
 		// the key is in no Details text
 		expect(JSON.stringify(stats)).not.toContain(KEY);
@@ -512,7 +519,8 @@ describe('197 anthropic: the chat against a fake endpoint', () => {
 					{
 						type: 'tool_result',
 						tool_use_id: 'toolu_01',
-						content: JSON.stringify({ ok: true, created: 1 })
+						content: JSON.stringify({ ok: true, created: 1 }),
+						cache_control: { type: 'ephemeral' }
 					}
 				]
 			}

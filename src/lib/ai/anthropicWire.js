@@ -140,8 +140,9 @@ const keptBlocks = (m) => {
  * - an assistant turn with tool calls becomes text + `tool_use` blocks; the tool answers that follow it become
  *   ONE user message of `tool_result` blocks (split across messages, the model stops calling tools in parallel);
  * - a tool call that never got its answer (Stop in the middle) gets a short failed one, or the API refuses the turn;
- * - thinking: the turns of the exchange still running (after the newest user message) go back exactly as the
- *   model wrote them, thinking and signatures included; older turns go back without their thinking.
+ * - thinking: every turn goes back exactly as the model wrote it, thinking and signatures included (2.0
+ *   prompt-cache: an older turn sent without its thinking changed the bytes the provider had cached, so every
+ *   new prompt paid for the last exchange again; the API drops, unbilled, a block the model cannot read).
  * @param {any[]} messages @param {{stripThinking?: boolean}} [o]
  * @returns {{system: string, messages: any[]}}
  */
@@ -150,12 +151,6 @@ export function anthropicMessages(messages, o = {}) {
 	const system = [];
 	/** @type {any[]} */
 	const out = [];
-	let lastUser = -1;
-	for (let i = messages.length - 1; i >= 0; i--)
-		if (messages[i]?.role === 'user') {
-			lastUser = i;
-			break;
-		}
 	/** tool_use ids still waiting for their result @type {string[]} */
 	let pending = [];
 	/** the user message collecting tool results @type {any|null} */
@@ -209,7 +204,7 @@ export function anthropicMessages(messages, o = {}) {
 			const kept = keptBlocks(m);
 			/** @type {any[]} */
 			let content;
-			if (kept && i > lastUser && !o.stripThinking) content = kept;
+			if (kept && !o.stripThinking) content = kept;
 			else if (kept)
 				content = kept.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
 			else {
@@ -257,7 +252,25 @@ export function anthropicTools(tools) {
 }
 
 /**
- * One request body. No temperature / top_p / top_k (this API version refuses them) and no forced tool choice
+ * 2.0 prompt-cache: the mark that asks the API to keep everything up to and including its block (5 minutes,
+ * renewed by every read). A request renders tools, then system, then messages, so a mark on the system block
+ * keeps the tool list + instructions, and one on the newest block keeps the conversation so far.
+ */
+export const CACHE_MARK = Object.freeze({ type: 'ephemeral' });
+
+/** the messages with the mark on the last block of the last one (copies; the transcript's blocks are not touched)
+ * @param {any[]} messages @returns {any[]} */
+function markTail(messages) {
+	const last = messages[messages.length - 1];
+	if (!last || !Array.isArray(last.content) || !last.content.length) return messages;
+	const blocks = last.content.slice();
+	blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: CACHE_MARK };
+	return [...messages.slice(0, -1), { ...last, content: blocks }];
+}
+
+/**
+ * One request body. The stable part (tools, then the instructions) ends in a cache mark, and so does the newest
+ * message: the next request of the chat reads all of it back at the cached price. No temperature / top_p / top_k (this API version refuses them) and no forced tool choice
  * (the current models refuse it): the model picks its tools.
  * @param {{config: any, messages: any[], tools?: any[], stream?: boolean, maxTokens?: number, stripThinking?: boolean}} o
  * @returns {Record<string, any>}
@@ -276,12 +289,13 @@ export function anthropicBody({
 	const body = {
 		model: config.model,
 		max_tokens: max,
-		messages: wire.messages,
+		messages: markTail(wire.messages),
 		...anthropicThinking(config, max)
 	};
-	if (wire.system) body.system = wire.system;
-	if (stream) body.stream = true;
 	const list = anthropicTools(tools);
+	if (wire.system) body.system = [{ type: 'text', text: wire.system, cache_control: CACHE_MARK }];
+	else if (list.length) list[list.length - 1] = { ...list[list.length - 1], cache_control: CACHE_MARK };
+	if (stream) body.stream = true;
 	if (list.length) body.tools = list;
 	return body;
 }
@@ -331,14 +345,19 @@ export function finishOf(stop) {
 }
 
 /** usage in the names the reply-details line reads; `input_tokens` leaves cached tokens out, the line wants all
- * @param {any} u @returns {{prompt_tokens: number, completion_tokens: number}|null} */
+ * (cached ones named as the OpenAI shape names them, so one reader serves every provider)
+ * @param {any} u @returns {{prompt_tokens: number, completion_tokens: number, prompt_tokens_details: {cached_tokens: number, cache_write_tokens: number}}|null} */
 export function usageOf(u) {
 	if (!u || typeof u !== 'object') return null;
 	const n = (/** @type {any} */ v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 	return {
 		prompt_tokens:
 			n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens),
-		completion_tokens: n(u.output_tokens)
+		completion_tokens: n(u.output_tokens),
+		prompt_tokens_details: {
+			cached_tokens: n(u.cache_read_input_tokens),
+			cache_write_tokens: n(u.cache_creation_input_tokens)
+		}
 	};
 }
 

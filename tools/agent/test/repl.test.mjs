@@ -243,6 +243,44 @@ endOnInputClose(/** @type {any} */ (fakeRl), (code) => quits.push(code));
 fakeRl.emit('close');
 check('A8 a closed stdin quits the REPL, chat on or not', quits.length === 1 && quits[0] === 0);
 
+// 2.0 prompt-cache: the repl's chat loop only appends, and sends the same tool list each round, so a provider's
+// automatic prefix cache (OpenAI, Gemini, routers, local servers) can reuse everything before the newest messages
+{
+	const realFetch = globalThis.fetch;
+	/** @type {any[]} */
+	const sent = [];
+	let round = 0;
+	globalThis.fetch = /** @type {any} */ (
+		async (/** @type {any} */ _url, /** @type {any} */ init) => {
+			sent.push(JSON.parse(init.body));
+			round++;
+			const message =
+				round < 3
+					? { role: 'assistant', content: null, tool_calls: [{ id: 'c' + round, type: 'function', function: { name: 'list_scene', arguments: '{}' } }] }
+					: { role: 'assistant', content: 'done' };
+			return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+		}
+	);
+	try {
+		const tools = [{ name: 'list_scene', description: 'Lists the scene.', parameters: { type: 'object', properties: {} } }];
+		const transcript = [{ role: 'system', content: 'You build scenes.' }, { role: 'user', content: 'what is here?' }];
+		await runChat({ cfg: { apiUrl: 'http://stub.invalid/v1', model: 'm' }, messages: transcript, tools, executeTool: () => ({ objects: [] }) });
+		transcript.push({ role: 'user', content: 'and now?' });
+		round = 2;
+		await runChat({ cfg: { apiUrl: 'http://stub.invalid/v1', model: 'm' }, messages: transcript, tools, executeTool: () => ({ objects: [] }) });
+		let grows = sent.length === 4;
+		for (let i = 1; i < sent.length; i++) {
+			const a = sent[i - 1];
+			const b = sent[i];
+			if (JSON.stringify(b.tools) !== JSON.stringify(a.tools) || b.model !== a.model) grows = false;
+			if (b.messages.length <= a.messages.length || JSON.stringify(b.messages.slice(0, a.messages.length)) !== JSON.stringify(a.messages)) grows = false;
+		}
+		check('prompt-cache: each request of a repl chat starts with the bytes of the one before (same tools, messages only appended)', grows);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+}
+
 await llm.close();
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

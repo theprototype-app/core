@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/lib/sceneLoader.js"
+  - "src/lib/gltfLoader.js"
   - "src/lib/sceneScope.js"
   - "src/lib/sceneSwitch.js"
   - "src/lib/exportView.js"
@@ -50,3 +51,4 @@ Loads that take time (session load, Restore, template open) and which modules co
 - **Ask only about loaded user modules the leaving scene uses and the incoming one does not need.** A tool no scene uses, and every core module, is never asked about.
 - **Explorer Open passes `{askModules: true, freshGame: true}` to `travelToLevel`.** It uses the file's own game state; the carried game state stays for the travel node and Go-to. (`levels.js`)
 - **Keep a scene-switch suite to at most 5 opens.** An open into a non-empty world takes tens of seconds (backup stash plus load). The suites share `sceneSwitchShared.cjs` and use real scene files.
+- **Parse a model through `gltfLoader.js` (`parseGltf`), not a bare `new GLTFLoader`.** It is the one place that wires Draco, Meshopt and the lazy KTX2 transcoder. The bare `embeddedOnlyManager` loaders (autosave, explorer, hand models, peer objects) parse trusted embedded buffers only; a new loader that may meet compressed files goes through `parseGltf`.

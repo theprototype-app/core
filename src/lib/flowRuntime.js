@@ -25,7 +25,7 @@ import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
 import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
-import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
+import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, callNative, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
 import { findNodeDef } from './customNodes';
 import { updateSounds } from './soundRuntime';
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
@@ -3629,11 +3629,8 @@ function runCodeNodeValue(nodeId, cn, byId, time, outputs, ctx) {
 	const args = codeNodeArgs(cn, byId);
 	if (!cn.native) return runScriptValue(nodeId, cn.body, args, time, outputs, scriptApi(nodeId, cn.body, 'value', ctx));
 	try {
-		const result = cn.native(args.i, args.p, { time, api: scriptApi(nodeId, '', 'value', ctx), ...SCRIPT_HELPERS });
-		/** @type {Record<string, any>} */
-		const byHandle = {};
-		if (result && typeof result === 'object') for (const s of cn.outputs) if ((s.key ?? s.name) in result) byHandle[s.name] = result[s.key ?? s.name];
-		const harvested = harvestOutputs(result && typeof result === 'object' ? byHandle : result, outputs);
+		// LIB-02: callNative passes values the way the guest boundary does, so both paths read the same
+		const harvested = harvestOutputs(callNative(cn, args, { time, api: scriptApi(nodeId, '', 'value', ctx), ...SCRIPT_HELPERS }), outputs);
 		clearScriptError(nodeId);
 		return harvested.value;
 	} catch (error) {

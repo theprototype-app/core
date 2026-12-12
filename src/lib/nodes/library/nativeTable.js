@@ -4,7 +4,7 @@
 // runs in the sandbox guest. Nothing between: text from a save is never run in the page realm.
 //
 // The rule that keeps two peers equal: an entry may only be added together with the module text it
-// stands for, and the parity suite (tests/unit/nodeLibraryNative.test.js) runs that text against the
+// stands for, and the parity suite (tests/unit/stdLibrary.test.js) runs that text against the
 // native function. `registerNative` recomputes the hash from the text, so a table entry cannot
 // name a hash whose text was not given.
 import { hashOf } from './nodeLibrary.js';

@@ -101,6 +101,42 @@ export function codeNodeArgs(cn, byId) {
 	return { i, p: cn.params };
 }
 
+/** LIB-02: what the sandbox boundary does to a value (JSON, both ways): -0 reads 0, NaN and the
+ * infinities read null, a list or a bag is a plain copy. The native path applies it to what goes in
+ * and what comes out, so one pull reads the same whichever side ran it. @param {any} v */
+export function guestPlain(v) {
+	if (typeof v === 'number') return Number.isFinite(v) ? v + 0 : null;
+	if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+	if (typeof v !== 'object') return undefined;
+	try {
+		return JSON.parse(JSON.stringify(v));
+	} catch {
+		return undefined;
+	}
+}
+
+/** LIB-01 (b) / LIB-02: one NATIVE pull of a resolved node: its function on the inputs by name and
+ * its params, the outputs back by socket id (the shape the guest's body returns). Anything that is
+ * not a bag is handed back as it is, for harvestOutputs to name.
+ * @param {CodeNode} cn `cn.native` is set @param {{ i: Record<string, any>, p: Record<string, any> }} args @param {any} ctx { time, api, dist, lerp, clamp } */
+export function callNative(cn, args, ctx) {
+	/** @type {Record<string, any>} */
+	const i = {};
+	for (const k in args.i) {
+		const v = guestPlain(args.i[k]);
+		if (v !== undefined) i[k] = v;
+	}
+	const result = /** @type {Function} */ (cn.native)(i, args.p, ctx);
+	if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+	/** @type {Record<string, any>} */
+	const byHandle = {};
+	for (const s of cn.outputs) {
+		const v = guestPlain(result[s.key ?? s.name]);
+		if (v !== undefined) byHandle[s.name] = v;
+	}
+	return byHandle;
+}
+
 /**
  * Normalize a declared socket list: keep entries with a valid, unique, non-reserved name and
  * a known type (an unknown type reads as 'number', the flowSockets fallback). Not an array =

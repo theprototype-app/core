@@ -5,69 +5,14 @@
 // sequence (interval, seed, reroll stamps) and the late joiner's value. A reference that drifts from its
 // built-in fails here, in CI.
 import { describe, test, expect } from 'vitest';
-import { nodeEvalOf, nodeDef, coreReferenceTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
+import { nodeDef, coreReferenceTypes, coreRegistryErrors } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
 import { REFERENCE_TYPES, REFERENCE_JS, referenceShape } from '../../src/lib/nodes/reference.js';
 import { convertedCode } from '../../src/lib/nodes/convertCode.js';
 import { coerceInput, harvestOutputs, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
-import { socketCount, opFolds, foldMath, foldGate, INPUT_LETTERS } from '../../src/lib/variadicNodes.js';
 import { hudFormat } from '../../src/lib/hudFormat.js';
 import { lintScript } from '../../src/lib/scriptLint.js';
-
-/** flowRuntime's num / bool / hashString / mulberry32, verbatim (they are module-private there) */
-const num = (/** @type {any} */ v) => {
-	if (Array.isArray(v)) return Number(v[0]) || 0;
-	if (typeof v === 'boolean') return v ? 1 : 0;
-	const n = Number(v);
-	return Number.isFinite(n) ? n : 0;
-};
-const bool = (/** @type {any} */ v) => (Array.isArray(v) ? v.length > 0 : typeof v === 'number' ? v !== 0 : !!v);
-const hashString = (/** @type {string} */ s) => {
-	let h = 5381;
-	for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
-	return h >>> 0;
-};
-const mulberry32 = (/** @type {number} */ seed) => {
-	let t = (seed + 0x6d2b79f5) >>> 0;
-	t = Math.imul(t ^ (t >>> 15), t | 1);
-	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-const MISSING = Symbol('missing');
-/** the value grid every input walks */
-const VALUES = [0, 1, -2.5, 7, 0.5, 2, NaN, Infinity, -Infinity, '4', ' 3 ', 'abc', '', true, false, null, [2, 3, 4], [], MISSING];
-
-/**
- * The built-in's value. `wired` maps a handle to its raw value (MISSING = no wire); the rt bag is
- * flowRuntime's helpers for these evals.
- * @param {any} node @param {Record<string, any>} wired @param {number} time @param {any} ctx
- */
-function builtIn(node, wired, time, ctx = { triggers: {} }) {
-	const allEdges = Object.entries(wired)
-		.filter(([, v]) => v !== MISSING)
-		.map(([h]) => ({ id: 'e' + h, source: 'src-' + h, target: node.id, targetHandle: h }));
-	const input = (/** @type {string} */ h, /** @type {any} */ fallback) => (h in wired && wired[h] !== MISSING && wired[h] !== undefined ? wired[h] : fallback);
-	const rt = /** @type {any} */ ({
-		num,
-		bool,
-		socketCount,
-		opFolds,
-		foldMath,
-		foldGate,
-		hashString,
-		mulberry32,
-		variadicExtras: (/** @type {any} */ n, /** @type {any[]} */ edges, /** @type {any} */ inp) => {
-			const has = new Set(edges.filter((e) => e.target === n.id).map((e) => e.targetHandle));
-			return INPUT_LETTERS.slice(2, socketCount(n.data))
-				.filter((h) => has.has(h))
-				.map((h) => inp(h, undefined))
-				.filter((v) => v !== undefined);
-		}
-	});
-	const ev = /** @type {any} */ (nodeEvalOf(node.type));
-	return ev(node, { d: node.data, input, time, ctx, allNodes: [node], allEdges, seen: new Set() }, rt);
-}
+import { num, MISSING, VALUES, builtIn, same } from './helpers/builtInEval.js';
 
 /**
  * The converted node's value, the way flowRuntime runs a Script value node: each declared input is
@@ -91,9 +36,6 @@ function converted(node, wired, time, api = null) {
 	expect(harvested.problems).toEqual([]);
 	return { raw: result[shape.outputs[0].name], value: harvested.value.__default };
 }
-
-/** Object.is, but NaN-safe already; arrays by JSON */
-const same = (/** @type {any} */ a, /** @type {any} */ b) => Object.is(a, b) || (Array.isArray(a) && JSON.stringify(a) === JSON.stringify(b));
 
 /** every pair from the grid (a, b), with the params in `data` @param {string} type @param {any} data */
 function gridPairs(type, data) {

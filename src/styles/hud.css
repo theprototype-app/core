@@ -658,6 +658,41 @@
 .hud-edit-connect .hud-edit-grip {
 	cursor: default;
 }
+.hud-edit-connect-more {
+	pointer-events: none;
+}
+.hud-edit-cm-remove {
+	position: absolute;
+	right: -6px;
+	bottom: -6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 1.5px solid var(--surface-1);
+	border-radius: 50%;
+	background: var(--danger);
+	color: var(--on-danger);
+	cursor: pointer;
+	pointer-events: auto;
+	z-index: 1;
+}
+.hud-edit-cm-remove svg {
+	width: 12px;
+	height: 12px;
+}
+.hud-edit-connect-more-add {
+	position: fixed;
+	z-index: calc(var(--z-chrome-top) + 1);
+	width: auto;
+	height: var(--hud-icon-button);
+	padding: 0 10px;
+	gap: 4px;
+	border-radius: var(--radius-pill);
+	font: 500 var(--fs-body) var(--font-ui);
+}
 .hud-edit-connect-add {
 	position: fixed;
 	top: 8px;

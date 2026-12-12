@@ -25,6 +25,7 @@ try {
 try {
 	var savedBar = JSON.parse(localStorage.getItem('controlsLayout') || 'null');
 	if (savedBar && savedBar.connect === false) document.documentElement.dataset.cxOff = '';
+	if (savedBar && savedBar.connectMore === false) document.documentElement.dataset.cxmoreOff = '';
 } catch (e) {}
 // mac-browser-floor: THE UNSUPPORTED-BROWSER MESSAGE. Measured before it: a Safari 15.4-16.3 engine parses
 // SvelteKit's start chunk but not the page's (class static blocks, regex lookbehind) and showed a bare

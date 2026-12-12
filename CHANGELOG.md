@@ -10,7 +10,7 @@
 
 ### Gizmo and object menus
 - **Gizmo menu**: a new first row, Object, opens the object's own menu (the same rows as a right-click, Drop to ground included). Drop to ground is also a row beside Reset rotation and Reset scale, one undo step for the whole selection.
-- **Hold on gizmo centre opens** (Settings > Scene > Gizmo): choose what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.
+- **Hold on gizmo centre opens** (Settings > Controls > Gizmo): choose what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.
 - **Object menu**: Edit mesh, Edit shader, Edit spline, Sculpt, Add note and Add decal here now sit together in a new "Edit & add" submenu, with the same names, so search still finds each. Release and Keep holding are gone (deselecting an object already lets go; the "Still editing?" toast keeps its own buttons).
 - **Transform submenu**: in the object menu, Transform now also holds every control of the gizmo menu (Show chips, Orientation, Lock, Gizmo style, Handle size, Snap, Reset rotation, Reset scale, Gizmo settings), the same list the gizmo menu shows after its Object row.
 

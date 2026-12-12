@@ -8,7 +8,7 @@ describe('scenePhysics play.spawn', () => {
 		const state = normalizeScenePhysics({});
 		expect('spawn' in state.play).toBe(false);
 		expect(JSON.stringify(normalizeScenePhysics({ play: { simOnPlay: true } }).play)).toBe(
-			JSON.stringify({ interaction: 'grab', grounded: false, simOnPlay: true, feet: 'capsule' }) // 197-int: play.feet is always written (read old, write new)
+			JSON.stringify({ interaction: 'grab', grounded: false, simOnPlay: true, walker: true, feet: 'capsule' }) // 197-int: play.feet is always written (read old, write new); 2.0: play.walker too
 		);
 	});
 

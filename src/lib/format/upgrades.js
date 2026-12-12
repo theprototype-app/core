@@ -29,6 +29,7 @@
 
 import { ensureMainGraph } from '../mainGraph.js';
 import { upgradePayloadNodes } from '../nodes/nodeVersions.js';
+import { spotTargetToRotation, animationsToClips, walkerExplicit, colliderHintFromName, blockColliderHint } from './sceneSteps.js';
 
 /** V4: the .tpscene/.session format this build writes and knows how to read. It stays 1:
  * a change of shape is a step below, never a new format. */
@@ -49,7 +50,11 @@ export const SESSION_FORMAT = 1;
 // a clip track a `lat.*` channel. An older reader draws the plain mesh and saves the block back untouched.
 // 2.0 (format door): the registry below READS the number. A step that changes what a save writes
 // takes the next number, and files already at that number skip it.
-export const SESSION_FORMAT_MINOR = 5;
+// 2.0 (scene steps): 6 = `physics.play.walker` is always a boolean (a file below 6 that does not say meant
+// "off": step U05 writes that out). An older reader takes `true` as on and anything else as off, as before.
+// 7 = a building block's collider is never told from its name (step U06 stamps `userData.colliderHint` on the
+// blocks of a file below 7). An older reader keeps reading the hint first, so it sees the same colliders.
+export const SESSION_FORMAT_MINOR = 7;
 
 /** `minor` of a step that decides from the payload's shape (see the header) */
 export const SHAPE = 'shape';
@@ -92,6 +97,34 @@ export const UPGRADE_STEPS = Object.freeze([
 		since: '2.0.0',
 		what: 'Each graph node is brought to the current version of its type: the steps on its definition run in order (nodes/nodeVersions.js).',
 		upgrade: upgradePayloadNodes
+	}),
+	Object.freeze({
+		id: 'U03-spot-rotation',
+		minor: SHAPE,
+		since: '2.0.0',
+		what: 'A spot light that kept an aim point (userData.spotTarget) aims by its rotation: one look-at from the same numbers, the key removed.',
+		upgrade: spotTargetToRotation
+	}),
+	Object.freeze({
+		id: 'U04-anim-clips',
+		minor: SHAPE,
+		since: '2.0.0',
+		what: 'A v1 animation (one from-to segment and one bezier per track, no clips) becomes a clip set with two keys per track.',
+		upgrade: animationsToClips
+	}),
+	Object.freeze({
+		id: 'U05-walker-explicit',
+		minor: 6,
+		since: '2.0.0',
+		what: 'A file that does not say whether the default walker is on gets its old meaning written out: physics.play.walker false.',
+		upgrade: walkerExplicit
+	}),
+	Object.freeze({
+		id: 'U06-collider-hint',
+		minor: 7,
+		since: '2.0.0',
+		what: 'A Wedge, Stairs, Arch or Corner whose collider was told from its name gets the collider hint stamped on the object.',
+		upgrade: colliderHintFromName
 	})
 ]);
 
@@ -129,4 +162,27 @@ export function upgradePayload(payload, opts = {}) {
 		}
 	}
 	return out;
+}
+
+/**
+ * AN AUTOSAVE SNAPSHOT is not a scene payload (its objects are one glTF), but its side fields are the
+ * payload's own and its stamp means the same (absent = 0). The fields a step may rewrite come back as
+ * that step leaves them, so a snapshot left by an older build restores as its file would open.
+ * @param {any} snapshot
+ * @returns {{ physics: any, animations: any }}
+ */
+export function upgradeSnapshotFields(snapshot) {
+	const { physics, animations } = upgradePayload({ objects: [], formatMinor: snapshot?.formatMinor, physics: snapshot?.physics, animations: snapshot?.animations });
+	return { physics, animations };
+}
+
+/**
+ * The object half of the same: the collider hint step U06 would stamp on this object of a snapshot
+ * saved at `minor` (the snapshot's objects are live by the time anything can read their names), or null.
+ * @param {any} object a live object or a saved node (`name`, `userData`) @param {number} minor
+ * @returns {string | null}
+ */
+export function snapshotColliderHint(object, minor) {
+	const step = UPGRADE_STEPS.find((s) => s.id === 'U06-collider-hint');
+	return step && stepApplies(step, minor) ? blockColliderHint(object) : null;
 }

@@ -28,23 +28,6 @@ lightHelperLength.subscribe((value) => {
 const forward = new THREE.Vector3();
 const worldQuat = new THREE.Quaternion();
 
-/**
- * 24-E1: the ONE-TIME migration of the old spot model. A spot used to persist an aim
- * point (`userData.spotTarget`) enforced per frame; under the rotation model the same
- * numbers become a `lookAt` once and the key goes. Runs on every peer for every spot
- * that still carries it (sessions, prefabs, `.tpscene` files, an older peer's object
- * sync) — the rotation is derived from the same numbers everywhere, so no format bump
- * and no message. @param {any} light @returns {boolean} migrated
- */
-export function migrateSpotTarget(light) {
-	if (!light?.isSpotLight || !Array.isArray(light.userData?.spotTarget)) return false;
-	const point = new THREE.Vector3().fromArray(light.userData.spotTarget.map(Number));
-	delete light.userData.spotTarget;
-	light.updateMatrixWorld?.(true);
-	light.lookAt(point);
-	light.updateMatrixWorld?.(true);
-	return true;
-}
 /** the proxies group, registered for Scene raycasts */
 /** @type {import('svelte/store').Writable<any>} */
 export const lightProxiesGroup = writable(null);
@@ -102,7 +85,6 @@ function sync() {
 	});
 
 	lights.forEach((light) => {
-		migrateSpotTarget(light); // 24-E1: an old spot aims by rotation from here on
 		// a RectArea light that arrived by ANY path (a session, a peer, a restore) renders
 		// black on Standard/Physical materials until this has run once
 		if (light.isRectAreaLight) ensureRectAreaUniforms(light);
@@ -160,7 +142,6 @@ export function updateLightHelpers() {
 		// camera (it reads `target.matrixWorld`) follows. Runs whether or not helpers
 		// are visible: shadows need it either way.
 		if (light.isDirectionalLight || light.isSpotLight) {
-			if (light.userData.spotTarget) migrateSpotTarget(light);
 			if (!light.target.parent && scene) scene.add(light.target);
 			light.getWorldPosition(tempVector);
 			light.getWorldQuaternion(worldQuat);

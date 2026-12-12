@@ -227,9 +227,11 @@ export function normalizeScenePhysics(raw) {
 				// when the author allowed it (absent = off, every scene before it)
 				...(playRaw.moments === true ? { moments: true } : {}),
 				// walker-feet-above-ground: walking with no Character Controller node is the DEFAULT WALKER (gravity, a
-				// jump, standing on boxes, climbing steps) — present only when on. A new scene has it (NEW_SCENE_PHYSICS);
-				// absent = the eye-height pin, every scene saved before 1.96 (a file that says nothing keeps its Play)
-				...(playRaw.walker === true ? { walker: true } : {}),
+				// jump, standing on boxes, climbing steps). ALWAYS a boolean (2.0): a block that does not say is ON, the one
+				// default; false = the eye-height pin. A file from before formatMinor 6 that did not say meant the pin, and
+				// is opened with `walker: false` written out (format/sceneSteps.js, step U05); nothing here reads a missing
+				// key as "an old scene". Anything else that is not `true` (a `null` from an older writer) is off.
+				walker: playRaw.walker === undefined ? true : playRaw.walker === true,
 				// 197-int (owner ruling, 8 Dec): READ OLD, WRITE NEW. Where the eye and the feet a walker shows stand:
 				// 'capsule' = on the capsule's bottom, a skin over the ground (every release to 1.96: a file that does not
 				// say keeps its eye height), 'ground' = on the ground under it (charController's rest gap; a new scene,
@@ -308,7 +310,7 @@ export function normalizeScenePhysics(raw) {
 
 /** the shared scene state (B1: the whole object, not just gravity) */
 /** walker-feet-above-ground: what a NEW scene starts with (the app's first scene, New scene, Clear everything): the
- * default walker on. DEFAULT_SCENE_PHYSICS stays what a file that says nothing means (an older scene: the pin). */
+ * default walker on, its feet on the ground. */
 export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true, feet: 'ground' }) });
 export const scenePhysicsState_ = writable(normalizeScenePhysics(NEW_SCENE_PHYSICS));
 
@@ -386,6 +388,10 @@ export function resetSceneGravity() {
  * later, so it is the newer intent. @param {any} data */
 export function applyRemoteScenePhysics(data) {
 	if ((data?.changedAt ?? 0) < (get(scenePhysicsState_).changedAt ?? 0)) return;
+	// THE WIRE, until protocol 2: a build before 2.0 sends `play.walker` only when on, so a message whose play block
+	// does not say comes from one and means off (every 2.0 build sends the boolean). The file half is step U05.
+	const play = data?.play && typeof data.play === 'object' ? data.play : {};
+	if (typeof play.walker !== 'boolean') data = { ...data, play: { ...play, walker: false } };
 	scenePhysicsState_.set(normalizeScenePhysics(data));
 }
 
@@ -414,8 +420,12 @@ export function scenePhysicsSnapshot() {
  */
 export function physicsForSignature(p) {
 	if (!p || typeof p !== 'object') return null;
-	if (!p.play || p.play.feet !== 'capsule') return p;
-	const { feet: _feet, ...play } = p.play;
+	// 2.0 (step U05): the same for a walker that is off. A scene from before formatMinor 6 is opened with `play.walker:
+	// false` written out, which is what its missing key always meant, so the signature leaves that out too.
+	if (!p.play || (p.play.feet !== 'capsule' && p.play.walker !== false)) return p;
+	const play = { ...p.play };
+	if (play.feet === 'capsule') delete play.feet;
+	if (play.walker === false) delete play.walker;
 	const out = { ...p, play };
 	const { changedAt: _stamp, ...rest } = out;
 	const { changedAt: _default, ...defaults } = DEFAULT_SCENE_PHYSICS;
@@ -430,8 +440,11 @@ export function scenePhysicsSetUp() {
 	const { changedAt: _s, ...rest } = snap;
 	const { changedAt: _d, ...fresh } = normalizeScenePhysics(NEW_SCENE_PHYSICS);
 	// 197-int: a scene saved before `play.feet` existed loads with its old feet written out: that is not a setup either
-	const { changedAt: _o, ...older } = normalizeScenePhysics(null);
-	return JSON.stringify(rest) !== JSON.stringify(fresh) && JSON.stringify(rest) !== JSON.stringify(older);
+	// 2.0: ...and with its walker off written out (step U05), or with no block at all
+	const { changedAt: _o, ...older } = normalizeScenePhysics({ play: { walker: false } });
+	const { changedAt: _n, ...none } = normalizeScenePhysics(null);
+	const now = JSON.stringify(rest);
+	return now !== JSON.stringify(fresh) && now !== JSON.stringify(older) && now !== JSON.stringify(none);
 }
 
 /** Restore from a save. `replicate` re-broadcasts, so loading a scene into a

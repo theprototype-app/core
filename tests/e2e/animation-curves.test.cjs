@@ -80,7 +80,8 @@ h.run(async () => {
 				loop: 'loop'
 			}
 		};
-		ap.animationsRestore(saved);
+		// 2.0: a v1 file is upgraded once where it is opened (format/sceneSteps.js step U04), then restored
+		ap.animationsRestore(/** @type {any} */ (window).__tp.test.v1.formatUpgrades.upgradePayload({ objects: [], animations: saved }).animations);
 
 		let map;
 		ap.animations.subscribe((v) => (map = v))();

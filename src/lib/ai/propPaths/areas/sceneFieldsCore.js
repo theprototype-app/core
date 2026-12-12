@@ -258,7 +258,7 @@ export function playPartial(play, values) {
 		else if (path === 'play.banner.mode') out.banner = value === 'hint' ? null : value === 'hide' ? { mode: 'hide' } : { mode: 'custom', text: values.get('play.banner.text') ?? play?.banner?.text ?? '' };
 		else if (path === 'play.banner.text') {
 			if (!values.has('play.banner.mode')) out.banner = { mode: 'custom', text: value };
-		} else if (path === 'play.walker') out.walker = value === true ? true : null;
+		} else if (path === 'play.walker') out.walker = value === true;
 		else out[path.slice('play.'.length)] = value;
 	}
 	return out;

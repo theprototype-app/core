@@ -9,6 +9,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { colliderSpecOf, inferredColliderKind, TRIMESH_MAX_TRIS } from '../../src/lib/colliderSpec.js';
 import { colliderDescsFor, trimeshFlags } from '../../src/lib/colliderDescs.js';
 import { customGeometryBuilders } from '../../src/lib/customGeometries.js';
+import { blockColliderHint } from '../../src/lib/format/sceneSteps.js';
 
 beforeAll(async () => {
 	await RAPIER.init();
@@ -120,18 +121,29 @@ describe('X2 spec', () => {
 	});
 
 	test('inference: concave blocks infer the exact mesh, convex blocks keep the hull', () => {
+		// 2.0: the object's NAME is never asked. A block from an older scene gets its hint stamped once, where the
+		// file is opened (format/sceneSteps.js, step U06: `opened` does to a live block what the step does to a saved one)
+		/** @param {any} object */
+		const opened = (object) => {
+			const hint = blockColliderHint(object);
+			if (hint) object.userData.colliderHint = hint;
+			return object;
+		};
 		const arch = block('Arch', customGeometryBuilders.Arch());
 		arch.userData.colliderHint = 'hull'; // a scene saved since 15-A3
-		expect(inferredColliderKind(arch)).toBe('trimesh');
+		expect(inferredColliderKind(opened(arch))).toBe('trimesh');
 		const corner = block('Corner', customGeometryBuilders.Corner());
-		expect(inferredColliderKind(corner)).toBe('trimesh'); // legacy, no hint
+		expect(inferredColliderKind(corner)).toBe(null); // no hint, and the name says nothing
+		expect(inferredColliderKind(opened(corner))).toBe('trimesh'); // legacy, no hint: stamped by the step
+		corner.name = 'Nook';
+		expect(inferredColliderKind(corner)).toBe('trimesh'); // ...and a rename changes nothing
 		const renamed = block('Gate', customGeometryBuilders.Arch());
 		renamed.userData.colliderHint = 'trimesh'; // a new arch survives a rename
 		expect(inferredColliderKind(renamed)).toBe('trimesh');
 		const stairs = block('Stairs', customGeometryBuilders.Stairs());
 		stairs.userData.colliderHint = 'hull';
-		expect(inferredColliderKind(stairs)).toBe('hull');
-		expect(inferredColliderKind(block('Wedge', customGeometryBuilders.Wedge()))).toBe('hull');
+		expect(inferredColliderKind(opened(stairs))).toBe('hull');
+		expect(inferredColliderKind(opened(block('Wedge', customGeometryBuilders.Wedge())))).toBe('hull');
 	});
 });
 

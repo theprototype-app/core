@@ -30,6 +30,7 @@ const initScript = () => {
 	const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tp-lib-')), 'ship.js');
 	fs.writeFileSync(file, `(() => {
 	const V1 = ${JSON.stringify(V1)}, V2 = ${JSON.stringify(V2)}, MARK = ${JSON.stringify(SHIP_V2)};
+	try { localStorage.setItem('debugStores', '1'); } catch {} // the agent page publishes the test facade (opt-in)
 	let one = false, two = false;
 	const timer = setInterval(() => {
 		const t = window.__tp && window.__tp.test && window.__tp.test.v1;

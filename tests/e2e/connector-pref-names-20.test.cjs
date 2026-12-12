@@ -61,6 +61,8 @@ h.run(async () => {
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
 		localStorage.removeItem('flag:ai-prepare-card');
+		// the e2e harness starts its pages on the separate-tools gizmo: back to the style a device that never chose has
+		s.gizmoPrefs.gizmoStyle.set('B');
 	});
 	await page.waitForTimeout(1200);
 	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: connector-pref-names-20 asserts no frame'));

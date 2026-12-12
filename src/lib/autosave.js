@@ -31,7 +31,7 @@ import { bakeRecord, sceneBakeRestore } from './sceneBake'; // 98 P1
 import { environment, environmentRestore } from './environment';
 import { scenePhysicsState_, scenePhysicsRestore } from './scenePhysics';
 import { embedRestore } from './embedHook.js';
-import { soundEditsRestore } from './soundEdits';
+import { soundEdits, soundEditsRestore } from './soundEdits';
 import { transport, transportRestore } from './musicClock';
 import { patch, patchRestore } from './audioPatch';
 import { hudDocs, hudDocsRestore } from './hudDocs';
@@ -898,6 +898,7 @@ export function startAutosave() {
 	scenePhysicsState_.subscribe(() => markDirty());
 	transport.subscribe(() => markDirty()); // 23-A2
 	patch.subscribe(() => markDirty()); // 23-A4
+	soundEdits.subscribe(() => markDirty()); // FORM-07b: a trim touches no object either
 	// A2: and once more — authoring a HUD touches no object, so without this the
 	// document would sit in the snapshot with nothing ever triggering one being
 	// written (the scenePost lesson, and the notes-disappear-on-reload one before it)

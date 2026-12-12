@@ -223,8 +223,8 @@ h.run(async () => {
 	h.check(JSON.stringify(saved1.graphs) === JSON.stringify(saved2.graphs), 'saving it again changes nothing (the steps ran once)');
 
 	// a 1.22 example file: its five Path Patrol nodes still hold waypoints (that step is not written yet), so they
-	// load unstamped and come back the same from a save, a load and a second save (without the
-	// run-time `__graph` tag, which this in-page payload shows once the flow runtime has walked the graphs)
+	// load unstamped and come back the same from a save, a load and a second save (the graph store keeps its
+	// own copy of each node since 20-save-shape, so the applied payload no longer shows the run-time `__graph` tag)
 	const aqBytes = Array.from(fs.readFileSync(path.join(__dirname, '../fixtures/scenes-1.22/aquarium.tpscene')));
 	const aq = await p.evaluate(async (arr) => {
 		const s = window.__tp.test.v1;
@@ -235,7 +235,7 @@ h.run(async () => {
 		await s.sessions.applySession(one, { backup: false });
 		const two = JSON.parse(JSON.stringify(s.sessions.buildSessionPayload('aq')));
 		const all = Object.values(one.graphs ?? {}).flatMap((g) => g.nodes ?? []);
-		return { patrols: all.filter((n) => n.type === 'pathpatrol').length, stamped: all.filter((n) => n.v !== undefined).length, same: (() => { const pick = (/** @type {any} */ d) => JSON.stringify(Object.values(d.graphs ?? {}).flatMap((g) => g.nodes ?? []).filter((n) => n.type === 'pathpatrol').map(({ __graph, ...n }) => n).sort((x, y) => (x.id < y.id ? -1 : 1))); const a = pick(one), b = pick(two); let i = 0; while (i < a.length && a[i] === b[i]) i++; window.__aqDiff = a === b ? '' : `at ${i}: ${a.slice(Math.max(0, i - 120), i + 120)} / ${b.slice(Math.max(0, i - 120), i + 120)}`; return a === b; })(), diff: window.__aqDiff };
+		return { patrols: all.filter((n) => n.type === 'pathpatrol').length, stamped: all.filter((n) => n.v !== undefined).length, same: (() => { const pick = (/** @type {any} */ d) => JSON.stringify(Object.values(d.graphs ?? {}).flatMap((g) => g.nodes ?? []).filter((n) => n.type === 'pathpatrol').sort((x, y) => (x.id < y.id ? -1 : 1))); const a = pick(one), b = pick(two); let i = 0; while (i < a.length && a[i] === b[i]) i++; window.__aqDiff = a === b ? '' : `at ${i}: ${a.slice(Math.max(0, i - 120), i + 120)} / ${b.slice(Math.max(0, i - 120), i + 120)}`; return a === b; })(), diff: window.__aqDiff };
 	}, aqBytes);
 	h.check(aq.patrols === 5 && aq.stamped === 0, `the 1.22 aquarium opens with its 5 Path Patrol nodes untouched (${aq.patrols}, ${aq.stamped} stamped)`);
 	h.check(aq.same, `and they are the same after save, load, save ${aq.diff}`);

@@ -364,6 +364,7 @@ export const DEBUG_HOOKS = [
 	['convertToCode', () => import('./convertToCode')],
 	['nodeVersions', () => import('./nodes/nodeVersions')],
 	['formatUpgrades', () => import('./format/upgrades.js')],
+	['sceneFields', () => import('./format/sceneFields.js')],
 	['nodesHandler', () => import('./nodesHandler')],
 	['nodeCatalog', () => import('./nodeCatalog')],
 	['objectMenu', () => import('./objectMenu')],

@@ -55,7 +55,7 @@ export const ACTION_BRIEF = Object.freeze({
 	create_post_graph: 'A custom post effect: a preset, or a shader graph as text.',
 	uv_unwrap: 'New texture coordinates: smart, box, planar, cylindrical, spherical, seams …',
 	get_environment: 'Read the scene\'s sky and light.',
-	set_material: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass ….',
+	set_material: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass ….',
 	set_post: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.',
 	set_sky: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. "Make it night": preset night.',
 	set_light: 'The SCENE\'s own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.',

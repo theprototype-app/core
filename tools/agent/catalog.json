@@ -15652,7 +15652,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …."
+							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …."
 						},
 						"list_materials": {
 							"type": "object",

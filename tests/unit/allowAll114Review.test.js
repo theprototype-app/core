@@ -33,7 +33,7 @@ beforeEach(() => {
 	safeStorage.removeItem(GRANTS_KEY);
 	safeStorage.removeItem(ALL_ROWS_KEY);
 	toastStore.set([]);
-	gizmoStyle.set('auto');
+	gizmoStyle.set('B');
 	connectorState.set(CONNECTOR_IDLE);
 	setAllowAllFlag(true);
 });

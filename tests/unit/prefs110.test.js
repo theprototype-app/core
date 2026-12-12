@@ -34,7 +34,7 @@ beforeEach(() => {
 	for (const k of GRANT_KINDS) safeStorage.removeItem(allowKey(k));
 	safeStorage.removeItem(GRANTS_KEY);
 	toastStore.set([]);
-	gizmoStyle.set('auto');
+	gizmoStyle.set('B');
 	panEnabled.set(true);
 	vertexHandleScale.set(1);
 	meshEditTriWire.set(false);
@@ -44,8 +44,8 @@ beforeEach(() => {
 // lane fw-voice-replies; then vertex_dot_size and triangulation_wire: Q27, owner YES 6 Dec 2026, ask-once display rows). A row added to PREFS + PREF_BINDINGS together
 // (which the test below allows) goes red here until claude:9 has read the move to a freer tier.
 const FROZEN_PREFS = Object.freeze([
-	'quality', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
-	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse', 'speak_replies',
+	'quality_preset', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
+	'pen_only_draws', 'gamepad', 'gamepad_swap_sticks', 'gamepad_invert_look_y', 'gamepad_deadzone', 'gamepad_look_sensitivity', 'node_editor_mouse', 'speak_replies',
 	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button',
 	'vertex_dot_size', 'triangulation_wire',
 	// 197-chat-wait (lane brief, 8 Dec 2026): added with the lane; claude:9's read of these two rows is asked for in the PR
@@ -78,19 +78,21 @@ describe('110: the allow-list', () => {
 		expect(findPref('Two-finger pan')?.name).toBe('two_finger_pan');
 		for (const miss of ['gizmo', 'style', 'pan', 'theme', 'gizmo_styles', '', null, '__proto__', 'constructor']) expect(findPref(miss), String(miss)).toBeNull();
 		expect(prefGroup('Controls')).toBe('controls');
-		expect(prefGroup('quality')).toBe(''); // quality is a row, not a list filter
+		expect(prefGroup('quality')).toBe('quality'); // 2.0: the row is quality_preset, so quality is a plain list filter
+		expect(findPref('quality')).toBeNull();
+		expect(findPref('Quality preset')?.name).toBe('quality_preset');
+		expect(findPref('Swap sticks')?.name).toBe('gamepad_swap_sticks'); // the Settings label still names the row
 	});
 	it('values: nothing is rounded into range and nothing is guessed', () => {
 		const row = (n) => findPref(n);
 		expect(prefValue(row('two_finger_pan'), false)).toEqual({ ok: true, value: false, said: false });
 		expect(prefValue(row('two_finger_pan'), 'on')).toMatchObject({ ok: true, value: true });
 		for (const bad of [1, 0, 'yes', null, undefined, {}]) expect(prefValue(row('two_finger_pan'), bad).ok, String(bad)).toBe(false);
-		expect(prefValue(row('stick_deadzone'), 0.2)).toMatchObject({ ok: true, value: 0.2 });
-		for (const bad of [0.01, 0.9, NaN, Infinity, 'abc', '', true]) expect(prefValue(row('stick_deadzone'), bad).ok, String(bad)).toBe(false);
+		expect(prefValue(row('gamepad_deadzone'), 0.2)).toMatchObject({ ok: true, value: 0.2 });
+		for (const bad of [0.01, 0.9, NaN, Infinity, 'abc', '', true]) expect(prefValue(row('gamepad_deadzone'), bad).ok, String(bad)).toBe(false);
 		expect(prefValue(row('gizmo_style'), 'box')).toEqual({ ok: true, value: 'D', said: 'box' });
 		expect(prefValue(row('gizmo_style'), 'D')).toEqual({ ok: true, value: 'D', said: 'box' });
-		expect(prefValue(row('gizmo_style'), 'auto')).toEqual({ ok: true, value: 'auto', said: 'auto' });
-		for (const bad of ['E', 'cube', 7, ['box'], '__proto__']) expect(prefValue(row('gizmo_style'), bad).ok, String(bad)).toBe(false);
+		for (const bad of ['auto', 'E', 'cube', 7, ['box'], '__proto__']) expect(prefValue(row('gizmo_style'), bad).ok, String(bad)).toBe(false);
 		expect(saidValue(row('gizmo_style'), 'D')).toBe('box');
 	});
 	it('the refused surfaces are named: privacy, consent, safety, sign-in, AI keys, connection, sharing, payment', () => {
@@ -105,7 +107,7 @@ describe('110: the allow-list', () => {
 		expect(hidden.summary.never).toMatch(/privacy, safety/);
 		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : p.name === 'vertex_dot_size' ? 1.5 : p.name === 'triangulation_wire' ? true : 'M'));
 		expect(shown.items.map((i) => [i.name, i.value])).toEqual([['gizmo_style', 'box'], ['gizmo_size', 'medium'], ['vertex_dot_size', 1.5], ['triangulation_wire', true]]);
-		expect(prefChanged(findPref('gizmo_style'), 'auto', 'box')).toMatchObject({ objects: [], added: 0, removed: 0, preferences: [{ name: 'gizmo_style', before: 'auto', after: 'box' }] });
+		expect(prefChanged(findPref('gizmo_style'), 'all_in_one', 'box')).toMatchObject({ objects: [], added: 0, removed: 0, preferences: [{ name: 'gizmo_style', before: 'all_in_one', after: 'box' }] });
 	});
 });
 
@@ -128,8 +130,8 @@ describe('110: show {preference}', () => {
 	});
 	it('asks once per app: Always is stored for that app, the next row asks nothing, another app is asked again', async () => {
 		const done = await through({ name: 'gizmo_style', value: 'box' }, 'Always');
-		expect(done).toMatchObject({ preference: 'gizmo_style', value: 'box', was: 'auto' });
-		expect(done.changed).toMatchObject({ objects: [], preferences: [{ name: 'gizmo_style', before: 'auto', after: 'box' }] });
+		expect(done).toMatchObject({ preference: 'gizmo_style', value: 'box', was: 'all_in_one' });
+		expect(done.changed).toMatchObject({ objects: [], preferences: [{ name: 'gizmo_style', before: 'all_in_one', after: 'box' }] });
 		expect(get(gizmoStyle)).toBe('D');
 		expect(alwaysAllowed(PREFS_KIND, 'Claude')).toBe(true);
 		expect(showGrants()).toContainEqual({ kind: 'prefs', what: KIND_WORDS.prefs, answer: 'always', app: 'Claude' });
@@ -163,7 +165,7 @@ describe('110: show {preference}', () => {
 		const p = await pref({ name: 'gizmo_style', value: 'box' });
 		expect(p.needsConfirm).toBe(true);
 		expect(p.choices).toEqual(['Always', 'This time', 'No']);
-		expect(get(gizmoStyle)).toBe('auto');
+		expect(get(gizmoStyle)).toBe('B');
 		revokeGrant('camera', 'Claude');
 		revokeGrant('panel', 'Claude');
 		revokeGrant('code', 'Claude');
@@ -174,7 +176,7 @@ describe('110: show {preference}', () => {
 	it('a No stays a No for the page and changes nothing; an unnamed app gets no Always', async () => {
 		const no = await through({ name: 'gizmo_style', value: 'box' }, 'No');
 		expect(no.cancelled).toBe(true);
-		expect(get(gizmoStyle)).toBe('auto');
+		expect(get(gizmoStyle)).toBe('B');
 		expect(await pref({ name: 'gizmo_style', value: 'box' })).toMatchObject({ refused: true, denied: true });
 		const anon = await pref({ name: 'gizmo_style', value: 'box' }, 'An AI app');
 		expect(anon.choices).toEqual(['This time', 'No']);
@@ -184,13 +186,13 @@ describe('110: show {preference}', () => {
 		expect(answerNewestAsk('This time')).toBe(true);
 		expect((await pref({ name: 'gizmo_style', value: 'box', confirmId: ask.confirmId }, 'Claude', 'connector:b')).error).toMatch(/no question/);
 		expect((await pref({ name: 'gizmo_style', value: 'box', confirmId: 'p-made-up' }, 'Claude', 'connector:a')).error).toMatch(/no question/);
-		expect(get(gizmoStyle)).toBe('auto');
+		expect(get(gizmoStyle)).toBe('B');
 		expect((await pref({ confirmId: ask.confirmId, wait: 1 }, 'Claude', 'connector:a')).value).toBe('box');
 		expect(get(gizmoStyle)).toBe('D');
 		// the stored change runs at most once: a second read reports it, and changes nothing again
-		gizmoStyle.set('auto');
+		gizmoStyle.set('B');
 		expect((await pref({ confirmId: ask.confirmId, wait: 1 }, 'Claude', 'connector:a')).alreadyApplied).toBe(true);
-		expect(get(gizmoStyle)).toBe('auto');
+		expect(get(gizmoStyle)).toBe('B');
 	});
 	it('never, not even with a question: privacy, safety, consent, sign-in, account, keys, connection, sharing, payment', async () => {
 		await through({ name: 'gizmo_style', value: 'box' }, 'Always'); // even an app that holds the answer
@@ -206,7 +208,7 @@ describe('110: show {preference}', () => {
 	});
 	it('a wrong value is refused before any question; changes are paced', async () => {
 		const asked = personAskDebug().asked;
-		const bad = await pref({ name: 'stick_deadzone', value: 5 });
+		const bad = await pref({ name: 'gamepad_deadzone', value: 5 });
 		expect(bad.error).toMatch(/0\.05 to 0\.4/);
 		expect(personAskDebug().asked).toBe(asked);
 		await through({ name: 'gizmo_style', value: 'box' }, 'Always');
@@ -250,7 +252,7 @@ describe('fable-read-193: speak_replies is the switch only, and says what it doe
 		expect(PREFS.filter((p) => p.effect).map((p) => p.name)).toEqual(['speak_replies', 'thinking_effort']);
 		expect(prefsList('').items.find((i) => i.name === 'speak_replies').effect).toBe(row.effect);
 		expect(prefChanged(row, false, true).say).not.toMatch(/nothing was sent/);
-		expect(prefChanged(findPref('gizmo_style'), 'auto', 'box').say).toMatch(/nothing was sent/);
+		expect(prefChanged(findPref('gizmo_style'), 'all_in_one', 'box').say).toMatch(/nothing was sent/);
 		PREF_BINDINGS.speak_replies.write(false);
 		const on = await through({ name: 'speak_replies', value: true }, 'This time');
 		expect(on).toMatchObject({ preference: 'speak_replies', value: true, was: false });

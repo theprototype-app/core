@@ -56,33 +56,33 @@ Changes to the whole scene's look ask before each one, unless you allow them for
 With your answer to "change this device's preferences", an AI may change these rows, and only these. It never
 opens the Settings window, and it changes at most 10 a minute.
 
-| Row | Group | Where in Settings | Values |
-| --- | --- | --- | --- |
-| Quality preset | Quality | Settings ▸ Scene ▸ Performance | auto, high, medium, low |
-| Shift+A opens the Add menu | Controls | Settings ▸ Controls | on, off |
-| Double-click to open notes | Controls | Settings ▸ Controls | on, off |
-| Trackpad gestures | Controls | Settings ▸ Controls | auto, on, off |
-| Two-finger pan | Controls | Settings ▸ Controls | on, off |
-| Reverse trackpad pan | Controls | Settings ▸ Controls | on, off |
-| Pinch zoom | Controls | Settings ▸ Controls | on, off |
-| Pen only draws | Controls | Settings ▸ Controls | on, off |
-| Use a connected gamepad | Controls | Settings ▸ Input | on, off |
-| Swap sticks | Controls | Settings ▸ Input | on, off |
-| Invert look Y | Controls | Settings ▸ Input | on, off |
-| Stick deadzone | Controls | Settings ▸ Input | 0.05 to 0.4 |
-| Look sensitivity | Controls | Settings ▸ Input | 0.5 to 3 |
-| Speak replies | Controls | Settings ▸ AI ▸ Voice | on, off |
-| Thinking | Controls | Settings ▸ AI ▸ Chat providers | default, off, low, medium, high |
-| Always show details line | Controls | Settings ▸ AI | on, off |
-| Node editor mouse | Controls | Settings ▸ Input | classic, select |
-| Gizmo style | Gizmo | Settings ▸ Scene ▸ Gizmo | auto, separate, all in one, touch puck, box |
-| Handle size | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large |
-| Vertex dot size | Gizmo | Settings ▸ Scene ▸ Colours | 0.2 to 3 |
-| Show triangulation | Gizmo | Settings ▸ Scene ▸ Colours | on, off |
-| Show viewport sidebar handles | Layout | Settings ▸ Interface | auto, on, off |
-| Dim the handles at rest | Layout | Settings ▸ Interface | on, off |
-| Panels button | Layout | Settings ▸ Interface | auto, on, off |
-| Undock button | Layout | Settings ▸ Interface | active, group |
+| Row | Name an AI uses | Group | Where in Settings | Values | Default |
+| --- | --- | --- | --- | --- | --- |
+| Quality preset | `quality_preset` | Quality | Settings ▸ Scene ▸ Performance | auto, high, medium, low | auto |
+| Shift+A opens the Add menu | `shift_add_menu` | Controls | Settings ▸ Controls | on, off | off |
+| Double-click to open notes | `note_double_click` | Controls | Settings ▸ Controls | on, off | off |
+| Trackpad gestures | `trackpad_gestures` | Controls | Settings ▸ Controls | auto, on, off | auto |
+| Two-finger pan | `two_finger_pan` | Controls | Settings ▸ Controls | on, off | on |
+| Reverse trackpad pan | `reverse_trackpad_pan` | Controls | Settings ▸ Controls | on, off | off |
+| Pinch zoom | `pinch_zoom` | Controls | Settings ▸ Controls | on, off | on |
+| Pen only draws | `pen_only_draws` | Controls | Settings ▸ Controls | on, off | on |
+| Use a connected gamepad | `gamepad` | Controls | Settings ▸ Input | on, off | on |
+| Swap sticks | `gamepad_swap_sticks` | Controls | Settings ▸ Input | on, off | off |
+| Invert look Y | `gamepad_invert_look_y` | Controls | Settings ▸ Input | on, off | off |
+| Stick deadzone | `gamepad_deadzone` | Controls | Settings ▸ Input | 0.05 to 0.4 | 0.15 |
+| Look sensitivity | `gamepad_look_sensitivity` | Controls | Settings ▸ Input | 0.5 to 3 | 1 |
+| Speak replies | `speak_replies` | Controls | Settings ▸ AI ▸ Voice | on, off | off |
+| Thinking | `thinking_effort` | Controls | Settings ▸ AI ▸ Chat providers | default, off, low, medium, high | default |
+| Always show details line | `reply_details` | Controls | Settings ▸ AI | on, off | off |
+| Node editor mouse | `node_editor_mouse` | Controls | Settings ▸ Input | classic, select | classic |
+| Gizmo style | `gizmo_style` | Gizmo | Settings ▸ Scene ▸ Gizmo | all in one, touch puck, separate, box | all in one |
+| Handle size | `gizmo_size` | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large | medium |
+| Vertex dot size | `vertex_dot_size` | Gizmo | Settings ▸ Scene ▸ Colours | 0.2 to 3 | 1 |
+| Show triangulation | `triangulation_wire` | Gizmo | Settings ▸ Scene ▸ Colours | on, off | off |
+| Show viewport sidebar handles | `sidebar_handles` | Layout | Settings ▸ Interface | auto, on, off | auto |
+| Dim the handles at rest | `sidebar_handles_dim` | Layout | Settings ▸ Interface | on, off | on |
+| Panels button | `panels_button` | Layout | Settings ▸ Interface | auto, on, off | auto |
+| Undock button | `undock_button` | Layout | Settings ▸ Interface | active, group | active |
 
 Every other Settings row is yours alone to change.
 

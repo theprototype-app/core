@@ -37,7 +37,7 @@ const ofGamepad = (key) => ({ read: () => /** @type {any} */ (get(gamepadPrefs))
 
 /** every row's own store (a unit test keeps these names equal to PREFS) @type {Record<string, {read: () => any, write: (v: any) => void}>} */
 export const PREF_BINDINGS = {
-	quality: ofStore(qualityPreset),
+	quality_preset: ofStore(qualityPreset),
 	shift_add_menu: ofStore(enableShiftAdd),
 	note_double_click: ofStore(noteDoubleClickToOpen),
 	trackpad_gestures: ofStore(trackpadMode),
@@ -46,10 +46,10 @@ export const PREF_BINDINGS = {
 	pinch_zoom: ofStore(pinchZoomEnabled),
 	pen_only_draws: ofStore(penOnlyDraws),
 	gamepad: ofGamepad('enabled'),
-	swap_sticks: ofGamepad('swapSticks'),
-	invert_look_y: ofGamepad('invertY'),
-	stick_deadzone: ofGamepad('deadzone'),
-	look_sensitivity: ofGamepad('lookSensitivity'),
+	gamepad_swap_sticks: ofGamepad('swapSticks'),
+	gamepad_invert_look_y: ofGamepad('invertY'),
+	gamepad_deadzone: ofGamepad('deadzone'),
+	gamepad_look_sensitivity: ofGamepad('lookSensitivity'),
 	speak_replies: ofStore(/** @type {any} */ (speakReplies)),
 	thinking_effort: { read: () => activeThinking(), write: (v) => setActiveThinking(v) },
 	reply_details: ofStore(/** @type {any} */ (replyStats)),
@@ -95,6 +95,8 @@ export async function preferenceAction(a, ctx) {
 	}
 	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
 	const group = prefGroup(asked);
+	// 2.0: a group name with a value changes nothing (fail closed, as a page name does: never a silent read in place of a write)
+	if (group && a.value !== undefined) return ctx.fail('"' + asked.slice(0, 60) + '" is a group of preferences, not one row: nothing changed. Read it without a value for its rows, then name one row.', { refused: true, group });
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
 	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once. A Settings page name (' + settingSections().join(', ') + ') lists its rows with their tier.' + (ctx.listMore ?? '') };
 	// 114: a Settings page lists every row on it with its tier (a read: no question)

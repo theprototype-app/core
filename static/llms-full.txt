@@ -310,7 +310,7 @@ render on your machine → `update_panel {panelId, controls: {preview: {src: "da
 spec_path}` → `update_panel {controls: {status: {text: "Rendered", tone: "ok"}}}`.
 
 **Who sees it.** A panel belongs to its OWNER. The header says whose it is ("Panel by Claude on
-deck-pc" — the bridge names the machine). Only the owner holds a copy until they press **Share with
+my-laptop" — the bridge names the machine). Only the owner holds a copy until they press **Share with
 editors**; then every editor gets one and their changes come to you too (with their `from` and
 `role`). A **viewer never gets a copy** and anything a viewer sends about a panel is dropped. A
 person may close their copy; the owner's close closes the panel. **Close all agent panels** is in

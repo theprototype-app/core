@@ -30,6 +30,9 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });
 	const page = A.page;
 	const inventory = require('./fixtures/lock/settings-inventory.json');
+	// 2.0 TEMP-19: the game modules load with their scene now; the lock is about what exists once they are in
+	// (Race brings 3 shortcuts and their Settings rows), so load them all first
+	await page.evaluate(() => window.__tp.test.v1.gameModules.ensureAllGameModules());
 
 	// ---- Settings search -------------------------------------------------------------------
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));

@@ -130,6 +130,9 @@ h.run(async () => {
 	h.check(await h.eventually(() => seen('#session-save-name'), (v) => v === true, 'save name', 5000).then(() => true, () => false), '6 after the hold the button is the person\'s');
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
+	// the Save name field has the focus now and section 6 sent a key 2 s ago: show's typing guard (3 s after a
+	// key in a text field) would refuse the close below on a fast slot. Wait it out.
+	await page.waitForTimeout(3200);
 	const over = await show({ action: 'panel', name: 'Storage' });
 	h.check(/dialog is open/.test(errOf(over)), `7 a prepare-only window does not open over a dialog (${short(over)})`);
 	h.check((await listed('storage'))?.open !== true, '7 Storage stayed closed');

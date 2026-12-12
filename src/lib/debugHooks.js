@@ -265,6 +265,8 @@ export const DEBUG_HOOKS = [
 	['viewModeCtl', () => import('./viewMode')],
 	['inputRuntime', () => import('./inputRuntime')],
 	['shortcutsRegistry', () => import('./shortcuts')],
+	// 2.0 train 1: the lock suites load the lazy game modules (TEMP-19) before they take inventory
+	['gameModules', () => import('./gameModules')],
 	// 103 H4/H5/H10: the fly prefs and the start-at-once engine (modalTransformState)
 	['flyPrefs', () => import('./flyPrefs')],
 	['modalTransform', () => import('./modalTransform')],

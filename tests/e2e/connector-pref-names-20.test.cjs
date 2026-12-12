@@ -1,7 +1,7 @@
 // 2.0 (EDIT-14, names part) — THE NAMES TABLE, through a real connector tab (the fake relay), as the agent package's
 // connector listing names the call. One page: a preference is this device's own, nothing is sent, and nothing here
 // asserts a frame, so the page stops drawing.
-//   1. show {preference} lists the 25 ask rows by the table's FINAL names, in the table's order, each with its default
+//   1. show {preference} lists the 26 ask rows by the table's FINAL names, in the table's order, each with its default
 //   2. a change by a final name asks once (Always), applies, and lands under the row's own storage key
 //      (gamepad_deadzone -> gamepadPrefs.deadzone; quality_preset -> quality:preset, no second question)
 //   3. with the answer, the list shows values: every untouched row reads the table's default on this device
@@ -73,10 +73,10 @@ h.run(async () => {
 	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.value, 'the connector listing: show has the action preference and the field value (no new tool)');
 	const list = await call('show', pref());
 	const items = res(list).items ?? [];
-	h.check(ASK.length === 25 && PREPARE.length === 9, `the table: 25 ask rows, 9 prepare rows (${ASK.length}, ${PREPARE.length})`);
+	h.check(ASK.length === 26 && PREPARE.length === 9, `the table: 26 ask rows, 9 prepare rows (${ASK.length}, ${PREPARE.length})`);
 	h.check(JSON.stringify(items.map((i) => i.name)) === JSON.stringify(ASK.map((p) => p.name)), `the list is the table's ask rows, by name, in order (${short(items.map((i) => i.name)).slice(0, 120)})`);
 	const wrongDefault = items.filter((i) => i.default !== ASK.find((p) => p.name === i.name)?.default).map((i) => i.name);
-	h.check(items.length === 25 && wrongDefault.length === 0, `every item says the table's default (${short(wrongDefault)})`);
+	h.check(items.length === 26 && wrongDefault.length === 0, `every item says the table's default (${short(wrongDefault)})`);
 	h.check(items.every((i) => !('value' in i)) && !res(list).needsConfirm, 'no value before the person has answered, and no question');
 	for (const n of ['quality_preset', 'gamepad_swap_sticks', 'gamepad_invert_look_y', 'gamepad_deadzone', 'gamepad_look_sensitivity']) h.check(items.some((i) => i.name === n), `the 2.0 name ${n} is listed`);
 	const group = await call('show', pref('quality'));
@@ -102,7 +102,7 @@ h.run(async () => {
 	const shown = res(await call('show', pref())).items ?? [];
 	const touched = { gamepad_deadzone: 0.3, quality_preset: 'low' };
 	const off = shown.filter((i) => i.value !== (i.name in touched ? touched[i.name] : i.default)).map((i) => i.name + '=' + i.value + ' (default ' + i.default + ')');
-	h.check(shown.length === 25 && shown.every((i) => 'value' in i), 'the list shows a value for every row now');
+	h.check(shown.length === 26 && shown.every((i) => 'value' in i), 'the list shows a value for every row now');
 	h.check(off.length === 0, `on a device that never chose, each row's value is its table default (${short(off)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------

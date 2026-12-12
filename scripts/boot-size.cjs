@@ -190,8 +190,11 @@ function main() {
 		result.pages[name] = r;
 		const over = r.jsGz > page.maxJsGzBytes;
 		red ||= over;
+		// 2.0 EDIT-07: the stylesheets a page links are fetched before it paints; a part that opens later brings its own
+		const cssOver = page.maxCssGzBytes ? r.cssGz > page.maxCssGzBytes : false;
+		red ||= cssOver;
 		lines.push(
-			`| ${name} | ${page.html} | ${r.jsChunks} | ${kb(r.jsGz)} | ${kb(page.maxJsGzBytes)} | ${kb(r.cssGz)} | ${over ? `**OVER by ${kb(r.jsGz - page.maxJsGzBytes)}**` : 'ok'} |`
+			`| ${name} | ${page.html} | ${r.jsChunks} | ${kb(r.jsGz)} | ${kb(page.maxJsGzBytes)} | ${kb(r.cssGz)} | ${over ? `**OVER by ${kb(r.jsGz - page.maxJsGzBytes)}**` : cssOver ? `**CSS OVER by ${kb(r.cssGz - page.maxCssGzBytes)} (line ${kb(page.maxCssGzBytes)})**` : 'ok'} |`
 		);
 	}
 	const out = [lines.join('\n')];

@@ -6,7 +6,8 @@
 //
 // THE STATE WORDS (owner 2026-11-27: "show panel focus answers changed:false while the panel is not in front"):
 //   open     it is open somewhere: a dock tab, a sidebar tab, a floating window or a pop-out window
-//   where    'dock' | 'left' | 'right' | 'floating' | 'window' | null (closed)
+//   where    'dock' | 'left' | 'right' | 'floating' | 'window' | 'dialog' | null (closed)
+//            ('dialog' = a dialog or drawer over the app, 2.0 EDIT-07: it opens and closes, nothing else)
 //   visible  the person can see it now: its dock tab is the one showing and the dock is not minimized, its
 //            sidebar tab is in front and the column is on screen, its floating window is its group's tab;
 //            never while focus mode hides it or Play mode hides the editor
@@ -15,12 +16,111 @@
 
 import { get } from 'svelte/store';
 import { PANELS, PANEL_BY_ID, TARGETS, blockedList, paneOf, normalName } from './panelsCore.js';
-import { inspectorClose, inspectorKind, chatHidden, chatTab, showSidebar, closeSelectionInspector, agentPanelsLive } from '../../stores/appStore';
+import {
+	inspectorClose,
+	inspectorKind,
+	chatHidden,
+	chatTab,
+	showSidebar,
+	closeSelectionInspector,
+	agentPanelsLive,
+	notesDrawerOpen,
+	checkpointsOpen,
+	templatesModalOpen,
+	modulesOpen,
+	sessionsOpen
+} from '../../stores/appStore';
 import { isLocked } from '../../stores/sceneStore';
 import { sectionList } from '../inspectorSections.js';
 
 /** @typedef {import('./panelsCore.js').PanelDef} PanelDef */
-/** @typedef {'dock'|'left'|'right'|'floating'|'window'|null} Where */
+/** @typedef {'dock'|'left'|'right'|'floating'|'window'|'dialog'|null} Where */
+
+// ---------------------------------------------------------------- dialogs (2.0 EDIT-07)
+// The window table's `via: 'dialog'` rows (windows/windowTable.js): dialogs and drawers over the app. Each entry
+// answers "is it open", opens it the way the person's own menu row does, and closes it. The stores of the heavier
+// ones live in modules the boot does not carry, so each is imported on use. A PREPARE-ONLY dialog (Publish / Export,
+// Storage, Sessions, Checkpoints, Templates, Modules) is only ever opened and closed from here: nothing in this
+// module presses a button inside one.
+/** @typedef {{isOpen: () => boolean, open: () => void, close: () => void, why?: () => string}} Dialog */
+/** @param {import('svelte/store').Writable<any>} store @param {() => void} [open] @returns {Dialog} */
+const flag = (store, open) => ({ isOpen: () => !!get(store), open: open ?? (() => store.set(true)), close: () => store.set(false) });
+/** @type {Record<string, () => Promise<Dialog>>} */
+export const DIALOGS = {
+	notes: async () => flag(notesDrawerOpen),
+	checkpoints: async () => flag(checkpointsOpen),
+	templates: async () => flag(templatesModalOpen),
+	modules: async () => flag(modulesOpen),
+	sessions: async () => flag(sessionsOpen),
+	layouts: async () => flag((await import('../uiLayouts')).layoutsMenuOpen),
+	film: async () => {
+		const m = await import('../film/filmState.js');
+		return { isOpen: () => !!get(m.filmOpen), open: () => m.openFilm(), close: () => m.closeFilm() };
+	},
+	photo: async () => {
+		const m = await import('../photo/photoOpen.js');
+		return flag(m.photoOpen, m.openPhoto);
+	},
+	layers: async () => {
+		const m = await import('../sprite2d/tools2d.js');
+		// the Layers window is part of the 2D toolbar: a 3D view has none to open
+		return { ...flag(m.layersOpen), why: () => (document.getElementById('toolbar-2d') ? '' : 'Layers belongs to the 2D view: this view is 3D, so there is no Layers window to open') };
+	},
+	storage: async () => {
+		const m = await import('../storageUsage.js');
+		return flag(m.storageModalOpen, m.openStorageModal);
+	},
+	// Publish / Export: `show {action: "panel"}` hands an open to the Publish path (showMore.publishAction: the stamped
+	// draft, its own not-now rules). This open is what Back uses to put a closed form back, and it holds the form's
+	// buttons as that path does
+	publish: async () => {
+		const m = await import('../export/exportStores.js');
+		return flag(m.publishExportOpen, () => {
+			m.publishPressHold.set(Date.now() + m.PUBLISH_PRESS_HOLD_MS);
+			m.openPublishExport();
+		});
+	}
+};
+
+/** how long the person's presses wait after an app opened a prepare-only window (the Publish form's own figure) */
+export const PREPARE_HOLD_MS = 1500;
+let holdUntil = 0;
+let holdOn = false;
+/** @param {Event} e */
+function swallow(e) {
+	if (Date.now() >= holdUntil) return;
+	if (e.type === 'keydown' && !['Enter', ' ', 'Spacebar'].includes(/** @type {KeyboardEvent} */ (e).key)) return;
+	e.stopPropagation();
+	e.preventDefault();
+}
+/**
+ * THE PREPARE HOLD: a window an app opened must not land under a press the person had already started. For
+ * PREPARE_HOLD_MS after the open, no pointer press and no Enter / Space reaches the app (typing does); then the
+ * buttons are the person's. Returns the time the hold ends.
+ */
+export function holdPresses(ms = PREPARE_HOLD_MS) {
+	holdUntil = Math.max(holdUntil, Date.now() + ms);
+	if (!holdOn && typeof window !== 'undefined') {
+		holdOn = true;
+		for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'keydown']) window.addEventListener(t, swallow, { capture: true, passive: false });
+	}
+	return holdUntil;
+}
+/** is the prepare hold on now (debug hooks and tests) */
+export const pressesHeld = () => Date.now() < holdUntil;
+
+/** the dialog behind a `via: 'dialog'` panel @param {PanelDef} p @returns {Promise<Dialog>} */
+async function dialogOf(p) {
+	const make = DIALOGS[p.key];
+	if (!make) throw new Error('no dialog ' + p.key);
+	return make();
+}
+
+/** why a dialog cannot open now ('' = it can) @param {PanelDef} p @returns {Promise<string>} */
+export async function dialogWhyNot(p) {
+	if (p.via !== 'dialog') return '';
+	return (await dialogOf(p)).why?.() ?? '';
+}
 
 /** @param {number} frames */
 export const waitFrames = (frames) =>
@@ -49,6 +149,14 @@ async function mods() {
 
 /** where one panel is open @param {PanelDef} p @param {Mods} m @returns {Promise<Where>} */
 async function whereOf(p, m) {
+	if (p.via === 'dialog') {
+		// a dialog whose module cannot load (offline, a stale chunk) is not open: the read of every panel goes on
+		try {
+			return (await dialogOf(p)).isOpen() ? 'dialog' : null;
+		} catch {
+			return null;
+		}
+	}
 	if (p.via === 'debugger') {
 		const { debugOpen } = await import('../flowDebug');
 		if (!get(debugOpen)) return null;
@@ -81,7 +189,7 @@ async function stateOf(p, m) {
 	const key = p.via === 'scene' ? 'scene' : p.key;
 	let visible = false;
 	let front = false;
-	if (where === 'window') {
+	if (where === 'window' || where === 'dialog') {
 		visible = true;
 		front = true;
 	} else if (where === 'dock') {
@@ -185,6 +293,7 @@ export async function readPanels() {
 			title: p.title,
 			description: p.description,
 			readOnly: !!p.readOnly,
+			...(p.tier === 'prepare' ? { prepareOnly: true } : {}),
 			...s,
 			...(p.panes ? { paneNames: Object.keys(p.panes) } : {}),
 			...(panes ? { panes } : {}),
@@ -254,6 +363,10 @@ export async function customPanelOf(name) {
 
 /** open a panel where it lives (or brings it forward when it is open) @param {PanelDef} p */
 export async function openPanel(p) {
+	if (p.via === 'dialog') {
+		if (p.tier === 'prepare') holdPresses(); // before the window is on screen
+		return (await dialogOf(p)).open();
+	}
 	if (p.via === 'inspector') return showSidebar('properties', { focus: true });
 	const { focusWindow } = await import('../dockMenu');
 	if (p.via === 'scene') {
@@ -302,6 +415,7 @@ export async function unsavedFiles(p) {
 
 /** close a panel @param {PanelDef} p */
 export async function closePanel(p) {
+	if (p.via === 'dialog') return (await dialogOf(p)).close();
 	if (p.via === 'inspector') {
 		const { closeInspectorTab, inspectorTabs } = await import('../sidebars');
 		if (get(inspectorTabs).inspector) return closeInspectorTab('inspector');
@@ -334,6 +448,7 @@ export async function closePanel(p) {
  * @returns {Promise<{exitedFocus: string | null}>}
  */
 export async function bringForward(p) {
+	if (p.via === 'dialog') return { exitedFocus: null }; // a dialog is on top while it is open (opening it again would reset it)
 	const m = await mods();
 	const focus = get(m.focusMode.focusMode);
 	const where = await whereOf(p, m);

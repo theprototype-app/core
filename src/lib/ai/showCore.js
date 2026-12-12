@@ -176,9 +176,9 @@ export { panelOf, deniedPanel, normalName, blockedReason };
 /**
  * The panels `show` may open, close or bring forward, by id: `key` is the app's own key (panelToggles /
  * dockHost), `via` how it opens, `label` its title.
- * @type {Record<string, {key: string, label: string, via: string, readOnly?: boolean}>}
+ * @type {Record<string, {key: string, label: string, via: string, readOnly?: boolean, prepare?: boolean}>}
  */
-export const SHOW_PANELS = Object.fromEntries(PANELS.map((p) => [p.id, { key: p.key, label: p.title, via: p.via, ...(p.readOnly ? { readOnly: true } : {}) }]));
+export const SHOW_PANELS = Object.fromEntries(PANELS.map((p) => [p.id, { key: p.key, label: p.title, via: p.via, ...(p.readOnly ? { readOnly: true } : {}), ...(p.tier === 'prepare' ? { prepare: true } : {}) }]));
 
 /** surfaces `show` never opens or presses (rule 2), by their names */
 export const DENIED = BLOCKED.flatMap((b) => [b.title, ...(b.aliases ?? [])].map(normalName));

@@ -35,7 +35,7 @@ const SHOW_DESCRIPTION =
 	'also the dock and the two sidebars, focus mode, the saved layouts, and the refused surfaces by reason. It only reads and never asks. ' +
 	'panel = open, close, focus (bring to the front where it is), toggle, move (to: dock, left, right, floating), maximize / restore (a docked panel fills the window), ' +
 	'collapse / expand one of its own sidebars (pane) for one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, ' +
-	'Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name "Dock", "Left sidebar", "Right sidebar" to open, close or toggle them (close hides, tabs stay open). ' +
+	'Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; open / close only: Notes, Layouts, Film mode, Photo, Layers, and (the person presses inside) Checkpoints, Templates, Modules, Sessions, Storage, Publish / Export; or name "Dock", "Left sidebar", "Right sidebar" to open, close or toggle them (close hides, tabs stay open). ' +
 	'An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. ' +
 	'Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). ' +
 	'layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). ' +

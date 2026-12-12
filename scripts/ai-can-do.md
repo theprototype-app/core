@@ -92,6 +92,9 @@ Every other Settings row is yours alone to change.
 For publishing, an AI may run the publish check and fill in the Publish form. **Publish** and **Unpublish** are
 your presses, in your tab; an AI cannot press them. Visibility, licence and contest entry are never filled in.
 
+An AI may also open these windows for you, and close them again: Checkpoints, Templates, Modules, Sessions, Storage, Publish / Export. It opens the window and
+tells you what to press. Every button inside is yours: an AI cannot press one.
+
 ## Never
 
 No question and no setting lets an AI do these, not even prepared:
@@ -111,12 +114,14 @@ It never opens or presses these parts of the app:
 | --- | --- |
 | Sign in, Account | Sign-in and account |
 | Consent, Privacy | Consent and privacy |
-| Publish / Export, Share a moment | Publishing |
+| Share a moment | Sharing |
 | Connected apps, Connect AI, Generate 3D | Connected apps |
 | Payment | Payment |
 | Settings | Settings |
 | Roles, Invite, Join requests, Connect | Session access |
 | Report a bug | Sends data out |
+
+In the windows it only prepares (Checkpoints, Templates, Modules, Sessions, Storage, Publish / Export) it never presses a button.
 
 And these rows in Settings ▸ AI are yours only: Pace and Camera moves. An AI may slow itself down, never speed up.
 

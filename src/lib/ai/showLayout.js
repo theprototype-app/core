@@ -68,6 +68,8 @@ export function planStep(s, core) {
 		const name = String(n ?? '');
 		if (core.blockedOf(name)) return { error: '"' + name.slice(0, 60) + '" is not something show opens (' + core.blockedReason(name) + ')' };
 		const id = core.panelOf(name);
+		// 2.0 EDIT-07: a dialog opens and closes (show {action: "panel"}); it has no place in a layout
+		if (id && core.PANEL_BY_ID[id]?.via === 'dialog') return { error: '"' + name.slice(0, 60) + '" is a dialog over the app: show {action: "panel"} opens and closes it, and it is not part of a layout' };
 		return id ? { id } : { error: 'no panel "' + name.slice(0, 60) + '". The panels are ' + core.validNames().slice(0, -3).join(', ') };
 	};
 	/** @param {any} list @param {number} min @returns {{error: string} | {ids: string[]}} */

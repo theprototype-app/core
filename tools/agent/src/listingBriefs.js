@@ -24,14 +24,14 @@ export const ACTION_BRIEF = Object.freeze({
 	create_lathe: 'ROUND, turned about the Y axis (a vase, a bowl, a bottle, a column): profile = [[radius, height], …] from bottom to top.',
 	create_tube: 'A ROUND pipe through 3D points (a pipe, a cable, a handrail): path = [[x, y, z], …], radius or radii per point; ring = a closed ring. Your own profile along a path is loft.',
 	extrude_shape: 'A SOLID from a 2D outline with depth (a thick sign, a letter, a gear, a floor plan): points = [[x, y], …], holes, bevel. Flat 2D or an SVG is vector.',
-	create_mesh: 'A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. No uvs = unwrapped at its sharp edges. materials + faceMaterials colour its parts.',
+	create_mesh: 'A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each.',
 	create_shapes: 'Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: "mesh", mesh: {…}}, {action: "lathe", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.',
 	import_shape: 'Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.',
 	create_path: 'A Path object, a ROUTE and not a visible shape: guards patrol it, animals wander it, a camera rides it; points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.',
 	create_vector: 'A FLAT 2D vector shape standing in the scene (a star, a logo; a solid with depth is extrude): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.',
 	set_geometry: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
 	// 110-mesh-words: edges, the select words, transform, loops around an axis, picked / changed (600 bytes allowed)
-	edit_mesh: 'Model a mesh like Edit Mesh: ops on picked faces, edges or vertices; whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision {levels 0-3, apply}, modifier {type: mirror | bevel | solidify, apply}) need no select. select words: loop, ring, border ("top" = top faces\' rim), grow, shrink, invert, linked, island, world {box}, like, outer (not inside openings), largest, "loop 2" (summary names); a list = union. Edges: bevel, dissolve, slide, extrude, fill, crease {amount}, mark {sharp, seam}. Faces: duplicate {offset | distance}, separate (a new object), knife {points, along | normal; only_selected or its own select = those faces alone}. transform {scale, rotate, offset, along, pivot, falloff = a soft move} moves the pick. No select = the previous op\'s pick. Named parts: {name, select} saves one, select {part}. ops: [] previews (from, limit); a select answers picked, an edit changed; summary: true = the mesh as facts (after any ops); onError: "skip" undoes only a failing op. session = the person\'s own Edit Mesh (keepMode, view: their mode tab); play = the ops played in their view. Wrong extrude: describe_node_types {recipe: "undo-extrude"}. Distances are metres.',
+	edit_mesh: 'Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person\'s own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: "undo-extrude"}. Distances are metres.',
 	// 107b-small (S1)
 	align_objects: 'Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.',
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.',
@@ -46,22 +46,31 @@ export const ACTION_BRIEF = Object.freeze({
 	create_bones: 'A skeleton for a built mesh or part group.',
 	convert_to_mesh: 'Merge a group or several objects into ONE mesh.',
 	duplicate: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',
-	set_material: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass …; faces + slot = those faces onto a slot that exists.',
-	set_post: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao … get_post lists every kind). effects are matched by id or kind, so repeating a call does not stack a second bloom.',
-	set_sky: 'The sky and the air: a look preset (daylight, sunset, night, clearsky, starlight …), a sky image by name or from the library (never a URL), background, fog and exposure. "Make it night": preset night.',
-	set_light: 'The SCENE\'s own lighting: sun (or null for none), ambient, environment lights (add / update / remove, at most 8) and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.',
+	list_materials: 'What objects wear: the material slots of each object.',
+	get_material: 'One object\'s material in full, every slot.',
+	create_shader: 'A node shader on objects, written as text like a flow graph.',
+	edit_shader: 'Change a shader graph: params [{node, param, value}] and more.',
+	describe_shader_nodes: 'The shader node catalog: every type with its params, inputs and outputs.',
+	get_post: 'The look stack as it is, and every effect kind.',
+	create_post_graph: 'A custom post effect: a preset, or a shader graph as text.',
+	uv_unwrap: 'New texture coordinates: smart (the default), box, planar, cylindrical, spherical, seams …',
+	get_environment: 'Read the scene\'s sky and light.',
+	set_material: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass ….',
+	set_post: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.',
+	set_sky: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. "Make it night": preset night.',
+	set_light: 'The SCENE\'s own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.',
 	set_quality:
-		'Ask the person to change THIS device\'s quality (high, medium, low, auto; hold = keep this level; full = no automatic lowering), e.g. when post effects are not shown here for reason "quality tier". They are asked on their own screen, once per app; nothing changes until they allow, never on anyone else\'s device or in the scene.',
-	set_look_preset: 'A pro look in one step: preset product, cinematic or stylised sets sky + light, exposure, tone mapping and the post effects together (ONE undo step). Replaces the scene\'s post effects.',
-	bake_light: 'Bake light (Pro look): corner shadows (AO) and bounced light for every object that does not move, saved with the scene. do: bake (the default; asks the host first like set_post), status, cancel, clear, strength.',
+		'Ask the person to change THIS device\'s quality (high, medium, low, auto; hold; full). They are asked on their own screen, once per app; never anyone else\'s device or the scene.',
+	set_look_preset: 'A pro look in one step: preset product, cinematic or stylised sets sky, light, exposure and post effects together. Replaces the scene\'s post effects.',
+	bake_light: 'Bake light (Pro look): AO and bounced light for objects that do not move. do: bake, status, cancel, clear, strength.',
 	// 108 M2: set_look shader_preview / shader_code / shader_glsl
-	preview_shader: 'A picture of one shader on a sample sphere, nothing of the scene: shader = a key, object = what drives it, or text = a graph to try before create_shader. Changes nothing. At most 10 compiles a minute per app.',
-	shader_code: 'Your own GLSL on objects (vertex + fragment, a three.js ShaderMaterial), compiled by the graphics driver before it is kept: no # lines, no precision line, 4000 characters a stage. use: false = back to the graph; scene: true asks the host.',
+	preview_shader: 'A picture of one shader on a sample sphere. Changes nothing.',
+	shader_code: 'Your own GLSL on objects (vertex + fragment); use: false = back to the graph.',
 	shader_glsl: 'Read the GLSL a shader compiles to, capped, as data.',
-	set_uv: 'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot\'s tiling and tileMetres.',
+	set_uv: 'Tile, shift or rotate a material slot\'s textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.',
 	// 108 V1: set_look {uv_islands, uv_transform}
-	uv_islands: "One object's UV islands and their overlap on a slot, in counts and bounds (20 at a time). To see them: screenshot view uv.",
-	transform_uv: 'Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers (the image on the faces goes the opposite way). One undo step; a mesh too large to sync is refused first.',
+	uv_islands: 'One object\'s UV islands and their overlap on a slot, as counts and bounds.',
+	transform_uv: 'Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers.',
 	take_photo: 'A PHOTO of the person\'s current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot.',
 	ui_state: 'What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels, their Edit Mesh pick and the permissions they granted you.',
 	scene_stats: 'The person\'s Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target.',
@@ -107,9 +116,11 @@ export const ACTION_BRIEF = Object.freeze({
  */
 export const DESCRIBED_ACTIONS = Object.freeze(
 	new Set([
-		'create_lathe', 'create_tube', 'extrude_shape', 'create_mesh', 'create_text',
-		'set_geometry', 'edit_mesh', 'duplicate',
-		'set_material', 'set_sky', 'set_light', 'set_post', 'set_uv',
+		// 2.0 connector-trim: no connector tool over TOOL_CAP. create_tube, extrude_shape, create_mesh and
+		// set_geometry list field names (FIELDS_KEPT); edit_mesh, create_text and every set_look action list none
+		// (ASKED_FIRST). What each field means is what_can_you_do {tool, action}.
+		'create_lathe',
+		'duplicate',
 		'search_assets', 'place_asset',
 		'water', 'create_particles', 'place_sound',
 		'create_hud',
@@ -140,6 +151,23 @@ export const FIELDS_KEPT = Object.freeze(
 		'set_pivot',
 		// timeline edit (intro-cutscene): with no fields listed the agent built a new door and sequence instead of editing the
 		// room's own (pass 4 of 7 runs, 5 of 5 before)
-		'edit_sequence'
+		'edit_sequence',
+		// 2.0 connector-trim: these had their field texts listed through 1.99; they keep every field name
+		'create_tube', 'extrude_shape', 'create_mesh',
+		'set_geometry'
+	])
+);
+
+/**
+ * 2.0 connector-trim: actions of a family that would weigh more than TOOL_CAP with their field names listed: they
+ * list no fields whatever their size (the third level), and their line says what the action is for.
+ */
+export const ASKED_FIRST = Object.freeze(
+	new Set([
+		'edit_mesh', 'create_text',
+		// set_look, every action: its line names the fields a first call needs
+		'set_material', 'set_sky', 'set_light',
+		'list_materials', 'get_material', 'create_shader', 'edit_shader', 'assign_shader', 'describe_shader_nodes', 'preview_shader', 'shader_code', 'shader_glsl',
+		'set_post', 'get_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'uv_islands', 'transform_uv', 'get_environment', 'set_quality', 'set_look_preset', 'bake_light'
 	])
 );

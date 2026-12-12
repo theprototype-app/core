@@ -8,6 +8,8 @@
 	import SheetGrip from '../ui/SheetGrip.svelte';
 	import { readSheetH, saveSheetH } from '$lib/ui/sheetDrag.js';
 	import { phoneShellActive, phoneSheetMaxH } from '$lib/ui/phoneShell.js';
+	import { toolbarSlots } from '$lib/toolbarSlots';
+	import { drawerSlot } from '$lib/cloudHooks';
 	import { openPublishExport } from '$lib/export/exportStores.js';
 	import { openBugReport } from '$lib/problemReport';
 	import '../../app.css';
@@ -41,7 +43,7 @@
 	import { whatsNewUnseen, openWhatsNew } from '$lib/whatsNew';
 	// 36 I5: own lines (not the shared icon list) so a merge with the menu's other lanes stays a union
 	import { checkpointsOpen, checkpointSaveOpen, explorerClose, armExplorerSceneSave, showToast } from '../../stores/appStore.js'; // 36 B14; showhide-v8 §6 Save as copy
-	import { commandPaletteOpen } from '../../stores/appStore'; // phone-polish item 5: the palette's touch entry
+	import { commandPaletteOpen, connectDrawerOpen, connectDrawerTab } from '../../stores/appStore'; // phone-polish item 5: the palette's touch entry
 	import { startEditorTour } from '$lib/tours/builtin.js';
 	import { statsOpen } from '$lib/sceneBudget';
 	import { layoutsMenuOpen } from '$lib/uiLayouts'; // 37 R14
@@ -251,6 +253,15 @@
 				window.removeEventListener('resize', fit);
 			}
 		};
+	}
+	/** 1.99.1: a Connect drawer tab from the menu (the same toggle the drawer's own tabs do) */
+	function openConnectTab(tab: string) {
+		if ($connectDrawerOpen && $connectDrawerTab === tab) connectDrawerOpen.set(false);
+		else {
+			connectDrawerTab.set(tab as 'info');
+			connectDrawerOpen.set(true);
+		}
+		closeMenu.set(true);
 	}
 </script>
 
@@ -479,6 +490,17 @@
 		<button id="open-stats" class="side-row" onclick={() => { statsOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="gauge" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Statistics</span>
 		</button>
+
+		<!-- 1.99.1: the Connect pill's "⌄" (More) removed in Edit positions: its drawer tabs live here, same labels -->
+		{#if $toolbarSlots.connectMore === false}
+			<div class="side-div"></div>
+			<div class="side-label">Connect</div>
+			{#each [['info', 'Info', 'info'], ...($drawerSlot != null ? [['rooms', 'Rooms', 'globe']] : []), ['toasts', 'Toasts', 'bell']] as [tab, label, ico] (tab)}
+				<button id="open-connect-{tab}" class="side-row" class:active={$connectDrawerOpen && $connectDrawerTab === tab} onclick={() => openConnectTab(tab)}>
+					<span class="side-ico"><Icon name={ico} size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">{label}</span>
+				</button>
+			{/each}
+		{/if}
 
 		<div class="side-div"></div>
 		<div class="side-label">Help</div>

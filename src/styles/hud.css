@@ -658,6 +658,24 @@
 .hud-edit-connect .hud-edit-grip {
 	cursor: default;
 }
+.hud-edit-connect-more {
+	pointer-events: none;
+}
+.hud-edit-connect-more .hud-edit-remove {
+	pointer-events: auto;
+	top: auto;
+	bottom: -6px;
+}
+.hud-edit-connect-more-add {
+	position: fixed;
+	z-index: calc(var(--z-chrome-top) + 1);
+	width: auto;
+	height: var(--hud-icon-button);
+	padding: 0 10px;
+	gap: 4px;
+	border-radius: var(--radius-pill);
+	font: 500 var(--fs-body) var(--font-ui);
+}
 .hud-edit-connect-add {
 	position: fixed;
 	top: 8px;

@@ -1120,6 +1120,9 @@
 	/** 43 K3: the Connect pill (top centre) as an edit/menu id — shown or hidden, never moved */
 	const CONNECT = '__connect';
 	const CONNECT_LABEL = 'Connect bar';
+	/** 1.99.1: the Connect pill's "⌄" (More) alone — removable on its own (the bar stays), restorable with its "+" */
+	const CONNECT_MORE = '__connectmore';
+	const CONNECT_MORE_LABEL = 'More';
 	/** 48 F1: the budget chip as a Customize row id */
 	const BUDGET = '__budget';
 	// 30 P1: `pressed` makes the cell a TOGGLE — it renders as a real <button> carrying
@@ -1770,6 +1773,11 @@
 			if (editFocus === id) editFocus = null;
 			return;
 		}
+		if (id === CONNECT_MORE) {
+			// 1.99.1: only the pill's "⌄" goes; Ready / code / Invite / Join stay, and the app menu carries its items
+			editing = { ...editing, connectMore: false };
+			return;
+		}
 		if (id === MORE) {
 			// 43 J2: the "…" leaves the bar like any item; the end "+" offers it back
 			editing = { ...editing, more: false };
@@ -2028,10 +2036,16 @@
 	/** 43 K3: where the Connect pill sits, so Edit positions can outline it (measured on entering, and
 	 *  while editing on a resize) — null while the pill is hidden */
 	let connectRect: { left: number; top: number; width: number; height: number } | null = $state(null);
+	/** 1.99.1: where the pill's "⌄" sits (null while it is hidden) */
+	let connectMoreRect: { left: number; top: number; width: number; height: number } | null = $state(null);
 	function measureConnect() {
 		const el = document.querySelector('.connect-pill') as HTMLElement | null;
 		const r = el?.getBoundingClientRect();
 		const next = r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+		const mr = (document.querySelector('#connect-info-button') as HTMLElement | null)?.getBoundingClientRect();
+		const nm = mr && mr.width ? { left: mr.left, top: mr.top, width: mr.width, height: mr.height } : null;
+		const m = connectMoreRect;
+		if (!nm || !m || Math.abs(nm.left - m.left) > 0.5 || Math.abs(nm.top - m.top) > 0.5 || Math.abs(nm.width - m.width) > 0.5 || Math.abs(nm.height - m.height) > 0.5) connectMoreRect = nm;
 		const c = connectRect;
 		// reassigned only on a change (a $state write per frame would re-render the outline for nothing)
 		if (!next || !c || Math.abs(next.left - c.left) > 0.5 || Math.abs(next.top - c.top) > 0.5 || Math.abs(next.width - c.width) > 0.5 || Math.abs(next.height - c.height) > 0.5) connectRect = next;
@@ -2043,6 +2057,7 @@
 	$effect(() => {
 		if (!editing) return;
 		void editing.connect;
+		void editing.connectMore;
 		let raf = 0;
 		let live = true;
 		const loop = () => {
@@ -2676,7 +2691,9 @@
 		// "−" is pressed, and the "+" in its place brings it back)
 		const connect = editing ? editing.connect !== false : controlsLayout.connect !== false;
 		document.documentElement.toggleAttribute('data-cx-off', !connect);
-		toolbarSlots.set({ top: [...stackTop], touch: [...stackTouch], editing: editing !== null, connect, clusters: liveClusters });
+		const connectMore = editing ? editing.connectMore !== false : controlsLayout.connectMore !== false;
+		document.documentElement.toggleAttribute('data-cxmore-off', !connectMore);
+		toolbarSlots.set({ top: [...stackTop], touch: [...stackTouch], editing: editing !== null, connect, connectMore, clusters: liveClusters });
 	});
 	/** the buttons of a group Controls draws in it outside Edit positions (not the natives) */
 	const topExtras = $derived(stackTop.filter((id) => !TOP_NATIVE.includes(id)));
@@ -4103,6 +4120,15 @@
 				<span class="hud-edit-grip" data-edit-id={CONNECT} title={CONNECT_LABEL}></span>
 				<button type="button" class="hud-edit-remove" tabindex="-1" title="Hide the Connect bar" aria-label="Hide the {CONNECT_LABEL}" use:onPress={() => editRemove(CONNECT)}><Icon name="minus" size={16} aria-hidden="true" /></button>
 			</div>
+			{#if connectMoreRect && editing.connectMore !== false}
+				<div class="hud-edit-item hud-edit-connect hud-edit-connect-more" data-edit-wrap={CONNECT_MORE} style="left: {connectMoreRect.left}px; top: {connectMoreRect.top}px; width: {connectMoreRect.width}px; height: {connectMoreRect.height}px">
+					<button type="button" class="hud-edit-remove" id="connect-more-remove" tabindex="-1" title="Hide the {CONNECT_MORE_LABEL} button" aria-label="Hide the {CONNECT_MORE_LABEL} button" use:onPress={() => editRemove(CONNECT_MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
+				</div>
+			{:else if editing.connectMore === false}
+				<button type="button" id="connect-more-add" class="hud-cell hud-edit-add hud-edit-connect-more-add" style="left: {connectRect.left + connectRect.width + 6}px; top: {connectRect.top}px" title="Show the {CONNECT_MORE_LABEL} button" aria-label="Show the {CONNECT_MORE_LABEL} button" use:onPress={() => editing && (editing = { ...editing, connectMore: true })}
+					><Icon name="plus" size={16} aria-hidden="true" /><span>{CONNECT_MORE_LABEL}</span></button
+				>
+			{/if}
 		{:else if editing.connect === false}
 			<button type="button" id="connect-edit-add" class="hud-cell hud-edit-add hud-edit-connect-add" title="Show the Connect bar" aria-label="Show the {CONNECT_LABEL}" use:onPress={() => editing && (editing = { ...editing, connect: true })}
 				><Icon name="plus" size={16} aria-hidden="true" /><span>Connect</span></button

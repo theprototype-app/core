@@ -1309,6 +1309,10 @@
 	:global(:root[data-cx-off]:not(.phone-shell)) .connect-wrap {
 		display: none;
 	}
+	/* 1.99.1: only the "⌄" (More) removed in Edit positions; set from the first paint by boot-prefs.js */
+	:global(:root[data-cxmore-off]:not(.phone-shell)) .connect-wrap .cx-toggle {
+		display: none;
+	}
 	.connect-wrap.docked {
 		top: 0;
 		left: 0;

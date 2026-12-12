@@ -50,7 +50,7 @@
   import './lib/textSelection';
   import { flowPaused } from './stores/flowStore';
   import { initModules, disabledModules } from '$lib/moduleSDK';
-  import { coreModules } from './modules/index.js';
+  import { bootModules } from './modules/boot.js';
   import { startDiagnostics } from '$lib/diagnostics';
   import { startWireErrors } from '$lib/wireErrors';
   import { startErrorReports } from '$lib/errorReports';
@@ -106,7 +106,7 @@
 
   // before children mount: node components / effects must exist when the runtime first looks them up.
   // Not under the Node prerender (see App.svelte): no module load is attempted there
-  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
+  if (typeof window !== 'undefined') initModules(bootModules.filter((mod) => !get(disabledModules).includes(mod.id)));
 
   if (typeof window !== 'undefined' && !get(peers)) peers.set(new PeerConnection(createPeer(), () => {}));
 

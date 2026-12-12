@@ -5,6 +5,22 @@ import { deviceSpec } from './audioDevices';
 import { moduleNodeGroups, loadedModules, disabledModules } from './moduleSDK';
 import { versionNewer } from './moduleGallery'; // 31-integrate: the outdated check (pure)
 
+// The ids of the core game modules that load with their scene instead of at boot (2.0 TEMP-19).
+// Pure data so the boot path can name them without importing their code; a unit test keeps this
+// list equal to games.js.
+export const GAME_MODULE_IDS = ['towers', 'escape', 'marble', 'minigolf', 'skyrun', 'targettoss', 'race'];
+
+// the marker object each game's module wakes on (its scene carries one object with this name)
+export const GAME_MARKERS = {
+	towers: 'Towers game',
+	escape: 'Escape game',
+	marble: 'Marble Maze game',
+	minigolf: 'Mini golf game',
+	skyrun: 'Sky Run game',
+	targettoss: 'Target Toss game',
+	race: 'Race game'
+};
+
 // A6.2: "which modules does this scene need?" — DERIVED from what the scene
 // actually USES, never from what happens to be installed. Installing everything
 // present would prompt a player for five modules to open a scene that needs one.
@@ -133,6 +149,8 @@ export function classifyRequirements(list) {
 	for (const entry of wanted) {
 		const local = loadedModules.find((m) => m.id === entry.id);
 		if (off.includes(entry.id)) disabled.push(entry);
+		// 2.0 TEMP-19: a core game module not loaded yet comes with the scene that names it
+		else if (!local && GAME_MODULE_IDS.includes(entry.id)) ready.push(entry);
 		else if (local) {
 			ready.push(entry);
 			if (entry.version && local.version && entry.version !== local.version) {

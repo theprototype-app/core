@@ -89,6 +89,7 @@ import { applyRemoteManifest, sendProjectManifest } from '$lib/projectManifest';
 // late-joiner reply, drop on disconnect) and a DIFFERENT lifetime on purpose — a row
 // survives its owner leaving PLAY and is dropped only when they leave the SESSION.
 import { applyRemotePeerVars, dropPeerVars, sendPeerVarsState } from '$lib/peerVars';
+import { ensureGameModules } from './gameModules';
 import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVersion, sendModuleStates, applyModuleStates } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
@@ -2262,7 +2263,11 @@ export class PeerConnection {
 					// 60 Q2: `fc` is ADDITIVE too — they can take a fast channel, so open ours on THIS
 					// conn and say so down it (`fastchan`), so both ends pick the same RTCPeerConnection
 					if (data.fc === 1 && this.openFastChannel(conn)) conn.send({ type: 'fastchan', v: 1 });
-					checkModuleVersions(data.versions, conn.peer); // 55 T6: + who, for tpAgent.missingModules
+					// 2.0 TEMP-19: a core game module the peer runs loads here first (no false "you do not have it")
+					ensureGameModules(Array.isArray(data.versions) ? data.versions.map((/** @type {any} */ v) => v?.id) : []).then(
+						() => checkModuleVersions(data.versions, conn.peer), // 55 T6: + who, for tpAgent.missingModules
+						() => checkModuleVersions(data.versions, conn.peer)
+					);
 					checkPeerAppVersion(data.appVersion);
 					notePeerFacts(conn.peer, { appVersion: data.appVersion, device: data.dev }); // 55 A9: the profile card
 				} else if(data.type == 'relink') {

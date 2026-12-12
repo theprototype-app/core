@@ -2675,6 +2675,7 @@
 		// 43 K3: + whether the Connect pill shows (the draft's while editing — the pill hides the moment its
 		// "−" is pressed, and the "+" in its place brings it back)
 		const connect = editing ? editing.connect !== false : controlsLayout.connect !== false;
+		document.documentElement.toggleAttribute('data-cx-off', !connect);
 		toolbarSlots.set({ top: [...stackTop], touch: [...stackTouch], editing: editing !== null, connect, clusters: liveClusters });
 	});
 	/** the buttons of a group Controls draws in it outside Edit positions (not the natives) */

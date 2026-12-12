@@ -1305,7 +1305,8 @@
 		max-width: calc(100vw - 16px);
 	}
 	/* 43 K3: hidden from Edit positions / Customize — it takes no room and docks nothing */
-	.connect-wrap.cx-hidden {
+	.connect-wrap.cx-hidden,
+	:global(:root[data-cx-off]:not(.phone-shell)) .connect-wrap {
 		display: none;
 	}
 	.connect-wrap.docked {

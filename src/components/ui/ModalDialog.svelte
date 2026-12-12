@@ -36,7 +36,7 @@
 	import { sineIn } from 'svelte/easing';
 	import WindowChrome from './WindowChrome.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
-	import { rememberFocus, trapTab } from '$lib/keyboardNav.js';
+	import { rememberFocus, trapTab, takeAgentOpen } from '$lib/keyboardNav.js';
 	import { autofocusOk } from '$lib/inputDevice';
 
 	/** @type {{open?: boolean, title?: string, titleId?: string, modal?: boolean, outsideclose?: boolean, dismissable?: boolean, permanent?: boolean, frame?: boolean, width?: 'sm'|'md'|'lg'|'xl', desktopWidth?: string, padded?: boolean, bodyId?: string, bodyClass?: string, class?: string, oncancel?: (e: Event) => void, actions?: import('svelte').Snippet, bar?: import('svelte').Snippet, footer?: import('svelte').Snippet, children?: import('svelte').Snippet} & Record<string, any>} */
@@ -114,6 +114,9 @@
 	function init(dlg) {
 		// 53 A3: where the keyboard was, so closing hands it back (the button that opened us)
 		const restoreFocus = rememberFocus(() => dlg);
+		// 2.0 N2: a window the AI opened never takes the keyboard (it shows non-modal, and focus goes back where it was)
+		const byAgent = takeAgentOpen();
+		const was = /** @type {HTMLElement | null} */ (document.activeElement);
 		/** 53 A3: Tab stays inside the dialog (wrapping at both ends); an inner dialog's own
 		 *  trap goes first @param {KeyboardEvent} e */
 		const trap = (e) => {
@@ -131,9 +134,19 @@
 			cancel(dlg);
 		};
 		dlg.addEventListener('keydown', trap);
-		if (!modal) window.addEventListener('keydown', escape);
-		if (modal) dlg.showModal();
+		if (!modal || byAgent) window.addEventListener('keydown', escape);
+		if (modal && !byAgent) dlg.showModal();
 		else dlg.show();
+		if (byAgent) {
+			// show() ran the platform's focusing steps: hand the keyboard back to where it was
+			if (was && was.isConnected && was !== document.body) was.focus({ preventScroll: true });
+			else if (dlg.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
+			return () => {
+				dlg.removeEventListener('keydown', trap);
+				window.removeEventListener('keydown', escape);
+				dlg.close();
+			};
+		}
 		queueMicrotask(() => {
 			const pick = 'input, textarea, select, button:not([aria-label="Close"])';
 			/** @type {HTMLElement[]} */

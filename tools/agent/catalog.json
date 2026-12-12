@@ -15692,7 +15692,7 @@
 						},
 						"shader_nodes": {
 							"type": "object",
-							"description": "The shader node catalog: every type with its params, inputs and outputs."
+							"description": "The shader node catalog: types, params, inputs, outputs."
 						},
 						"shader_preview": {
 							"type": "object",
@@ -15732,7 +15732,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "New texture coordinates: smart (the default), box, planar, cylindrical, spherical, seams …"
+							"description": "New texture coordinates: smart, box, planar, cylindrical, spherical, seams …"
 						},
 						"uv": {
 							"type": "object",
@@ -15746,7 +15746,7 @@
 							"required": [
 								"object"
 							],
-							"description": "One object's UV islands and their overlap on a slot, as counts and bounds."
+							"description": "One object's UV islands and their overlap on a slot."
 						},
 						"uv_transform": {
 							"type": "object",

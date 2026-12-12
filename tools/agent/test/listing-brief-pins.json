@@ -69,7 +69,7 @@
 	},
 	"edit_mesh": {
 		"description": "bb6db8ec6553",
-		"brief": "fa821c8c748e"
+		"brief": "57badf153d9d"
 	},
 	"create_sequence": {
 		"description": "02b9fc5491af",
@@ -101,7 +101,7 @@
 	},
 	"create_mesh": {
 		"description": "e7b01b000066",
-		"brief": "0b1ba0bc5a47"
+		"brief": "2c8448bef60c"
 	},
 	"create_shapes": {
 		"description": "f799525ac870",
@@ -163,41 +163,77 @@
 		"description": "2c25dee712f4",
 		"brief": "782f52c9d4ae"
 	},
+	"list_materials": {
+		"description": "8f3ece68f93a",
+		"brief": "96ce0cc49c05"
+	},
+	"get_material": {
+		"description": "f3e49b9b4b5a",
+		"brief": "8c34c1eee27b"
+	},
+	"create_shader": {
+		"description": "2c5313b04680",
+		"brief": "3f952a62771a"
+	},
+	"edit_shader": {
+		"description": "258da93429ea",
+		"brief": "d50b387a0b73"
+	},
+	"describe_shader_nodes": {
+		"description": "cf267d478b42",
+		"brief": "5558772724fe"
+	},
+	"get_post": {
+		"description": "1fe2acfebae6",
+		"brief": "252389911610"
+	},
+	"create_post_graph": {
+		"description": "10ad94a0d2be",
+		"brief": "d132e7747723"
+	},
+	"uv_unwrap": {
+		"description": "360688c3b993",
+		"brief": "2d332f289403"
+	},
+	"get_environment": {
+		"description": "7da43384dd41",
+		"brief": "df0099856001"
+	},
 	"set_material": {
 		"description": "25149414596f",
-		"brief": "278d5cfa15ba"
+		"brief": "fcf27356a08e"
 	},
 	"set_post": {
 		"description": "605b0489f4c6",
-		"brief": "fdb1b772e44c"
+		"brief": "02bda4d31352"
 	},
 	"set_sky": {
 		"description": "80da37749eed",
-		"brief": "d25598ebc5ab"
+		"brief": "d4d1c233ab14"
 	},
 	"set_light": {
 		"description": "8f1fa8140598",
-		"brief": "140ce356daa4"
+		"brief": "f6b45e88f8bd"
 	},
 	"set_quality": {
 		"description": "cb85e90a9653",
-		"brief": "db79e7199956"
+		"brief": "be06bbc6f2d1"
 	},
 	"set_look_preset": {
 		"description": "3c0937381c59",
-		"brief": "8b3d68d1fc9e"
+		"brief": "5c50d4666dad"
 	},
 	"bake_light": {
 		"description": "234958666892",
-		"brief": "0079747e9e75"
+		"brief": "159f71c4dc6c"
 	},
 	"preview_shader": {
 		"description": "040a15e3fa6d",
-		"brief": "765fb82f8845"
+		"brief": "ad3c389d4c62"
 	},
 	"shader_code": {
 		"description": "4e31b98510ac",
-		"brief": "e17217371bf5"
+		"brief": "acfba118204c"
 	},
 	"shader_glsl": {
 		"description": "f9b05d1841bf",
@@ -205,15 +241,15 @@
 	},
 	"set_uv": {
 		"description": "681e1bbf064d",
-		"brief": "068318029e18"
+		"brief": "a144ed8b5011"
 	},
 	"uv_islands": {
 		"description": "a514b6ac2102",
-		"brief": "6b13fa727a5f"
+		"brief": "8c42f546ad76"
 	},
 	"transform_uv": {
 		"description": "22f3dcb05f61",
-		"brief": "899459eda493"
+		"brief": "68dd1ff4cf02"
 	},
 	"take_photo": {
 		"description": "a4c02fc2f4fd",

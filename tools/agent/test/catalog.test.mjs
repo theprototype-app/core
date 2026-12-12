@@ -83,15 +83,16 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,import_file');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
-	check('TB: the action is required and an enum; each action carries its tool\'s own schema', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && 'x' in look.inputSchema.properties.material.properties && 'x' in look.inputSchema.properties.get_material.properties);
+	// 2.0 connector-trim: every set_look action lists no fields (ASKED_FIRST); a described action (lathe) and a kept one (pivot) carry the tool's own
+	check('TB: the action is required and an enum; each action carries its tool\'s own schema, or none when its help is asked first', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && !('properties' in look.inputSchema.properties.material) && 'x' in v.tools.find((t) => t.name === 'create_shape').inputSchema.properties.lathe.properties && 'x' in v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.properties);
 	// 110 (listing-diet): the check above used to read material.properties.x.type === 'number' (the action's object was the
 	// fine schema with its scalar types); a listed action carries its field NAMES now, and the types are the help's
-	check('110: a described action lists its fields without scalar types', look.inputSchema.properties.material.properties.x.type === undefined && look.inputSchema.properties.material.properties !== undefined);
+	check('110: a described action lists its fields without scalar types', v.tools.find((t) => t.name === 'create_shape').inputSchema.properties.lathe.properties.x.type === undefined);
 	// listing-diet (1.95): the action's object read material.type === 'object' here; its `properties` say it now (impliedObjects)
-	check('listing-diet: a listed action object drops "type": "object" (its properties say it); the tool\'s root keeps it', look.inputSchema.properties.material.type === undefined && look.inputSchema.type === 'object');
+	check('listing-diet: a listed action object drops "type": "object" (its properties say it); the tool\'s root keeps it', v.tools.find((t) => t.name === 'create_shape').inputSchema.properties.lathe.type === undefined && look.inputSchema.type === 'object');
 	const imp = impliedObjects({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'array', items: { type: 'object', properties: { c: {} } } } } }, bag: { type: 'object' }, list: { type: 'array' }, either: { anyOf: [{ type: 'object', properties: { d: {} } }, { type: 'string' }] } } });
 	check('listing-diet: impliedObjects drops a nested object / array type only where its properties / items say it; root, bare objects and arrays, and anyOf alternatives keep theirs', JSON.stringify(imp) === '{"type":"object","properties":{"a":{"properties":{"b":{"items":{"properties":{"c":{}}}}}},"bag":{"type":"object"},"list":{"type":"array"},"either":{"anyOf":[{"type":"object","properties":{"d":{}}},{"type":"string"}]}}}');
-	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(look.inputSchema.properties.get_material.description) && !/\bset_pivot\b/.test(look.inputSchema.properties.get_material.description));
+	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description) && !/\bset_pivot\b/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description));
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
@@ -547,6 +548,24 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	console.log('     AGEN-03: the list a bridge sends: ' + sent.length + ' tools, ' + total(sent) + ' bytes (their full form ' + total(full) + '), heaviest ' + Math.max(...sent.map(bytes)) + ' (cap ' + TOOL_CAP + ')');
 	check('AGEN-03: no tool in the list is over ' + TOOL_CAP + ' bytes (over: ' + (over.join(', ') || 'none') + ')', over.length === 0);
 	check('AGEN-03: the cap check can fail: the full forms hold tools over it', full.filter((/** @type {any} */ t) => bytes(t) > TOOL_CAP).length >= 5);
+	// 2.0 connector-trim: the cap holds for the CONNECTOR's list too, families included (1.99: set_look 13,256, edit_shape 9,751, create_shape 8,565, show 6,965, create_objects 6,503)
+	{
+		const listed = committed.connector.tools.filter((/** @type {any} */ t) => !(t.name in (committed.audience ?? {})));
+		const overC = listed.filter((/** @type {any} */ t) => bytes(t) > TOOL_CAP).map((/** @type {any} */ t) => t.name + ' ' + bytes(t));
+		console.log('     connector-trim: the connector list: heaviest ' + Math.max(...listed.map(bytes)) + ' (cap ' + TOOL_CAP + ')');
+		check('connector-trim: no tool of the connector list is over ' + TOOL_CAP + ' bytes, a family counted whole (over: ' + (overC.join(', ') || 'none') + ')', overC.length === 0);
+		const fam = committed.connector.families;
+		const fineOf = (/** @type {string} */ f) => Object.values(fam[f]).map((n) => fullBy.get(n));
+		check('connector-trim: the cap check can fail: the fine tools of set_look, edit_shape and create_shape together weigh several caps', ['set_look', 'edit_shape', 'create_shape'].every((f) => fineOf(f).reduce((n, t) => n + bytes(t), 0) > 3 * TOOL_CAP));
+		const look = listed.find((/** @type {any} */ t) => t.name === 'set_look').inputSchema.properties;
+		const shape = listed.find((/** @type {any} */ t) => t.name === 'edit_shape').inputSchema.properties;
+		check('connector-trim: an action that lists no fields still has its line, and its fine tool (what what_can_you_do {tool, action} answers) has the fields', [[look.material, 'set_material'], [look.sky, 'set_sky'], [look.light, 'set_light'], [shape.mesh, 'edit_mesh']].every(([a, n]) => Object.keys(a.properties ?? {}).every((k) => k === 'confirmId' || k === 'wait') && a.description.length > 60 && Object.keys(fullBy.get(n).inputSchema.properties).length > 5));
+		check('connector-trim: every family says to ask what_can_you_do {tool, action} first for such an action', ['set_look', 'edit_shape', 'create_shape'].every((f) => listed.find((/** @type {any} */ t) => t.name === f).description.includes('what_can_you_do {"tool": "' + f + '", "action": "<action>"} first')));
+		check('connector-trim: create_objects keeps the guidance of its neighbours out (still on where_are_users, list_scene, status)', (() => {
+			const d = (/** @type {string} */ n) => listed.find((/** @type {any} */ t) => t.name === n).description;
+			return !/VOICE conversation/.test(d('create_objects')) && /VOICE conversation/.test(d('status')) && /in front of me/.test(d('where_are_users')) && /Call list_scene before editing/.test(d('list_scene'));
+		})());
+	}
 	check('AGEN-03: the catalog keeps every tool\'s full text and fields beside the listed form', sent.length === full.length && Object.keys(committed.listed).every((n) => fullBy.has(n) && bytes(fullBy.get(n)) > bytes(sent.find((/** @type {any} */ t) => t.name === n))));
 	check('AGEN-03: a listed form keeps the name, the title, the annotations and every top-level field', sent.every((/** @type {any} */ t) => { const f = fullBy.get(t.name); return t.title === f.title && JSON.stringify(t.annotations) === JSON.stringify(f.annotations) && JSON.stringify(Object.keys(t.inputSchema.properties ?? {})) === JSON.stringify(Object.keys(f.inputSchema.properties ?? {})) && JSON.stringify(t.inputSchema.required ?? []) === JSON.stringify(f.inputSchema.required ?? []); }));
 	check('AGEN-03: every shortened tool names the call that answers its full text', Object.entries(committed.listed).every(([n, t]) => /** @type {any} */ (t).description.includes('what_can_you_do {"tool": "' + n + '"')));

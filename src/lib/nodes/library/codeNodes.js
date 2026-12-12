@@ -9,7 +9,7 @@ import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
 import { nativeEvalFor } from './nativeTable.js';
 export { registerNative, nativeEntries, forgetNative } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
 export { STD_VERSION, STD_TYPES, stdLibrary, stdUseOf, stdEntry, stdInstance } from './std.js'; // LIB-02: the standard library rides this chunk and fills the native table as it loads
-import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED } from '../../scriptIO.js';
+import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED, guestPlain } from '../../scriptIO.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 /** an id is a key on the node's data while an effect runs, so it may not be one the instance itself uses */
@@ -97,7 +97,9 @@ function resolve(data) {
 		kind: m.parsed.kind,
 		inputs: shape.inputs.map((s) => ({ name: s.id, key: s.name, type: SCRIPT_INPUT_TYPES.includes(s.type) ? s.type : 'number', ...(s.value !== undefined ? { value: s.value } : {}) })),
 		outputs: shape.outputs.map((s) => ({ name: s.id, key: s.name, type: SCRIPT_OUTPUT_TYPES.includes(s.type) ? s.type : 'number' })),
-		params: shape.params,
+		// LIB-02: the params as the guest reads them (plain data: NaN and the infinities read null), so the
+		// native function is handed exactly what the same text gets in the sandbox
+		params: guestPlain(shape.params) ?? {},
 		body: m.body,
 		// (b): only an exact pinned hash the app knows is evaluated natively; everything else is the guest's
 		native: hash && m.parsed.kind === 'value' ? nativeEvalFor(hash) : null

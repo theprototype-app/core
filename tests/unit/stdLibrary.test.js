@@ -8,7 +8,7 @@ import { describe, test, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { loadSandbox } from '../../src/lib/sandbox/engine.js';
 import { runScriptValue } from '../../src/lib/scriptRuntime.js';
-import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS } from '../../src/lib/scriptIO.js';
+import { codeNode, codeNodeArgs, callNative, guestPlain, scriptInputs, scriptOutputs, harvestOutputs, coerceInput, coerceOutput, SCRIPT_HELPERS, RESERVED } from '../../src/lib/scriptIO.js';
 import { setNodeLibrary, ensureCodeNodes, usedNodeLibrary } from '../../src/lib/nodes/library/libraryState.js';
 import { verifyEmbed, libraryEntry, hashOf } from '../../src/lib/nodes/library/nodeLibrary.js';
 import { parseNodeModule } from '../../src/lib/nodes/library/nodeModule.js';
@@ -275,6 +275,42 @@ describe('LIB-02 parity (G5 row 1): built-in eval == native entry == the pinned 
 						rows++;
 					}
 		expect(rows).toBeGreaterThan(1000);
+	});
+
+	test('non-finite params (a hand-made or edited instance): the native function reads what the guest reads', () => {
+		// stdInstance never writes one (referenceShape runs params through num), but a save can hold any JSON-ish value
+		const cases = [
+			['maprange', { inMin: NaN, inMax: 10, outMin: 0, outMax: Infinity, clamp: false }, { a: 5 }],
+			['maprange', { inMin: 0, inMax: -Infinity, outMin: 1, outMax: 2, clamp: true }, { a: 5 }],
+			['random', { min: NaN, max: Infinity, interval: -Infinity, integer: false }, { seed: 3 }],
+			['select', { last: NaN }, { index: 1 }],
+			['select', { last: Infinity }, { index: 7 }],
+			['math', { op: 'add', extras: [NaN, 'c'] }, { a: 1, b: 2, c: 4 }],
+			['compare', { op: null }, { a: 1, b: 2 }]
+		];
+		const api = { self: () => ({ id: 'p1' }), stamp: () => null };
+		for (const [type, params, wired] of cases) {
+			const data = { ...stdInstance(type, type === 'math' ? { sockets: 3 } : {}, new Set(Object.keys(wired))), params };
+			const cn = codeNode(data);
+			expect(cn.ok && !!cn.native, type).toBe(true);
+			const byId = {};
+			for (const s of scriptInputs(data)) byId[s.name] = coerceInput(s.type, wired[s.name] ?? s.value);
+			const args = codeNodeArgs(cn, byId);
+			const outputs = scriptOutputs(data);
+			let native;
+			let guest;
+			try { native = harvestOutputs(callNative(cn, args, { time: 2, api, ...SCRIPT_HELPERS }), outputs).value.__default; } catch (e) { native = 'threw'; }
+			try { guest = runScriptValue('pf' + ++seq, cn.body, args, 2, outputs, api)?.__default; } catch (e) { guest = 'threw'; }
+			expect(same(native, guest), `${type} ${JSON.stringify(params)}: native ${String(native)}, guest ${String(guest)}`).toBe(true);
+		}
+	});
+
+	test('no socket id of the six is a reserved name (an id is a key on the node data while it runs)', () => {
+		const taken = new Set([...RESERVED, 'use', 'hash', 'values', 'sockets', 'inputs', 'outputs', 'params', 'code']);
+		for (const m of STD_MODULES) {
+			const p = parseNodeModule(m.code);
+			for (const s of [...p.inputs, ...p.outputs]) expect(taken.has(s.id), `${m.use} ${s.id}`).toBe(false);
+		}
 	});
 
 	test('the native table holds exactly the six parity-tested texts, and the grid was walked', () => {

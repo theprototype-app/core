@@ -32,6 +32,7 @@ import {
 } from '../../stores/appStore';
 import { isLocked } from '../../stores/sceneStore';
 import { sectionList } from '../inspectorSections.js';
+import { agentOpens } from '../keyboardNav.js';
 
 /** @typedef {import('./panelsCore.js').PanelDef} PanelDef */
 /** @typedef {'dock'|'left'|'right'|'floating'|'window'|'dialog'|null} Where */
@@ -393,6 +394,7 @@ export async function customPanelOf(name) {
 export async function openPanel(p) {
 	if (p.via === 'dialog') {
 		const dlg = await dialogOf(p);
+		if (!dlg.isOpen()) agentOpens(); // N2: the window that comes up is the AI's: it never takes the keyboard
 		if (p.tier !== 'prepare') return dlg.open();
 		const before = shownDialogs();
 		holdPresses(); // before the window is on screen

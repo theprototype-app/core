@@ -133,6 +133,24 @@ export function trackFocus() {
 }
 
 /**
+ * 2.0 N2: A WINDOW THE APP OPENS NEVER TAKES THE KEYBOARD. `agentOpens` says "the next window to come up is the
+ * AI's": ModalDialog then opens it without moving focus (focus stays in the person's field, on the canvas), so a
+ * Space / Enter the person types can never press a button in it. Its buttons need the person's own press (pointer,
+ * or Tab in on purpose). Windows the person opens keep the focus move (accessibility). One-shot, and it lapses.
+ * @param {number} [ms] how long a window may take to come up (its code loads on first open)
+ */
+let agentUntil = 0;
+export function agentOpens(ms = 20000) {
+	agentUntil = Date.now() + ms;
+}
+/** the next window is the AI's (true once: the flag is spent) */
+export function takeAgentOpen() {
+	const on = Date.now() < agentUntil;
+	agentUntil = 0;
+	return on;
+}
+
+/**
  * Where focus was; the returned function restores it, but only when focus is still inside
  * `within` (the surface that is closing) or fell to <body> — a user who already moved on keeps
  * their place. When the element that had focus is gone (a menu row that opened a dialog and

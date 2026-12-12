@@ -1,0 +1,1 @@
+- A window the connected AI opens (Publish / Export, Sessions, Notes and the rest) never takes the keyboard: the cursor stays in the field you were typing in, so a Space or Enter you type cannot press a button in it. Its buttons need your own press (click, or Tab into it on purpose). Windows you open yourself still take focus as before.

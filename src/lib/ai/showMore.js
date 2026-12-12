@@ -420,6 +420,7 @@ export async function publishAction(args, ctx) {
 	const at = Date.now();
 	S.publishDraft.set({ ...(before ?? {}), ...fields, by: ctx.by, at });
 	S.publishPressHold.set(at + S.PUBLISH_PRESS_HOLD_MS);
+	if (!wasOpen) (await import('../keyboardNav.js')).agentOpens(); // N2: no keyboard focus for a window the AI opens
 	S.openPublishExport('publish');
 	ctx.push('opened the Publish form', () => {
 		S.publishDraft.set(before);

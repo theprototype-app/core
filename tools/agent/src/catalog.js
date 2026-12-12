@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { helpCall, sayToolNames, withAnswerFields, resolveFamilyCall, audienceOf, permissionOf } from './connectorCalls.js';
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, ASKED_FIRST, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 // 2.0 AGEN-41: the call resolver and the name rewrite live in connectorCalls.js (import-free, so another runtime can
@@ -206,7 +206,7 @@ export const GUIDANCE = [
 	},
 	{
 		line: 'This may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words ("Added three trees by the fire"). Never read out uuids, lists of numbers or JSON.',
-		on: ['status', 'what_can_you_do', 'create_objects'],
+		on: ['status', 'what_can_you_do'],
 		standing: true
 	},
 	{
@@ -222,10 +222,10 @@ export const GUIDANCE = [
 		when: 'join_session',
 		standing: true
 	},
-	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'create_objects', 'update_objects'] },
+	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'update_objects'] },
 	{
 		line: 'For "in front of me", call where_are_users and build at the spots it gives, facing the person (face_user: true). For "here" or "this", build at the person\'s latest ping: at: {ping: "latest"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.',
-		on: ['where_are_users', 'create_objects']
+		on: ['where_are_users']
 	},
 	{ line: 'For "give me a flashlight" or another prop, make the object, then attach_to_user to the person who asked.', on: ['attach_to_user'] },
 	{
@@ -297,17 +297,26 @@ function sortedMarks(marks, known) {
 /**
  * Host tools (tpAgent.tools()'s shape) → the static catalog.
  * @param {any[]} hostTools
- * @param {{provenance?: Record<string, any>, connectorExcluded?: string[], families?: Record<string, Record<string, string>>, batch?: Record<string, string>, audience?: Record<string, string>, permission?: Record<string, any>}} [opts]
+ * @param {{provenance?: Record<string, any>, connectorExcluded?: string[], listedTools?: any[], families?: Record<string, Record<string, string>>, batch?: Record<string, string>, audience?: Record<string, string>, permission?: Record<string, any>}} [opts]
  * families + batch = the app's own table (src/lib/agent/toolFamilies.js; AGEN-40), else the committed catalog's
  * @returns {{format: number, generator: Record<string, any>, instructions: string, tools: {name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]}}
  */
 export function buildCatalog(hostTools, opts = {}) {
 	if (!Array.isArray(hostTools) || !hostTools.length) throw new Error('the host tool list is empty');
+	if (opts.listedTools && opts.listedTools.length !== hostTools.length) throw new Error('listedTools and the host tools differ in number');
 	const mapped = mapHostTools(hostTools);
 	// the bridge tools a page answers itself; `connect` is the agent CLI's (the Worker drops it, serve keeps it)
-	const plain = [...mapped.tools, ...bridgeTools('browser'), ...connectorOnlyTools()].map(annotate);
+	const own = bridgeTools('browser');
+	const plain = [...mapped.tools, ...own, ...connectorOnlyTools()].map(annotate);
 	const tools = withGuidance(plain);
-	const connector = opts.connectorExcluded ? connectorView(plain, opts.connectorExcluded, opts.families ? familyTable(opts.families, opts.batch) : CONNECTOR_FAMILIES) : undefined;
+	// 2.0 AGEN-03: `tools` stays each tool's FULL text and fields (what a call is checked against, and what
+	// what_can_you_do answers). opts.listedTools = the same tools as an agent's list carries them (the app's short
+	// text, no tool over TOOL_CAP): the catalog keeps the ones that differ under `listed`, and the connector's view
+	// takes the app's short text while its fields are cut from the full schemas by the connector's own diet.
+	const short = opts.listedTools ? withGuidance([...mapHostTools(opts.listedTools).tools, ...listedBridgeTools(own), ...connectorOnlyTools()].map(annotate)) : undefined;
+	const listed = short ? Object.fromEntries(short.filter((t, i) => JSON.stringify(t) !== JSON.stringify(tools[i])).map((t) => [t.name, { description: t.description, inputSchema: t.inputSchema }])) : undefined;
+	const texts = opts.listedTools ? appTexts([...mapHostTools(opts.listedTools).tools], plain) : undefined;
+	const connector = opts.connectorExcluded ? connectorView(plain, opts.connectorExcluded, opts.families ? familyTable(opts.families, opts.batch) : CONNECTOR_FAMILIES, texts) : undefined;
 	return {
 		format: CATALOG_FORMAT,
 		generator: {
@@ -324,6 +333,8 @@ export function buildCatalog(hostTools, opts = {}) {
 		// 2.0 AGEN-49: what a call needs from the person, when not `free` (`ask once`, `prepare only`, or {default, cases})
 		...(opts.permission ? { permission: sortedMarks(opts.permission, new Set(tools.map((t) => t.name))) } : {}),
 		tools,
+		// 2.0 AGEN-03: the tools an agent's list carries in a shorter form than `tools` (listedCatalogTools applies it)
+		...(listed ? { listed } : {}),
 		// 85a TB: what the claude.ai connector lists — the same tools, with the 85 ones grouped into families
 		...(connector ? { connector } : {})
 	};
@@ -501,8 +512,9 @@ export function sayFamilyNames(text, table = CONNECTOR_FAMILIES) {
  * @param {{name: string, title: string, description: string, inputSchema: any, annotations: Record<string, any>}[]} plain annotated, before guidance
  * @param {string[]} excluded core's CONNECTOR_BLOCKED_TOOLS
  * @param {FamilyTable} [table] the families (the generator's come from the app; else the committed catalog's)
+ * @param {Map<string, string>} [texts] the app's short text by tool (appTexts)
  */
-export function connectorView(plain, excluded, table = CONNECTOR_FAMILIES) {
+export function connectorView(plain, excluded, table = CONNECTOR_FAMILIES, texts) {
 	const byName = new Map(plain.map((t) => [t.name, t]));
 	const familyOf = new Map();
 	const say = (/** @type {string} */ text) => sayFamilyNames(text, table);
@@ -519,7 +531,7 @@ export function connectorView(plain, excluded, table = CONNECTOR_FAMILIES) {
 	let placed = false;
 	for (const t of plain) {
 		if (!familyOf.has(t.name)) {
-			list.push(listedTool(t));
+			list.push(listedTool(t, texts?.get(t.name)));
 			continue;
 		}
 		if (placed) continue;
@@ -616,7 +628,11 @@ function withoutBridgeFields(t) {
 /** build-one-call: fields a standalone tool LISTS as their bare kind only (an array, an object, an enum); the item shapes
  * are other tools' listed shapes (rig set's constraints, animate_parts' fields) and the brief says so; the full schema
  * is what_can_you_do {tool} */
-export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({ create_objects: ['groups', 'rig', 'clip', 'onError'] });
+export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({
+	create_objects: ['groups', 'rig', 'clip', 'onError'],
+	// 2.0 connector-trim: the fields of show's rarer actions (publish, preference, layout, code, guide_marks) by name and type
+	show: ['title', 'summary', 'tags', 'bundle', 'set', 'press', 'moves', 'filter', 'marks', 'clear_after_s']
+});
 
 /** @param {string} name @param {any} schema */
 function leanFields(name, schema) {
@@ -630,24 +646,75 @@ function leanFields(name, schema) {
 	return { ...schema, properties };
 }
 
+/** 2.0 AGEN-03: no tool in a tool list weighs more than this ({name, title, description, inputSchema, annotations} as
+ * JSON, UTF-8 bytes). The app holds its own tools to a little less (src/lib/agent/toolListing.js TOOL_CAP). */
+export const TOOL_CAP = 6000;
+
+/**
+ * The bridge's own tools as its list carries them: one over TOOL_CAP (screenshot) is listed in its short form, and
+ * the bridge answers its full text itself (bridgeHelp).
+ * @template {{name: string, description: string, inputSchema: any}} T @param {T[]} tools @returns {T[]}
+ */
+export function listedBridgeTools(tools) {
+	const enc = new TextEncoder();
+	return tools.map((t) => (enc.encode(JSON.stringify(annotate(/** @type {any} */ (t)))).length > TOOL_CAP ? listedTool(t) : t));
+}
+
+/**
+ * what_can_you_do {tool} for one of the bridge's own tools that is listed short: its full text and fields, in the
+ * shape the app's own answer has. null = not one of those (the page answers).
+ * @param {any} args @param {{name: string, description: string, inputSchema: any}[]} full @param {{name: string, description: string}[]} shown
+ * @returns {{tool: string, help: string, fields: any} | null}
+ */
+export function bridgeHelp(args, full, shown) {
+	const tool = typeof args?.tool === 'string' ? args.tool.trim() : '';
+	const t = full.find((x) => x.name === tool);
+	if (!t || shown.find((x) => x.name === tool)?.description === t.description) return null;
+	return { tool, help: t.description, fields: t.inputSchema };
+}
+
+/**
+ * The catalog's tools as an agent's list carries them: `tools`, with the shorter forms of `listed` in place.
+ * @param {{tools: any[], listed?: Record<string, {description: string, inputSchema: any}>}} catalog @returns {any[]}
+ */
+export function listedCatalogTools(catalog) {
+	const listed = catalog.listed ?? {};
+	return catalog.tools.map((t) => (Object.prototype.hasOwnProperty.call(listed, t.name) ? { ...t, ...listed[t.name] } : t));
+}
+
+/** a text that already names the tool's own help call (with or without an action) @param {string} name @param {string} text */
+const carriesHelp = (name, text) => text.includes(helpCall(name).slice(0, -1));
+
+/**
+ * 2.0 AGEN-03 — the short text the app wrote for a tool: the listed description where it differs from the full one.
+ * @param {{name: string, description: string}[]} listed @param {{name: string, description: string}[]} full
+ * @returns {Map<string, string>}
+ */
+export function appTexts(listed, full) {
+	const own = new Map(full.map((t) => [t.name, t.description]));
+	return new Map(listed.filter((t) => own.has(t.name) && own.get(t.name) !== t.description).map((t) => [t.name, t.description]));
+}
+
 /**
  * 107 T0 — a standalone tool as the connector lists it: its written brief (listingBriefs.js), or its own text when
  * that is short, else its first sentences; field descriptions shortened; and where anything was shortened, the call
  * that answers the full text.
- * @template {{name: string, description: string, inputSchema: any}} T @param {T} t @returns {T}
+ * @template {{name: string, description: string, inputSchema: any}} T @param {T} t @param {string} [appText] @returns {T}
  */
-export function listedTool(t) {
+export function listedTool(t, appText) {
 	t = withoutBridgeFields(t);
 	if (WHOLE.has(t.name) || CONSENT_TOOLS.includes(t.name)) return t;
 	const own = String(t.description ?? '').trim();
 	const size = new TextEncoder().encode(own).length;
-	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
+	// the package's own tools are written here; an app tool's short text is the app's (2.0 AGEN-03): handed in, or
+	// already the description when the list came from a page (it then names its own help call) and is kept whole
+	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name] ?? appText ?? (carriesHelp(t.name, own) ? own : undefined);
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
 	const inputSchema = leanFields(t.name, slimSchema(dietSchema(NO_DEFAULTS.has(t.name) ? withoutDefaults(t.inputSchema) : t.inputSchema, DIET.ownField, '', DIET.inner, whole)));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'More: ' + helpCall(t.name) + '.';
-	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };
+	return { ...t, description: cut && !carriesHelp(t.name, short) ? short + ' ' + pointer : short, inputSchema };
 }
 
 /**
@@ -660,6 +727,7 @@ export function listedTool(t) {
 export function actionDetailLevel(t) {
 	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
 	if (FIELDS_KEPT.has(t.name)) return 2;
+	if (ASKED_FIRST.has(t.name)) return 3;
 	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
 	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
 }

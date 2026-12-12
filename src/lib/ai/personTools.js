@@ -80,6 +80,7 @@ const SCENE_DESCRIPTION =
 	'When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId. ' +
 	'When others are in their session the person is always asked. A guest in someone else\'s session cannot change the scene (only the host). ' +
 	'After a switch call list_scene again: every uuid from before is gone, and undo_last and checkpoints end at the switch. ' +
+	'templates = the built-in starting scenes (templates, examples, games), each with a slug; open {template: slug} files that one in their Library as a new scene (name: its name, else the template\'s title) and opens it, under the same unsaved-changes rule. ' +
 	'versions = a scene\'s saved versions (labels and pins are shared with the session) and this device\'s checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; ' +
 	'restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). ' +
 	'Not for files (files) or for saving the scene you are in (save_scene).';
@@ -217,15 +218,16 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['list', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate'], description: 'what to do' },
-					name: { type: 'string', description: 'open: the scene\'s name, as list gives it; new: the new scene\'s name; versions / rename / duplicate: which scene' },
+					action: { type: 'string', enum: ['list', 'templates', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate'], description: 'what to do' },
+					name: { type: 'string', description: 'open: the scene\'s name, as list gives it (with template: the new scene\'s name); new: the new scene\'s name; versions / rename / duplicate: which scene' },
+					template: { type: 'string', description: 'open: a built-in template\'s slug, from templates (instead of name / id)' },
 					version: { type: 'string', description: 'label / pin / restore: an id from versions' },
 					label: { type: 'string', description: 'label: the name ("" clears a saved version\'s)' },
 					on: { type: 'boolean', description: 'pin: false unpins' },
 					to: { type: 'string', description: 'rename / duplicate: the new scene name' },
 					id: { type: 'string', description: 'open: the scene id list gives (instead of name)' },
 					unsaved: { type: 'string', enum: ['save', 'discard'], description: 'what to do with unsaved changes, ONLY when the person said so ("discard" only on their explicit words); leave out to ask them' },
-					page: { type: 'number', description: 'list: the page (100 each)' },
+					page: { type: 'number', description: 'list / templates: the page (100 each)' },
 					confirmId: { type: 'string', description: 'the answer to the question the person was asked (from a needsConfirm answer)' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait for the person\'s answer (at most 60)' }
 				},

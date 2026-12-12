@@ -85,7 +85,8 @@ Commit style: `[feat]` / `[fix]` / `[docs]` and a lowercase summary, then body b
 - **Reference docs:** `MODULES.md` (module authors), `NODES.md` (node reference, code nodes), `PACKS.md`,
   `OPEN-CORE.md`, `RELEASING.md`, `tools/agent/README.md` (driving the app as an agent).
 
-To find a rule by word: `grep -rn "<word>" AGENTS.md .claude/rules $(git ls-files '*CLAUDE.md')`.
+To find a rule by word:
+`grep -rn "<word>" AGENTS.md .claude/rules .claude/skills --exclude=suites.md $(git ls-files '*CLAUDE.md')`.
 
 ## Writing a rule
 

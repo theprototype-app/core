@@ -13,7 +13,6 @@
 //
 // Imports only leaves (scriptLint, aiExtensions), so it runs under vitest with a fake host.
 
-import { lintScript } from '../scriptLint.js';
 import { behaviourHost } from './aiExtensions.js';
 import { sessionNow } from '../sessionClock.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
@@ -77,6 +76,8 @@ export function behaviourToolSchemas() {
  * @param {string} source @returns {Promise<{line: number, message: string, rule?: string}[]>}
  */
 export async function lintBehaviour(source) {
+	// loaded here, not imported at the top: the lint carries acorn, and the AI tools load in every editor
+	const { lintScript } = await import('../scriptLint.js');
 	/** @type {{line: number, message: string, rule?: string}[]} */
 	const issues = lintScript(source).map((i) => ({ line: i.line, message: i.message, rule: i.rule }));
 	const host = behaviourHost();

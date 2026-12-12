@@ -334,6 +334,15 @@ const ops = {
 	}
 };
 
+/** LIB-01 (c): what the guest's `random()` starts from in the NEXT call: sessionSeed.nodeSeedOf(session seed,
+ * node id), set by scriptRuntime before each run (a compiled function is shared by every node with that code,
+ * so the seed rides the call, not the compile) */
+let callSeed = 0;
+/** @param {number} seed an unsigned 32-bit integer */
+export function setScriptCallSeed(seed) {
+	callSeed = seed >>> 0;
+}
+
 /** this frame's `elapsed`, and what the guest last took (NaN = nothing yet) */
 let elapsedValue = 0;
 let elapsedSent = NaN;
@@ -371,7 +380,7 @@ export function scriptSandboxReady() {
 }
 
 /**
- * Compile `body` (already linted + loop-guarded) under `key` for one of scriptRuntime's shapes.
+ * Compile `body` (already loop-guarded) under `key` for one of scriptRuntime's shapes.
  * Returns '' on success, the compile error's text otherwise, or null while the engine loads.
  * @param {string} key @param {string} shape @param {string} body
  */
@@ -525,7 +534,8 @@ export function runEffectInGuest(key, v2, object, base, data, time, inputs, api)
 					changedOrEmpty(slots[1], JSON.stringify(base ?? null)),
 					changedOrEmpty(slots[2], JSON.stringify(data ?? null)),
 					v2 && inputs != null ? JSON.stringify(inputs) : '',
-					api ? '1' : ''
+					api ? '1' : '',
+					String(callSeed)
 				].join('\u0001')
 			]);
 		} catch (error) {
@@ -553,7 +563,7 @@ export function runValueInGuest(key, inputs, time, api) {
 	if (!g) return undefined;
 	currentApi = api ?? null;
 	try {
-		return g.callEntry('__runValue', key, inputs ?? null, time, !!api);
+		return g.callEntry('__runValue', key, inputs ?? null, time, !!api, callSeed);
 	} finally {
 		currentApi = null;
 	}
@@ -563,7 +573,7 @@ export function runValueInGuest(key, inputs, time, api) {
 export function runPlayerInGuest(key, settings, input, time) {
 	const g = scriptGuest();
 	if (!g) return undefined;
-	return g.callEntry('__runPlayer', key, settings ?? null, input ?? null, time);
+	return g.callEntry('__runPlayer', key, settings ?? null, input ?? null, time, callSeed);
 }
 
 /** tests / debug: the guest itself (null until loaded) */
@@ -622,6 +632,37 @@ const SCRIPT_PRELUDE = String.raw`
 		motion: () => B.call('api', 'motion', [__rig.uuid()])
 	});
 	const guarded = new Proxy(api, { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
+
+	// LIB-01 (c): random() / random(key), the ONLY random source scene code has. A pure function of the
+	// node's seed (the session seed + the node id, hashed by the host: sessionSeed.nodeSeedOf), the object an
+	// effect runs on, and either the call index within this run or the key. No state survives a run, so a
+	// late joiner and a reloaded save roll what everyone else rolls.
+	//   random()     the next number of this run's stream (mulberry32): the same numbers every frame
+	//   random(key)  one number per key (read as text): random(Math.floor(time / 2)) rolls every 2 s
+	// CHANGING ANY CONSTANT HERE CHANGES EVERY ROLL IN EVERY SAVE (sandboxRandom.test.js pins the values).
+	let rSeed = 0, rUuid = '', rBase = -1, rCalls = 0;
+	const fnv = (h, s) => {
+		for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+		return h >>> 0;
+	};
+	const mulberry = (a) => {
+		a = (a + 0x6d2b79f5) | 0;
+		let t = Math.imul(a ^ (a >>> 15), a | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+	const seedRun = (seed, uuid) => {
+		rSeed = seed >>> 0;
+		rUuid = uuid || '';
+		rBase = -1;
+		rCalls = 0;
+	};
+	const random = (key) => {
+		if (rBase < 0) rBase = rUuid ? fnv(rSeed ^ 0x9e3779b9, rUuid) : rSeed;
+		if (key === undefined) return mulberry(rBase + Math.imul(rCalls++, 0x6d2b79f5));
+		return mulberry(fnv(rBase ^ 0x811c9dc5, String(key)));
+	};
+	Object.defineProperty(globalThis, 'random', { value: random, writable: false, configurable: false });
 
 	const fns = new Map();
 	const def = (name, fn) => Object.defineProperty(globalThis, name, { value: (json) => B.encode(fn(...B.decode(json))) });
@@ -800,8 +841,9 @@ const SCRIPT_PRELUDE = String.raw`
 	 */
 	Object.defineProperty(globalThis, '__fx', {
 		value: (key, uuid, packed) => {
-			const [v2, meta, nums, baseJ, dataJ, inputsJ, withApi] = packed.split('\u0001');
+			const [v2, meta, nums, baseJ, dataJ, inputsJ, withApi, seed] = packed.split('\u0001');
 			const fn = fnOf(key);
+			seedRun(+seed, uuid);
 			let object = null;
 			let n = null;
 			if (uuid) {
@@ -849,7 +891,15 @@ const SCRIPT_PRELUDE = String.raw`
 	def('__setElapsed', (seconds) => {
 		globalThis.elapsed = +seconds;
 	});
-	def('__runValue', (key, inputs, time, withApi) => fnOf(key)(inputs, time, dist, lerp, clamp, withApi ? guarded : undefined));
-	def('__runPlayer', (key, settings, input, time) => fnOf(key)(settings, input, time, dist, lerp, clamp));
+	def('__runValue', (key, inputs, time, withApi, seed) => {
+		const fn = fnOf(key);
+		seedRun(+seed, '');
+		return fn(inputs, time, dist, lerp, clamp, withApi ? guarded : undefined);
+	});
+	def('__runPlayer', (key, settings, input, time, seed) => {
+		const fn = fnOf(key);
+		seedRun(+seed, '');
+		return fn(settings, input, time, dist, lerp, clamp);
+	});
 })();
 `;

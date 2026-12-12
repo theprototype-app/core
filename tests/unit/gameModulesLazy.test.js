@@ -1,0 +1,35 @@
+// 2.0 TEMP-19: the core game rule modules are NOT in the boot list; their ids are named in gameIds.js
+// and one lazy chunk (games.js) holds the code. Boot, index and the id table must agree.
+import { describe, test, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { GAME_MODULE_IDS } from '../../src/modules/gameIds.js';
+
+// the game modules pull in svelte components, which vitest does not transform: read the sources
+const src = (/** @type {string} */ f) => readFileSync(f, 'utf8');
+const importsOf = (/** @type {string} */ f) => [...src(f).matchAll(/^import \w+ from '\.\/(\w+)\/module\.js';/gm)].map((m) => m[1]);
+
+describe('game modules load with their scene', () => {
+	test('the id table equals the lazy chunk, in order', () => {
+		expect(importsOf('src/modules/games.js')).toEqual(GAME_MODULE_IDS);
+	});
+	test('each module file declares the id it is listed under', () => {
+		for (const id of GAME_MODULE_IDS) expect(src(`src/modules/${id}/module.js`)).toMatch(new RegExp(`^\\tid: '${id}',`, 'm'));
+	});
+	test('the boot list holds none of the games; the full list is boot + games', () => {
+		const boot = importsOf('src/modules/boot.js');
+		expect(boot.some((id) => GAME_MODULE_IDS.includes(id))).toBe(false);
+		expect(src('src/modules/index.js')).toMatch(/\[\.\.\.bootModules, \.\.\.gameModules\]/);
+	});
+	test('the app entries boot from boot.js, never from the full list', () => {
+		for (const f of ['src/App.svelte', 'src/PlayApp.svelte']) {
+			const text = readFileSync(f, 'utf8');
+			expect(text).toMatch(/modules\/boot\.js/);
+			expect(text).not.toMatch(/modules\/index\.js/);
+		}
+	});
+	test('no boot-path file imports games.js statically', () => {
+		for (const f of ['src/lib/gameModules.js', 'src/lib/sessions.js', 'src/lib/moduleRequirements.js', 'src/lib/peerHandler.svelte.js']) {
+			expect(readFileSync(f, 'utf8')).not.toMatch(/^import .*modules\/games\.js/m);
+		}
+	});
+});

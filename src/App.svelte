@@ -233,7 +233,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { deviceClass, browserSaysMobile } from '$lib/deviceClass.js'
   import { worthProbing } from '$lib/cinematic/cinematicOffer.js'
   import { initModules, disabledModules } from '$lib/moduleSDK'
-  import { coreModules } from './modules/index.js'
+  import { bootModules } from './modules/boot.js'
   import ModulesManager from './components/menu/ModulesManagerLazy.svelte' // boot-diet-190-fix: loaded on first open
   import PlaceDragOverlay from './components/menu/PlaceDragOverlay.svelte'
   // W9: the pref that decides whether the bottom dock RESIZES the viewport (default)
@@ -249,7 +249,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   // flow editor and runtime first look them up. Not under the Node prerender: a module's
   // register() may need a browser, and its "failed to load" toast would be baked into
   // index.html for every visitor (check-prerender-toasts.cjs holds the built page to that)
-  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)))
+  if (typeof window !== 'undefined') initModules(bootModules.filter((mod) => !get(disabledModules).includes(mod.id)))
 
   // 54i c: asked BEFORE the markup mounts — three throws inside <Canvas> without a context, which
   // took the whole page down. The prerender (no document) answers yes.

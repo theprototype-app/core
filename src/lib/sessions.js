@@ -86,6 +86,7 @@ import {
 	rememberSceneModules
 } from './moduleRequirements';
 import { disabledModules } from './moduleSDK';
+import { ensureGameModules, ensureAllGameModules, pendingGameModules } from './gameModules';
 import { findNodeSpec } from './nodeCatalog';
 import { hudDocsSnapshot, hudDocsRestore } from './hudDocs';
 import { sequencesSnapshot, sequencesRestore } from './sequences'; // 48 S2
@@ -752,6 +753,8 @@ function classifyHasNeeds(payload) {
  * @param {any} payload @returns {Promise<boolean>} false = cancel the import
  */
 async function confirmModuleRequirements(payload) {
+	// 2.0 TEMP-19: a core game module the scene names loads now, before anything classifies or restores
+	await ensureGameModules(Array.isArray(payload?.modules) ? payload.modules.map((/** @type {any} */ e) => e?.id) : []);
 	if (!classifyHasNeeds(payload)) return true;
 	// fix-play-link: a module this player installed last visit is restored at boot — wait for that
 	// restore (bounded) before calling it "Not installed"
@@ -1472,6 +1475,9 @@ function carryObjectDocuments(payload, uuidMap) {
 	}
 }
 
+/** 2.0 TEMP-19: the late game-module load below runs once per page */
+let gamesTried = false;
+
 /**
  * A6.4: after a scene load, say ONCE how many nodes cannot be rendered and why.
  *
@@ -1497,6 +1503,12 @@ function reportUnknownNodes(payload) {
 			!findNodeSpec(node.type)
 	);
 	if (!missing.length) return;
+	// 2.0 TEMP-19: a scene that lost its `modules` list but uses a game's nodes: load the games, look again
+	if (!gamesTried && pendingGameModules().length) {
+		gamesTried = true;
+		ensureAllGameModules().then(() => reportUnknownNodes(payload), () => {});
+		return;
+	}
 	const kinds = [...new Set(missing.map((/** @type {any} */ node) => node.type))];
 	const provider = classifyRequirements(payload?.modules).missing.map((entry) => entry.id);
 	showInfoToast(

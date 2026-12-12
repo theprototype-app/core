@@ -3,6 +3,7 @@ import { allNodes } from '../stores/flowStore';
 import { objectsGroup } from '../stores/sceneStore';
 import { deviceSpec } from './audioDevices';
 import { moduleNodeGroups, loadedModules, disabledModules } from './moduleSDK';
+import { GAME_MODULE_IDS } from '../modules/gameIds.js';
 import { versionNewer } from './moduleGallery'; // 31-integrate: the outdated check (pure)
 
 // A6.2: "which modules does this scene need?" — DERIVED from what the scene
@@ -133,6 +134,8 @@ export function classifyRequirements(list) {
 	for (const entry of wanted) {
 		const local = loadedModules.find((m) => m.id === entry.id);
 		if (off.includes(entry.id)) disabled.push(entry);
+		// 2.0 TEMP-19: a core game module not loaded yet comes with the scene that names it
+		else if (!local && GAME_MODULE_IDS.includes(entry.id)) ready.push(entry);
 		else if (local) {
 			ready.push(entry);
 			if (entry.version && local.version && entry.version !== local.version) {

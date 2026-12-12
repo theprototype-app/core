@@ -20,6 +20,12 @@ try {
 	if (savedScale >= 90 && savedScale <= 150 && savedScale !== 100) document.documentElement.style.setProperty('--ui-scale', String(Math.round(savedScale / 10) / 10));
 	if (savedScale >= 120 && savedScale <= 150) document.documentElement.dataset.uiLarge = '';
 } catch (e) {}
+// 1.99.1: the Connect bar the person removed in Edit positions stays removed from the first paint (the prerendered
+// page draws it until Controls mounts; Controls keeps data-cx-off in step after that)
+try {
+	var savedBar = JSON.parse(localStorage.getItem('controlsLayout') || 'null');
+	if (savedBar && savedBar.connect === false) document.documentElement.dataset.cxOff = '';
+} catch (e) {}
 // mac-browser-floor: THE UNSUPPORTED-BROWSER MESSAGE. Measured before it: a Safari 15.4-16.3 engine parses
 // SvelteKit's start chunk but not the page's (class static blocks, regex lookbehind) and showed a bare
 // "500 Internal Error"; an older engine fails on the start chunk and kept the PRERENDERED page, the app's

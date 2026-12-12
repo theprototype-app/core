@@ -4121,8 +4121,8 @@
 				<button type="button" class="hud-edit-remove" tabindex="-1" title="Hide the Connect bar" aria-label="Hide the {CONNECT_LABEL}" use:onPress={() => editRemove(CONNECT)}><Icon name="minus" size={16} aria-hidden="true" /></button>
 			</div>
 			{#if connectMoreRect && editing.connectMore !== false}
-				<div class="hud-edit-item hud-edit-connect hud-edit-connect-more" data-edit-wrap={CONNECT_MORE} style="left: {connectMoreRect.left}px; top: {connectMoreRect.top}px; width: {connectMoreRect.width}px; height: {connectMoreRect.height}px">
-					<button type="button" class="hud-edit-remove" id="connect-more-remove" tabindex="-1" title="Hide the {CONNECT_MORE_LABEL} button" aria-label="Hide the {CONNECT_MORE_LABEL} button" use:onPress={() => editRemove(CONNECT_MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
+				<div class="hud-edit-item hud-edit-connect hud-edit-connect-more" style="left: {connectMoreRect.left}px; top: {connectMoreRect.top}px; width: {connectMoreRect.width}px; height: {connectMoreRect.height}px">
+					<button type="button" class="hud-edit-cm-remove" id="connect-more-remove" tabindex="-1" title="Hide the {CONNECT_MORE_LABEL} button" aria-label="Hide the {CONNECT_MORE_LABEL} button" use:onPress={() => editRemove(CONNECT_MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
 				</div>
 			{:else if editing.connectMore === false}
 				<button type="button" id="connect-more-add" class="hud-cell hud-edit-add hud-edit-connect-more-add" style="left: {connectRect.left + connectRect.width + 6}px; top: {connectRect.top}px" title="Show the {CONNECT_MORE_LABEL} button" aria-label="Show the {CONNECT_MORE_LABEL} button" use:onPress={() => editing && (editing = { ...editing, connectMore: true })}

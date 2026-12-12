@@ -11,7 +11,7 @@ import { get } from 'svelte/store';
 import { graphOf, activeGraphId } from '../stores/flowStore';
 import { peers } from '../stores/appStore.js';
 import { setNodeData, deleteFlowEdges } from './nodesHandler';
-import { scriptInputs, scriptOutputs, SCRIPT_V2_TEMPLATE } from './scriptIO';
+import { scriptInputs, scriptOutputs, codeNode, SCRIPT_V2_TEMPLATE } from './scriptIO';
 
 /** the v1 template's first line — a node still holding it gets the v2 template on upgrade */
 const V1_TEMPLATE_HEAD = '// runs every frame on every peer (keep it deterministic)';
@@ -36,7 +36,20 @@ export function setScriptSockets(nodeId, next, graphId) {
 	if ('outputs' in next) patch.outputs = next.outputs === null ? undefined : scriptOutputs({ outputs: next.outputs });
 	const after = { ...node.data, ...patch };
 	setNodeData(nodeId, patch, gid);
+	return pruneScriptEdges(nodeId, gid, after);
+}
 
+/**
+ * Drop the wires into / out of sockets a Script node no longer has (its declared lists changed,
+ * or LIB-01: its node({...}) module was saved without them). A module that cannot be read yet, or
+ * at all, keeps every wire: fixing the code brings the sockets back.
+ * @param {string} nodeId @param {string} gid @param {any} after the node's data now @returns {string[]} the edge ids removed
+ */
+export function pruneScriptEdges(nodeId, gid, after) {
+	const graph = graphOf(gid);
+	if (!graph) return [];
+	const cn = codeNode(after);
+	if (cn && !cn.ok) return [];
 	// which handles survive: a v1 node has a/b/c in and the unnamed out
 	const ins = scriptInputs(after);
 	const inNames = new Set(ins ? ins.map((s) => s.name) : ['a', 'b', 'c']);

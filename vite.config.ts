@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import { cspDirectives } from './csp.config.js';
+import { trimChangelog } from './src/lib/changelogTrim.js';
 import { BUILD_TARGET } from './browser-floor.config.js';
 import pkg from './package.json';
 // @ts-ignore -- no @types/node in this project (adding them shifts the svelte-check baseline)
@@ -149,6 +150,21 @@ function fixShaderfrogArrayVaryings(): Plugin {
 // listed AFTER tailwindcss() so it runs on Tailwind's GENERATED output too (same-enforce plugins run
 // in list order); the filter is Tailwind's own (plain .css files and svelte's `&lang.css` component
 // styles), minus ?raw / ?url.
+/** DOCS-24 (2.0): the app's lazy changelog chunk (`CHANGELOG.md?raw`, src/lib/changelogText.js) is trimmed to the 2.x
+ * line plus a link to the full history; the repo file stays whole. */
+function shippedChangelog(): Plugin {
+	return {
+		name: 'shipped-changelog',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!/\/CHANGELOG\.md\?raw$/.test(id)) return null;
+			const m = /^export default ("[\s\S]*");?\s*$/.exec(code);
+			if (!m) return null;
+			return { code: 'export default ' + JSON.stringify(trimChangelog(JSON.parse(m[1]))) + ';', map: null };
+		}
+	};
+}
+
 function a11yCss(): Plugin {
 	const { transformA11yCss } = createRequire(import.meta.url)('./scripts/a11y-css.cjs');
 	return {
@@ -309,6 +325,7 @@ export default defineConfig({
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
 			devAssetProxy(),
+			shippedChangelog(), // DOCS-24: the What's new chunk carries the 2.x line only (see the function)
 			emitVersionJson(),
 			thirdPartyNotices(),
 			nodeRegistryCheck(), // 2.0 N1: a node type missing a half fails the build

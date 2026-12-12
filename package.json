@@ -28,6 +28,7 @@
 		"test:unit": "vitest run",
 		"check:emoji": "node scripts/check-emoji.cjs",
 		"check:wording": "node scripts/check-wording.cjs",
+		"check:docs-links": "node scripts/check-docs-links.cjs",
 		"check:browser-floor": "node scripts/check-browser-floor.cjs",
 		"check:e2e": "node scripts/check-e2e.cjs",
 		"check:lazy-groups": "node scripts/check-lazy-groups.cjs",

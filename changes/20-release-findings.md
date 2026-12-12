@@ -1,0 +1,2 @@
+- **A connected AI is told the right place for the gizmo rows.** The gizmo style, handle size and hold rows are under Settings, Controls, Gizmo (they moved there in 1.90); the AI page and the preference list said Settings, Scene, Gizmo.
+- **Error reports from test runs are filed as dev.** A page the e2e helpers drive, or a headless Chrome (no GPU, so a "WebGL could not be created" report), now files its error reports under env dev even when the browser hides `navigator.webdriver`, so the weekly triage no longer counts them as production signatures.

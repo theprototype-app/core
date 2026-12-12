@@ -17,6 +17,8 @@ const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 
 const BASE = h.URL.replace(/\/+$/, '');
 const short = (v) => JSON.stringify(v ?? null).slice(0, 320);
+/** what a refusal says, unescaped */
+const said = (v) => [v?.error, ...(v?.errors ?? [])].filter(Boolean).join(' ');
 const mod = ({ version, param, extra = '', expr }) =>
 	`export default node({\n\tlib: "std/scale",\n\tversion: "${version}",\n\tname: "Scale",\n\tdoc: "Multiplies a speed by a gain.",\n\tfamily: "Math",\n\tinputs: {\n\t\tspeed: { id: "a", type: "number", value: 2 }\n\t},\n\toutputs: {\n\t\tresult: { id: "out", type: "number" }\n\t},\n\tparams: { ${param}: 3 },${extra}\n\teval(inputs, params) {\n\t\treturn { result: ${expr} };\n\t}\n});\n`;
 const V1 = mod({ version: '1.0.0', param: 'gain', expr: 'inputs.speed * params.gain' });
@@ -118,9 +120,9 @@ h.run(async () => {
 
 		console.log('\n=== 3. refusals by name ===');
 		const unknown = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/nope' }] }));
-		h.check(/no library node "std\/nope"/.test(short(unknown)) && /search/.test(short(unknown)), '3. an unknown library id is refused and points at search: ' + short(unknown));
+		h.check(/no library node "std\/nope"/.test(said(unknown)) && /search/.test(said(unknown)), '3. an unknown library id is refused and points at search: ' + short(unknown));
 		const badParam = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'std/scale', data: { params: { gian: 2 } } }] }));
-		h.check(/no param "gian" \(params: gain\)/.test(short(badParam)), '3. an unknown param is named with the real ones: ' + short(badParam));
+		h.check(/no param "gian" \(params: gain\)/.test(said(badParam)), '3. an unknown param is named with the real ones: ' + short(badParam));
 
 		console.log('\n=== 4. a newer version is offered, not applied ===');
 		const mark = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'number', data: { label: SHIP_V2 } }] }));

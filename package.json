@@ -33,6 +33,7 @@
 		"check:lazy-groups": "node scripts/check-lazy-groups.cjs",
 		"check:prerender-toasts": "node scripts/check-prerender-toasts.cjs",
 		"gen:settings-index": "node scripts/gen-settings-index.cjs",
+		"gen:std": "node scripts/gen-std-library.mjs",
 		"check:loaders": "node scripts/check-loaders.cjs",
 		"check:storage": "node scripts/check-storage.cjs",
 		"check:tokens": "node scripts/check-tokens.cjs",

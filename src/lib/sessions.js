@@ -12,6 +12,9 @@ import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls,
 import { restoreGraphs, clearGraphs, SCENE_GRAPH, allNodes, withDataType } from '../stores/flowStore';
 import { serializeGraphs, copyGraphFrom } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor } from './nodes/library/libraryState.js'; // LIB-01
+import { restoreSessionSeed } from './sessionSeedSync.js';
+import { seedForSave } from './sessionSeed.js';
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { flowViewsSnapshot } from './flowView';
 import { serializeNode, serializeEdge, replyNodes } from './nodesHandler';
@@ -333,6 +336,11 @@ export function buildSessionPayload(name, opts = {}) {
 			// 2.0-n3c (formatMinor 3): the custom node definitions the graphs' instances run — OMITTED
 			// when there are none, so a scene without one is byte-identical
 			...usedNodeDefs(graphs),
+			// LIB-01: the library modules the graphs' instances pin (sorted, each once); omitted when none
+			...usedNodeLibrary(graphs),
+			// LIB-01 (c): the session seed the code nodes' random() rolls from: OMITTED when no node holds code,
+			// so a scene without code is byte-identical and a reloaded save rolls the same numbers
+			...savedSeed(graphs),
 			nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
 			edges: graphs[SCENE_GRAPH]?.edges ?? [],
 			// SH4: toJSON would write our injected material as the object's own, so the
@@ -466,6 +474,7 @@ export function buildSelectionPayload(name, uuids) {
 			))),
 			// 2.0-n3c: the custom node definitions THESE graphs use (a prefab carries its own nodes)
 			...usedNodeDefs(selGraphs),
+			...usedNodeLibrary(selGraphs),
 			nodes: [],
 			edges: [],
 			shaderGraphs: shaderGraphsSnapshot({ pruneMissing: missing }),
@@ -694,6 +703,12 @@ export async function writeSessionLibrary(id, library) {
 /** JSON string for a .session.json download @param {any} payload */
 export function exportSession(payload) {
 	return JSON.stringify(payload);
+}
+
+/** LIB-01 (c): `{seed}` when some node of `graphs` holds code, or {} @param {Record<string, {nodes: any[]}>} graphs */
+function savedSeed(graphs) {
+	const seed = seedForSave(graphs);
+	return seed ? { seed } : {};
 }
 
 /** 2.0-n3c: `{nodeDefs}` holding the custom definitions some node in `graphs` runs (by `data.defId`), or {}
@@ -1795,6 +1810,11 @@ async function applySessionNow(payload, opts, job) {
 	const graphsPayload = loadedGraphs;
 	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
 	customNodeDefsRestore(payload.nodeDefs, replicate);
+	// LIB-01: the scene's library map BEFORE its instances (the save is the authority; additive,
+	// so an import into a live scene keeps what the scene already pins), and the parser half with it
+	mergeNodeLibrary(payload.nodeLibrary, { theirsWins: true });
+	await preloadCodeNodesFor(graphsPayload ? { graphs: graphsPayload } : null)?.catch(() => {});
+	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
 	if (graphsPayload) {
 		restoreGraphs(graphsPayload, { views: payload.flowViews });
 		if (replicate && peer) {

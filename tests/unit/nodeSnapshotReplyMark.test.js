@@ -177,7 +177,8 @@ describe('the wire', () => {
 		N.noteNodesAskFrom('asker', 41);
 		N.noteNodesAskFrom('asker', 42);
 		N.replyNodes('asker');
-		expect(sent.length).toBe(1);
+		// the session seed rides ahead of every snapshot (LIB-01 (c)): one `seed`, then the one `nodes`
+		expect(sent.map((m) => m.type)).toEqual(['seed', 'nodes']);
 		expect(last().re).toBe(42);
 	});
 
@@ -188,7 +189,7 @@ describe('the wire', () => {
 		N.replyNodes('asker');
 		peers.set({ send: () => {}, peer: { id: 'me' }, connections: { asker: { open: true, send: (m) => late.push(m) } } });
 		vi.advanceTimersByTime(600);
-		expect(late.map((m) => m.re)).toEqual([77]);
+		expect(late.filter((m) => m.type === 'nodes').map((m) => m.re)).toEqual([77]);
 	});
 
 	it('an older peer\'s getnodes (no id) and a bad id are answered unmarked-as-unasked', () => {

@@ -50,7 +50,92 @@ export const RESERVED = new Set([
 ]);
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
-/** @typedef {{ name: string, type: string, value?: any }} ScriptSocket */
+/** @typedef {{ name: string, type: string, value?: any, key?: string }} ScriptSocket */
+
+// --- LIB-01 (a): code nodes in the node({...}) shape -------------------------------------
+// A Script node whose `data.code` is a node({...}) module, or a library INSTANCE (`data.use` +
+// `data.hash`, no code: the text is in the scene's nodeLibrary). Its sockets come from the module,
+// not from `data.inputs` / `data.outputs`: a socket's `name` here is its wire ID (what an edge
+// holds) and `key` is the name the code reads, so a rename in the code keeps every wire. The
+// parser is lazy (nodes/library/libraryState.ensureCodeNodes); until it is in, such a node is
+// `pending`: no sockets, nothing runs.
+
+/** @typedef {{ ok: boolean, pending?: boolean, reason: string, kind: 'value' | 'effect', inputs: ScriptSocket[],
+ *   outputs: ScriptSocket[], params: Record<string, any>, body: string, native: Function | null }} CodeNode */
+
+/** Cheap test, no parse: does this text claim to be a node({...}) module? @param {any} code */
+export const looksLikeNodeModule = (code) =>
+	typeof code === 'string' && /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*export\s+default\s+node\s*\(/.test(code);
+
+/** @param {any} data is this script node in the node({...}) shape (its own module, or an instance)? */
+export const isCodeModule = (data) => (typeof data?.use === 'string' && data.use !== '') || looksLikeNodeModule(data?.code);
+
+/** @type {CodeNode} */
+const PENDING_NODE = Object.freeze({ ok: false, pending: true, reason: '', kind: 'value', inputs: [], outputs: [], params: {}, body: '', native: null });
+/** @type {((data: any) => CodeNode) | null} */
+let codeNodeResolver = null;
+/** @param {(data: any) => CodeNode} fn the lazy half registers itself (nodes/library/codeNodes.js) */
+export function setCodeNodeResolver(fn) {
+	codeNodeResolver = fn;
+}
+/** @type {(() => any) | null} */
+let codeNodeLoader = null;
+/** @param {() => any} fn starts the lazy half (libraryState.ensureCodeNodes) the first time a node needs it */
+export function setCodeNodeLoader(fn) {
+	codeNodeLoader = fn;
+}
+/** The resolved node({...}) form of a script node, or null for an old-form body.
+ * @param {any} data @returns {CodeNode | null} */
+export function codeNode(data) {
+	if (!isCodeModule(data)) return null;
+	if (codeNodeResolver) return codeNodeResolver(data);
+	codeNodeLoader?.();
+	return PENDING_NODE;
+}
+/** What a resolved node is called with: inputs by the NAME the code reads, beside its params.
+ * @param {CodeNode} cn @param {Record<string, any>} byId the gathered inputs, by socket id */
+export function codeNodeArgs(cn, byId) {
+	/** @type {Record<string, any>} */
+	const i = {};
+	for (const s of cn.inputs) i[s.key ?? s.name] = byId[s.name];
+	return { i, p: cn.params };
+}
+
+/** LIB-02: what the sandbox boundary does to a value (JSON, both ways): -0 reads 0, NaN and the
+ * infinities read null, a list or a bag is a plain copy. The native path applies it to what goes in
+ * and what comes out, so one pull reads the same whichever side ran it. @param {any} v */
+export function guestPlain(v) {
+	if (typeof v === 'number') return Number.isFinite(v) ? v + 0 : null;
+	if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+	if (typeof v !== 'object') return undefined;
+	try {
+		return JSON.parse(JSON.stringify(v));
+	} catch {
+		return undefined;
+	}
+}
+
+/** LIB-01 (b) / LIB-02: one NATIVE pull of a resolved node: its function on the inputs by name and
+ * its params, the outputs back by socket id (the shape the guest's body returns). Anything that is
+ * not a bag is handed back as it is, for harvestOutputs to name.
+ * @param {CodeNode} cn `cn.native` is set @param {{ i: Record<string, any>, p: Record<string, any> }} args @param {any} ctx { time, api, dist, lerp, clamp } */
+export function callNative(cn, args, ctx) {
+	/** @type {Record<string, any>} */
+	const i = {};
+	for (const k in args.i) {
+		const v = guestPlain(args.i[k]);
+		if (v !== undefined) i[k] = v;
+	}
+	const result = /** @type {Function} */ (cn.native)(i, args.p, ctx);
+	if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+	/** @type {Record<string, any>} */
+	const byHandle = {};
+	for (const s of cn.outputs) {
+		const v = guestPlain(result[s.key ?? s.name]);
+		if (v !== undefined) byHandle[s.name] = v;
+	}
+	return byHandle;
+}
 
 /**
  * Normalize a declared socket list: keep entries with a valid, unique, non-reserved name and
@@ -79,17 +164,21 @@ function normalizeSockets(list, types) {
 
 /** @param {any} data @returns {ScriptSocket[] | null} declared inputs, or null for a v1 node */
 export function scriptInputs(data) {
+	const cn = codeNode(data);
+	if (cn) return cn.inputs;
 	return normalizeSockets(data?.inputs, SCRIPT_INPUT_TYPES);
 }
 
 /** @param {any} data @returns {ScriptSocket[]} declared outputs ([] when none) */
 export function scriptOutputs(data) {
+	const cn = codeNode(data);
+	if (cn) return cn.kind === 'value' ? cn.outputs : [];
 	return normalizeSockets(data?.outputs, SCRIPT_OUTPUT_TYPES) ?? [];
 }
 
 /** Has the node opted into v2 (either list declared)? @param {any} data */
 export function isScriptV2(data) {
-	return Array.isArray(data?.inputs) || Array.isArray(data?.outputs);
+	return isCodeModule(data) || Array.isArray(data?.inputs) || Array.isArray(data?.outputs);
 }
 
 /** A v2 node with outputs is pulled as a value, never run as an effect. @param {any} data */

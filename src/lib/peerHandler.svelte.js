@@ -6,8 +6,9 @@ import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
-import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
+import { sendNodes, applyNodesSnapshot, applyNodeSync, noteLibraryDigest, healLibraryFrom, myLibraryDigest, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
+import { applySeed } from '$lib/sessionSeedSync.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
@@ -2156,8 +2157,11 @@ export class PeerConnection {
 					});
 				} else if(data.type == 'nodes') {
 					preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
-					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer, data.re);
+					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer, data.re, data.nodeLibrary);
+					healLibraryFrom(conn.peer); // LIB-01: the handshake's digest still differs and a node needs it: pull once more
 					noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
+				} else if(data.type == 'seed') {
+					applySeed(data, conn); // LIB-01 (c): the session seed code nodes roll from
 				} else if(data.type == 'nodesync') {
 					applyNodeSync(data);
 				} else if(data.type == 'graphcreate') {
@@ -2256,6 +2260,7 @@ export class PeerConnection {
 					// 1.92: kept once loaded, so a kept answer goes back in the same task (lazyOnce.js says why)
 					confirmRelay((m) => m.handleConfirmRelay(from, data));
 				} else if(data.type == 'modules') {
+					noteLibraryDigest(conn.peer, data.libraryDigest); // LIB-01: additive; an older peer omits it
 					// 37 R1: `wb` is ADDITIVE — an older peer omits it and keeps getting bare messages
 					if (data.wb === 1) this.wireBatchPeers.add(conn.peer);
 					else this.wireBatchPeers.delete(conn.peer);
@@ -2650,7 +2655,7 @@ export class PeerConnection {
 		// V3: app version rides the modules handshake — old peers ignore the extras,
 		// old senders omit them (checkPeerAppVersion is silent on absence)
 		// 101 F1: `proto` + `caps` are additive too (the same two the dial metadata carries)
-		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
+		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, libraryDigest: myLibraryDigest(), caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
 		// 37 R15: the chat so far. Chat is MESH-WIDE (not a room's content), so this goes out
 		// whatever the connect decision / privacy hold below decides about the scene.
 		conn.send({type: 'getchat', sender: this.peer.id})

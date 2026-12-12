@@ -363,6 +363,8 @@ export const DEBUG_HOOKS = [
 	['customNodes', () => import('./customNodes')],
 	['convertToCode', () => import('./convertToCode')],
 	['nodesHandler', () => import('./nodesHandler')],
+	['nodeLibrary', () => import('./nodes/library/libraryState.js')],
+	['nativeTable', () => import('./nodes/library/codeNodes.js')],
 	['nodeCatalog', () => import('./nodeCatalog')],
 	['objectMenu', () => import('./objectMenu')],
 	['animationPreview', () => import('./animationPreview')],
@@ -803,6 +805,8 @@ export const DEBUG_HOOKS = [
 	['kitInstancing', () => import('./kitInstancing')],
 	['scriptSockets', () => import('./scriptSockets')],
 	['scriptLint', () => import('./scriptLint')],
+	// LIB-01 (c): the session seed scene code rolls from (sessionSeedState, forgetSessionSeed)
+	['sessionSeed', () => import('./sessionSeed')],
 	['codeWorkspace', () => import('./codeWorkspace')],
 	// 50 Y1/Y2: the shared code/text buffers
 	['sharedText', () => import('./sharedText')],

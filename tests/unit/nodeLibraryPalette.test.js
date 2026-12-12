@@ -163,3 +163,45 @@ describe('one search over built-in and library entries', () => {
 		expect(paletteScore(entries[0], ['zzz'])).toBe(0);
 	});
 });
+
+describe('describe_node_types { search }: built-in types and library cards in one answer', async () => {
+	const { describeNodeTypes, MAX_SEARCH } = await import('../../src/lib/ai/nodeTypesCore.js');
+	const card = { type: 'std/scale', library: 'std/scale@1.0.0', label: 'Scale', group: 'Math', doc: 'Multiplies speed.', inputs: [{ name: 'a', reads: 'speed', type: 'number' }], outputs: [{ name: 'out', reads: 'result', type: 'number' }] };
+	const src = {
+		vocabulary: [{ group: 'Logic', types: ['math', 'slider'] }, { group: 'Effects', types: ['spin'] }],
+		spec: (t) => ({ label: t[0].toUpperCase() + t.slice(1) }),
+		doc: (t) => ({ math: 'Adds two numbers.', slider: 'A number you drag.', spin: 'Turns an object at a speed.' })[t],
+		inputs: (t) => (t === 'spin' ? [{ name: 'speed', type: 'number' }] : []),
+		output: () => 'number',
+		namedOutputs: () => [],
+		match: (r) => r,
+		search: searchPalette,
+		library: () => [card]
+	};
+	it('ranks a library node by name, family, the socket the code reads, and gives its whole card', () => {
+		const a = describeNodeTypes({ search: 'scale' }, src);
+		expect(a.results).toEqual([card]);
+		expect(a.next).toMatch(/create_flow_nodes/);
+		expect(describeNodeTypes({ search: 'speed' }, src).results.map((r) => r.type)).toEqual(['std/scale', 'spin']); // a tie on the socket: by name
+		expect(describeNodeTypes({ search: 'math' }, src).results.map((r) => r.type)).toEqual(['math', 'std/scale']);
+	});
+	it('a built-in result is short (type, label, group, doc)', () => {
+		expect(describeNodeTypes({ search: 'slider' }, src).results).toEqual([{ type: 'slider', label: 'Slider', group: 'Logic', doc: 'A number you drag.' }]);
+	});
+	it('no match says so; many matches are cut to the best few', () => {
+		const none = describeNodeTypes({ search: 'zzqx' }, src);
+		expect(none.results).toEqual([]);
+		expect(none.note).toMatch(/node\(\{/);
+		const many = { ...src, vocabulary: [{ group: 'Logic', types: Array.from({ length: 20 }, (_, i) => 'num' + i) }], doc: () => 'x', library: () => [] };
+		const cut = describeNodeTypes({ search: 'num' }, many);
+		expect(cut.results.length).toBe(MAX_SEARCH);
+		expect(cut.note).toMatch(/best 8 of 20/);
+	});
+	it('types: [library id] answers with the library card, by id or by pinned version', () => {
+		expect(describeNodeTypes({ types: ['std/scale'] }, src).types).toEqual([card]);
+		expect(describeNodeTypes({ types: ['std/scale@1.0.0', 'std/nope'] }, src)).toMatchObject({ types: [card], unknown: ['std/nope'] });
+	});
+	it('without the library (the lazy half not in) search still answers from the built-in types', () => {
+		expect(describeNodeTypes({ search: 'spin' }, { ...src, library: undefined }).results.map((r) => r.type)).toEqual(['spin']);
+	});
+});

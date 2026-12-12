@@ -209,7 +209,7 @@ function keepLocalWrites(graphId, id, update, askedAt) {
 }
 
 /** may this peer write graph `graphId` now (not a viewer; its object not held by another)? @param {string} graphId */
-function mayWriteGraph(graphId) {
+export function mayWriteGraph(graphId) {
 	return !isViewer() && (graphId === SCENE_GRAPH || !heldByOther(graphId));
 }
 

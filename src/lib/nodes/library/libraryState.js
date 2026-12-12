@@ -143,10 +143,16 @@ export function libraryNeeds(graphs) {
 
 /** @type {Promise<any> | null} */
 let loading = null;
+/** @type {typeof import('./codeNodes.js') | null} */
+let loaded = null;
+/** the lazy half if it is in already (LIB-03: a tool that awaited `ensureCodeNodes` reads it in its sync body) */
+export const codeNodesNow = () => loaded;
 /** Load the parser half; code nodes in the node({...}) shape do not run (and show no sockets) before it.
  * @returns {Promise<typeof import('./codeNodes.js')>} */
 export function ensureCodeNodes() {
 	loading ??= import('./codeNodes.js').then((m) => {
+		loaded = m;
+		m.onNativeChange(bump); // LIB-03: the palette re-reads when a shipped module arrives
 		setCodeNodeResolver(m.resolveCodeNode);
 		bump();
 		return m;

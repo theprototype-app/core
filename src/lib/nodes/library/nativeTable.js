@@ -24,7 +24,15 @@ export function registerNative(use, code, fn) {
 	const text = canonical(code);
 	const hash = hashOf(text);
 	table.set(hash, { use, code: text, fn });
+	changed?.();
 	return hash;
+}
+
+/** @type {(() => void) | null} */
+let changed = null;
+/** LIB-03: the palette lists what this table holds, so it hears when a module arrives (the standard library's chunk, a test) @param {() => void} fn */
+export function onNativeChange(fn) {
+	changed = fn;
 }
 
 /** @param {string} hash @returns {NativeEval | null} */
@@ -36,4 +44,5 @@ export const nativeEntries = () => [...table].map(([hash, e]) => ({ hash, ...e }
 /** tests only @param {string} hash */
 export function forgetNative(hash) {
 	table.delete(hash);
+	changed?.();
 }

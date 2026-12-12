@@ -20,7 +20,9 @@ export const MAX_TYPES = 12;
  *   output: (type: string) => string,
  *   namedOutputs: (type: string) => {name: string, type: string}[],
  *   match: (raw: any) => string | null,
- *   behaviourGap?: string
+ *   behaviourGap?: string,
+ *   search?: (entries: any[], query: string) => any[],
+ *   library?: () => any[]
  * }} NodeTypeSource
  */
 
@@ -124,6 +126,30 @@ export function codeShape(type, params, inputs, output) {
 	return callee + '(' + p + w + ') -> ' + output;
 }
 
+/** Most results one search answers with (a voice conversation reads them). */
+export const MAX_SEARCH = 8;
+
+/** @param {string} query @param {NodeTypeSource} src */
+function searchAnswer(query, src) {
+	/** @type {any[]} */
+	const entries = [];
+	for (const g of src.vocabulary)
+		for (const t of g.types)
+			entries.push({ type: t, label: src.spec(t)?.label ?? t, group: g.group, doc: src.doc(t) || '', sockets: [...src.inputs(t), ...src.namedOutputs(t)].map((s) => s.name) });
+	const library = src.library?.() ?? [];
+	for (const m of library) entries.push({ type: m.type, label: m.label, group: m.group, doc: m.doc ?? '', sockets: [...(m.inputs ?? []), ...(m.outputs ?? [])].flatMap((s) => [s.name, s.reads]), card: m });
+	const found = src.search ? src.search(entries, query) : [];
+	/** @type {any} */
+	const out = {
+		search: query,
+		results: found.slice(0, MAX_SEARCH).map((e) => e.card ?? { type: e.type, label: e.label, group: e.group, doc: e.doc || undefined })
+	};
+	if (found.length > MAX_SEARCH) out.note = `the best ${MAX_SEARCH} of ${found.length}; narrow the search for the rest`;
+	if (!found.length) out.note = 'nothing matches. Try another word, or write the node yourself: a script node whose code is one node({...}) module';
+	else out.next = 'a result with `library` is a library node: create_flow_nodes { nodes: [{ type: "<its type>" }] } places it (wire by socket name; data.params and data.values set it). For a built-in pass types:[…] for the full card';
+	return out;
+}
+
 /**
  * The tool. `{}` = names by group; `{group}` = that group's types with docs; `{types:[…]}` = full cards.
  * Unknown names come back in `unknown` (with the near-miss the executor would take), never an error
@@ -135,6 +161,9 @@ export function describeNodeTypes(args, src) {
 	if (args?.recipe !== undefined && args?.recipe !== false && args?.recipe !== null) return recipeAnswer(args.recipe === true ? '' : args.recipe, src?.behaviourGap);
 	const groupOf = new Map();
 	for (const g of src.vocabulary) for (const t of g.types) groupOf.set(t, g.group);
+	// LIB-03: one search over the built-in types and the standard library (name, doc, family, sockets)
+	if (typeof args?.search === 'string' && args.search.trim()) return searchAnswer(args.search.trim().slice(0, 80), src);
+	const library = src.library?.() ?? [];
 	const raw = Array.isArray(args?.types) ? args.types : typeof args?.types === 'string' ? [args.types] : [];
 	if (raw.length) {
 		/** @type {any[]} */
@@ -144,6 +173,11 @@ export function describeNodeTypes(args, src) {
 		/** @type {Record<string, string>} */
 		const resolved = {};
 		for (const r of raw.slice(0, MAX_TYPES)) {
+			const lib = library.find((m) => m.type === r || m.library === r);
+			if (lib) {
+				if (!cards.some((c) => c.type === lib.type)) cards.push(lib);
+				continue;
+			}
 			const hit = src.match(r);
 			if (!hit || !groupOf.has(hit)) {
 				unknown.push(String(r).slice(0, 64));

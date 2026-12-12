@@ -1647,7 +1647,7 @@
 			// the "…" is drawn only on a wide window (hud.css hides it below 720 px)
 			more: controlsLayout.more !== false && viewportW >= 720
 		});
-		return held.length ? { shown: fit.shown, folded: [...fit.folded, ...held] } : fit;
+		return held.length ? { shown: fit.shown, folded: [...fit.folded, ...held], byRoom: fit.folded.length } : { ...fit, byRoom: fit.folded.length };
 	});
 	const visibleCells = $derived(foldPlan.shown.map((id) => ({ id })));
 	/** the cells folded into "»", in the bar's left → right order */
@@ -3759,9 +3759,10 @@
 		const hi = editPlace.right - half;
 		return lo > hi ? (editPlace.left + editPlace.right) / 2 : Math.max(lo, Math.min(hi, pillCentre));
 	});
+	/** 1.99.1: ...folded for WANT OF ROOM; buttons the first-visit simple mode merely holds in "»" do not make the bar full, so a wide screen keeps the compact pill. */
 	/** 103 H15: the bar fills its band exactly when it is FULL — something folded into "»" (it cannot be wider than
 	 *  the band, and a full bar narrower than it only by a fraction of a cell read as a third left edge on the N6) */
-	const fillsBand = $derived(!barPlaced && !movingBar && dragCentre == null && folded.length > 0 && barRoom.ok && barRoom.right - barRoom.left > 0);
+	const fillsBand = $derived(!barPlaced && !movingBar && dragCentre == null && (foldPlan.byRoom ?? 0) > 0 && barRoom.ok && barRoom.right - barRoom.left > 0);
 	const pillStyle = $derived(
 		// 44 M12b: a PLACED bar is drawn where the cluster engine put it (the --cl-bar-* pair, layoutClusters)
 		barPlaced

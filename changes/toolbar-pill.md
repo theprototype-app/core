@@ -1,0 +1,1 @@
+- The bottom toolbar is a compact pill again: on a wide screen it fits its buttons and sits in the middle, instead of stretching into a long bar while the advanced tools wait for your first Play.

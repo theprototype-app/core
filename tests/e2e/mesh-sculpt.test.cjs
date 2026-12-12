@@ -31,6 +31,8 @@ h.run(async () => {
 	h.check(entered.nonIndexed, 'geometry converts to non-indexed (meshgeo representation)');
 
 	// 2) the toolbar mounts (floating) and titles the mesh session
+	// 2.0 EDIT-09: the toolbox loads the first time a sculpt starts
+	await A.page.waitForSelector('#sculpt-toolbar', { timeout: 15000 }).catch(() => {});
 	await A.page.waitForTimeout(300);
 	const toolbar = await A.page.evaluate(() => {
 		const el = document.querySelector('#sculpt-toolbar');

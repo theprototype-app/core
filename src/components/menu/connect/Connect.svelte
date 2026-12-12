@@ -23,7 +23,8 @@
 	// 41 G21: the status is a DOT (grey / yellow pulsing / green / red); its words ride title + aria-label
 	import { connectionStatus } from '$lib/connectionStatus';
 	import CloudSlot from '../../CloudSlot.svelte';
-	import ConnectInfoDrawer from './ConnectInfoDrawer.svelte';
+	import Lazy from '../../shared/Lazy.svelte';
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-09: the drawer loads the first time it opens
 	// 55 A4: the invite sheet (uir-people: opened by the pill's Invite, on Person; AI agent is its second tab)
 	import InviteSheet from '../InviteSheet.svelte';
 	import { handleInviteHash } from '$lib/inviteLinks';
@@ -970,7 +971,7 @@
 		<button type="button" id="connect-tip" class="cx-tip tp-ui hud-glass" onclick={runTip}>{tip.text}</button>
 	{/if}
 	{#if drawerVisible}
-		<ConnectInfoDrawer onClose={() => connectDrawerOpen.set(false)} />
+		<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./ConnectInfoDrawer.svelte')} onClose={() => connectDrawerOpen.set(false)} />
 	{:else if $joinNameAsk && connState !== 'idle'}
 		<JoinNameAsk />
 	{/if}

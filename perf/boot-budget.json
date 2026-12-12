@@ -10,8 +10,8 @@
 		},
 		"editor": {
 			"html": "index.html",
-			"maxJsGzBytes": 2695168,
-			"maxCssGzBytes": 96256,
+			"maxJsGzBytes": 2639872,
+			"maxCssGzBytes": 92160,
 			"maxFirstFrameMs": 32000
 		}
 	},
@@ -400,6 +400,13 @@
 			"play": "boot CSS 33.5 KB gz (unchanged) -> first CSS line 35 KB",
 			"editor": "boot CSS 108.2 KB gz -> 90.4 KB (18 first-open parts no longer link their stylesheet in the page: 23 -> 5 links) -> first CSS line 94 KB",
 			"note": "maxCssGzBytes is new: the stylesheets a page links block its first paint. A part that opens later loads its stylesheet with its code: its import() must not be in the server build (import.meta.env.SSR ? notOnServer : () => import(...), see src/lib/lazyParts.js)."
+		},
+		{
+			"date": "2026-12-12",
+			"lane": "20-boot-panels (2.0, EDIT-09)",
+			"play": "unchanged (1710.6 KB at node 24)",
+			"editor": "9 panels load on first open (annotation popover, phone shell, connect drawer, post stack, LOD, water, sculpt toolbox, VR settings, piano roll): initial JS -54.3 KB gz (node 26 measure, 2435.4 -> 2381.1) and boot CSS 90.5 -> 85.5 KB -> lines 2632 -> 2578 KB and 94 -> 90 KB",
+			"note": "lines move DOWN with the code: a part that comes back to the boot raises the red again."
 		}
 	],
 	"throttle": {

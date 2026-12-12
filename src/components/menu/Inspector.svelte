@@ -1,5 +1,6 @@
 <script module>
 	import Lazy from '../shared/Lazy.svelte';
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-09: first-open panels load on first open
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 105-slots: the slot list (SlotList.svelte, shared with the UV editor) is lazy — not in the boot's static closure,
 	// no modulepreload — and WARMED right after this module loads, so the Materials pane has it the moment it opens
@@ -28,9 +29,7 @@
 	import SimOnLoadSetting from './scene/SimOnLoadSetting.svelte';
 	import LevelsSection from './scene/LevelsSection.svelte'; // 93 LP0
 	import FluidBudgetSetting from './scene/FluidBudgetSetting.svelte'; // 36-fb S3
-	import LodGroupPanel from './LodGroupPanel.svelte';
 	import LoadStatePanel from './LoadStatePanel.svelte';
-	import WaterPanel from '../water/WaterPanel.svelte';
 	import SliderRow from '../ui/SliderRow.svelte';
 	import { fogKindOf } from '$lib/fogModes.js';
 	import SceneLodSection from './inspector/SceneLodSection.svelte'; // 46 P2
@@ -169,7 +168,6 @@
 	import { fanTargets as fanMaterialTargets, unlinkMaterial } from '$lib/materialSharing';
 	import MaterialPresetsRow from './MaterialPresetsRow.svelte'; // 37 R5
 	import Cc0Credit from '../editors/Cc0Credit.svelte'; // 47-cc0: where a CC0 asset came from
-	import PostStack from './PostStack.svelte';
 	import PhotoEntry from '../photo/PhotoEntry.svelte';
 	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderHelpers';
 	import { enterColliderEdit } from '$lib/colliderEdit';
@@ -2494,7 +2492,7 @@
 					is local. That is View ▸ Overrides, above.
 				</p>
 				<PhotoEntry />
-				<PostStack />
+				<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./PostStack.svelte')} />
 				<BakeLightSection /><!-- 98 P1: scene data, saved + replicated -->
 				<p class="ui-section-label" data-anchor="Materials">Shader materials</p>
 				<p id="scene-look-shaders" class="text-[length:var(--fs-badge)] text-text-muted">
@@ -4185,14 +4183,14 @@
 			{#if !isLight && !multiCount && $selectedObject?.uuid}
 				<!-- 33 (K6): the object's LOD GROUP — levels, transitions, Force LOD, edit a level -->
 				<Section variant="panel" label="LOD">
-					<LodGroupPanel uuid={$selectedObject.uuid} />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./LodGroupPanel.svelte')} uuid={$selectedObject.uuid} />
 				</Section>
 			{/if}
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid}
 				<!-- 36-water: make any object water (a tank, a pool, an ocean) or a bubble emitter -->
 				<Section variant="panel" label="Water">
-					<WaterPanel uuid={$selectedObject.uuid} />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('../water/WaterPanel.svelte')} uuid={$selectedObject.uuid} />
 				</Section>
 			{/if}
 

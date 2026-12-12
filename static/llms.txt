@@ -83,8 +83,8 @@
 - [llms-full.txt](/llms-full.txt): this map plus the entire module SDK guide
   and the agent guide inline (works offline / without repo access).
 - [Source repository](https://github.com/theprototype-app/core): MIT-licensed
-  code; CLAUDE.md in the repo root documents the architecture, replication
-  rules and conventions agents should follow when contributing.
+  code; AGENTS.md in the repo root holds the commands, the golden rules and
+  where the rules for each area live, for agents that contribute.
 - [README](https://github.com/theprototype-app/core#readme): feature overview,
   quick start, self-hosting notes.
 - [Module SDK guide, raw](https://raw.githubusercontent.com/theprototype-app/core/main/MODULES.md):

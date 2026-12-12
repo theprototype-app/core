@@ -1,4 +1,4 @@
-# Explorer, preview windows, sessions, shared library, rooms: suite rules
+# Explorer, preview windows, sessions, shared library, rooms: rules
 
 Rules for `explorer*`, `file-preview`, `preview-animation`, `model-preview-controls`, `sessions-packs`, `save-as-formats`, `shared-library`, `window-header-ranking`, `tab-group-*`, `scene-isolation`, `scene-rooms*` and `peer-ice-config`. Harness-wide rules (the 480s cap, dialogs, test hooks) are in `tests/e2e/CLAUDE.md`.
 
@@ -16,14 +16,11 @@ Rules for `explorer*`, `file-preview`, `preview-animation`, `model-preview-contr
 - **A folder-structure check needs a nested fixture and asserts the property.** Assert three distinct indents, not three named rows: the sort order can reshuffle rows.
 - **A bin fixture stamps its own owner ids.** `meAsOwner` records whatever `peer.id` holds, so deletions seeded just after load are unattributed rows.
 - **A replace-versus-merge check seeds a stray file first and asserts it gone.** Every other file exists in both answers.
-- **A selection-payload check needs the world it must exclude.** Author a sky, gravity and a scene-level flow node into the fixture, or "nothing else leaked" cannot fail.
 
 ## Preview windows
 
 - **Pixel checks on `ModelPreview` live in `model-preview-controls`, not at the end of `file-preview`.** Each preview takes a WebGL context; late in a long suite a new one is refused and a correct build shows a blank frame with no page error. `h.freshReload` does not cure it.
 - **A frame-size check carries an absolute floor, on the premise too.** A real render of the fixture is about 60 to 70 KB and under 20 KB is blank; a ratio over two blank frames passes.
-- **Read a WebGL canvas with `locator.screenshot()`.** `drawImage` from it is blank without `preserveDrawingBuffer`.
-- **Ask for pixels to prove a context survived.** `canvas.width` and the element count both survive a context teardown.
 - **A "did the pose change" shot is of the canvas, compared with `h.frameDelta`.** `#preview-body` includes the transport's frame counter, and byte equality fails on a few edge pixels.
 - **Use a torus knot for rotation checks.** A box's silhouette repeats every 90 degrees.
 - **A held key is a `KeyboardEvent` with `repeat: true`.** Playwright's `keyboard.down` does not auto-repeat; `preview-animation` dispatches the events.
@@ -37,7 +34,6 @@ Rules for `explorer*`, `file-preview`, `preview-animation`, `model-preview-contr
 ## Sessions, mounts, save formats
 
 - **Wait on the volume list with `h.eventually`, never a fixed sleep.** `mountVolume` is three awaits deep.
-- **`h.eventually` returns the check, not the value.** Call the reader again for the value.
 - **A serializer check is a round trip that asserts the bytes.** A Blob stringifies to `{}`; row counts match on both sides while every file is empty.
 - **Movement checks hold keys and run a control leg first.** Movement accumulates per frame, so a tap reads zero; prove bare `e` moves the camera before trusting a "does not move" zero.
 
@@ -60,13 +56,12 @@ Rules for `explorer*`, `file-preview`, `preview-animation`, `model-preview-contr
 - **Split a suite whose merges and tears leave later sections unstageable.** That is why `tab-group-geometry` is separate from `tab-group-stacking`.
 - **Sample right after the state change as well as after settling.** A hidden element measures zero, so a settled read misses a transient break.
 - **Take a clipped `page.screenshot` when metrics are clean and the report says broken.** Overlapping content inside a narrow member does not show in `scrollWidth` or header height.
-- **A new suite file needs CRLF.** The Write tool emits LF; `split('\r\n')` returning one element is the tell.
 
 ## Scene isolation, rooms and peers
 
 - **Prove the send gate and the receive guard separately.** Delete the type from the receiver's `ROOM_SCOPED` (the test facade's `peerScenes.ROOM_SCOPED`, a mutable Set) and send a real message: nothing arriving proves the gate. Then send raw on `connections[id].send(...)`: the guard must drop it.
 - **Choose who dials by who must publish.** `h.connect(B, A)` makes A the session writer, and a joiner's raw manifest publishes do not replicate.
-- **Rule out signaling before blaming a room gate.** A missing manifest, empty `peerScenes` and a false `requestAsset` look the same; re-run with `PEER_CONFIG` at the self-hosted box.
+- **Rule out signaling before blaming a room gate.** A missing manifest, empty `peerScenes` and a false `requestAsset` look the same; re-run with `PEER_CONFIG` set (see `two-peer.md`).
 - **When `PEER_CONFIG` makes a two-peer red vanish, diff the two configs.** A TURN entry with an empty credential makes Chromium throw in the `RTCPeerConnection` constructor while signaling still works.
 - **Let the browser be the oracle.** `peer-ice-config` passes the app's options to a real `new RTCPeerConnection(...)` and asserts it constructs.
-- **A suite on a `.app` hostname cannot see a localhost-only branch.** `peerServer` branches on `isLocalDev`; check for a hostname branch when a report reproduces only on a dev server.
+- **A suite on a production-like host name cannot see a localhost-only branch.** `peerServer.js` branches on `isLocalDev`; check for a host name branch when a report reproduces only on a dev server.

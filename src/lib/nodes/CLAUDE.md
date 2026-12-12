@@ -1,13 +1,11 @@
-# src/lib/nodes: guidance for agents
+# Logic nodes: rules
 
-Loaded when you read files in this folder. Each entry: the files, then rule and why. Line anchors are from v1.99.0; grep the symbol when they drift.
+Node families for the flow runtime. Flow and game rules load from `.claude/rules/flow.md` and `.claude/rules/game.md`.
 
-## Logic nodes: pure stamps, pull vs push
-Files: `src/lib/nodes/families/logic.js:238` (`latch`), `src/lib/nodes/families/logic.js:293` (`delay`), `src/lib/nodes/families/triggers.js:63` (keypress `edge`), `src/lib/flowRuntime.js:4016` (`applyNodeTrigger`), `src/lib/flowRuntime.js:3065` (`triggerStampFor`)
-- `latch`: set/reset are pure off the stamp log; toggle uses parity (the counter precedent); set/reset clears parity so the halves compose.
-- `delay` / `sequence` are fully pure: moment = stamp + offset, withheld until it passes. Why: otherwise stamp-edge consumers fire instantly. A cycle never fires.
-- `once`: rearm deletes the entry, so a restamp reads as a fresh pulse.
-- Also in this group: a counter `reset` input, a 4-way `select`, and a `sound` trigger input.
-- Event consumers split into pull (`triggerStampFor` / value reads) and push (counter / latch / once inside `applyNodeTrigger`). `updateDerivedPulses` bridges them with `replicate: false`. Why: without the bridge, delay -> counter is a silent no-op.
-- keypress has `edge: down|up|held`. `up` is the falling edge that hold-to-show needs. The roughly 5/s held re-stamp skips `up` nodes.
-- `perRound` / `whilePlaying` and the round cutoff rules: see src/lib/guidance/game.md, "Round-scoped primitives for collectibles". HUD nodes: see src/lib/guidance/hud.md, "HUD flow nodes".
+## Pure stamps
+- **Keep `latch`, `delay`, `sequence` and `once` pure functions of the stamp log.** `latch` set/reset read stamps, toggle uses parity, and set/reset clears parity so the halves compose. `once` rearm deletes the entry, so a restamp reads as a fresh pulse. (`families/logic.js`)
+- **Withhold a `delay` / `sequence` moment (stamp + offset) until it passes.** Otherwise stamp-edge consumers fire at once. A cycle never fires.
+
+## Pull and push consumers
+- **Bridge derived pulses to push consumers.** Event consumers split into pull (`triggerStampFor`, value reads) and push (counter, latch, once inside `applyNodeTrigger`). `updateDerivedPulses` bridges them with `replicate: false`; without it delay to counter is a silent no-op. (`src/lib/flowRuntime.js`)
+- **The held re-stamp of a keypress skips `edge: up` nodes.** `up` is the falling edge that hold-to-show needs. (`families/triggers.js`)

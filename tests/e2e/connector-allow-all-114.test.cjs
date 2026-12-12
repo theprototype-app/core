@@ -86,7 +86,7 @@ h.run(async () => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.trackpadNav.panEnabled.set(true);
 		localStorage.removeItem('flag:ai-allow-all');
 		localStorage.removeItem('show:all-rows');
@@ -177,7 +177,7 @@ h.run(async () => {
 	const ask7 = await call('show', pref('all'));
 	await press('This session');
 	await call('show', pref(undefined, undefined, { confirmId: res(ask7).confirmId, wait: 10 }));
-	const free7 = await call('show', pref('gizmo_style', 'auto'));
+	const free7 = await call('show', pref('gizmo_style', 'all_in_one'));
 	h.check(res(free7).needsConfirm === undefined, `granted again (${short(free7)})`);
 	await page.locator('#connect-claude-switch').dispatchEvent('click');
 	await h.eventually(() => connectorPhase(A), (ph) => ph !== 'connected' && ph !== 'reconnecting', 'switched off', 15000);

@@ -3,8 +3,23 @@ import { allNodes } from '../stores/flowStore';
 import { objectsGroup } from '../stores/sceneStore';
 import { deviceSpec } from './audioDevices';
 import { moduleNodeGroups, loadedModules, disabledModules } from './moduleSDK';
-import { GAME_MODULE_IDS } from '../modules/gameIds.js';
 import { versionNewer } from './moduleGallery'; // 31-integrate: the outdated check (pure)
+
+// The ids of the core game modules that load with their scene instead of at boot (2.0 TEMP-19).
+// Pure data so the boot path can name them without importing their code; a unit test keeps this
+// list equal to games.js.
+export const GAME_MODULE_IDS = ['towers', 'escape', 'marble', 'minigolf', 'skyrun', 'targettoss', 'race'];
+
+// the marker object each game's module wakes on (its scene carries one object with this name)
+export const GAME_MARKERS = {
+	towers: 'Towers game',
+	escape: 'Escape game',
+	marble: 'Marble Maze game',
+	minigolf: 'Mini golf game',
+	skyrun: 'Sky Run game',
+	targettoss: 'Target Toss game',
+	race: 'Race game'
+};
 
 // A6.2: "which modules does this scene need?" — DERIVED from what the scene
 // actually USES, never from what happens to be installed. Installing everything

@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { initModules, isModuleLoaded, disabledModules } from './moduleSDK';
-import { GAME_MODULE_IDS, GAME_MARKERS } from '../modules/gameIds.js';
+import { GAME_MODULE_IDS, GAME_MARKERS } from './moduleRequirements';
 
 // 2.0 TEMP-19: the core game rule modules (Towers, Escape, Marble, Mini Golf, Sky Run, Target Toss,
 // Race) load WITH their scene, not at boot. Their code is one lazy chunk (modules/games.js); a scene's

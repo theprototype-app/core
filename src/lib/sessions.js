@@ -832,7 +832,7 @@ export async function enableRequired(entries, opts = {}) {
 	try {
 		const { userModules, activateUserModule } = await import('./userModules');
 		const { initModules, isModuleLoaded } = await import('./moduleSDK');
-		const { coreModules } = await import('../modules/index.js');
+		const { coreModules } = await import('../modules/games.js');
 		for (const id of ids) {
 			if (isModuleLoaded(id)) continue;
 			const record = get(userModules).find((/** @type {any} */ r) => r.id === id);

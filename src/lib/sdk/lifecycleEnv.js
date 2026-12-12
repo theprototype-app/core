@@ -112,7 +112,7 @@ export async function lifecycleEnv() {
 		tryLoad(import('../modelLoader')),
 		tryLoad(import('../water/volumes.js')),
 		// the bundled modules, for the leak suite's load/unload cycles (a .svelte import: browser only)
-		tryLoad(import('../../modules/index.js')),
+		tryLoad(import('../../modules/games.js')),
 		tryLoad(import('../touchActions')),
 		tryLoad(import('../behaviours/engines.js')),
 		tryLoad(import('../vr/seat.js')),

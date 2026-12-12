@@ -307,7 +307,7 @@ export async function buildExport(opts, onProgress = () => {}) {
 	onProgress({ phase: 'Packing modules', done: 0, total: 1 });
 	const { moduleRequirements } = await import('../moduleRequirements');
 	const { userModules } = await import('../userModules');
-	const { coreModules } = await import('../../modules/index.js');
+	const { coreModules } = await import('../../modules/games.js');
 	const { zipSync, strToU8 } = await import('fflate');
 	/** @type {{id: string, file: string}[]} */
 	const moduleRows = [];

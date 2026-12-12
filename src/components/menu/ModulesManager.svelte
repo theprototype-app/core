@@ -64,7 +64,7 @@
 		isModuleLoaded,
 		loadedModulesChanged
 	} from '$lib/moduleSDK';
-	import { coreModules } from '../../modules/index.js';
+	import { coreModules } from '../../modules/games.js';
 	import {
 		userModules,
 		installZip,

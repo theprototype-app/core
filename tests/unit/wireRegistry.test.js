@@ -5,7 +5,7 @@
 // PLAY_GUEST_TYPES, PROOF_TYPES). The registry must give every type the same gates.
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { WIRE, dispatchedTypes, gateTable, wireRow, wireSet } from '$lib/wire/registry.js';
+import { WIRE, dispatchedTypes, gateTable, wireMap, wireRow, wireSet } from '$lib/wire/registry.js';
 import { VALIDATORS } from '$lib/wireValidate.js';
 import { LOCK_GATED, gatedUuid } from '$lib/lockTrust.js';
 import { SELF_SPOKEN, asSendersOwn, repliesToSender } from '$lib/rosterTrust.js';
@@ -83,5 +83,36 @@ describe('wire registry', () => {
 		const a = wireSet('room');
 		a.delete('move');
 		expect(wireSet('room').has('move')).toBe(true);
+	});
+});
+
+describe('the agent family (NET-18)', () => {
+	test('14 types only an agent page and the pages that serve it speak, each with its kind', () => {
+		expect(wireMap('agent')).toEqual({
+			meshgenask: 'mesh.ask',
+			meshgenstate: 'mesh.state',
+			meshgenreq: 'mesh.req',
+			meshgenack: 'mesh.ack',
+			agentsimreq: 'sim.req',
+			agentsimack: 'sim.ack',
+			agentconfirmreq: 'confirm.req',
+			agentconfirmans: 'confirm.ans',
+			agentlog: 'log',
+			agentundo: 'undo',
+			agentview: 'view',
+			connectormute: 'mute',
+			agentchat: 'chat',
+			agentpanel: 'panel'
+		});
+		// no kind twice: the family could travel as ONE type with this field
+		expect(new Set(Object.values(wireMap('agent'))).size).toBe(14);
+	});
+
+	test('peerFacts is where a branch asks what an agent page may do', () => {
+		const src = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
+		expect(src('inviteStore.js')).toContain('export const peerFacts = Object.freeze({');
+		// the authority and pull rules are asked there, not spelled at the site
+		for (const f of ['physics.js', 'levels.js', 'kit/runtime.js']) expect(src(f).match(/myKind\(\) [!=]== 'agent'/g), f).toBe(null);
+		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type)) return;');
 	});
 });

@@ -27,12 +27,15 @@
 //                'playing' (a player, while in Play); absent = editors (testPlayers/roles.js, cloudPlugin.js)
 //   playGuest    a Play guest may send it through the allow-list (playGuestTypes.js)
 //   rejoinProof  the rejoin handshake's own messages (rejoinProof.js)
+//   agent        the AGENT FAMILY (NET-18): a type only an AI agent's page and the pages that serve it speak. The value is
+//                its kind inside the family; `req` / `ask` / `ack` / `ans` / `state` are the steps of one "an agent asks
+//                the host" exchange (agentRelays.js). The 14 keep their wire names until the names change (protocol 2)
 
 /**
  * @typedef {{layer?: 'link' | 'gone', ask?: true, sender?: string, room?: true, heldPrivate?: true, lock?: string,
  *   replaces?: true, create?: true, rate?: 'edit' | 'chat', stat?: true, agentAnswers?: false, stream?: true, pose?: true,
  *   budgetExempt?: true, presence?: 'uuid' | 'flow', floor?: 'anyone' | 'viewer' | 'player' | 'playing', playGuest?: true,
- *   rejoinProof?: true}} WireRow
+ *   rejoinProof?: true, agent?: string}} WireRow
  */
 
 /** Rows in dispatch order (the order the appliers are listed in). @type {Readonly<Record<string, WireRow>>} */
@@ -193,14 +196,14 @@ export const WIRE = Object.freeze({
 	volcancel: {},
 	volresolve: {},
 	volhash: {},
-	meshgenask: {},
-	meshgenstate: {},
-	meshgenreq: {},
-	meshgenack: {},
-	agentsimreq: {},
-	agentsimack: {},
-	agentconfirmreq: {},
-	agentconfirmans: {},
+	meshgenask: { agent: 'mesh.ask' },
+	meshgenstate: { agent: 'mesh.state' },
+	meshgenreq: { agent: 'mesh.req' },
+	meshgenack: { agent: 'mesh.ack' },
+	agentsimreq: { agent: 'sim.req' },
+	agentsimack: { agent: 'sim.ack' },
+	agentconfirmreq: { agent: 'confirm.req' },
+	agentconfirmans: { agent: 'confirm.ans' },
 	modules: {},
 	relink: {},
 	linkaway: {},
@@ -227,12 +230,12 @@ export const WIRE = Object.freeze({
 	meshpaintend: { room: true },
 	splineedit: { room: true, lock: 'uuid', presence: 'uuid' },
 	perflive: {},
-	agentlog: { heldPrivate: true },
-	agentundo: {},
-	agentview: { floor: 'anyone' },
-	connectormute: {},
-	agentchat: {},
-	agentpanel: {},
+	agentlog: { agent: 'log', heldPrivate: true },
+	agentundo: { agent: 'undo' },
+	agentview: { agent: 'view', floor: 'anyone' },
+	connectormute: { agent: 'mute' },
+	agentchat: { agent: 'chat' },
+	agentpanel: { agent: 'panel' },
 	vrhands: { sender: 'peerId', stream: true, pose: true },
 	// read by the link layer before the dispatcher (the protocol gate, the rejoin proof)
 	refuse: { layer: 'link', budgetExempt: true },

@@ -35,6 +35,7 @@ import {
 import { mintVerdict, pruneMints, createJoinGate } from './inviteLimits.js';
 import { sessionHost } from './connectionState.js';
 import { createRosterKinds, stampRows, appliedRows } from './rosterKindCore.js';
+import { wireRow } from './wire/registry.js';
 
 const STORE_KEY = 'tp:invites';
 /** 71 AS4: when each invite was minted, for the per-window limit (pruned to the window) */
@@ -83,6 +84,32 @@ export function isAgentPeer(peerId) {
 	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
 	return rosterKinds.isAgent(id, kindOfRow(row) === 'agent' || dialKinds.get(id) === 'agent' || grants.get(id)?.kind === 'agent');
 }
+
+/**
+ * 2.0 NET-18: WHAT A PEER IS, in one place. The pages of a session are people's and agents'; every branch that
+ * treats an agent differently asks here, so the rules read as a list:
+ *   an agent's page never steps the world, never takes it over, never writes a version (mayBeAuthority);
+ *   an agent's page never answers a pull whose registry row says `agentAnswers: false` (answersPull);
+ *   "the agents among us" counts this page too when it is one (agentsAmong).
+ */
+export const peerFacts = Object.freeze({
+	/** is this peer an agent? (what the host's rows say; isAgentPeer above) @param {string} peerId */
+	isAgent: (peerId) => isAgentPeer(peerId),
+	/** is THIS page an agent's? */
+	selfIsAgent: () => isAgentSession(),
+	/** may this page step the simulation, take the world over, or write the scene's versions? */
+	mayBeAuthority: () => !isAgentSession(),
+	/** does this page answer a pull of this type? @param {unknown} type */
+	answersPull: (type) => !(isAgentSession() && wireRow(type)?.agentAnswers === false),
+	/** the agents among these peers, plus this page when it is one @param {string[]} ids @param {string | null} [self] */
+	agentsAmong: (ids, self) => {
+		const agents = ids.filter((id) => isAgentPeer(id));
+		if (self && isAgentSession()) agents.push(self);
+		return agents;
+	},
+	/** the people (not agents) among these peers @param {string[]} ids */
+	peopleAmong: (ids) => ids.filter((id) => !isAgentPeer(id))
+});
 
 /**
  * A roster arrived: note what a peer that speaks for the session says each peer is, and give the rows back with

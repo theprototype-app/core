@@ -43,7 +43,7 @@ import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.j
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
-import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
+import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, peerFacts, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
 import { applyKick, isBlocked, isHeldOut, resetModeration, blockReplay, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
 import { notePeerFacts, notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
 import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, HARD_PEER_CAP, roomIsFull } from '$lib/connectionState';
@@ -2621,7 +2621,7 @@ export class PeerConnection {
 				// host opened an empty scene, the agent followed and answered its re-sync with 8 old objects and
 				// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
 				// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
-				if (data && AGENT_UNANSWERED.has(data.type) && myKind() === 'agent') return;
+				if (data && !peerFacts.answersPull(data.type)) return;
 				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
 				// when we hold it the sender is told and gets the object back as it is (lockControl).
 				// A running world moves things, so `move` passes while a simulation runs or the sender plays.

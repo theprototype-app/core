@@ -10,6 +10,8 @@
 //   7. a prepare-only window does not open over a dialog the person is in; close works
 //   8. Publish / Export by its panel name goes the one prepared Publish way (draft stamped, form held, no press)
 //   9. the never list is still refused by name, with its reason; nothing opens
+//  10. N2: a window the AI opens (prepare-only or free) never takes the keyboard: the person's field keeps focus,
+//      Enter / Space press nothing in it, a pointer press works; a dialog the person opens still takes focus
 // Run: APP_URL='https://theprototype.app:7350/' npm run e2e -- connector-windows-20
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -237,6 +239,47 @@ h.run(async () => {
 		h.check(!!errOf(r) && word.test(errOf(r)), `9 ${name} is refused by name with its reason (${errOf(r).slice(0, 140)})`);
 	}
 	h.check(!(await seen('#settings-modal')) && !(await seen(SESS)), '9 nothing opened');
+
+	// ---- 10: N2, a window the AI opens never takes the keyboard -------------------------------------------------
+	await page.evaluate(() => {
+		document.getElementById('nf-field')?.remove();
+		const f = document.createElement('input');
+		f.id = 'nf-field';
+		f.style.cssText = 'position:fixed;left:4px;bottom:4px;z-index:2147483000';
+		document.body.append(f);
+		window.__nfClicks = 0;
+		document.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('dialog[open] button')) window.__nfClicks++; }, true);
+	});
+	const DLG = 'dialog[open]';
+	const SAVE = 'dialog[open] button:text-is("Save")';
+	const field = () => page.evaluate(() => document.activeElement?.id === 'nf-field');
+	const inDialog = () => page.evaluate(() => !!document.activeElement?.closest('dialog'));
+	const clicks = () => page.evaluate(() => window.__nfClicks);
+	await page.waitForTimeout(1700);
+	await page.locator('#nf-field').focus();
+	const nfs = await show({ action: 'panel', name: 'Sessions' });
+	h.check(await h.eventually(() => seen(DLG), (v) => v === true, 'sessions open', 5000).then(() => true, () => false), `10 Sessions opens (${short(nfs)})`);
+	await page.waitForTimeout(1800);
+	h.check(await field(), '10 a prepare-only window the AI opened leaves the focus in the person\'s field');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Space');
+	h.check((await clicks()) === 0, `10 Enter and Space press nothing in it (${await clicks()} presses)`);
+	const sb = await page.locator(SAVE).boundingBox();
+	await page.mouse.click(sb.x + sb.width / 2, sb.y + sb.height / 2);
+	await page.waitForTimeout(300);
+	h.check((await clicks()) === 1, `10 a pointer press on its button works (${await clicks()} presses)`);
+	await show({ action: 'panel', name: 'Sessions', state: 'close' });
+	await h.eventually(() => seen(DLG), (v) => v === false, 'sessions gone', 8000);
+	await page.locator('#nf-field').focus();
+	await show({ action: 'panel', name: 'Notes' });
+	await page.waitForTimeout(600);
+	h.check((await field()) && !(await inDialog()), '10 a free window the AI opened leaves the focus in the field too');
+	await show({ action: 'panel', name: 'Notes', state: 'close' });
+	await page.locator('#nf-field').focus();
+	await page.evaluate(() => window.__tp.test.v1.exportStores.publishExportOpen.set(true));
+	await h.eventually(() => inDialog(), (v) => v === true, 'person dialog focus', 5000).catch(() => {});
+	h.check(await inDialog(), '10 a dialog the person opened still takes the focus');
+	await page.evaluate(() => window.__tp.test.v1.exportStores.publishExportOpen.set(false));
 
 	await h.finish(browser);
 });

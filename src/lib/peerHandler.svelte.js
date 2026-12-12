@@ -44,14 +44,14 @@ import { receiveConnectorMute, sendConnectorMutesTo } from '$lib/connectorMute.j
 import { receivedChatAuthor } from '$lib/chatTokens'; // fable-read-193: a marked Chat line is tied to its connection
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
-import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
+import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer, peerFacts, rosterRowsIn, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
 import { applyKick, isBlocked, isHeldOut, resetModeration, blockReplay, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
 import { notePeerFacts, notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
 import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, HARD_PEER_CAP, roomIsFull } from '$lib/connectionState';
 import { canApply, getAuthProvider, dispatchCloudMessage, rolesInfo, rolesPending, isFloorMessage, holdUntilRoles } from '$lib/cloudHooks';
 // 27-A (audit H1): shape validation + per-peer failure counters. Both are LEAVES, so the
 // dispatcher can reject a malformed message before any applier sees it.
-import { validateWireMessage, CHAT_TEXT_MAX } from '$lib/wireValidate';
+import { validateWireMessage, objectParameterRefusalText, CHAT_TEXT_MAX } from '$lib/wireValidate';
 import { isPlainMessage } from '$lib/wireShape';
 import { acceptedRosterRows, acceptedMeshIds, acceptsGoneReport, asSendersOwn, acceptedChatLines } from '$lib/rosterTrust';
 import { noteRosterRows, confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
@@ -421,7 +421,7 @@ const APPLY = {
 				continue;
 			}
 			if (!validateWireMessage(item)) {
-				noteWireError(conn.peer, 'invalid:' + item.type);
+				noteWireError(conn.peer, 'invalid:' + item.type, objectParameterRefusalText(item)); // NET-11: which parameter, which fields
 				continue;
 			}
 			if (!self.staleFilter.accept(conn.peer, item)) continue; // 60 Q2, as for a bare message
@@ -1222,9 +1222,10 @@ const APPLY = {
 		APPLY.volidx(self, conn, data, dispatch);
 	},
 	meshgenask(self, conn, data, dispatch) {
-		// 55 A6: an agent's generate_mesh relayed to the host's provider — lazy, so a session with no agent never loads it
+		// 55 A6 + NET-19: what an agent asks the host to do for it (a mesh on the host's provider, the simulation):
+		// ONE relay module, lazy, so a session with no agent never loads it
 		const from = conn.peer;
-		import('$lib/agent/meshRelay.js').then((m) => m.handleMeshRelay(from, data)).catch(() => {});
+		import('$lib/agent/hostRelay.js').then((m) => m.handleHostRelay(from, data)).catch(() => {});
 	},
 	meshgenstate(self, conn, data, dispatch) {
 		APPLY.meshgenask(self, conn, data, dispatch);
@@ -1237,9 +1238,8 @@ const APPLY = {
 	},
 	agentsimreq(self, conn, data, dispatch) {
 		// 55 (41's physics research): an agent's control_simulation runs on the HOST — a headless
-		// page stepping the world slowed the whole session's physics 4-6x
-		const from = conn.peer;
-		import('$lib/agent/simRelay.js').then((m) => m.handleSimRelay(from, data)).catch(() => {});
+		// page stepping the world slowed the whole session's physics 4-6x (the same relay module)
+		APPLY.meshgenask(self, conn, data, dispatch);
 	},
 	agentsimack(self, conn, data, dispatch) {
 		APPLY.agentsimreq(self, conn, data, dispatch);
@@ -2630,7 +2630,7 @@ export class PeerConnection {
 				// host opened an empty scene, the agent followed and answered its re-sync with 8 old objects and
 				// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
 				// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
-				if (data && AGENT_UNANSWERED.has(data.type) && myKind() === 'agent') return;
+				if (data && !peerFacts.answersPull(data.type)) return;
 				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
 				// when we hold it the sender is told and gets the object back as it is (lockControl).
 				// A running world moves things, so `move` passes while a simulation runs or the sender plays.
@@ -2687,7 +2687,7 @@ export class PeerConnection {
 				// through applying half a message. A type absent from the table is ALLOWED,
 				// which is what keeps a newer peer's messages working.
 				if (!validateWireMessage(data)) {
-					noteWireError(conn.peer, 'invalid:' + data.type);
+					noteWireError(conn.peer, 'invalid:' + data.type, objectParameterRefusalText(data)); // NET-11: which parameter, which fields
 					return;
 				}
 				// 60 Q2: a pose older than the newest one applied from this sender is stale — an

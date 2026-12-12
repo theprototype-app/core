@@ -6,7 +6,7 @@
 //   call with confirmId  {pending} / an error when denied or expired / ALLOWED: the change runs HERE,
 //                        inside this call, so it is one undo step, one A8 line and returns the ids
 //
-// Two small messages, lazily loaded by peerHandler (the meshRelay shape):
+// Two small messages, lazily loaded by peerHandler (the hostRelay shape):
 //   agentconfirmreq  asker -> host/admins  {id, tool, summary}
 //   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
 

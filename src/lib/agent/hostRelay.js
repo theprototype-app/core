@@ -1,10 +1,22 @@
+// 2.0 NET-19 — AN AGENT ASKS THE HOST: ONE MODULE. Two things an agent's page cannot do for itself run on
+// the host's page: a mesh job on the host's provider (55 A6) and the simulation (55, 41's physics research).
+// They were two modules with their own send, pending table, timers and refusal shape; here they share them:
+//   sendTo        one send down the link to a peer (logged for the debug hook)
+//   ask / settle  ONE pending table (id -> who waits + its timer); an unanswered request resolves a refusal
+//   refusal       ONE shape for "no": {ok: false, error}; each tool maps it to its own result at its boundary
+//   handleHostRelay  ONE entry for the dispatcher (the registry's agent kinds `mesh.*` and `sim.*`)
+// The pending table is this module's own until the shared ask() lands (NET-16, 2.2). The third relay, an
+// agent's chat passed on by the host (agentChatRelay.js), is pure and stays where the shape tests read it;
+// its refusal is a message of its own (`agentchat {refused}`).
+// Lazy: peerHandler loads this module only when one of the six messages arrives, so a session with no agent
+// never fetches it. The wire messages and every sentence are the ones the two modules had.
+//
 // Roadmap 55 A6 — generate_mesh FOR AN AGENT, ON THE HOST'S PROVIDER. An agent page has no keys and
 // must never be handed any; the person hosting the session may have a mesh provider set up. This
 // relays the call: the agent asks, the HOST runs its own mesh job (the same job card a person sees,
 // with its Cancel), and the finished model arrives through the ordinary import + replication path.
 //
-// Three messages, all small, all lazy — peerHandler loads this module only when one arrives, so a
-// session with no agent never fetches it:
+// Four messages, all small:
 //   meshgenask  agent -> host   "is your provider ready?"
 //   meshgenstate host -> agent  {ready}
 //   meshgenreq  agent -> host   {id, prompt, name?, position?}   -> meshgenack {id, ok, error?}
@@ -20,6 +32,9 @@ import { peers, userdata, showToast, showAskToast, withdrawAskToast } from '../.
 import { knownRoleOf } from '$lib/cloudHooks';
 import { meshGenReady, peerMeshLimit } from '$lib/ai/meshProviders.js';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
+import { peerFacts } from '$lib/inviteStore';
+import { cleanListing } from '$lib/wireValidate';
+import { callListing, noteProfileGap, callerListing } from './toolFamilies.js';
 
 /** longest prompt the host will run */
 export const MAX_PROMPT = 500;
@@ -31,10 +46,10 @@ export const ALLOW_WAIT_MS = 120000;
 /** peerId -> what that peer last said about its provider @type {import('svelte/store').Writable<Record<string, boolean>>} */
 export const peerMeshReady = writable({});
 
-/** requests this page is waiting on: id -> resolve @type {Map<string, (r: any) => void>} */
+/** THE pending table: requests this page is waiting on, mesh and simulation alike. id -> who waits + its timer
+ * (kept, so a `waiting` answer can give the host's card its time)
+ * @type {Map<string, {done: (r: any) => void, timer: ReturnType<typeof setTimeout>}>} */
 const pending = new Map();
-/** their timers, so a `waiting` answer can give the host's card its time @type {Map<string, ReturnType<typeof setTimeout>>} */
-const timers = new Map();
 /** host side, per hosting session (a new peer id = a new session): jobs run for guests, who was allowed,
  * whose card is up @type {{host: string, used: number, allowed: Set<string>, asking: Set<string>}} */
 let relaySession = { host: '', used: 0, allowed: new Set(), asking: new Set() };
@@ -168,26 +183,24 @@ function askHost(from, id, data) {
 }
 
 /**
- * Dispatch one relay message (peerHandler, lazily). Never throws.
+ * One mesh relay message. Never throws.
  * @param {string} from @param {any} data
  */
-export async function handleMeshRelay(from, data) {
+async function handleMeshRelay(from, data) {
 	note('in ' + data.type + ' from ' + from + (data.id ? ' id ' + data.id : ''));
 	try {
 		if (data.type === 'meshgenask') {
 			sendTo(from, { type: 'meshgenstate', ready: meshGenReady() });
-			// an agent is here: warm the sim relay (its control_simulation runs on this page)
-			import('./simRelay.js').catch(() => {});
+			// an agent is here: warm the simulation tools (its control_simulation runs on this page)
+			warmSim();
 		} else if (data.type === 'meshgenstate') {
 			peerMeshReady.update((m) => ({ ...m, [from]: data.ready === true }));
 		} else if (data.type === 'meshgenack') {
 			const key = String(data.id);
-			const done = pending.get(key);
-			if (!done) return;
+			if (!pending.has(key)) return;
 			// the host put up its Allow card: wait for that answer instead of the short ack timeout
 			if (data.waiting === true && data.ok !== true) {
-				clearTimeout(timers.get(key));
-				timers.set(key, setTimeout(() => settle(key, { ok: false, error: 'the host did not answer the Allow card' }), ALLOW_WAIT_MS + 5000));
+				keepWaiting(key, ALLOW_WAIT_MS + 5000, refusal('the host did not answer the Allow card'));
 				return;
 			}
 			settle(key, { ok: data.ok === true, ...(typeof data.error === 'string' ? { error: data.error } : {}) });
@@ -225,20 +238,142 @@ export function requestHostMesh(host, args) {
 	const msg = { type: 'meshgenreq', id, prompt: String(args.prompt ?? '') };
 	if (typeof args.name === 'string') msg.name = args.name;
 	if (Array.isArray(args.position)) msg.position = args.position;
-	if (!sendTo(host, msg))
-		return Promise.resolve({ ok: false, error: 'the host is not connected' });
+	if (!sendTo(host, msg)) return Promise.resolve(refusal('the host is not connected'));
+	return waitFor(id, ACK_TIMEOUT_MS);
+}
+
+/** the one shape of "no" @param {string} error @returns {{ok: false, error: string}} */
+const refusal = (error) => ({ ok: false, error });
+
+/** wait for the answer to a request already sent; no answer in time resolves a refusal @param {string} id @param {number} ms @returns {Promise<any>} */
+function waitFor(id, ms) {
 	return new Promise((resolve) => {
-		pending.set(id, resolve);
-		timers.set(id, setTimeout(() => settle(id, { ok: false, error: 'the host did not answer (an older app version, or the link dropped)' }), ACK_TIMEOUT_MS));
+		pending.set(id, { done: resolve, timer: setTimeout(() => settle(id, refusal('the host did not answer (an older app version, or the link dropped)')), ms) });
 	});
 }
 
-/** resolve one waiting request once @param {string} id @param {{ok: boolean, error?: string}} r */
+/** give a waiting request more time (the host's Allow card is up) @param {string} id @param {number} ms @param {any} late what it resolves if that passes too */
+function keepWaiting(id, ms, late) {
+	const p = pending.get(id);
+	if (!p) return;
+	clearTimeout(p.timer);
+	p.timer = setTimeout(() => settle(id, late), ms);
+}
+
+/** resolve one waiting request once @param {string} id @param {any} r */
 function settle(id, r) {
-	const done = pending.get(id);
-	clearTimeout(timers.get(id));
-	timers.delete(id);
-	if (!done) return;
+	const p = pending.get(id);
+	if (!p) return;
+	clearTimeout(p.timer);
 	pending.delete(id);
-	done(r);
+	p.done(r);
+}
+
+// ── THE SIMULATION, ON THE HOST ────────────────────────────────────────────────────────────────
+// 55 (41's physics research) — control_simulation FOR AN AGENT, ON THE HOST. A headless agent page
+// renders at ~2 fps, and the peer that starts the simulation STEPS the world for everyone: physics.js
+// feeds at most 0.25 s of sim time per frame (8 substeps, the backlog dropped), so a session simulated
+// by an agent ran 4-6x slow (a ball took 4.5 s to fall 3 m). And the stepping peer is the kit's
+// authority candidate. So an agent page never simulates (physics.toggleSimulation refuses there); its
+// control_simulation travels to the host, which runs the very same tool on its own page.
+//
+// Two small messages, mesh-wide:
+//   agentsimreq  agent -> host  {id, action, listing?}   listing = the caller's short tool list (relay-hints-profile)
+//   agentsimack  host -> agent  {id, ok, result?, error?, gap?}   gap = the answer said "not in this profile"
+//
+// The host decides: only an AI agent's page may ask (a person runs the sim themselves), and a viewer
+// is refused on builds with roles.
+
+/** the simulation tools, loaded when an agent first asks the host anything (the mesh relay's `meshgenask`), so
+ * the tool's module graph is ready before the first control_simulation; a cold dev server took longer than
+ * the agent waited @type {Promise<any> | null} */
+let flowTools = null;
+const warmSim = () => (flowTools ??= import('$lib/ai/flowTools').catch(() => null));
+
+/** how long an agent waits for the host's answer (ms) — a start warms the physics engine up first,
+ * which on a busy machine takes a while */
+export const SIM_ACK_TIMEOUT_MS = 60000;
+/** the actions the tool knows */
+export const SIM_ACTIONS = ['start', 'stop', 'pause', 'resume', 'reset'];
+
+/**
+ * The host's verdict on a request. Pure; exported for the unit test.
+ * @param {{agent: boolean, role: string|null, action: string}} facts
+ * @returns {string|null} the refusal, or null to run it
+ */
+export function simRefusal(facts) {
+	if (!facts.agent) return 'only an AI agent\'s page relays the simulation';
+	if (facts.role === 'viewer') return 'view-only peers cannot run the simulation in this session';
+	if (!SIM_ACTIONS.includes(facts.action)) return 'unknown action "' + facts.action + '" — start | stop | pause | resume | reset';
+	return null;
+}
+
+/** plain JSON of a tool result (the wire carries no functions/undefined) @param {any} r */
+function plain(r) {
+	try {
+		return JSON.parse(JSON.stringify(r ?? {}));
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * One simulation relay message. Never throws.
+ * @param {string} from @param {any} data
+ */
+async function handleSimRelay(from, data) {
+	try {
+		if (data.type === 'agentsimack') {
+			const key = String(data.id);
+			if (!pending.has(key)) return;
+			if (data.gap === true) noteProfileGap();
+			settle(key, data.ok === true ? { ...plain(data.result), onHost: true } : refusal('the host refused: ' + String(data.error ?? 'no reason given')));
+		} else if (data.type === 'agentsimreq') {
+			const id = String(data.id ?? '');
+			const action = String(data.action ?? '').toLowerCase();
+			const role = knownRoleOf(from);
+			const refusal = simRefusal({ agent: peerFacts.isAgent(from), role, action });
+			if (refusal) {
+				sendTo(from, { type: 'agentsimack', id, ok: false, error: refusal });
+				return;
+			}
+			const tools = await warmSim();
+			if (!tools) {
+				sendTo(from, { type: 'agentsimack', id, ok: false, error: 'the simulation tools did not load on the host' });
+				return;
+			}
+			// the hints in the answer are said for the asker's own tool list (strictly read; none = full wording)
+			// relay-listing-percall: the asker's listing travels WITH the call (never swapped into shared state)
+			const ctx = callListing(cleanListing(data.listing));
+			const result = plain(await tools.controlSimulationTool({ action }, ctx));
+			const g = ctx.gap() ? { gap: true } : {};
+			if (result.error) sendTo(from, { type: 'agentsimack', id, ok: false, error: String(result.error), ...g });
+			else sendTo(from, { type: 'agentsimack', id, ok: true, result, ...g });
+		}
+	} catch (e) {
+		console.warn('sim relay', e);
+	}
+}
+
+/**
+ * agent side: ask the host to run control_simulation. Resolves the tool's result as the host saw it
+ * (a refusal becomes the tool's own `{error}`).
+ * @param {string} host @param {string} action @returns {Promise<any>}
+ */
+export function requestHostSim(host, action) {
+	const id = 's' + Date.now().toString(36) + '-' + ++seq;
+	const l = callerListing();
+	/** @type {any} */
+	const msg = { type: 'agentsimreq', id, action: String(action ?? '') };
+	if (l) msg.listing = { profile: l.profile, tools: [...l.tools] };
+	const answer = sendTo(host, msg) ? waitFor(id, SIM_ACK_TIMEOUT_MS) : Promise.resolve(refusal('the host is not connected'));
+	return answer.then((r) => (r && r.ok === false ? { error: r.error } : r));
+}
+
+/**
+ * THE ENTRY: dispatch one relay message (peerHandler, lazily). Never throws.
+ * @param {string} from @param {any} data
+ */
+export function handleHostRelay(from, data) {
+	return data.type === 'agentsimreq' || data.type === 'agentsimack' ? handleSimRelay(from, data) : handleMeshRelay(from, data);
 }

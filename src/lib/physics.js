@@ -38,7 +38,7 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 // 29-F: the lower-id-keeps-the-world rule, as a leaf that imports nothing — the whole
 // decision is a pure function of four facts, so its truth table is a vitest unit.
 import { simulateVerdict } from './simAuthority';
-import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
+import { peerFacts } from './inviteStore'; // 55: an agent page never simulates
 import { pickSuccessor, takeOverVerdict, olderResumesPaused } from './simSuccessor'; // mac-play-sim-successor (a leaf)
 // phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
 import { pickAwayTarget, awayVotes, readDev, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
@@ -904,9 +904,9 @@ export async function toggleSimulation(opts) {
 	}
 	// 55 (41's physics research): AN AI AGENT'S PAGE NEVER STEPS THE WORLD. It renders at ~2 fps, and
 	// the stepping peer feeds at most 0.25 s of sim time a frame — the whole session ran 4-6x slow.
-	// Its control_simulation runs on the host (agent/simRelay.js); a scene's sim-on-load or play waits
+	// Its control_simulation runs on the host (agent/hostRelay.js); a scene's sim-on-load or play waits
 	// for a person to start it.
-	if (myKind() === 'agent') return;
+	if (!peerFacts.mayBeAuthority()) return;
 	await startSimulation({ play: !!(opts && typeof opts === 'object' && opts.play === true) });
 }
 
@@ -2949,7 +2949,7 @@ function paceRound() {
 		const stepper = get(remoteSimulating);
 		if (stepper && peer?.connections?.[stepper]?.open) stepperSeenAt = Date.now();
 		// a spectator votes; an agent page and a viewer never take the world, so they never vote
-		if (!peer || !mine || myKind() === 'agent' || isViewer()) return;
+		if (!peer || !mine || !peerFacts.mayBeAuthority() || isViewer()) return;
 		// phone-host-handoff: a hidden page draws no frames, so its last frame time is stale: it neither votes (so it is
 		// never handed the world) nor judges the stepper
 		const hidden = pageHidden();
@@ -3104,7 +3104,7 @@ export function applySimHandoff(data, fromPeer) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer?.peer?.id || data?.to !== peer.peer.id || !fromPeer) return;
-	if (get(simulating) || myKind() === 'agent') return;
+	if (get(simulating) || !peerFacts.mayBeAuthority()) return;
 	const velocities = data?.velocities && typeof data.velocities === 'object' ? data.velocities : {};
 	const before = data?.before && typeof data.before === 'object' ? data.before : {};
 	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before, paused: data?.paused === true };
@@ -3237,7 +3237,7 @@ function successionVelocities() {
 /** the stepper `gone` left the room: decide (after a breath, so a burst of teardowns settles) who runs the game now
  * @param {string} gone */
 function armSuccession(gone, quiet = false, away = false, paused = false) {
-	if (myKind() === 'agent') return; // an agent's page never steps; it adopts whoever does
+	if (!peerFacts.mayBeAuthority()) return; // an agent's page never steps; it adopts whoever does
 	if (succession) clearTimeout(succession.timer);
 	const seenAt = quiet ? Date.now() : Math.max(stepperSeenAt, runMoveAt) || Date.now();
 	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null, away, paused };
@@ -3296,8 +3296,7 @@ function successionFacts(gone, skip = []) {
 	const open = [...(peer?.openedPeers ?? [])].map(String).filter((id) => !skip.includes(id));
 	const modes = /** @type {Record<string, string>} */ (get(peerPlayModes) ?? {});
 	const info = /** @type {any} */ (get(rolesInfo));
-	const agents = open.filter((id) => isAgentPeer(id));
-	if (me && myKind() === 'agent') agents.push(me);
+	const agents = peerFacts.agentsAmong(open, me);
 	return {
 		me,
 		peers: open,

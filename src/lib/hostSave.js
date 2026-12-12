@@ -13,7 +13,7 @@
 import { get } from 'svelte/store';
 import { sessionHost } from './connectionState';
 
-/** The refusal for a request, or null to run it. Pure over its facts (the meshRelay shape).
+/** The refusal for a request, or null to run it. Pure over its facts (the hostRelay shape).
  * @param {{hosting: boolean, role: string | null, private?: boolean}} facts */
 export function hostSaveRefusal(facts) {
 	if (!facts.hosting) return 'only the session host can save on the host';

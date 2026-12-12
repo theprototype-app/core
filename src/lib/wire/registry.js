@@ -27,12 +27,15 @@
 //                'playing' (a player, while in Play); absent = editors (testPlayers/roles.js, cloudPlugin.js)
 //   playGuest    a Play guest may send it through the allow-list (playGuestTypes.js)
 //   rejoinProof  the rejoin handshake's own messages (rejoinProof.js)
+//   agent        the AGENT FAMILY (NET-18): a type only an AI agent's page and the pages that serve it speak. The value is
+//                its kind inside the family; `req` / `ask` / `ack` / `ans` / `state` are the steps of one "an agent asks
+//                the host" exchange (agentRelays.js). The 14 keep their wire names until the names change (protocol 2)
 
 /**
  * @typedef {{layer?: 'link' | 'gone', ask?: true, sender?: string, room?: true, heldPrivate?: true, lock?: string,
  *   replaces?: true, create?: true, rate?: 'edit' | 'chat', stat?: true, agentAnswers?: false, stream?: true, pose?: true,
  *   budgetExempt?: true, presence?: 'uuid' | 'flow', floor?: 'anyone' | 'viewer' | 'player' | 'playing', playGuest?: true,
- *   rejoinProof?: true}} WireRow
+ *   rejoinProof?: true, agent?: string}} WireRow
  */
 
 /** Rows in dispatch order (the order the appliers are listed in). @type {Readonly<Record<string, WireRow>>} */
@@ -195,14 +198,14 @@ export const WIRE = Object.freeze({
 	volcancel: {},
 	volresolve: {},
 	volhash: {},
-	meshgenask: {},
-	meshgenstate: {},
-	meshgenreq: {},
-	meshgenack: {},
-	agentsimreq: {},
-	agentsimack: {},
-	agentconfirmreq: {},
-	agentconfirmans: {},
+	meshgenask: { agent: 'mesh.ask' },
+	meshgenstate: { agent: 'mesh.state' },
+	meshgenreq: { agent: 'mesh.req' },
+	meshgenack: { agent: 'mesh.ack' },
+	agentsimreq: { agent: 'sim.req' },
+	agentsimack: { agent: 'sim.ack' },
+	agentconfirmreq: { agent: 'confirm.req' },
+	agentconfirmans: { agent: 'confirm.ans' },
 	modules: {},
 	relink: {},
 	linkaway: {},
@@ -229,12 +232,12 @@ export const WIRE = Object.freeze({
 	meshpaintend: { room: true },
 	splineedit: { room: true, lock: 'uuid', presence: 'uuid' },
 	perflive: {},
-	agentlog: { heldPrivate: true },
-	agentundo: {},
-	agentview: { floor: 'anyone' },
-	connectormute: {},
-	agentchat: {},
-	agentpanel: {},
+	agentlog: { agent: 'log', heldPrivate: true },
+	agentundo: { agent: 'undo' },
+	agentview: { agent: 'view', floor: 'anyone' },
+	connectormute: { agent: 'mute' },
+	agentchat: { agent: 'chat' },
+	agentpanel: { agent: 'panel' },
 	vrhands: { sender: 'peerId', stream: true, pose: true },
 	// read by the link layer before the dispatcher (the protocol gate, the rejoin proof)
 	refuse: { layer: 'link', budgetExempt: true },
@@ -247,6 +250,90 @@ export const WIRE = Object.freeze({
 });
 
 const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// OBJECT PARAMETERS (2.0, NET-11): an `objectParameters` message sets ONE property of one object; `parameter`
+// names the kind. One row per kind, in applier order. Every kind goes through the gates of the
+// `objectParameters` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
+// would be a column here. A kind is ONE row plus its shape test (wireValidate.js PARAM_SHAPES) and its
+// applier (commandsHandler.svelte.js PARAM_APPLY); tests/unit/objectParams.test.js fails when a row lacks
+// either, or either lacks a row, and pins the list to the 1.99 kinds.
+//
+// Columns (absent = no):
+//   fields  what the kind carries beside `uuid`; absent = ONE field named like the kind (`visible` carries `visible`)
+//   slot    its applier reads `slot`, the index of one material of the object (absent = 0)
+
+/** @typedef {{fields?: readonly string[], slot?: true}} ObjectParamRow */
+
+/** @type {Readonly<Record<string, ObjectParamRow>>} */
+export const OBJECT_PARAMS = Object.freeze({
+	visible: {},
+	material: { slot: true },
+	materials: { fields: ['payload'] },
+	map: { fields: ['map', 'source'], slot: true },
+	materialParam: { fields: ['key', 'value'], slot: true },
+	materialUnlink: { fields: [] },
+	mapSlot: { fields: ['key', 'map'], slot: true },
+	texTransform: { fields: ['transform'], slot: true },
+	normalStrength: { fields: ['value'], slot: true },
+	animation: { fields: ['clip', 'playing', 'speed', 'at', 'from', 'fromSpeed', 'fade'] },
+	character: {},
+	expression: { fields: ['name', 'weight'] },
+	clipRefs: { fields: ['clipRefs', 'clipsOff'] },
+	animGraph: {},
+	attachTo: {},
+	animParam: { fields: ['name', 'value', 'at'] },
+	castShadow: {},
+	receiveShadow: {},
+	shading: {},
+	subdiv: {},
+	modifiers: {},
+	physics: {},
+	constraints: {},
+	lattice: {},
+	latticePt: { fields: ['i', 'v'] },
+	latticeForm: { fields: ['name', 'seconds'] },
+	fluid: {},
+	sprite: {},
+	layer2d: {},
+	fluidEmitter: {},
+	flowPath: {},
+	portal: {},
+	checkpoint: {},
+	textPath: { fields: ['textPath', 'bake'] },
+	decal: {},
+	splat: {},
+	layer: {},
+	array: {},
+	fluidInteraction: {},
+	tags: {},
+	variants: {},
+	flowFrom: {},
+	pick: {},
+	lod: {},
+	origin: {},
+	particles: {},
+	water: {},
+	bubbles: {},
+	pour: {},
+	device: {},
+	camera: {},
+	terrainSplat: { fields: ['res', 'bytes'] },
+	terrainLayers: {},
+	terrainScatter: {},
+	measure: {},
+	renderOrder: {},
+	frustumCulled: {},
+});
+
+/** every kind, in applier order */
+export const objectParamKinds = () => Object.keys(OBJECT_PARAMS);
+
+/** the fields a kind carries beside `uuid` (its `slot` included); null = a kind this build does not know @param {unknown} kind @returns {string[] | null} */
+export function objectParamFields(kind) {
+	if (typeof kind !== 'string' || !own(OBJECT_PARAMS, kind)) return null;
+	const row = OBJECT_PARAMS[kind];
+	return [...(row.fields ?? [kind]), ...(row.slot ? ['slot'] : [])];
+}
 
 /** the row of a type this build knows, else undefined (a newer peer's type) @param {unknown} type @returns {WireRow | undefined} */
 export function wireRow(type) {

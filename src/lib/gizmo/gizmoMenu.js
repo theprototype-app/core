@@ -90,8 +90,12 @@ function objectMenuUuid() {
 	return sel.length ? sel[sel.length - 1] : null;
 }
 
-/** C5: the gizmo menu's rows (any style) */
-export function gizmoMenuRows() {
+/**
+ * The gizmo menu's controls (everything but 'Object ›'): the ONE list behind both entrances. The gizmo menu draws it under
+ * 'Object ›'; the object menu's 'Transform ›' ends with it (no loop back to 'Object ›').
+ * @param {{drop?: boolean}} [opts] drop false = leave out 'Drop to ground' (the object menu has its own row)
+ */
+export function gizmoControlRows(opts = {}) {
 	const style = get(activeGizmoStyle);
 	const chips = get(gizmoChips);
 	const lock = get(gizmoAxisLock);
@@ -102,12 +106,7 @@ export function gizmoMenuRows() {
 		if (l && chips === 'off') setGizmoChips('compact', style);
 		gizmoAxisLock.set(/** @type {any} */ (l));
 	};
-	// 2.0: the object's own menu, built by the object menu's builder (so Drop to ground and the rest stay in step). The menu opens once
-	// the chunk is in (openGizmoMenuBesideGizmo waits for it), so a submenu a person opened is never rebuilt under them
-	const uuid = objectMenuUuid();
-	const built = uuid ? objectMenuNow()?.buildObjectMenuItems(uuid) : null;
 	return [
-		...(uuid ? [{ label: 'Object', icon: 'box', children: built ?? [{ label: 'Loading…', icon: 'loader-circle', disabled: true }] }, { section: ' ' }] : []),
 		{ label: 'Show chips', note: CHIPS_NAMES[/** @type {'off'} */ (chips)], children: ['off', 'compact', 'open'].map((m) => ({ label: CHIPS_NAMES[/** @type {'off'} */ (m)], checked: chips === m, action: () => setGizmoChips(m, style) })) },
 		{ label: 'Orientation', note: resizeLocal ? 'Local (resize)' : (/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[get(gizmoOrientation)] ?? 'World'), children: orientationRows({ resizeLocal }) },
 		{ label: 'Lock', note: lock ?? 'None', children: [...AXIS_LOCKS.map((l) => ({ label: l, checked: lock === l, action: () => setLock(l) })), { label: 'None', checked: !lock, action: () => setLock(null) }] },
@@ -118,9 +117,21 @@ export function gizmoMenuRows() {
 		{ label: 'Reset rotation', action: () => resetSelected((o) => (o.rotation.x || o.rotation.y || o.rotation.z ? (o.rotation.set(0, 0, 0), true) : false), 'Reset rotation') },
 		{ label: 'Reset scale', action: () => resetSelected((o) => (o.scale.x !== 1 || o.scale.y !== 1 || o.scale.z !== 1 ? (o.scale.set(1, 1, 1), true) : false), 'Reset scale') },
 		// the object menu's own action: one undo step, the whole selection
-		{ label: 'Drop to ground', icon: 'arrow-down-to-line', tooltip: 'Rest on the surface below, or on the ground (one undo)', action: () => dropSelection({ uuids: get(selectedObjects) }) },
+		...(opts.drop === false ? [] : [{ label: 'Drop to ground', icon: 'arrow-down-to-line', tooltip: 'Rest on the surface below, or on the ground (one undo)', action: () => dropSelection({ uuids: get(selectedObjects) }) }]),
 		{ section: ' ' },
 		{ label: 'Gizmo settings…', action: () => openSettingsAt('controls', 'row-gizmo-style') }
+	];
+}
+
+/** C5: the gizmo menu's rows (any style): 'Object ›' first, then the controls */
+export function gizmoMenuRows() {
+	// 2.0: the object's own menu, built by the object menu's builder (so Drop to ground and the rest stay in step). The menu opens once
+	// the chunk is in (openGizmoMenuBesideGizmo waits for it), so a submenu a person opened is never rebuilt under them
+	const uuid = objectMenuUuid();
+	const built = uuid ? objectMenuNow()?.buildObjectMenuItems(uuid) : null;
+	return [
+		...(uuid ? [{ label: 'Object', icon: 'box', children: built ?? [{ label: 'Loading…', icon: 'loader-circle', disabled: true }] }, { section: ' ' }] : []),
+		...gizmoControlRows()
 	];
 }
 

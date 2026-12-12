@@ -12,30 +12,23 @@
 	import {
 		setDockOccupant,
 		dockHeight,
-		dockShownKeys,
-		DOCK_TITLES,
-		DOCK_ICONS
+		dockShownKeys
 	} from '$lib/bottomDock';
+	import { WINDOW_BY_KEY } from '$lib/windows/windowTable.js';
 	import { dragWindow } from '$lib/dragWindow';
 	import DockTabs from '../DockTabs.svelte';
 	import Icon from '../ui/Icon.svelte';
 
-	let {
-		key,
-		closed,
-		defaultSize,
-		defaultRect,
-		flow = false
-	}: {
-		key: string;
-		closed: boolean;
-		defaultSize: { w: number; h: number };
-		defaultRect: { left: number; top: number };
-		flow?: boolean;
-	} = $props();
+	// 2.0 EDIT-07: the title, the icon, the default size and place, and whether the body needs the flow provider are
+	// the window table's row for this key
+	let { key, closed }: { key: string; closed: boolean } = $props();
+	const row = $derived(WINDOW_BY_KEY[key]);
+	const lazy = $derived(row?.lazy ?? { w: 640, h: 460, left: 200, top: 120 });
+	const flow = $derived(!!lazy.flow);
+	const defaultRect = $derived({ left: lazy.left, top: lazy.top });
 
-	const title = $derived((DOCK_TITLES as Record<string, string>)[key] ?? key);
-	const icon = $derived((DOCK_ICONS as Record<string, string>)[key] ?? 'square');
+	const title = $derived(row?.title ?? key);
+	const icon = $derived(row?.icon ?? 'square');
 	const Loaded = $derived(($lazyPanels as Record<string, any>)[key] ?? null);
 	let failed = $state(false);
 	// nodes-panel-lazy: a flow body (the Shader editor) gets its Svelte Flow provider with it, so @xyflow is not in the
@@ -57,7 +50,7 @@
 	// the placeholder's layout: the same keys the window itself reads when it mounts
 	const layout = $derived.by(() => {
 		void closed; // re-read on every open (a workspace / layout restore may have changed it)
-		return storedPanelLayout(safeStorage.getItem, key, defaultSize.w, defaultSize.h);
+		return storedPanelLayout(safeStorage.getItem, key, lazy.w, lazy.h);
 	});
 	const placeholder = $derived(!Body && !closed);
 	const dockVisible = $derived(($dockShownKeys as string[]).includes(key));

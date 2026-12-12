@@ -1,0 +1,1 @@
+- Contributors: the UI kit rules now say to use ThemedSelect, Checkbox or Toggle, and Slider instead of raw controls, that the kit-controls allow-list can only shrink, and how to mark an exception with `kit-ok: <reason>`. Nothing changes in the app.

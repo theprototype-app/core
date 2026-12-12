@@ -196,6 +196,50 @@ h.run(async () => {
 	h.check(back === 'math', `tapping it on the phone converts back (${back})`);
 	await h.closePeer(P);
 
+	// --- 4b. old node shapes are upgraded once at the door (2.0 C1, NODE-04) ----------------------
+	// Counterfactual: without step U07-node-versions the five nodes below keep their 1.x shape (no `direction`,
+	// `who`, `pick`, `to`, no switcher `items`) and the first four rows are red.
+	console.log('\n=== 4b. old node shapes at the door ===');
+	const oldNode = (id, type, data) => ({ id, type, position: { x: 0, y: 0 }, data: { type, label: id, ...data } });
+	const oldDoc = JSON.parse(JSON.stringify(payload));
+	oldDoc.nodeDefs = [];
+	oldDoc.graphs.scene.nodes = [oldNode('oi', 'onimpact', {}), oldNode('oe', 'onenter', {}), oldNode('os', 'objectselector', {}), oldNode('px', 'proximity', {}), oldNode('sw', 'switcher', { shape: 'pyramid' })];
+	oldDoc.graphs.scene.edges = [];
+	oldDoc.nodes = oldDoc.graphs.scene.nodes;
+	oldDoc.edges = [];
+	const applyDoc = (doc) => p.evaluate(async (d) => { await window.__tp.test.v1.sessions.applySession(d, { backup: false }); }, doc);
+	const saveDoc = () => p.evaluate(() => JSON.parse(JSON.stringify(window.__tp.test.v1.sessions.buildSessionPayload('minor3'))));
+	await applyDoc(oldDoc);
+	await h.eventually(() => graph(p), (g) => g.length === 5 && g.some((n) => n.id === 'sw'), 'the old-shape file loads with its five nodes');
+	const g4 = Object.fromEntries((await graph(p)).map((n) => [n.id, n]));
+	h.check(g4.oi?.data.direction === 'down' && g4.oi.v === 2, `On Impact gets the old default written once (direction ${g4.oi?.data.direction}, v ${g4.oi?.v})`);
+	h.check(g4.oe?.data.who === 'any' && g4.os?.data.pick === 'object' && g4.px?.data.to === 'object', `On Enter, Object Selector and Proximity too (${g4.oe?.data.who}, ${g4.os?.data.pick}, ${g4.px?.data.to})`);
+	h.check(JSON.stringify(g4.sw?.data.items) === '["cube","pyramid"]' && g4.sw.data.index === 1 && g4.sw.v === 2, `the Switcher gets its list and points at the old shape (${JSON.stringify(g4.sw?.data.items)}, index ${g4.sw?.data.index}, v ${g4.sw?.v})`);
+	h.check(g4.sw?.data.shape === 'pyramid', 'and keeps the old field (a step never drops data)');
+	const saved1 = await saveDoc();
+	await applyDoc(saved1);
+	await h.eventually(() => graph(p), (g) => g.length === 5, 'the upgraded file loads again');
+	const saved2 = await saveDoc();
+	h.check(JSON.stringify(saved1.graphs) === JSON.stringify(saved2.graphs), 'saving it again changes nothing (the steps ran once)');
+
+	// a 1.22 example file: its five Path Patrol nodes still hold waypoints (that step is not written yet), so they
+	// load unstamped and come back the same from a save, a load and a second save (the graph store keeps its
+	// own copy of each node since 20-save-shape, so the applied payload no longer shows the run-time `__graph` tag)
+	const aqBytes = Array.from(fs.readFileSync(path.join(__dirname, '../fixtures/scenes-1.22/aquarium.tpscene')));
+	const aq = await p.evaluate(async (arr) => {
+		const s = window.__tp.test.v1;
+		const doc = await s.sessions.readSessionZip(new Uint8Array(arr).buffer);
+		if (doc.physics) delete doc.physics.simOnLoad;
+		await s.sessions.applySession(doc, { backup: false });
+		const one = JSON.parse(JSON.stringify(s.sessions.buildSessionPayload('aq')));
+		await s.sessions.applySession(one, { backup: false });
+		const two = JSON.parse(JSON.stringify(s.sessions.buildSessionPayload('aq')));
+		const all = Object.values(one.graphs ?? {}).flatMap((g) => g.nodes ?? []);
+		return { patrols: all.filter((n) => n.type === 'pathpatrol').length, stamped: all.filter((n) => n.v !== undefined).length, same: (() => { const pick = (/** @type {any} */ d) => JSON.stringify(Object.values(d.graphs ?? {}).flatMap((g) => g.nodes ?? []).filter((n) => n.type === 'pathpatrol').sort((x, y) => (x.id < y.id ? -1 : 1))); const a = pick(one), b = pick(two); let i = 0; while (i < a.length && a[i] === b[i]) i++; window.__aqDiff = a === b ? '' : `at ${i}: ${a.slice(Math.max(0, i - 120), i + 120)} / ${b.slice(Math.max(0, i - 120), i + 120)}`; return a === b; })(), diff: window.__aqDiff };
+	}, aqBytes);
+	h.check(aq.patrols === 5 && aq.stamped === 0, `the 1.22 aquarium opens with its 5 Path Patrol nodes untouched (${aq.patrols}, ${aq.stamped} stamped)`);
+	h.check(aq.same, `and they are the same after save, load, save ${aq.diff}`);
+
 	// --- 5. the previous release opens the file this build saves ---------------------------------
 	console.log('\n=== 5. previous release ===');
 	if (!OLD) h.sectionNotRun('5 the previous release opens the newer file', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');

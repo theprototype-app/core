@@ -118,7 +118,9 @@ export function chatTools(all, profile, revealed = []) {
 	return [
 		...all.filter((t) => shown.has(nameOf(t))).map((t) => shortTool(t)),
 		helpTool(),
-		...all.filter((t) => extra.includes(nameOf(t))).map((t) => shortTool(t, 120, 0))
+		// in the order they were asked about: a new one lands at the END, so the list before it stays the same bytes
+		// (providers cache a request's start; a tool inserted mid-list would cost the whole list again)
+		...extra.map((n) => all.find((t) => nameOf(t) === n)).filter(Boolean).map((t) => shortTool(t, 120, 0))
 	];
 }
 

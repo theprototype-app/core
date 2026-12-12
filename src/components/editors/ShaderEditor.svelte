@@ -5,7 +5,7 @@
 	// 80a-fix4-ui O2: the panes' elements (an open pane's handle is not drawn; its menu moves to the pane's top band)
 	let paletteEl = $state(/** @type {HTMLElement | null} */ (null));
 	let propsEl = $state(/** @type {HTMLElement | null} */ (null));
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	// The Shader editor dock tab (plan SH3).
 	//
 	// SCOPE FOLLOWS THE SELECTION, exactly like the node editor's flow graphs: nothing
@@ -36,7 +36,7 @@
 	import '@xyflow/svelte/dist/style.css';
 	import '../../styles/flow.css';
 	import { selectedObjects, objectsGroup } from '../../stores/sceneStore';
-	import { shaderEditorClose, showToast, mobileUndockAllowed } from '../../stores/appStore.js';
+	import { shaderEditorClose, showToast } from '../../stores/appStore.js';
 	import ShaderCodePane from './ShaderCodePane.svelte';
 	import {
 		shaderGraphs,
@@ -68,19 +68,13 @@
 		postPresets
 	} from '$lib/postGraphs';
 	import {
-		setDockOccupant,
 		dockHeight,
-		visibleDockKey, dockShownKeys, dockPaneOf,
-		dockMinimized,
-		activateDock,
-		dockModeArm,
-		forgetDockTab
-	} from '$lib/bottomDock';
+		visibleDockKey, dockPaneOf,
+		dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
+	import { tabbable } from '$lib/windowTabs';
 	import DockTabs from '../DockTabs.svelte';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import Sheet from '../ui/Sheet.svelte';
@@ -560,152 +554,23 @@
 	// siblings and nothing has to know it is special.
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	const WIN_MIN = { minW: 380, minH: 280 };
-	const WIN_DEFAULT = { w: 720, h: 480 };
-	let winW = $state(720);
-	let winH = $state(480);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('shaderDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized. Fitted
-		// BEFORE the assignment so nothing reads $state during init.
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('shaderWinW') ?? '720') || 720,
-			parseInt(safeStorage.getItem('shaderWinH') ?? '480') || 480,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
-	}
-	// touch / limited-width: keep the editor docked (no room to float; undock hidden),
-	// unless the user opted into undocking on touch (Settings > Allow undocking)
-	if (
-		typeof window !== 'undefined' &&
-		window.matchMedia?.('(pointer: coarse)').matches &&
-		!get(mobileUndockAllowed)
-	)
-		docked = true;
-
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'shader', 720, 480);
-			docked = !!(stored.docked || (window.matchMedia?.('(pointer: coarse)').matches && !get(mobileUndockAllowed)));
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('shaderDocked', String(v));
-		if (v) activateDock('shader'); // re-docking makes it the visible tab
-		else forgetDockTab('shader'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu and its
-	// drag-a-tab-out both ask through it, and `docked` above is read from localStorage
-	// exactly ONCE at mount, so writing that flag from outside is inert; `setDocked`
-	// owns the mode and is what has to run. Cleared as it is acted on. THIS is the seam
-	// that makes "Undock" reach this view at all — the row was withheld until now
-	// precisely because there was nothing here to consume the ask.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'shader') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			shaderEditorClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'shader',
+		popped,
+		size: { w: 720, h: 480 },
+		min: { minW: 380, minH: 280 },
+		coarseDocks: true,
+		open: () => !$shaderEditorClose,
+		show: () => shaderEditorClose.set(false)
 	});
-
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('shader')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-
-	// dock presence — `docked` is part of the question now: a floating Shader editor is
-	// open and is NOT a dock tab, and reporting it as one leaves a phantom in the strip.
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('shader', !$shaderEditorClose && docked, $dockHeight);
-		return () => setDockOccupant('shader', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('shader'));
-
-	// W6: the top-edge dock resize, which this panel ALONE never had — its six siblings
-	// have carried it since the dock existed, so the shared height silently froze
-	// whenever the Shader editor was the tab on screen. Same handlers, same shared
-	// `dockHeight`, same clamp (FlowCode is the reference), so the seven behave
-	// identically. It now pairs with a corner grip in the floating mode, exactly as the
-	// siblings do — the top edge sizes the shared dock, the corner sizes this window.
-	const clampH = (/** @type {number} */ h) =>
-		Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) {
-		resizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-	}
-	function doResize(/** @type {any} */ e) {
-		if (resizing) dockHeight.update((h) => clampH(h - e.movementY));
-	}
-	function endResize(/** @type {any} */ e) {
-		if (resizing) {
-			resizing = false;
-			e.currentTarget.releasePointerCapture?.(e.pointerId);
-		}
-	}
-	function startWinResize(/** @type {any} */ e) {
-		winResizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-		e.stopPropagation();
-	}
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('shader', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('shaderWinW', String(winW));
-		safeStorage.setItem('shaderWinH', String(winH));
-	}
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('shader', winW, winH);
-		saveWinSize();
-	}
-	// 18-B: a window bigger than the screen can never be shrunk again, so re-fit on
-	// every viewport change rather than only at load
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('shader', winW, winH);
-	}
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const resizing = $derived(win.resizing);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 </script>
 
 <svelte:window onresize={fitToViewport} />

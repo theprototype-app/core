@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { arrowNav } from '$lib/arrowNav.js'; // menu-fade-2: Up / Down walk every row, the pinned ones too
@@ -551,7 +553,7 @@
 <SaveOptionsModal />
 <!-- 56 C13: the "Save which libraries?" dialog, mounted only while it is open (lazy chunk) -->
 {#if $saveManyDialog}
-	{#await import('./dialogs/SaveManyDialog.svelte') then m}<m.default />{/await}
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./dialogs/SaveManyDialog.svelte')} />
 {/if}
 <!-- showhide-v8 §6: the burger's Windows ▸ and Save as… menus, at the root for the same backdrop-filter reason -->
 {#if windowsMenu}<ContextMenu x={windowsMenu.x} y={windowsMenu.y} items={windowsItems()} sizeKey="burger-windows" onclose={() => (windowsMenu = null)} />{/if}

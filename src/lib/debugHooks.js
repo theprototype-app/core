@@ -265,6 +265,8 @@ export const DEBUG_HOOKS = [
 	['viewModeCtl', () => import('./viewMode')],
 	['inputRuntime', () => import('./inputRuntime')],
 	['shortcutsRegistry', () => import('./shortcuts')],
+	// 2.0 train 1: the lock suites load the lazy game modules (TEMP-19) before they take inventory
+	['gameModules', () => import('./gameModules')],
 	// 103 H4/H5/H10: the fly prefs and the start-at-once engine (modalTransformState)
 	['flyPrefs', () => import('./flyPrefs')],
 	['modalTransform', () => import('./modalTransform')],
@@ -362,6 +364,9 @@ export const DEBUG_HOOKS = [
 	['packs', () => import('./packs')],
 	['customNodes', () => import('./customNodes')],
 	['convertToCode', () => import('./convertToCode')],
+	['nodeVersions', () => import('./nodes/nodeVersions')],
+	['formatUpgrades', () => import('./format/upgrades.js')],
+	['sceneFields', () => import('./format/sceneFields.js')],
 	['nodesHandler', () => import('./nodesHandler')],
 	['nodeCatalog', () => import('./nodeCatalog')],
 	['objectMenu', () => import('./objectMenu')],
@@ -803,6 +808,8 @@ export const DEBUG_HOOKS = [
 	['kitInstancing', () => import('./kitInstancing')],
 	['scriptSockets', () => import('./scriptSockets')],
 	['scriptLint', () => import('./scriptLint')],
+	// LIB-01 (c): the session seed scene code rolls from (sessionSeedState, forgetSessionSeed)
+	['sessionSeed', () => import('./sessionSeed')],
 	['codeWorkspace', () => import('./codeWorkspace')],
 	// 50 Y1/Y2: the shared code/text buffers
 	['sharedText', () => import('./sharedText')],

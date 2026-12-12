@@ -152,7 +152,7 @@
 						<span class="nodrag nopan flex items-center gap-1.5">
 							<input
 								type="checkbox"
-								checked={!!(data[param.key] ?? ('legacy' in param ? param.legacy : dflt(param.key, data)))}
+								checked={!!(data[param.key] ?? dflt(param.key, data))}
 								on:change={(e) => setNodeData(id, { [param.key]: e.currentTarget.checked })}
 							/>
 						</span>

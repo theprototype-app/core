@@ -86,7 +86,7 @@ h.run(async () => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.trackpadNav.panEnabled.set(true);
 		localStorage.removeItem('flag:ai-allow-all');
 		localStorage.removeItem('show:all-rows');
@@ -98,7 +98,7 @@ h.run(async () => {
 	const show = catalog.connector.tools.find((t) => t.name === 'show');
 	// 857 follow-up: the listing does not name it (the flag is off as shipped); the tab's preference list does, while it is on
 	// (1.94 union: the preference clause is 1.93's tier wording, 'name + value changes it if its tier allows')
-	h.check(/name \+ value changes it if its tier allows; publish = /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''), 'show\'s listing does not name the flagged `all` under preference');
+	h.check(/name \+ value changes it if its tier allows\) \| publish /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''), 'show\'s listing does not name the flagged `all` under preference');
 	const listOff = (await call('show', { action: 'preference' })).result;
 	h.check(/^Change one: /.test(listOff?.note ?? '') && !/"all"/.test(JSON.stringify(listOff ?? {})), 'flag off: the preference list says no word of `all`: ' + String(listOff?.note).slice(0, 120));
 	h.check(!catalog.connector.tools.some((t) => /allow/i.test(t.name)), 'no new tool name');
@@ -177,7 +177,7 @@ h.run(async () => {
 	const ask7 = await call('show', pref('all'));
 	await press('This session');
 	await call('show', pref(undefined, undefined, { confirmId: res(ask7).confirmId, wait: 10 }));
-	const free7 = await call('show', pref('gizmo_style', 'auto'));
+	const free7 = await call('show', pref('gizmo_style', 'all_in_one'));
 	h.check(res(free7).needsConfirm === undefined, `granted again (${short(free7)})`);
 	await page.locator('#connect-claude-switch').dispatchEvent('click');
 	await h.eventually(() => connectorPhase(A), (ph) => ph !== 'connected' && ph !== 'reconnecting', 'switched off', 15000);

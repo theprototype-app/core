@@ -73,11 +73,16 @@ h.run(async () => {
 	const unk = await show({ action: 'panel', name: 'Animations timeline' });
 	h.check(/no panel "Animations timeline": nothing was opened/.test(errOf(unk)) && /Animation, Timeline/.test(errOf(unk)) && /settings \(Settings/.test(errOf(unk)), `an unknown name errors with the valid names and the block list (${errOf(unk).slice(0, 200)})`);
 	h.check((await panels()).panels.filter((p) => p.open).map((p) => p.id).join() === openBefore, 'and nothing opened');
-	for (const [name, reason] of [['Settings', 'settings'], ['Profile', 'sign-in and account'], ['Publish', 'publishing'], ['Export', 'publishing'], ['Generate 3D', 'connected apps']]) {
+	for (const [name, reason] of [['Settings', 'settings'], ['Profile', 'sign-in and account'], ['Generate 3D', 'connected apps']]) {
 		const r = await show({ action: 'panel', name });
 		h.check(new RegExp('not something show opens \\(' + reason + '\\)').test(errOf(r)), `"${name}" is refused: ${reason} (${errOf(r).slice(0, 120)})`);
 	}
-	h.check(/publishing and export stay refused/.test(errOf(await show({ action: 'panel', name: 'Export' }))), 'the publishing refusal says it stays refused');
+	// 2.0 EDIT-07: Publish / Export is a prepare-only window now. This app has no Publish tab, so the one prepared
+	// Publish path says so and opens nothing (with a tab: connector-publish-102b and connector-windows-20)
+	for (const name of ['Publish', 'Export']) {
+		const r = await show({ action: 'panel', name });
+		h.check(/this app has no publishing/.test(errOf(r)) && (await P('publish'))?.open !== true, `"${name}" without a Publish tab: said so, nothing opened (${errOf(r).slice(0, 120)})`);
+	}
 	const notSub = await show({ action: 'panel', name: 'Explorer settings' });
 	h.check(/^no panel "Explorer settings"/.test(errOf(notSub)), `no substring block: "Explorer settings" is unknown, not refused (${errOf(notSub).slice(0, 80)})`);
 	await reset();

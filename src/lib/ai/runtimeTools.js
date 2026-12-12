@@ -71,7 +71,7 @@ function typeInfo() {
 		// 102b-papercuts: the per-frame effects that act only through an Object Selector (or their own graph's object)
 		/** @param {string} t */
 		const isObjectEffect = (t) => cat.animationTypes.includes(t) || !!sdk.moduleEffects[t] || t === 'script' || t === 'customnode';
-		return { isSource, isAction, inputsOf, isObjectEffect, edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
+		return { isSource, isAction, inputsOf, isObjectEffect, knownType: (/** @type {string} */ t) => !!cat.findNodeSpec(t), edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
 	});
 	return typeInfoP;
 }

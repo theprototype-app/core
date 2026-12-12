@@ -106,21 +106,28 @@ h.run(async () => {
 	await A.page.waitForTimeout(500);
 	let s = await lightInfo(A.page, 'Spot');
 	h.check(!!s, 'premise: a spot exists');
-	// (a) a 1.8.0 object arriving with the key (session/prefab/.tpscene/old peer): the
-	//     helper sync migrates it on the next objectsGroup poke
-	await A.page.evaluate((uuid) => {
+	// (a) 2.0: a FILE with the key is upgraded once where it is opened (format/sceneSteps.js step U03; suite
+	//     scene-steps opens one). Here: the scene this build saves for a spot with the key holds a rotation and no key.
+	const saved = await A.page.evaluate(async (uuid) => {
+		const t = window.__tp.test.v1;
 		let g;
-		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		t.objectsGroup.subscribe((x) => (g = x))();
 		const l = g.getObjectByProperty('uuid', uuid);
 		l.position.set(2, 3, 2);
 		l.rotation.set(0, 0, 0);
-		l.userData.spotTarget = [2, 0, -2];
-		window.__tp.test.v1.objectsGroup.update((v) => v);
+		l.updateMatrix();
+		const row = l.toJSON();
+		row.object.userData = { ...row.object.userData, spotTarget: [2, 0, -2] };
+		const opened = t.formatUpgrades.upgradePayload({ objects: [row] }).objects[0].object;
+		t.objectsGroup.update((v) => v);
+		return { key: 'spotTarget' in (opened.userData ?? {}), matrix: opened.matrix };
 	}, s.uuid);
 	await A.page.waitForTimeout(600);
 	s = await lightInfo(A.page, 'Spot');
-	h.check(s.spotTarget === null, 'userData.spotTarget is gone after the migration');
-	h.check(Math.abs(dot(s.forward, norm(sub([2, 0, -2], s.pos))) - 1) < 1e-3, `...and the spot aims where the old point was (${fmt(s.forward)})`);
+	h.check(saved.key === false, 'userData.spotTarget is gone after the upgrade step');
+	// the light's -Z (the third column of its matrix, negated) points where the old point was
+	const aimed = norm([-saved.matrix[8], -saved.matrix[9], -saved.matrix[10]]);
+	h.check(Math.abs(dot(aimed, norm(sub([2, 0, -2], s.pos))) - 1) < 1e-3, `...and the spot aims where the old point was (${fmt(aimed)})`);
 	// (b) an OLD peer's `lighttarget` message lands as the same one-shot lookAt
 	// 232a2bb6 (80a K3): `lighttarget` is lock-gated on the receiving side, and A still holds the Spot it
 	// created (selected = locked), so B's edit would be rejected by design. A lets go first.

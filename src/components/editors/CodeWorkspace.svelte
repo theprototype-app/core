@@ -1,7 +1,7 @@
 <script>
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { behavioursModule } from '$lib/behaviours/load.js'; // 102-boot-diet
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	// 36-code (plan 75.2) — THE CODE WORKSPACE: a notebook of sources, docked as the bottom
 	// dock's `code` tab or floating (FlowCode's shell). Every tab buffers its text; Ctrl+S
 	// saves — re-validates, writes, and hot-reloads the node(s) the tab feeds. The verbs and the
@@ -76,11 +76,10 @@
 	import { explorerItems, revealItem } from '$lib/explorer';
 	import { scriptInputs, scriptOutputs, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
 	import { setScriptSockets, upgradeScriptToV2 } from '$lib/scriptSockets';
-	import { lintScript } from '$lib/scriptLint';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack, raiseWindow } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { dockHeight, visibleDockKey, dockPaneOf, dockMinimized, activateDock } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { keyOf } from '$lib/keyOf';
@@ -106,56 +105,29 @@
 		void popOutCode();
 	}
 
-	let docked = $state(true);
-	let winW = $state(900);
-	let winH = $state(500);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('codeDocked') !== 'false';
-		winW = parseInt(safeStorage.getItem('codeWinW') ?? '900') || 900;
-		winH = parseInt(safeStorage.getItem('codeWinH') ?? '500') || 500;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'code', 900, 500);
-			docked = !!(stored.docked);
-			winW = stored.w;
-			winH = stored.h;
-		})
-	);
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'code',
+		popped,
+		size: { w: 900, h: 500 },
+		min: { minW: 360, minH: 260 },
+		clamp: 'fixed',
+		poppedFloats: false,
+		open: () => true,
+		show: () => codeWorkspaceClose.set(false)
+	});
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize } = win;
 
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('codeDocked', String(v));
-		if (v) activateDock('code');
-		else forgetDockTab('code');
-	}
-	// the shared dock-mode arm (tab strip menu, drag a tab out, the "+" menu)
-	$effect(() => {
-		const arm = $dockModeArm;
-		if (popped || !arm || arm.key !== 'code') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			codeWorkspaceClose.set(false);
-		});
-	});
-	$effect(() => {
-		if (popped) return;
-		setDockOccupant('code', docked, $dockHeight);
-		return () => setDockOccupant('code', false);
-	});
-	const dockVisible = $derived($dockShownKeys.includes('code'));
 	// a repeat open RAISES (the previewRaise shape): a docked view becomes the dock tab
 	$effect(() => {
 		if (!$codeWorkspaceRaise) return;
 		untrack(() => (popped ? hostDoc().defaultView?.focus() : docked ? activateDock('code') : raiseWindow('code')));
 	});
-
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('code')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
 
 	// ------------------------------------------------------------- the active tab
 
@@ -239,7 +211,13 @@
 		{ kind: /** @type {'inputs'} */ ('inputs'), list: sInputs ?? [], types: SCRIPT_INPUT_TYPES },
 		{ kind: /** @type {'outputs'} */ ('outputs'), list: sOutputs, types: SCRIPT_OUTPUT_TYPES }
 	]);
-	const advice = $derived(sNode && !sV2 && active ? lintScript(active.code) : []);
+	// The lint is ADVICE for every Script (LIB-01 (d): the compile no longer refuses on it). It carries acorn, so
+	// it loads when a Script tab is first shown, not with the workspace (which every editor loads).
+	let lintScript = $state(/** @type {null | ((code: string) => {line: number, message: string}[])} */ (null));
+	$effect(() => {
+		if (sNode && !lintScript) void import('$lib/scriptLint').then((m) => (lintScript = m.lintScript));
+	});
+	const advice = $derived(sNode && active && lintScript ? lintScript(active.code) : []);
 	/** @param {'inputs' | 'outputs'} kind @param {any[]} list */
 	function writeSockets(kind, list) {
 		if (socketNode) setScriptSockets(socketNode.node.id, { [kind]: list }, socketNode.graphId);
@@ -539,28 +517,6 @@
 	}
 	/** @param {any} tab */
 	const badOf = (tab) => problemsOf(tab, $scriptErrors, $scriptFileErrors, $flowGraphs).length > 0;
-
-	// resize: docked = shared dock height; floating = corner grip
-	const clampH = (/** @type {number} */ h) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = false;
-	let winResizing = false;
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winW = Math.min(Math.max(360, (myGroup ? myGroup.rect.width : winW) + e.movementX), window.innerWidth - 8);
-		winH = Math.min(Math.max(260, (myGroup ? myGroup.rect.height : winH) + e.movementY), window.innerHeight);
-		resizeGroup('code', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		safeStorage.setItem('codeWinW', String(winW));
-		safeStorage.setItem('codeWinH', String(winH));
-	}
 </script>
 
 {#snippet strip()}

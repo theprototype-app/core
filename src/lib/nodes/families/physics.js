@@ -4,6 +4,7 @@
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import * as shared from '../evalShared.js';
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -15,10 +16,11 @@ export default {
 		// PFX-C: fires when the physics sim lands this object on the ground /
 		// another object (initiator-detected, replicated trigger stamp).
 		// fix-batch-1 #14: from ANY side by default; a node saved before `direction`
-		// existed reads 'down' (`legacy`), so old scenes fire exactly as they did
+		// existed is written 'down' when its file is opened (its v1 step), so old scenes fire as they did
 		{
 			type: 'onimpact',
 			label: 'On Impact',
+			...CORE_NODE_VERSIONS.onimpact,
 			defaults: { pulse: 0.3, minStrength: 1, direction: 'any' },
 			params: [
 				{ key: 'minStrength', kind: 'range', min: 0, max: 10, step: 0.1 },
@@ -26,7 +28,6 @@ export default {
 					key: 'direction',
 					kind: 'select',
 					options: ['any', 'down'],
-					legacy: 'down',
 					doc: 'any = a hit from any side (speed along the contact); down = landings only'
 				}
 			],
@@ -53,8 +54,9 @@ export default {
 		{
 			type: 'onenter',
 			label: 'On Enter',
-			defaults: { pulse: 0.3 },
-			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], legacy: 'any', doc: 'any = objects and the player; player = only a player walking in; objects = only bodies' }],
+			...CORE_NODE_VERSIONS.onenter,
+			defaults: { pulse: 0.3, who: 'any' },
+			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], doc: 'any = objects and the player; player = only a player walking in; objects = only bodies' }],
 			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
 			// CL-C sensor edges; 36 X6: the contact card
 			flags: ['needsPhysics'],
@@ -64,8 +66,9 @@ export default {
 		{
 			type: 'onexit',
 			label: 'On Exit',
-			defaults: { pulse: 0.3 },
-			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], legacy: 'any', doc: 'any = objects and the player; player = only a player walking out; objects = only bodies' }],
+			...CORE_NODE_VERSIONS.onexit,
+			defaults: { pulse: 0.3, who: 'any' },
+			params: [{ key: 'who', kind: 'select', options: ['any', 'player', 'objects'], doc: 'any = objects and the player; player = only a player walking out; objects = only bodies' }],
 			// CL-C: sensor overlap edges
 			sockets: { out: 'event', in: { filter: 'object' }, outHandles: { other: 'object' } },
 			flags: ['needsPhysics'],

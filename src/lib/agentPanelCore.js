@@ -574,7 +574,7 @@ export function tppanelFileName(title) {
 	return base + TPPANEL_EXT;
 }
 
-/** "Panel by Claude on deck-pc" @param {{agentName?: string, machine?: string}} p */
+/** "Panel by Claude on my-laptop" @param {{agentName?: string, machine?: string}} p */
 export function ownershipLabel(p) {
 	const who = String(p.agentName || 'an AI agent');
 	return 'Panel by ' + who + (p.machine ? ' on ' + p.machine : '');

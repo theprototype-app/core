@@ -33,7 +33,7 @@ export const TRIMESH_MAX_TRIS = 20000;
 // roll, ramps slide) instead of the universal box. Deterministic across peers:
 // derives only from replicated object data.
 /** @type {Record<string, string>} */
-const INFERRED_KINDS = {
+export const INFERRED_KINDS = {
 	Sphere: 'sphere',
 	Cylinder: 'cylinder',
 	Capsule: 'capsule',
@@ -59,32 +59,22 @@ const INFERRED_KINDS = {
 	Window: 'box'
 };
 /** kinds a userData.colliderHint stamp may request (never custom/object) */
-const HINT_KINDS = new Set(['box', 'sphere', 'capsule', 'cylinder', 'cone', 'hull', 'trimesh']);
-/** the baked building blocks — identified by replicated NAME in legacy scenes */
-const BLOCK_NAMES = new Set(['Wedge', 'Stairs', 'Arch', 'Corner']);
-/** 36 X2/A6: the CONCAVE blocks — a hull seals the arch opening and fills the
- * corner's inside, so they infer the exact mesh. Matched by NAME as well as by
- * hint, because scenes saved since 15-A3 carry the old 'hull' hint on them. A
- * DYNAMIC one still gets its hull: colliderSpecOf downgrades trimesh for it. */
-const CONCAVE_BLOCKS = new Set(['Arch', 'Corner']);
-
+export const HINT_KINDS = new Set(['box', 'sphere', 'capsule', 'cylinder', 'cone', 'hull', 'trimesh']);
 /**
  * The inferred default collider kind for an object, or null when there is
  * nothing to infer (caller falls back to 'box'). Signals, in order:
  * `userData.colliderHint` (stamped at creation for the building blocks, rides
- * toJSON/GLTF extras), `userData.geometryParams.gtype` (stock primitives),
- * and the block NAME for legacy scenes (created before the hint stamp — the
- * module-KIND-from-NAME precedent; a renamed legacy block reverts to box).
+ * toJSON/GLTF extras) and `userData.geometryParams.gtype` (stock primitives).
+ * The object's NAME is never asked: a scene from before the hint gets it stamped
+ * once when it is opened (format/sceneSteps.js, step U06), so a rename changes no collider.
  * @param {any} object @returns {string | null}
  */
 export function inferredColliderKind(object) {
 	if (!object) return null;
-	if (CONCAVE_BLOCKS.has(object.name) && object.userData?.colliderHint === 'hull') return 'trimesh';
 	const hint = object.userData?.colliderHint;
 	if (typeof hint === 'string' && HINT_KINDS.has(hint)) return hint;
 	const gtype = object.userData?.geometryParams?.gtype;
 	if (gtype && INFERRED_KINDS[gtype]) return INFERRED_KINDS[gtype];
-	if (BLOCK_NAMES.has(object.name)) return CONCAVE_BLOCKS.has(object.name) ? 'trimesh' : 'hull';
 	return null;
 }
 

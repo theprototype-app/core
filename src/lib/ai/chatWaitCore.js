@@ -171,6 +171,8 @@ export function rateWaitMs(retryAfter, attempt, now = Date.now()) {
  * @typedef {object} ReplyStats what one prompt cost, kept on its last row
  * @property {string} provider the provider's own label
  * @property {string} model
+ * @property {number} [cachedTokens] of inTokens, what the provider read from its cache (billed at a fraction)
+ * @property {number} [cacheWriteTokens] of inTokens, what the provider stored for the next request
  * @property {number|null} inTokens summed over the prompt's requests (null = the server reported no usage)
  * @property {number|null} outTokens
  * @property {number|null} firstMs prompt sent -> the first byte of the first reply
@@ -222,6 +224,34 @@ export function addUsage(stats, usage) {
 	const o = Number(usage.completion_tokens ?? usage.output_tokens);
 	if (Number.isFinite(i)) stats.inTokens = (stats.inTokens ?? 0) + i;
 	if (Number.isFinite(o)) stats.outTokens = (stats.outTokens ?? 0) + o;
+	// 2.0 prompt-cache: the part of the input the provider read from its cache (OpenAI, Gemini and routers name it
+	// prompt_tokens_details.cached_tokens; anthropicWire.usageOf writes the same shape)
+	const c = Number(usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens);
+	if (Number.isFinite(c) && c > 0) stats.cachedTokens = (stats.cachedTokens ?? 0) + c;
+	const w = Number(usage.prompt_tokens_details?.cache_write_tokens);
+	if (Number.isFinite(w) && w > 0) stats.cacheWriteTokens = (stats.cacheWriteTokens ?? 0) + w;
+}
+
+/** the transcript's cap, and what a cut leaves: a cut moves the start of what the provider cached, so it is made
+ * once every (MAX - KEEP) messages, not on every prompt */
+export const TRANSCRIPT_MAX = 40;
+export const TRANSCRIPT_KEEP = 28;
+
+/**
+ * 2.0 prompt-cache: the system message + the newest turns. Under the cap nothing moves (the provider's cached
+ * prefix stays good); over it the oldest turns go in ONE step, down to `keep`, and the kept part starts at a
+ * person's message when one is near (never in the middle of a tool exchange).
+ * @param {any[]} history system message first @param {number} [max] @param {number} [keep] @returns {any[]}
+ */
+export function trimTranscript(history, max = TRANSCRIPT_MAX, keep = TRANSCRIPT_KEEP) {
+	if (history.length <= max) return history;
+	let from = history.length - (keep - 1);
+	for (let i = from; i < history.length - 1 && i < from + 8; i++)
+		if (history[i]?.role === 'user') {
+			from = i;
+			break;
+		}
+	return [history[0], ...history.slice(from)];
 }
 
 /** 1234 -> "1,234" without Intl (one spelling on every device) @param {number} n */
@@ -237,7 +267,14 @@ export function statsLine(s) {
 	if (!s) return '';
 	const parts = [s.model ? s.provider + ' · ' + s.model : s.provider];
 	if (s.inTokens !== null || s.outTokens !== null)
-		parts.push(thousands(s.inTokens ?? 0) + ' in / ' + thousands(s.outTokens ?? 0) + ' out tokens');
+		parts.push(
+			thousands(s.inTokens ?? 0) +
+				' in' +
+				(s.cachedTokens ? ' (' + thousands(s.cachedTokens) + ' from cache)' : '') +
+				' / ' +
+				thousands(s.outTokens ?? 0) +
+				' out tokens'
+		);
 	if (s.firstMs !== null) parts.push('first reply ' + seconds(s.firstMs));
 	parts.push('total ' + seconds(s.totalMs));
 	if (s.toolCalls) parts.push(s.toolCalls + (s.toolCalls === 1 ? ' tool call' : ' tool calls'));

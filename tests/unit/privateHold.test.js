@@ -1,6 +1,7 @@
 // A privately opened scene: its custom node definitions and AI activity lines stay on this machine
 // while it is open that way and after the person is back in the session, until that scene is shared.
 // Counterfactual for each group is stated in its name: remove the entry / the hold and the row is red.
+import { wireSet } from '$lib/wire/registry.js';
 import { describe, test, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
@@ -11,7 +12,6 @@ import { agentLog, publishAgentEntry, sendAgentLogTo, shareHeldAgentLines } from
 import { setPrivateSceneProbe, isNodeDefHeld, isAgentLineHeld, takeHeldNodeDefs, takeHeldAgentLines } from '../../src/lib/privateHold.js';
 
 const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
 
 const def = (/** @type {string} */ id) => ({ id, name: 'N ' + id, params: [], code: 'object.position.y = 1;' });
 const line = (/** @type {string} */ id) => ({ id, peer: 'me', name: 'App (connector)', tool: 'create_objects', text: 'Added ' + id, uuids: [], at: 1, ok: true, undoable: false });
@@ -39,10 +39,10 @@ beforeEach(() => {
 });
 
 describe('the four types are held while a scene is open privately', () => {
-	const held = scenesSrc.slice(scenesSrc.indexOf('export const HELD_WHILE_PRIVATE'));
-	const list = held.slice(held.indexOf('['), held.indexOf(']') + 1);
+	const list = wireSet('heldPrivate');
 	test.each(['nodedef', 'nodedefs', 'nodedefdelete', 'agentlog'])('%s is in the held set', (type) => {
-		expect(JSON.parse(list.replaceAll("'", '"'))).toContain(type);
+		expect(list.has(type)).toBe(true);
+		expect(list.size).toBe(4);
 	});
 	test('withholdFrom refuses a held type for every peer while private', () => {
 		const body = peerSrc.slice(peerSrc.indexOf('\twithholdFrom(peerId, payload) {'));

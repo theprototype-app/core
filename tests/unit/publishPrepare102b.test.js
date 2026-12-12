@@ -181,9 +181,15 @@ describe('102b show {action: publish}', () => {
 		expect(get(S.publishExportOpen)).toBe(false);
 	});
 
-	it('the generic panel open of Publish / Export stays on the deny-list', () => {
-		expect(deniedPanel('Publish')).toBe(true);
-		expect(deniedPanel('Publish / Export')).toBe(true);
+	it('a panel open of Publish / Export is the SAME prepared path, never a second way in (2.0 EDIT-07)', () => {
+		// the name is a prepare-only panel now; show {action: "panel"} hands its open to publishAction (the stamped draft,
+		// the press hold, publishNotNow), and the only other open (Back putting a closed form back) holds the buttons too
+		expect(deniedPanel('Publish')).toBe(false);
+		const tool = fs.readFileSync('src/lib/ai/showTool.js', 'utf8');
+		expect(tool).toMatch(/id === 'publish' && opening[\s\S]{0,260}publishNotNow\(\{\}, pctx\)[\s\S]{0,120}publishAction\(\{\}, pctx\)/);
+		const panels = fs.readFileSync('src/lib/ai/panels.js', 'utf8');
+		expect(panels).toMatch(/publish: async \(\) => \{[\s\S]{0,200}publishPressHold\.set\(Date\.now\(\) \+ m\.PUBLISH_PRESS_HOLD_MS\);\s*m\.openPublishExport\(\)/);
+		expect(panels).toMatch(/if \(p\.tier !== 'prepare'\) return dlg\.open\(\);[\s\S]{0,80}holdPresses\(\);/); // #1080: the hold starts before the window is on screen
 	});
 });
 

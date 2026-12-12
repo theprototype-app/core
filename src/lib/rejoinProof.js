@@ -9,13 +9,15 @@
 // the guest stops and says so. The secret never leaves memory, sessionStorage and the one link it is
 // for (no log, toast, URL, diagnostics or trace).
 
+import { wireSet } from './wire/registry.js';
+
 /** bytes of a per-guest secret and of a challenge nonce */
 export const SECRET_BYTES = 32;
 export const NONCE_BYTES = 16;
 /** how long a relink may take to prove itself once its link is open */
 export const PROOF_MS = 20000;
 /** the message types of the exchange; nothing else crosses a link that has not proven itself */
-export const PROOF_TYPES = new Set(['rjc', 'rjp', 'rjs']);
+export const PROOF_TYPES = wireSet('rejoinProof');
 /** the two that are the exchange itself (read at the receive head, before any gate) */
 export const EXCHANGE_TYPES = new Set(['rjc', 'rjp']);
 

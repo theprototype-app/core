@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+	import Lazy from '../shared/Lazy.svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2
 	// 36 B14: the sections REGISTER into the sidebar (settingsNav); the two components keep
@@ -60,7 +62,6 @@
 	import AssistantViewSettings from './settings/AssistantViewSettings.svelte'; // 104 C2
 	import { connectorProvider, settingsSlots } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
-	import VRSettingsSection from './settings/VRSettingsSection.svelte'; // the whole VR page
 	// 89 I2: the AI page (+ its provider forms; was Tools & connections). 102-boot-diet-3: a lazy chunk (AiSettings,
 	// ToolsHub, Connected apps, speech input; ~6 KB gz), loaded ONCE when Settings first opens or the page / a search
 	// mounts it. The filter's MutationObserver and the anchor reveal's wait already take bodies that arrive late.
@@ -69,7 +70,7 @@
 	let ConnectedAppsLink: any = null;
 	let aiSettingsLoading: Promise<unknown> | null = null;
 	function loadAiSettings() {
-		aiSettingsLoading ??= Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')]).then(
+		aiSettingsLoading ??= (import.meta.env.SSR ? notOnServer() : Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')])).then(
 			([m, link]) => ((AiSettings = m.default), (ConnectedAppsLink = link.default)),
 			(err) => {
 				aiSettingsLoading = null; // the next open retries (a failure must not latch)
@@ -621,7 +622,7 @@
 					{#snippet header()}Accessibility{/snippet}
 					<AccessibilitySettings />
 					<!-- 77: captions from speech + live captions (a lazy chunk: the page loads with this section) -->
-					{#await import('./settings/CaptionSettings.svelte') then CaptionSettings}<CaptionSettings.default />{/await}
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./settings/CaptionSettings.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={controlsExpanded}>
 					{#snippet header()}Controls{/snippet}
@@ -646,7 +647,7 @@
 				</AccordionItem>
 				<AccordionItem bind:open={vrExpanded}>
 					{#snippet header()}VR{/snippet}
-					<VRSettingsSection />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./settings/VRSettingsSection.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={aiExpanded}>
 					{#snippet header()}AI{/snippet}

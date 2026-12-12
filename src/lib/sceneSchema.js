@@ -28,6 +28,7 @@
 // a wrong kind must not reach its reader. See OPEN-CORE.md "Object schema".
 
 import { dropStaleEdgesJson } from './meshTopology.js';
+import { cleanDefinitionV } from './nodes/nodeVersions.js';
 import { guardObjectJson, guardMaterialSet, guardGltfElement, gltfJsonOf, measureObjectJson, isStandardMaterial, fallbackMaterial, STANDARD_MATERIAL_TYPES, isEmbeddedUrl, MAX_NODES, MAX_NUMBERS, MAX_GENERATED_VERTICES } from './loadGuardCore.js';
 
 /** @typedef {{path: string, reason: string}} Dropped */
@@ -819,12 +820,12 @@ function nodeDefParam(p) {
 /**
  * Check a saved / received list of custom node definitions: keep each whole entry (unknown params and
  * oversized code are dropped with a row), drop the rest. A second entry with an id seen before is dropped.
- * @param {any} list @returns {{ defs: {id: string, name: string, params: any[], code: string}[], dropped: Dropped[] }}
+ * @param {any} list @returns {{ defs: {id: string, name: string, params: any[], code: string, v?: number}[], dropped: Dropped[] }}
  */
 export function normalizeNodeDefs(list) {
 	/** @type {Dropped[]} */
 	const dropped = [];
-	/** @type {{id: string, name: string, params: any[], code: string}[]} */
+	/** @type {{id: string, name: string, params: any[], code: string, v?: number}[]} */
 	const defs = [];
 	if (!Array.isArray(list)) return { defs, dropped: list === undefined || list === null ? [] : [{ path: 'nodeDefs', reason: 'not a list' }] };
 	const seen = new Set();
@@ -841,7 +842,9 @@ export function normalizeNodeDefs(list) {
 			if (ok) params.push(ok);
 			else dropped.push({ path: at + '.params[' + j + ']', reason: 'not a range / select param' });
 		}
-		defs.push({ id: def.id, name: typeof def.name === 'string' && def.name.trim() ? def.name.slice(0, MAX_NAME) : 'Custom node', params, code: def.code });
+		// FORM-23: the definition's own version (absent = 1, so a file without one is byte-unchanged)
+		const v = cleanDefinitionV(def.v);
+		defs.push({ id: def.id, name: typeof def.name === 'string' && def.name.trim() ? def.name.slice(0, MAX_NAME) : 'Custom node', params, code: def.code, ...(v ? { v } : {}) });
 	});
 	return { defs, dropped };
 }

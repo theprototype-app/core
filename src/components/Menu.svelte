@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+	import Lazy from './shared/Lazy.svelte';
 	import Chat from './menu/chat/Chat.svelte';
 	import AiAssistant from './menu/AiAssistant.svelte';
 	import MeshJobsCard from './menu/MeshJobsCard.svelte';
@@ -57,7 +59,7 @@
 	let menuModalsPending: Promise<any> | null = null;
 	function loadMenuModals(): Promise<any> {
 		if (MenuModals) return Promise.resolve(MenuModals);
-		menuModalsPending ??= import('./menu/dialogs/MenuModals.svelte').then(
+		menuModalsPending ??= (import.meta.env.SSR ? notOnServer() : import('./menu/dialogs/MenuModals.svelte')).then(
 			(m) => (MenuModals = m.default),
 			(err) => {
 				menuModalsPending = null;
@@ -98,7 +100,7 @@
 	import WindowMenu from './menu/WindowMenu.svelte';
 	import ChromeButtonMenu from './menu/ChromeButtonMenu.svelte'; // panel-gestures item 5
 	import VoiceChat from './menu/VoiceChat.svelte';
-	import AnnotationPopover from './menu/AnnotationPopover.svelte';
+	import { activeAnnotation } from '$lib/annotationsHandler'; // 2.0 EDIT-09: the popover loads the first time a note opens
 	import AnnotationMarkers from './menu/AnnotationMarkers.svelte';
 	import MeasureLabels from './menu/MeasureLabels.svelte'; // 47 M1
 	import KnifeOverlay from './menu/KnifeOverlay.svelte';
@@ -130,7 +132,6 @@
 	import { embedMode } from '../lib/playMode'
 	// 38 R9: below 640px the decluttered phone shell (top bar, context strip, bottom bar,
 	// sheets) is drawn over the same components — see PhoneShell.svelte
-	import PhoneShell from './phone/PhoneShell.svelte'
 	import PhoneDockHost from './phone/PhoneDockHost.svelte'
 	import FocusModeExit from './menu/FocusModeExit.svelte'
 	import ViewportPip from './menu/ViewportPip.svelte' // 43 K5
@@ -165,10 +166,10 @@
 <!-- 103 H11: the Preview pill (Preview + the judged devices' budget + the menu) at the top right of the free
      viewport; never on a phone (folded: the phone shell; unfolded: its own toolbar) — they get the drawer -->
 {#if !$phoneShell && !$unfoldedPhone}
-	{#await import('./preview/PreviewPill.svelte') then m}<m.default />{/await}
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewPill.svelte')} />
 {/if}
 {#if $previewDrawerOpen}
-	{#await import('./preview/PreviewDrawer.svelte') then m}<m.default />{/await}
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./preview/PreviewDrawer.svelte')} />
 {/if}
 <!-- 70 W2: in a pop-out window the Inspector is unmounted here (one panel, one place) -->
 {#if !$panelAway.inspector}<Inspector />{#if $inspectorDual}<Inspector pane="scene" />{/if}{/if}<!-- uir-polish E5: Configure Scene in its own column -->
@@ -178,7 +179,7 @@
 {#if MenuModals}<MenuModals part="chrome" />{/if}
 <CheckpointSaveDialog />
 {#if checkpointsWanted}
-	{#await import('./menu/checkpoints/CheckpointTimeline.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./menu/checkpoints/CheckpointTimeline.svelte')} />
 {/if}
 <ViewportMenu />
 {#if MeshEditPopup}<MeshEditPopup />{/if}
@@ -195,7 +196,7 @@
 <MeasureLabels />
 <KnifeOverlay />
 {#if GizmoOrientChip}<GizmoOrientChip />{/if}
-<AnnotationPopover />
+{#if $activeAnnotation}<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./menu/AnnotationPopover.svelte')} />{/if}
 <NotesDrawer />
 <LayoutsMenu />
 <!-- 41b H1: on a phone the content panels are dock tabs; the frame they sit in (+ the posture memory) -->
@@ -215,6 +216,6 @@
 <CameraPipWindow />
 </div>
 {#if $phoneShell && !$isLocked && !$embedMode}
-	<PhoneShell />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./phone/PhoneShell.svelte')} />
 {/if}
 

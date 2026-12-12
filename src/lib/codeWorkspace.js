@@ -117,7 +117,7 @@ export function registerCodeSource(source, impl) {
 
 // the raw sources of every core module (lazy chunks, loaded only when one is opened) — the
 // ModulesManager download precedent — so a module's code is readable with nothing registered
-const coreModuleSources = import.meta.glob('../modules/**/*.js', { query: '?raw', import: 'default' });
+const coreModuleSources = import.meta.glob('../modules/*/**/*.js', { query: '?raw', import: 'default' });
 
 /**
  * The default 'module' resolver: a core module's file, else an installed user module's file

@@ -19,7 +19,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { bridgeTools, connectorOnlyTools, mapHostTools, toolSignature, textResult, resultIsError, screenshotRequest, screenshotContent } from './mcpTools.js';
 import { chatTools, waitMs, ImageSpool, messageContent, withImportPath, execBridged, createPathPolicy } from './chat.js';
 import { parseLink, checkOrigin, redactText } from './link.js';
-import { compactView, resolveFamilyCall } from './catalog.js';
+import { compactView, resolveFamilyCall, listedBridgeTools, listedCatalogTools, bridgeHelp } from './catalog.js';
 import { announcePanels, machineName, readToolManifests } from './panels.js';
 import { parseProfile, listed as profileListed, namesLine, nearestTool, fieldsOf, coerceArgs, basicText, mapStrings, NOT_IN_PROFILE } from './toolProfile.js';
 
@@ -73,7 +73,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function catalogHostTools() {
 	const catalog = JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const skip = new Set(connectorOnlyTools().map((t) => t.name));
-	return catalog.tools.filter((/** @type {{name: string}} */ t) => !skip.has(t.name));
+	// 2.0 AGEN-03: as a page lists them (the short forms of catalog.listed), so the list is the same before and after a join
+	return listedCatalogTools(catalog).filter((/** @type {{name: string}} */ t) => !skip.has(t.name));
 }
 
 /**
@@ -100,6 +101,8 @@ export function createBridgeServer(opts) {
 	const spool = opts.spool === undefined ? new ImageSpool() : opts.spool;
 	const pathPolicy = createPathPolicy({ allowDirs: opts.allowDirs, spoolRoot: spool?.root ?? null });
 	const reserved = builtins.map((t) => t.name);
+	// 2.0 AGEN-03: a built-in over the per-tool cap (screenshot) is listed short; its full text is answered here
+	const shownBuiltins = listedBridgeTools(builtins);
 	// basic-profile-fix: `--tools basic` shortens the LIST; every tool still runs (toolProfile.js)
 	const profile = parseProfile(opts.tools);
 	/** @type {any} */
@@ -326,7 +329,7 @@ export function createBridgeServer(opts) {
 
 	/** the tools this profile lists; in basic, what_can_you_do carries the one line naming the rest */
 	function listing() {
-		const all = [...builtins, ...listed]; // listed = the fine list, or its compact view
+		const all = [...shownBuiltins, ...listed]; // listed = the fine list, or its compact view
 		if (profile !== 'basic') return all;
 		const shown = profileListed(all, profile);
 		const names = new Set(shown.map((t) => t.name));
@@ -376,6 +379,10 @@ export function createBridgeServer(opts) {
 					}
 				}
 				return textResult(st, st.state === 'failed');
+			}
+			if (name === 'what_can_you_do') {
+				const own = bridgeHelp(a, builtins, shownBuiltins);
+				if (own) return textResult(own);
 			}
 			if (name === 'status' && (a.name !== undefined || a.task !== undefined || a.model !== undefined)) {
 				// 113 row 4: status {name, task, model} — the page owns the rule (own name only, the id fixed)

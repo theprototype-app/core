@@ -67,6 +67,53 @@ const glLuma = (page) =>
 		for (let i = 0; i < d.length; i += 4) l += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
 		return +(l / (d.length / 4)).toFixed(1);
 	});
+/**
+ * mean luma (0-255) of a small patch of the WebGL view at one object's centre, drawn and read in one task: a
+ * mirror ball is lit by the environment map alone, so a PMREM that came back empty reads black here while the
+ * whole-frame mean (floor, background, direct light) moves far less
+ * (`hidden`: the same patch with the object not drawn, the premise that the patch IS the object)
+ * @param {any} page @param {string} uuid @param {boolean} [hidden] @returns {Promise<{ luma: number, x: number, y: number, inFrame: boolean }>}
+ */
+const patchLuma = (page, uuid, hidden = false) =>
+	page.evaluate(([uuid, hidden]) => {
+		const t = window.__tp.test.v1;
+		let r, sc, c;
+		t.globalRenderer.subscribe((x) => (r = x))();
+		t.globalScene.subscribe((x) => (sc = x))();
+		t.globalCamera.subscribe((x) => (c = x))();
+		const o = sc.getObjectByProperty('uuid', uuid);
+		const P = o.getWorldPosition(c.position.clone()).project(c);
+		const was = o.visible;
+		if (hidden) o.visible = false;
+		r.render(sc, c);
+		o.visible = was;
+		const W = 480, H = 300, N = 4;
+		const k = document.createElement('canvas');
+		k.width = W;
+		k.height = H;
+		const x = /** @type {CanvasRenderingContext2D} */ (k.getContext('2d'));
+		x.drawImage(r.domElement, 0, 0, W, H);
+		const px = Math.round((P.x * 0.5 + 0.5) * W) - 8, py = Math.round((1 - (P.y * 0.5 + 0.5)) * H) - 8; // off the centre: a gizmo's origin sits there
+		const inFrame = P.z < 1 && px >= N && py >= N && px < W - N && py < H - N;
+		if (!inFrame) return { luma: -1, x: px, y: py, inFrame };
+		const d = x.getImageData(px - N, py - N, 2 * N + 1, 2 * N + 1).data;
+		let l = 0;
+		for (let i = 0; i < d.length; i += 4) l += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+		return { luma: +(l / (d.length / 4)).toFixed(1), x: px, y: py, inFrame };
+	}, /** @type {[string, boolean]} */ ([uuid, hidden]));
+/** the patch once it has stopped changing (an HDRI arrives in tiers: a read taken mid-way is not the "before") @param {any} page @param {string} uuid */
+async function settledPatch(page, uuid) {
+	let last = await patchLuma(page, uuid);
+	for (let i = 0, same = 0; i < 40 && same < 3; i++) {
+		await page.waitForTimeout(700);
+		const now = await patchLuma(page, uuid);
+		same = Math.abs(now.luma - last.luma) <= 1 ? same + 1 : 0;
+		last = now;
+	}
+	return last;
+}
+/** the environment texture's name (hdriRuntime: source and tier) @param {any} page */
+const envName = (page) => page.evaluate(() => { let sc; window.__tp.test.v1.globalScene.subscribe((x) => (sc = x))(); return String(sc?.environment?.name ?? ''); });
 /** the main camera's projection and how many cameras (incl. shadow cameras) are not on the WebGL renderer's system */
 const camState = (page) =>
 	page.evaluate(() => {
@@ -170,7 +217,7 @@ const seenFallback = (page) => page.evaluate(() => /** @type {any} */ (window)._
 
 /**
  * G30: the fallback after a dropped instance / lost device, as the user sees it: the view's own note (never
- * "Unexpected error"), the switch still on screen, disabled, with the reason, no unhandled rejection,
+ * "Something went wrong"), the switch still on screen, disabled, with the reason, no unhandled rejection,
  * and the WebGL view drawing again.
  * @param {any} P a peer from setupPage @param {string} label @param {RegExp} [re] the reason (141.991: an invalid canvas has its own)
  */
@@ -184,7 +231,7 @@ async function assertFallback(P, label, re = /lost/) {
 	const seen = await seenFallback(page);
 	const t = [...new Set([...(await toasts(page)), ...seen.toasts])];
 	h.check(t.some((m) => /Cinematic view is off: /.test(m) && re.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
-	h.check(!t.some((m) => /Unexpected error/i.test(m)), '   and no "Unexpected error" toast');
+	h.check(!t.some((m) => /Something went wrong/i.test(m)), '   and no "Something went wrong" toast');
 	await page.waitForSelector('#cinematic-toggle', { timeout: 10000 }).catch(() => null);
 	const sw = await page.evaluate(() => {
 		const b = document.getElementById('cinematic-toggle');
@@ -441,20 +488,59 @@ h.run(async () => {
 		'5b. the Product shot preset gives the scene a PMREM environment',
 		60000
 	);
+	// a mirror ball in front of the camera: metal takes all its light from the environment map
+	const ball = await page.evaluate(() => {
+		const t = window.__tp.test.v1;
+		let c;
+		t.globalCamera.subscribe((x) => (c = x))();
+		const at = c.getWorldDirection(c.position.clone()).multiplyScalar(2.5).add(c.position); // nearer than the boxes
+		const o = t.addObjects.spawnAtPoint('/create Sphere 0.3', at.toArray());
+		o?.traverse((/** @type {any} */ m) => {
+			if (!m.isMesh) return;
+			m.material = m.material.clone();
+			m.material.color?.set('#ffffff');
+			m.material.metalness = 1;
+			m.material.roughness = 0.15;
+			m.material.needsUpdate = true;
+		});
+		if (o) t.objectActions.deselectObject();
+		return o?.uuid;
+	});
 	await page.waitForTimeout(1500);
+	const b0 = await settledPatch(page, ball);
+	const e0 = await envName(page);
 	const l0 = await glLuma(page);
+	const bHid = await patchLuma(page, ball, true);
+	h.check(b0.inFrame && b0.luma > 20 && Math.abs(b0.luma - bHid.luma) > 6, `   premise: the patch is the mirror ball, lit by the environment (patch luma ${b0.luma} at ${b0.x},${b0.y}; ${bHid.luma} with the ball hidden)`);
 	const c0 = await camState(page);
-	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
-	await waitMode(page, 'on', '5b. on with the HDRI');
+	// the owner's steps: Standard, Global light On, Reflections On, then Off
+	await page.evaluate(async () => {
+		const c = window.__tp.test.v1.cinematicState;
+		await c.setCinematicQuality('standard');
+		await c.setCinematicLight('globalLight', 'on');
+		await c.setCinematicLight('reflections', 'on');
+		await c.setCinematic(true);
+	});
+	await waitMode(page, 'on', '5b. on with the HDRI (Standard, Global light and Reflections on)');
 	await page.waitForTimeout(1500);
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(false));
 	await waitMode(page, 'off', '5b. and off again');
 	await page.waitForTimeout(1000);
 	const l1 = await glLuma(page);
+	const b1 = await settledPatch(page, ball);
+	const e1 = await envName(page);
 	const c1 = await camState(page);
 	h.check(c1.proj === c0.proj && c1.foreign === 0, `   every camera is back on the WebGL depth range (projection ${c0.proj === c1.proj ? 'unchanged' : c0.proj + ' -> ' + c1.proj}, ${c1.foreign} camera(s) still on WebGPU's)`);
 	const back = (await debug(page)).switches.filter((x) => x.dir === 'off').pop();
 	h.check(back?.env?.kind === 'unrolled' && back?.env?.refilled >= 1 && Math.abs(l1 - l0) < Math.max(3, l0 * 0.05), `   the standard view looks the same after the trip (luma ${l0} -> ${l1}, ${JSON.stringify(back?.env)})`);
+	// the round-trip pixel check (owner finding, 9 Dec: after Preview Off the glass ball and the knot were black)
+	// a quarter either way: the ball mirrors a scene that moves a little (120-145 between runs); an empty PMREM halves it
+	h.check(b1.inFrame && b1.luma > 20 && Math.abs(b1.luma - b0.luma) < b0.luma * 0.25, `   the mirror ball keeps its environment light after the trip (patch luma ${b0.luma} -> ${b1.luma}, ${e0 === e1 ? e0 : e0 + ' -> ' + e1}; dark = the PMREM came back empty)`);
+	await page.evaluate(async () => {
+		const c = window.__tp.test.v1.cinematicState;
+		await c.setCinematicLight('globalLight', 'auto');
+		await c.setCinematicLight('reflections', 'auto');
+	});
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematic(true));
 	await waitMode(page, 'on', '5b. on again for the fallback checks');
 

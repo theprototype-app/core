@@ -50,8 +50,9 @@
   no password fields, no links, at most 6 per person. Full spec in the agent guide.
 - A plain link waits for the host's Approve; an invite link (`&invite=…`) joins
   in one step. A VIEW-ONLY agent's edits are refused — check `status().canEdit`.
-- [Agent guide, inlined](/llms-full.txt): the whole contract, the view-only
-  trap and the replication rules an agent must respect (AGENT-SESSIONS.md).
+- [Agent start page, inlined](/llms-full.txt): seven steps from a link to a
+  checked build, then the whole contract, the view-only trap and the rules an
+  agent must respect (the README of `@theprototype/agent`).
 - [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/):
   the same for people.
 - Model round trip (1.53): a person presses Edit in Blender… (a `.glb` carrying
@@ -82,8 +83,8 @@
 - [llms-full.txt](/llms-full.txt): this map plus the entire module SDK guide
   and the agent guide inline (works offline / without repo access).
 - [Source repository](https://github.com/theprototype-app/core): MIT-licensed
-  code; CLAUDE.md in the repo root documents the architecture, replication
-  rules and conventions agents should follow when contributing.
+  code; AGENTS.md in the repo root holds the commands, the golden rules and
+  where the rules for each area live, for agents that contribute.
 - [README](https://github.com/theprototype-app/core#readme): feature overview,
   quick start, self-hosting notes.
 - [Module SDK guide, raw](https://raw.githubusercontent.com/theprototype-app/core/main/MODULES.md):

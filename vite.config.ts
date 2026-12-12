@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import { cspDirectives } from './csp.config.js';
+import { trimChangelog } from './src/lib/changelogTrim.js';
 import { BUILD_TARGET } from './browser-floor.config.js';
 import pkg from './package.json';
 // @ts-ignore -- no @types/node in this project (adding them shifts the svelte-check baseline)
@@ -38,6 +39,7 @@ function commitSha(): string {
 // fix-export-files: TP_BOOT_CHUNKS=0 builds the old split (an A/B lever, not a mode anyone ships)
 // @ts-ignore -- same node-types caveat
 const bootChunks = process.env.TP_BOOT_CHUNKS === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').bootChunkGroups;
+const lazyLeafGroup = process.env.TP_BOOT_CHUNKS === '0' || process.env.TP_LAZY_LEAVES === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').lazyLeafGroup;
 
 // The guardThrelteXr transform plugin (Cardboard/gaze `stores[handedness]` crash in
 // @threlte/xr 1.0.0-next.15) was DELETED with the 1.6 stable upgrade: the package's
@@ -149,6 +151,21 @@ function fixShaderfrogArrayVaryings(): Plugin {
 // listed AFTER tailwindcss() so it runs on Tailwind's GENERATED output too (same-enforce plugins run
 // in list order); the filter is Tailwind's own (plain .css files and svelte's `&lang.css` component
 // styles), minus ?raw / ?url.
+/** DOCS-24 (2.0): the app's lazy changelog chunk (`CHANGELOG.md?raw`, src/lib/changelogText.js) is trimmed to the 2.x
+ * line plus a link to the full history; the repo file stays whole. */
+function shippedChangelog(): Plugin {
+	return {
+		name: 'shipped-changelog',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!/\/CHANGELOG\.md\?raw$/.test(id)) return null;
+			const m = /^export default ("[\s\S]*");?\s*$/.exec(code);
+			if (!m) return null;
+			return { code: 'export default ' + JSON.stringify(trimChangelog(JSON.parse(m[1]))) + ';', map: null };
+		}
+	};
+}
+
 function a11yCss(): Plugin {
 	const { transformA11yCss } = createRequire(import.meta.url)('./scripts/a11y-css.cjs');
 	return {
@@ -309,6 +326,7 @@ export default defineConfig({
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
 			devAssetProxy(),
+			shippedChangelog(), // DOCS-24: the What's new chunk carries the 2.x line only (see the function)
 			emitVersionJson(),
 			thirdPartyNotices(),
 			nodeRegistryCheck(), // 2.0 N1: a node type missing a half fails the build
@@ -411,6 +429,8 @@ export default defineConfig({
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
 						...(bootChunks ? bootChunks() : []),
+						// 20-file-diet (EDIT-10): the tiny lazy leaves one module loads ride ONE file per importer (classifyLazyLeaves); lowest group
+						...(lazyLeafGroup ? [lazyLeafGroup()] : []),
 						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
 						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
 						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.

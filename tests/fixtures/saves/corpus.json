@@ -6,7 +6,10 @@
 			"minor": 0,
 			"objects": 15,
 			"nodes": 27,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/contests/make-a-mirror/scene.tpscene": {
@@ -14,7 +17,9 @@
 			"minor": 0,
 			"objects": 6,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/examples/aquarium/scene.tpscene": {
@@ -23,7 +28,8 @@
 			"objects": 23,
 			"nodes": 14,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-9c5ea12e-871e-4db6-bffe-3fb6f51af12b",
@@ -39,7 +45,9 @@
 			"minor": 0,
 			"objects": 10,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/examples/island-ocean/scene.tpscene": {
@@ -47,7 +55,9 @@
 			"minor": 0,
 			"objects": 29,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/examples/jelly-room/scene.tpscene": {
@@ -56,7 +66,8 @@
 			"objects": 9,
 			"nodes": 5,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-14fa0a66-19d2-4a96-a661-5932b434b5a8",
@@ -71,7 +82,9 @@
 			"minor": 0,
 			"objects": 10,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/examples/pool-party/scene.tpscene": {
@@ -79,7 +92,9 @@
 			"minor": 0,
 			"objects": 21,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/examples/water-works/scene.tpscene": {
@@ -88,7 +103,8 @@
 			"objects": 53,
 			"nodes": 6,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-3dfcfc89-b261-420d-ace9-9632d4d1094c",
@@ -104,7 +120,10 @@
 			"minor": 2,
 			"objects": 8,
 			"nodes": 60,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/escape-room/scene.tpscene": {
@@ -112,7 +131,9 @@
 			"minor": 0,
 			"objects": 78,
 			"nodes": 38,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/football/scene.tpscene": {
@@ -120,7 +141,10 @@
 			"minor": 2,
 			"objects": 42,
 			"nodes": 106,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/jam-room/scene.tpscene": {
@@ -129,7 +153,8 @@
 			"objects": 52,
 			"nodes": 69,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-mod-music-fx",
@@ -141,7 +166,10 @@
 			"minor": 0,
 			"objects": 21,
 			"nodes": 75,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/mini-golf/scene.tpscene": {
@@ -149,7 +177,10 @@
 			"minor": 0,
 			"objects": 87,
 			"nodes": 57,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/race/scene.tpscene": {
@@ -158,7 +189,9 @@
 			"objects": 50,
 			"nodes": 38,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-mod-race"
@@ -169,7 +202,10 @@
 			"minor": 0,
 			"objects": 94,
 			"nodes": 125,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/stars-room/scene.tpscene": {
@@ -177,7 +213,10 @@
 			"minor": 0,
 			"objects": 49,
 			"nodes": 367,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/starter-dash/scene.tpscene": {
@@ -186,7 +225,8 @@
 			"objects": 12,
 			"nodes": 19,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-cef578c1-e66a-490f-abc4-b9154a9fd20a",
@@ -201,7 +241,10 @@
 			"minor": 0,
 			"objects": 51,
 			"nodes": 82,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/towers/scene.tpscene": {
@@ -209,7 +252,10 @@
 			"minor": 0,
 			"objects": 44,
 			"nodes": 84,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/untangle/scene.tpscene": {
@@ -217,7 +263,10 @@
 			"minor": 0,
 			"objects": 6,
 			"nodes": 31,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/waves/scene.tpscene": {
@@ -225,7 +274,10 @@
 			"minor": 0,
 			"objects": 17,
 			"nodes": 158,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/agent-workshop/scene.tpscene": {
@@ -233,7 +285,9 @@
 			"minor": 2,
 			"objects": 7,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/architecture-shell/scene.tpscene": {
@@ -241,7 +295,9 @@
 			"minor": 0,
 			"objects": 70,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/castle-courtyard/scene.tpscene": {
@@ -249,7 +305,9 @@
 			"minor": 0,
 			"objects": 182,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/film-set/scene.tpscene": {
@@ -257,7 +315,10 @@
 			"minor": 2,
 			"objects": 8,
 			"nodes": 9,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/forest-clearing/scene.tpscene": {
@@ -265,7 +326,9 @@
 			"minor": 0,
 			"objects": 140,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/game-plot/scene.tpscene": {
@@ -273,7 +336,9 @@
 			"minor": 2,
 			"objects": 9,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/guard-patrol/scene.tpscene": {
@@ -282,7 +347,8 @@
 			"objects": 13,
 			"nodes": 10,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-mod-navigation",
@@ -294,7 +360,9 @@
 			"minor": 0,
 			"objects": 10,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/market-square/scene.tpscene": {
@@ -302,7 +370,9 @@
 			"minor": 0,
 			"objects": 285,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/physics-playground/scene.tpscene": {
@@ -310,7 +380,9 @@
 			"minor": 0,
 			"objects": 13,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/product-shot/scene.tpscene": {
@@ -318,7 +390,9 @@
 			"minor": 2,
 			"objects": 5,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/shader-garden/scene.tpscene": {
@@ -326,7 +400,9 @@
 			"minor": 2,
 			"objects": 4,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/starter-game/scene.tpscene": {
@@ -335,7 +411,9 @@
 			"objects": 9,
 			"nodes": 10,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-a8b023d3-967e-47db-a76c-feb8fc02ff09",
@@ -348,7 +426,9 @@
 			"objects": 13,
 			"nodes": 18,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-d038ba2c-401e-4ba5-a042-ffc0f7e24e7b",
@@ -362,7 +442,9 @@
 			"minor": 0,
 			"objects": 356,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/text-sign/scene.tpscene": {
@@ -370,7 +452,9 @@
 			"minor": 2,
 			"objects": 4,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/topple-tower/scene.tpscene": {
@@ -378,7 +462,9 @@
 			"minor": 2,
 			"objects": 24,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/two-levels/scene.tpscene": {
@@ -386,7 +472,9 @@
 			"minor": 2,
 			"objects": 12,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/wizards-tower/scene.tpscene": {
@@ -394,7 +482,9 @@
 			"minor": 0,
 			"objects": 210,
 			"nodes": 1,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/decals-102/decal-wall.tpscene": {
@@ -402,7 +492,9 @@
 			"minor": 2,
 			"objects": 2,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/drafts-1.6x/old-drafts-1.67.0.tpscene": {
@@ -410,7 +502,9 @@
 			"minor": 2,
 			"objects": 4,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/drafts-1.6x/old-drafts-1.68.0.tpscene": {
@@ -418,7 +512,9 @@
 			"minor": 2,
 			"objects": 4,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/drafts-1.6x/old-drafts-1.69.0.tpscene": {
@@ -426,7 +522,52 @@
 			"minor": 2,
 			"objects": 4,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
+			"added": []
+		},
+		"fixtures/scene-steps/anim-v1.tpscene": {
+			"app": "1.12.0",
+			"minor": 0,
+			"objects": 3,
+			"nodes": 0,
+			"ran": [
+				"U04-anim-clips",
+				"U05-walker-explicit"
+			],
+			"added": []
+		},
+		"fixtures/scene-steps/blocks-by-name.tpscene": {
+			"app": "1.20.0",
+			"minor": 0,
+			"objects": 10,
+			"nodes": 0,
+			"ran": [
+				"U05-walker-explicit",
+				"U06-collider-hint"
+			],
+			"added": []
+		},
+		"fixtures/scene-steps/spot-target.tpscene": {
+			"app": "1.9.0",
+			"minor": 0,
+			"objects": 6,
+			"nodes": 0,
+			"ran": [
+				"U03-spot-rotation",
+				"U05-walker-explicit"
+			],
+			"added": []
+		},
+		"fixtures/scene-steps/walker-absent.tpscene": {
+			"app": "1.95.0",
+			"minor": 4,
+			"objects": 2,
+			"nodes": 0,
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/scenes-1.22/aquarium.tpscene": {
@@ -435,7 +576,8 @@
 			"objects": 21,
 			"nodes": 5,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-3582b242-5392-4550-8acc-4c324909551c",
@@ -450,7 +592,9 @@
 			"minor": 0,
 			"objects": 10,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/scenes-1.22/island-ocean.tpscene": {
@@ -458,7 +602,9 @@
 			"minor": 0,
 			"objects": 31,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/scenes-1.22/jelly-room.tpscene": {
@@ -467,7 +613,8 @@
 			"objects": 9,
 			"nodes": 5,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-3b5ea84c-08d2-4357-b67e-e2fd61a238a2",
@@ -482,7 +629,9 @@
 			"minor": 0,
 			"objects": 21,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/schema-1.65/capture.tpscene": {
@@ -490,7 +639,9 @@
 			"minor": 2,
 			"objects": 46,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"fixtures/sprite2d-64/template2d.tpscene": {
@@ -498,7 +649,10 @@
 			"minor": 4,
 			"objects": 6,
 			"nodes": 10,
-			"ran": [],
+			"ran": [
+				"U07-node-versions",
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"e2e/fixtures/faces-184.tpscene": {
@@ -506,7 +660,9 @@
 			"minor": 4,
 			"objects": 1,
 			"nodes": 0,
-			"ran": [],
+			"ran": [
+				"U05-walker-explicit"
+			],
 			"added": []
 		},
 		"e2e/fixtures/toggle-anim-v1881.tpscene": {
@@ -515,7 +671,9 @@
 			"objects": 3,
 			"nodes": 10,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions",
+				"U05-walker-explicit"
 			],
 			"added": [
 				"main-obj-db080d06-0816-40a6-bda0-d7edc82dfb62"

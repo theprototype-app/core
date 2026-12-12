@@ -142,7 +142,7 @@ describe('114: "no such preference" names the 5 closest rows + the group names',
 	it('closestSettings gives 5, the nearest first', () => {
 		const c = closestSettings('gamepad stick');
 		expect(c.length).toBe(5);
-		expect(c.slice(0, 3).map((x) => x.name)).toContain('swap_sticks');
+		expect(c.slice(0, 3).map((x) => x.name)).toContain('gamepad_swap_sticks');
 		expect(closestSettings('shadow')[0].name).toBe('shadow_quality');
 	});
 	it('the answer is small: 5 rows and the page names, never the whole list', async () => {

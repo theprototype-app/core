@@ -60,7 +60,14 @@ describe('the registry list', () => {
 	});
 	test('append-only: the shipped steps keep their place and their text', () => {
 		// a shipped step is never edited or moved; a fix is a NEW step at the end. Add a row per step.
-		const shipped = [['U02-main-graph', SHAPE, '1.23.0', 'apply']];
+		const shipped = [
+			['U02-main-graph', SHAPE, '1.23.0', 'apply'],
+			['U07-node-versions', SHAPE, '2.0.0', 'door'],
+			['U03-spot-rotation', SHAPE, '2.0.0', 'door'],
+			['U04-anim-clips', SHAPE, '2.0.0', 'door'],
+			['U05-walker-explicit', 6, '2.0.0', 'door'],
+			['U06-collider-hint', 7, '2.0.0', 'door']
+		];
 		expect(UPGRADE_STEPS.slice(0, shipped.length).map((s) => [s.id, s.minor, s.since, s.when ?? 'door'])).toEqual(shipped);
 		expect(UPGRADE_STEPS.length).toBe(shipped.length);
 	});
@@ -74,14 +81,14 @@ describe('the registry list', () => {
 	});
 	test('the registry is a leaf: it and the door import leaves only (no stores, no three.js)', () => {
 		for (const [file, allowed] of [
-			['upgrades.js', ['../mainGraph.js']],
+			['upgrades.js', ['../mainGraph.js', '../nodes/nodeVersions.js', './sceneFields.js', './sceneSteps.js']],
 			['open.js', ['../sharedGeometry.js', './upgrades.js']]
 		]) {
 			const src = readFileSync(new URL('../../src/lib/format/' + file, import.meta.url), 'utf8');
 			const imports = [...src.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]);
 			expect(imports).toEqual(allowed);
 		}
-		for (const leaf of ['mainGraph.js', 'sharedGeometry.js']) {
+		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'nodes/nodeVersions.js', 'format/sceneSteps.js', 'format/sceneFields.js']) {
 			const src = readFileSync(new URL('../../src/lib/' + leaf, import.meta.url), 'utf8');
 			expect(src).not.toMatch(/^import /m);
 		}
@@ -142,7 +149,7 @@ describe('upgradePayload', () => {
 		const before = JSON.stringify(input);
 		const ran = [];
 		const up = upgradePayload(input, { ran, apply: true });
-		expect(ran).toEqual(['U02-main-graph']);
+		expect(ran).toEqual(['U02-main-graph', 'U05-walker-explicit']); // the file has no stamp: the numbered steps run too
 		expect(up).not.toBe(input);
 		expect(JSON.stringify(input)).toBe(before);
 	});
@@ -179,16 +186,17 @@ describe('U02 main-graph (the fold moved into the list)', () => {
 		expect(up.graphs.scene.nodes.map((n) => [n.id, n.data.main])).toEqual([['main-mod-health', 1]]);
 	});
 	test('nothing to link, or already linked: the same object comes back', () => {
-		const plain = { format: 1, objects: [], graphs: { scene: { nodes: [{ id: 'a', type: 'math', data: {} }], edges: [] } } };
+		// (files at the newest minor: a numbered step has nothing to say to them)
+		const plain = { format: 1, formatMinor: SESSION_FORMAT_MINOR, objects: [], graphs: { scene: { nodes: [{ id: 'a', type: 'math', data: {} }], edges: [] } } };
 		expect(upgradePayload(plain, APPLY)).toBe(plain);
-		const authored = oldScene();
+		const authored = oldScene({ formatMinor: SESSION_FORMAT_MINOR });
 		authored.graphs.scene.nodes.push({ id: 'b', type: 'behaviour', data: { main: 1 } });
 		expect(upgradePayload(authored, APPLY)).toBe(authored);
-		const bare = { format: 1, objects: [] };
+		const bare = { format: 1, formatMinor: SESSION_FORMAT_MINOR, objects: [] };
 		expect(upgradePayload(bare, APPLY)).toBe(bare);
 	});
 	test('an apply step: reading a file adds no link, opening it as the scene does', () => {
-		const p = oldScene();
+		const p = oldScene({ formatMinor: SESSION_FORMAT_MINOR });
 		expect(upgradePayload(p)).toBe(p);
 		expect(openPayload(p)).toBe(p);
 		// a saved selection: object graphs, no scene graph. Read, it stays that way.
@@ -216,8 +224,9 @@ describe('openPayload: the one door', () => {
 		expect(() => openPayload('{nope')).toThrow(SyntaxError);
 	});
 	test('a stored object is upgraded; one that is not a scene comes back untouched', () => {
-		const stored = oldScene();
+		const stored = oldScene({ formatMinor: SESSION_FORMAT_MINOR });
 		expect(openPayload(stored)).toBe(stored);
+		expect(openPayload(oldScene()).physics.play.walker).toBe(false); // an older one: a numbered step ran
 		const odd = { name: 'no objects here' };
 		expect(openPayload(odd)).toBe(odd);
 		expect(openPayload(undefined)).toBe(undefined);
@@ -259,7 +268,7 @@ describe('every reader goes through the door', () => {
 		expect(read('checkpoints.js').match(/openPayload\b/g)?.length).toBe(3); // the import + the restore + the compare view
 	});
 	test('an autosave snapshot carries the scene stamp', () => {
-		expect(read('autosave.js')).toMatch(/ts: Date\.now\(\),[\s\S]{0,400}?format: SESSION_FORMAT,\s+formatMinor: SESSION_FORMAT_MINOR,\s+appVersion: APP_VERSION,/);
+		expect(read('autosave.js')).toMatch(/ts: Date\.now\(\),[\s\S]{0,3000}?writeSceneFields\('autosave', \{\s+format: SESSION_FORMAT,\s+formatMinor: SESSION_FORMAT_MINOR,\s+appVersion: APP_VERSION,/);
 	});
 	test('the 2D template starts from the empty payload', () => {
 		const src = read('sprite2d/template2d.js');

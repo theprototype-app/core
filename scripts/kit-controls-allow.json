@@ -1,0 +1,379 @@
+{
+	"src/components/characters/DownloadDialog.svelte": {
+		"select": 1
+	},
+	"src/components/characters/SkeletonWindow.svelte": {
+		"select": 1,
+		"checkbox": 2,
+		"range": 3
+	},
+	"src/components/editors/AnimStatesWindow.svelte": {
+		"select": 6,
+		"checkbox": 2
+	},
+	"src/components/editors/AnimationPlayer.svelte": {
+		"range": 1,
+		"select": 1
+	},
+	"src/components/editors/AnimationWindow.svelte": {
+		"select": 5,
+		"range": 2
+	},
+	"src/components/editors/AssetBrowser.svelte": {
+		"checkbox": 1
+	},
+	"src/components/editors/AudioPlayer.svelte": {
+		"range": 2
+	},
+	"src/components/editors/ClipFilePlayer.svelte": {
+		"range": 1
+	},
+	"src/components/editors/ClipToolsPanel.svelte": {
+		"checkbox": 5,
+		"range": 4
+	},
+	"src/components/editors/CodeWorkspace.svelte": {
+		"checkbox": 1,
+		"select": 1
+	},
+	"src/components/editors/Explorer.svelte": {
+		"checkbox": 7
+	},
+	"src/components/editors/FilePreviewWindow.svelte": {
+		"range": 1,
+		"checkbox": 5
+	},
+	"src/components/editors/FlowDebugger.svelte": {
+		"select": 1
+	},
+	"src/components/editors/HudEditor.svelte": {
+		"checkbox": 2,
+		"select": 5
+	},
+	"src/components/editors/MeshPaintPanel.svelte": {
+		"checkbox": 2,
+		"range": 6
+	},
+	"src/components/editors/NodeDesigner.svelte": {
+		"select": 1
+	},
+	"src/components/editors/NodeProperties.svelte": {
+		"checkbox": 1,
+		"range": 1,
+		"select": 1
+	},
+	"src/components/editors/Nodes.svelte": {
+		"checkbox": 2
+	},
+	"src/components/editors/Profiler.svelte": {
+		"select": 1
+	},
+	"src/components/editors/ShaderEditor.svelte": {
+		"select": 4,
+		"checkbox": 2
+	},
+	"src/components/editors/SoundEditPanel.svelte": {
+		"range": 2,
+		"checkbox": 2
+	},
+	"src/components/editors/UvEditor.svelte": {
+		"range": 1
+	},
+	"src/components/editors/behaviours/BViewNode.svelte": {
+		"range": 1,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/AnimStateNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/AnimationNode.svelte": {
+		"range": 1,
+		"checkbox": 1,
+		"select": 2
+	},
+	"src/components/editors/nodes/BinaryNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/BlendSpeedNode.svelte": {
+		"range": 1
+	},
+	"src/components/editors/nodes/ColliderNode.svelte": {
+		"select": 1,
+		"range": 1,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/ContactNode.svelte": {
+		"select": 2,
+		"range": 1
+	},
+	"src/components/editors/nodes/CounterNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/CustomNode.svelte": {
+		"range": 1,
+		"select": 1
+	},
+	"src/components/editors/nodes/EffectNode.svelte": {
+		"checkbox": 3,
+		"select": 1
+	},
+	"src/components/editors/nodes/FlowIONode.svelte": {
+		"select": 1,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/GameCameraNode.svelte": {
+		"select": 5
+	},
+	"src/components/editors/nodes/GamepadNode.svelte": {
+		"select": 3,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/HudNode.svelte": {
+		"range": 1,
+		"checkbox": 1,
+		"select": 1
+	},
+	"src/components/editors/nodes/KeyPressNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/LoopNode.svelte": {
+		"select": 1,
+		"range": 1
+	},
+	"src/components/editors/nodes/MapRangeNode.svelte": {
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/ObjectFlowNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/ObjectPairNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/ObjectSelectorNode.svelte": {
+		"select": 2
+	},
+	"src/components/editors/nodes/OnClapNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/OnHitNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/ParticleNode.svelte": {
+		"select": 5,
+		"range": 4
+	},
+	"src/components/editors/nodes/PathEventNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/PathPatrolNode.svelte": {
+		"select": 2,
+		"range": 2,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/PlayAnimNode.svelte": {
+		"select": 1,
+		"range": 2
+	},
+	"src/components/editors/nodes/SelectorSetFields.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/ShaderNode.svelte": {
+		"select": 1
+	},
+	"src/components/editors/nodes/SliderNode.svelte": {
+		"range": 1
+	},
+	"src/components/editors/nodes/SoundNode.svelte": {
+		"select": 1,
+		"range": 3,
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/TimeNode.svelte": {
+		"select": 1,
+		"range": 1
+	},
+	"src/components/editors/nodes/TimelineSeqNode.svelte": {
+		"select": 2
+	},
+	"src/components/editors/nodes/ToggleAnimNode.svelte": {
+		"range": 1,
+		"select": 1
+	},
+	"src/components/editors/nodes/ToggleNode.svelte": {
+		"checkbox": 1
+	},
+	"src/components/editors/nodes/TravelNode.svelte": {
+		"select": 2
+	},
+	"src/components/film/FilmMode.svelte": {
+		"checkbox": 7,
+		"range": 8
+	},
+	"src/components/hud/GameShellMenu.svelte": {
+		"checkbox": 1,
+		"range": 1
+	},
+	"src/components/hud/HudElement.svelte": {
+		"range": 1,
+		"select": 1
+	},
+	"src/components/hud/HudFieldRow.svelte": {
+		"checkbox": 1,
+		"select": 1
+	},
+	"src/components/hud/JoinRequestsList.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/AgentPanels.svelte": {
+		"range": 1,
+		"select": 1,
+		"checkbox": 1
+	},
+	"src/components/menu/AnnotationPopover.svelte": {
+		"checkbox": 2
+	},
+	"src/components/menu/CharacterPanel.svelte": {
+		"select": 1
+	},
+	"src/components/menu/ColliderDecomposeRow.svelte": {
+		"range": 1
+	},
+	"src/components/menu/Controls.svelte": {
+		"checkbox": 2
+	},
+	"src/components/menu/GallerySubmitPanel.svelte": {
+		"select": 1,
+		"checkbox": 1
+	},
+	"src/components/menu/Inspector.svelte": {
+		"select": 1,
+		"range": 1
+	},
+	"src/components/menu/LodGroupPanel.svelte": {
+		"checkbox": 3
+	},
+	"src/components/menu/MeshEditPopup.svelte": {
+		"checkbox": 3,
+		"range": 1
+	},
+	"src/components/menu/MeshGenWindow.svelte": {
+		"select": 1
+	},
+	"src/components/menu/MeshToolOptions.svelte": {
+		"checkbox": 7,
+		"range": 1
+	},
+	"src/components/menu/MusicToolbox.svelte": {
+		"select": 3,
+		"checkbox": 1
+	},
+	"src/components/menu/PianoRollEditor.svelte": {
+		"select": 3,
+		"checkbox": 1
+	},
+	"src/components/menu/PostStack.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/ProblemReport.svelte": {
+		"checkbox": 2
+	},
+	"src/components/menu/SlotList.svelte": {
+		"select": 1
+	},
+	"src/components/menu/UnderlayWindow.svelte": {
+		"select": 1,
+		"checkbox": 3
+	},
+	"src/components/menu/Welcome.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/chat/ChatActivity.svelte": {
+		"select": 3
+	},
+	"src/components/menu/chat/ChatAssistant.svelte": {
+		"select": 1,
+		"checkbox": 1
+	},
+	"src/components/menu/checkpoints/CheckpointTimeline.svelte": {
+		"range": 1,
+		"checkbox": 1
+	},
+	"src/components/menu/connect/ConnectInfoDrawer.svelte": {
+		"select": 1
+	},
+	"src/components/menu/dialogs/RecordingDialog.svelte": {
+		"select": 8,
+		"checkbox": 6
+	},
+	"src/components/menu/dialogs/SimplifyDialog.svelte": {
+		"range": 1
+	},
+	"src/components/menu/dialogs/StorageModal.svelte": {
+		"checkbox": 2
+	},
+	"src/components/menu/inspector/CharacterSection.svelte": {
+		"select": 1,
+		"range": 1
+	},
+	"src/components/menu/inspector/LevelObjectSection.svelte": {
+		"select": 1
+	},
+	"src/components/menu/inspector/ModelSourceSection.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/inspector/ModifiersSection.svelte": {
+		"select": 1
+	},
+	"src/components/menu/scene/BakeLightSection.svelte": {
+		"select": 1
+	},
+	"src/components/menu/settings/AiSettings.svelte": {
+		"select": 3
+	},
+	"src/components/menu/settings/GizmoSettings.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/settings/KeymapSettings.svelte": {
+		"select": 3
+	},
+	"src/components/menu/settings/MidiInputSection.svelte": {
+		"select": 1
+	},
+	"src/components/menu/settings/SceneSettings.svelte": {
+		"range": 1
+	},
+	"src/components/menu/settings/VRSettingsSection.svelte": {
+		"select": 1
+	},
+	"src/components/menu/toolbars/DrawToolbar.svelte": {
+		"range": 1,
+		"checkbox": 2
+	},
+	"src/components/menu/toolbars/MeasureToolbar.svelte": {
+		"checkbox": 1
+	},
+	"src/components/menu/toolbars/SculptToolbar.svelte": {
+		"range": 3
+	},
+	"src/components/menu/toolbars/VectorToolbar.svelte": {
+		"range": 1
+	},
+	"src/components/moment/MomentDialog.svelte": {
+		"range": 2,
+		"checkbox": 1
+	},
+	"src/components/play/TouchLayoutEditor.svelte": {
+		"checkbox": 1,
+		"range": 2
+	},
+	"src/components/water/PourPanel.svelte": {
+		"checkbox": 1
+	},
+	"src/components/water/WaterPanel.svelte": {
+		"checkbox": 3
+	},
+	"src/modules/button/ButtonTriggerNode.svelte": {
+		"select": 2,
+		"range": 1
+	}
+}

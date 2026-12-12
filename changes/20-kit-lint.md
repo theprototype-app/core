@@ -1,0 +1,1 @@
+- Contributors: a new drop-down, checkbox or slider must now come from the shared controls (ThemedSelect, Checkbox or Toggle, Slider). A plain select or checkbox or range input outside the kit fails the new `check:kit-controls` check. The existing ones are listed in `scripts/kit-controls-allow.json`, which can only get shorter. Nothing changes in the app.

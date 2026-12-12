@@ -336,6 +336,19 @@ const BRIDGE_PRELUDE = String.raw`
 	'use strict';
 	const H = globalThis.__host;
 	delete globalThis.__host;
+	// LIB-01 (c): the guest holds NO source that differs per peer. Math.random, Date and performance are
+	// taken out of the realm before any scene code (or any other prelude) is evaluated; nothing in the
+	// guest keeps the originals, so no spelling (Math['random'], an alias, a constructor walk) reaches
+	// them. What stands in their place throws, and says what to use. The lint is advice; THIS is the guard.
+	const gone = (name, use) => function () {
+		throw new Error(name + ' is not available in scene code (every peer would get a different value). Use ' + use);
+	};
+	const pin = (target, key, value) => Object.defineProperty(target, key, { value, writable: false, configurable: false, enumerable: false });
+	pin(Math, 'random', gone('Math.random', 'random()'));
+	const noDate = gone('Date', 'time (the shared clock)');
+	for (const k of ['now', 'parse', 'UTC']) pin(noDate, k, gone('Date.' + k, 'time (the shared clock)'));
+	pin(globalThis, 'Date', Object.freeze(noDate));
+	pin(globalThis, 'performance', Object.freeze({ now: gone('performance.now', 'time (the shared clock)') }));
 	const fns = new Map();
 	let nextFn = 1;
 	const register = (f) => {

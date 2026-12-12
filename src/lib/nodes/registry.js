@@ -28,7 +28,7 @@
  * not see it", "my copies vanished when I stopped the sim". HudNode had hand-rolled
  * exactly this for `hudscreen`; a spec field means the next such node needs no card of
  * its own to say its one important thing.
- * @typedef {{ key: string, kind: 'range' | 'select' | 'toggle' | 'text' | 'number' | 'color' | 'vector3' | 'code' | 'form', label?: string, doc?: string, group?: string, socket?: boolean, min?: number, max?: number, step?: number, options?: string[], placeholder?: string, maxLength?: number, legacy?: any, showIf?: Record<string, string[]> }} NodeParam
+ * @typedef {{ key: string, kind: 'range' | 'select' | 'toggle' | 'text' | 'number' | 'color' | 'vector3' | 'code' | 'form', label?: string, doc?: string, group?: string, socket?: boolean, min?: number, max?: number, step?: number, options?: string[], placeholder?: string, maxLength?: number, showIf?: Record<string, string[]> }} NodeParam
  * @typedef {{ type: string, label: string, defaults: Record<string, any>, params?: NodeParam[], inputs?: string[], inputLabels?: Record<string, string>, note?: string, dataDocs?: Record<string, string>, defaultsBy?: Record<string, Record<string, Record<string, any>>>, hidden?: boolean }} NodeSpec
  */
 
@@ -59,7 +59,7 @@
  * looked up only after the exact, case-only and flattened matches against the real types failed
  * (ai/nodeTypeMatch.js), with whitespace, `_` and `-` already removed from the agent's word: so an alias
  * is written flattened, and it may not be a real type's name (the type would always win).
- * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: true, v?: number, aliases?: string[], flags?: NodeFlag[] }} NodeDef
+ * @typedef {NodeSpec & { sockets: NodeSockets, card: string, eval?: NodeEval | null, tick?: any, trigger?: any, referenceJs?: true, v?: number, upgrade?: Record<number, (node: any) => any>, aliases?: string[], flags?: NodeFlag[] }} NodeDef
  * @typedef {{ group: string, nodes: NodeDef[] }} NodeFamily
  */
 
@@ -180,6 +180,26 @@ export function buildRegistry(families) {
 }
 
 /**
+ * 2.0 per-node versions: a definition with `v` above 1 needs one `upgrade` step for every lower version
+ * (nodes/nodeVersions.js), and has none at or above its own. Module definitions are held to the same rule.
+ * @param {{ v?: any, upgrade?: any }} def @returns {string[]}
+ */
+export function upgradeChainErrors(def) {
+	const errors = [];
+	const v = Number.isInteger(def?.v) && def.v >= 1 ? def.v : 1;
+	const upgrade = def?.upgrade;
+	if (upgrade !== undefined && (!upgrade || typeof upgrade !== 'object' || Array.isArray(upgrade))) return ['upgrade must be a map of version -> function'];
+	for (let from = 1; from < v; from++)
+		if (typeof upgrade?.[from] !== 'function') errors.push(`v is ${v} and upgrade has no step from version ${from}`);
+	for (const key of Object.keys(upgrade ?? {})) {
+		const from = Number(key);
+		if (!Number.isInteger(from) || from < 1 || from >= v) errors.push(`upgrade step "${key}" is not a version below v (${v})`);
+		else if (typeof upgrade[key] !== 'function') errors.push(`upgrade step "${key}" is not a function`);
+	}
+	return errors;
+}
+
+/**
  * What is wrong with the families, one line per problem (empty = every definition is whole).
  * Required: `type`, `label`, `defaults`, a family `group`, `sockets.out` (a known type), `card` (a
  * known card key) and, for a non-effect `out`, an `eval` (a function, or `null` said on purpose).
@@ -252,6 +272,9 @@ export function registryErrors(families) {
 			// must be told apart from one made before (a changed default, a changed meaning)
 			if (def.v !== undefined && !(Number.isInteger(def.v) && def.v >= 1))
 				errors.push(`${where}: v must be an integer >= 1`);
+			errors.push(...upgradeChainErrors(def).map((e) => `${where}: ${e}`));
+			// 2.0: `legacy` (what a node from before a key reads) is gone: the node's upgrade step writes the key
+			for (const p of def.params ?? []) if (p && 'legacy' in p) errors.push(`${where}: param ${p.key} has "legacy"; write the old value in an upgrade step (nodes/nodeVersions.js)`);
 		}
 	}
 	for (const [alias, where] of aliasOf) if (seen.has(alias)) errors.push(`${where}: alias "${alias}" is a node type (the type always wins)`);

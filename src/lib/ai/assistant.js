@@ -9,7 +9,7 @@ import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToo
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
 import { chatProfileFor, chatTools, chatSystemPrompt, chatHelp, revealTool, withFields, HELP_TOOL } from './chatProfile.js'; // 197 chat-compact
-import { newStats, waitLine, stoppedLine, emptyReplyLine } from './chatWaitCore.js'; // 197-chat-wait: a leaf
+import { newStats, waitLine, stoppedLine, emptyReplyLine, trimTranscript, TRANSCRIPT_MAX } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { openHistoryLane, enterHistoryLane, leaveHistoryLane, closeHistoryLane, writerTurn, ASSISTANT_WRITER, otherWriterWords } from '$lib/history';
 
 // Conversation orchestrator (roadmap #10, A5). Module-level state so the chat
@@ -67,7 +67,7 @@ function systemPrompt(profile) {
 	return chatSystemPrompt(buildSystemPrompt({ compact: profile === 'compact' }), getAiTools({ person: true }), profile);
 }
 
-const MAX_TRANSCRIPT = 40; // cap API turns so long sessions don't balloon tokens
+const MAX_TRANSCRIPT = TRANSCRIPT_MAX; // cap API turns so long sessions don't balloon tokens
 
 /** Cancel the in-flight run (commits whatever already applied). */
 export function stopAi() {
@@ -288,10 +288,8 @@ export async function runPrompt(text, images = []) {
 		role: 'user',
 		content: userContent(sceneText + (trimmed || 'See the attached picture.'), pictures)
 	});
-	// keep the system message + a trailing window of turns
-	if (apiHistory.length > MAX_TRANSCRIPT) {
-		apiHistory = [apiHistory[0], ...apiHistory.slice(-(MAX_TRANSCRIPT - 1))];
-	}
+	// keep the system message + the newest turns (cut in steps: every cut moves what the provider cached)
+	apiHistory = trimTranscript(apiHistory);
 	apiHistory = limitPictures(apiHistory);
 	setTurnPictures(pictures);
 

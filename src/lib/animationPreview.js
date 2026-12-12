@@ -24,11 +24,11 @@ import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-ke
 // the cubic-bezier easing the v1 window authored is still the storage — it just
 // applies per segment instead of once across the whole movement.
 //
-// v1 stored one `{from, to, bezier}` segment per track and no clips. That shape
-// still loads: `normalizeAnimSet` runs at EVERY boundary (mutators, restore,
-// remote appliers — the annotations-v2 precedent) and converts it to two keys,
-// `[{t:0, v:from, ease:bezier}, {t:duration, v:to}]`, which evaluates
-// IDENTICALLY. Old saves and older peers keep working.
+// v1 stored one `{from, to, bezier}` segment per track and no clips. A file in that
+// shape is upgraded ONCE where it is opened (format/sceneSteps.js, step U04): two keys,
+// `[{t:0, v:from, ease:bezier}, {t:duration, v:to}]`, which evaluate IDENTICALLY.
+// Nothing here reads v1: `normalizeAnimSet` (run at every boundary: mutators, restore,
+// remote appliers) takes a clip set only.
 //
 // Playback is DETERMINISTIC: a transport entry carries a synced-clock stamp and
 // every peer evaluates the same keys at the same time (golden rule 8), the model
@@ -114,7 +114,7 @@ export const EASINGS = /** @type {Record<string, number[]>} */ ({
 	'ease-in-out': [0.42, 0, 0.58, 1]
 });
 
-/** the clip id a legacy (v1) animation migrates into, and the id a fresh set starts with */
+/** the id a fresh set starts with (and the clip a v1 animation was upgraded into: sceneSteps.V1_CLIP) */
 export const DEFAULT_CLIP = 'default';
 
 // --- small helpers -----------------------------------------------------------
@@ -169,20 +169,10 @@ function normalizeKey(raw) {
 	return key;
 }
 
-/** @param {any} raw @param {number} duration @returns {Track|null} */
-function normalizeTrack(raw, duration) {
+/** @param {any} raw @returns {Track|null} */
+function normalizeTrack(raw) {
 	if (!raw || typeof raw.channel !== 'string') return null;
-	/** @type {Key[]} */
-	let keys = [];
-	if (Array.isArray(raw.keys)) {
-		keys = /** @type {Key[]} */ (raw.keys.map(normalizeKey).filter(Boolean));
-	} else if (Number.isFinite(Number(raw.from)) || Number.isFinite(Number(raw.to))) {
-		// v1: ONE from->to segment across the whole clip, shaped by one bezier.
-		keys = [
-			{ t: 0, v: num(raw.from), ...(normalizeEase(raw.bezier) ? { ease: normalizeEase(raw.bezier) } : {}) },
-			{ t: duration, v: num(raw.to) }
-		];
-	}
+	const keys = Array.isArray(raw.keys) ? /** @type {Key[]} */ (raw.keys.map(normalizeKey).filter(Boolean)) : [];
 	if (!keys.length) return null;
 	keys.sort((a, b) => a.t - b.t);
 	return { id: typeof raw.id === 'string' && raw.id ? raw.id : newId(), channel: raw.channel, keys };
@@ -195,7 +185,7 @@ export function normalizeClip(raw) {
 	const loop = raw.loop === 'once' || raw.loop === 'pingpong' ? raw.loop : 'loop';
 	const name = typeof raw.name === 'string' && raw.name ? raw.name : 'Movement';
 	const tracks = /** @type {Track[]} */ (
-		(Array.isArray(raw.tracks) ? raw.tracks : []).map((/** @type {any} */ t) => normalizeTrack(t, duration)).filter(Boolean)
+		(Array.isArray(raw.tracks) ? raw.tracks : []).map((/** @type {any} */ t) => normalizeTrack(t)).filter(Boolean)
 	);
 	/** @type {Clip} */
 	const clip = { name, tracks, duration, loop };
@@ -289,7 +279,7 @@ export function markersOf(uuid, clipId) {
 	return clipOf(uuid, clipId ?? get(playback)[uuid]?.clipId)?.markers ?? [];
 }
 
-/** Accept a v1 anim, a v2 set, or anything in between. @param {any} raw @returns {AnimSet|null} */
+/** A clip set, cleaned (a v1 animation never gets here: step U04 upgrades it where a file is opened). @param {any} raw @returns {AnimSet|null} */
 export function normalizeAnimSet(raw) {
 	if (!raw || typeof raw !== 'object') return null;
 	/** @type {Record<string, Clip>} */
@@ -299,9 +289,6 @@ export function normalizeAnimSet(raw) {
 			const c = normalizeClip(clip);
 			if (c) clips[id] = c;
 		}
-	} else if (Array.isArray(raw.tracks)) {
-		const c = normalizeClip(raw); // v1 single anim
-		if (c) clips[DEFAULT_CLIP] = c;
 	}
 	const ids = Object.keys(clips);
 	if (!ids.length) return null;

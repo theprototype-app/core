@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-09T16:56:09.412Z",
+	"recordedAt": "2026-12-09T20:11:26.530Z",
 	"registry": [
 		{
 			"id": "transform.move",
@@ -1402,6 +1402,86 @@
 			"when": false
 		},
 		{
+			"id": "vector.order-front",
+			"keys": "Ctrl+Alt+]",
+			"defaultKeys": "Ctrl+Alt+]",
+			"group": "Shapes",
+			"scope": "viewport",
+			"label": "Shapes: bring to front on their plane",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "vector.order-forward",
+			"keys": "Ctrl+]",
+			"defaultKeys": "Ctrl+]",
+			"group": "Shapes",
+			"scope": "viewport",
+			"label": "Shapes: bring forward on their plane",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "vector.order-backward",
+			"keys": "Ctrl+[",
+			"defaultKeys": "Ctrl+[",
+			"group": "Shapes",
+			"scope": "viewport",
+			"label": "Shapes: send backward on their plane",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "vector.order-back",
+			"keys": "Ctrl+Alt+[",
+			"defaultKeys": "Ctrl+Alt+[",
+			"group": "Shapes",
+			"scope": "viewport",
+			"label": "Shapes: send to back on their plane",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "scene.checkpoint",
+			"keys": "Ctrl+Shift+S",
+			"defaultKeys": "Ctrl+Shift+S",
+			"group": "Scene",
+			"scope": "global",
+			"label": "Save checkpoint…",
+			"kind": "action",
+			"when": false
+		},
+		{
+			"id": "module:module-race:race-drive-brake",
+			"keys": "W / S",
+			"defaultKeys": "W / S",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: drive / brake",
+			"kind": "none",
+			"when": false
+		},
+		{
+			"id": "module:module-race:race-steer",
+			"keys": "A / D",
+			"defaultKeys": "A / D",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: steer",
+			"kind": "none",
+			"when": false
+		},
+		{
+			"id": "module:module-race:race-back-on-the-road",
+			"keys": "R",
+			"defaultKeys": "R",
+			"group": "Module: race",
+			"scope": "global",
+			"label": "Race: back on the road",
+			"kind": "none",
+			"when": false
+		},
+		{
 			"id": "vector.pen-finish",
 			"keys": "Enter",
 			"defaultKeys": "Enter",
@@ -1500,86 +1580,6 @@
 			"label": "Edit points: nudge down (Shift = 10x)",
 			"kind": "external",
 			"when": false
-		},
-		{
-			"id": "vector.order-front",
-			"keys": "Ctrl+Alt+]",
-			"defaultKeys": "Ctrl+Alt+]",
-			"group": "Shapes",
-			"scope": "viewport",
-			"label": "Shapes: bring to front on their plane",
-			"kind": "action",
-			"when": false
-		},
-		{
-			"id": "vector.order-forward",
-			"keys": "Ctrl+]",
-			"defaultKeys": "Ctrl+]",
-			"group": "Shapes",
-			"scope": "viewport",
-			"label": "Shapes: bring forward on their plane",
-			"kind": "action",
-			"when": false
-		},
-		{
-			"id": "vector.order-backward",
-			"keys": "Ctrl+[",
-			"defaultKeys": "Ctrl+[",
-			"group": "Shapes",
-			"scope": "viewport",
-			"label": "Shapes: send backward on their plane",
-			"kind": "action",
-			"when": false
-		},
-		{
-			"id": "vector.order-back",
-			"keys": "Ctrl+Alt+[",
-			"defaultKeys": "Ctrl+Alt+[",
-			"group": "Shapes",
-			"scope": "viewport",
-			"label": "Shapes: send to back on their plane",
-			"kind": "action",
-			"when": false
-		},
-		{
-			"id": "scene.checkpoint",
-			"keys": "Ctrl+Shift+S",
-			"defaultKeys": "Ctrl+Shift+S",
-			"group": "Scene",
-			"scope": "global",
-			"label": "Save checkpoint…",
-			"kind": "action",
-			"when": false
-		},
-		{
-			"id": "module:module-race:race-drive-brake",
-			"keys": "W / S",
-			"defaultKeys": "W / S",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: drive / brake",
-			"kind": "none",
-			"when": false
-		},
-		{
-			"id": "module:module-race:race-steer",
-			"keys": "A / D",
-			"defaultKeys": "A / D",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: steer",
-			"kind": "none",
-			"when": false
-		},
-		{
-			"id": "module:module-race:race-back-on-the-road",
-			"keys": "R",
-			"defaultKeys": "R",
-			"group": "Module: race",
-			"scope": "global",
-			"label": "Race: back on the road",
-			"kind": "none",
-			"when": false
 		}
 	],
 	"routing": {
@@ -1667,6 +1667,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": "view.cinematic",
 			"Space": null,
@@ -1762,6 +1763,7 @@
 			"Shift+L": "nodes.tidy-keep",
 			"Shift+N": "nodes.note-around",
 			"Shift+Q": "nodes.distribute-v",
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": "nodes.add-search-space",
@@ -1857,6 +1859,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,
@@ -1952,6 +1955,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,
@@ -2047,6 +2051,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,
@@ -2142,6 +2147,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,
@@ -2237,6 +2243,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,
@@ -2332,6 +2339,7 @@
 			"Shift+L": null,
 			"Shift+N": null,
 			"Shift+Q": null,
+			"Shift+S": null,
 			"Shift+Tab": null,
 			"Shift+Z": null,
 			"Space": null,

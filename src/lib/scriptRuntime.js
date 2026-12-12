@@ -2,9 +2,9 @@ import { get } from 'svelte/store';
 import { scriptErrors } from '../stores/flowStore';
 import { apiToastLine } from '../stores/appStore';
 import { instrument } from './loopGuard';
-import { lintScript } from './scriptLint';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
-import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest } from './sandbox/scripts.js';
+import { compileInGuest, forgetCompiled, runEffectInGuest, runValueInGuest, runPlayerInGuest, setScriptCallSeed } from './sandbox/scripts.js';
+import { sessionSeed, nodeSeedOf, onSessionSeed } from './sessionSeed.js';
 
 // Compiles and runs user script code for Script nodes and custom node defs.
 // Scripts run on EVERY peer independently — they must be pure functions of
@@ -59,15 +59,8 @@ function compile(code, shape = 'v1') {
 	// Guard the loops BEFORE the code becomes a function. Here rather than at the call
 	// site because this map is keyed by the CODE STRING: each distinct script is
 	// transformed exactly once, and an edit re-instruments it and clears the old badge.
-	if (shape !== 'v1') {
-		const issues = lintScript(code);
-		if (issues.length) {
-			const more = issues.length > 1 ? ' (+' + (issues.length - 1) + ' more)' : '';
-			entry = { error: 'lint, line ' + issues[0].line + ': ' + issues[0].message + more };
-			compiled.set(key, entry);
-			return entry;
-		}
-	}
+	// No lint here (LIB-01 (d)): scriptLint is advice for the editor and the tools. The guards are the
+	// guest realm (no page, no Math.random / Date / performance) and the loop guard below.
 	const guarded = instrument(code);
 	if ('error' in guarded) {
 		entry = { error: 'Could not guard this script: ' + guarded.error };
@@ -106,6 +99,21 @@ const PAUSED_BADGE = 'paused: too slow';
 /** 96 union-2 (Q2): a script called an api member this build does not have (the guest's ScriptApiMissing) — said
  * once, and the script stops running until its code changes (a newer member would throw again every frame) */
 export const API_NEWER = 'This script needs a newer version of the app. Update to run it.';
+
+/** LIB-01 (c): what `random()` starts from for each node (session seed + node id); emptied when the seed changes
+ * @type {Map<string, number>} */
+const nodeSeeds = new Map();
+onSessionSeed(() => nodeSeeds.clear());
+/** @param {string} nodeId */
+function seedOf(nodeId) {
+	let seed = nodeSeeds.get(nodeId);
+	if (seed === undefined) {
+		if (nodeSeeds.size > 4096) nodeSeeds.clear();
+		seed = nodeSeedOf(sessionSeed(), nodeId);
+		nodeSeeds.set(nodeId, seed);
+	}
+	return seed;
+}
 
 /** @type {Map<string, {code: string, slow: number, paused: boolean}>} */
 const budget = new Map();
@@ -171,6 +179,7 @@ function timed(nodeId, code, entry, call) {
 		reportError(nodeId, 'Script could not be compiled');
 		return undefined;
 	}
+	setScriptCallSeed(seedOf(nodeId));
 	const started = performance.now();
 	try {
 		const result = call(fn);
@@ -205,7 +214,7 @@ function timed(nodeId, code, entry, call) {
 
 /**
  * Run one script frame; records/clears the node's error badge.
- * 34 D3: `inputs` present = a v2 EFFECT (declared sockets, linted, `inputs` + helpers in
+ * 34 D3: `inputs` present = a v2 EFFECT (declared sockets, `inputs` + helpers in
  * scope); absent = v1, byte-identical.
  * @param {string} nodeId @param {string} code
  * @param {any} object @param {any} base @param {any} data @param {number} time
@@ -250,7 +259,7 @@ export function runScriptValue(nodeId, code, inputs, time, outputs, api) {
 
 /**
  * 36-fb-code (F5): run a built-in node's code — the Character Controller's per-frame "Player"
- * body, `(settings, input, time) -> {mode?, speed?, …}` — under the same lint, loop guard, time
+ * body, `(settings, input, time) -> {mode?, speed?, …}` — under the same realm, loop guard, time
  * budget and error badge as a Script node. Returns what it returned, or undefined when it failed
  * (the caller then keeps the card's settings, exactly as for a script that throws).
  * @param {string} nodeId @param {string} code @param {Record<string, any>} settings

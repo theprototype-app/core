@@ -54,7 +54,10 @@
 // events through wait_for_message (additive: four new agent-page tool names, nothing renamed; the connector lists none)
 // 1.22.0 (result-hints-profile): setListing({profile, tools}) — the agent package says which tools its profile lists;
 // hints inside tool answers then name only those (additive: one new method and the optional answer field notInProfile)
-export const TP_AGENT_VERSION = '1.22.0';
+// 1.23.0 (2.0 AGEN-03): tools({listing: true}) answers the list an agent is SENT: the app's short text and, for a
+// heavy tool, shorter field texts, no tool over 6,000 bytes; tools() stays every tool in full (additive: one optional
+// argument; an older page ignores it and answers the full list)
+export const TP_AGENT_VERSION = '1.23.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

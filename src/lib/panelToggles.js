@@ -1,18 +1,6 @@
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import {
-	flowGraphClose,
-	animationClose,
-	uvEditorClose,
-	shaderEditorClose,
-	hudEditorClose,
-	timelineClose,
-	explorerClose,
-	profilerClose,
-	codeWorkspaceClose,
-	objectListClose
-} from '../stores/appStore';
-import {
 	activateDock,
 	armDockMode,
 	bottomDockActive,
@@ -30,6 +18,8 @@ import { revealWindow } from './dragWindow';
 import { safeStorage } from './safeStorage';
 import { sidebarTabCovered, activateSidebarTab, sidebarSideOf, collapseSideIfLast } from './sidebars';
 import { HOSTED, hostedDocked } from './dockHost';
+import { WINDOW_BY_KEY, keysWith } from './windows/windowTable.js';
+import { WINDOW_STATE } from './windows/windowState.js';
 
 // ONE decision tree for the Controls panel buttons AND their keyboard shortcuts
 // (O / N). Before this module the Object list button had taskbar semantics
@@ -92,18 +82,13 @@ import { HOSTED, hostedDocked } from './dockHost';
  * gone from `dockMenu.dockTabItems`.
  * @type {Record<string, PanelConfig>}
  */
-const PANELS = {
-	flow: { key: 'flow', openStore: flowGraphClose, dragKey: 'flowWin', dockedLs: 'flowDocked' },
-	animation: { key: 'animation', openStore: animationClose, dragKey: 'animation', dockedLs: 'animationDocked' },
-	uv: { key: 'uv', openStore: uvEditorClose, dragKey: 'uv', dockedLs: 'uvDocked' },
-	shader: { key: 'shader', openStore: shaderEditorClose, dragKey: 'shader', dockedLs: 'shaderDocked' },
-	hud: { key: 'hud', openStore: hudEditorClose, dragKey: 'hud', dockedLs: 'hudDocked' },
-	timeline: { key: 'timeline', openStore: timelineClose, dragKey: 'timeline', dockedLs: 'timelineDocked' },
-	explorer: { key: 'explorer', openStore: explorerClose, dragKey: 'explorerWin', dockedLs: 'explorerDocked' },
-	profiler: { key: 'profiler', openStore: profilerClose, dragKey: 'profilerWin', dockedLs: 'profilerDocked' },
-	code: { key: 'code', openStore: codeWorkspaceClose, dragKey: 'codeWin', dockedLs: 'codeDocked' },
-	objects: { key: 'objects', openStore: objectListClose, dragKey: null, dockedLs: 'objectListDocked', floatsByDefault: true }
-};
+const PANELS = Object.fromEntries(
+	// 2.0 EDIT-07: the rows are the window table's `toggle`, the stores are windowState's
+	keysWith((w) => w.toggle).map((key) => {
+		const t = /** @type {NonNullable<import('./windows/windowTable.js').WindowRow['toggle']>} */ (WINDOW_BY_KEY[key].toggle);
+		return [key, { key, openStore: WINDOW_STATE[key].store, dragKey: t.drag, dockedLs: t.ls, ...(t.floats ? { floatsByDefault: true } : {}) }];
+	})
+);
 
 /** every key `togglePanel` understands, so a caller building a list of buttons cannot
  *  offer one for a panel this tree has no entry for */

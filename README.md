@@ -81,7 +81,7 @@ self-host the whole thing, and none of the above involves us.
   you configure one
 - Invite an AI agent (Claude Code, Claude Desktop, any MCP client) into your session from a
   link and build together: [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/)
-  · [AGENT-SESSIONS.md](AGENT-SESSIONS.md)
+  · [the agent start page](tools/agent/README.md)
 
 **Assets and files 📦**
 - Explorer: a local asset library with folders, thumbnails, 3D previews, drag-out placing
@@ -154,6 +154,7 @@ generator, a piano, pong, a drivable car, avatars and a set of clickable interac
 
 - [`MODULES.md`](MODULES.md): authoring guide and the SDK surface
 - [`NODES.md`](NODES.md): the node catalogue
+- [`SCENE-FORMAT.md`](SCENE-FORMAT.md): what a scene file holds
 - [`PACKS.md`](PACKS.md): asset pack format
 - [`OPEN-CORE.md`](OPEN-CORE.md): the seams the optional cloud tier plugs into
 - [theprototype-app/modules](https://github.com/theprototype-app/modules): community modules

@@ -7,10 +7,11 @@ import { createRateLimiter, RATE_PRESETS, DEFAULT_RATE_PRESET } from './peerRate
 import { showToast } from '../stores/appStore';
 import { sessionHost } from './connectionState';
 import { canModerate, peerLabel, removePeer } from './peerModeration';
+import { wireSet } from './wire/registry.js';
 
 const KEY = 'connect:rateLimits';
 const NOTICE_MS = 30000;
-const STAT_TYPES = new Set(['name', 'sent', 'create', 'group']);
+const STAT_TYPES = wireSet('stat');
 
 const stored = safeStorage.getItem(KEY);
 /** @type {import('svelte/store').Writable<string>} */

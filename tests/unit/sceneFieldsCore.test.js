@@ -152,11 +152,12 @@ describe('play partial', () => {
 		expect(play).toMatchObject({ reach: 2, interaction: 'click', simOnPlay: true, banner: { mode: 'hide' } });
 		expect('reach' in normalizeScenePhysics({ play: { reach: null } }).play).toBe(false);
 	});
-	it('walker-feet-above-ground: play.walker on = true, off = absent (the pin of a scene saved before 1.96)', () => {
+	it('walker-feet-above-ground: play.walker on = true, off = false (2.0: always a boolean; the pin of a scene saved before 1.96)', () => {
 		expect(playPartial({}, vals({ 'play.walker': true }))).toEqual({ walker: true });
-		expect(playPartial({ walker: true }, vals({ 'play.walker': false }))).toEqual({ walker: null });
+		expect(playPartial({ walker: true }, vals({ 'play.walker': false }))).toEqual({ walker: false });
 		expect(normalizeScenePhysics({ play: playPartial({}, vals({ 'play.walker': true })) }).play.walker).toBe(true);
-		expect('walker' in normalizeScenePhysics({ play: { walker: null } }).play).toBe(false);
+		expect(normalizeScenePhysics({ play: playPartial({ walker: true }, vals({ 'play.walker': false })) }).play.walker).toBe(false);
+		expect(normalizeScenePhysics({ play: { walker: null } }).play.walker).toBe(false); // an older writer's "off"
 		expect(SCENE_PLAY_FIELDS.find((f) => f.path === 'play.walker')?.type).toBe('bool');
 	});
 });

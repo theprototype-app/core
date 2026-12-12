@@ -1,0 +1,11 @@
+# Logic nodes: rules
+
+Node families for the flow runtime. Flow and game rules load from `.claude/rules/flow.md` and `.claude/rules/game.md`.
+
+## Pure stamps
+- **Keep `latch`, `delay`, `sequence` and `once` pure functions of the stamp log.** `latch` set/reset read stamps, toggle uses parity, and set/reset clears parity so the halves compose. `once` rearm deletes the entry, so a restamp reads as a fresh pulse. (`families/logic.js`)
+- **Withhold a `delay` / `sequence` moment (stamp + offset) until it passes.** Otherwise stamp-edge consumers fire at once. A cycle never fires.
+
+## Pull and push consumers
+- **Bridge derived pulses to push consumers.** Event consumers split into pull (`triggerStampFor`, value reads) and push (counter, latch, once inside `applyNodeTrigger`). `updateDerivedPulses` bridges them with `replicate: false`; without it delay to counter is a silent no-op. (`src/lib/flowRuntime.js`)
+- **The held re-stamp of a keypress skips `edge: up` nodes.** `up` is the falling edge that hold-to-show needs. (`families/triggers.js`)

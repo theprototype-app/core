@@ -43,6 +43,7 @@ import { setPrivateSceneProbe } from './privateHold.js';
 // `peerApproval` precedent), so importing it closes no cycle — and it is the one fact
 // the resolver below cannot derive from the rows themselves.
 import { sessionHost } from './connectionState';
+import { wireSet } from './wire/registry.js';
 
 /** REMOTE peers only, `peerId -> {scene, hash, at, private?}`. An absent peer is one we
  * have not heard from — never "in no scene", which is a different and unknowable thing.
@@ -615,48 +616,16 @@ export function roomsOfSession(map, mine, host) {
 // MUTABLE on purpose: a suite deletes an entry to measure the counterfactual, which is
 // the only way to prove a guard is the thing doing the work.
 /** @type {Set<string>} */
-export const ROOM_SCOPED = new Set([
-	// object lifecycle & geometry
-	'create', 'light', 'group', 'object', 'objectfile', 'duplicate', 'delete', 'name',
-	'move', 'throw', 'hit', 'behavior', 'simulate', 'simvote', 'simhandoff', 'color', 'objectParameters', 'geometry', 'lighttarget',
-	'verts', 'meshgeo', 'uvpaint', 'uvpaintend', 'meshpaint', 'meshpaintend', 'splineedit', 'drawlive', 'drawend',
-	'clearscene', 'loading',
-	// flow
-	'nodes', 'nodesync', 'graphcreate', 'graphdelete', 'nodecreate', 'nodemove',
-	'nodedata', 'nodedelete', 'edgecreate', 'edgedelete', 'nodetrigger', 'triggers',
-	'particleburst', 'flowcursor', 'decalstamp',
-	// scene singletons and keyed documents
-	// 23-A2/A4: 'transport' (the musical clock) and 'patch' (the cable routing) are scene
-	// singletons exactly like 'music' beside them, and 'devicenote' is a runtime event on a
-	// scene object, the 'nodetrigger' case - a peer standing elsewhere plays none of it
-	'environment', 'music', 'soundedits', 'transport', 'patch', 'devicenote', 'scenephysics', 'scenepost', 'scenebake', 'shadergraph',
-	'shadergraphdelete', 'shadergraphs', 'hud', 'huddelete', 'huds', 'hudvalue',
-	'hudvalues', 'game', 'gamevarop', 'kit', 'kitreq', 'animdata', 'animplay', 'animations', 'jointcreate',
-	'jointdelete', 'joints', 'annotation', 'annotations',
-	// 48 S2: sequences are room content like the HUD documents
-	'seq', 'seqdelete', 'seqs',
-	// 56 C10/C8: a scene's AI chats and kept pictures are room content like its HUD
-	'tpchat', 'tpchatdel', 'tpchats', 'tprefs',
-	// coordination
-	'lock', 'locked', 'lockrequest', 'unlock', 'lockdenied', 'lockreject', 'meshnewer', 'sessionproposal',
-	'sessionanswer', 'ping', 'sceneadopt'
-]);
+export const ROOM_SCOPED = wireSet('room');
+// The rows are in wire/registry.js (`room: true`). Notes on some of them:
 // 34 R2 (kit-entities): the kit's entities are room content like the kit document
-ROOM_SCOPED.add('kitentity');
-ROOM_SCOPED.add('getkitentities');
 // 34 R3 (D1): a behaviour's document is room content like the kit's
-ROOM_SCOPED.add('bhv');
 // 37 R1: a multi-object edit's ONE envelope (wireBatch.js) — its items are all room content,
 // and each one is gated again on arrival
-ROOM_SCOPED.add('batch');
 // 50 Y1: shared-text updates and cursors — a node id is the same in two copies of one scene, so
 // an edit to a Script node's buffer is room content. Their REQUEST `getytext` stays mesh-wide
 // (every get* request does; the answer side checks the room and says `none` across rooms).
-ROOM_SCOPED.add('ytext');
-ROOM_SCOPED.add('ytextaw');
 // 60 Q5: a shared reference image belongs to the scene it was laid in (its request rides the floor)
-ROOM_SCOPED.add('underlay');
-ROOM_SCOPED.add('underlaydelete');
 
 /**
  * Mesh-wide types that still describe the scene being edited: a custom node's definition (a scene file
@@ -665,7 +634,7 @@ ROOM_SCOPED.add('underlaydelete');
  * of them, by broadcast or as a reply. MUTABLE for the suite's counterfactual, like ROOM_SCOPED.
  * @type {Set<string>}
  */
-export const HELD_WHILE_PRIVATE = new Set(['nodedef', 'nodedefs', 'nodedefdelete', 'agentlog']);
+export const HELD_WHILE_PRIVATE = wireSet('heldPrivate');
 
 /**
  * THE ONE PREDICATE, used on both sides of the wire: `broadcast` will not SEND a

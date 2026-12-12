@@ -494,7 +494,7 @@ async function sweep(browser, tag) {
 					entry.storageAfterRestore = Object.fromEntries(
 						L.changedKeys(before.ls, back.ls)
 							.filter((k) => !noisy.has('ls:' + k))
-							.map((k) => [k, k in back.ls ? back.ls[k] : null])
+							.map((k) => [k, k in back.ls ? L.volatile(k, before.ls[k], back.ls[k]) : null])
 					);
 				}
 				entry.exercise = 'done';

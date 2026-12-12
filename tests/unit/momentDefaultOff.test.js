@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { describe, it, expect, vi } from 'vitest';
 
 // followups: "Recording the last 10 s" is OFF unless the person switched it on

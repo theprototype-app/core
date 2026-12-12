@@ -182,6 +182,40 @@ check('catalog.json: the run family = inspect / validate / logs + play / press o
 	return run.inspect === 'inspect_runtime' && run.validate === 'validate_scene' && run.logs === 'logs' && run.play === 'play_mode' && run.press === 'press_game' && !Object.values(run).includes('playtest') && (committed.connectorExcluded ?? []).includes('playtest');
 })());
 
+// 2.0 arg-coerce (TEST-21): an action's fields or a batch list written as JSON text resolve as the object / list would.
+// Table = the committed catalog: every family, every action.
+{
+	const families = committed.connector.families;
+	let cases = 0;
+	const wrong = [];
+	for (const [family, actions] of Object.entries(families)) {
+		for (const [action, tool] of Object.entries(actions)) {
+			cases++;
+			const inner = { uuid: 'u', points: [[0, 0], [1, 0]], on: true };
+			const plain = JSON.stringify(resolveFamilyCall(families, family, { action, [action]: inner, confirmId: 'c1' }));
+			for (const text of [JSON.stringify(inner), ' ' + JSON.stringify(inner, null, 1) + '\n']) {
+				const got = JSON.stringify(resolveFamilyCall(families, family, { action, [action]: text, confirmId: 'c1' }));
+				if (got !== plain || !got.includes('"tool":"' + tool + '"')) wrong.push(family + '.' + action);
+			}
+			// text that is not an object's JSON is not read: the fields are dropped as before (the tab names what is missing)
+			for (const text of ['{"uuid":', '[1,2]', 'box', '"{}"', '12']) {
+				const r = resolveFamilyCall(families, family, { action, [action]: text });
+				if (r.tool !== tool || JSON.stringify(r.args) !== '{}') wrong.push(family + '.' + action + ' kept ' + text);
+			}
+			// a batch (the action key holds a list, no action) is read from its text too, and only from a list's text
+			const list = [{ action: 'mesh' }];
+			const batch = JSON.stringify(resolveFamilyCall(families, family, { [action]: list }));
+			if (JSON.stringify(resolveFamilyCall(families, family, { [action]: JSON.stringify(list) })) !== batch) wrong.push(family + '.' + action + ' batch');
+			if (!resolveFamilyCall(families, family, { [action]: '{"a":1}' }).error) wrong.push(family + '.' + action + ' batch from an object');
+		}
+	}
+	check('arg-coerce: every family action (' + cases + ') resolves its fields from JSON text as from the object; other text is not read', cases > 60 && wrong.length === 0);
+	if (wrong.length) console.log('  ' + wrong.slice(0, 8).join(', '));
+	const hud = resolveFamilyCall(families, 'hud', { action: 'create', create: '{"screens":[{"name":"Timer"}]}' });
+	check('arg-coerce: the TEST-21 call hud {action: "create", create: "<json>"} reaches create_hud with its screens', hud.tool === 'create_hud' && hud.args.screens[0].name === 'Timer');
+	check('arg-coerce: a text over the cap and a forbidden-key text are left for the tab to refuse', JSON.stringify(resolveFamilyCall(families, 'hud', { action: 'create', create: '{"a":"' + 'x'.repeat(200000) + '"}' }).args) === '{}' && Object.keys(resolveFamilyCall(families, 'hud', { action: 'create', create: '{"__proto__":{"x":1}}' }).args).join() === '__proto__' && {}.x === undefined);
+}
+
 // 64-text TX7: 3D text rides existing families — create_shape {text}, assets {fonts}; no new top-level name
 check('catalog.json: 64-text adds create_shape {text} + assets {fonts}, no new connector name', (() => {
 	const v = committed.connector;

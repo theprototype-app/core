@@ -178,6 +178,32 @@ function readAs(text, types) {
 	return undefined;
 }
 
+// 2.0 arg-coerce (TEST-21, 13 Dec): A LIST OR AN OBJECT SENT AS JSON TEXT. Some models write an array / object argument
+// as the string that spells it (objects: "[{...}]", position: "[0,1,0]"); the refusal cost about 3 in 10 calls of a build
+// and 3-4 retries each. Read in the SAME one place as 113's numbers, for every tool and every path (the connector's
+// check, tpAgent.exec for the agent package, the in-app assistant): where the schema wants a list or an object, takes no
+// such string, and the text is JSON for exactly that kind, the parsed value is used and then checked like any other.
+// Only JSON.parse reads it. Text that does not parse, parses to another kind, or breaks the shape caps (depth, values,
+// string length, forbidden keys) stays the string it was and is refused with the same "expected array, got string".
+
+/** the list / object a text spells, when the field wants one; undefined = left as it is @param {string} text
+ * @param {Set<string>} types @returns {any} */
+function readJson(text, types) {
+	const list = types.has('array');
+	const object = types.has('object');
+	if ((!list && !object) || text.length > MAX_STRING) return undefined;
+	const s = text.trim();
+	if (!((list && s[0] === '[') || (object && s[0] === '{'))) return undefined;
+	let parsed;
+	try {
+		parsed = JSON.parse(s);
+	} catch {
+		return undefined;
+	}
+	if (!(Array.isArray(parsed) ? list : object && typeOf(parsed) === 'object')) return undefined;
+	return shapeProblem(parsed) ? undefined : parsed;
+}
+
 /** the accepted form, named after a type error on a string @param {any} value @param {string[]} types */
 function formHint(value, types) {
 	if (typeof value !== 'string') return '';
@@ -222,9 +248,19 @@ function coerceAt(schema, value, path, coerced) {
 		// a field that also takes text keeps a string it takes ("dock"); one it refuses ("12" for [dock, left] or a number) is read
 		if (types.has('string') && !schemaErrors(schema, value).length) return value;
 		const read = readAs(value, types);
-		if (read === undefined || (types.has('string') && schemaErrors(schema, read).length)) return value;
-		coerced.push((path || 'args') + ': ' + JSON.stringify(value) + ' -> ' + JSON.stringify(read));
-		return read;
+		if (read !== undefined && !(types.has('string') && schemaErrors(schema, read).length)) {
+			coerced.push((path || 'args') + ': ' + JSON.stringify(value) + ' -> ' + JSON.stringify(read));
+			return read;
+		}
+		// 2.0 arg-coerce: a list or an object sent as the JSON text that spells it is read as what it says
+		const spelled = readJson(value, types);
+		if (spelled === undefined) return value;
+		/** @type {string[]} */
+		const inner = [];
+		const next = coerceAt(schema, spelled, path, inner);
+		if (types.has('string') && schemaErrors(schema, next).length) return value;
+		coerced.push((path || 'args') + ': JSON text -> ' + typeOf(next), ...inner);
+		return next;
 	}
 	if (Array.isArray(value)) {
 		if (!schema.items || typeof schema.items !== 'object' || Array.isArray(schema.items)) return value;
@@ -268,6 +304,9 @@ export function validateArgs(schema, args) {
 	if (shape) return { ok: false, problems: ['args: ' + shape] };
 	const s = schema && typeof schema === 'object' ? schema : { type: 'object' };
 	const { value, coerced } = coerceArgs(s, args);
+	// a list read from JSON text counts toward the caps of the whole call, like one sent as a list
+	const grown = coerced.length ? shapeProblem(value) : null;
+	if (grown) return { ok: false, problems: ['args: ' + grown] };
 	const problems = schemaErrors(s, value);
 	return problems.length ? { ok: false, problems } : { ok: true, args: value, coerced };
 }

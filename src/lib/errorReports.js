@@ -28,6 +28,8 @@ const URL_OVERRIDE_KEY = 'errorReports:url';
 const COUNT_KEY = 'tp.errorReports.count';
 const SEEN_KEY = 'tp.errorReports.seen';
 const ALIVE_KEY = 'tp.errorReports.alive';
+/** set by the e2e helpers (setupPage): a report from this page is a test's, filed as env dev */
+export const TEST_RUN_KEY = 'tp.testRun';
 
 /**
  * Where reports go: the build's env, or — ONLY with the debug hook on — a local override (the
@@ -145,7 +147,8 @@ function staticContext() {
 		device: deviceClassOf({ ua, coarse, minSide }),
 		browser,
 		os,
-		env: envOf(typeof location !== 'undefined' ? location.hostname : '', nav.webdriver === true)
+		// a driven browser says so itself (`navigator.webdriver`, or a HeadlessChrome user agent: no GPU, so a WebGL create failure); the e2e helpers also set TEST_RUN_KEY, for a driver that hides it
+		env: envOf(typeof location !== 'undefined' ? location.hostname : '', nav.webdriver === true || /HeadlessChrome/.test(ua) || safeStorage.getItem(TEST_RUN_KEY) === 'true')
 	};
 }
 

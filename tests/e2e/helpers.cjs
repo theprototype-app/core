@@ -301,6 +301,8 @@ async function setupPage(browser, name, options = {}) {
 	if (BATTERY_CI) ctx.setDefaultTimeout(CI_DEFAULT_TIMEOUT_MS);
 	await ctx.addInitScript((peerConfig) => {
 		localStorage.setItem('debugStores', 'true');
+		// 20-release-findings: a report made by a test is filed as env dev (errorReports.js TEST_RUN_KEY), so triage drops it
+		localStorage.setItem('tp.testRun', 'true');
 		localStorage.setItem('hasSeenDisclaimer', 'true');
 		// RW: a fresh profile is a "first visit", which opens the welcome overlay over
 		// the whole UI. The whats-new suite clears this flag to test that path.

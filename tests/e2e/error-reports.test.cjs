@@ -116,7 +116,7 @@ h.run(async () => {
 		requests = [];
 		// a person's browser: Playwright's own says `navigator.webdriver`, which reports as 'dev' (section E)
 		const person = () => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });
-		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK }, init: person });
+		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK, 'tp.testRun': 'false' }, init: person, context: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' } });
 		const page = B.page;
 		await mock(B.ctx);
 		await openSettings(page, 'privacy');
@@ -234,6 +234,12 @@ h.run(async () => {
 		await throwUncaught(E.page, 'e2e: link down');
 		await waitRequests(E.page, 1);
 		h.check(requests[0]?.body?.env === 'dev', `E1 an error from an automated browser on the production host is filed as dev (${requests[0]?.body?.env})`);
+		// E2: a driver that hides navigator.webdriver is still a test run: the helpers' flag files it as dev
+		await E.page.evaluate(() => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false }));
+		requests.length = 0;
+		await throwUncaught(E.page, 'e2e: hidden driver');
+		await waitRequests(E.page, 1);
+		h.check(requests[0]?.body?.env === 'dev', `E2 a test run that hides webdriver is still filed as dev (${requests[0]?.body?.env})`);
 		await h.closePeer(E);
 	}
 

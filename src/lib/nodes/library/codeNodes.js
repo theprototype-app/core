@@ -8,6 +8,7 @@ import { verifyEntry, instanceShape, isInstance, EMBED_REASON } from './nodeLibr
 import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
 import { nativeEvalFor } from './nativeTable.js';
 export { registerNative, nativeEntries, forgetNative } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
+export { libraryCatalog, libraryItem, planImport, libraryUpdates, planLibraryUpdate } from './libraryCatalog.js'; // LIB-03: the palette's half rides this chunk too
 import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED } from '../../scriptIO.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;

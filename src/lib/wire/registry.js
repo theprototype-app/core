@@ -174,6 +174,8 @@ export const WIRE = Object.freeze({
 	nodetrigger: { room: true, floor: 'player', playGuest: true },
 	gettriggers: { ask: true, agentAnswers: false },
 	triggers: { room: true, floor: 'player' },
+	// LIB-01 (c): the session seed belongs to the scene whose code rolls from it
+	seed: { room: true },
 	decalstamp: { room: true },
 	particleburst: { room: true },
 	flowcursor: { room: true },

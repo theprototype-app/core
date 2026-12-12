@@ -14,6 +14,7 @@ import { serializeGraphs } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { stampNodeVersions } from './nodes/index.js';
 import { customNodeDefsSnapshot } from './customNodes';
+import { seedForSave } from './sessionSeed.js';
 import { flowViewsSnapshot } from './flowView';
 import { animatedImportsSnapshot } from './animatedImports';
 import { animationsSnapshot } from './animationPreview';
@@ -82,6 +83,9 @@ export function captureSceneFields(target, group, opts = {}) {
 		graphs,
 		// 2.0-n3c (formatMinor 3): the custom node definitions the graphs' instances run
 		nodeDefs: customNodeDefsSnapshot(graphs ?? {}),
+		// LIB-01 (c): the session seed the code nodes' random() rolls from; null (left out) when no node holds code,
+		// so a scene without code is byte-identical and a reloaded save rolls the same numbers
+		seed: seedForSave(graphs),
 		nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
 		edges: graphs[SCENE_GRAPH]?.edges ?? [],
 		// SH4: neither toJSON nor glTF can carry a custom shader, so the GRAPHS ride beside the objects

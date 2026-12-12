@@ -76,7 +76,6 @@
 	import { explorerItems, revealItem } from '$lib/explorer';
 	import { scriptInputs, scriptOutputs, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
 	import { setScriptSockets, upgradeScriptToV2 } from '$lib/scriptSockets';
-	import { lintScript } from '$lib/scriptLint';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack, raiseWindow } from '$lib/windowFocus';
 	import { tabbable } from '$lib/windowTabs';
@@ -212,7 +211,13 @@
 		{ kind: /** @type {'inputs'} */ ('inputs'), list: sInputs ?? [], types: SCRIPT_INPUT_TYPES },
 		{ kind: /** @type {'outputs'} */ ('outputs'), list: sOutputs, types: SCRIPT_OUTPUT_TYPES }
 	]);
-	const advice = $derived(sNode && !sV2 && active ? lintScript(active.code) : []);
+	// The lint is ADVICE for every Script (LIB-01 (d): the compile no longer refuses on it). It carries acorn, so
+	// it loads when a Script tab is first shown, not with the workspace (which every editor loads).
+	let lintScript = $state(/** @type {null | ((code: string) => {line: number, message: string}[])} */ (null));
+	$effect(() => {
+		if (sNode && !lintScript) void import('$lib/scriptLint').then((m) => (lintScript = m.lintScript));
+	});
+	const advice = $derived(sNode && active && lintScript ? lintScript(active.code) : []);
 	/** @param {'inputs' | 'outputs'} kind @param {any[]} list */
 	function writeSockets(kind, list) {
 		if (socketNode) setScriptSockets(socketNode.node.id, { [kind]: list }, socketNode.graphId);

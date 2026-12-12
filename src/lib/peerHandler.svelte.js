@@ -5,6 +5,7 @@ import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healO
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
+import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
@@ -1135,6 +1136,9 @@ const APPLY = {
 			// work — and the payload prunes to live nodes, so after a stash we
 			// answer with nothing at all.
 			if (sameRoomOrUnknown(conn.peer)) sendTriggers(data.sender);
+	},
+	seed(self, conn, data, dispatch) {
+		applySeed(data, conn); // LIB-01 (c): the session seed code nodes roll from
 	},
 	triggers(self, conn, data, dispatch) {
 			// merged per node (newer stamp wins), and the merge marks the history

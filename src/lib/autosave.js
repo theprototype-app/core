@@ -11,6 +11,7 @@ import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../store
 import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js';
 import { writeSceneFields } from './format/sceneFields.js';
 import { customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
@@ -762,6 +763,7 @@ async function applyRestore(snapshot, offer = null) {
 		animationsRestore(sideFields.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(sideFields.nodeDefs, true);
+		restoreSessionSeed(sideFields, true); // LIB-01 (c): a restored draft rolls what it rolled
 		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
 			restoreGraphs(sideFields.graphs, { views: sideFields.flowViews }); // H1 format: every graph document
 		} else if (sideFields.nodes?.length || sideFields.edges?.length) {

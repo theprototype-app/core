@@ -49,6 +49,7 @@ export const SCENE_FIELDS = Object.freeze(
 		{ key: 'animations', minor: 0, write: 'always', autosave: 'same', owner: 'animationPreview.js', restore: 'animationsRestore', what: 'The movements made in the Animation window, by object id: clips of keyed tracks.' },
 		{ key: 'graphs', minor: 0, write: 'always', autosave: 'same', owner: 'flowStore.js', restore: 'restoreGraphs', what: 'Every node graph, by owner: `scene` for the scene graph, an object id for an object graph. Each is `{nodes, edges}`.' },
 		{ key: 'nodeDefs', minor: 3, write: 'set', autosave: 'same', owner: 'customNodes.js', restore: 'customNodeDefsRestore', what: 'The custom node definitions the graphs use.' },
+		{ key: 'seed', minor: 7, write: 'set', autosave: 'same', owner: 'sessionSeed.js', restore: 'restoreSessionSeed', what: 'The number that random() in scene code rolls from, so every device and a reloaded save roll the same. Saved only when a node holds code.' },
 		{ key: 'nodes', minor: 0, write: 'always', autosave: 'same', owner: 'flowStore.js', restore: 'restoreGraphs', what: 'A copy of the scene graph nodes for apps from before `graphs`. Read only when `graphs` is absent.' },
 		{ key: 'edges', minor: 0, write: 'always', autosave: 'same', owner: 'flowStore.js', restore: 'restoreGraphs', what: 'A copy of the scene graph edges, as `nodes`.' },
 		{ key: 'shaderGraphs', minor: 0, write: 'always', autosave: 'same', owner: 'shaderGraph.js', restore: 'shaderGraphsRestore', what: 'The shader graphs, by object id.' },

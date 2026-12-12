@@ -14,6 +14,7 @@ import { serializeGraphs, copyGraphFrom } from './flowGraphs';
 import { writeSceneFields } from './format/sceneFields.js';
 import { captureSceneFields } from './sceneCapture.js';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { restoreSessionSeed } from './sessionSeedSync.js';
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { serializeNode, serializeEdge, replyNodes } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
@@ -1729,6 +1730,7 @@ async function applySessionNow(payload, opts, job) {
 	const graphsPayload = loadedGraphs;
 	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
 	customNodeDefsRestore(payload.nodeDefs, replicate);
+	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
 	if (graphsPayload) {
 		restoreGraphs(graphsPayload, { views: payload.flowViews });
 		if (replicate && peer) {

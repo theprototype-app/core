@@ -81,14 +81,14 @@ describe('the registry list', () => {
 	});
 	test('the registry is a leaf: it and the door import leaves only (no stores, no three.js)', () => {
 		for (const [file, allowed] of [
-			['upgrades.js', ['../mainGraph.js', '../nodes/nodeVersions.js', './sceneSteps.js']],
+			['upgrades.js', ['../mainGraph.js', '../nodes/nodeVersions.js', './sceneFields.js', './sceneSteps.js']],
 			['open.js', ['../sharedGeometry.js', './upgrades.js']]
 		]) {
 			const src = readFileSync(new URL('../../src/lib/format/' + file, import.meta.url), 'utf8');
 			const imports = [...src.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]);
 			expect(imports).toEqual(allowed);
 		}
-		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'nodes/nodeVersions.js', 'format/sceneSteps.js']) {
+		for (const leaf of ['mainGraph.js', 'sharedGeometry.js', 'nodes/nodeVersions.js', 'format/sceneSteps.js', 'format/sceneFields.js']) {
 			const src = readFileSync(new URL('../../src/lib/' + leaf, import.meta.url), 'utf8');
 			expect(src).not.toMatch(/^import /m);
 		}
@@ -268,7 +268,7 @@ describe('every reader goes through the door', () => {
 		expect(read('checkpoints.js').match(/openPayload\b/g)?.length).toBe(3); // the import + the restore + the compare view
 	});
 	test('an autosave snapshot carries the scene stamp', () => {
-		expect(read('autosave.js')).toMatch(/ts: Date\.now\(\),[\s\S]{0,400}?format: SESSION_FORMAT,\s+formatMinor: SESSION_FORMAT_MINOR,\s+appVersion: APP_VERSION,/);
+		expect(read('autosave.js')).toMatch(/ts: Date\.now\(\),[\s\S]{0,3000}?writeSceneFields\('autosave', \{\s+format: SESSION_FORMAT,\s+formatMinor: SESSION_FORMAT_MINOR,\s+appVersion: APP_VERSION,/);
 	});
 	test('the 2D template starts from the empty payload', () => {
 		const src = read('sprite2d/template2d.js');

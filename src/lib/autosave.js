@@ -8,13 +8,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../stores/flowStore';
-import { serializeGraphs } from './flowGraphs';
-import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
-import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c
-import { flowViewsSnapshot } from './flowView';
-import { serializeNode, serializeEdge } from './nodesHandler';
+import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js';
+import { writeSceneFields } from './format/sceneFields.js';
+import { customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { parkAnimatedAtBase } from './flowRuntime';
-import { shaderGraphsSnapshot, shaderGraphsRestore } from './shaderGraph';
+import { shaderGraphsRestore } from './shaderGraph';
 import { stripEditOverlays } from './editOverlays';
 import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
@@ -26,20 +24,21 @@ import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, Load
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
 import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsSnapshot, animatedImportsRestore } from './animatedImports';
-import { animations, animationsSnapshot, animationsRestore } from './animationPreview';
-import { scenePost, scenePostSnapshot, scenePostRestore } from './scenePost';
-import { bakeRecord, sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
-import { environment, environmentSnapshot, environmentRestore } from './environment';
-import { scenePhysicsState_, scenePhysicsSnapshot, scenePhysicsRestore } from './scenePhysics';
-import { embedSnapshot, embedRestore } from './embedHook.js';
-import { transport, transportSnapshot, transportRestore } from './musicClock';
-import { patch, patchSnapshot, patchRestore } from './audioPatch';
-import { hudDocs, hudDocsSnapshot, hudDocsRestore } from './hudDocs';
-import { sequences, sequencesSnapshot, sequencesRestore } from './sequences'; // 48 S2
-import { sceneJoints, jointsSnapshot, jointsRestore } from './joints'; // 102b: joints survive a reload
-import { chats, chatRefs, chatsSnapshot, chatRefsSnapshot, chatsRestore } from './chat/tpchatStore.js'; // 56 C10
-import { gameState, gameStateSnapshot, gameStateRestore } from './gameState';
+import { animatedImportsRestore } from './animatedImports';
+import { animations, animationsRestore } from './animationPreview';
+import { scenePost, scenePostRestore } from './scenePost';
+import { bakeRecord, sceneBakeRestore } from './sceneBake'; // 98 P1
+import { environment, environmentRestore } from './environment';
+import { scenePhysicsState_, scenePhysicsRestore } from './scenePhysics';
+import { embedRestore } from './embedHook.js';
+import { soundEditsRestore } from './soundEdits';
+import { transport, transportRestore } from './musicClock';
+import { patch, patchRestore } from './audioPatch';
+import { hudDocs, hudDocsRestore } from './hudDocs';
+import { sequences, sequencesRestore } from './sequences'; // 48 S2
+import { sceneJoints, jointsRestore } from './joints'; // 102b: joints survive a reload
+import { chats, chatRefs, chatsRestore } from './chat/tpchatStore.js'; // 56 C10
+import { gameState, gameStateRestore } from './gameState';
 import { peers, showToast, showInfoToast, dismissToastById } from '../stores/appStore';
 import { isMultiMaterial, serializeMeshWithGroups } from './materialsHandler';
 import { lightsSnapshot, restoreLights, withoutPunctualLights } from './lightSnapshot';
@@ -50,7 +49,7 @@ import { APP_VERSION } from './version.js';
 // so a user can hand over what happened (hardening audit H4). A zero-import leaf.
 import { log, registerDiagnosticsSection } from './diagnostics';
 // #20 P5: selection + edit session + panel layout, restored only on an EXPLICIT restore
-import { captureEditResume, applyEditResume } from './editResume';
+import { applyEditResume } from './editResume';
 import { disposeTree, keepSet } from './disposeTree';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
@@ -320,106 +319,43 @@ async function writeSnapshot() {
 	// are pruned from the OUTPUT only. Legacy nodes/edges fields keep carrying the
 	// scene graph so an old build can still restore this snapshot.
 	const group = get(objectsGroup);
-	const graphs = stampNodeVersions(serializeGraphs(serializeNode, serializeEdge, {
-		pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
-	}));
+	const graphs = captureGraphs(group);
 	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
-	const edges = graphs[SCENE_GRAPH]?.edges ?? [];
 	const scene = await exportScene();
 	// never overwrite a good snapshot with emptiness
 	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
-	/** @type {any} */
-	const camera = get(globalCamera);
-	/** @type {any} */
-	const controls = get(orbitControls);
 	const snapshot = {
 		ts: Date.now(),
-		// 2.0: the same stamp a saved scene carries, so a snapshot left by an older build can be told from a
-		// new one (a snapshot without it is from before 1.98 = formatMinor 0)
-		format: SESSION_FORMAT,
-		formatMinor: SESSION_FORMAT_MINOR,
-		appVersion: APP_VERSION,
 		// B7: the count has to agree with what `scene` actually holds, or the restore
 		// prompt offers "42 objects" and hands back 2
 		objects: (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length,
 		scene,
-		// the GLTF export carries no AnimationClip and mangles rigs, and authored
-		// tracks live outside the scene graph entirely — both are saved beside it so
-		// a restore does not hand back dead, static models (17-D follow-up)
-		animated: animatedImportsSnapshot(group),
-		// same reason, different loss: a MATERIAL ARRAY cannot cross the GLTF round
-		// trip either (it comes back as a Group of single-material children)
+		// a MATERIAL ARRAY cannot cross the GLTF round trip (it comes back as a Group of
+		// single-material children)
 		multiMaterial: multiMaterialSnapshot(),
-		// mcp-diorama2: and a GROUP comes back as a plain Object3D (groupRestore.js) — its uuids, to rebuild it
+		// mcp-diorama2: and a GROUP comes back as a plain Object3D (groupRestore.js): its uuids, to rebuild it
 		groups: groupUuidsOf(group),
-		// fix-agenttest 1: and no LIGHT survives it whole — Hemisphere/Ambient/RectArea came
+		// fix-agenttest 1: and no LIGHT survives it whole: Hemisphere/Ambient/RectArea came
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
 		lights: lightsSnapshot(group, isTransient),
-		// SH4: a GLTF export cannot carry a custom shader at all, so the GRAPH rides
-		// beside the snapshot and is recompiled on restore (the same twin-replacement
-		// reasoning as the two fields above). Orphans are pruned from the OUTPUT only.
-		shaderGraphs: shaderGraphsSnapshot({
-			pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
+		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
+		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
+		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is
+		// the file's too, so a snapshot left by an older build is upgraded like its file would be (a
+		// snapshot without it is from before 1.98 = formatMinor 0). What a snapshot does NOT carry, and
+		// why, is the table's `autosave` column: no music (it would start sound on a reload), no game
+		// identity, no module list; the camera is where it was, not the authored start view.
+		// NOTE the GLTF re-uuid trap: everything keyed by an object uuid (graphs, shader graphs, joints,
+		// the patch, sequences, an object's HUD document) relies on the userData.__uuid stamp that
+		// brings each object back under its saved id.
+		...writeSceneFields('autosave', {
+			format: SESSION_FORMAT,
+			formatMinor: SESSION_FORMAT_MINOR,
+			appVersion: APP_VERSION,
+			...captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() })
 		}),
-		animations: animationsSnapshot(),
-		nodes,
-		edges,
-		graphs,
-		// 2.0-n3c: the custom node definitions the graphs run (the .tpscene's `nodeDefs`); null when none is used
-		nodeDefs: customNodeDefsSnapshot(graphs),
-		// 36 F10: where each graph was left in the node editor (null when never moved)
-		flowViews: flowViewsSnapshot((id) => id === SCENE_GRAPH || !!group?.getObjectByProperty?.('uuid', id)),
-		annotations: annotationsProvider ? annotationsProvider() : [],
-		// L2: the post stack is screen-space scene data with nowhere in a GLTF to
-		// live, so it rides beside the snapshot — the same shape rigs and material
-		// arrays use, for the same reason
-		post: scenePostSnapshot(),
-		// 98 P1: the baked-light record (hashes + atlas placement), null when unbaked
-		bake: sceneBakeSnapshot(),
-		// A6.1: the sky and the gravity ride here for the same reason. GRAVITY had
-		// nowhere else at all — scenePhysics keeps no localStorage — so an edited
-		// gravity was simply lost on reload. The environment also persists locally,
-		// but carrying it makes the snapshot self-contained (another device, or a
-		// cleared localStorage, still gets the scene's own sky). MUSIC deliberately
-		// does NOT ride: it is the one field that would start audio on reload, and
-		// the module itself documents the shared track as not persisted.
-		environment: environmentSnapshot(),
-		physics: scenePhysicsSnapshot(),
-		embed: embedSnapshot(), // 102b-embed: null when nothing is public
-		// 23-A2: the transport's SETTINGS ride too (tempo, swing, loop length are
-		// authored data with nowhere else to live). Whether it was PLAYING does not
-		// survive the reload — see the restore below and the MUSIC note above.
-		transport: transportSnapshot(),
-		// 23-A4: the cables, keyed by the object uuids the __uuid stamp above restores
-		patch: patchSnapshot(),
-		// A2: a HUD is screen-space scene data with nowhere in a GLTF to live, so it
-		// rides beside the snapshot for the same reason the post stack does. NOTE the
-		// GLTF re-uuid trap: an OBJECT-keyed document would orphan on every reload and
-		// would need re-keying through the userData.__uuid stamp like multiMaterial does.
-		// The v1 UI only creates the 'scene' key, which is unaffected.
-		hud: hudDocsSnapshot(),
-		// 48 S2: the Timeline's sequences — scene data with nowhere in a GLTF to live; the
-		// object uuids their tracks name survive through the __uuid stamp above
-		sequences: sequencesSnapshot(),
-		// 102b: the JOINTS too. They were never here, so a reload brought every object back and
-		// silently dropped every weld, hinge and rope between them (sessions/.tpscene always had
-		// them). Keyed by the object uuids the __uuid stamp restores; only joints whose both ends
-		// still exist are written (a joint to a deleted object would never build anyway).
-		joints: jointsSnapshot().filter(
-			(/** @type {any} */ j) => !!group?.getObjectByProperty?.('uuid', j.a) && !!group?.getObjectByProperty?.('uuid', j.b)
-		),
-		// 56 C10/C8: the scene's AI chats and the pictures kept from them (null when none)
-		chats: chatsSnapshot('all'),
-		chatRefs: chatRefsSnapshot(),
-		// 21-D6: same reasoning - session state with nowhere in a GLTF to live
-		game: gameStateSnapshot(),
-		// #20 P5: the selection, any open edit session, and the panel LAYOUT. This is the
-		// path that makes Restore (and the auto-restore setting) bring your windows back,
-		// while a plain reload stays a clean slate.
-		workspace: captureEditResume(),
-		camera: camera
-			? { position: camera.position.toArray(), target: controls?.target?.toArray() ?? [0, 0, 0] }
-			: null
+		// where the camera was (the table's 'own': a scene file prefers the authored start view)
+		camera: sceneView(get(globalCamera), get(orbitControls))
 	};
 	const bytes = estimateSnapshotBytes(snapshot);
 	autosaveStatus.update((state) => ({ ...state, lastBytes: bytes }));
@@ -708,10 +644,10 @@ async function applyRestore(snapshot, offer = null) {
 	const sideFields = upgradeSnapshotFields(snapshot);
 	try {
 		// 36 L2: the saved view first, before any object exists (startView.js)
-		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(snapshot.physics) });
+		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(sideFields.physics) });
 		// 33 L1: sky and lights before the objects, so pieces warming as their packs land
 		// compile for THIS scene's lights (see sessions.applySession)
-		environmentRestore(snapshot.environment, true);
+		environmentRestore(sideFields.environment, true);
 		// the look off-frame, then two near-empty frames for the post stack's own shaders, then
 		// hold for the build (the reasoning is in sessions.applySession)
 		holdFrames();
@@ -720,8 +656,8 @@ async function applyRestore(snapshot, offer = null) {
 			releaseFrames();
 			return null;
 		}
-		scenePostRestore(snapshot.post, true);
-		sceneBakeRestore(snapshot.bake, true);
+		scenePostRestore(sideFields.post, true);
+		sceneBakeRestore(sideFields.bake, true);
 		await within(warmComposer(), WARM_WAIT_MS);
 		releaseFrames();
 		await nextFrames(2);
@@ -818,20 +754,20 @@ async function applyRestore(snapshot, offer = null) {
 		// shader graphs come back and recompile onto the restored objects, whose uuids
 		// the __uuid stamp above put back — order does not matter, the objectsGroup
 		// reconcile catches a graph whose target arrives later
-		shaderGraphsRestore(snapshot.shaderGraphs ?? {});
+		shaderGraphsRestore(sideFields.shaderGraphs ?? {});
 		// rigs come back from their ORIGINAL bytes — this also replaces the static
 		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(snapshot.animated ?? [], true, () => isLive(job));
+		await animatedImportsRestore(sideFields.animated ?? [], true, () => isLive(job));
 		if (!isLive(job)) return null; // superseded while the rigs parsed
 		animationsRestore(sideFields.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
-		customNodeDefsRestore(snapshot.nodeDefs, true);
-		if (snapshot.graphs && typeof snapshot.graphs === 'object') {
-			restoreGraphs(snapshot.graphs, { views: snapshot.flowViews }); // H1 format: every graph document
-		} else if (snapshot.nodes?.length || snapshot.edges?.length) {
-			restoreGraphs({ [SCENE_GRAPH]: { nodes: snapshot.nodes ?? [], edges: snapshot.edges ?? [] } });
+		customNodeDefsRestore(sideFields.nodeDefs, true);
+		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
+			restoreGraphs(sideFields.graphs, { views: sideFields.flowViews }); // H1 format: every graph document
+		} else if (sideFields.nodes?.length || sideFields.edges?.length) {
+			restoreGraphs({ [SCENE_GRAPH]: { nodes: sideFields.nodes ?? [], edges: sideFields.edges ?? [] } });
 		}
-		if (snapshot.annotations?.length && annotationsRestorer) annotationsRestorer(snapshot.annotations);
+		annotationsRestore(sideFields.annotations ?? []);
 		// the restored look replicates alongside the objects this function just
 		// re-broadcast, so a restore into a live room is consistent
 		// (the look was restored before the objects, with the environment)
@@ -839,26 +775,27 @@ async function applyRestore(snapshot, offer = null) {
 		// is what an older snapshot without these fields means)
 		// (the environment was restored before the objects — see the build loop)
 		scenePhysicsRestore(sideFields.physics, true);
-		embedRestore(snapshot.embed);
+		embedRestore(sideFields.embed);
+		soundEditsRestore(sideFields.soundEdits, true); // FORM-07b: a trimmed sound survives a reload, as in a saved scene
 		// resume:false — a reload must not start the beat lab on its own, the same
 		// reasoning that keeps MUSIC out of this snapshot entirely
-		transportRestore(snapshot.transport, true, { resume: false });
-		patchRestore(snapshot.patch, true);
+		transportRestore(sideFields.transport, true, { resume: false });
+		patchRestore(sideFields.patch, true);
 		// same reasoning: replicate, so a restore into a live room brings the HUD too
-		hudDocsRestore(snapshot.hud, true, true);
-		sequencesRestore(snapshot.sequences ?? null, true, true); // 48 S2
+		hudDocsRestore(sideFields.hud, true, true);
+		sequencesRestore(sideFields.sequences ?? null, true, true); // 48 S2
 		// 102b: joints come back and replicate like every block above (an older snapshot has no
 		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.
-		if (Array.isArray(snapshot.joints)) {
-			jointsRestore(snapshot.joints);
+		if (Array.isArray(sideFields.joints)) {
+			jointsRestore(sideFields.joints);
 			const jointPeer = /** @type {any} */ (get(peers));
-			if (jointPeer) for (const joint of snapshot.joints) jointPeer.send({ type: 'jointcreate', joint });
+			if (jointPeer) for (const joint of sideFields.joints) jointPeer.send({ type: 'jointcreate', joint });
 		}
-		chatsRestore(snapshot.chats ?? null, snapshot.chatRefs ?? null, true, true); // 56 C10
-		gameStateRestore(snapshot.game, true);
+		chatsRestore(sideFields.chats ?? null, sideFields.chatRefs ?? null, true, true); // 56 C10
+		gameStateRestore(sideFields.game, true);
 		// #20 P5: windows, selection and edit mode — the EXPLICIT-restore path. A plain
 		// reload never reaches here, which is exactly the point.
-		if (snapshot.workspace) applyEditResume(snapshot.workspace);
+		if (sideFields.workspace) applyEditResume(sideFields.workspace);
 		// 36 L2: put the view back only if nobody moved the camera since the start
 		settleStartView(job);
 		// the bar stays (still cancellable) while kit pieces arrive from their packs
@@ -866,11 +803,11 @@ async function applyRestore(snapshot, offer = null) {
 			updateLoad(job, { phase: 'models' });
 			void Promise.allSettled(refills).then(() => {
 				endLoad(job);
-				void startSimOnLoad(snapshot.physics); // 36-fb-water F14
+				void startSimOnLoad(sideFields.physics); // 36-fb-water F14
 			});
 		} else {
 			endLoad(job);
-			void startSimOnLoad(snapshot.physics); // 36-fb-water F14
+			void startSimOnLoad(sideFields.physics); // 36-fb-water F14
 		}
 		return true;
 	} catch (error) {

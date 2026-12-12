@@ -29,6 +29,7 @@
 
 import { ensureMainGraph } from '../mainGraph.js';
 import { upgradePayloadNodes } from '../nodes/nodeVersions.js';
+import { snapshotSceneFields } from './sceneFields.js';
 import { spotTargetToRotation, animationsToClips, walkerExplicit, colliderHintFromName, blockColliderHint } from './sceneSteps.js';
 
 /** V4: the .tpscene/.session format this build writes and knows how to read. It stays 1:
@@ -166,14 +167,15 @@ export function upgradePayload(payload, opts = {}) {
 
 /**
  * AN AUTOSAVE SNAPSHOT is not a scene payload (its objects are one glTF), but its side fields are the
- * payload's own and its stamp means the same (absent = 0). The fields a step may rewrite come back as
- * that step leaves them, so a snapshot left by an older build restores as its file would open.
+ * payload's own (the rows of format/sceneFields.js a snapshot carries) and its stamp means the same
+ * (absent = 0). They come back as a payload with no objects, every step run over them, so a snapshot
+ * left by an older build restores as its file would open: read the side fields from the result, never
+ * from the snapshot.
  * @param {any} snapshot
- * @returns {{ physics: any, animations: any }}
+ * @returns {Record<string, any>}
  */
 export function upgradeSnapshotFields(snapshot) {
-	const { physics, animations } = upgradePayload({ objects: [], formatMinor: snapshot?.formatMinor, physics: snapshot?.physics, animations: snapshot?.animations });
-	return { physics, animations };
+	return upgradePayload(snapshotSceneFields(snapshot));
 }
 
 /**

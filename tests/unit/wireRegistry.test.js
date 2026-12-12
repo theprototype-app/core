@@ -26,11 +26,14 @@ const appliers = () => {
 };
 
 describe('wire registry', () => {
-	test('the same rows as 1.99: 198 the dispatcher or the protocol gate reads, 3 of the rejoin proof, 2 gone names', () => {
+	// types added after 1.99 (each with its own row, shape test and applier): seed = LIB-01 (c), the session seed
+	const ADDED = ['seed'];
+	test('the same rows as 1.99 (198 the dispatcher or the protocol gate reads, 3 of the rejoin proof, 2 gone names), plus the 2.0 additions', () => {
 		const types = Object.keys(WIRE);
-		expect(types.length).toBe(203);
-		expect(types.slice().sort()).toEqual(Object.keys(base));
-		expect(dispatchedTypes().length).toBe(197);
+		expect(types.length).toBe(203 + ADDED.length);
+		expect(types.filter((t) => !ADDED.includes(t)).sort()).toEqual(Object.keys(base));
+		expect(ADDED.filter((t) => t in base)).toEqual([]);
+		expect(dispatchedTypes().length).toBe(197 + ADDED.length);
 		expect(types.filter((t) => WIRE[t].layer === 'link')).toEqual(['refuse', 'rjc', 'rjp', 'rjs']);
 		expect(types.filter((t) => WIRE[t].layer === 'gone')).toEqual(['map', 'materials']);
 	});

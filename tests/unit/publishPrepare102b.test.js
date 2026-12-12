@@ -189,7 +189,7 @@ describe('102b show {action: publish}', () => {
 		expect(tool).toMatch(/id === 'publish' && opening[\s\S]{0,260}publishNotNow\(\{\}, pctx\)[\s\S]{0,120}publishAction\(\{\}, pctx\)/);
 		const panels = fs.readFileSync('src/lib/ai/panels.js', 'utf8');
 		expect(panels).toMatch(/publish: async \(\) => \{[\s\S]{0,200}publishPressHold\.set\(Date\.now\(\) \+ m\.PUBLISH_PRESS_HOLD_MS\);\s*m\.openPublishExport\(\)/);
-		expect(panels).toMatch(/if \(p\.tier === 'prepare'\) holdPresses\(\);/);
+		expect(panels).toMatch(/if \(p\.tier !== 'prepare'\) return dlg\.open\(\);[\s\S]{0,80}holdPresses\(\);/); // #1080: the hold starts before the window is on screen
 	});
 });
 

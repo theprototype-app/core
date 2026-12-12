@@ -34,6 +34,7 @@ const ALLOWED = {
 		'src/lib/recording/offlineRender.js': 'an offline render steps the player'
 	},
 	'node-editor-tools': {
+		'src/components/editors/FlowCanvas.svelte': 'the Node editor itself (Nodes.svelte tidies and lints the drawn cards); a lazy window since 2.0 EDIT-06',
 		'src/lib/nodes/flowCodeView.js': 'Convert to code',
 		'src/lib/vr/logicPanel.js': 'Tidy layout'
 	},

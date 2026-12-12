@@ -48,13 +48,14 @@ const FROZEN_PREFS = Object.freeze([
 	'pen_only_draws', 'gamepad', 'gamepad_swap_sticks', 'gamepad_invert_look_y', 'gamepad_deadzone', 'gamepad_look_sensitivity', 'node_editor_mouse', 'speak_replies',
 	'gizmo_style', 'gizmo_size', 'gizmo_hold', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button',
 	'vertex_dot_size', 'triangulation_wire',
+	// 1.99.1 lane gizmo-menu (owner-approved): 'Hold on gizmo centre opens' (gizmo_hold), a device gizmo pref like gizmo_style / gizmo_size (ask once)
 	// 197-chat-wait (lane brief, 8 Dec 2026): added with the lane; claude:9's read of these two rows is asked for in the PR
 	'thinking_effort', 'reply_details'
 ]);
 
 describe('110: the allow-list', () => {
-	it('the rows are exactly the 25 frozen names (a new row needs claude:9\'s read)', () => {
-		expect(FROZEN_PREFS).toHaveLength(25);
+	it('the rows are exactly the 26 frozen names (a new row needs claude:9\'s read)', () => {
+		expect(FROZEN_PREFS).toHaveLength(26);
 		expect(PREFS.map((p) => p.name).sort()).toEqual([...FROZEN_PREFS].sort());
 	});
 	it('every row has its own binding and nothing else is bound', () => {
@@ -102,7 +103,7 @@ describe('110: the allow-list', () => {
 	it('the list is a narrow answer and hides values until the person has allowed changes', () => {
 		const hidden = prefsList('');
 		expect(hidden).toMatchObject({ count: PREFS.length, more: 0 });
-		expect(hidden.count).toBeLessThanOrEqual(25);
+		expect(hidden.count).toBeLessThanOrEqual(26);
 		expect(hidden.items.every((i) => !('value' in i))).toBe(true);
 		expect(hidden.summary.never).toMatch(/privacy, safety/);
 		const shown = prefsList('gizmo', (p) => (p.name === 'gizmo_style' ? 'D' : p.name === 'vertex_dot_size' ? 1.5 : p.name === 'triangulation_wire' ? true : 'M'));
@@ -280,7 +281,7 @@ describe('fable-read-193: speak_replies is the switch only, and says what it doe
 describe('Q27: vertex dot size and triangulation wire', () => {
 	it('are listed with the gizmo group, read without a question, range stated', async () => {
 		const list = await pref({ name: 'gizmo' });
-		expect(list.items.map((i) => i.name)).toEqual(['gizmo_style', 'gizmo_size', 'vertex_dot_size', 'triangulation_wire']);
+		expect(list.items.map((i) => i.name)).toEqual(['gizmo_style', 'gizmo_size', 'gizmo_hold', 'vertex_dot_size', 'triangulation_wire']);
 		expect(list.items.find((i) => i.name === 'vertex_dot_size').range).toEqual([0.2, 3]);
 		expect(list.needsConfirm).toBeUndefined();
 	});

@@ -33,7 +33,7 @@ describe('the scene field table', () => {
 	test('one row per key, every column filled from its set', () => {
 		const keys = SCENE_FIELDS.map((row) => row.key);
 		expect(new Set(keys).size).toBe(keys.length);
-		expect(keys.length).toBe(42);
+		expect(keys.length).toBe(43);
 		for (const row of SCENE_FIELDS) {
 			expect(['always', 'null', 'set'], row.key).toContain(row.write);
 			expect(['same', 'own', 'no'], row.key).toContain(row.autosave);
@@ -52,9 +52,9 @@ describe('the scene field table', () => {
 		for (const row of SCENE_FIELDS) expect(dash.test(row.what + (row.note ?? '')), row.key).toBe(false);
 	});
 
-	test('a snapshot carries 27 of the fields the same way; music, game identity and the module list are not among them', () => {
+	test('a snapshot carries 28 of the fields the same way; music, game identity and the module list are not among them', () => {
 		const same = sceneFieldKeys('autosave');
-		expect(same.length).toBe(27);
+		expect(same.length).toBe(28);
 		for (const key of ['music', 'gameId', 'parentGameId', 'template', 'modules', 'thumbnail', 'objects', 'camera']) expect(same).not.toContain(key);
 		for (const key of ['format', 'formatMinor', 'appVersion', 'graphs', 'nodeDefs', 'soundEdits', 'joints', 'hud', 'workspace', 'flowViews']) expect(same).toContain(key);
 		expect(sceneFieldKeys()).toEqual(SCENE_FIELDS.map((row) => row.key));

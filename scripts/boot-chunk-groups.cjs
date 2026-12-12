@@ -601,8 +601,12 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 }
 
 /** importers whose leaves stay one file each: Scene mounts its VR leaves for the editor and, under other conditions, on
- * /play, and one file for both made a built /play fetch the nodeTypePrefs boot chunk (e2e play-entry §2, measured) */
-const LAZY_LEAF_APART = /[\\/]components[\\/]Scene\.svelte\n?/;
+ * /play, and one file for both made a built /play fetch the nodeTypePrefs boot chunk (e2e play-entry §2, measured).
+ * debugHooks.js (W2 train 1, measured): its leaves gameKit / gameMenusKit / behaviours/debugHook statically reach boot
+ * modules no boot group names (the kit client, shortcuts, playMode, gameShellWire); one file for the siblings took those
+ * boot modules AND the siblings' lazy halves (acorn, behaviours/*, arTable, the VR radial menu) into one chunk that both
+ * pages then fetched at boot: /play +41 KB gz against v1.99.1. Apart, the boot set is what it was. */
+const LAZY_LEAF_APART = /[\\/]components[\\/]Scene\.svelte\n?|[\\/]lib[\\/]debugHooks\.js\n?/;
 
 /** the ONE rolldown group for classifyLazyLeaves: below the boot groups and the hand-made lazy groups (priority 50) */
 function lazyLeafGroup({ priority = 40 } = {}) {

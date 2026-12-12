@@ -49,6 +49,7 @@ const PINNED = [
 	'node_editor_mouse | flow:mouseBindings | enum | classic | device | ask',
 	'gizmo_style | gizmoStyle | enum | all_in_one | device | ask',
 	'gizmo_size | gizmoSize | enum | medium | device | ask',
+	'gizmo_hold | gizmoHold | enum | gizmo_menu | device | ask', // 1.99.1 (owner-approved): Hold on gizmo centre opens
 	'vertex_dot_size | vertexHandleScale | number | 1 | device | ask',
 	'triangulation_wire | meshEditTriWire | bool | false | device | ask',
 	'sidebar_handles | sidebarHandles | enum | auto | device | ask',
@@ -73,7 +74,7 @@ const pref = (args, by = 'Claude') => showTool({ action: 'preference', ...args }
 beforeEach(() => showToolResetForTest());
 
 describe('2.0 names table: the pin', () => {
-	it('is exactly these 34 rows, column by column (a changed line is a public break or a tier move)', () => {
+	it('is exactly these 35 rows, column by column (a changed line is a public break or a tier move)', () => {
 		expect(PREF_TABLE.map(line)).toEqual(PINNED);
 	});
 	it('the ask list and the prepare list are the table\'s two tiers and nothing else', () => {

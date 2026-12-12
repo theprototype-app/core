@@ -1,3 +1,4 @@
+// @ts-nocheck
 // 2.0 TEMP-19: the core game rule modules are NOT in the boot list; their ids are named in moduleRequirements.js
 // and one lazy chunk (games.js) holds the code. Boot, index and the id table must agree.
 import { describe, test, expect } from 'vitest';

@@ -51,3 +51,6 @@ static/cloud-plugin.js
 
 # lane logs, screenshots and e2e outputs: never tracked (int 1.96 cleanup)
 test-results/
+
+# Claude Code: personal and machine settings stay local
+.claude/settings.local.json

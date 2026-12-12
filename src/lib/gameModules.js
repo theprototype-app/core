@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { initModules, isModuleLoaded, disabledModules } from './moduleSDK';
-import { GAME_MODULE_IDS } from '../modules/gameIds.js';
+import { GAME_MODULE_IDS, GAME_MARKERS } from '../modules/gameIds.js';
 
 // 2.0 TEMP-19: the core game rule modules (Towers, Escape, Marble, Mini Golf, Sky Run, Target Toss,
 // Race) load WITH their scene, not at boot. Their code is one lazy chunk (modules/games.js); a scene's
@@ -35,4 +35,25 @@ export async function ensureGameModules(ids) {
 /** every game module not loaded yet (a scene that lost its `modules` list but uses their nodes) */
 export function ensureAllGameModules() {
 	return ensureGameModules(pendingGameModules());
+}
+
+/** @param {any} object @param {Set<string>} out */
+function collectNames(object, out) {
+	if (!object || typeof object !== 'object') return;
+	if (typeof object.name === 'string') out.add(object.name);
+	for (const child of Array.isArray(object.children) ? object.children : []) collectNames(child, out);
+}
+
+/**
+ * Load the game modules a scene payload needs: the ones its `modules` list names, and the ones whose marker
+ * object it carries (a scene saved before the list existed, or built by a script). Await it before restoring.
+ * @param {any} payload
+ */
+export async function ensureGameModulesFor(payload) {
+	if (!pendingGameModules().length) return false;
+	const ids = Array.isArray(payload?.modules) ? payload.modules.map((/** @type {any} */ e) => e?.id) : [];
+	const names = new Set();
+	for (const row of Array.isArray(payload?.objects) ? payload.objects : []) collectNames(row?.object ?? row, names);
+	for (const [id, marker] of Object.entries(GAME_MARKERS)) if (names.has(marker)) ids.push(id);
+	return ensureGameModules(ids);
 }

@@ -33,3 +33,13 @@ describe('game modules load with their scene', () => {
 		}
 	});
 });
+
+describe('markers', () => {
+	test('each game marker is the one its module wakes on', async () => {
+		const { GAME_MARKERS } = await import('../../src/modules/gameIds.js');
+		for (const id of GAME_MODULE_IDS) {
+			expect(Object.keys(GAME_MARKERS)).toContain(id);
+			expect(src(`src/modules/${id}/module.js`)).toContain(`'${GAME_MARKERS[id]}'`);
+		}
+	});
+});

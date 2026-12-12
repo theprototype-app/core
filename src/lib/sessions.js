@@ -86,7 +86,7 @@ import {
 	rememberSceneModules
 } from './moduleRequirements';
 import { disabledModules } from './moduleSDK';
-import { ensureGameModules, ensureAllGameModules, pendingGameModules } from './gameModules';
+import { ensureGameModules, ensureGameModulesFor, ensureAllGameModules, pendingGameModules } from './gameModules';
 import { findNodeSpec } from './nodeCatalog';
 import { hudDocsSnapshot, hudDocsRestore } from './hudDocs';
 import { sequencesSnapshot, sequencesRestore } from './sequences'; // 48 S2
@@ -1645,6 +1645,8 @@ async function applySessionNow(payload, opts, job) {
 	// 2.0: every apply sees the newest shape: the steps `openPayload` ran are no-ops here, a payload built in
 	// memory (a level, a template) is upgraded now, and the steps kept for an apply (the Main graph links) run.
 	payload = upgradePayload(payload, { apply: true });
+	// 2.0 TEMP-19: the game modules this scene needs register before its objects and nodes are restored
+	await ensureGameModulesFor(payload);
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);

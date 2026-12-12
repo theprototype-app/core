@@ -135,6 +135,9 @@ h.run(async () => {
 	try {
 		const browser = await h.launch();
 		const A = await h.setupPage(browser, 'tab', { storage: { 'errorReports:url': 'https://errors.mock.test/community/api/errors' } });
+		// 1.99.1 (T99-5): a clean tab now reloads itself ONCE after a stale chunk (stale-chunk C/D cover that). This suite
+		// is about the sticky notice, so it spends the session's one automatic reload first.
+		await A.page.evaluate(() => sessionStorage.setItem('tp-stale-auto-reload', '1'));
 		const page = A.page;
 		/** @type {string[]} */
 		const uncaught = [];

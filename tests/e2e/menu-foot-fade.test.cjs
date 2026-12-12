@@ -59,11 +59,27 @@ function snap(page) {
 async function scrollBy(page, touch, dy) {
 	const r = await page.evaluate(() => {
 		const b = document.querySelector('#sidebar70 .side-scroll').getBoundingClientRect();
-		return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+		return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height, bottom: b.bottom };
 	});
 	if (touch) {
+		// raw touch points (menu-mobile-scroll's way): Input.synthesizeScrollGesture scrolls NOTHING on the headless PC slots
+		// (1991-int i1: st 0 after the gesture, twice), dispatchTouchEvent goes through the compositor's real scroll path
 		const cdp = await page.context().newCDPSession(page);
-		await cdp.send('Input.synthesizeScrollGesture', { x: r.x, y: r.y, yDistance: -dy, gestureSourceType: 'touch', speed: 800 });
+		const step = Math.max(40, Math.min(dy, Math.round(r.h * 0.8)));
+		const y0 = Math.round(r.bottom - 12);
+		const at = () => page.evaluate(() => Math.round(document.querySelector('#sidebar70 .side-scroll').scrollTop));
+		for (let done = 0, prev = -1, pass = 0; done < dy && pass < 10; done += step, pass++) {
+			const now = await at();
+			if (now === prev) break;
+			prev = now;
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x, y: y0 }] });
+			for (let i = 1; i <= 12; i++) {
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x, y: y0 - (step * i) / 12 }] });
+				await page.waitForTimeout(16);
+			}
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+			await page.waitForTimeout(150);
+		}
 		await cdp.detach();
 	} else {
 		await page.mouse.move(r.x, r.y);

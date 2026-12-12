@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { anthropicBody, CACHE_MARK } from '../../src/lib/ai/anthropicWire.js';
 import { addUsage, newStats, statsLine, trimTranscript, TRANSCRIPT_MAX, TRANSCRIPT_KEEP } from '../../src/lib/ai/chatWaitCore.js';
 import { chatTools, revealTool } from '../../src/lib/ai/chatProfile.js';
+import { wireMessages } from '../../src/lib/ai/visionParts.js';
 
 const config = { preset: 'anthropic', model: 'claude-haiku-5-5', apiKey: 'k' };
 const tool = (name) => ({ type: 'function', function: { name, description: 'Does ' + name + '.', parameters: { type: 'object', properties: { a: { type: 'number' } } } } });
@@ -91,6 +92,22 @@ describe('2.0 prompt-cache: the Anthropic request', () => {
 	it('the same transcript gives the same bytes twice (no clock, no random id in the request)', () => {
 		const h = requests()[5];
 		expect(JSON.stringify(anthropicBody({ config, messages: h, tools: TOOLS }))).toBe(JSON.stringify(anthropicBody({ config, messages: structuredClone(h), tools: TOOLS })));
+	});
+});
+
+describe('2.0 prompt-cache: the OpenAI-style request (OpenAI, Gemini, routers, local servers)', () => {
+	it('its messages are a plain map of the transcript: a longer chat starts with the bytes of the shorter one', () => {
+		const snaps = requests();
+		const whole = snaps.at(-1);
+		for (const s of snaps) expect(JSON.stringify(wireMessages(whole).slice(0, s.length))).toBe(JSON.stringify(wireMessages(s)));
+	});
+
+	it('a picture part keeps its bytes on every later request (only the private name is dropped)', () => {
+		const pic = { role: 'user', content: [{ type: 'text', text: 'like this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' }, tpName: 'me.png' }] };
+		const h = [...requests()[1], pic];
+		const later = [...h, { role: 'assistant', content: 'Seen.' }];
+		expect(JSON.stringify(wireMessages(later).slice(0, h.length))).toBe(JSON.stringify(wireMessages(h)));
+		expect(JSON.stringify(wireMessages(h))).not.toContain('me.png');
 	});
 });
 

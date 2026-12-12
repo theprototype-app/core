@@ -131,7 +131,8 @@ h.run(async () => {
 	const first = (await requests())[0];
 	h.check(first.method === 'POST' && first.headers['x-api-key'] === KEY && first.headers['anthropic-version'] === '2026-10-21' && first.headers['anthropic-dangerous-direct-browser-access'] === 'true' && !first.headers.authorization, '2.3 POST /v1/messages with the key header, the version, the browser access header, no bearer');
 	const b = first.body;
-	h.check(b.model === 'claude-haiku-5-5' && b.stream === true && b.max_tokens > 0 && typeof b.system === 'string' && b.system.length > 0 && !('temperature' in b) && !('tool_choice' in b), '2.4 the body: model, stream, max_tokens, the system prompt on top, no temperature, no forced tool');
+	h.check(b.model === 'claude-haiku-5-5' && b.stream === true && b.max_tokens > 0 && Array.isArray(b.system) && b.system.length === 1 && b.system[0].type === 'text' && b.system[0].text.length > 0 && !('temperature' in b) && !('tool_choice' in b), '2.4 the body: model, stream, max_tokens, the system prompt on top, no temperature, no forced tool');
+	h.check(b.system[0]?.cache_control?.type === 'ephemeral' && b.messages.at(-1).content.at(-1).cache_control?.type === 'ephemeral' && (JSON.stringify(b).match(/"cache_control"/g) || []).length === 2, '2.4b prompt caching: one mark after tools + system, one on the newest message, no other');
 	h.check(Array.isArray(b.tools) && b.tools.length > 0 && b.tools.every((t) => t.name && t.input_schema && !t.function), '2.5 the app tools go as name + input_schema (' + (b.tools || []).length + ' tools)');
 	h.check(b.messages.every((x) => x.role === 'user' || x.role === 'assistant') && b.messages.at(-1).content.at(-1).text.includes('hi'), '2.6 only user and assistant turns in messages');
 	await page.click(W + '.ai-stats-i');

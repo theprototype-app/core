@@ -653,40 +653,52 @@ export async function colorObject(uuid, color, near, far) {
     }
 }
 
-/** @param {any} data @param {string} [from] the sending peer */
-export async function objectParameters(data, from = 'peer') {
-    if (data.parameter == 'visible') {
+// 2.0 NET-11: ONE APPLIER PER OBJECT PARAMETER. The kinds are the rows of OBJECT_PARAMS (wire/registry.js);
+// each has its shape test in wireValidate.js PARAM_SHAPES. tests/unit/objectParams.test.js fails when a row
+// lacks either. The bodies are the branches of the former chain, unchanged.
+/** @type {Record<string, (data: any, from: string) => any>} */
+const PARAM_APPLY = {
+    visible(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
         setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
         noteVisibility(); // mac-ui-leads-1: the object list's hidden marker (no poke on this path)
-    } else if (data.parameter == 'material') {
+    },
+    material(data) {
         // carries over color/map/opacity from the previous material
         // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before
         switchMaterialType(data.uuid, data.material, false, data.slot ?? 0);
-    } else if (data.parameter == 'materials') {
+    },
+    materials(data, from) {
         // UV4: the whole slot list + geometry groups. Both halves must arrive
         // together — an array material with no groups renders nothing.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) applyMaterials(mesh, data.payload, false, from);
-    } else if (data.parameter == 'map') {
+    },
+    map(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         // UV2: `slot` addresses one material of an ARRAY. Absent (an older peer,
         // or any single-material object) means slot 0 = today's behaviour.
         // 40-image: `source` (additive) = the library image the texture was made from
         if (mesh) applyMap(mesh, data.map, data.slot ?? 0, typeof data.source === 'string' ? data.source : null);
-    } else if (data.parameter == 'materialParam') {
+    },
+    materialParam(data) {
         setMaterialParam(data.uuid, data.key, data.value, false, data.slot ?? 0); // 105-slots: `slot` additive
-    } else if (data.parameter == 'materialUnlink') {
+    },
+    materialUnlink(data) {
         // 102 M6: "this object only" on a shared material — this object gets its own copy here too
         unlinkMaterial(data.uuid);
-    } else if (data.parameter == 'mapSlot') {
+    },
+    mapSlot(data) {
         receiveMapSlot(data); // 72 LK1: normal, roughness, metalness, emissive, AO
-    } else if (data.parameter == 'texTransform') {
+    },
+    texTransform(data) {
         receiveTexTransform(data);
-    } else if (data.parameter == 'normalStrength') {
+    },
+    normalStrength(data) {
         receiveNormalStrength(data);
-    } else if (data.parameter == 'animation') {
+    },
+    animation(data) {
         // 57 M3: the stamp + crossfade ride along when the sender has them (absent = an older peer)
         /** @type {any} */
         const next = { clip: data.clip, playing: data.playing, speed: data.speed };
@@ -694,32 +706,41 @@ export async function objectParameters(data, from = 'peer') {
         if (typeof data.from === 'string' && Number(data.fade) > 0) Object.assign(next, { from: data.from, fromSpeed: Number(data.fromSpeed) || data.speed, fade: Math.min(5, Number(data.fade)) });
         else if (Number.isFinite(data.at)) Object.assign(next, { from: undefined, fade: undefined });
         setAnimationState(data.uuid, next, false);
-    } else if (data.parameter == 'character') {
+    },
+    async character(data) {
         // 57 M2: a character's humanoid map fixes + applied clips; each peer retargets for itself
         const { receiveHumanoid } = await import('$lib/humanoid/humanoidRig.js');
         receiveHumanoid(data);
-    } else if (data.parameter == 'expression') {
+    },
+    expression(data) {
         // 57 M4: a VRM expression weight (the face of a character)
         setVrmExpression(data.uuid, data.name, data.weight, false);
-    } else if (data.parameter == 'clipRefs') {
+    },
+    clipRefs(data) {
         // 57 M1: the clip assets a model plays (bytes pulled by hash, bound per peer)
         setClipRefs(data.uuid, data.clipRefs, { replicate: false, record: false, ...(typeof data.clipsOff === 'boolean' ? { clipsOff: data.clipsOff } : {}) });
-    } else if (data.parameter == 'animGraph') {
+    },
+    animGraph(data) {
         // 57 M11: a model's Animation states graph (normalized on apply; null = removed)
         setAnimGraph(data.uuid, data.animGraph, { replicate: false, record: false });
-    } else if (data.parameter == 'attachTo') {
+    },
+    attachTo(data) {
         // 57 M12: an object follows a model's socket (or no longer does)
         attachToSocket(data.uuid, null, null, { spec: data.attachTo ?? null, replicate: false, record: false });
-    } else if (data.parameter == 'animParam') {
+    },
+    animParam(data) {
         // 57 M11: a synced Animation states parameter (latest-wins by its stamp)
         import('$lib/tpanim/animGraphRuntime.js').then((m) => m.setAnimParam(data.uuid, data.name, data.value, { replicate: false, at: data.at }));
-    } else if (data.parameter == 'castShadow') {
+    },
+    castShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.castShadow = data.castShadow;
-    } else if (data.parameter == 'receiveShadow') {
+    },
+    receiveShadow(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.receiveShadow = data.receiveShadow;
-    } else if (data.parameter == 'shading') {
+    },
+    async shading(data) {
         // M6: smooth/flat shading choice. Deterministic — the receiver derives
         // the normals from the SAME positions, so nothing but the flag travels.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -737,13 +758,16 @@ export async function objectParameters(data, from = 'peer') {
             mesh.geometry.attributes.normal.needsUpdate = true;
             pokeScene();
         }
-    } else if (data.parameter == 'subdiv') {
+    },
+    subdiv(data) {
         // fw-mesh-features: subdivision is a property; every peer derives the surface from cage + levels
         receiveSubdiv(data);
-    } else if (data.parameter == 'modifiers') {
+    },
+    modifiers(data) {
         // modifier-stack: the stack is a property too; every peer evaluates it over its own copy of the mesh
         receiveModifiers(data);
-    } else if (data.parameter == 'physics') {
+    },
+    physics(data) {
         // P-A: userData.physics is the source of truth for the Inspector-set
         // body params (mode/mass/restitution/friction/collider); null = cleared
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -753,7 +777,8 @@ export async function objectParameters(data, from = 'peer') {
             pokeScene(); // collider viz re-syncs
             physicsShapeChanged(data.uuid); // CL-A A2: live mid-sim rebuild
         }
-    } else if (data.parameter == 'constraints') {
+    },
+    constraints(data) {
         // 102 M7: an object's constraint stack, normalized at the boundary; every peer
         // evaluates it locally from the synced targets (no pose travels)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -766,11 +791,15 @@ export async function objectParameters(data, from = 'peer') {
             markConstraintsDirty();
             pokeScene();
         }
-    } else if (data.parameter == 'lattice' || data.parameter == 'latticePt' || data.parameter == 'latticeForm') {
+    },
+    lattice(data) {
         // 111 deform: the block, one dragged point, a form change (normalized in latticeActions)
         let object = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (object) applyLatticeMessage(object, data);
-    } else if (data.parameter == 'fluid') {
+    },
+    latticePt: (data, from) => PARAM_APPLY.lattice(data, from),
+    latticeForm: (data, from) => PARAM_APPLY.lattice(data, from),
+    fluid(data) {
         // 36-sim U2b: a fluid tank's settings (the particles are each peer's own).
         // Normalized here — the one boundary a peer's bytes go through.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -779,7 +808,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.fluid;
             pokeScene();
         }
-    } else if (data.parameter == 'sprite' || data.parameter == 'layer2d') {
+    },
+    sprite(data) {
         // 64-2d: a sprite's settings / a 2D layer's parallax. Stored as sent (the sender compacted
         // it; the lazy runtime normalizes on read and derives frames + parallax per peer) — only
         // the shape is checked here, so the boot carries no sprite code.
@@ -791,7 +821,9 @@ export async function objectParameters(data, from = 'peer') {
             else delete object.userData[key];
             pokeScene();
         }
-    } else if (data.parameter == 'fluidEmitter') {
+    },
+    layer2d: (data, from) => PARAM_APPLY.sprite(data, from),
+    fluidEmitter(data) {
         // 36-fb F23: a Fluid emitter's settings, normalized at the boundary (the particles stay local)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -799,7 +831,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.fluidEmitter;
             pokeScene();
         }
-    } else if (data.parameter == 'flowPath') {
+    },
+    flowPath(data) {
         // 36-fb F24: a flow path's record; every peer rebuilds the same ribbon from it
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -807,7 +840,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.flowPath;
             pokeScene();
         }
-    } else if (data.parameter == 'portal' || data.parameter == 'checkpoint') {
+    },
+    portal(data) {
         // 93 LP1 / LP3: a portal's / checkpoint's record, normalized at the boundary
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -817,7 +851,9 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData[key];
             pokeScene();
         }
-    } else if (data.parameter == 'textPath') {
+    },
+    checkpoint: (data, from) => PARAM_APPLY.portal(data, from),
+    textPath(data) {
         // 64 D2: text on a path's record, normalized at the boundary; every peer lays it out
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -835,7 +871,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.textPath;
             pokeScene();
         }
-    } else if (data.parameter == 'decal') {
+    },
+    decal(data) {
         // 102 M3: a decal's record, normalized at the boundary; every peer rebuilds the surface
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh && mesh.userData?.decal && data.decal) {
@@ -845,7 +882,8 @@ export async function objectParameters(data, from = 'peer') {
                 pokeScene();
             });
         }
-    } else if (data.parameter == 'splat') {
+    },
+    splat(data) {
         // 102: a Gaussian splat's record (crop, opacity, the file); the proxy box follows it and every
         // peer's runtime redraws from it
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -856,7 +894,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.splat;
             pokeScene();
         }
-    } else if (data.parameter == 'layer') {
+    },
+    layer(data) {
         // 102b-arrange: which layer an object is on (an id from the scene's layer table) or null
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -864,7 +903,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.layer;
             pokeScene();
         }
-    } else if (data.parameter == 'array') {
+    },
+    array(data) {
         // 102b-arrange: an array record (wireValidate checked the shape; the runtime normalizes on
         // read) or null = the array is gone. Every peer draws the copies itself.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -873,7 +913,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.array;
             pokeScene();
         }
-    } else if (data.parameter == 'fluidInteraction') {
+    },
+    fluidInteraction(data) {
         // 36-fb F23: how a mesh meets particle fluid (absent = auto)
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -882,7 +923,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.fluidInteraction;
             pokeScene();
         }
-    } else if (data.parameter == 'tags') {
+    },
+    tags(data) {
         // 102b-flows: an object's tags (what a tag-picking Object Selector finds). null = none.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -893,14 +935,16 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.tags;
             pokeScene();
         }
-    } else if (data.parameter == 'variants') {
+    },
+    variants(data) {
         // 102b-embed row 16: an object's material variants (names + looks). null = none. wireValidate
         // checked the shape; THE check (materialVariantsCore.normalizeVariants: names, caps, every
         // payload through materialVariantsCore's check) runs here before anything is written, a list it
         // refuses is dropped. It comes with the lazy materialVariants chunk (off both boots); messages keep
         // their order (one promise).
         withVariantsCore((core) => core.setVariantsMessage(sceneObjects, data.uuid, data.variants) && pokeScene());
-    } else if (data.parameter == 'flowFrom') {
+    },
+    flowFrom(data) {
         // 102b-flows: which object's flow this one received a copy of (the "update all" family). null = none.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -908,7 +952,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.flowFrom;
             pokeScene();
         }
-    } else if (data.parameter == 'pick') {
+    },
+    pick(data) {
         // 30 P2: click-through in the viewport. null = cleared (the default).
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) {
@@ -916,7 +961,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.pick;
             pokeScene();
         }
-    } else if (data.parameter == 'lod') {
+    },
+    lod(data) {
         // 33: the object's LOD GROUP block. null = removed (back to the pack's implicit
         // group / auto LOD). Normalized here — the one boundary every writer goes through.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -926,7 +972,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.lod;
             pokeScene();
         }
-    } else if (data.parameter == 'origin') {
+    },
+    origin(data) {
         // 17-D: userData.origin is the per-object transform ORIGIN — a local-space
         // pivot offset the tools transform around. null = the object's own zero.
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -936,7 +983,8 @@ export async function objectParameters(data, from = 'peer') {
             pokeScene();
             physicsShapeChanged(data.uuid); // the body/collider pose follows the pivot
         }
-    } else if (data.parameter == 'particles') {
+    },
+    particles(data) {
         // PFX-A: userData.particles is the emitter config (Inspector/menus set
         // it); the particle runtime sweeps it per tick. null = removed
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -945,7 +993,8 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.particles;
             pokeScene();
         }
-    } else if (data.parameter == 'water' || data.parameter == 'bubbles' || data.parameter == 'pour') {
+    },
+    water(data) {
         // 36-water: userData.water is a water volume (W1), userData.bubbles a standalone
         // bubble emitter; the water renderer re-scans on the poke. null = removed
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
@@ -955,11 +1004,15 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData[data.parameter];
             pokeScene();
         }
-    } else if (data.parameter == 'device') {
+    },
+    bubbles: (data, from) => PARAM_APPLY.water(data, from),
+    pour: (data, from) => PARAM_APPLY.water(data, from),
+    device(data) {
         // 23-A3: userData.device is a device object's whole configuration ({kind,
         // params}); the runtime rebuilds its WebAudio subgraph from it. null = removed.
         applyRemoteDevice(data);
-    } else if (data.parameter == 'camera') {
+    },
+    camera(data) {
         // 16-P5: userData.camera holds a camera OBJECT's lens + framing settings
         // (the marker is a normal mesh; the preview camera and the frustum viz are
         // built from this at the scene root). null = cleared.
@@ -969,23 +1022,38 @@ export async function objectParameters(data, from = 'peer') {
             else delete mesh.userData.camera;
             pokeScene(); // frustum viz + preview re-read
         }
-    } else if (data.parameter == 'terrainSplat' || data.parameter == 'terrainLayers' || data.parameter == 'terrainScatter') {
+    },
+    async terrainSplat(data) {
         // 47 T1/T2: terrain paint (splat bytes / layers) + scatter instances. DYNAMIC: the
         // runtime pulls three-heavy rendering code a plain session never needs
         const { applyRemoteTerrainParam } = await import('$lib/terrainSurface');
         await applyRemoteTerrainParam(data);
-    } else if (data.parameter == 'measure') {
+    },
+    terrainLayers: (data, from) => PARAM_APPLY.terrainSplat(data, from),
+    terrainScatter: (data, from) => PARAM_APPLY.terrainSplat(data, from),
+    async measure(data) {
         // 48 B2: a measurement item's points (the record only; every peer redraws from it).
         // DYNAMIC: measureItems registers a history kind
         const { applyRemoteMeasure } = await import('$lib/measureItems');
         applyRemoteMeasure(data);
-    } else if (data.parameter == 'renderOrder') {
+    },
+    renderOrder(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.renderOrder = data.renderOrder;
-    } else if (data.parameter == 'frustumCulled') {
+    },
+    frustumCulled(data) {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.frustumCulled = data.frustumCulled;
-    }
+    },
+};
+
+/** the kinds this build applies, in table order (the unit test compares them with the registry) */
+export const appliedObjectParams = () => Object.keys(PARAM_APPLY);
+
+/** @param {any} data @param {string} [from] the sending peer */
+export async function objectParameters(data, from = 'peer') {
+    const apply = Object.hasOwn(PARAM_APPLY, data.parameter) ? PARAM_APPLY[data.parameter] : null;
+    if (apply) await apply(data, from);
 }
 
 export async function deleteObject(uuid) {

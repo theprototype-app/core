@@ -206,10 +206,10 @@ async function undoAssistantSteps(count, preview = false) {
 
 /** people (not agents) this page is connected to — a restore with any of them present asks the host */
 async function otherPeople() {
-	const { isAgentPeer } = await import('$lib/inviteStore');
+	const { peerFacts } = await import('$lib/inviteStore');
 	/** @type {any} */
 	const link = get(peers);
-	return (link?.openedPeers ? [...link.openedPeers].map(String) : []).filter((id) => !isAgentPeer(id));
+	return peerFacts.peopleAmong(link?.openedPeers ? [...link.openedPeers].map(String) : []);
 }
 
 /**

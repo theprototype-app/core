@@ -10,11 +10,13 @@
 // A ZERO-IMPORT LEAF, so the dispatcher can validate before touching any applier, and so
 // this is unit-testable with no browser, no peer and no scene.
 //
-// THE RULE THAT KEEPS IT ADDITIVE: an ABSENT entry means ALLOW. A peer one release ahead
-// sends types this table has never heard of, and the correct answer to "I do not know
-// this message" is to pass it to a dispatcher that counts it as unknown — never to
-// reject it on shape. So this table only ever describes types we DO know, and a new
-// message type needs no entry to work.
+// THE RULE THAT KEEPS IT ADDITIVE: a type this build DOES NOT KNOW means ALLOW. A peer one release
+// ahead sends types this table has never heard of, and the correct answer to "I do not know
+// this message" is to pass it to a dispatcher that counts it as unknown, never to reject it on
+// shape. 2.0 NET-02: that allowance is for unknown types only. Every type the wire registry
+// dispatches (src/lib/wire/registry.js, rows with no `layer`) carries an entry here, and a
+// registered type with no entry is REFUSED, so a new message type needs its row, its shape test
+// and its applier together (tests/unit/wireRegistry.test.js fails when one is missing).
 //
 // NaN IS THE OTHER HALF. A non-finite transform is worse than a malformed one: it applies
 // cleanly, poisons the object's matrix, and from there every consumer that measures the
@@ -31,6 +33,8 @@ import { objectJsonVerdict, materialSetVerdict } from './sceneSchema.js';
 import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 // 102 M6: the live mesh-paint stroke's shape (a zero-import leaf)
 import { validMeshPaint } from './meshPaintWire.js';
+// NET-02: which types the dispatcher applies (the registry imports nothing)
+import { dispatchedTypes, objectParamFields } from './wire/registry.js';
 
 /** @param {unknown} v */
 export function isUuid(v) {
@@ -269,6 +273,199 @@ export function cleanListing(l) {
 	return { profile: l.profile, tools };
 }
 
+// ── 2.0 NET-11: one shape test per object parameter ────────────────────────────────────────────
+// The kinds are the rows of OBJECT_PARAMS (wire/registry.js), in the same order. The tests are the
+// branches of the former `objectParameters` test, unchanged. A kind that had none (it "predates the
+// entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
+// build does not know (a newer peer's) is still allowed.
+const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
+/** @type {Record<string, (d: any) => boolean>} */
+const PARAM_SHAPES = {
+	visible: hasUuid,
+	material: hasUuid,
+	// a material parameter: a key the app knows, a value of that key's kind (a texture slot only ever
+	// null on the wire — images travel as `map`)
+	// 101 F2: a slot list + groups — the schema's verdict here, the field-by-field cleaning in applyMaterials
+	materials: (d) => isUuid(d.uuid) && materialSetVerdict(d.payload),
+	// the base-colour map: an embedded image or null, never an address a peer could make us fetch
+	map: (d) =>
+		isUuid(d.uuid) && (d.map === null || (typeof d.map === 'string' && /^data:image\//i.test(d.map))),
+	materialParam: (d) => isUuid(d.uuid) && checkMaterialParam(null, d.key, d.value).ok,
+	// 102 M6: "this object only" on a shared material — the peer clones it too
+	materialUnlink: (d) => isUuid(d.uuid),
+	// 72 LK1: a texture map slot takes an inline image or null, never a URL a peer could make us fetch
+	mapSlot: (d) => isUuid(d.uuid) && isMapSlotKey(d.key) && isMapSlotImage(d.map),
+	texTransform: (d) => isUuid(d.uuid) && normalizeTexTransform(d.transform) !== null,
+	normalStrength: (d) => isUuid(d.uuid) && Number.isFinite(d.value),
+	animation: hasUuid,
+	character: (d) => isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character),
+	// 57 M2: a character config (map fixes + applied clips) is a plain object (normalized again by its applier)
+	expression: (d) => isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 64 && Number.isFinite(d.weight),
+	clipRefs: (d) =>
+		(
+			isUuid(d.uuid) &&
+			isArray(d.clipRefs) &&
+			d.clipRefs.length <= 64 &&
+			d.clipRefs.every((/** @type {any} */ r) => !!r && typeof r.hash === 'string' && r.hash.length <= 128 && typeof r.name === 'string' && r.name.length <= 200)
+		),
+	// 57 M11: an Animation states graph is a plain object with a states ARRAY, or null; a
+	// parameter is a short name + a number/boolean value + a finite stamp
+	animGraph: (d) => isUuid(d.uuid) && (d.animGraph === null || (!!d.animGraph && typeof d.animGraph === 'object' && isArray(d.animGraph.states))),
+	// 57 M12: a socket attach is {uuid, socket, offset[7]} or null (detached)
+	attachTo: (d) =>
+		(
+			isUuid(d.uuid) &&
+			(d.attachTo === null ||
+				(!!d.attachTo && isUuid(d.attachTo.uuid) && typeof d.attachTo.socket === 'string' && d.attachTo.socket.length <= 200 && isNumberArray(d.attachTo.offset) && d.attachTo.offset.length === 7))
+		),
+	animParam: (d) =>
+		isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 40 && (typeof d.value === 'boolean' || Number.isFinite(d.value)) && Number.isFinite(d.at),
+	castShadow: hasUuid,
+	receiveShadow: hasUuid,
+	shading: hasUuid,
+	// 57 M1: a model's clip-asset refs — a short array of {hash, name} (normalizeClipRefs
+	// trims the rest on apply)
+	// fw-mesh-features: subdivision property, {levels 0..3, uv} or null (off)
+	subdiv: (d) =>
+		(
+			isUuid(d.uuid) &&
+			(d.subdiv === null ||
+				(!!d.subdiv && typeof d.subdiv === 'object' && Number.isInteger(d.subdiv.levels) && d.subdiv.levels >= 0 && d.subdiv.levels <= 3 && (d.subdiv.uv === undefined || d.subdiv.uv === 'linear' || d.subdiv.uv === 'smooth')))
+		),
+	// modifier-stack: null (none) or a short list of flat entries (normalized where they are evaluated)
+	modifiers: (d) =>
+		(
+			isUuid(d.uuid) &&
+			(d.modifiers === null ||
+				(isArray(d.modifiers) &&
+					d.modifiers.length <= 8 &&
+					d.modifiers.every(
+						(/** @type {any} */ m) =>
+							!!m &&
+							typeof m === 'object' &&
+							!isArray(m) &&
+							typeof m.type === 'string' &&
+							m.type.length <= 16 &&
+							Object.keys(m).length <= 8 &&
+							Object.values(m).every((v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 16))
+					)))
+		),
+	physics: hasUuid,
+	// 102 M7: a constraint stack is a short array of plain objects (normalized again by the applier), or null
+	constraints: (d) =>
+		(
+			isUuid(d.uuid) &&
+			(d.constraints === null ||
+				(isArray(d.constraints) && d.constraints.length <= 16 && d.constraints.every((/** @type {any} */ c) => !!c && typeof c === 'object' && !isArray(c) && typeof c.id === 'string' && c.id.length <= 24)))
+		),
+	// 111 deform: a block is three counts + at most 125 points and 16 forms (normalized again on apply)
+	lattice: (d) =>
+		(
+			isUuid(d.uuid) &&
+			(d.lattice === null ||
+				(!!d.lattice && typeof d.lattice === 'object' && isArray(d.lattice.n) && d.lattice.n.length === 3 && isArray(d.lattice.p) && d.lattice.p.length <= 375 &&
+					(d.lattice.forms === undefined || (!!d.lattice.forms && typeof d.lattice.forms === 'object' && Object.keys(d.lattice.forms).length <= 16))))
+		),
+	latticePt: (d) => isUuid(d.uuid) && Number.isInteger(d.i) && d.i >= 0 && d.i < 125 && isArray(d.v) && d.v.length === 3 && d.v.every(Number.isFinite),
+	latticeForm: (d) => isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 32 && Number.isFinite(d.seconds) && d.seconds >= 0 && d.seconds <= 60,
+	fluid: hasUuid,
+	sprite: hasUuid,
+	layer2d: hasUuid,
+	fluidEmitter: hasUuid,
+	flowPath: hasUuid,
+	portal: hasUuid,
+	checkpoint: hasUuid,
+	// 64 D2: a text-on-a-path record (normalizeTextPath clamps the rest) or null; a text
+	// longer than any record keeps is refused before it is copied anywhere
+	textPath: (d) => {
+		const v = d.textPath;
+		if (v === null) return isUuid(d.uuid);
+		return isUuid(d.uuid) && !!v && typeof v === 'object' && !isArray(v) && (v.text === undefined || (typeof v.text === 'string' && v.text.length <= 4000));
+	},
+	// 102 M3: a decal record (normalizeDecal clamps every field)
+	decal: (d) => isUuid(d.uuid) && !!d.decal && typeof d.decal === 'object' && !isArray(d.decal),
+	// 102: a Gaussian splat's record (normalizeSplat clamps the rest) or null; the hash is a content
+	// address, never a URL
+	splat: (d) => {
+		const v = d.splat;
+		if (v === null) return isUuid(d.uuid);
+		return isUuid(d.uuid) && !!v && typeof v === 'object' && !isArray(v) && (v.hash === undefined || (typeof v.hash === 'string' && /^[0-9a-f]{0,128}$/i.test(v.hash)));
+	},
+	// 102b-arrange: an object's layer id (from the scene's layer table) or null
+	layer: (d) => isUuid(d.uuid) && (d.layer === null || (typeof d.layer === 'string' && d.layer.length <= 64)),
+	// 102b-arrange: an array record is a small plain object or null (normalizeArray cleans it on read)
+	array: (d) =>
+		isUuid(d.uuid) && (d.array === null || (!!d.array && typeof d.array === 'object' && !isArray(d.array) && JSON.stringify(d.array).length <= 2000)),
+	fluidInteraction: hasUuid,
+	// 102b-flows: an object's tags — a short list of short strings, or null (cleaned again on apply)
+	tags: (d) =>
+		isUuid(d.uuid) && (d.tags === null || (isArray(d.tags) && d.tags.length <= 64 && d.tags.every((/** @type {any} */ t) => typeof t === 'string' && t.length <= 200))),
+	// 102b-embed row 16: material variants — null, or an object with 1..16 looks. The full check
+	// (materialVariantsCore.normalizeVariants: names, <= 64 meshes a look, every payload through
+	// materialSetVerdict, <= 4 MB) runs in commandsHandler before the write (a lazy chunk, off the boots)
+	variants: (d) =>
+		isUuid(d.uuid) && (d.variants === null || (!!d.variants && typeof d.variants === 'object' && isArray(d.variants.looks) && d.variants.looks.length >= 1 && d.variants.looks.length <= 16)),
+	// 102b-flows: the object a flow copy came from (a uuid), or null
+	flowFrom: (d) => isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom)),
+	pick: hasUuid,
+	lod: (d) => isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels))),
+	origin: hasUuid,
+	particles: hasUuid,
+	water: (d) => {
+		const v = d[d.parameter];
+		return isUuid(d.uuid) && (v === null || (!!v && typeof v === 'object' && !isArray(v)));
+	},
+	bubbles: (d) => PARAM_SHAPES.water(d),
+	pour: (d) => PARAM_SHAPES.water(d),
+	device: hasUuid,
+	camera: hasUuid,
+	// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
+	terrainSplat: (d) => {
+		const res = d.res;
+		const len = d.bytes instanceof ArrayBuffer ? d.bytes.byteLength : ArrayBuffer.isView(d.bytes) ? d.bytes.byteLength : -1;
+		return isUuid(d.uuid) && (d.bytes === null || (Number.isInteger(res) && res >= 2 && res <= 1024 && len === res * res * 4));
+	},
+	terrainLayers: (d) => isUuid(d.uuid) && (d.terrainLayers === null || isArray(d.terrainLayers)),
+	terrainScatter: (d) =>
+		isUuid(d.uuid) && (d.terrainScatter === null || (!!d.terrainScatter && typeof d.terrainScatter === 'object' && isArray(d.terrainScatter.sets))),
+	// 48 B2: a measurement's record — null is not a record (an item is deleted, never emptied)
+	measure: (d) =>
+		isUuid(d.uuid) && !!d.measure && typeof d.measure === 'object' && isArray(d.measure.points) && d.measure.points.length <= 64,
+	renderOrder: hasUuid,
+	frustumCulled: hasUuid,
+};
+
+/** the kinds with a shape test, in table order (the unit test compares them with the registry) */
+export const shapedObjectParams = () => Object.keys(PARAM_SHAPES);
+
+/**
+ * Why an `objectParameters` message is refused: null = it is fine, else the kind and the fields to look at,
+ * for the log line and for a sender that asks. A kind this build does not know (a newer peer's) is allowed.
+ * 105-slots: `slot`, where a message carries one, is a small index (whatever the kind, known or not).
+ * @param {any} d @returns {{parameter: string, fields: string[]} | null}
+ */
+export function objectParameterRefusal(d) {
+	const kind = d?.parameter;
+	if (d?.slot !== undefined && !(Number.isInteger(d.slot) && d.slot >= 0 && d.slot < 256)) return { parameter: String(kind), fields: ['slot'] };
+	const fields = objectParamFields(kind);
+	if (!fields) return null;
+	if (!isUuid(d.uuid)) return { parameter: kind, fields: ['uuid'] };
+	let ok = false;
+	try {
+		ok = !!PARAM_SHAPES[kind](d);
+	} catch {
+		ok = false; // a shape test that throws on a hostile shape is itself a refusal
+	}
+	return ok ? null : { parameter: kind, fields: fields.filter((f) => f !== 'slot') };
+}
+
+/** the sentence for the wire log: which kind, which fields @param {any} d @returns {string | undefined} */
+export function objectParameterRefusalText(d) {
+	const r = d?.type === 'objectParameters' ? objectParameterRefusal(d) : null;
+	return r ? 'parameter ' + r.parameter + ': check ' + (r.fields.join(', ') || 'uuid') : undefined;
+}
+
+
 /**
  * Per-type shape tests. ABSENT MEANS ALLOW — see the header. Deliberately shallow: this
  * is the difference between "will this throw inside an applier" and "is this message
@@ -430,14 +627,14 @@ export const VALIDATORS = {
 	// 98 P1: the scene's bake record (null = cleared) on a latest-wins stamp; the record itself is normalized by sceneBake
 	scenebake: (d) => Number.isFinite(Number(d.changedAt)) && (d.record === null || (!!d.record && typeof d.record === 'object' && !Array.isArray(d.record))),
 	atscene: (d) => typeof d.peerId === 'string',
-	// 55 A6: the agent mesh relay (agent/meshRelay.js) — the host re-checks everything that matters
+	// 55 A6: the agent mesh relay (agent/hostRelay.js) — the host re-checks everything that matters
 	meshgenask: () => true,
 	meshgenstate: (d) => typeof d.ready === 'boolean',
 	meshgenreq: (d) =>
 		typeof d.id === 'string' && d.id.length <= 64 && typeof d.prompt === 'string' && d.prompt.length <= 2000 &&
 		(d.name == null || typeof d.name === 'string') && (d.position == null || isVec3(d.position)),
 	meshgenack: (d) => typeof d.id === 'string' && typeof d.ok === 'boolean',
-	// 55: the agent sim relay (agent/simRelay.js) — the host checks the asker is an agent with edit rights
+	// 55: the agent sim relay (agent/hostRelay.js) — the host checks the asker is an agent with edit rights
 	// relay-hints-profile: `listing` (the caller's short tool list) rides along, additive; it is read through cleanListing
 	// (a bad value is dropped there, the request still runs), and an old host ignores the field
 	agentsimreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.action === 'string' && d.action.length <= 16,
@@ -655,152 +852,165 @@ export const VALIDATORS = {
 		if (d.op === 'hello') return Number.isFinite(d.base) && !!d.meta && typeof d.meta === 'object';
 		return true;
 	},
-	// 33: only the `lod` parameter is constrained (every other parameter predates this entry
-	// and keeps "absent means allow"): a block is an object with a levels ARRAY, or null
-	// 36-water: `water` / `bubbles` are a plain object or null (the appliers spread nothing
-	// else onto userData)
-	objectParameters: (d) => {
-		// 102b-flows: an object's tags — a short list of short strings, or null (cleaned again on apply)
-		if (d.parameter === 'tags')
-			return isUuid(d.uuid) && (d.tags === null || (isArray(d.tags) && d.tags.length <= 64 && d.tags.every((/** @type {any} */ t) => typeof t === 'string' && t.length <= 200)));
-		// 102b-embed row 16: material variants — null, or an object with 1..16 looks. The full check
-		// (materialVariantsCore.normalizeVariants: names, <= 64 meshes a look, every payload through
-		// materialSetVerdict, <= 4 MB) runs in commandsHandler before the write (a lazy chunk, off the boots)
-		if (d.parameter === 'variants')
-			return isUuid(d.uuid) && (d.variants === null || (!!d.variants && typeof d.variants === 'object' && isArray(d.variants.looks) && d.variants.looks.length >= 1 && d.variants.looks.length <= 16));
-		// 102b-flows: the object a flow copy came from (a uuid), or null
-		if (d.parameter === 'flowFrom') return isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom));
-		if (d.parameter === 'lod') return isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels)));
-		// 111 deform: a block is three counts + at most 125 points and 16 forms (normalized again on apply)
-		if (d.parameter === 'lattice')
-			return (
-				isUuid(d.uuid) &&
-				(d.lattice === null ||
-					(!!d.lattice && typeof d.lattice === 'object' && isArray(d.lattice.n) && d.lattice.n.length === 3 && isArray(d.lattice.p) && d.lattice.p.length <= 375 &&
-						(d.lattice.forms === undefined || (!!d.lattice.forms && typeof d.lattice.forms === 'object' && Object.keys(d.lattice.forms).length <= 16))))
-			);
-		if (d.parameter === 'latticePt') return isUuid(d.uuid) && Number.isInteger(d.i) && d.i >= 0 && d.i < 125 && isArray(d.v) && d.v.length === 3 && d.v.every(Number.isFinite);
-		if (d.parameter === 'latticeForm') return isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 32 && Number.isFinite(d.seconds) && d.seconds >= 0 && d.seconds <= 60;
-		// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
-		if (d.parameter === 'terrainSplat') {
-			const res = d.res;
-			const len = d.bytes instanceof ArrayBuffer ? d.bytes.byteLength : ArrayBuffer.isView(d.bytes) ? d.bytes.byteLength : -1;
-			return isUuid(d.uuid) && (d.bytes === null || (Number.isInteger(res) && res >= 2 && res <= 1024 && len === res * res * 4));
-		}
-		if (d.parameter === 'terrainLayers') return isUuid(d.uuid) && (d.terrainLayers === null || isArray(d.terrainLayers));
-		if (d.parameter === 'terrainScatter')
-			return isUuid(d.uuid) && (d.terrainScatter === null || (!!d.terrainScatter && typeof d.terrainScatter === 'object' && isArray(d.terrainScatter.sets)));
-		// 102 M7: a constraint stack is a short array of plain objects (normalized again by the applier), or null
-		if (d.parameter === 'constraints')
-			return (
-				isUuid(d.uuid) &&
-				(d.constraints === null ||
-					(isArray(d.constraints) && d.constraints.length <= 16 && d.constraints.every((/** @type {any} */ c) => !!c && typeof c === 'object' && !isArray(c) && typeof c.id === 'string' && c.id.length <= 24)))
-			);
-		// 48 B2: a measurement's record — null is not a record (an item is deleted, never emptied)
-		if (d.parameter === 'measure')
-			return isUuid(d.uuid) && !!d.measure && typeof d.measure === 'object' && isArray(d.measure.points) && d.measure.points.length <= 64;
-		// 57 M2: a character config (map fixes + applied clips) is a plain object (normalized again by its applier)
-		if (d.parameter === 'expression') return isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 64 && Number.isFinite(d.weight);
-		if (d.parameter === 'character') return isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character);
-		// 57 M1: a model's clip-asset refs — a short array of {hash, name} (normalizeClipRefs
-		// trims the rest on apply)
-		// fw-mesh-features: subdivision property, {levels 0..3, uv} or null (off)
-		if (d.parameter === 'subdiv')
-			return (
-				isUuid(d.uuid) &&
-				(d.subdiv === null ||
-					(!!d.subdiv && typeof d.subdiv === 'object' && Number.isInteger(d.subdiv.levels) && d.subdiv.levels >= 0 && d.subdiv.levels <= 3 && (d.subdiv.uv === undefined || d.subdiv.uv === 'linear' || d.subdiv.uv === 'smooth')))
-			);
-		// modifier-stack: null (none) or a short list of flat entries (normalized where they are evaluated)
-		if (d.parameter === 'modifiers')
-			return (
-				isUuid(d.uuid) &&
-				(d.modifiers === null ||
-					(isArray(d.modifiers) &&
-						d.modifiers.length <= 8 &&
-						d.modifiers.every(
-							(/** @type {any} */ m) =>
-								!!m &&
-								typeof m === 'object' &&
-								!isArray(m) &&
-								typeof m.type === 'string' &&
-								m.type.length <= 16 &&
-								Object.keys(m).length <= 8 &&
-								Object.values(m).every((v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 16))
-						)))
-			);
-		if (d.parameter === 'clipRefs')
-			return (
-				isUuid(d.uuid) &&
-				isArray(d.clipRefs) &&
-				d.clipRefs.length <= 64 &&
-				d.clipRefs.every((/** @type {any} */ r) => !!r && typeof r.hash === 'string' && r.hash.length <= 128 && typeof r.name === 'string' && r.name.length <= 200)
-			);
-		// 57 M11: an Animation states graph is a plain object with a states ARRAY, or null; a
-		// parameter is a short name + a number/boolean value + a finite stamp
-		if (d.parameter === 'animGraph') return isUuid(d.uuid) && (d.animGraph === null || (!!d.animGraph && typeof d.animGraph === 'object' && isArray(d.animGraph.states)));
-		if (d.parameter === 'animParam')
-			return isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 40 && (typeof d.value === 'boolean' || Number.isFinite(d.value)) && Number.isFinite(d.at);
-		// 57 M12: a socket attach is {uuid, socket, offset[7]} or null (detached)
-		if (d.parameter === 'attachTo')
-			return (
-				isUuid(d.uuid) &&
-				(d.attachTo === null ||
-					(!!d.attachTo && isUuid(d.attachTo.uuid) && typeof d.attachTo.socket === 'string' && d.attachTo.socket.length <= 200 && isNumberArray(d.attachTo.offset) && d.attachTo.offset.length === 7))
-			);
-		// a material parameter: a key the app knows, a value of that key's kind (a texture slot only ever
-		// null on the wire — images travel as `map`)
-		// 101 F2: a slot list + groups — the schema's verdict here, the field-by-field cleaning in applyMaterials
-		if (d.parameter === 'materials') return isUuid(d.uuid) && materialSetVerdict(d.payload);
-		// 105-slots: `slot` (absent = 0) is a small index on every per-slot message
-		if (d.slot !== undefined && !(Number.isInteger(d.slot) && d.slot >= 0 && d.slot < 256)) return false;
-		if (d.parameter === 'materialParam') return isUuid(d.uuid) && checkMaterialParam(null, d.key, d.value).ok;
-		// 102 M6: "this object only" on a shared material — the peer clones it too
-		if (d.parameter === 'materialUnlink') return isUuid(d.uuid);
-		// 72 LK1: a texture map slot takes an inline image or null, never a URL a peer could make us fetch
-		if (d.parameter === 'mapSlot') return isUuid(d.uuid) && isMapSlotKey(d.key) && isMapSlotImage(d.map);
-		// the base-colour map: an embedded image or null, never an address a peer could make us fetch
-		if (d.parameter === 'map')
-			return isUuid(d.uuid) && (d.map === null || (typeof d.map === 'string' && /^data:image\//i.test(d.map)));
-		if (d.parameter === 'texTransform') return isUuid(d.uuid) && normalizeTexTransform(d.transform) !== null;
-		if (d.parameter === 'normalStrength') return isUuid(d.uuid) && Number.isFinite(d.value);
-		// 64 D2: a text-on-a-path record (normalizeTextPath clamps the rest) or null; a text
-		// longer than any record keeps is refused before it is copied anywhere
-		if (d.parameter === 'textPath') {
-			const v = d.textPath;
-			if (v === null) return isUuid(d.uuid);
-			return isUuid(d.uuid) && !!v && typeof v === 'object' && !isArray(v) && (v.text === undefined || (typeof v.text === 'string' && v.text.length <= 4000));
-		}
-		// 102 M3: a decal record (normalizeDecal clamps every field)
-		if (d.parameter === 'decal') return isUuid(d.uuid) && !!d.decal && typeof d.decal === 'object' && !isArray(d.decal);
-		// 102: a Gaussian splat's record (normalizeSplat clamps the rest) or null; the hash is a content
-		// address, never a URL
-		if (d.parameter === 'splat') {
-			const v = d.splat;
-			if (v === null) return isUuid(d.uuid);
-			return isUuid(d.uuid) && !!v && typeof v === 'object' && !isArray(v) && (v.hash === undefined || (typeof v.hash === 'string' && /^[0-9a-f]{0,128}$/i.test(v.hash)));
-		}
-		// 102b-arrange: an object's layer id (from the scene's layer table) or null
-		if (d.parameter === 'layer') return isUuid(d.uuid) && (d.layer === null || (typeof d.layer === 'string' && d.layer.length <= 64));
-		// 102b-arrange: an array record is a small plain object or null (normalizeArray cleans it on read)
-		if (d.parameter === 'array')
-			return isUuid(d.uuid) && (d.array === null || (!!d.array && typeof d.array === 'object' && !isArray(d.array) && JSON.stringify(d.array).length <= 2000));
-		if (d.parameter === 'water' || d.parameter === 'bubbles' || d.parameter === 'pour') {
-			const v = d[d.parameter];
-			return isUuid(d.uuid) && (v === null || (!!v && typeof v === 'object' && !isArray(v)));
-		}
-		return true;
-	}
+	// one property of one object: the shape test of its kind (PARAM_SHAPES above; NET-11)
+	objectParameters: (d) => objectParameterRefusal(d) === null,
+
+	// ── 2.0 NET-02: every dispatched type carries a shape test ─────────────────────────────────
+	// The 90 below had none. Each is SHALLOW on purpose: it refuses only a field whose TYPE the
+	// applier cannot take (an object where it reads a string, a missing record it dereferences),
+	// never a value a real sender of any release sends. The appliers keep their own cleaning.
+
+	// a pull ("send me your X"): `sender` is rewritten to the link's own id after this check
+	getchat: isPull,
+	getjoints: isPull,
+	getanim: isPull,
+	getroomanchor: isPull,
+	getproject: isPull,
+	getscenepost: isPull,
+	getscenebake: isPull,
+	gettransport: isPull,
+	getpatch: isPull,
+	getshadergraphs: isPull,
+	gethuds: isPull,
+	getseqs: isPull,
+	gettpchats: isPull,
+	gethudvalues: isPull,
+	getgame: isPull,
+	getunderlays: isPull,
+	getkitentities: isPull,
+	getnodedefs: isPull,
+	gettriggers: isPull,
+	getmodulestate: isPull,
+	getannotations: isPull,
+	getobjects: (d) => isPull(d) && optNum(d.count),
+	getnodes: (d) => isPull(d) && (d.ask === undefined || d.ask === null || typeof d.ask === 'string' || typeof d.ask === 'number'),
+	getasset: (d) => isPull(d) && optKey(d.hash),
+	clockping: (d) => Number.isFinite(d.t0) && optStr(d.sender, PEER_ID_MAX),
+	clockpong: (d) => Number.isFinite(d.t0) && Number.isFinite(d.t1) && Number.isFinite(d.t2) && optStr(d.sender, PEER_ID_MAX),
+
+	// the link itself
+	cloud: () => true, // the cloud plugin owns its payload; its handler runs in a try/catch
+	relink: () => true, // carries nothing
+	sceneadopt: (d) => optStr(d.name, 512) && optStr(d.hash, 256) && optStr(d.peerId, PEER_ID_MAX) && optNum(d.at),
+	fastchan: (d) => optNum(d.v),
+	ratelimited: (d) => optStr(d.kind, 16),
+	joinresult: (d) => optStr(d.result, 32),
+	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && optNum(d.wb) && optNum(d.fc),
+	module: (d) => typeof d.moduleId === 'string' && d.moduleId.length <= 128 && !(d.moduleId in {}),
+	modulestate: (d) => optRecord(d.states),
+	sceneaccess: (d) => optStr(d.op, 32) && optStr(d.peerId, PEER_ID_MAX),
+	sessionproposal: (d) => optStr(d.pid, 128) && optStr(d.from, PEER_ID_MAX),
+	sessionanswer: (d) => optStr(d.pid, 128) && optStr(d.from, PEER_ID_MAX) && (d.peers === undefined || d.peers === null || isArray(d.peers)),
+	info: (d) => typeof d.message === 'string' && d.message.length <= CHAT_TEXT_MAX,
+
+	// who is here and what they hold
+	handmodel: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.hash, 256),
+	campreview: (d) => optStr(d.peerId, PEER_ID_MAX) && optKey(d.uuid),
+	colocated: (d) => optStr(d.peerId, PEER_ID_MAX),
+	specator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
+	cameraSettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
+	vrhands: (d) => optStr(d.peerId, PEER_ID_MAX) && optObject(d.left) && optObject(d.right),
+	envpresets: (d) => optStr(d.from, PEER_ID_MAX) && (d.presets === undefined || d.presets === null || isArray(d.presets)),
+	lockrequest: (d) => optKey(d.uuid) && optStr(d.from, PEER_ID_MAX),
+	lockdenied: (d) => optKey(d.uuid) && optStr(d.to, PEER_ID_MAX),
+	flowcursor: (d) => optKey(d.id) && optNum(d.x) && optNum(d.y),
+
+	// objects
+	create: (d) => isCommand(d.command) && optKey(d.uuid),
+	light: (d) => isCommand(d.command) && optKey(d.uuid),
+	color: (d) => optKey(d.uuid) && (d.color === undefined || d.color === null || typeof d.color === 'string' || typeof d.color === 'number') && optNum(d.near) && optNum(d.far),
+	lighttarget: (d) => optKey(d.uuid) && (d.pos === undefined || isVec3(d.pos)),
+	objectfile: (d) => optKey(d.uuid) && optStr(d.name, 1024),
+	splineedit: (d) => optKey(d.uuid) && optRecord(d.spline),
+	particleburst: (d) => optKey(d.uuid) && optNum(d.t),
+	devicenote: (d) => isUuid(d.uuid),
+	jointcreate: (d) => optRecord(d.joint),
+	jointdelete: (d) => optKey(d.id),
+	animdata: (d) => optKey(d.uuid) && optRecord(d.anim),
+	animplay: (d) => optKey(d.uuid) && optNum(d.changedAt),
+	animations: (d) => optRecord(d.sets) && optRecord(d.animations) && optRecord(d.playback),
+
+	// live strokes
+	drawlive: (d) => optKey(d.id) && (d.points === undefined || isArray(d.points)),
+	drawend: (d) => optKey(d.id),
+	uvpaint: (d) => optKey(d.id) && optKey(d.uuid) && optNum(d.slot) && (d.seg === undefined || d.seg === null || isArray(d.seg)),
+	uvpaintend: (d) => optKey(d.id),
+
+	// scene-wide records (each applier normalizes its own record; a stamp must be a number)
+	music: (d) => optNum(d.changedAt) && optStr(d.hash, 256) && optStr(d.name, 1024),
+	soundedits: (d) => optObject(d.edits),
+	scenephysics: (d) => optNum(d.changedAt),
+	roomanchor: (d) => optNum(d.at),
+	scenepost: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	transport: (d) => optNum(d.changedAt),
+	patch: (d) => optNum(d.changedAt),
+	game: (d) => optNum(d.changedAt),
+	shadergraph: (d) => optStr(d.key, 1024) && optRecord(d.doc),
+	shadergraphdelete: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	shadergraphs: (d) => optRecord(d.graphs),
+	hud: (d) => optStr(d.key, 1024) && optRecord(d.doc),
+	huddelete: (d) => optStr(d.key, 1024) && optNum(d.changedAt),
+	huds: (d) => optRecord(d.huds),
+	hudvalue: (d) => optKey(d.id),
+	hudvalues: (d) => optRecord(d.values),
+	annotation: (d) => optStr(d.op, 16) && !!d.annotation && typeof d.annotation === 'object' && !isArray(d.annotation),
+
+	// logic
+	graphcreate: (d) => optKey(d.uuid),
+	graphdelete: (d) => optKey(d.uuid),
+	nodedef: (d) => !!d.def && typeof d.def === 'object' && !isArray(d.def) && (typeof d.def.id === 'string' || typeof d.def.id === 'number'),
+	nodedefdelete: (d) => optKey(d.id),
+	nodemove: (d) => optKey(d.id) && optKey(d.graphId) && optRecord(d.position),
+
+	// files
+	assetmissing: (d) => optKey(d.hash),
+	assetthumb: (d) => optKey(d.hash) && (d.thumb === undefined || d.thumb === null || typeof d.thumb === 'string')
 };
+
+// NET-02 helpers (function declarations: the table above reads them)
+/** the longest peer id a field may carry (a broker id is far shorter) */
+const PEER_ID_MAX = 256;
+/** absent, or a string no longer than `max` @param {unknown} v @param {number} max */
+function optStr(v, max) {
+	return v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+}
+/** absent, or a number that is not NaN (a stamp that is NaN would win every later comparison) @param {unknown} v */
+function optNum(v) {
+	return v === undefined || v === null || (typeof v === 'number' && !Number.isNaN(v));
+}
+/** absent, or an id: a string of at most 256, or a finite number @param {unknown} v */
+function optKey(v) {
+	return v === undefined || v === null || (typeof v === 'string' && v.length <= 256) || (typeof v === 'number' && Number.isFinite(v));
+}
+/** absent, or a plain record (never a list) @param {unknown} v */
+function optRecord(v) {
+	return v === undefined || v === null || (typeof v === 'object' && !Array.isArray(v));
+}
+/** absent, or any object (a record or a list) @param {unknown} v */
+function optObject(v) {
+	return v === undefined || v === null || typeof v === 'object';
+}
+/** a pull names who asks, or nobody (the dispatcher writes the link's own id over it) @param {any} d */
+function isPull(d) {
+	return optStr(d.sender, PEER_ID_MAX);
+}
+/** a `create` / `light` command line: "<verb> <kind> ...", the applier reads its second word @param {unknown} v */
+function isCommand(v) {
+	return typeof v === 'string' && v.length <= 4000 && typeof v.split(' ')[1] === 'string';
+}
+
+/** the types the dispatcher applies (registry rows with no `layer`) */
+const DISPATCHED = new Set(dispatchedTypes());
 
 /**
  * @param {any} data a message already known to be a non-null object with a `type`
  * @returns {boolean} true when it is safe to hand to the appliers
  */
 export function validateWireMessage(data) {
-	const check = VALIDATORS[data.type];
-	if (!check) return true; // unknown to this table = a newer peer's type = allow
+	const check = Object.hasOwn(VALIDATORS, data.type) ? VALIDATORS[data.type] : null;
+	// no shape test: a type this build does not know (a newer peer's) is allowed; a type the registry
+	// dispatches is refused (NET-02: tests/unit/wireRegistry.test.js keeps that branch unreachable)
+	if (!check) return !DISPATCHED.has(data.type);
 	try {
 		return !!check(data);
 	} catch {

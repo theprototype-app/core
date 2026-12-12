@@ -23,7 +23,7 @@ import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
 import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
-import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
+import { peerMeshReady, askMeshState, requestHostMesh, requestHostSim } from './hostRelay.js';
 import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
@@ -510,7 +510,6 @@ async function agentRun(name, args, opts) {
 	if (real === 'control_simulation' && !opts?.localSim) {
 		const host = get(sessionHost);
 		if (!host) return { error: 'no host to run the simulation — an agent page never simulates (status().host)' };
-		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
 	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}) });

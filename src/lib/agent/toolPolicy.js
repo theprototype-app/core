@@ -6,7 +6,7 @@ import { sayTool } from './toolFamilies.js'; // result-hints-profile
 //     model is not handed tools it misuses, and an external agent is not one (test flight T9: the
 //     agent had to add a placeholder provider to get them).
 //   · generate_mesh is offered when THIS page has a mesh provider ready, or when the session's HOST
-//     says its provider is ready — then the call is relayed to the host (meshRelay.js); the agent
+//     says its provider is ready — then the call is relayed to the host (hostRelay.js); the agent
 //     never brings keys into the page.
 //   · status().missingTools says why anything else is absent.
 

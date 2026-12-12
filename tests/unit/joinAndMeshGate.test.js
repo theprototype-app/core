@@ -34,7 +34,7 @@ vi.mock('$lib/ai/meshJobs', () => ({ generateMesh: (/** @type {any} */ o) => (jo
 import { createJoinGate, INVITE_LIMITS as L } from '../../src/lib/inviteLimits.js';
 import { createInvite, tokenOf, verifyInviteDial, isAgentPeer, resetInviteJoinGate, inviteJoinsPaused, admittedAgent, admittedInviteOf, noteAdmittedLeft, inviteIdOf } from '../../src/lib/inviteStore.js';
 import { dialInvite } from '../../src/lib/inviteCore.js';
-import { handleMeshRelay, refuseReason, requestHostMesh, ACK_TIMEOUT_MS, ALLOW_WAIT_MS } from '../../src/lib/agent/meshRelay.js';
+import { handleHostRelay as handleMeshRelay, refuseReason, requestHostMesh, ACK_TIMEOUT_MS, ALLOW_WAIT_MS } from '../../src/lib/agent/hostRelay.js';
 const { clampPeerMeshLimit, PEER_MESH_LIMIT_DEFAULT } = /** @type {typeof import('../../src/lib/ai/meshProviders.js')} */ (
 	await vi.importActual('../../src/lib/ai/meshProviders.js')
 );

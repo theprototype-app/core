@@ -242,10 +242,12 @@ h.run(async () => {
 			ok: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: { levels: [] } }),
 			nul: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: null }),
 			bad: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: { levels: 'x' } }),
-			other: v({ type: 'objectParameters', parameter: 'visible', visible: true })
+			other: v({ type: 'objectParameters', parameter: 'visible', uuid: u, visible: true }),
+			noId: v({ type: 'objectParameters', parameter: 'visible', visible: true })
 		};
 	}, uuid);
 	h.check(wire.ok && wire.nul && !wire.bad && wire.other, '10.1 wireValidate: a lod block or null passes, a malformed one is refused, other parameters untouched');
+	h.check(!wire.noId, '10.2 wireValidate: an object parameter with no object id is refused (2.0 NET-11)');
 
 	// ---- 11 two peers ------------------------------------------------------------------------------------
 	const B = await h.setupPage(browser, 'B');

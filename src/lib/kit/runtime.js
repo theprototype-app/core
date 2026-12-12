@@ -27,7 +27,7 @@ import { readStored, writeStored } from '../gameStorage';
 import { gameState, setGameState, commitGameState } from '../gameState';
 import { pickAuthority } from './authority.js';
 import { rolesInfo } from '../cloudHooks';
-import { isAgentPeer, myKind } from '../inviteStore';
+import { peerFacts } from '../inviteStore';
 import { createKit, KIT_DOC, KIT_REQ } from './core.js';
 import { KIT_PIECES } from './index.js';
 import { kitNodeType } from './spec.js';
@@ -74,12 +74,7 @@ const initiator = () => {
 };
 
 /** 55: the AI agents among us and the peers we see — never the authority while a person is here */
-const agentIds = () => {
-	const ids = openPeers().filter((id) => isAgentPeer(id));
-	const self = me();
-	if (self && myKind() === 'agent') ids.push(self);
-	return ids;
-};
+const agentIds = () => peerFacts.agentsAmong(openPeers(), me());
 
 /** 55 (1.48.1): who wrote the kit document last — the same answer on every peer holding it */
 const incumbent = () => {

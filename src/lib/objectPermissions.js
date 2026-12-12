@@ -15,7 +15,8 @@ import { scrubDrafts } from './draftGateCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
 /** broadcast message `type`s that CREATE a scene object (peerHandler send-gate) */
-const CREATE_TYPES = new Set(['create', 'light', 'group', 'object', 'objectfile', 'duplicate']);
+const CREATE_TYPES = wireSet('create');
+import { wireSet } from './wire/registry.js';
 
 /** the local user's role, or null when there is no roles plugin */
 export function localRole() {

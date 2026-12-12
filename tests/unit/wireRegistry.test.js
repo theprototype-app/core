@@ -1,0 +1,118 @@
+// 2.0 NET-01: the wire registry (src/lib/wire/registry.js) is the one place a message type's gates are written.
+// The fixture is the gate table of 1.99, read from the 12 hand-kept tables that build had (the dispatch chain, VALIDATORS,
+// ROOM_SCOPED, HELD_WHILE_PRIVATE, LOCK_GATED, REPLACING, SELF_SPOKEN + the request rule, the rate kinds, STAT_TYPES,
+// AGENT_UNANSWERED, STREAM_TYPES, POSE_TYPES, EXEMPT, CREATE_TYPES, UUID_EDITS, FLOW_EDITS, the role floors,
+// PLAY_GUEST_TYPES, PROOF_TYPES). The registry must give every type the same gates.
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { WIRE, dispatchedTypes, gateTable, wireMap, wireRow, wireSet } from '$lib/wire/registry.js';
+import { VALIDATORS } from '$lib/wireValidate.js';
+import { LOCK_GATED, gatedUuid } from '$lib/lockTrust.js';
+import { SELF_SPOKEN, asSendersOwn, repliesToSender } from '$lib/rosterTrust.js';
+import { rateKind } from '$lib/peerRateLimit.js';
+import { POSE_TYPES } from '$lib/fastChannel.js';
+import { VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '$lib/testPlayers/roles.js';
+import { PLAY_GUEST_TYPES } from '$lib/playGuestTypes.js';
+import { PROOF_TYPES } from '$lib/rejoinProof.js';
+
+const base = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
+const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
+/** the applier table's keys, read from the source (a rune file does not load in node) */
+const appliers = () => {
+	const a = handler.indexOf('const APPLY = {');
+	const b = handler.indexOf('\n};', a);
+	if (a < 0) return null;
+	return [...handler.slice(a, b).matchAll(/^\t(?:'([A-Za-z0-9]+)'|([A-Za-z0-9]+))\(self, conn, data(?:, dispatch)?\) \{$/gm)].map((m) => m[1] ?? m[2]);
+};
+
+describe('wire registry', () => {
+	test('the same rows as 1.99: 198 the dispatcher or the protocol gate reads, 3 of the rejoin proof, 2 gone names', () => {
+		const types = Object.keys(WIRE);
+		expect(types.length).toBe(203);
+		expect(types.slice().sort()).toEqual(Object.keys(base));
+		expect(dispatchedTypes().length).toBe(197);
+		expect(types.filter((t) => WIRE[t].layer === 'link')).toEqual(['refuse', 'rjc', 'rjp', 'rjs']);
+		expect(types.filter((t) => WIRE[t].layer === 'gone')).toEqual(['map', 'materials']);
+	});
+
+	test('every dispatched row has ONE applier and every applier a row, in the same order', () => {
+		expect(appliers()).toEqual(dispatchedTypes());
+		// the dispatcher looks the applier up by type and counts a type it does not know; no branch chain is left
+		expect(handler).toContain("const apply = Object.prototype.hasOwnProperty.call(APPLY, data.type) ? APPLY[data.type] : null;");
+		expect(handler).toContain("else {\n\t\t\t\t\t// 27-A");
+		expect(handler.match(/else if ?\(data\.type ==/g)).toBe(null);
+	});
+
+	test('every gate column equals the 1.99 table', () => {
+		const now = gateTable({ validators: VALIDATORS, appliers: appliers() ?? dispatchedTypes() });
+		const differs = [];
+		for (const type of Object.keys(base)) {
+			for (const column of Object.keys(base[type])) {
+				if (column === 'validator') continue; // NET-02: tests/unit/wireValidateCoverage.test.js
+				if (now[type][column] !== base[type][column]) differs.push(`${type}.${column}: ${base[type][column]} -> ${now[type][column]}`);
+			}
+		}
+		expect(differs).toEqual([]);
+	});
+
+	test('the gate modules read the registry (their tables are its columns)', () => {
+		expect(LOCK_GATED).toEqual(Object.fromEntries(Object.entries(base).filter(([, r]) => r.lock).map(([t, r]) => [t, r.lock])));
+		expect(Object.keys(SELF_SPOKEN).sort()).toEqual(Object.keys(base).filter((t) => base[t].sender && !repliesToSender(t)).sort());
+		for (const type of Object.keys(base)) {
+			expect(rateKind(type), type).toBe(base[type].rate);
+			expect(POSE_TYPES.has(type), type).toBe(base[type].pose);
+			expect(PLAY_GUEST_TYPES.has(type), type).toBe(base[type].playGuest);
+			expect(PROOF_TYPES.has(type), type).toBe(base[type].rejoinProof);
+			const floor = VIEWER_FLOOR.includes(type) ? 'anyone' : VIEWER_ALLOWED.has(type) ? 'viewer' : PLAYER_ALLOWED.has(type) ? 'player' : PLAYER_WHILE_PLAYING.has(type) ? 'playing' : null;
+			expect(floor, type).toBe(base[type].floor);
+			const own = asSendersOwn({ type, sender: 'x', peerId: 'x' }, 'conn');
+			expect(base[type].sender ? own[base[type].sender] : own.sender + own.peerId, type).toBe(base[type].sender ? 'conn' : 'xx');
+		}
+		expect(gatedUuid({ type: 'move', uuid: '00000000-0000-4000-8000-000000000001' })).toBe('00000000-0000-4000-8000-000000000001');
+	});
+
+	test('a type this build does not know keeps its 1.99 reading', () => {
+		expect(wireRow('getfuture')).toBeUndefined();
+		expect(wireRow('constructor')).toBeUndefined();
+		expect(repliesToSender('getfuture')).toBe(true); // a newer peer's request still answers its asker
+		expect(repliesToSender('future')).toBe(false);
+		expect(rateKind('future')).toBe(null);
+	});
+
+	test('wireSet hands out a fresh Set each call (suites delete entries to measure a gate)', () => {
+		const a = wireSet('room');
+		a.delete('move');
+		expect(wireSet('room').has('move')).toBe(true);
+	});
+});
+
+describe('the agent family (NET-18)', () => {
+	test('14 types only an agent page and the pages that serve it speak, each with its kind', () => {
+		expect(wireMap('agent')).toEqual({
+			meshgenask: 'mesh.ask',
+			meshgenstate: 'mesh.state',
+			meshgenreq: 'mesh.req',
+			meshgenack: 'mesh.ack',
+			agentsimreq: 'sim.req',
+			agentsimack: 'sim.ack',
+			agentconfirmreq: 'confirm.req',
+			agentconfirmans: 'confirm.ans',
+			agentlog: 'log',
+			agentundo: 'undo',
+			agentview: 'view',
+			connectormute: 'mute',
+			agentchat: 'chat',
+			agentpanel: 'panel'
+		});
+		// no kind twice: the family could travel as ONE type with this field
+		expect(new Set(Object.values(wireMap('agent'))).size).toBe(14);
+	});
+
+	test('peerFacts is where a branch asks what an agent page may do', () => {
+		const src = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
+		expect(src('inviteStore.js')).toContain('export const peerFacts = Object.freeze({');
+		// the authority and pull rules are asked there, not spelled at the site
+		for (const f of ['physics.js', 'levels.js', 'kit/runtime.js']) expect(src(f).match(/myKind\(\) [!=]== 'agent'/g), f).toBe(null);
+		expect(handler).toContain('if (data && !peerFacts.answersPull(data.type)) return;');
+	});
+});

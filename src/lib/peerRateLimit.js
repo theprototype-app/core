@@ -6,6 +6,8 @@
 // `objectfile`, `nodes` and the other replies: a join legitimately pours thousands of them at once).
 // `normal` sits far above what people and agents do: 600 at once covers a pasted scene or a big agent batch.
 
+import { wireSet } from './wire/registry.js';
+
 /** @typedef {{burst: number, perSec: number}} Bucket */
 /** @type {Record<string, {edit: Bucket, chat: Bucket} | null>} */
 export const RATE_PRESETS = {
@@ -17,11 +19,8 @@ export const DEFAULT_RATE_PRESET = 'normal';
 
 // `graphcreate` is not here: its pair on an undo is a `nodes` message (full state, not counted), and a
 // refused create whose `nodes` then lands on a deleted graph's tombstone kept the graph away for a minute.
-const EDIT_TYPES = new Set([
-	'create', 'light', 'group', 'duplicate', 'delete', 'clearscene', 'name', 'color', 'geometry', 'meshgeo',
-	'nodecreate', 'nodedelete', 'edgecreate', 'edgedelete', 'graphdelete',
-	'jointcreate', 'jointdelete', 'annotation', 'map', 'materials'
-]);
+const EDIT_TYPES = wireSet('rate', 'edit');
+const CHAT_TYPES = wireSet('rate', 'chat');
 
 /**
  * @param {any} type @param {any} [msg] the message, when the type alone cannot tell
@@ -29,7 +28,7 @@ const EDIT_TYPES = new Set([
  */
 export function rateKind(type, msg) {
 	// a photo request asks for a render: counted like a chat line (one person sends a few a minute)
-	if (type === 'sent' || type === 'photoreq') return 'chat';
+	if (CHAT_TYPES.has(type)) return 'chat';
 	// a `group` carrying a pose is a scene transfer's group (full state, one per Group of a shared or joined
 	// scene, like `object`); a person's grouping edit carries `command` / `group` and no pose
 	if (type === 'group' && Array.isArray(msg?.pos)) return null;

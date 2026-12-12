@@ -4,6 +4,8 @@
 //
 // PURE (no imports) so the rules are unit-tested without a mesh: tests/unit/lockTrust.test.js.
 
+import { wireMap, wireSet } from './wire/registry.js';
+
 /** one `lockrequest` per peer and object in this window */
 export const LOCK_REQUEST_GAP_MS = 3000;
 
@@ -170,29 +172,7 @@ export function stampedRows(peerId, uuids, ats) {
  * (pulses, presence, physics hits) is not an edit and is not here.
  * @type {Record<string, string>}
  */
-export const LOCK_GATED = {
-	move: 'uuid',
-	name: 'uuid',
-	delete: 'uuid',
-	color: 'uuid',
-	objectParameters: 'uuid',
-	geometry: 'uuid',
-	lighttarget: 'uuid',
-	verts: 'uuid',
-	meshgeo: 'uuid',
-	splineedit: 'uuid',
-	animdata: 'uuid',
-	shadergraph: 'key',
-	shadergraphdelete: 'key',
-	graphcreate: 'uuid',
-	graphdelete: 'uuid',
-	nodecreate: 'graphId',
-	nodemove: 'graphId',
-	nodedata: 'graphId',
-	nodedelete: 'graphId',
-	edgecreate: 'graphId',
-	edgedelete: 'graphId'
-};
+export const LOCK_GATED = wireMap('lock');
 
 /** ids that are not objects: the scene graph, post / scene shader keys */
 const NOT_OBJECT = /^(scene|post:.*)$/;
@@ -208,7 +188,7 @@ export function gatedUuid(data) {
 }
 
 /** messages that can REPLACE an object the receiver has, when they say `override` (`objectfile`: or `replace`) */
-const REPLACING = new Set(['object', 'group', 'objectfile']);
+const REPLACING = wireSet('replaces');
 
 /**
  * Every id a `object` / `group` / `objectfile` message names as the object it makes or replaces: the

@@ -53,7 +53,7 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 
 	it('has every get* REQUEST the dispatcher answers on the floor, bar the recorded few', () => {
 		const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		const answered = [...new Set([...src.matchAll(/data\.type == '(get[a-z]+)'/g)].map((m) => m[1]))];
+		const answered = [...new Set([...src.matchAll(/^\t(get[a-z]+)\(self, conn, data, dispatch\) \{$/gm)].map((m) => m[1]))];
 		expect(answered.length).toBeGreaterThan(10);
 		// still off the floor, recorded for the orchestrator (fix-live STATUS): each needs its own look
 		const KNOWN_OFF = ['gettransport', 'getgame', 'getkitentities', 'getpatch'];

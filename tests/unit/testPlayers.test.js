@@ -259,7 +259,8 @@ describe('bot hello', () => {
 describe('every listed type is one the wire handler dispatches', () => {
 	const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 	const pluginSrc = readFileSync(new URL('../../src/lib/cloudPlugin.js', import.meta.url), 'utf8');
-	const dispatched = (/** @type {string} */ t) => new RegExp("data\\.type ?===? ?'" + t + "'").test(peerSrc);
+	// an applier in the APPLY table: `type(self, conn, data, dispatch) {`
+	const dispatched = (/** @type {string} */ t) => new RegExp("^\\t'?" + t + "'?\\(self, conn, data, dispatch\\) \\{$", 'm').test(peerSrc);
 	// NET-22: the no-roles fallback is derived from the one viewer floor, not a second list
 	it('cloudPlugin derives its no-roles fallback from VIEWER_FLOOR', () => {
 		expect(pluginSrc).toContain('const NO_ROLES_ALLOWED = new Set(VIEWER_FLOOR);');

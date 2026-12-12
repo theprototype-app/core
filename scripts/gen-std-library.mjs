@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-nocheck
 // LIB-02: writes src/lib/nodes/library/std.generated.js, the STANDARD LIBRARY v1.
 //
 // One source, two forms. Each of the six modules is the built-in's reference JS (src/lib/nodes/reference.js)

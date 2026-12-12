@@ -31,9 +31,14 @@ h.run(async () => {
 	await P.waitForTimeout(4000);
 	// bring the whole bar back first: Edit positions, the "+ Connect" in its place
 	const editMode = async () => {
-		await P.locator('#controls-pill > div > [title="Explorer"]').click({ button: 'right' });
-		await P.waitForTimeout(300);
-		await P.getByRole('menuitem', { name: 'Edit positions', exact: true }).click();
+		// after a reload the prerendered bar is on screen seconds before Controls mounts (1991-int, PC slot: a right-click
+		// 4 s after the reload opened nothing, at 10 s it did): press until the menu is there
+		const item = P.getByRole('menuitem', { name: 'Edit positions', exact: true });
+		for (let i = 0; i < 40 && !(await item.isVisible().catch(() => false)); i++) {
+			await P.locator('#controls-pill > div > [title="Explorer"]').click({ button: 'right' });
+			await P.waitForTimeout(500);
+		}
+		await item.click();
 		await P.waitForTimeout(600);
 	};
 	await editMode();

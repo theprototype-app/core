@@ -7,7 +7,7 @@
 	// the ≤640px bottom sheet a swipe closes); the controls are the kit's (Slider, Toggle, ThemedSelect,
 	// Button, the tp-field inputs). Text is TEXT: nothing here renders HTML from a spec.
 	//
-	// The header says whose panel it is ("Panel by Claude on deck-pc"). The owner can Share it with the
+	// The header says whose panel it is ("Panel by Claude on my-laptop"). The owner can Share it with the
 	// editors; anyone holding a copy can Save it as a .tppanel in the Explorer; Close closes this copy (the
 	// owner's close closes the panel for the agent). A panel whose agent is gone stays up READ-ONLY with
 	// "Waiting for <agent>" until that agent — or one declaring the same tool — takes it back.

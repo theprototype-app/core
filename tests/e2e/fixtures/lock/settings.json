@@ -11496,7 +11496,7 @@
 							"scope": "device",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"}]",
+								"notifications": "notified: [\"The VR welcome will play the next time you enter VR.\",\"Tours reset. Each one shows again the first time it applies.\",\"Window positions reset\",\"Touch layout reset to the default arrangement\",\"Line colors reset\",\"Passthrough on. Takes effect on the next VR entry\",\"Passthrough off. Takes effect on the next VR entry\"]",
 								"vrPassthrough": "false"
 							},
 							"exercise": "done"
@@ -12398,7 +12398,7 @@
 							"scope": "shared",
 							"restored": false,
 							"storageAfterRestore": {
-								"notifications": "[{\"id\":\"n1796833128902_1\",\"text\":\"The VR welcome will play the next time you enter VR.\",\"ts\":1796833128902,\"kind\":\"action\"},{\"id\":\"n1796833140373_2\",\"text\":\"Tours reset. Each one shows again the first time it applies.\",\"ts\":1796833140373,\"kind\":\"info\"},{\"id\":\"n1796833147852_3\",\"text\":\"Window positions reset\",\"ts\":1796833147852,\"kind\":\"info\"},{\"id\":\"n1796833253296_4\",\"text\":\"Touch layout reset to the default arrangement\",\"ts\":1796833253296,\"kind\":\"info\"},{\"id\":\"n1796833822358_5\",\"text\":\"Line colors reset\",\"ts\":1796833822358,\"kind\":\"info\"},{\"id\":\"n1796833962369_6\",\"text\":\"Passthrough on. Takes effect on the next VR entry\",\"ts\":1796833962369,\"kind\":\"info\"},{\"id\":\"n1796833962949_7\",\"text\":\"Passthrough off. Takes effect on the next VR entry\",\"ts\":1796833962949,\"kind\":\"info\"},{\"id\":\"n1796833966867_8\",\"text\":\"VR panel positions reset\",\"ts\":1796833966867,\"kind\":\"info\"},{\"id\":\"n1796833988839_9\",\"text\":\"Colocated: room room-bc1e2\",\"ts\":1796833988839,\"kind\":\"info\"},{\"id\":\"n1796834030282_10\",\"text\":\"This room locks an object only while someone is editing it\",\"ts\":1796834030282,\"kind\":\"info\"},{\"id\":\"n1796834030864_11\",\"text\":\"This room locks an object while someone has it selected\",\"ts\":1796834030864,\"kind\":\"info\"}]"
+								"notifications": "notified: [\"The VR welcome will play the next time you enter VR.\",\"Tours reset. Each one shows again the first time it applies.\",\"Window positions reset\",\"Touch layout reset to the default arrangement\",\"Line colors reset\",\"Passthrough on. Takes effect on the next VR entry\",\"Passthrough off. Takes effect on the next VR entry\",\"VR panel positions reset\",\"Colocated: room room-bc1e2\",\"This room locks an object only while someone is editing it\",\"This room locks an object while someone has it selected\"]"
 							},
 							"exercise": "done"
 						}

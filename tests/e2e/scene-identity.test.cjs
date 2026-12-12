@@ -616,6 +616,35 @@ h.run(async () => {
 			sessionsBefore + ' -> ' + (await sessionCount(A)) + ')'
 	);
 
+	// ---- 10. A SCENE WRITTEN BY AN OLDER BUILD OPENS CLEAN (followups) ------------------
+	// The file is re-serialized by this build with fields the older one never wrote (materials), so a
+	// baseline taken from the FILE read as changed the moment it opened. Simulated: an old appVersion and
+	// a field the live scene never serializes.
+	await makeBox(A);
+	const older = await A.page.evaluate(async () => {
+		const v = window.__tp.test.v1;
+		const saved = await v.levels.saveSceneAsLevel('Older');
+		const item = await v.levels.resolveLevelItem(saved.hash);
+		const blob = await v.explorer.itemBlob(item.id);
+		const payload = await v.sessions.readSessionZip(await blob.arrayBuffer());
+		payload.appVersion = '1.0.0';
+		delete payload.objects[0].object.frustumCulled; delete payload.objects[0].object.static; delete payload.objects[0].object.renderOrder; delete payload.objects[0].object.castShadow;
+		const bytes = await v.sessions.exportSessionZip(payload, { assets: true, packs: false, flow: true });
+		const added = await v.explorer.addItemFromBytes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), 'Older-old.tpscene', null);
+		return { hash: added?.hash ?? added?.item?.hash ?? null };
+	});
+	h.check(!!older.hash, 'premise: the older-build file is in the library');
+	const opened = await A.page.evaluate((hash) => window.__tp.test.v1.levels.travelToLevel(hash, 'Older'), older.hash);
+	h.check(opened === true, 'the older-build scene opens');
+	await A.page.waitForTimeout(800);
+	const dirtyAfter = await A.page.evaluate(() => {
+		let v;
+		window.__tp.test.v1.sceneIdentity.recomputeSceneDirty();
+		window.__tp.test.v1.sceneIdentity.sceneDirty.subscribe((x) => (v = x))();
+		return !!v;
+	});
+	h.check(dirtyAfter === false, 'opening it changes nothing: not marked unsaved');
+
 	const errs = await h.pageErrors(A);
 	h.check(errs.length === 0, `no page errors (${JSON.stringify(errs)})`);
 	await h.finish(browser);

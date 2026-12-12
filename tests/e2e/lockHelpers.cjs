@@ -213,7 +213,9 @@ const COUNTER = /(version|count|unread|seq|rev|tick|stamp|changedAt)$/i;
  * @param {string} key @param {string|undefined} before @param {string} after
  */
 function volatile(key, before, after) {
-	if (key !== 'notifications') return after;
+	// followups: a stored value may carry a millisecond stamp or a stamped id (n<ms>_<seq>) from the run's clock:
+	// they churn on every record, so they are written as <ms>
+	if (key !== 'notifications') return typeof after === 'string' ? after.replace(/\bn\d{13}_\d+/g, 'n<ms>_<n>').replace(/(["':=\s])\d{13}\b/g, '$1<ms>') : after;
 	try {
 		const was = new Set((JSON.parse(before ?? '[]') ?? []).map((/** @type {any} */ n) => n.id));
 		const added = (JSON.parse(after) ?? []).filter((/** @type {any} */ n) => !was.has(n.id)).map((/** @type {any} */ n) => n.text);
@@ -356,6 +358,7 @@ module.exports = {
 	snap,
 	sentSince,
 	changedKeys,
+	volatile,
 	effectsOf,
 	learnNoise,
 	dragFields,

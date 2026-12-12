@@ -1217,9 +1217,10 @@ const APPLY = {
 		APPLY.volidx(self, conn, data, dispatch);
 	},
 	meshgenask(self, conn, data, dispatch) {
-		// 55 A6: an agent's generate_mesh relayed to the host's provider — lazy, so a session with no agent never loads it
+		// 55 A6 + NET-19: what an agent asks the host to do for it (a mesh on the host's provider, the simulation):
+		// ONE relay module, lazy, so a session with no agent never loads it
 		const from = conn.peer;
-		import('$lib/agent/meshRelay.js').then((m) => m.handleMeshRelay(from, data)).catch(() => {});
+		import('$lib/agent/hostRelay.js').then((m) => m.handleHostRelay(from, data)).catch(() => {});
 	},
 	meshgenstate(self, conn, data, dispatch) {
 		APPLY.meshgenask(self, conn, data, dispatch);
@@ -1232,9 +1233,8 @@ const APPLY = {
 	},
 	agentsimreq(self, conn, data, dispatch) {
 		// 55 (41's physics research): an agent's control_simulation runs on the HOST — a headless
-		// page stepping the world slowed the whole session's physics 4-6x
-		const from = conn.peer;
-		import('$lib/agent/simRelay.js').then((m) => m.handleSimRelay(from, data)).catch(() => {});
+		// page stepping the world slowed the whole session's physics 4-6x (the same relay module)
+		APPLY.meshgenask(self, conn, data, dispatch);
 	},
 	agentsimack(self, conn, data, dispatch) {
 		APPLY.agentsimreq(self, conn, data, dispatch);

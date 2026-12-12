@@ -627,14 +627,14 @@ export const VALIDATORS = {
 	// 98 P1: the scene's bake record (null = cleared) on a latest-wins stamp; the record itself is normalized by sceneBake
 	scenebake: (d) => Number.isFinite(Number(d.changedAt)) && (d.record === null || (!!d.record && typeof d.record === 'object' && !Array.isArray(d.record))),
 	atscene: (d) => typeof d.peerId === 'string',
-	// 55 A6: the agent mesh relay (agent/meshRelay.js) — the host re-checks everything that matters
+	// 55 A6: the agent mesh relay (agent/hostRelay.js) — the host re-checks everything that matters
 	meshgenask: () => true,
 	meshgenstate: (d) => typeof d.ready === 'boolean',
 	meshgenreq: (d) =>
 		typeof d.id === 'string' && d.id.length <= 64 && typeof d.prompt === 'string' && d.prompt.length <= 2000 &&
 		(d.name == null || typeof d.name === 'string') && (d.position == null || isVec3(d.position)),
 	meshgenack: (d) => typeof d.id === 'string' && typeof d.ok === 'boolean',
-	// 55: the agent sim relay (agent/simRelay.js) — the host checks the asker is an agent with edit rights
+	// 55: the agent sim relay (agent/hostRelay.js) — the host checks the asker is an agent with edit rights
 	// relay-hints-profile: `listing` (the caller's short tool list) rides along, additive; it is read through cleanListing
 	// (a bad value is dropped there, the request still runs), and an old host ignores the field
 	agentsimreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.action === 'string' && d.action.length <= 16,

@@ -904,7 +904,7 @@ export async function toggleSimulation(opts) {
 	}
 	// 55 (41's physics research): AN AI AGENT'S PAGE NEVER STEPS THE WORLD. It renders at ~2 fps, and
 	// the stepping peer feeds at most 0.25 s of sim time a frame — the whole session ran 4-6x slow.
-	// Its control_simulation runs on the host (agent/simRelay.js); a scene's sim-on-load or play waits
+	// Its control_simulation runs on the host (agent/hostRelay.js); a scene's sim-on-load or play waits
 	// for a person to start it.
 	if (!peerFacts.mayBeAuthority()) return;
 	await startSimulation({ play: !!(opts && typeof opts === 'object' && opts.play === true) });

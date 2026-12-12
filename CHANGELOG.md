@@ -12,9 +12,15 @@
 - **Gizmo menu**: a new first row, Object, opens the object's own menu (the same rows as a right-click, Drop to ground included). Drop to ground is also a row beside Reset rotation and Reset scale, one undo step for the whole selection.
 - **Hold on gizmo centre opens** (Settings > Scene > Gizmo): choose what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.
 - **Object menu**: Edit mesh, Edit shader, Edit spline, Sculpt, Add note and Add decal here now sit together in a new "Edit & add" submenu, with the same names, so search still finds each. Release and Keep holding are gone (deselecting an object already lets go; the "Still editing?" toast keeps its own buttons).
+- **Transform submenu**: in the object menu, Transform now also holds every control of the gizmo menu (Show chips, Orientation, Lock, Gizmo style, Handle size, Snap, Reset rotation, Reset scale, Gizmo settings), the same list the gizmo menu shows after its Object row.
 
 ### App menu
 - **Pinned Search and Settings rows**: the main menu's Search row and Settings row now stay fixed while the list scrolls between them. Rows slide under them, the fade at each edge matches the panel in every theme, a thin line shows only while rows are scrolled under a pinned row, section labels stay at the top while their rows scroll, and Up and Down arrows reach the pinned rows too.
+
+### Toolbar and Connect bar
+- **The bottom toolbar is a compact pill again**: on a wide screen it fits its buttons and sits in the middle, instead of stretching into a long bar while the advanced tools wait for your first Play.
+- **Remove only the Connect bar's More button**: in Edit positions the More button (the small arrow at the end of the Connect bar) can be removed on its own. The bar stays, and its Info, Rooms and Toasts then open from the app menu.
+- **A removed Connect bar stays gone**: a Connect bar or More button removed in Edit positions no longer shows for a moment while the page loads.
 
 ### Updates
 - **One automatic reload after an update**: a tab left open across an update now reloads itself once when a new part of the app fails to load and nothing is unsaved. With unsaved changes it keeps the "A new version is ready" card, so nothing is lost.

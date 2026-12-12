@@ -220,6 +220,14 @@ that write through `setNodeData`, which replicates). Custom components should
 follow the same pattern: render from `data`, write with
 `setNodeData(id, {...})` from `$lib/nodesHandler`, never `bind:` to data.
 
+**Code-editable nodes: `api.registerNodeDefs(defs)`.** Each def is
+`{key, name, params, code}`. It lands in the replicated custom node store as
+`mod-<moduleId>-<key>` and people can edit it in the node designer. The code runs
+like a Script node: a pure function of object, base, data and time. Seeding is
+absent-only, so a person's edits survive a reload, and unload removes only a def
+that is still exactly what you seeded. The `flow-toolkit` module in the modules
+repo is the reference.
+
 ### Per-frame effects (node → Object Selector)
 
 ```js
@@ -344,6 +352,30 @@ like replicated state (the value-node rule). Two per-node data flags core honour
 YOUR nodes: `perRound` (the trigger reads retire on a round bump) and `whilePlaying`
 (an effect node stands down outside play and the restore loop hands its object back —
 how a module hides an object without owning the give-back).
+
+More of `api.flow`, all feature-detected (`api.flow.freeRegion?.()`):
+
+```js
+api.flow.nodes('mytype')[0].x;     // each snapshot also carries x and y (the card position)
+api.flow.freeRegion({ w: 400, h: 200, graphId });   // {x, y, w, h}: free space for a block you build.
+                                   // Pass its x/y to addNodes. Ask again before each block.
+api.flow.setNodesData([{ id, patch }]);   // many nodes, any graphs, ONE undo step. Returns the count written.
+const off = api.flow.onChange(() => refresh());      // a node or edge changed, or a node fired
+api.game.onChange(() => refresh());                  // the game state changed
+api.peerVars.onChange(() => refresh());              // any peer row changed
+```
+
+Each `onChange` returns `off()`, runs at most once per frame, and is released when the
+module unloads. Listen instead of polling. `flow.onChange` does not fire for live
+values: `nodeValue` republishes at about 6 Hz.
+
+There is no `api.spawn`. To spawn copies, author core's `spawn` node with `addNodes`
+and pulse it with `fireNodeTrigger`. A spawned copy is a short-lived clone with no flow
+nodes of its own, so per-copy state (health) cannot ride the trigger log. Place enemies
+that need state in the scene instead.
+
+Two clocks: `api.game.roundCutoff()` and `startedAt` are session milliseconds.
+`api.now()` and trigger stamps are seconds of the day.
 
 ### Primitives
 
@@ -565,6 +597,7 @@ api.registerBindings([{ label: 'Drive forward', keys: 'W' }]);
 api.registerFrameTask(() => {
 	const { codes, axes } = api.input();  // codes: Set<'KeyW'...> (event.code),
 	if (codes.has('KeyW')) drive(1);      // axes: {lx,ly,rx,ry} = VR stick axes
+	                                      // the snapshot also has vrButtons (the VR controller buttons)
 });
 api.onInput((kind, code) => {});        // 'down'/'up' events; returns unsubscribe
 
@@ -811,6 +844,7 @@ register(api) {
   there (a headset's rig lands its feet on it, a desktop its camera); without `teleport` it is a
   checkpoint and nobody moves until then. A module's spawn overrides the scene's
   `play.spawn`. `api.respawnPlayer()` sends the player back to it now.
+  A scene's `play.spawn` is `{position, yaw, vrOnly?}`: with `vrOnly: true` it applies in a headset only.
 
 ### Moving around in a game: locomotion, bounds, VR panels (1.18, roadmap 31)
 
@@ -1320,6 +1354,9 @@ api.sceneAssets();  // Promise<[{group, name, kind, hash}]> — what the shared
 api.scene();        // THREE.Scene
 api.objectsGroup(); // the replicated objects root (add scene content here)
 api.peerId();       // our peer id (undefined before the mesh is up)
+api.assetUrl('assets/pling.mp3'); // blob URL of a file packaged in your zip, or null
+api.inScene?.();    // false once a scene switch left this module behind (still loaded, but the open
+                    // scene does not use it): stop your own drawing and listening while it is false
 api.toast('hi');    // toast in the corner
 api.toast('Your team won the round', [{ label: 'Next round', action: next }], { play: true });
                     // a PLAYER must read it: toasts are hidden while playing, so `play: true` also shows it on
@@ -1345,6 +1382,9 @@ they get GLTF-synced to late joiners, appear in the object list, and can be
 moved/deleted by anyone. Objects that are *derived* state (e.g. a generated
 dungeon) are better added outside `objectsGroup()` and rebuilt from your
 module state — then they can't drift.
+
+If an object's kind must agree across peers, derive it from the replicated object
+name, never from `userData` you set locally.
 
 ## Walkthrough: the hello module
 

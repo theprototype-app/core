@@ -111,6 +111,14 @@ jobs:
       # scripts/wording-baseline.json; CLAUDE.md "Wording house rules")
       - name: wording ratchet
         run: node scripts/check-wording.cjs
+      # guidance for agents stays small and reachable (scripts/check-claude-size.cjs): CLAUDE.md + AGENTS.md
+      # 10,000 bytes, a folder CLAUDE.md or a .claude/rules file 8,000, a SKILL.md 15,000; every rule file has
+      # `paths:` that match real files, every folder file is on the map in AGENTS.md.
+      - name: guidance size and reach
+        run: node scripts/check-claude-size.cjs
+      # the e2e suite catalog the e2e-verify skill reads is generated from tests/e2e and must be current
+      - name: e2e suite catalog is current
+        run: node scripts/e2e-catalog.cjs --check
       # 101 F2: three's generic loaders only through src/lib/loadGuard.js (the object schema runs first)
       - name: object loaders behind the schema
         run: node scripts/check-loaders.cjs

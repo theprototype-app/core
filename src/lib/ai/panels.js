@@ -109,6 +109,34 @@ export function holdPresses(ms = PREPARE_HOLD_MS) {
 /** is the prepare hold on now (debug hooks and tests) */
 export const pressesHeld = () => Date.now() < holdUntil;
 
+/** how many dialogs are on the person's screen now (ModalDialog and the confirm are native dialog elements) */
+export const shownDialogs = () => (typeof document === 'undefined' ? 0 : document.querySelectorAll('dialog[open]').length);
+/** how long a prepare-only window may take to come up (its code loads on first open) before the watch ends */
+const PREPARE_SHOWN_MAX_MS = 20000;
+/**
+ * THE HOLD COUNTS FROM THE WINDOW, NOT FROM THE CALL. Sessions, Templates, Checkpoints and Modules load their code on
+ * first open, so the window can come up after a hold that started at the call has run out. The watch answers in the
+ * same task the dialog enters the page (a MutationObserver, so it also runs in a tab that draws no frames) and
+ * starts the hold again there. A window that never comes up is closed again, so it cannot appear later unheld.
+ * @param {Dialog} dlg @param {number} before shownDialogs() before the open
+ */
+function holdWhenShown(dlg, before) {
+	if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
+	if (shownDialogs() > before) return void holdPresses();
+	let timer = /** @type {any} */ (0);
+	const watch = new MutationObserver(() => {
+		if (shownDialogs() <= before) return;
+		holdPresses();
+		watch.disconnect();
+		clearTimeout(timer);
+	});
+	watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+	timer = setTimeout(() => {
+		watch.disconnect();
+		if (shownDialogs() <= before && dlg.isOpen()) dlg.close();
+	}, PREPARE_SHOWN_MAX_MS);
+}
+
 /** the dialog behind a `via: 'dialog'` panel @param {PanelDef} p @returns {Promise<Dialog>} */
 async function dialogOf(p) {
 	const make = DIALOGS[p.key];
@@ -364,8 +392,12 @@ export async function customPanelOf(name) {
 /** open a panel where it lives (or brings it forward when it is open) @param {PanelDef} p */
 export async function openPanel(p) {
 	if (p.via === 'dialog') {
-		if (p.tier === 'prepare') holdPresses(); // before the window is on screen
-		return (await dialogOf(p)).open();
+		const dlg = await dialogOf(p);
+		if (p.tier !== 'prepare') return dlg.open();
+		const before = shownDialogs();
+		holdPresses(); // before the window is on screen
+		dlg.open();
+		return holdWhenShown(dlg, before); // and again from the moment it is
 	}
 	if (p.via === 'inspector') return showSidebar('properties', { focus: true });
 	const { focusWindow } = await import('../dockMenu');

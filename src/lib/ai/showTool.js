@@ -494,7 +494,8 @@ async function panelAction(args, by) {
 			return (await M.publishNotNow({}, pctx)) ?? { panel: label, prepareOnly: true, ...(await M.publishAction({}, pctx)) };
 		}
 		// a prepare-only window never opens over a dialog the person is already in
-		if (p.tier === 'prepare' && opening && get((await import('../../stores/appStore')).anyModalOpen))
+		// (anyModalOpen does not know Storage, the Publish form or a confirm: any dialog element on the screen counts)
+		if (p.tier === 'prepare' && opening && (get((await import('../../stores/appStore')).anyModalOpen) || P.shownDialogs() > 0))
 			return fail('a dialog is open on the person\'s screen: ask them to close it first. Nothing was opened.', { busy: true, retryAfter: 5 });
 	}
 	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click

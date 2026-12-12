@@ -61,6 +61,7 @@ import {
 	physicsToolsEnabled,
 	aiNodeVocabulary,
 	createFlowNodesTool,
+	codeModulesReady,
 	updateFlowNodesTool,
 	describeNodeTypesTool,
 	setPhysicsTool,
@@ -1765,12 +1766,14 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return await assistTool(name, args, opts);
 
 		case 'create_flow_nodes':
+			await codeModulesReady(args); // LIB-01: a node({...}) module in `code`
 			return createFlowNodesTool(args, { physics });
 
 		case 'describe_node_types':
 			return await describeNodeTypesTool(args, { physics });
 
 		case 'update_flow_nodes':
+			await codeModulesReady(args);
 			return updateFlowNodesTool(args);
 
 		case 'create_behaviour':
@@ -2514,6 +2517,7 @@ function flowToolSchemas(physics) {
 							items: { type: 'object', properties: { id: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, near: { type: 'string' } }, required: ['id'] }
 						},
 						tidy: { type: 'boolean', description: 'true = lay the graph out in the order its wires flow, nothing overlapping (the editor\'s Tidy)' },
+						library_update: { type: 'object', description: 'move library nodes to the newest version this app has, as one undo step: {} = every library node in the scene, { lib: "std/math" } = one module, { ids: [...] } = these nodes. Never happens on its own; describe_node_types { search } shows "1.0.0 here, 1.1.0 available"', properties: { lib: { type: 'string' }, ids: { type: 'array', items: { type: 'string' } } } },
 						group: { type: 'object', description: 'group these nodes into one card: {ids, label}', properties: { ids: { type: 'array', items: { type: 'string' } }, label: { type: 'string' } }, required: ['ids'] },
 						ungroup: { type: 'array', items: { type: 'string' }, description: 'group ids to dissolve (the nodes stay where they are)' }
 					},
@@ -2526,12 +2530,13 @@ function flowToolSchemas(physics) {
 			function: {
 				name: 'describe_node_types',
 				description:
-					'Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees). Changes nothing.',
+					'Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…). Changes nothing.',
 				parameters: {
 					type: 'object',
 					properties: {
 						types: { type: 'array', items: { type: 'string' }, description: 'node types to describe, e.g. ["latch","spin","onclick"]' },
 						group: { type: 'string', description: 'a palette group, e.g. "Logic" or "Triggers"' },
+						search: { type: 'string', description: 'words to find a node by, e.g. "clamp" or "random number"; library results carry `library` and are created by their type' },
 						recipe: { type: 'string', description: 'a recipe name ("pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "remembered-state", "undo-extrude" for a mesh), or "" for the list' }
 					}
 				}
@@ -2728,6 +2733,12 @@ export function buildSystemPrompt(opts) {
 		'"reset" zeroes it.',
 		'script {code, inputs: [{name, type}], outputs: [{name, type}]}: a small deterministic',
 		'JS function — `return { out: inputs.a * 2 }` feeds its outputs; no Math.random/Date.now.',
+		'A script\'s `code` may instead be ONE module that declares its own sockets:',
+		'`export default node({ inputs: { speed: { id: "a", type: "number", value: 1 } }, outputs: { out: { id: "out", type: "number" } }, params: { gain: 2 }, eval(inputs, params) { return { out: inputs.speed * params.gain }; } })`',
+		'(run(inputs, params, { object, base, time }) instead of eval = an effect). Wires hold the socket id, the code reads the key:',
+		'to rename a socket change its key and keep its id. An existing socket keeps its id for ever.',
+		'LIBRARY nodes: search before you write one (describe_node_types { search: "clamp" }); a result with `library` is placed by its type,',
+		'e.g. { type: "std/math", data: { params: {…}, values: {…} } }. The scene keeps a copy of the module, so it runs the same for everyone.',
 		'Moving-creature recipe (e.g. "a moving spider"): create the body parts, group them, put',
 		"ONE pathpatrol node on the GROUP's graph, and a bounce node on each leg's graph.",
 		'Existing node ids/data appear in the scene summary ("flow"/"sceneFlow") — tune or remove',

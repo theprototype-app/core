@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor, getNodeLibrary, libraryDigest, libraryNeeds } from './nodes/library/libraryState.js'; // LIB-01
 import {
 	flowNodes,
 	flowEdges,
@@ -208,7 +209,7 @@ function keepLocalWrites(graphId, id, update, askedAt) {
 }
 
 /** may this peer write graph `graphId` now (not a viewer; its object not held by another)? @param {string} graphId */
-function mayWriteGraph(graphId) {
+export function mayWriteGraph(graphId) {
 	return !isViewer() && (graphId === SCENE_GRAPH || !heldByOther(graphId));
 }
 
@@ -254,8 +255,11 @@ function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 // 102-int-3: `replace` lists OBJECT graph ids the sender replaced whole (giving a flow to the selection, updating
 // all copies, undoing either): those take the snapshot exactly — a merge would keep the old nodes running beside
 // the new copies. Never the scene graph.
-/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender @param {any} [re] its reply mark (ggp-reply-mark; undefined from an older peer) */
-export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re) {
+/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender @param {any} [re] its reply mark (ggp-reply-mark; undefined from an older peer) @param {any} [library] LIB-01: the nodeLibrary that came with it */
+export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re, library) {
+	// LIB-01: the map before the instances it serves; the parser half starts if a node needs it
+	if (library) mergeNodeLibrary(library);
+	preloadCodeNodesFor({ nodes, graphs });
 	const askedAt = takeAsk(from, re, replace === undefined);
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
@@ -385,6 +389,7 @@ export function nodeSyncDebug() {
  * @param {any} data
  */
 export function applyNodeSync(data) {
+	if (data.lib !== undefined) noteLibraryDigest(data.peerId, data.lib); // LIB-01
 	if (data.hash === graphHash()) return;
 	// A joiner holds the snapshot's object graphs before the objects themselves arrive, and until
 	// then they read as orphans (55 Q1) — the same graphs counted in full are not drift
@@ -424,7 +429,8 @@ export function startNodeSync() {
 		if (!peer) return;
 		const count = graphTotals();
 		if (count === 0) return;
-		peer.send({ type: 'nodesync', peerId: peer.peer.id, hash: graphHash(), count: count });
+		const lib = myLibraryDigest(); // LIB-01: additive, absent when the scene has no library node
+		peer.send({ type: 'nodesync', peerId: peer.peer.id, hash: graphHash(), count: count, ...(lib ? { lib } : {}) });
 	}, 10000);
 }
 
@@ -483,8 +489,56 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 		graphs,
 		nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
 		edges: graphs[SCENE_GRAPH]?.edges ?? [],
+		// LIB-01: the library text the instances pin travels beside the graphs (the scene is the
+		// authority: a peer runs THIS text, never its own bundled copy); absent when there is none
+		...usedNodeLibrary(graphs),
 		re
 	});
+}
+
+// --- LIB-01: how two peers agree on library code. The join handshake (`modules`) and every
+// nodesync carry ONE string, libraryDigest. A peer that holds an instance whose entry it lacks,
+// and hears a digest that differs from its own, pulls the graphs (and the map with them) again. ---
+/** @type {Map<string, string>} peerId -> the digest it last told us */
+const libraryDigests = new Map();
+let lastLibraryPull = 0;
+
+/** our own digest ('' = no library node in this scene) */
+export const myLibraryDigest = () => libraryDigest(getNodeLibrary());
+
+/** @param {string} peerId @param {any} digest what the peer's handshake or nodesync said */
+export function noteLibraryDigest(peerId, digest) {
+	if (typeof digest !== 'string' || digest.length > 80) return;
+	libraryDigests.set(peerId, digest);
+	healLibraryFrom(peerId);
+}
+
+/** Pull the map again from `peerId` when it holds library text we need. At most one pull per 10 s.
+ * @param {string} peerId @returns {boolean} whether a pull went out */
+export function healLibraryFrom(peerId) {
+	const theirs = libraryDigests.get(peerId);
+	if (!theirs || theirs === myLibraryDigest() || !libraryNeeds(get(flowGraphs))) return false;
+	/** @type {any} */
+	const peer = get(peers);
+	const conn = peer?.connections?.[peerId];
+	const now = Date.now();
+	if (!conn?.open || now - lastLibraryPull < 10000) return false;
+	lastLibraryPull = now;
+	conn.send({ type: 'getnodes', sender: peer.peer.id, ask: noteNodesAsked(peerId) });
+	return true;
+}
+
+/** A module joined the scene's library here (an import, a paste, an agent): every peer gets the
+ * map before the node that pins it, so no card ever shows "not in this scene" on the way. */
+export function shareNodeLibrary() {
+	/** @type {any} */
+	const peer = get(peers);
+	for (const [peerId, conn] of Object.entries(peer?.connections ?? {})) if (/** @type {any} */ (conn)?.open) sendNodes(peerId);
+}
+
+/** tests / debug */
+export function libraryDigestDebug() {
+	return { mine: myLibraryDigest(), peers: Object.fromEntries(libraryDigests), lastLibraryPull };
 }
 
 /** Answer `peerId`'s getnodes: the snapshot, marked with the ask it answers. @param {string} peerId */

@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
-import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph } from '../../stores/flowStore';
+import { graphOf, graphExists, SCENE_GRAPH, findNodeAnyGraph, flowGraphs } from '../../stores/flowStore';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
 import {
@@ -34,7 +34,11 @@ import { bodyTuningPatch, jointKindOf } from '$lib/physicsTuning.js'; // 102b
 import { scriptNodeWarnings } from './scriptNotes.js';
 import { isGroupId, normalizeCollidesWith } from '$lib/collisionGroups'; // 36 X5
 import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
-import { scriptInputs, scriptOutputs } from '$lib/scriptIO';
+import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
+import { ensureCodeNodes, codeNodesNow } from '$lib/nodes/library/libraryState.js'; // LIB-01
+import { importLibraryNodeNow, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
+import { searchPalette } from '$lib/nodes/library/paletteSearch.js';
+import { pruneScriptEdges } from '$lib/scriptSockets';
 import { edgeHandleProblems, edgeTypeProblem, knownInputs, knownMapOutputs } from './edgeHandles.js';
 import { lockSkip } from './lockNote.js';
 import { activeAiConfig } from './providers.js';
@@ -203,6 +207,106 @@ function withDirectTarget(t, spec) {
 	};
 }
 
+/** LIB-01: why a node({...}) module in `code` cannot be read ('' = fine, or not a module at all)
+ * @param {any} code */
+function codeModuleProblem(code) {
+	if (!looksLikeNodeModule(code)) return '';
+	const cn = codeNode({ code });
+	return cn && !cn.ok && !cn.pending ? cn.reason : '';
+}
+
+/** LIB-01: the parser half is in before a call that carries a node({...}) module is answered
+ * @param {any} args create_flow_nodes / update_flow_nodes arguments */
+export async function codeModulesReady(args) {
+	const list = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...(Array.isArray(args?.updates) ? args.updates : [])];
+	if (list.some((x) => looksLikeNodeModule(x?.data?.code) || libraryIdOf(x)) || wantsLibrary(args)) await ensureCodeNodes().catch(() => {});
+}
+
+const LIBRARY_ID = /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*(@\d+\.\d+\.\d+)?$/;
+/** LIB-03: the library id a create spec names: `type: "std/math"`, or a script with `data.use` @param {any} spec @returns {string} '' = none */
+function libraryIdOf(spec) {
+	const type = typeof spec?.type === 'string' ? spec.type.trim() : '';
+	if (LIBRARY_ID.test(type)) return type;
+	const use = typeof spec?.data?.use === 'string' ? spec.data.use.trim() : '';
+	return type.toLowerCase() === 'script' && LIBRARY_ID.test(use) ? use : '';
+}
+/** @param {any} args does this call read or change library nodes? */
+const wantsLibrary = (args) => (args?.library_update !== undefined && args.library_update !== false) || typeof args?.search === 'string' || [args?.types].flat().some((t) => typeof t === 'string' && LIBRARY_ID.test(t.trim()));
+
+/** LIB-03: a shipped library module as a describe_node_types card (wires hold the socket id = `name`; the code reads `reads`)
+ * @param {any} m @param {{ here: string, available: string } | undefined} update */
+function libraryCard(m, update) {
+	/** @param {any} s */
+	const socket = (s) => ({ name: s.id, ...(s.name !== s.id ? { reads: s.name } : {}), type: s.type, ...(s.value !== undefined ? { default: s.value } : {}) });
+	return {
+		type: m.lib,
+		library: m.use,
+		label: m.name,
+		group: m.family,
+		doc: m.doc || undefined,
+		inputs: m.inputs.map(socket),
+		outputs: m.outputs.map(socket),
+		...(Object.keys(m.params).length ? { params: Object.entries(m.params).map(([key, value]) => ({ key, default: value })) } : {}),
+		create: 'create_flow_nodes { nodes: [{ type: "' + m.lib + '", data: { params: {…}, values: { <input name>: … } } }] }; edges use the socket names above',
+		...(update ? { update: update.here + ' here, ' + update.available + ' available: update_flow_nodes { library_update: { lib: "' + m.lib + '" } } moves this scene\'s nodes (one undo step)' } : {})
+	};
+}
+
+/** the standard library as cards, with what this scene could update; [] before the lazy half is in */
+function libraryCards() {
+	const m = codeNodesNow();
+	if (!m) return [];
+	const nodes = Object.values(get(flowGraphs) ?? {}).flatMap((g) => /** @type {any} */ (g)?.nodes ?? []);
+	const updates = m.libraryUpdates(nodes);
+	return m.libraryCatalog().map((item) => libraryCard(item, updates.find((u) => u.lib === item.lib)));
+}
+
+/** LIB-03: an agent's `params` (by name) and `values` (by socket id, or the name the code reads) onto a fresh instance
+ * @param {any} data the instance's data @param {any} item @param {any} raw @param {string[]} errors */
+function applyInstanceData(data, item, raw, errors) {
+	if (!raw || typeof raw !== 'object') return;
+	if (typeof raw.label === 'string' && raw.label) data.label = raw.label;
+	for (const key of ['params', 'values']) {
+		const value = raw[key];
+		if (value === undefined) continue;
+		if (!value || typeof value !== 'object' || Array.isArray(value)) {
+			errors.push(item.lib + ' ' + key + ': an object');
+			continue;
+		}
+		for (const [k, v] of Object.entries(value)) {
+			if (key === 'params') {
+				if (Object.hasOwn(item.params, k)) data.params[k] = v;
+				else errors.push(item.lib + ' has no param "' + k + '" (params: ' + (Object.keys(item.params).join(', ') || 'none') + ')');
+				continue;
+			}
+			const socket = item.inputs.find((/** @type {any} */ s) => s.id === k) ?? item.inputs.find((/** @type {any} */ s) => s.name === k);
+			if (socket) data.values[socket.id] = v;
+			else errors.push(item.lib + ' has no input "' + k + '" (inputs: ' + (item.inputs.map((/** @type {any} */ s) => s.id).join(', ') || 'none') + ')');
+		}
+	}
+}
+
+/**
+ * LIB-03: update_flow_nodes { library_update }: `true` = every library node in the scene, or
+ * { lib?, ids? }. An explicit, undoable, synced edit; nothing updates on its own.
+ * @param {any} want
+ */
+export async function libraryUpdateTool(want) {
+	const opts = want && typeof want === 'object' ? { ...(typeof want.lib === 'string' ? { lib: want.lib.trim().replace(/@.*$/, '') } : {}), ...(Array.isArray(want.ids) ? { ids: want.ids.filter((/** @type {any} */ x) => typeof x === 'string') } : {}) } : {};
+	const r = await updateLibrary(opts);
+	if (!r.updated)
+		return { library_update: { updated: 0, note: r.held ? r.held + ' library node(s) are in a flow another person is editing; they wait until they let go' : 'every library node in scope is already on the newest version this app has (describe_node_types {search} shows versions)' } };
+	return {
+		library_update: {
+			updated: r.updated,
+			moved: r.moved,
+			...(r.wiresRemoved ? { wiresRemoved: r.wiresRemoved, warning: r.wiresRemoved + ' wire(s) removed: the new version has no socket with that name' } : {}),
+			...(r.held ? { held: r.held + ' node(s) not updated: another person is editing that flow' } : {}),
+			undo: 'one undo step brings the old version back'
+		}
+	};
+}
+
 /**
  * Node data exactly like the editor builds it (Nodes.svelte addNode): label +
  * type + spec defaults, overlaid with the model's data for KNOWN keys only
@@ -227,6 +331,14 @@ function buildNodeData(type, spec, raw, errors) {
 		}
 		if (key === 'code' && type === 'script') {
 			if (typeof value === 'string' && value) data.code = value;
+			const problem = codeModuleProblem(value);
+			if (problem) errors.push('script code: ' + problem + ' (the node will not run until its code is fixed)');
+			continue;
+		}
+		// LIB-01: a node({...}) module's own settings: params by name, input values by socket id
+		if ((key === 'params' || key === 'values') && type === 'script') {
+			if (value && typeof value === 'object' && !Array.isArray(value)) data[key] = { ...value };
+			else errors.push('script ' + key + ': an object');
 			continue;
 		}
 		// 34 D3: a script's declared sockets (normalized: bad names/types dropped)
@@ -268,6 +380,7 @@ export async function describeNodeTypesTool(args, opts) {
 	/** @type {(type: string) => string} */
 	let nodeDoc = () => '';
 	let docsMissing = false;
+	if (wantsLibrary(args)) await ensureCodeNodes().catch(() => {}); // LIB-03: the standard library joins a search
 	try {
 		({ nodeDoc } = await ensureNodeDocs());
 	} catch {
@@ -300,7 +413,9 @@ function describeNodeTypesAnswer(args, opts, nodeDoc) {
 			const spec = /** @type {any} */ (findNodeSpec(t));
 			return (knownMapOutputs({ type: t, data: { ...(spec?.defaults ?? {}) } }) ?? []).map((name) => ({ name, type: outputHandleType(t, name) }));
 		},
-		match: (raw) => normalizeNodeType(raw)
+		match: (raw) => normalizeNodeType(raw),
+		search: searchPalette,
+		library: libraryCards
 	});
 }
 
@@ -343,6 +458,7 @@ export function createFlowNodesTool(args, opts) {
 	/** @type {any[]} */ const createdNodes = [];
 	/** @type {string[]} */ const errors = [];
 	/** @type {Record<string, string>} */ const refIds = {};
+	let importedLibrary = false;
 
 	for (const rawSpec of specs) {
 		// 107b-nodes (N1): a note is an editor card, not a catalog node
@@ -355,6 +471,26 @@ export function createFlowNodesTool(args, opts) {
 			const ref = typeof rawSpec?.ref === 'string' && rawSpec.ref ? rawSpec.ref : null;
 			if (ref) refIds[ref] = note.id;
 			created.push({ ...(ref ? { ref } : {}), id: note.id, type: NOTE_TYPE });
+			continue;
+		}
+		// LIB-03: a library id places an INSTANCE: the module is embedded in the scene and the node pins it
+		const libId = libraryIdOf(rawSpec);
+		if (libId) {
+			const made = importLibraryNodeNow(libId);
+			if (!made.ok) {
+				errors.push(made.error + ' ' + sayTool('describe_node_types') + ' { search } lists the library');
+				continue;
+			}
+			applyInstanceData(made.data, made.item, rawSpec?.data, errors);
+			const node = { id: genUuid(), type: 'script', position: gridPosition(existing + createdNodes.length), data: made.data, class: 'w-[150px]' };
+			createFlowNode(node, graphId);
+			const serialized = serializeNode(node);
+			if (peer) peer.send({ type: 'nodecreate', node: serialized, graphId });
+			createdNodes.push(serialized);
+			importedLibrary = true;
+			const ref = typeof rawSpec?.ref === 'string' && rawSpec.ref ? rawSpec.ref : null;
+			if (ref) refIds[ref] = node.id;
+			created.push({ ...(ref ? { ref } : {}), id: node.id, type: 'script', library: made.use });
 			continue;
 		}
 		const type = normalizeNodeType(rawSpec?.type);
@@ -387,6 +523,7 @@ export function createFlowNodesTool(args, opts) {
 		created.push({ ...(ref ? { ref } : {}), id: node.id, type });
 	}
 
+	if (importedLibrary) shareLibrary(); // every peer gets the module text the new nodes pin
 	/** @type {any[]} */ const createdEdges = [];
 	/** @type {string[]} 2.0-n3b: edges that work, but not the way they read */ const edgeNotes = [];
 	const edgeSpecs = [...(Array.isArray(args?.edges) ? args.edges : []), ...textEdges];
@@ -546,6 +683,15 @@ function textToSpecs(text) {
 export function updateFlowNodesTool(args) {
 	// 2.0-int: Convert loads its applier on first use (convertToCode + the reference bodies stay off the editor boot)
 	// 107b-nodes: so does Tidy's layout (graphLayout lives in the Node editor's chunk; a static import split it into a file of its own)
+	// LIB-03: library_update is scene-wide and needs no graph; alone it is the whole call
+	if (args?.library_update !== undefined && args.library_update !== false) {
+		const { library_update, ...rest } = args;
+		const other = ['updates', 'remove', 'disconnect', 'move', 'group', 'ungroup', 'convert'].some((k) => rest[k] !== undefined) || rest.tidy === true;
+		return (async () => {
+			const first = other ? await updateFlowNodesTool(rest) : null;
+			return { ...(first ?? {}), ...(await libraryUpdateTool(library_update)) };
+		})();
+	}
 	const wantConvert = Array.isArray(args?.convert) && args.convert.length > 0;
 	const wantTidy = args?.tidy === true;
 	if (wantConvert || wantTidy)
@@ -580,6 +726,23 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 		const raw = u?.data && typeof u.data === 'object' ? u.data : {};
 		for (const [key, value] of Object.entries(raw)) {
 			if (key === 'type') continue;
+			// LIB-01: a node({...}) module's params (by name) and input values (by socket id)
+			if ((key === 'params' || key === 'values') && node.type === 'script') {
+				if (!value || typeof value !== 'object' || Array.isArray(value)) {
+					errors.push('script ' + key + ': an object');
+					continue;
+				}
+				before[key] = node.data[key];
+				patch[key] = { ...value };
+				continue;
+			}
+			if (key === 'code' && node.type === 'script') {
+				const problem = codeModuleProblem(value);
+				if (problem) {
+					errors.push('script code: ' + problem + ' (not changed)');
+					continue;
+				}
+			}
 			if (key === 'points' && node.type === 'pathpatrol') {
 				const points = validatePoints(value);
 				if (!points) {
@@ -630,6 +793,11 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 		setNodeData(node.id, patch, graphId);
 		items.push({ id: node.id, before, after: patch });
 		updated.push({ id: node.id, keys: Object.keys(patch) });
+		// LIB-01: a node({...}) module saved without a socket drops the wires that hung on it (a renamed KEY keeps its id, so its wire)
+		if (node.type === 'script' && 'code' in patch && looksLikeNodeModule(patch.code)) {
+			const cut = pruneScriptEdges(node.id, graphId, { ...node.data, ...patch });
+			if (cut.length) scriptNotes.push(cut.length + ' wire' + (cut.length === 1 ? '' : 's') + ' removed: the new code has no socket with that id (to rename a socket change its key and keep its id).');
+		}
 		if (node.type === 'script' && 'code' in patch)
 			scriptNotes.push(...scriptNodeWarnings({ ...node.data, ...patch }, { unwired: graphId === SCENE_GRAPH && !graph.edges.some((/** @type {any} */ e) => e.source === node.id) }));
 	}

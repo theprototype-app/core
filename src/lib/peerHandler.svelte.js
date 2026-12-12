@@ -50,7 +50,7 @@ import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, sign
 import { canApply, getAuthProvider, dispatchCloudMessage, rolesInfo, rolesPending, isFloorMessage, holdUntilRoles } from '$lib/cloudHooks';
 // 27-A (audit H1): shape validation + per-peer failure counters. Both are LEAVES, so the
 // dispatcher can reject a malformed message before any applier sees it.
-import { validateWireMessage, CHAT_TEXT_MAX } from '$lib/wireValidate';
+import { validateWireMessage, objectParameterRefusalText, CHAT_TEXT_MAX } from '$lib/wireValidate';
 import { isPlainMessage } from '$lib/wireShape';
 import { acceptedRosterRows, acceptedMeshIds, acceptsGoneReport, asSendersOwn, acceptedChatLines } from '$lib/rosterTrust';
 import { noteRosterRows, confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
@@ -419,7 +419,7 @@ const APPLY = {
 				continue;
 			}
 			if (!validateWireMessage(item)) {
-				noteWireError(conn.peer, 'invalid:' + item.type);
+				noteWireError(conn.peer, 'invalid:' + item.type, objectParameterRefusalText(item)); // NET-11: which parameter, which fields
 				continue;
 			}
 			if (!self.staleFilter.accept(conn.peer, item)) continue; // 60 Q2, as for a bare message
@@ -2678,7 +2678,7 @@ export class PeerConnection {
 				// through applying half a message. A type absent from the table is ALLOWED,
 				// which is what keeps a newer peer's messages working.
 				if (!validateWireMessage(data)) {
-					noteWireError(conn.peer, 'invalid:' + data.type);
+					noteWireError(conn.peer, 'invalid:' + data.type, objectParameterRefusalText(data)); // NET-11: which parameter, which fields
 					return;
 				}
 				// 60 Q2: a pose older than the newest one applied from this sender is stale — an

@@ -246,6 +246,90 @@ export const WIRE = Object.freeze({
 
 const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
 
+// OBJECT PARAMETERS (2.0, NET-11): an `objectParameters` message sets ONE property of one object; `parameter`
+// names the kind. One row per kind, in applier order. Every kind goes through the gates of the
+// `objectParameters` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
+// would be a column here. A kind is ONE row plus its shape test (wireValidate.js PARAM_SHAPES) and its
+// applier (commandsHandler.svelte.js PARAM_APPLY); tests/unit/objectParams.test.js fails when a row lacks
+// either, or either lacks a row, and pins the list to the 1.99 kinds.
+//
+// Columns (absent = no):
+//   fields  what the kind carries beside `uuid`; absent = ONE field named like the kind (`visible` carries `visible`)
+//   slot    its applier reads `slot`, the index of one material of the object (absent = 0)
+
+/** @typedef {{fields?: readonly string[], slot?: true}} ObjectParamRow */
+
+/** @type {Readonly<Record<string, ObjectParamRow>>} */
+export const OBJECT_PARAMS = Object.freeze({
+	visible: {},
+	material: { slot: true },
+	materials: { fields: ['payload'] },
+	map: { fields: ['map', 'source'], slot: true },
+	materialParam: { fields: ['key', 'value'], slot: true },
+	materialUnlink: { fields: [] },
+	mapSlot: { fields: ['key', 'map'], slot: true },
+	texTransform: { fields: ['transform'], slot: true },
+	normalStrength: { fields: ['value'], slot: true },
+	animation: { fields: ['clip', 'playing', 'speed', 'at', 'from', 'fromSpeed', 'fade'] },
+	character: {},
+	expression: { fields: ['name', 'weight'] },
+	clipRefs: { fields: ['clipRefs', 'clipsOff'] },
+	animGraph: {},
+	attachTo: {},
+	animParam: { fields: ['name', 'value', 'at'] },
+	castShadow: {},
+	receiveShadow: {},
+	shading: {},
+	subdiv: {},
+	modifiers: {},
+	physics: {},
+	constraints: {},
+	lattice: {},
+	latticePt: { fields: ['i', 'v'] },
+	latticeForm: { fields: ['name', 'seconds'] },
+	fluid: {},
+	sprite: {},
+	layer2d: {},
+	fluidEmitter: {},
+	flowPath: {},
+	portal: {},
+	checkpoint: {},
+	textPath: { fields: ['textPath', 'bake'] },
+	decal: {},
+	splat: {},
+	layer: {},
+	array: {},
+	fluidInteraction: {},
+	tags: {},
+	variants: {},
+	flowFrom: {},
+	pick: {},
+	lod: {},
+	origin: {},
+	particles: {},
+	water: {},
+	bubbles: {},
+	pour: {},
+	device: {},
+	camera: {},
+	terrainSplat: { fields: ['res', 'bytes'] },
+	terrainLayers: {},
+	terrainScatter: {},
+	measure: {},
+	renderOrder: {},
+	frustumCulled: {},
+});
+
+/** every kind, in applier order */
+export const objectParamKinds = () => Object.keys(OBJECT_PARAMS);
+
+/** the fields a kind carries beside `uuid` (its `slot` included); null = a kind this build does not know @param {unknown} kind @returns {string[] | null} */
+export function objectParamFields(kind) {
+	if (typeof kind !== 'string' || !own(OBJECT_PARAMS, kind)) return null;
+	const row = OBJECT_PARAMS[kind];
+	return [...(row.fields ?? [kind]), ...(row.slot ? ['slot'] : [])];
+}
+
 /** the row of a type this build knows, else undefined (a newer peer's type) @param {unknown} type @returns {WireRow | undefined} */
 export function wireRow(type) {
 	return typeof type === 'string' && own(WIRE, type) ? WIRE[type] : undefined;

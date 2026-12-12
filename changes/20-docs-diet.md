@@ -1,0 +1,1 @@
+- **A lighter What's new**: the app now carries only the newest releases and links to the full history, so the window opens faster and the download is smaller (the chunk went from 394 KB to 16 KB).

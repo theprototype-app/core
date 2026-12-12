@@ -32,6 +32,7 @@
 		"check:claude-size": "node scripts/check-claude-size.cjs",
 		"e2e:catalog": "node scripts/e2e-catalog.cjs",
 		"check:e2e-catalog": "node scripts/e2e-catalog.cjs --check",
+		"check:docs-links": "node scripts/check-docs-links.cjs",
 		"check:browser-floor": "node scripts/check-browser-floor.cjs",
 		"check:e2e": "node scripts/check-e2e.cjs",
 		"check:lazy-groups": "node scripts/check-lazy-groups.cjs",

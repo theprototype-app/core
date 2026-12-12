@@ -29,6 +29,7 @@
 // would close the TDZ cycle (the moduleSDK rule).
 
 import { writable, get } from 'svelte/store';
+import { APP_VERSION } from './version.js';
 import { holdSceneNodeDefs, unholdSceneNodeDefs, shareHeldNodeDefs } from './customNodes';
 import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
@@ -136,6 +137,16 @@ export function filePayload(name) {
 /** the signature of the live scene as a file would hold it @param {string} name */
 export function liveSceneSignature(name) {
 	return sceneSignature(filePayload(name).payload);
+}
+
+/**
+ * followups: does this opened file need its baseline taken from the LIVE scene? A file written by an older
+ * build re-serializes with newer fields (materials) the file never held, so a baseline taken from the file
+ * reads as changed the moment it opens. Same build = same fields = the file's own signature is right (and
+ * saves one whole-scene serialization per open). @param {any} payload
+ */
+export function payloadNeedsLiveSignature(payload) {
+	return payloadHoldsDrafts(payload) || payload?.appVersion !== APP_VERSION;
 }
 
 /** does a session payload carry local-only objects (a file saved before drafts were kept out)?
@@ -1326,7 +1337,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			// 80a migration: an old file that still holds drafts loads them as drafts, and the
 			// signature is then the live scene's as a file sees it (drafts left out), or the scene
 			// would read as changed the moment it opened
-			signature: payloadHoldsDrafts(payload) ? liveSceneSignature(here) : sceneSignature(payload),
+			signature: payloadNeedsLiveSignature(payload) ? liveSceneSignature(here) : sceneSignature(payload),
 			...(tracked ? {} : { unsaved: true }),
 			...(secret ? { private: true } : {})
 		});

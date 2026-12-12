@@ -573,7 +573,15 @@ check('A3 BrowserEngine: a failed start keeps the token out of the error and sta
 	// the bridge listing-size row: compact is the connector's size (catalog.test's LISTING_BUDGET) plus the bridge's own tools
 	console.log('listing bytes: full ' + full.bytes + ' (' + full.names.length + ' tools), compact ' + cpt.bytes + ' (' + cpt.names.length + ' tools)');
 	check('compact listing <= 128,000 bytes (' + cpt.bytes + ')', cpt.bytes <= 128_000);
-	check('compact listing is under half of full (' + cpt.bytes + ' / ' + full.bytes + ')', cpt.bytes * 2 < full.bytes);
+	// 2.0 AGEN-03: the full list itself carries the app's short texts now (it was over twice the compact one before)
+	check('compact listing is under 0.6 of full (' + cpt.bytes + ' / ' + full.bytes + ')', cpt.bytes < full.bytes * 0.6);
+	{
+		const shot = full.list.find((/** @type {any} */ t) => t.name === 'screenshot');
+		check('AGEN-03: the bridge lists screenshot short, with the call that answers its full text', !!shot && shot.description.includes('what_can_you_do {"tool": "screenshot"}') && Buffer.byteLength(JSON.stringify(shot)) <= 6000);
+		const r = await cpt.c.callTool({ name: 'what_can_you_do', arguments: { tool: 'screenshot' } });
+		const j = JSON.parse(/** @type {any} */ (r).content[0].text);
+		check('AGEN-03: the bridge answers what_can_you_do {tool: "screenshot"} itself: the full text and every field', !r.isError && j.tool === 'screenshot' && j.help.length > shot.description.length && j.help.includes('view: current | top | front') && 'view' in j.fields.properties);
+	}
 	// calls: join first
 	await cpt.c.callTool({ name: 'connect', arguments: { link: 'https://theprototype.app/#F0FD3' } });
 	const e = cpt.es[0];

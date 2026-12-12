@@ -70,7 +70,7 @@ describe('114: the flag', () => {
 		const fs = await import('node:fs');
 		const cat = JSON.parse(fs.readFileSync(new URL('../../tools/agent/catalog.json', import.meta.url), 'utf8'));
 		const show = cat.connector.tools.find((t) => t.name === 'show');
-		expect(show.description).toMatch(/preference = a Settings row by name; name \+ value changes it if its tier allows; publish/);
+		expect(show.description).toMatch(/preference \(a Settings row by name; name \+ value changes it if its tier allows\) \| publish/);
 		expect(show.description).not.toMatch(/name all|"all"/);
 	});
 });

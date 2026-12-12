@@ -99,7 +99,7 @@ h.run(async () => {
 	console.log('\n=== 1. the agent package lists it ===');
 	const listed = catalog.connector.tools.find((t) => t.name === SHOW);
 	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.value, 'the connector listing: show has the action preference and the field value');
-	h.check(/preference = a Settings row by name; name \+ value changes it if its tier allows/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause (114)');
+	h.check(/preference \(a Settings row by name; name \+ value changes it if its tier allows\)/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause (114)');
 	h.check(resolveFamilyCall(catalog.connector.families, SHOW, pref('gizmo_style', 'box')) === null, 'show is a tool of its own: the call goes as it is');
 	h.check(JSON.stringify(resolveFamilyCall(catalog.connector.families, 'set_look', { action: 'quality', quality: { level: 'low' } })) === '{"tool":"set_quality","args":{"level":"low"}}', 'set_look {quality} resolves to set_quality');
 	h.check(tabTools().includes('show') && tabTools().includes('set_quality'), 'the connector tab answers show and set_quality');

@@ -449,8 +449,9 @@ export class BrowserEngine extends EventEmitter {
 		);
 	}
 
+	/** 2.0 AGEN-03: the LISTED form (short text; the full text is what_can_you_do {tool, action}); an older page ignores the argument */
 	async tools() {
-		const r = await withDeadline('tools', () => this.call('tools'), { ms: READ_DEADLINE_MS });
+		const r = await withDeadline('tools', () => this.call('tools', { listing: true }), { ms: READ_DEADLINE_MS });
 		return Array.isArray(r) ? r : [];
 	}
 

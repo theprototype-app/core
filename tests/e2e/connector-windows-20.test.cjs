@@ -134,6 +134,50 @@ h.run(async () => {
 	const sx = await show({ action: 'panel', name: 'Sessions', state: 'close' });
 	h.check(!errOf(sx) && (await h.eventually(() => seen(SESS), (v) => v === false, 'sessions gone', 8000).then(() => true, () => false)), `7 Sessions closes (${short(sx)})`);
 
+	// ---- 7b: the hold counts from the window, not from the call ------------------------------------------------
+	// Checkpoints loads its code on first open. Held back 2.5 s here, the window comes up after a hold that started
+	// at the call would be over: a press in the frame it comes up must still reach nothing.
+	let slowed = 0;
+	await page.route(/CheckpointTimeline/, async (route) => {
+		slowed++;
+		await new Promise((r) => setTimeout(r, 2500));
+		await route.continue();
+	});
+	await page.waitForTimeout(1700);
+	await page.evaluate(() => {
+		window.__latePress = null;
+		let reached = false;
+		const t0 = Date.now();
+		document.addEventListener('click', () => (reached = true), true);
+		const tick = () => {
+			const d = [...document.querySelectorAll('dialog[open]')].find((n) => /Checkpoints/.test(n.textContent || ''));
+			const head = d?.querySelector('h1, h2, h3, [id]') ?? d;
+			if (d && head) {
+				head.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+				window.__latePress = { after: Date.now() - t0, reached };
+			} else requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+	});
+	const cp = await show({ action: 'panel', name: 'Checkpoints' });
+	await h.eventually(() => page.evaluate(() => window.__latePress), (v) => !!v, 'checkpoints up', 20000).catch(() => null);
+	const late = await page.evaluate(() => window.__latePress);
+	await page.unroute(/CheckpointTimeline/);
+	if (slowed) {
+		h.check(!errOf(cp) && !!late && late.after > 1600, `7b (premise) Checkpoints came up after the call's own hold was over (${short(late)})`);
+		h.check(!!late && late.reached === false, `7b a press in the frame a late window comes up reaches nothing (${short(late)})`);
+	} else console.log('7b not measured: this build does not load Checkpoints by that name (a built app); ' + short(late));
+	await page.waitForTimeout(1700);
+	const cpx = await show({ action: 'panel', name: 'Checkpoints', state: 'close' });
+	h.check(!errOf(cpx) && (await listed('checkpoints'))?.open !== true, `7b Checkpoints closes (${short(cpx)})`);
+	// Storage is not one of the dialogs the app's own busy flag knows: a prepare-only window still stays shut over it
+	const st = await show({ action: 'panel', name: 'Storage' });
+	h.check(!errOf(st) && (await listed('storage'))?.open === true, `7b Storage opens when nothing else is open (${short(st)})`);
+	const overSt = await show({ action: 'panel', name: 'Templates' });
+	h.check(/dialog is open/.test(errOf(overSt)) && (await listed('templates'))?.open !== true, `7b a prepare-only window does not open over Storage (${short(overSt)})`);
+	await show({ action: 'panel', name: 'Storage', state: 'close' });
+	await h.eventually(() => listed('storage'), (v) => v?.open !== true, 'storage closed', 8000);
+
 	// ---- 8 ----------------------------------------------------------------------------------------------------
 	const pub0 = await show({ action: 'panel', name: 'Publish' });
 	h.check(/this app has no publishing/.test(errOf(pub0)) && (await listed('publish'))?.open !== true, `8 without a Publish tab the prepared path says so and opens nothing (${errOf(pub0).slice(0, 140)})`);

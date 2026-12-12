@@ -1,6 +1,6 @@
 <script>
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
 	//
@@ -64,9 +64,8 @@
 	import DragRow from '../ui/DragRow.svelte';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { setDockOccupant, dockHeight, visibleDockKey, dockPaneOf, dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -128,68 +127,21 @@
 	// docked vs floating — UvEditor's split verbatim
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	const WIN_MIN = { minW: 380, minH: 280 };
-	const WIN_DEFAULT = { w: 680, h: 480 };
-	let winW = $state(680);
-	let winH = $state(480);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('hudDocked') !== 'false';
-		const saved = clampWinSize(
-			parseInt(safeStorage.getItem('hudWinW') ?? '680') || 680,
-			parseInt(safeStorage.getItem('hudWinH') ?? '480') || 480,
-			WIN_MIN
-		);
-		winW = saved.w;
-		winH = saved.h;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'hud', 680, 480);
-			docked = !!(stored.docked);
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('hudDocked', String(v));
-		if (v) activateDock('hud');
-		else forgetDockTab('hud'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu asks
-	// through it (the Explorer has had this exact effect since 4b). `docked` is read
-	// from localStorage ONCE at mount, so writing that flag from outside is inert;
-	// `setDocked` owns the mode and is what has to run. Cleared as it is acted on.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'hud') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			hudEditorClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'hud',
+		popped,
+		size: { w: 680, h: 480 },
+		min: { minW: 380, minH: 280 },
+		open: () => !$hudEditorClose,
+		show: () => hudEditorClose.set(false)
 	});
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('hud')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('hud', !$hudEditorClose && docked, $dockHeight);
-		return () => setDockOccupant('hud', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('hud'));
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 
 	// While the editor is open the artboard shows the screen being EDITED, so the runtime
 	// layer is pointed at it too — otherwise you would lay out one screen and watch
@@ -955,50 +907,6 @@
 			{ label: snapOn ? 'Snapping on' : 'Snapping off', checked: snapOn, action: () => (snapOn = !snapOn) }
 		];
 		menu = { x: e.clientX, y: e.clientY, items };
-	}
-
-	// resize: docked = the shared dock height, floating = a corner grip (UvEditor's)
-	const clampDockH = (/** @type {number} */ h) =>
-		Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampDockH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('hudWinW', String(winW));
-		safeStorage.setItem('hudWinH', String(winH));
-	}
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
-		saveWinSize();
-	}
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
 	}
 
 	// A document must exist whenever the editor is OPEN, not just when the component

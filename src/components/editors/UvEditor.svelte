@@ -1,8 +1,9 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { isHeicFileLike } from '$lib/heicCore.js';
 	// UV editor (UV1). A 2D view of the selected mesh's `uv` attribute: the slot's
 	// texture underneath, its UV triangles on top, draggable vertices. DOCKED mode
@@ -52,9 +53,8 @@
 	import WindowShell from '../shared/WindowShell.svelte';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { dockHeight, visibleDockKey, dockPaneOf, dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	// 105 T1: the picker and its leaf are lazy (boot rule) — loaded on the first press
@@ -136,72 +136,21 @@
 	// docked vs floating (starts docked, undockable)
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	// 18-B: floating-window size limits, shared with the clamp helpers
-	const WIN_MIN = { minW: 360, minH: 260 };
-	const WIN_DEFAULT = { w: 640, h: 460 };
-	let winW = $state(640);
-	let winH = $state(460);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('uvDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized.
-		// Fitted before the assignment so nothing reads $state during init.
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('uvWinW') ?? '640') || 640,
-			parseInt(safeStorage.getItem('uvWinH') ?? '460') || 460,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'uv', 640, 460);
-			docked = !!(stored.docked);
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('uvDocked', String(v));
-		if (v) activateDock('uv');
-		else forgetDockTab('uv'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu asks
-	// through it (the Explorer has had this exact effect since 4b). `docked` is read
-	// from localStorage ONCE at mount, so writing that flag from outside is inert;
-	// `setDocked` owns the mode and is what has to run. Cleared as it is acted on.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'uv') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			uvEditorClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'uv',
+		popped,
+		size: { w: 640, h: 460 },
+		min: { minW: 360, minH: 260 },
+		open: () => !$uvEditorClose,
+		show: () => uvEditorClose.set(false)
 	});
-
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('uv')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('uv', !$uvEditorClose && docked, $dockHeight);
-		return () => setDockOccupant('uv', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('uv'));
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 
 	// Arming the brush opens the Tool panel, so its colour + size are reachable
 	// without hunting for the tab (WindowShell's showSecondary is exactly this
@@ -1919,52 +1868,6 @@
 		input.value = ''; // so picking the SAME file again still fires change
 		if (file && target) await setObjectTexture(target.uuid, file, pendingSlot);
 	}
-
-	// resize: docked = shared top-edge dock height; floating = corner grip
-	const clampH = (/** @type {number} */ h) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		// 18-B: the corner stops at the viewport edge, so this grip stays reachable
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('uvWinW', String(winW));
-		safeStorage.setItem('uvWinH', String(winH));
-	}
-	/** 18-B: double-click the grip — back to the default size, position kept */
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
-		saveWinSize();
-	}
-	/** a shrinking viewport must not strand the window at a size that no longer fits */
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
-	}
 </script>
 
 <svelte:window onresize={fitToViewport} />
@@ -2240,11 +2143,13 @@
 				<p class="p-2 text-[11px] text-text-faint">No material on this object.</p>
 			{:else}
 				<!-- 105-slots: the one slot list (also the Inspector's), lazy: it is not boot weight -->
-				{#await import('../menu/SlotList.svelte')}
+				<Lazy load={() => import('../menu/SlotList.svelte')}>
+					{#snippet pending()}
 					{#each slots as material, index (index)}
 						{@render slotRow(material, index)}
 					{/each}
-				{:then SlotListModule}
+					{/snippet}
+					{#snippet children(SlotListModule)}
 				<SlotListModule.default
 					object={target}
 					idPrefix="uv-slot"
@@ -2259,7 +2164,8 @@
 					onassign={assignSelectionTo}
 					canAssign={!!pickedTris}
 				/>
-				{/await}
+					{/snippet}
+				</Lazy>
 				<button
 					id="uv-add-slot"
 					class="mt-1 flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] text-text-2 hover:bg-surface-hover"

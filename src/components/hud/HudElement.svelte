@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// A2 — ONE renderer for a HUD element, shared by the runtime layer and the A4 editor
 	// artboard (the "shared by the node card and the properties pane" precedent).
 	//
@@ -672,7 +673,7 @@
 {:else if kind === 'keyhint'}
 	<div class="hud-el hud-keyhint" style={boxStyle}>
 		{#if $activeInput.kind === 'pad' || element?.code || Object.keys($accessRemap.keys ?? {}).length}
-			<span class="hud-kbd hud-kbd-glyph">{#await import('../ui/InputGlyph.svelte')}{element?.keyName ?? ''}{:then G}<G.default code={element?.code ?? ''} name={element?.keyName ?? ''} />{/await}</span>
+			<span class="hud-kbd hud-kbd-glyph"><Lazy load={() => import('../ui/InputGlyph.svelte')} code={element?.code ?? ''} name={element?.keyName ?? ''}>{#snippet pending()}{element?.keyName ?? ''}{/snippet}</Lazy></span>
 		{:else}
 			<kbd class="hud-kbd" data-glyph="key">{element?.keyName ?? ''}</kbd>
 		{/if}

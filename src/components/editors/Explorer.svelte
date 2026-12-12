@@ -6,7 +6,7 @@
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
 	import { uiHaptic } from '$lib/uiHaptics';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { showChoice, showConfirm } from '$lib/confirmDialog.js';
 	import { safeHtml } from '$lib/sandbox/sanitize.js';
 	import Icon from '../ui/Icon.svelte';
@@ -23,7 +23,7 @@
 	// undocks into a floating window.
 	import { get } from 'svelte/store';
 	import { tick, untrack } from 'svelte';
-	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
+	import { explorerClose, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
 	import { settingsOpen, settingsSection } from '../../stores/appStore.js';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 73 AI4
 	import { featureStatus } from '$lib/tools/toolStatus.js';
@@ -368,7 +368,7 @@
 	import { selectedObjects } from '../../stores/sceneStore.js';
 	import { sceneAssets } from '$lib/sceneAssets';
 	import { findNodeAnyGraph } from '../../stores/flowStore';
-	import { bottomDockActive, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, setDockOccupant, dockHeight, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { visibleDockKey, dockPaneOf, dockMinimized, dockHeight } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { dragWindow } from '$lib/dragWindow';
 	// 24-C1: the in-app clipboard for files and folders
@@ -377,14 +377,13 @@
 	import ScrollStrip from '../ui/ScrollStrip.svelte';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
+	import { tabbable } from '$lib/windowTabs';
 	import { dockable } from '$lib/docking';
 	import ContextMenu from '../ContextMenu.svelte';
 	import DockTabs from '../DockTabs.svelte';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import { createAttachmentKey, fromAction } from 'svelte/attachments';
 	import WindowShell from '../shared/WindowShell.svelte';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
 	import { fly } from 'svelte/transition';
 	import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
 	import { safeStorage } from '$lib/safeStorage';
@@ -396,16 +395,27 @@
 	const clampH = (h: number) =>
 		Math.min(Math.max(h || 300, 200), Math.round(window.innerHeight * 0.8));
 
-	// 18-B: floating-window size limits, shared with the clamp helpers
-	const WIN_MIN = { minW: 420, minH: 280 };
-	const WIN_DEFAULT = { w: 720, h: 440 };
-
 	let inlineStats: any = $state(null); // N4: poly stats for the Properties inline preview
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	let winW = $state(720);
-	let winH = $state(440);
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'explorer',
+		popped,
+		size: { w: 720, h: 440 },
+		min: { minW: 420, minH: 280 },
+		coarseDocks: true,
+		open: () => !$explorerClose,
+		show: () => explorerClose.set(false)
+	});
+	const docked = $derived(win.docked);
+	const winW = $derived(win.winW);
+	const winH = $derived(win.winH);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 	// 197: LOCAL explorer prefs (persisted). Folder-tree width/collapse/side now
 	// live in WindowShell (keyed 'explorer'); these are Explorer-specific toggles.
 	let singleClickOpen = $state(false);
@@ -425,155 +435,13 @@
 				safeStorage.removeItem('explorerHeight');
 			}
 		} catch {}
-		docked = safeStorage.getItem('explorerDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized —
-		// that is the state whose resize grip sits off-screen. Fitted BEFORE the
-		// assignment so nothing reads $state during init (state_referenced_locally).
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('explorerWinW') ?? '720') || 720,
-			parseInt(safeStorage.getItem('explorerWinH') ?? '440') || 440,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
 		singleClickOpen = safeStorage.getItem('explorerSingleClickOpen') === 'true';
 		showBreadcrumb = safeStorage.getItem('explorerBreadcrumb') !== 'false';
 	}
-	// touch / limited-width: keep the Explorer docked (no room to float; undock hidden),
-	// unless the user opted into undocking on touch (Settings > Allow undocking)
-	if (
-		typeof window !== 'undefined' &&
-		window.matchMedia?.('(pointer: coarse)').matches &&
-		!get(mobileUndockAllowed)
-	)
-		docked = true;
 	loadExplorer();
 	loadPrefabs();
 	loadPrefabFolders();
 	loadMountedVolumes();
-
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'explorer', 720, 440);
-			docked = !!(stored.docked || (window.matchMedia?.('(pointer: coarse)').matches && !get(mobileUndockAllowed)));
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(v: boolean) {
-		docked = v;
-		safeStorage.setItem('explorerDocked', String(v));
-		if (v) bottomDockActive.set('explorer'); // re-docking makes it the visible panel
-		else forgetDockTab('explorer'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// 4b: CONSUME the dock arm. The Controls toolbar's Explorer menu offers "Open as
-	// dock tab" / "Open as floating window", and `docked` above is read from
-	// localStorage exactly ONCE, at mount — so the toolbar writing that flag would be
-	// inert at a live panel and the row would read as a dead button. It asks through
-	// the store instead and `setDocked` (which owns the flag, this branch and the dock
-	// occupancy together) is what acts. Same write-once shape as `explorerSceneSaveArm`.
-	// W5: the seam is GENERAL now (`dockModeArm`, keyed by dock key) so the tab strip's
-	// own context menu can undock any tab; the Explorer-only `explorerDockArm` it used
-	// to own is gone, and the Controls menu asks through this one.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'explorer') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			explorerClose.set(false); // the rows say "Open as …", so open it
-		});
-	});
-
-	// A dock tab like any other: report docked+open (+ the SHARED dock height, which
-	// feeds --bottom-inset) so the strip lists it, and render only while it is the
-	// visible tab. Being covered by another tab closes nothing — this stays open.
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('explorer', !$explorerClose && docked, $dockHeight);
-		return () => setDockOccupant('explorer', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('explorer'));
-
-	// tab-grouped windows share one size: show the group's rect so a resize on any
-	// member updates every tab, not just the active one.
-	const myGroup = $derived($tabGroups.find((g: any) => g.members.includes('explorer')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-
-	// --- docked: top-edge resize (shared dock height, persisted by the store) ---
-	let resizing = $state(false);
-	function startResize(e: any) {
-		resizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-	}
-	function doResize(e: any) {
-		if (!resizing) return;
-		dockHeight.update((h) => clampH(h - e.movementY));
-	}
-	function endResize(e: any) {
-		if (!resizing) return;
-		resizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-	}
-
-	// --- undocked: corner resize ---
-	let winResizing = $state(false);
-	function startWinResize(e: any) {
-		winResizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-		e.stopPropagation();
-	}
-	function doWinResize(e: any) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		// 18-B: the corner stops at the viewport edge, so this grip stays reachable
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH); // if grouped, resize the whole group
-	}
-	function endWinResize(e: any) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releaseCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('explorerWinW', String(winW));
-		safeStorage.setItem('explorerWinH', String(winH));
-	}
-	/** 18-B: double-click the grip — back to the default size, position kept */
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH);
-		saveWinSize();
-	}
-	/** a shrinking viewport must not strand the window at a size that no longer fits */
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH);
-	}
 
 	// --- content state ---
 	let search = $state('');

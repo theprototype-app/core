@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Lazy from '../shared/Lazy.svelte'
     import { T, useTask } from '@threlte/core'
     import { Vector3 } from 'three'
     // play-diet-195: VRControls (controller rays, grips) is lazy: it mounts once the VR controls are loaded
@@ -99,7 +100,7 @@
     })
   </script>
     
-  {#if $vrControlsModule}{#await import('./VRControls.svelte') then m}<m.default />{/await}{/if}
+  {#if $vrControlsModule}<Lazy load={() => import('./VRControls.svelte')} />{/if}
   <T.Group position.y={0.9}>
     <T.PerspectiveCamera
       fov={90}

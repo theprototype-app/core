@@ -42,7 +42,10 @@
   import Menu from './components/Menu.svelte'
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
-  import ConfirmModal from './components/menu/dialogs/ConfirmModalLazy.svelte' // boot-diet-190: loaded on the first confirm
+  import Lazy from './components/shared/Lazy.svelte' // 2.0 EDIT-06: every part that loads on first need
+  import { loadConfirmModal, loadGameShellMenu } from '$lib/lazyParts'
+  import { loadCommandPalette, loadModulesManager, loadUnderlayWindow } from '$lib/lazyPartsEditor'
+  import { confirmDialog, resolveConfirm } from '$lib/confirmDialog'
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
   // module is ALSO what registers explorer.js's duplicate-resolver seam, which is why
   // the whole feature turns on here rather than inside the leaf.
@@ -86,7 +89,7 @@
   import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
-  import CommandPalette from './components/menu/CommandPaletteLazy.svelte' // boot-diet-190: loaded on first open
+  import { commandPaletteOpen, modulesOpen } from './stores/appStore'
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/toolbars/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
@@ -99,12 +102,13 @@
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
   import TourChip from './components/menu/TourChip.svelte' // 113-consent Q2 (flag ai-together-3)
   import { startCaptureModes } from '$lib/captureModes' // 78 F5: the viewport capture stack
-  import UnderlayWindow from './components/menu/UnderlayWindowLazy.svelte' // 60 Q5 (boot-diet-191: on first open)
-  import { underlayDropMenu } from '$lib/underlays'
+  import { underlayDropMenu, underlayWindowOpen } from '$lib/underlays'
   import ModuleToolboxLayer from './components/ui/ModuleToolboxLayer.svelte'
   // 48 D1: the node graph debugger's panel (loaded the first time it opens)
   import { debugOpen } from '$lib/flowDebug.js'
-  import { isLocked } from './stores/sceneStore'
+  import { isLocked, editorMode } from './stores/sceneStore'
+  import { shellMenu } from '$lib/gameShell'
+  import { titleScreen } from '$lib/gameMenus'
   // 29-E: `?embed=1` — the editor windows and the dock inset stand down for the page's
   // life; a corner link and a ▶ button are the only chrome an embed draws
   import { embedMode, embedSceneId } from './lib/playMode'
@@ -208,7 +212,6 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import LiveRegions from './components/ui/LiveRegions.svelte' // 53-reader: toasts, errors, selection read aloud
   // 31 K3: the game shell — the pause menu + its wiring
   // 92-int (claude:9 boot ruling): loaded the first time Play / Interact / the menu / a title wants it
-  import GameShellMenu from './components/hud/GameShellMenuLazy.svelte'
   import CaptionOverlay from './components/play/CaptionOverlay.svelte' // 53 (A6): captions over a game
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte' // 53 (A6): the colour-blind filter
   import FpsCounter from './components/hud/FpsCounter.svelte'
@@ -234,7 +237,6 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { worthProbing } from '$lib/cinematic/cinematicOffer.js'
   import { initModules, disabledModules } from '$lib/moduleSDK'
   import { coreModules } from './modules/index.js'
-  import ModulesManager from './components/menu/ModulesManagerLazy.svelte' // boot-diet-190-fix: loaded on first open
   import PlaceDragOverlay from './components/menu/PlaceDragOverlay.svelte'
   // W9: the pref that decides whether the bottom dock RESIZES the viewport (default)
   // or overlays it. A local view preference — see the .viewport style below.
@@ -553,10 +555,10 @@ import { startMusicToolbox } from './lib/musicToolbox'
 {#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} defaultSize={{ w: 760, h: 380 }} defaultRect={{ left: 220, top: 170 }} />{/if}
 {#if !$panelAway.explorer}<Explorer />{/if}
 {#if !$profilerClose && !$panelAway.profiler}
-{#await import('./components/editors/Profiler.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/editors/Profiler.svelte')} />
 {/if}
 {#if !$codeWorkspaceClose && !$panelAway.code}
-{#await import('./components/editors/CodeWorkspace.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/editors/CodeWorkspace.svelte')} />
 {/if}
 <TextEditorWindow />
 <!-- 40-image (F13): the Image editor; renders nothing until an image is opened in it -->
@@ -583,72 +585,80 @@ import { startMusicToolbox } from './lib/musicToolbox'
        cannot be mistaken for the game (the SimControls chip corner) -->
   <div id="helpers-debug-chip" class="pointer-events-none fixed right-4 top-16 rounded-sm bg-amber-500/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black" style="z-index: var(--z-hud)">DEBUG · helpers</div>
 {/if}
-<ConfirmModal />
+<!-- the confirm dialog, on the first question; a load that fails answers the asker false (the cancel path) -->
+<Lazy load={loadConfirmModal} when={!!$confirmDialog} keep close={() => resolveConfirm(false)} />
 <ContextLostOverlay />
 <RenderPausedOverlay />
 <ImportDuplicatesModal />
 <StorageModal />
 <!-- 36 U9: Replace model… for a loading/failed placeholder, and the hover tooltip over one -->
 <ReplaceModelModal />
-{#if $editInBlenderCard}{#await import('./components/menu/EditInBlenderCard.svelte') then m}<m.default />{/await}{/if}
+{#if $editInBlenderCard}<Lazy load={() => import('./components/menu/EditInBlenderCard.svelte')} />{/if}
 <PlaceholderTooltip />
 <CharacterDialogs />
 <DrawToolbar />
 <!-- 64-vector: the shapes toolbar, a lazy chunk mounted only while the draw tool or Edit points is on -->
-{#if $vectorTool || $vectorEditObject}{#await import('./components/menu/toolbars/VectorToolbar.svelte') then m}<m.default />{/await}{/if}
+{#if $vectorTool || $vectorEditObject}<Lazy load={() => import('./components/menu/toolbars/VectorToolbar.svelte')} />{/if}
 <SculptToolbar />
 <SplineToolbar />
 <MeasureToolbar />
 <PathCaptureToolbar />
 <!-- 64-2d D6: the 2D toolbar, while the flat 2D view is on (a lazy chunk; nothing at boot but the store) -->
-{#if $view2d.on && !$isLocked && !$embedMode}{#await import('./components/sprite2d/Toolbar2d.svelte') then m}<m.default />{/await}{/if}
+{#if $view2d.on && !$isLocked && !$embedMode}<Lazy load={() => import('./components/sprite2d/Toolbar2d.svelte')} />{/if}
 <CaptureBanner />
 <TourChip />
 <!-- 60 Q5: Reference images (+ the image-drop "Use as reference" menu) -->
-<UnderlayWindow />
+<!-- Reference images: the window on its first open or on an image drop's "Use as reference" -->
+<Lazy
+  load={loadUnderlayWindow}
+  when={$underlayWindowOpen || !!$underlayDropMenu}
+  keep
+  close={() => (underlayWindowOpen.set(false), underlayDropMenu.set(null))}
+/>
 <!-- A5: module toolboxes. OUTSIDE the {#if !$isLocked} block — a toolbox that opted
      into playMode has to survive Play mode, and the layer decides per box. -->
 <ModuleToolboxLayer />
 <!-- 48 D1: the Debugger panel. OUTSIDE the {#if !$isLocked} block — Play is where it works -->
 {#if $debugOpen && !$embedMode && !$panelAway.debugger}
-{#await import('./components/editors/FlowDebugger.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/editors/FlowDebugger.svelte')} />
 {/if}
-<ModulesManager />
+<!-- the Modules manager restores the side panels when it sees modulesOpen false, so it is first mounted OPEN -->
+<Lazy load={loadModulesManager} when={$modulesOpen} keep openOnly hold close={() => modulesOpen.set(false)} />
 <!-- 36-export: loaded and mounted only while open (the Profiler idiom) — a closed modal costs
      the boot nothing and the editor runs exactly as before until somebody asks to export -->
 <!-- 102 M1: Simplify — the lazy-modal idiom: mounted (and its simplifier loaded) only while open -->
 {#if $simplifyDialog}
-{#await import('./components/menu/dialogs/SimplifyDialog.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/menu/dialogs/SimplifyDialog.svelte')} />
 {/if}
 <!-- 102 M2: Export for 3D print / AR — same idiom (writers, zip and USDZExporter load with it) -->
 {#if $export3dDialog}
-{#await import('./components/menu/dialogs/Export3dDialog.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/menu/dialogs/Export3dDialog.svelte')} />
 {/if}
 {#if $publishExportOpen}
-{#await import('./components/menu/dialogs/PublishExportModal.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/menu/dialogs/PublishExportModal.svelte')} />
 {/if}
 <!-- 36-share: Tools ▸ Recording — mounted while open or while a recording runs (its progress bar) -->
 {#if $recordingOpen || $recordingState.status !== 'idle'}
-{#await import('./components/menu/dialogs/RecordingDialog.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/menu/dialogs/RecordingDialog.svelte')} />
 {/if}
 <!-- 98 P2: Photo mode (a path-traced still) — loaded only while open; the tracer is a further chunk -->
 {#if $photoOpen && !$embedMode}
-{#await import('./components/photo/PhotoDialog.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/photo/PhotoDialog.svelte')} />
 {/if}
 <!-- 68 V1: Film mode (the phone as a scene camera's viewfinder) — loaded only while open -->
 {#if $filmOpen && !$embedMode}
-{#await import('./components/film/FilmMode.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/film/FilmMode.svelte')} />
 {/if}
 <DungeonMinimap />
 <StatsOverlay />
 <ProblemReport />
 <!-- 67: agent panels — loaded the first time an agent opens one, so the boot carries none of it -->
 {#if $agentPanelsLive > 0 && !$embedMode}
-{#await import('$lib/agentPanels.js') then m}<m.AgentPanelsView />{/await}
+<Lazy load={() => import('$lib/agentPanels.js')} pick="AgentPanelsView" />
 {/if}
 <!-- 47-cc0: the Asset Browser — loaded the first time it opens, so the boot carries none of it -->
 {#if $assetBrowserOpen}
-{#await import('./components/editors/AssetBrowser.svelte') then m}<m.default />{/await}
+<Lazy load={() => import('./components/editors/AssetBrowser.svelte')} />
 {/if}
 <PlayReticle />
 <!-- 38 R8 (NOTES-38 #4): "Playing · Press Esc to stop" — scene-configurable, play-only -->
@@ -682,9 +692,16 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <AutoQualityNotice />
 <ShortcutSheet />
 <!-- 38 R8 (NOTES-38 #14): Ctrl+K -->
-<CommandPalette />
+<!-- the command palette (and its list, its ranking, the Settings search index) on the first Ctrl+K -->
+<Lazy load={loadCommandPalette} when={$commandPaletteOpen} keep hold close={() => commandPaletteOpen.set(false)} />
 <!-- 31 K3: the pause menu every game shares (Esc / the corner Menu button) -->
-<GameShellMenu />
+<!-- the pause menu (its pages, the corner Menu button, the join card, the title over editor Play), the moment a
+     game can want it, so the first Escape finds it loaded -->
+<Lazy
+  load={loadGameShellMenu}
+  when={$isLocked === true || $editorMode === 'interact' || $shellMenu.open || $titleScreen.open}
+  keep
+/>
 <CaptionOverlay />
 <PlayerColorFilter />
 <FpsCounter />

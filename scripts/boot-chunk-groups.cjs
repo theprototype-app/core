@@ -539,4 +539,91 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 	}));
 }
 
-module.exports = { bootChunkGroups, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern };
+/**
+ * 20-file-diet (EDIT-10) — TINY LAZY LEAVES THAT ONE MODULE LOADS RIDE ONE FILE. A lazy leaf is a small module whose
+ * ONLY importer is a single `import()` in one other module and that no boot page runs (not in `bootNames`, no static
+ * importer, not an entry). The leaves one importer fetches (the debug hooks, the VR mounts Scene opens, the Inspector's
+ * conditional rows) were one build file each, a few hundred bytes apiece. The siblings of one importer, when there are
+ * two or more and together under `maxTotal` source bytes, share ONE file. Only lazy code moves: no page's boot module
+ * set changes, no static import is added, and a leaf is still fetched only after its importer ran (the file just holds
+ * its siblings too, a few KB). `?query` modules (?raw, ?svelte styles), node_modules, virtual modules and entries never
+ * group; only the app's own files (a path under src/) do. Pure function over the same graph as classifyBootModules (unit-tested).
+ * @param {{modules: Map<string, {imports: string[], dynamicImports: string[], isEntry: boolean, size: number}>}} graph
+ * @param {Map<string, string>} bootNames modules a boot group already holds
+ * @returns {Map<string, string>} module id -> lazy group name
+ */
+function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384 } = {}) {
+	const staticBy = new Map();
+	const dynBy = new Map();
+	for (const [id, m] of graph.modules) {
+		for (const t of m.imports) (staticBy.get(t) || staticBy.set(t, new Set()).get(t)).add(id);
+		for (const t of m.dynamicImports) (dynBy.get(t) || dynBy.set(t, new Set()).get(t)).add(id);
+	}
+	// what loading a leaf pulls in from the BOOT groups its static closure holds. Siblings with a different
+	// pull stay apart, or a page that fetches one would fetch the other's dependencies too (play-entry: nodeTypePrefs)
+	const pull = (/** @type {string} */ id) => {
+		const seen = new Set([id]);
+		const out = new Set();
+		const stack = [id];
+		while (stack.length) {
+			for (const t of graph.modules.get(stack.pop())?.imports || []) {
+				if (seen.has(t)) continue;
+				seen.add(t);
+				if (bootNames.has(t)) out.add(bootNames.get(t));
+				else stack.push(t);
+			}
+		}
+		return [...out].sort().join(',');
+	};
+	const byImporter = new Map();
+	for (const [id, m] of graph.modules) {
+		if (bootNames.has(id) || m.isEntry || m.size > maxSize || !/[\\/]src[\\/]/.test(id) || id.includes('?') || /[\\/]node_modules[\\/]/.test(id) || kitOwned(id)) continue;
+		if (staticBy.get(id)?.size || dynBy.get(id)?.size !== 1) continue;
+		const x = [...dynBy.get(id)][0] + '\n' + pull(id);
+		(byImporter.get(x) || byImporter.set(x, []).get(x)).push([id, m.size]);
+	}
+	const names = new Map();
+	for (const [x, leaves] of byImporter) {
+		if (leaves.length < 2 || LAZY_LEAF_APART.test(x)) continue;
+		leaves.sort((a, b) => a[1] - b[1]);
+		let total = 0;
+		const kept = [];
+		for (const l of leaves) {
+			if (total + l[1] > maxTotal) break;
+			total += l[1];
+			kept.push(l);
+		}
+		if (kept.length < 2) continue;
+		const name = `lazy-${baseName(x.split('\n')[0])}-${shortHash(x)}`;
+		for (const [id] of kept) names.set(id, name);
+	}
+	return names;
+}
+
+/** importers whose leaves stay one file each: Scene mounts its VR leaves for the editor and, under other conditions, on
+ * /play, and one file for both made a built /play fetch the nodeTypePrefs boot chunk (e2e play-entry §2, measured) */
+const LAZY_LEAF_APART = /[\\/]components[\\/]Scene\.svelte\n?/;
+
+/** the ONE rolldown group for classifyLazyLeaves: below the boot groups and the hand-made lazy groups (priority 50) */
+function lazyLeafGroup({ priority = 40 } = {}) {
+	let forCtx = null;
+	let names = new Map();
+	return {
+		name: (/** @type {string} */ id, /** @type {any} */ ctx) => {
+			if (forCtx !== ctx) {
+				forCtx = ctx;
+				const graph = graphFrom(id, ctx);
+				const boot = classifyBootModules(graph, { mergeBelow: Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 262144), relax: process.env.TP_BOOT_CHUNKS_RELAX !== '0', afterBoot: process.env.TP_BOOT_CHUNKS_VR === '0' ? null : AFTER_BOOT });
+				names = classifyLazyLeaves(graph, boot.names);
+				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
+				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);
+			}
+			return names.get(id) ?? null;
+		},
+		// kit's preserveEntrySignatures 'strict' needs this ON: a leaf's lazy-only static dependencies ride its file
+		includeDependenciesRecursively: true,
+		priority
+	};
+}
+
+module.exports = { bootChunkGroups, classifyLazyLeaves, lazyLeafGroup, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern };

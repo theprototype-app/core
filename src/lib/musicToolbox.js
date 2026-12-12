@@ -75,6 +75,7 @@ export function startMusicToolbox() {
 				playMode: true,
 				mount(el) {
 					// 2.0 EDIT-09: the roll's code loads the first time its window opens
+					/** @type {any} */
 					let app = null;
 					let gone = false;
 					import('../components/menu/PianoRollEditor.svelte').then((m) => {

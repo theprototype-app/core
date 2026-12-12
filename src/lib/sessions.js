@@ -11,9 +11,10 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls, TControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { restoreGraphs, clearGraphs, SCENE_GRAPH, allNodes, withDataType } from '../stores/flowStore';
 import { serializeGraphs, copyGraphFrom } from './flowGraphs';
+import { writeSceneFields } from './format/sceneFields.js';
+import { captureSceneFields } from './sceneCapture.js';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
-import { flowViewsSnapshot } from './flowView';
 import { serializeNode, serializeEdge, replyNodes } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { stripEditOverlays } from './editOverlays';
@@ -61,25 +62,25 @@ import { annotationsSnapshot, annotationsRestore } from './autosave';
 // #20 P5: selection + any open edit session ride the file; PANEL LAYOUT does not (that
 // is a local preference, workspace.js). Its own module so this file keeps no static edge
 // into faceEdit/meshEdit/terrainSculpt.
-import { captureEditResume, applyEditResume } from './editResume';
+import { applyEditResume } from './editResume';
 import { jointsSnapshot, jointsRestore } from './joints';
-import { scenePostSnapshot, scenePostRestore } from './scenePost';
-import { sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
+import { scenePostRestore } from './scenePost';
+import { sceneBakeRestore } from './sceneBake'; // 98 P1
 // A6.1: the scene's LOOK and RULES ride the file beside its objects. They were
 // missing, so a template loaded into whatever sky and gravity the room happened to
 // have — and a physics scene is unplayable at a peer's edited gravity. Each pair
 // follows scenePost exactly: null when default, and restore stamps a fresh
 // changedAt because a restore is an authoritative local write.
-import { environmentSnapshot, environmentRestore } from './environment';
-import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_, NEW_SCENE_PHYSICS } from './scenePhysics';
-import { embedSnapshot, embedRestore } from './embedHook.js';
-import { musicSnapshot, musicRestore } from './sceneMusic';
-import { soundEditsSnapshot, soundEditsRestore } from './soundEdits'; // 102b-sound
+import { environmentRestore } from './environment';
+import { scenePhysicsRestore, NEW_SCENE_PHYSICS } from './scenePhysics';
+import { embedRestore } from './embedHook.js';
+import { musicRestore } from './sceneMusic';
+import { soundEditsRestore } from './soundEdits'; // 102b-sound
 // 23-A2: the musical transport, on the same terms as physics/music — null at the
 // default, omitted rather than written, restart-from-now when it was playing
-import { transportSnapshot, transportRestore } from './musicClock';
+import { transportRestore } from './musicClock';
 // 23-A4: the patch — orphan cables pruned at THIS boundary and nowhere else
-import { patchSnapshot, patchRestore } from './audioPatch';
+import { patchRestore } from './audioPatch';
 import {
 	moduleRequirements,
 	classifyRequirements,
@@ -87,12 +88,12 @@ import {
 } from './moduleRequirements';
 import { disabledModules } from './moduleSDK';
 import { findNodeSpec } from './nodeCatalog';
-import { hudDocsSnapshot, hudDocsRestore } from './hudDocs';
-import { sequencesSnapshot, sequencesRestore } from './sequences'; // 48 S2
+import { hudDocsRestore } from './hudDocs';
+import { sequencesRestore } from './sequences'; // 48 S2
 // 56 C10: the scene's chats (.tpchat) and kept chat pictures — scene data, private at every outward door
-import { chatsSnapshot, chatRefsSnapshot, chatsRestore } from './chat/tpchatStore.js';
+import { chatsRestore } from './chat/tpchatStore.js';
 import { payloadForDoor } from './chat/tpchatCore.js';
-import { gameStateSnapshot, gameStateRestore } from './gameState';
+import { gameStateRestore } from './gameState';
 // 31 K3: which GAME a scene is decides whose per-game settings apply (a leaf)
 import { noteSceneFileName } from './gameSettings';
 import { sceneCommand, sendObjects, clearSceneLocal } from './commandsHandler.svelte';
@@ -108,7 +109,7 @@ import { prepareSceneSwitch, sceneArrived } from './sceneSwitch';
 import { APP_VERSION } from './version.js';
 import { oldRulesGame, RETIRED_GAME_NODES } from './oldGameScene.js';
 // 36-community (C4): the scene's permanent game id rides session.json; a load takes it from the file
-import { gameFields, noteLoadedGame, noteSceneLeft } from './gameIdentity.js';
+import { noteLoadedGame, noteSceneLeft } from './gameIdentity.js';
 import { localThumb } from './loadGuardCore.js';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
@@ -273,125 +274,43 @@ export async function loadSessions() {
  *   nobody will see (the Undo after Clear scene) — the picture is a fresh render */
 export function buildSessionPayload(name, opts = {}) {
 	const group = get(objectsGroup);
-	/** @type {any} */
-	const camera = get(globalCamera);
-	/** @type {any} */
-	const controls = get(orbitControls);
 	// sessions store animation BASE poses, not the current swing (88);
 	// toJSON + thumbnail read the graph synchronously
 	const restore = parkAnimatedAtBase();
 	const animatedUuids = animatedImportUuids(group);
-	/** @type {any} */
-	let graphs;
-	// A6.1/A6.2: none of these read the object graph, so they are taken before the
-	// serialization block and folded in with a conditional spread below
-	const env = environmentSnapshot();
-	const gravity = scenePhysicsSnapshot();
-	const track = musicSnapshot();
-	const cuts = soundEditsSnapshot(); // 102b-sound: null when no sound is trimmed → no field
-	const baked = sceneBakeSnapshot(); // 98 P1: null when unbaked → no field
-	const embed = embedSnapshot(); // 102b-embed: null when nothing is public → no field
-	const clock = transportSnapshot();
-	const seqs = sequencesSnapshot(); // 48 S2
-	const talk = chatsSnapshot('all'); // 56 C10
-	const kept = chatRefsSnapshot(); // 56 C8
-	const routing = patchSnapshot();
-	const mods = moduleRequirements();
-	const views = flowViewsSnapshot((id) => id === SCENE_GRAPH || !!group?.getObjectByProperty?.('uuid', id));
 	try {
-		return {
+		// FORM-09: written THROUGH the field table (format/sceneFields.js): its key order, an unset
+		// optional field left out (so a plain scene's file does not grow), and a key without a row
+		// there refused. The side fields are the ONE capture autosave shares (sceneCapture.js).
+		return writeSceneFields('scene', {
 			id: crypto.randomUUID(),
 			name: name || 'Session ' + new Date().toLocaleString(),
 			createdAt: Date.now(),
 			// V4: format gates loading (a NEWER int asks before importing);
 			// appVersion is display-only provenance
 			format: SESSION_FORMAT,
-			formatMinor: SESSION_FORMAT_MINOR,			appVersion: APP_VERSION,
-			// 36-community (C4): `gameId` / `parentGameId` / `template` — READ ONLY here (a payload is
-			// built for autosave and the dirty check too); the deliberate saves mint it first
-			...gameFields(),
+			formatMinor: SESSION_FORMAT_MINOR,
+			appVersion: APP_VERSION,
 			count: (group?.children ?? []).filter((/** @type {any} */ child) => !isTransient(child)).length,
 			thumbnail: opts.thumbnail === false ? null : renderSceneThumbnail(group),
-			// animated imports are saved as their ORIGINAL bytes below instead:
-				// toJSON carries no AnimationClip and mangles rigs, so a saved scene
-				// used to come back with dead, static models
-				// B7: and a TRANSIENT object is not saved at all — it exists only while the
-				// simulation runs, so saving mid-run would bake a spawner's crates into the
-				// scene file as permanent content
-				objects: (group?.children ?? [])
-					.filter((/** @type {any} */ child) => !animatedUuids.includes(child.uuid) && !isTransient(child))
-					// 30c: a pristine KIT PIECE is written as a stub its pack refills (packRefs.js
-					// has the measurement: one wall is 7.9 MB as toJSON)
-					.map((/** @type {any} */ child) => (isPristinePackRef(child) ? stubElementOf(child) : objectToJSON(child))),
-				animated: animatedImportsSnapshot(group, { refsOnly: opts.refsOnly }),
-				// authored movement tracks (the Animation window) were never saved
-				animations: animationsSnapshot(),
-				// H1: full graph map (+ legacy SCENE fields so old builds can load it)
-			graphs: (graphs = stampNodeVersions(serializeGraphs(serializeNode, serializeEdge, {
-				pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
-			}))),
-			// 2.0-n3c (formatMinor 3): the custom node definitions the graphs' instances run — OMITTED
-			// when there are none, so a scene without one is byte-identical
-			...usedNodeDefs(graphs),
-			nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
-			edges: graphs[SCENE_GRAPH]?.edges ?? [],
-			// SH4: toJSON would write our injected material as the object's own, so the
-			// scene is saved PARKED (parkAnimatedAtBase, above) and the graphs ride here
-			shaderGraphs: shaderGraphsSnapshot({
-				pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
-			}),
-			annotations: annotationsSnapshot(),
-			joints: jointsSnapshot(),
-			// L2: the authored post stack rides BESIDE the objects like joints and
-			// annotations — it is scene data, not per-object data. Absent (null) when
-			// the scene has no look, so an older build reading this file sees no field.
-			post: scenePostSnapshot(),
-			// A6.1: sky/fog/exposure + extra lights, scene gravity, the shared music
-			// track, and which MODULES the flow needs. Each snapshot is NULL when it
-			// is the default, and a null one is OMITTED rather than written as
-			// `"environment":null` — so a plain scene's session.json is byte-identical
-			// to what a pre-A6 build wrote, and absent already means default on the
-			// way back in. (`post` predates this and keeps its explicit null.)
-			...(env ? { environment: env } : {}),
-			...(gravity ? { physics: gravity } : {}),
-			...(track ? { music: track } : {}),
-			...(cuts ? { soundEdits: cuts } : {}),
-			...(baked ? { bake: baked } : {}),
-			...(embed ? { embed } : {}),
-			...(clock ? { transport: clock } : {}),
-			...(routing ? { patch: routing } : {}),
-			// A6.2: {id, version} — the handshake's shape, so there is one shape for
-			// "which modules" in the whole system.
-			...(mods.length ? { modules: mods } : {}),
-			// A2: the HUD, on the same reasoning and the same terms — scene data beside the
-			// objects, null when nothing is authored so a default scene saves byte-identical
-			hud: hudDocsSnapshot({
-				pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
-			}),
-			// 21-D6: the game shell, null when pristine so a scene with no game is unchanged
-			game: gameStateSnapshot(),
-			// 48 S2: the Timeline's sequences — OMITTED when there are none, so a scene
-			// without one is byte-identical to a 1.38 save (formatMinor says what it may hold)
-			...(seqs ? { sequences: seqs } : {}),
-			// 56 C10/C8: the conversations and the pictures kept from them — OMITTED when there are
-			// none, so a scene without a chat is byte-identical. EVERY outward door (a download, Publish,
-			// export as a game, a .tp) drops the chats without "Include when publishing": see
-			// exportSessionZip's `chats` option and tpchatCore.payloadForDoor.
-			...(talk ? { chats: talk } : {}),
-			...(kept ? { chatRefs: kept } : {}),
-			// 85 H6: an authored opening view wins over wherever the saver's camera happens to be
-			camera:
-				get(scenePhysicsState_).startView ??
-				(camera ? { position: camera.position.toArray(), target: controls?.target?.toArray() ?? [0, 0, 0] } : null),
-			// P5: where the author left off — the selection and any open mesh-edit /
-			// sculpt session with its picks. NULL for an ordinary scene, so the field is
-			// absent and every existing file stays byte-identical.
-			workspace: captureEditResume(),
-			// 36 F10: where the author LEFT each graph in the node editor (a pan or zoom by
-			// hand). Omitted when nobody moved a view, so a template opens FRAMED and an
-			// ordinary scene's file stays byte-identical.
-			...(views ? { flowViews: views } : {})
-		};
+			// animated imports are saved as their ORIGINAL bytes (the `animated` field) instead:
+			// toJSON carries no AnimationClip and mangles rigs, so a saved scene
+			// used to come back with dead, static models
+			// B7: and a TRANSIENT object is not saved at all: it exists only while the
+			// simulation runs, so saving mid-run would bake a spawner's crates into the
+			// scene file as permanent content
+			objects: (group?.children ?? [])
+				.filter((/** @type {any} */ child) => !animatedUuids.includes(child.uuid) && !isTransient(child))
+				// 30c: a pristine KIT PIECE is written as a stub its pack refills (packRefs.js
+				// has the measurement: one wall is 7.9 MB as toJSON)
+				.map((/** @type {any} */ child) => (isPristinePackRef(child) ? stubElementOf(child) : objectToJSON(child))),
+			...captureSceneFields('scene', group, {
+				refsOnly: opts.refsOnly,
+				annotations: annotationsSnapshot(),
+				camera: get(globalCamera),
+				controls: get(orbitControls)
+			})
+		});
 	} finally {
 		restore();
 	}
@@ -489,12 +408,13 @@ export function buildSelectionPayload(name, uuids) {
  * @param {string} name
  */
 export function emptySessionPayload(name) {
-	return {
+	return writeSceneFields('scene', {
 		id: crypto.randomUUID(),
 		name: name || 'New level',
 		createdAt: Date.now(),
 		format: SESSION_FORMAT,
-		formatMinor: SESSION_FORMAT_MINOR,		appVersion: APP_VERSION,
+		formatMinor: SESSION_FORMAT_MINOR,
+		appVersion: APP_VERSION,
 		count: 0,
 		thumbnail: null,
 		objects: [],
@@ -513,7 +433,7 @@ export function emptySessionPayload(name) {
 		camera: null,
 		// walker-feet-above-ground: a new scene walks with the default walker (an older file without it keeps the pin)
 		physics: { play: { ...NEW_SCENE_PHYSICS.play } }
-	};
+	});
 }
 
 /** Persist a payload as a slot @param {any} payload */

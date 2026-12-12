@@ -154,6 +154,7 @@ generator, a piano, pong, a drivable car, avatars and a set of clickable interac
 
 - [`MODULES.md`](MODULES.md): authoring guide and the SDK surface
 - [`NODES.md`](NODES.md): the node catalogue
+- [`SCENE-FORMAT.md`](SCENE-FORMAT.md): what a scene file holds
 - [`PACKS.md`](PACKS.md): asset pack format
 - [`OPEN-CORE.md`](OPEN-CORE.md): the seams the optional cloud tier plugs into
 - [theprototype-app/modules](https://github.com/theprototype-app/modules): community modules

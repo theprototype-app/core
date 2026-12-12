@@ -252,6 +252,15 @@ export function withDataType(node) {
 	return { ...node, data: { ...node.data, type: node.type } };
 }
 
+/** A payload's node as the store keeps it: cleaned, `data.type` filled, a copy, no run-time tag. @param {any} node */
+function ownNode(node) {
+	const out = withDataType(cleanFlowNode(node));
+	if (!out || typeof out !== 'object') return out;
+	const own = out === node ? { ...node } : out;
+	delete own.__graph;
+	return own;
+}
+
 /**
  * Replace all graph documents (session/autosave restore). Resets the editor to
  * the scene graph.
@@ -267,7 +276,11 @@ export function restoreGraphs(graphs, opts = {}) {
 	const next = { [SCENE_GRAPH]: { nodes: [], edges: [] } };
 	for (const [graphId, graph] of Object.entries(graphs ?? {})) {
 		// a file's graphs: only what the app itself writes reaches the editor (flowClean.js)
-		next[graphId] = { nodes: (graph.nodes ?? []).map((n) => withDataType(cleanFlowNode(n))), edges: (graph.edges ?? []).map(cleanFlowEdge) };
+		// THE STORE OWNS ITS NODES: each one is a copy, never the payload's own object. The run-time
+		// `__graph` tag (allNodes, above) is written on the store's node, and on an adopted object it
+		// showed up in the payload the caller still held (two saves of one scene then differed by it
+		// when the first was applied in between). A tag a payload already carries is dropped here.
+		next[graphId] = { nodes: (graph.nodes ?? []).map(ownNode), edges: (graph.edges ?? []).map(cleanFlowEdge) };
 	}
 	flowGraphs.set(next);
 	activeGraphId.set(SCENE_GRAPH);

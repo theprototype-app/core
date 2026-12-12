@@ -1,0 +1,5 @@
+- Recording the last 10 s is off until you turn it on (a test now pins the default).
+- Settings > Privacy shows "Nothing yet" only when nothing is granted.
+- Opening a Library scene from an older version no longer marks it as unsaved.
+- The example machine name in the panel docs is now "my-laptop".
+- The Settings lock recordings no longer change on every re-record.

@@ -164,12 +164,22 @@ h.run(async () => {
 	await page.fill('#settings-search', 'controls in my open panels');
 	await page.locator('#show-allow-read').waitFor({ state: 'attached', timeout: 10000 });
 	h.check((await isOn('#show-allow-read')) === 'true', 'Privacy shows "See the controls in my open panels" on (the Always)');
+	// followups: "Nothing yet" shows only while nothing is granted (the Guide marks switch is not a grant)
+	await page.fill('#settings-search', 'nothing yet');
+	await page.waitForTimeout(500);
+	h.check((await page.locator('#row-grants-none').count()) === 0, 'with an Always granted, "Nothing yet" is not shown');
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await page.waitForTimeout(400);
 	const off = await call('point_at', { id: target.id });
 	h.check(/turned Guide marks off for Claude/.test(err(off)) && !(await ringUp()), `off: point_at refuses and says so, no ring (${short(off)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeAllGrants());
 	h.check((await page.evaluate(() => window.__tp.test.v1.showGrants.marksEnabled('Claude'))) === false, 'Revoke all leaves the Guide marks switch alone');
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
+	await page.locator('#settings-search').waitFor({ state: 'visible', timeout: 15000 });
+	await page.fill('#settings-search', 'nothing yet');
+	await page.locator('#row-grants-none').waitFor({ state: 'attached', timeout: 10000 });
+	h.check(true, 'with nothing granted (Guide marks row still there), "Nothing yet" shows');
+	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	const afterRevoke = await call('ui_tree', { panel: 'inspector' });
 	h.check(res(afterRevoke).needsConfirm === true, 'after Revoke all the read asks again');
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setMarksEnabled('Claude', true));

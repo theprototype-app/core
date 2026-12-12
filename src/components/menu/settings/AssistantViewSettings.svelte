@@ -139,7 +139,7 @@
 		{/each}
 	</Section>
 	<Section variant="card" label="What you allowed" badge="Revoke">
-		{#if !others.length && !anyGranted}
+		{#if !others.length && !anyGranted && !refGrants.length}
 			<SettingRow id="row-grants-none" label="Nothing yet" keywords="assistant claude permission granted">
 				{#snippet desc()}When you answer Always, This time or This session on a question, or Yes to showing an AI app a reference image, it is listed here with Revoke.{/snippet}
 			</SettingRow>

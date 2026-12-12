@@ -4,6 +4,7 @@ import { peers } from '../stores/appStore';
 import { normalizeNodeDefs } from './sceneSchema.js';
 import { privateSceneNow, holdNodeDef, unholdNodeDef, isNodeDefHeld, takeHeldNodeDefs } from './privateHold.js';
 import { retryUntilOpen } from './netBackoff.js';
+import { noteNodeVersion, defVersionKey, cleanDefinitionV } from './nodes/nodeVersions.js';
 
 // User-designed node definitions ({id, name, params[], code}) — replicated
 // with the annotations pattern: CRUD broadcasts + full sync in the handshake.
@@ -27,6 +28,8 @@ export function defDefaults(def) {
 
 /** @param {any} def */
 export function applyNodeDef(def) {
+	// FORM-23: the definition's own version (absent = 1); a module's steps for it stay noted
+	if (typeof def?.id === 'string') noteNodeVersion(defVersionKey(def.id), { v: cleanDefinitionV(def.v) ?? 1 });
 	customNodeDefs.update((defs) => {
 		const existing = defs.findIndex((d) => d.id === def.id);
 		if (existing >= 0) return defs.map((d, i) => (i === existing ? def : d));
@@ -82,6 +85,9 @@ export function applyNodeDefsSnapshot(defs) {
 
 /** Create or update a definition @param {any} def */
 export function saveNodeDef(def) {
+	// FORM-23: an edit keeps the definition's version (the designer does not know the field)
+	const kept = findNodeDef(def?.id)?.v;
+	if (kept && def.v === undefined) def = { ...def, v: kept };
 	applyNodeDef(def);
 	// saved in a privately opened scene: it stays out of every later snapshot until that scene is shared
 	const scene = privateSceneNow();

@@ -44,7 +44,7 @@ h.run(async () => {
 
 	await A.page.evaluate((u) => {
 		const sel = (id, uuid, x, y) => ({ id, type: 'objectselector', position: { x, y }, data: { label: 'Object', selected: uuid } });
-		const imp = (id, y) => ({ id, type: 'onimpact', position: { x: 0, y }, data: { label: 'On Impact', pulse: 0.3, minStrength: 0.5 } });
+		const imp = (id, y) => ({ id, type: 'onimpact', position: { x: 0, y }, data: { label: 'On Impact', pulse: 0.3, minStrength: 0.5, direction: 'down' } });
 		const nodes = [
 			imp('impPlate', 0), sel('sPlate', u.plate, 300, 0),
 			imp('impPlatform', 160), sel('sPlatform', u.platform, 300, 160),

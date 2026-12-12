@@ -6,7 +6,9 @@
 			"minor": 0,
 			"objects": 15,
 			"nodes": 27,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/contests/make-a-mirror/scene.tpscene": {
@@ -104,7 +106,9 @@
 			"minor": 2,
 			"objects": 8,
 			"nodes": 60,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/escape-room/scene.tpscene": {
@@ -120,7 +124,9 @@
 			"minor": 2,
 			"objects": 42,
 			"nodes": 106,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/jam-room/scene.tpscene": {
@@ -141,7 +147,9 @@
 			"minor": 0,
 			"objects": 21,
 			"nodes": 75,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/mini-golf/scene.tpscene": {
@@ -149,7 +157,9 @@
 			"minor": 0,
 			"objects": 87,
 			"nodes": 57,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/race/scene.tpscene": {
@@ -158,7 +168,8 @@
 			"objects": 50,
 			"nodes": 38,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions"
 			],
 			"added": [
 				"main-mod-race"
@@ -169,7 +180,9 @@
 			"minor": 0,
 			"objects": 94,
 			"nodes": 125,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/stars-room/scene.tpscene": {
@@ -177,7 +190,9 @@
 			"minor": 0,
 			"objects": 49,
 			"nodes": 367,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/starter-dash/scene.tpscene": {
@@ -201,7 +216,9 @@
 			"minor": 0,
 			"objects": 51,
 			"nodes": 82,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/towers/scene.tpscene": {
@@ -209,7 +226,9 @@
 			"minor": 0,
 			"objects": 44,
 			"nodes": 84,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/untangle/scene.tpscene": {
@@ -217,7 +236,9 @@
 			"minor": 0,
 			"objects": 6,
 			"nodes": 31,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/waves/scene.tpscene": {
@@ -225,7 +246,9 @@
 			"minor": 0,
 			"objects": 17,
 			"nodes": 158,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/agent-workshop/scene.tpscene": {
@@ -257,7 +280,9 @@
 			"minor": 2,
 			"objects": 8,
 			"nodes": 9,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/templates/forest-clearing/scene.tpscene": {
@@ -335,7 +360,8 @@
 			"objects": 9,
 			"nodes": 10,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions"
 			],
 			"added": [
 				"main-obj-a8b023d3-967e-47db-a76c-feb8fc02ff09",
@@ -348,7 +374,8 @@
 			"objects": 13,
 			"nodes": 18,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions"
 			],
 			"added": [
 				"main-obj-d038ba2c-401e-4ba5-a042-ffc0f7e24e7b",
@@ -498,7 +525,9 @@
 			"minor": 4,
 			"objects": 6,
 			"nodes": 10,
-			"ran": [],
+			"ran": [
+				"U07-node-versions"
+			],
 			"added": []
 		},
 		"e2e/fixtures/faces-184.tpscene": {
@@ -515,7 +544,8 @@
 			"objects": 3,
 			"nodes": 10,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U07-node-versions"
 			],
 			"added": [
 				"main-obj-db080d06-0816-40a6-bda0-d7edc82dfb62"

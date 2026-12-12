@@ -40,9 +40,8 @@ function paramType(p, def) {
 
 /**
  * The data params of a spec: every editor param (with its kind, range, options) plus every default
- * the editor does not draw (e.g. Path patrol's `points`). A `legacy: true` param is left out; a `legacy`
- * VALUE (On Enter `who`, Distance `to`, On Impact `direction`) is what a node without the key reads, so it
- * is that param's default here (2.0-n3b: these were hidden, so an agent never learnt `who: "player"`).
+ * the editor does not draw (e.g. Path patrol's `points`). A param's default is its `defaults` value
+ * (2.0: the `legacy` key is gone; a node from before a key gets it written by its upgrade step).
  * @param {any} spec @returns {any[]}
  */
 export function paramsOf(spec) {
@@ -50,8 +49,8 @@ export function paramsOf(spec) {
 	/** @type {Map<string, any>} */
 	const out = new Map();
 	for (const p of Array.isArray(spec?.params) ? spec.params : []) {
-		if (!p || typeof p.key !== 'string' || p.legacy === true || out.has(p.key)) continue;
-		const def = p.key in defaults ? defaults[p.key] : 'legacy' in p ? p.legacy : undefined;
+		if (!p || typeof p.key !== 'string' || out.has(p.key)) continue;
+		const def = p.key in defaults ? defaults[p.key] : undefined;
 		/** @type {any} */
 		const row = { key: p.key, type: paramType(p, def) };
 		if (def !== undefined) row.default = def;

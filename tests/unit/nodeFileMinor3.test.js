@@ -86,7 +86,9 @@ describe('formatMinor 3: per-node v', () => {
 	});
 	test('a definition v must be an integer >= 1 (the build check)', () => {
 		const whole = { type: 'probe', label: 'Probe', defaults: {}, sockets: { out: 'number' }, card: 'NumberNode', eval: () => 1 };
-		expect(registryErrors([{ group: 'P', nodes: [/** @type {any} */ ({ ...whole, v: 2 })] }])).toEqual([]);
+		expect(registryErrors([{ group: 'P', nodes: [/** @type {any} */ ({ ...whole, v: 2, upgrade: { 1: (/** @type {any} */ n) => n } })] }])).toEqual([]);
+		// 2.0: a version above 1 needs its steps (tests/unit/nodeVersions.test.js)
+		expect(registryErrors([{ group: 'P', nodes: [/** @type {any} */ ({ ...whole, v: 2 })] }]).join()).toMatch(/no step from version 1/);
 		expect(registryErrors([{ group: 'P', nodes: [/** @type {any} */ ({ ...whole, v: 0 })] }]).join()).toMatch(/v must be/);
 	});
 });

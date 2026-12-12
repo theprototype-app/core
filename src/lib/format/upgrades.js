@@ -28,6 +28,7 @@
 // A LEAF: imports only other leaves.
 
 import { ensureMainGraph } from '../mainGraph.js';
+import { upgradePayloadNodes } from '../nodes/nodeVersions.js';
 
 /** V4: the .tpscene/.session format this build writes and knows how to read. It stays 1:
  * a change of shape is a step below, never a new format. */
@@ -82,6 +83,15 @@ export const UPGRADE_STEPS = Object.freeze([
 			const { graphs, added } = ensureMainGraph(loaded, { modules: payload.modules, sceneKey: SCENE_KEY });
 			return added.length ? { ...payload, graphs } : payload;
 		}
+	}),
+	Object.freeze({
+		id: 'U07-node-versions',
+		// by shape: each node says its own version (`v`, absent = 1), so the step looks at every file
+		// and a file whose nodes are current passes through. It takes no `formatMinor` of its own.
+		minor: SHAPE,
+		since: '2.0.0',
+		what: 'Each graph node is brought to the current version of its type: the steps on its definition run in order (nodes/nodeVersions.js).',
+		upgrade: upgradePayloadNodes
 	})
 ]);
 

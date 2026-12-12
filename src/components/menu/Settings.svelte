@@ -62,7 +62,6 @@
 	import AssistantViewSettings from './settings/AssistantViewSettings.svelte'; // 104 C2
 	import { connectorProvider, settingsSlots } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
-	import VRSettingsSection from './settings/VRSettingsSection.svelte'; // the whole VR page
 	// 89 I2: the AI page (+ its provider forms; was Tools & connections). 102-boot-diet-3: a lazy chunk (AiSettings,
 	// ToolsHub, Connected apps, speech input; ~6 KB gz), loaded ONCE when Settings first opens or the page / a search
 	// mounts it. The filter's MutationObserver and the anchor reveal's wait already take bodies that arrive late.
@@ -648,7 +647,7 @@
 				</AccordionItem>
 				<AccordionItem bind:open={vrExpanded}>
 					{#snippet header()}VR{/snippet}
-					<VRSettingsSection />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./settings/VRSettingsSection.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={aiExpanded}>
 					{#snippet header()}AI{/snippet}

@@ -100,7 +100,7 @@
 	import WindowMenu from './menu/WindowMenu.svelte';
 	import ChromeButtonMenu from './menu/ChromeButtonMenu.svelte'; // panel-gestures item 5
 	import VoiceChat from './menu/VoiceChat.svelte';
-	import AnnotationPopover from './menu/AnnotationPopover.svelte';
+	import { activeAnnotation } from '$lib/annotationsHandler'; // 2.0 EDIT-09: the popover loads the first time a note opens
 	import AnnotationMarkers from './menu/AnnotationMarkers.svelte';
 	import MeasureLabels from './menu/MeasureLabels.svelte'; // 47 M1
 	import KnifeOverlay from './menu/KnifeOverlay.svelte';
@@ -132,7 +132,6 @@
 	import { embedMode } from '../lib/playMode'
 	// 38 R9: below 640px the decluttered phone shell (top bar, context strip, bottom bar,
 	// sheets) is drawn over the same components — see PhoneShell.svelte
-	import PhoneShell from './phone/PhoneShell.svelte'
 	import PhoneDockHost from './phone/PhoneDockHost.svelte'
 	import FocusModeExit from './menu/FocusModeExit.svelte'
 	import ViewportPip from './menu/ViewportPip.svelte' // 43 K5
@@ -197,7 +196,7 @@
 <MeasureLabels />
 <KnifeOverlay />
 {#if GizmoOrientChip}<GizmoOrientChip />{/if}
-<AnnotationPopover />
+{#if $activeAnnotation}<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./menu/AnnotationPopover.svelte')} />{/if}
 <NotesDrawer />
 <LayoutsMenu />
 <!-- 41b H1: on a phone the content panels are dock tabs; the frame they sit in (+ the posture memory) -->
@@ -217,6 +216,6 @@
 <CameraPipWindow />
 </div>
 {#if $phoneShell && !$isLocked && !$embedMode}
-	<PhoneShell />
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./phone/PhoneShell.svelte')} />
 {/if}
 

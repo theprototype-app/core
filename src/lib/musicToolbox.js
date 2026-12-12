@@ -1,7 +1,6 @@
 import { mount, unmount } from 'svelte';
 import { writable, get } from 'svelte/store';
 import MusicToolbox from '../components/menu/MusicToolbox.svelte';
-import PianoRollEditor from '../components/menu/PianoRollEditor.svelte';
 import { registerModuleToolbox, unregisterModuleToolbox, openModuleToolbox } from './moduleToolboxes';
 import { setDeviceFor, deviceCatalog, deviceCatalogVersion, deviceSpec } from './audioDevices';
 import { safeStorage } from './safeStorage';
@@ -75,8 +74,16 @@ export function startMusicToolbox() {
 				defaultRect: { right: 324, top: 76 },
 				playMode: true,
 				mount(el) {
-					const app = mount(PianoRollEditor, { target: el });
-					return () => unmount(app);
+					// 2.0 EDIT-09: the roll's code loads the first time its window opens
+					let app = null;
+					let gone = false;
+					import('../components/menu/PianoRollEditor.svelte').then((m) => {
+						if (!gone) app = mount(m.default, { target: el });
+					});
+					return () => {
+						gone = true;
+						if (app) unmount(app);
+					};
 				}
 			});
 		} else if (!rollWanted && rollRegistered) {

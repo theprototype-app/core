@@ -43,6 +43,7 @@
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
   import Lazy from './components/shared/Lazy.svelte' // 2.0 EDIT-06: every part that loads on first need
+  import { sculptObject } from '$lib/terrainSculpt' // 2.0 EDIT-09: the sculpt toolbox loads the first time a sculpt starts
   import { loadConfirmModal, loadGameShellMenu, notOnServer } from '$lib/lazyParts'
   import { loadCommandPalette, loadModulesManager, loadUnderlayWindow } from '$lib/lazyPartsEditor'
   import { confirmDialog, resolveConfirm } from '$lib/confirmDialog'
@@ -94,7 +95,6 @@
   import DrawToolbar from './components/menu/toolbars/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
   import '$lib/vector/vectorKeys.js' // 64-vector / 102-boot-diet-4: Alt+V + the order keys + the extrude watch; vectorBoot.js (VR rows, pen / point keys) loads on first use
-  import SculptToolbar from './components/menu/toolbars/SculptToolbar.svelte'
   import SplineToolbar from './components/menu/toolbars/SplineToolbar.svelte'
   import MeasureToolbar from './components/menu/toolbars/MeasureToolbar.svelte' // 47 M1
   import PathCaptureToolbar from './components/menu/toolbars/PathCaptureToolbar.svelte' // fix-batch-2
@@ -598,7 +598,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <DrawToolbar />
 <!-- 64-vector: the shapes toolbar, a lazy chunk mounted only while the draw tool or Edit points is on -->
 {#if $vectorTool || $vectorEditObject}<Lazy load={() => import('./components/menu/toolbars/VectorToolbar.svelte')} />{/if}
-<SculptToolbar />
+{#if $sculptObject}<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./components/menu/toolbars/SculptToolbar.svelte')} />{/if}
 <SplineToolbar />
 <MeasureToolbar />
 <PathCaptureToolbar />

@@ -27,6 +27,7 @@ import { SAVE_AS_FORMATS, saveSelectionAs } from './saveAs';
 import { restRowsOf, hasAnimatedImport } from './animatedImports';
 import { openApplyClip, openDownload, openSkeleton } from './characterUi.js';
 import { enterEditMode } from './meshEdit';
+import { gizmoControlRows } from './gizmo/gizmoMenu.js'; // the gizmo menu's controls: Transform > ends with them
 // 24-E3: a group's origin from its context menu, and the set's pivot point
 import { originPreset, resetOrigin } from './objectOrigin';
 import { pivotMode, reseatPivot, pivotParentAvailable } from './multiTransform';
@@ -701,7 +702,10 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						]
 					}
 				]
-			: [])
+			: []),
+		// 1.99.1: the gizmo menu's controls, the same list (its 'Object ›' is this menu; Drop to ground is the first row above)
+		{ section: ' ' },
+		...gizmoControlRows({ drop: false })
 	];
 
 	/** @type {any[]} Mesh ▸ — operations that rebuild geometry */

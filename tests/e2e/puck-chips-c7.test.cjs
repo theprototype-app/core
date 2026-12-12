@@ -631,6 +631,16 @@ h.run(async () => {
 		});
 		const objWant = await objectRows();
 		h.check(objWant.length > 3 && objWant.join('|') === objKids.join('|'), `${L}.9 Object > lists the object menu's rows (${JSON.stringify({ objWant, objKids })})`);
+		// 1.99.1: the object menu's Transform > holds the gizmo menu's controls (no 'Object >', no loop); the gizmo menu keeps Object first
+		const tm = await page.evaluate(async (u) => {
+			const g = await import('/src/lib/gizmo/gizmoMenu.js');
+			const om = await window.__tp.test.v1.objectMenu;
+			const labels = (rows) => rows.map((r) => r.label).filter(Boolean);
+			const transform = om.buildObjectMenuItems(u).find((r) => r.label === 'Transform')?.children ?? [];
+			return { gizmo: labels(g.gizmoControlRows({ drop: false })), tr: labels(transform), full: labels(g.gizmoMenuRows()) };
+		}, box2);
+		h.check(tm.gizmo.length > 8 && tm.gizmo.every((l) => tm.tr.includes(l)) && tm.tr.some((l) => l.startsWith('Drop to ground')) && !tm.tr.includes('Object'), `${L}.9b Transform > has every gizmo menu item (incl. Drop to ground, Gizmo settings…) and no Object > (${JSON.stringify(tm)})`);
+		h.check(tm.full[0] === 'Object' && tm.gizmo.every((l) => tm.full.includes(l)), `${L}.9c the gizmo menu keeps Object > first and the same controls`);
 		await closeMenu();
 		// Drop to ground from the gizmo menu: a raised box2 lands, one undo step, Undo restores it
 		await page.evaluate(async (u) => {

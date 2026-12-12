@@ -1,0 +1,1 @@
+- Object menu: the Transform submenu now also holds every control of the gizmo menu (Show chips, Orientation, Lock, Gizmo style, Handle size, Snap, Reset rotation, Reset scale, Gizmo settings), the same list the gizmo menu shows after its Object row.

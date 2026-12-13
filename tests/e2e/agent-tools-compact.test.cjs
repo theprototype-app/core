@@ -1,5 +1,5 @@
-// local-tool-compact (Q22/Q23): the agent bridge's `--tools compact` profile, END TO END through the agent package: a REAL
-// MCP stdio client spawns `tools/agent/src/cli.js mcp <link> --tools compact`, the host approves, and each answer is checked
+// local-tool-compact (Q22/Q23): the agent bridge's compact list (2.0: its default, no flag), END TO END through the agent package: a REAL
+// MCP stdio client spawns `tools/agent/src/cli.js mcp <link>`, the host approves, and each answer is checked
 // against what the HOST page (a second peer) holds.
 //   1  the listing: the connector's families (create_shape, set_look), no fine family member, list_scene without defaults
 //   2  list_scene answers as before
@@ -40,7 +40,8 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	let listChanged = 0;
-	const B = await startBridge([BASE + '/#' + A.id, '--tools', 'compact'], () => listChanged++);
+	// 2.0 AGEN-01: no --tools flag: the compact list is the CLI's default
+	const B = await startBridge([BASE + '/#' + A.id], () => listChanged++, { ownList: true });
 	const ask = async (/** @type {string} */ name, /** @type {any} */ args) => json(await call(B.client, name, args));
 	const sweep = (/** @type {any} */ extra) => ({ action: 'loft', loft: { mode: 'sweep', profile: { shape: 'circle', radius: 0.05 }, ...extra } });
 	const PTS = [[-1, 0.5, 2], [0, 1, 2], [1, 0.5, 2]];

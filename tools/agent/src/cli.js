@@ -133,9 +133,8 @@ function usage() {
 			'  --headed                show the browser   --insecure  accept any TLS cert (auto on local dev)',
 			'  --no-install            never download a browser (TP_AGENT_BROWSER=<path> picks one)',
 			'  --approval-timeout <s>  repl / smoke: how long to wait to be let in (default 120)',
-			'  --tools full|compact|basic  full (default): every host tool with its whole text; compact: the claude.ai connector\'s\n' +
-			'                          short family list ({action, <action>: {…}}), full text one what_can_you_do call away;\n' +
-			'                          basic: 16 tools for a small local model (the rest stay callable)',
+			'  --tools compact|full    compact (default): the short family list the claude.ai connector shows ({action, <action>: {…}}),\n' +
+			'                          full text one what_can_you_do call away; full: every host tool on its own with its whole text',
 			'  --static-tools          list the full tool catalog before a join (the default with serve; --no-static-tools = off)',
 			'  --no-watch              mcp / serve: do not serve theprototype-agent watch',
 			'  --max-steps <n>         repl: model calls per turn (default 12; env AGENT_MAX_STEPS); at the cap, type continue',

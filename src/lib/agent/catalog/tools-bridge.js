@@ -8,8 +8,7 @@ export default [
 		defined: 'tools/agent/src/mcpTools.js',
 		title: 'Join a session',
 		marks: { destructive: false, openWorld: true },
-		audience: 'local',
-		basic: true
+		audience: 'local'
 	},
 	{
 		name: 'assistant_task',
@@ -44,7 +43,6 @@ export default [
 		marks: { read: true },
 		connectorBrief: 'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget.tier green / amber / red: build lighter, or stop adding, while it is not green (top = what to lighten first). peers: each person\'s selection and lastPing; an agent: kind agent, id (its address), label, model, task, holds. access: look-only or edit. assistant = whether the person\'s own Assistant can take a task now.',
 		standalone: true,
-		basic: true,
 		helped: true,
 		bridgeOnlyFields: ['name', 'task', 'model']
 	},

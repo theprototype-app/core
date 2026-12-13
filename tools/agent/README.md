@@ -62,12 +62,14 @@ screenshot to check its work.
 
 **A Claude Code that is already running** joins with no restart: `npx -y @theprototype/agent serve --port 8765`, then
 `claude mcp add --transport http theprototype http://127.0.0.1:8765/mcp`. It answers on this machine only, and lists the
-full tool catalog before a join (`--no-static-tools` = off); scene tools answer *not connected — join first* until `connect`.
+tools before a join (`--no-static-tools` = off); scene tools answer *not connected — join first* until `connect`.
 
-**A smaller tool list:** add `--tools compact` (`mcp` or `serve`) and the client gets the claude.ai connector's short
-list instead of every tool: related tools grouped as one tool with an `action` (`set_look {"action": "sky", "sky": {…}}`),
-short descriptions, and each tool's full text one `what_can_you_do {"tool": …, "action": …}` call away. About half the
-tokens at the start of every chat; every tool still works, by its family or by its own name.
+**The tool list is the short one:** the client gets the same list as the claude.ai connector: related tools grouped as
+one tool with an `action` (`set_look {"action": "sky", "sky": {…}}`), short descriptions, and each tool's full text one
+`what_can_you_do {"tool": …, "action": …}` call away. About half the tokens of the long list at the start of every chat.
+Every tool still works, by its family or by its own name; a failed call to a tool the list does not show answers with its
+fields, and a made-up tool name answers with the real one to use. Add `--tools full` (`mcp` or `serve`) to list every
+tool on its own with its whole text. (2.0: this short list is now the default; `--tools basic` is gone.)
 
 **Claude Desktop** and other MCP hosts: the server is `npx -y @theprototype/agent mcp <link>`
 over stdio. For Claude Desktop, in `claude_desktop_config.json`:
@@ -78,12 +80,6 @@ over stdio. For Claude Desktop, in `claude_desktop_config.json`:
 
 and ask it to join your link. Claude Desktop starts the bridge in a folder of its own choosing, so name the
 folder it may read files from with `--allow-dir` (see *Local files* below).
-
-A small local model does better with a short list: `--tools basic` lists 16 tools (create, update, delete,
-group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, undo_last,
-save_scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
-thing that changes: every other tool still runs when called, with the same checks, and a failed call to one answers
-with its fields. A made-up tool name answers with the real one to use.
 
 Needs Node 20 or newer. The first run downloads a headless Chromium (~100 MB, once) unless it
 finds Chrome, Edge or Chromium installed.

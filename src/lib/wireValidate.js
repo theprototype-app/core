@@ -261,13 +261,13 @@ const shortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128
 export const CHAT_TEXT_MAX = 4000;
 
 /**
- * relay-hints-profile: the caller's tool listing on a relay request, strictly read. Only {profile: 'basic' | 'compact',
+ * relay-hints-profile: the caller's tool listing on a relay request, strictly read. Only {profile: 'compact',
  * tools: up to 500 tool-name strings} is accepted; a bad profile or list drops the whole field (null), a bad name is
- * dropped from the list. @param {any} l @returns {{profile: 'basic' | 'compact', tools: string[]} | null}
+ * dropped from the list. @param {any} l @returns {{profile: 'compact', tools: string[]} | null}
  */
 export function cleanListing(l) {
 	if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
-	if (l.profile !== 'basic' && l.profile !== 'compact') return null;
+	if (l.profile !== 'compact') return null;
 	if (!Array.isArray(l.tools) || l.tools.length > 500) return null;
 	const tools = l.tools.filter((/** @type {any} */ n) => typeof n === 'string' && n.length <= 64 && /^[a-z0-9_]+$/i.test(n));
 	return { profile: l.profile, tools };

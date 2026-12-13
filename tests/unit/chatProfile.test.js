@@ -203,7 +203,7 @@ describe('withFields', () => {
 	});
 });
 
-describe('basic tools that are looked up', () => {
+describe('everyday tools that are looked up', () => {
 	const WITH = [...ALL, tool('probe', 'Measure the scene.'), tool('check_shapes', 'Check shapes.')];
 	it('probe and check_shapes are named, not listed, and one question lists them', () => {
 		expect(names(chatTools(WITH, 'compact'))).not.toContain('probe');

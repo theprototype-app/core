@@ -6,19 +6,19 @@ import { setCallerListing, callerListing, callListing, sayTool, takeProfileGap, 
 afterEach(() => setCallerListing(null));
 
 describe('cleanListing (wireValidate): strict, additive', () => {
-	it('accepts a basic / compact listing', () => {
-		expect(cleanListing({ profile: 'basic', tools: ['list_scene', 'set_light'] })).toEqual({ profile: 'basic', tools: ['list_scene', 'set_light'] });
+	it('accepts a compact listing', () => {
+		expect(cleanListing({ profile: 'compact', tools: ['list_scene', 'set_light'] })).toEqual({ profile: 'compact', tools: ['list_scene', 'set_light'] });
 		expect(cleanListing({ profile: 'compact', tools: [] })?.profile).toBe('compact');
 	});
 	it('drops unknown values: profile, shape, size, bad names', () => {
-		for (const bad of [null, undefined, 'basic', [], 5, { profile: 'full', tools: [] }, { profile: 'x', tools: [] }, { profile: 'basic' }, { profile: 'basic', tools: 'a' }, { profile: 'basic', tools: new Array(501).fill('a') }])
+		for (const bad of [null, undefined, 'compact', [], 5, { profile: 'full', tools: [] }, { profile: 'x', tools: [] }, { profile: 'basic', tools: [] }, { profile: 'compact' }, { profile: 'compact', tools: 'a' }, { profile: 'compact', tools: new Array(501).fill('a') }])
 			expect(cleanListing(bad)).toBeNull();
-		expect(cleanListing({ profile: 'basic', tools: ['ok_tool', 5, 'a'.repeat(65), 'no spaces', '<b>', null] })?.tools).toEqual(['ok_tool']);
+		expect(cleanListing({ profile: 'compact', tools: ['ok_tool', 5, 'a'.repeat(65), 'no spaces', '<b>', null] })?.tools).toEqual(['ok_tool']);
 	});
 	it('the request without or with a listing still passes the wire check; the ack takes a boolean gap only', () => {
 		const req = { type: 'agentsimreq', id: 's1', action: 'start' };
 		expect(validateWireMessage(req)).toBeTruthy();
-		expect(validateWireMessage({ ...req, listing: { profile: 'basic', tools: ['a'] } })).toBeTruthy();
+		expect(validateWireMessage({ ...req, listing: { profile: 'compact', tools: ['a'] } })).toBeTruthy();
 		const ack = { type: 'agentsimack', id: 's1', ok: false, error: 'x' };
 		expect(validateWireMessage({ ...ack, gap: true })).toBeTruthy();
 		expect(validateWireMessage({ ...ack, gap: 'yes' })).toBeFalsy();
@@ -27,7 +27,7 @@ describe('cleanListing (wireValidate): strict, additive', () => {
 
 describe('callListing: the asker\'s listing travels with the call (no shared swap)', () => {
 	it('says the asker\'s wording, reports the gap, leaves the page\'s own listing alone', () => {
-		const c = callListing(cleanListing({ profile: 'basic', tools: ['list_scene'] }));
+		const c = callListing(cleanListing({ profile: 'compact', tools: ['list_scene'] }));
 		expect(c.sayTool('set_physics')).toBe(UNLISTED_WORDS);
 		expect(c.sayTool('list_scene')).toBe('list_scene');
 		expect(c.gap()).toBe(true);
@@ -42,7 +42,7 @@ describe('callListing: the asker\'s listing travels with the call (no shared swa
 	it('does not touch the page\'s pending gap', () => {
 		takeProfileGap();
 		noteProfileGap();
-		callListing(cleanListing({ profile: 'basic', tools: [] })).sayTool('x_tool');
+		callListing(cleanListing({ profile: 'compact', tools: [] })).sayTool('x_tool');
 		expect(takeProfileGap()).toBe(true);
 		expect(takeProfileGap()).toBe(false);
 	});
@@ -53,13 +53,13 @@ describe('callListing: the asker\'s listing travels with the call (no shared swa
 		await tick(ms); // toggleSimulation
 		return 'use ' + say('set_physics');
 	};
-	it('two overlapping relayed calls (basic, then full) each word the answer for their own caller', async () => {
-		const basic = callListing(cleanListing({ profile: 'basic', tools: ['list_scene'] }));
+	it('two overlapping relayed calls (a short list, then full) each word the answer for their own caller', async () => {
+		const short = callListing(cleanListing({ profile: 'compact', tools: ['list_scene'] }));
 		const full = callListing(null);
-		const [a, b] = await Promise.all([standIn(20, basic), standIn(5, full)]);
+		const [a, b] = await Promise.all([standIn(20, short), standIn(5, full)]);
 		expect(a).toBe('use ' + UNLISTED_WORDS);
 		expect(b).toBe('use set_physics');
-		expect(basic.gap()).toBe(true);
+		expect(short.gap()).toBe(true);
 		expect(full.gap()).toBe(false);
 		expect(callerListing()).toBeNull();
 	});
@@ -68,8 +68,8 @@ describe('callListing: the asker\'s listing travels with the call (no shared swa
 			setCallerListing(l);
 			return standIn(ms, null);
 		};
-		const [a, b] = await Promise.all([swapped({ profile: 'basic', tools: ['list_scene'] }, 20), swapped(null, 5)]);
-		expect(a).toBe('use set_physics'); // the basic caller was answered in the full wording: the bug
+		const [a, b] = await Promise.all([swapped({ profile: 'compact', tools: ['list_scene'] }, 20), swapped(null, 5)]);
+		expect(a).toBe('use set_physics'); // the short-list caller was answered in the full wording: the bug
 		expect(b).toBe('use set_physics');
 	});
 });

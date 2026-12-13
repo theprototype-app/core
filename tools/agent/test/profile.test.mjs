@@ -1,11 +1,12 @@
-// basic-profile-fix: the bridge's `--tools basic` profile, the answers to hidden and made-up tool names,
+// 2.0 AGEN-01, 02: the bridge's tool list views (compact, the default; full), the answers to unlisted and made-up tool names,
 // the where_are_users alias and the argument reading (src/toolProfile.js + src/mcpServer.js), over a real MCP client.
 import { EventEmitter } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createBridgeServer, catalogHostTools, INSTRUCTIONS_BASIC } from '../src/mcpServer.js';
+import { createBridgeServer, catalogHostTools } from '../src/mcpServer.js';
+import { compactView } from '../src/catalog.js';
 import { parseLink } from '../src/link.js';
-import { BASIC_TOOLS, parseProfile, listed, namesLine, nearestTool, coerceArgs, fieldsOf } from '../src/toolProfile.js';
+import { EVERYDAY_TOOLS, PROFILES, DEFAULT_PROFILE, parseProfile, namesLine, nearestTool, coerceArgs, fieldsOf } from '../src/toolProfile.js';
 
 let pass = 0;
 let fail = 0;
@@ -21,11 +22,10 @@ const check = (name, cond) => {
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 
 // --- pure ---
-check('parseProfile: default full, compact, basic, a bad value refused', parseProfile(undefined) === 'full' && parseProfile('basic') === 'basic' && parseProfile('compact') === 'compact' && (() => { try { parseProfile('tiny'); return false; } catch (e) { return /full, compact or basic/.test(e.message); } })());
-check('BASIC_TOOLS: the 16 of the local-tool-profile proposal + key_object', BASIC_TOOLS.length === 17 && BASIC_TOOLS.includes('what_can_you_do'));
-check('BASIC_TOOLS: key_object is listed (agent-tool-gaps: anim-slower 1/8 basic vs 8/8 full)', BASIC_TOOLS.includes('key_object') && !BASIC_TOOLS.includes('animate_parts'));
-const some = [{ name: 'connect' }, { name: 'status' }, { name: 'screenshot' }, { name: 'list_scene' }, { name: 'create_lathe' }];
-check('listed: full keeps all, basic keeps the profile + connect/status', listed(some, 'full').length === 5 && listed(some, 'basic').map((t) => t.name).join() === 'connect,status,list_scene');
+const refused = (v) => { try { parseProfile(v); return ''; } catch (e) { return e.message; } };
+check('parseProfile: the default is compact; full is the other view', DEFAULT_PROFILE === 'compact' && PROFILES.join() === 'compact,full' && parseProfile(undefined) === 'compact' && parseProfile(true) === 'compact' && parseProfile('compact') === 'compact' && parseProfile('full') === 'full');
+check('parseProfile: basic is gone, a bad value is refused with the two views named', /compact \(the default\) or full/.test(refused('basic')) && refused('tiny') === refused('basic'));
+check('EVERYDAY_TOOLS: the in-app assistant\'s short list (17, with key_object and the help tool)', EVERYDAY_TOOLS.length === 17 && EVERYDAY_TOOLS.includes('what_can_you_do') && EVERYDAY_TOOLS.includes('key_object') && !EVERYDAY_TOOLS.includes('animate_parts'));
 check('namesLine: names what is left out, empty for nothing', /create_lathe, screenshot\.$/.test(namesLine(['create_lathe', 'screenshot'])) && namesLine([]) === '');
 const NAMES = ['create_objects', 'update_objects', 'create_lathe', 'create_path', 'search_assets', 'describe_node_types', 'set_material', 'status'];
 check('nearestTool: a singular', nearestTool('create_object', NAMES) === 'create_objects');
@@ -125,82 +125,67 @@ async function open(opts, connect = true) {
 }
 const body = (r) => JSON.parse(r.content[0].text);
 
-const basic = await open({ tools: 'basic' });
-const bl = (await basic.client.listTools()).tools;
-const bn = bl.map((t) => t.name);
-check('basic: lists the profile\'s tools + connect / status only', bn.join() === 'connect,status,create_objects,list_scene,what_can_you_do');
-check('basic: what_can_you_do names the rest in one line', /More tools, not listed.*create_lathe.*search_assets/.test(bl.find((t) => t.name === 'what_can_you_do').description));
-const hid = await basic.call('create_lathe', { profile: [[0, 0], [1, 1]] });
-check('basic: a hidden tool runs (no unknown-tool error)', !hid.isError && body(hid).uuid === 'l1' && basic.made[0].calls.some(([n]) => n === 'create_lathe'));
-const hidBad = await basic.call('create_lathe', {});
-check('basic: a hidden tool that fails answers with its fields', hidBad.isError === true && body(hidBad).fields?.properties?.profile !== undefined && /at least 2/.test(body(hidBad).error));
-const listedBad = await basic.call('create_objects', {});
-check('basic: a listed tool that fails has no fields added', !('fields' in body(listedBad)));
-const strArgs = await basic.call('create_lathe', { profile: '[[0,0],[1,1]]', segments: '24' });
-const sent = basic.made[0].calls.at(-1)[1];
+const dflt = await open({});
+const dl = (await dflt.client.listTools()).tools;
+const dn = dl.map((t) => t.name);
+const named = await open({ tools: 'compact' });
+check('default: the compact list (a family is listed, its member is not)', dn.includes('create_shape') && !dn.includes('create_lathe') && dn.includes('list_scene') && dn.includes('connect'));
+check('default: the same list as --tools compact', (await named.client.listTools()).tools.map((t) => t.name).join() === dn.join());
+const hid = await dflt.call('create_lathe', { profile: [[0, 0], [1, 1]] });
+check('compact: a family member runs by its own name (no unknown-tool error)', !hid.isError && body(hid).uuid === 'l1' && dflt.made[0].calls.some(([n]) => n === 'create_lathe'));
+const hidBad = await dflt.call('create_lathe', {});
+check('compact: an unlisted name that fails answers with its fields', hidBad.isError === true && body(hidBad).fields?.properties?.profile !== undefined && /at least 2/.test(body(hidBad).error));
+const action = Object.entries(compactView(catalogHostTools()).families.create_shape).find(([, t]) => t === 'create_lathe')[0];
+const famBad = await dflt.call('create_shape', { action, [action]: {} });
+check('compact: the listed family call that fails has no fields added (' + action + ')', famBad.isError === true && /at least 2/.test(body(famBad).error) && !('fields' in body(famBad)));
+const listedBad = await dflt.call('create_objects', {});
+check('compact: a listed tool has no fields added', !('fields' in body(listedBad)));
+const strArgs = await dflt.call('create_lathe', { profile: '[[0,0],[1,1]]', segments: '24' });
+const sent = dflt.made[0].calls.at(-1)[1];
 check('a list sent as a string reaches the tab as a list; a number as text reaches it as text (the tab reads it and names it, 113)', !strArgs.isError && Array.isArray(sent.profile) && sent.segments === '24');
-const strKinds = await basic.call('search_assets', { kinds: '["sound"]', query: '[not json' });
-check('search_assets kinds as a JSON string runs; a string field stays a string', !strKinds.isError && basic.made[0].calls.at(-1)[1].query === '[not json');
-const made = await basic.call('create_object', { objects: [] });
+const strKinds = await dflt.call('search_assets', { kinds: '["sound"]', query: '[not json' });
+check('search_assets kinds as a JSON string runs; a string field stays a string', !strKinds.isError && dflt.made[0].calls.at(-1)[1].query === '[not json');
+const made = await dflt.call('create_object', { objects: [] });
 check('a made-up name: one line with the real name', made.isError === true && body(made).error === 'unknown tool: create_object; use create_objects');
-const none = await basic.call('fly_to_moon', {});
+const none = await dflt.call('fly_to_moon', {});
 check('a name with nothing close: the old answer', none.isError === true && /^unknown tool: fly_to_moon$/.test(body(none).error) && /status/.test(body(none).note));
 
-const wau = await basic.call('where_are_users', {});
+const wau = await dflt.call('where_are_users', {});
 check('where_are_users: answered from the status peers, not an error', !wau.isError && body(wau).people?.[0]?.name === 'Ana' && /status/.test(body(wau).note));
-check('where_are_users: not listed (no new listing text)', !bn.includes('where_are_users'));
-const full = await open({});
-const fn = (await full.client.listTools()).tools.map((t) => t.name);
-check('full (default): every tool listed, what_can_you_do unchanged', fn.includes('create_lathe') && fn.includes('screenshot') && !/More tools/.test((await full.client.listTools()).tools.find((t) => t.name === 'what_can_you_do').description));
+check('where_are_users: not listed (no new listing text)', !dn.includes('where_are_users'));
+const full = await open({ tools: 'full' });
+const fl = (await full.client.listTools()).tools;
+const fn = fl.map((t) => t.name);
+check('full: every tool listed on its own, no family', fn.includes('create_lathe') && fn.includes('screenshot') && !fn.includes('create_shape'));
 check('full: where_are_users not listed, still answered', !fn.includes('where_are_users') && !(await full.call('where_are_users', { pings: true })).isError);
 const fullBad = await full.call('create_lathe', {});
 check('full: a failing tool answers as before (no fields)', fullBad.isError === true && !('fields' in body(fullBad)));
 
-// --- basic-hints-926: no text a basic caller reads names a tool the profile does not list ---
-// generic: every string of the listing + the instructions + the bridge's own answers, against the catalog's tool names
+// the real catalog: the default list is far shorter than full, and no view rewrites a text
 const CAT = catalogHostTools();
-const catNames = CAT.map((t) => t.name);
-const strings = (v, out = []) => (typeof v === 'string' ? out.push(v) : Array.isArray(v) ? v.forEach((x) => strings(x, out)) : v && typeof v === 'object' ? Object.entries(v).forEach(([k, x]) => (k === 'name' || k === 'enum' || k === 'required' ? 0 : strings(x, out))) : 0, out);
-const tokenIn = (text, n) => new RegExp('(?<![A-Za-z0-9_])' + n + '(?![A-Za-z0-9_])').test(text);
-/** the tools a text names that the listing does not show (what_can_you_do's own "More tools" line is the one list of the rest) */
-const unlisted = (texts, shown) => catNames.filter((n) => (n.includes('_') || n === 'screenshot' || n === 'scatter') && !shown.has(n) && texts.some((t) => tokenIn(t, n)));
-const catBasic = await open({ tools: 'basic', staticTools: CAT }, false);
-const catList = (await catBasic.client.listTools()).tools;
-const shownNames = new Set(catList.map((t) => t.name));
-const texts = [];
-for (const t of catList) texts.push(...strings(t).map((s) => (t.name === 'what_can_you_do' ? s.replace(/More tools, not listed.*$/s, '') : s)));
-const bad = unlisted(texts, shownNames);
-check('basic: no listed text names an unlisted tool' + (bad.length ? ' [' + bad.join(',') + ']' : ''), bad.length === 0);
-check('basic: the instructions name no unlisted tool', unlisted([INSTRUCTIONS_BASIC], shownNames).length === 0 && /list_scene/.test(INSTRUCTIONS_BASIC));
-const fullCat = await open({ staticTools: CAT }, false);
-const fullList = (await fullCat.client.listTools()).tools;
-check('full: the listing text is as written (the screenshot is named where it is listed)', fullList.some((t) => /screenshot/.test(JSON.stringify(t))) && !/not in this profile/.test(JSON.stringify(fullList)));
-check('basic: the catalog listing is the one under test (the real descriptions, not the fixture)', catList.some((t) => t.name === 'create_objects' && t.description.length > 500) && catList.length >= 4);
-await catBasic.call('connect', { link: 'https://theprototype.app/#F0FD3' });
-const near = await catBasic.call('create_tub', {});
-const answers = [JSON.stringify(body(near)), JSON.stringify(body(await catBasic.call('fly_to_moon', {}))), body(await catBasic.call('where_are_users', {})).note ?? ''];
-check('basic: the answers to a close hidden name and a made-up one name no unlisted tool', unlisted(answers, shownNames).length === 0);
-await catBasic.b.close?.();
-await fullCat.b.close?.();
+const catDflt = await open({ staticTools: CAT }, false);
+const catFull = await open({ tools: 'full', staticTools: CAT }, false);
+const cdl = (await catDflt.client.listTools()).tools;
+const cfl = (await catFull.client.listTools()).tools;
+const bytes = (l) => Buffer.byteLength(JSON.stringify(l));
+check('catalog: the default list is under half of full (' + cdl.length + ' tools ' + bytes(cdl) + ' B vs ' + cfl.length + ' tools ' + bytes(cfl) + ' B)', cdl.length < cfl.length / 2 && bytes(cdl) < bytes(cfl) / 2);
+check('catalog: no listing says "not in this profile"', !/not in this profile/.test(JSON.stringify(cdl)) && !/not in this profile/.test(JSON.stringify(cfl)));
+await catDflt.b.close?.();
+await catFull.b.close?.();
 
 // result-hints-profile: the page is told the listed names once at connect (setListing), so the hints inside tool
-// answers name only those; full tells nothing (a page with no listing answers byte-unchanged)
+// answers name them the listing's way; full tells nothing (a page with no listing answers byte-unchanged)
 {
-	await basic.call('status', {});
+	await dflt.call('status', {});
 	await tick(20);
-	const told = basic.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
-	const names = (await basic.client.listTools()).tools.map((t) => t.name);
-	check('result hints: basic tells the page its listed names once', told.length === 1 && told[0][1].profile === 'basic' && told[0][1].tools.join() === names.join());
+	const told = dflt.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
+	check('result hints: the default tells the page its listed names once (families)', told.length === 1 && told[0][1].profile === 'compact' && told[0][1].tools.join() === dn.join());
 	const fullTold = full.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
 	check('result hints: full tells the page nothing', fullTold.length === 0);
-	const compact = await open({ tools: 'compact' });
-	const cn = (await compact.client.listTools()).tools.map((t) => t.name);
-	const ct = compact.made.flatMap((e) => e.told ?? []).filter(([m]) => m === 'setListing');
-	check('result hints: compact tells the page its listed names (families)', ct.length === 1 && ct[0][1].profile === 'compact' && ct[0][1].tools.join() === cn.join());
-	await compact.b.close?.();
 }
 
-await basic.b.close?.();
+await dflt.b.close?.();
+await named.b.close?.();
 await full.b.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

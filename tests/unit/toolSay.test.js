@@ -1,14 +1,14 @@
 // result-hints-profile (7 Dec 2026): hints inside tool ANSWERS name only tools the caller's profile lists.
 // The agent package tells its page the names it listed (tpAgent.setListing); a hint names a tool through
 // sayTool / sayCall where it is built. One generic row per profile over every tool name there is, the real
-// package listings (basic, compact), the gap note at the agentCore boundary, and a ratchet over the sources:
+// package listing (compact) and a short list of a few names, the gap note at the agentCore boundary, and a ratchet over the sources:
 // a new hint that writes a tool name into a literal instead of saying it fails here.
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { FAMILY_ACTIONS, ALTERNATIVE, NOT_IN_PROFILE, UNLISTED_WORDS, setCallerListing, sayCall, sayTool, takeProfileGap, callerListing } from '../../src/lib/agent/toolFamilies.js';
 import { createAgentCore } from '../../src/lib/agent/agentCore.js';
 import { matchRecording } from '../../src/lib/ai/perfRecordCore.js';
-import { listed, unlistedMentions, NOT_IN_PROFILE as PKG_NOT_IN_PROFILE } from '../../tools/agent/src/toolProfile.js';
+import { EVERYDAY_TOOLS } from '../../tools/agent/src/toolProfile.js';
 import { compactView } from '../../tools/agent/src/catalog.js';
 import { bridgeTools } from '../../tools/agent/src/mcpTools.js';
 import { chatTools } from '../../tools/agent/src/chat.js';
@@ -18,11 +18,23 @@ const builtins = [...bridgeTools(), ...chatTools()];
 const fine = catalog.tools;
 /** every tool name a hint could name: the host catalog, the bridge's own, every family member, the alternatives */
 const ALL = [...new Set([...fine.map((/** @type {any} */ t) => t.name), ...builtins.map((t) => t.name), ...Object.values(FAMILY_ACTIONS).flatMap((a) => Object.values(a)), ...Object.keys(ALTERNATIVE)])];
-/** the names each profile lists, as the bridge computes them (mcpServer listing()) */
+/** compact: the names the bridge lists (mcpServer listing()); short: a caller that lists only a few fine names (a relay
+ * caller may: the wording falls back to the alternative, else the unlisted words) */
 const LISTINGS = {
-	basic: listed([...builtins, ...fine], 'basic').map((t) => t.name),
+	short: ['connect', 'status', ...EVERYDAY_TOOLS],
 	compact: [...builtins, ...compactView(fine).tools].map((t) => t.name)
 };
+/** bare words that are also tool names: only these count as a tool name without an underscore */
+const BARE_NAMES = ['screenshot', 'scatter'];
+/** the tool names a text mentions that the list does not show @param {string} text @param {Iterable<string>} all @param {Set<string>} shown */
+function unlistedMentions(text, all, shown) {
+	const out = [];
+	for (const n of all) {
+		if (shown.has(n) || !(n.includes('_') || BARE_NAMES.includes(n))) continue;
+		if (new RegExp('(?<![A-Za-z0-9_])' + n + '(?![A-Za-z0-9_])').test(text)) out.push(n);
+	}
+	return out;
+}
 /** the unlisted tools a text names; a quoted action value ({action: 'list_materials'}) is data, not a tool name */
 const say = (/** @type {string} */ text, /** @type {string[]} */ shown) => unlistedMentions(text.replace(/'[^']*'/g, "''"), ALL, new Set(shown));
 
@@ -40,9 +52,10 @@ describe('sayCall / sayTool: per profile, every tool name', () => {
 		}
 		expect(takeProfileGap()).toBe(false);
 	});
-	for (const profile of /** @type {const} */ (['basic', 'compact'])) {
-		it(profile + ': what a hint says for any tool names only listed tools', () => {
-			const shown = LISTINGS[profile];
+	for (const list of /** @type {const} */ (['short', 'compact'])) {
+		const profile = 'compact';
+		it(list + ': what a hint says for any tool names only listed tools', () => {
+			const shown = LISTINGS[list];
 			expect(setCallerListing({ profile, tools: shown })).toEqual({ profile, tools: new Set(shown).size });
 			const bad = [];
 			for (const n of ALL) {
@@ -55,8 +68,8 @@ describe('sayCall / sayTool: per profile, every tool name', () => {
 			expect(bad).toEqual([]);
 		});
 	}
-	it('basic: a listed alternative, else the unlisted words and the gap is noted once', () => {
-		setCallerListing({ profile: 'basic', tools: LISTINGS.basic });
+	it('a short list: a listed alternative, else the unlisted words and the gap is noted once', () => {
+		setCallerListing({ profile: 'compact', tools: LISTINGS.short });
 		expect(sayTool('where_are_users')).toBe(ALTERNATIVE.where_are_users);
 		expect(takeProfileGap()).toBe(false);
 		expect(sayCall('animate_parts', ' {object: "x"}')).toBe(UNLISTED_WORDS);
@@ -69,26 +82,22 @@ describe('sayCall / sayTool: per profile, every tool name', () => {
 		expect(sayTool('list_scene')).toBe('list_scene');
 	});
 	it('a bad or full listing clears it', () => {
-		setCallerListing({ profile: 'basic', tools: ['list_scene'] });
+		setCallerListing({ profile: 'compact', tools: ['list_scene'] });
 		expect(setCallerListing({ profile: 'full', tools: [] })).toEqual({ profile: 'full' });
-		expect(setCallerListing('basic')).toEqual({ profile: 'full' });
+		expect(setCallerListing('compact')).toEqual({ profile: 'full' });
+		expect(setCallerListing({ profile: 'basic', tools: ['list_scene'] })).toEqual({ profile: 'full' });
 		expect(callerListing()).toBe(null);
-	});
-	it('the copy of the package wording is in step', () => {
-		expect(NOT_IN_PROFILE).toBe(PKG_NOT_IN_PROFILE);
-		const pkg = readFileSync(new URL('../../tools/agent/src/toolProfile.js', import.meta.url), 'utf8');
-		for (const [k, v] of Object.entries(ALTERNATIVE)) expect(pkg).toContain(k + ": '" + v + "'");
 	});
 });
 
 describe('a real hint builder, per profile', () => {
-	it('perf recordings: full verbatim, basic names nothing unlisted', () => {
+	it('perf recordings: full verbatim, a short list names nothing unlisted', () => {
 		const full = /** @type {any} */ (matchRecording([], 'latest')).error;
 		expect(full).toBe('no recordings yet: perf_recording {do: "start"} makes one');
-		setCallerListing({ profile: 'basic', tools: LISTINGS.basic });
-		const basic = /** @type {any} */ (matchRecording([], 'latest')).error;
-		expect(say(basic, LISTINGS.basic)).toEqual([]);
-		expect(basic).toContain(UNLISTED_WORDS);
+		setCallerListing({ profile: 'compact', tools: LISTINGS.short });
+		const short = /** @type {any} */ (matchRecording([], 'latest')).error;
+		expect(say(short, LISTINGS.short)).toEqual([]);
+		expect(short).toContain(UNLISTED_WORDS);
 	});
 });
 
@@ -114,10 +123,10 @@ describe('agentCore: the answer says notInProfile once, only when a hint needed 
 				extraTools: { hinted: { schema: { description: 'x', parameters: { type: 'object', properties: {} } }, run } }
 			})
 		).agent;
-	it('basic: unlisted name -> field; listed name -> no field; full -> byte-unchanged', async () => {
+	it('a short list: unlisted name -> field; listed name -> no field; full -> byte-unchanged', async () => {
 		const a = core(() => ({ error: 'see ' + sayTool('screenshot') }));
 		expect(await a.exec('hinted', {})).toEqual({ error: 'see screenshot' });
-		setCallerListing({ profile: 'basic', tools: LISTINGS.basic });
+		setCallerListing({ profile: 'compact', tools: LISTINGS.short });
 		expect(await a.exec('hinted', {})).toEqual({ error: 'see ' + UNLISTED_WORDS, notInProfile: NOT_IN_PROFILE });
 		const b = core(() => ({ error: 'see ' + sayTool('list_scene') }));
 		expect(await b.exec('hinted', {})).toEqual({ error: 'see list_scene' });

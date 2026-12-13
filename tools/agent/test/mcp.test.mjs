@@ -180,6 +180,7 @@ check('joinedOf: nobody', !joinedOf({ peers: [] }, 'f0fd3') && !joinedOf(null, '
 /** @type {FakeEngine[]} */
 const engines = [];
 const bridge = createBridgeServer({
+	tools: 'full', // the host's own list, tool by tool (2.0: the default view is compact, tested below)
 	createEngine: (link) => {
 		const e = new FakeEngine(link);
 		engines.push(e);
@@ -547,13 +548,16 @@ check('A3 BrowserEngine: a failed start keeps the token out of the error and sta
 		const bytes = list.reduce((n, t) => n + Buffer.byteLength(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 		return { b, c, es, list, bytes, names: list.map((t) => t.name) };
 	};
-	const full = await listing(undefined);
+	const full = await listing('full');
 	const cpt = await listing('compact');
+	const dflt = await listing(undefined);
+	check('2.0 AGEN-01: the default list is the compact one', dflt.names.join() === cpt.names.join() && dflt.bytes === cpt.bytes);
+	await dflt.b.close?.();
 	const [family, f] = Object.entries(CONNECTOR_FAMILIES).find(([, x]) => x.batch);
 	const [action, member] = Object.entries(f.actions)[0];
 	check('compact: the families are listed (' + family + ', set_look)', cpt.names.includes(family) && cpt.names.includes('set_look'));
 	check('compact: a family member is not listed on its own (' + member + ')', !cpt.names.includes(member));
-	check('full (default): the fine member is listed and the family is not (counterfactual)', full.names.includes(member) && !full.names.includes(family));
+	check('full: the fine member is listed and the family is not (counterfactual)', full.names.includes(member) && !full.names.includes(family));
 	check('compact: the bridge tools stay whole and first', cpt.names.slice(0, 4).join() === 'connect,status,screenshot,wait_for_edit' && cpt.list[1].description === full.list[1].description);
 	check('compact: a tool the connector leaves out stays listed (import_model)', cpt.names.includes('import_model') === full.names.includes('import_model'));
 	check('compact: no name listed twice', new Set(cpt.names).size === cpt.names.length);

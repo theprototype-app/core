@@ -32,7 +32,7 @@ The AI tools that read and edit a scene: setup tools, property paths, history, t
 - **Regenerate `tools/agent/catalog.json` with `npm run catalog:agent`, never hand-merge it.** The catalog test reads the committed file.
 - **playtest stays agent-page only.** It is marked `agent page` in `TOOL_AUDIENCE` and excluded on the connector side (`EXCLUDED_TOOLS`); keep both in step.
 - **The tool listing is on a byte budget: new schema fields carry no description, and no edit tool says to screenshot after a change.** The words go in the tool's full text; a field two tools share uses identical lines so it is listed once. An edit is checked by its `changed` block. Unit `dataEyes2110`, e2e `agent-data-eyes-110`.
-- **`tools/agent/src/messages.js` (the legacy wire toolset) does not know the architecture kinds.** Keep `archKinds.js` a leaf with no imports. e2e `agent-arrange-110`.
+- **Keep `archKinds.js` a leaf with no imports.** e2e `agent-arrange-110`.
 - **Scene-wide writes ask first.** set_sky, set_light and a `"scene"` path update go through `confirmGate.gateScenewide` / `gateSceneUpdate`; a restore with people present asks the host.
 
 ## Property paths (`src/lib/ai/propPaths/`)

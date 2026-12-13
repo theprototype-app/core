@@ -419,25 +419,11 @@ yourself; env `AGENT_VISION`). A turn makes at most 12 model calls; `--max-steps
 `AGENT_MAX_STEPS`) raises it for slow local models that need more steps. At the cap the reply ends
 with a line saying so, and typing `continue` goes on from there.
 
-### The wire engine
-
-`--engine=wire` skips the browser: a light Node peer (`@roamhq/wrtc` + peerjs, an optional
-dependency) that speaks the peer protocol directly. It can create, move, colour, group and
-delete objects, but it cannot read the full scene, build behaviours or physics, or take
-screenshots, and its catalogs are fixed to this package's version. It also takes the link's
-signaling server and fetches TURN from the deployment's `/api/tp/turn` when it can.
-
-It has no page, so it cannot ask the person: once it has removed 10 objects on one connection
-(deleted, hidden, scaled to nothing or moved far away; what is inside a group counts) the next
-removal is refused whole, and so is clearing the scene. Use the browser engine for those.
-
 ## Flags
 
 | flag | meaning |
 |---|---|
-| `--engine browser\|wire` | browser (default): the real app in headless Chromium; wire: the light Node peer |
 | `--name <display>` | your name in the session (MCP default: from the client) |
-| `--compat` | browser engine against an app older than 1.48 (no `window.tpAgent`): drives the app's debug hooks instead |
 | `--headed` | show the browser window |
 | `--insecure` | accept any TLS certificate (automatic for `localhost` / `127.0.0.1`, and for a theprototype.app dev server port this machine's hosts file points at itself) |
 | `--link-file <file>` | read the session link from a file only you can read (`chmod 600`); or set `TP_AGENT_LINK` |
@@ -445,9 +431,6 @@ removal is refused whole, and so is clearing the scene. Use the browser engine f
 | `--allow-origin <origin>` | open a session on a server other than theprototype.app or this machine (repeatable) |
 | `--share-imports` | share the files the agent imports with the session (default: they stay on this device) |
 | `--no-install` | never download a browser; `TP_AGENT_BROWSER=/path/to/chrome` picks one |
-| `--peer-server host[:port[:insecure]]` \| `public` | wire: signaling server override (default: from the link; `public` = the public PeerJS cloud) |
-| `--turn-url <url>` \| `--no-turn` | wire: TURN credential endpoint (default: from the link) |
-| `--id <id>` | wire: a stable peer id |
 | `--approval-timeout <s>` | repl / smoke: how long to wait to be let in (default 120) |
 | `--max-steps <n>` | repl: model calls per turn (default 12; env `AGENT_MAX_STEPS`); at the cap, type `continue` |
 | `--vision auto\|on\|off` | repl: offer the model the `screenshot` tool (auto, the default: when the endpoint says the model takes images; env `AGENT_VISION`) |
@@ -465,13 +448,11 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 
 ## How it works
 
-- `link.js`: parse a link or id; the page to open; signaling / STUN / TURN for the link's origin.
+- `link.js`: parse a link or id; the page to open.
 - `browserEngine.js`: launch Chromium, open the link with `&agent`, drive `window.tpAgent`
   (`tools`, `exec`, `status`, `systemPrompt`, `waitForEdit`, `screenshot`, `leave`).
 - `mcpServer.js` + `mcpTools.js`: the MCP server: host tools mapped one to one, the four bridge
   tools, list refresh, the not-yet-in-the-session gate, graceful shutdown.
-- `wireEngine.js` + `peerBridge.js` + `turn.js` + `messages.js` + `registry.js` + `tools.js`:
-  the wire engine: the approval dance, the minimal handshake, TURN, the goodbye.
 - `chat.js`: the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
 - `repl.js` + `llmClient.js`: the REPL driver (terminal + app messages, one transcript, SSE).
 
@@ -548,7 +529,7 @@ name. The allow file lists words that are right but not the catalog's, one per l
 ## Tests
 
 ```
-npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the wire engine (no network)
+npm test    # link parsing, tool mapping + the MCP server over a fake engine, chat, REPL vs a stub endpoint, the watch hub (no network)
 ```
 
 End to end (in the app repo, against a dev server): `tests/e2e/agent-mcp.test.cjs`: a real MCP

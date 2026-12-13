@@ -6,14 +6,11 @@
 //   theprototype-agent smoke <link>   a scripted create/move/colour/delete (no LLM)
 //   theprototype-agent watch inbox | file <path>   one JSON line per event of a running bridge (113 row 2)
 // <link> = https://theprototype.app/#F0FD3[&invite=…] or the bare id F0FD3.
-// --engine=browser (default) drives the real app in headless Chromium; --engine=wire is the
-// light Node peer (objects only). The older --mcp/--repl/--smoke --peer <id> forms still work.
-import { readFileSync } from 'node:fs';
+// The agent drives the real app in headless Chromium. The older --mcp/--repl/--smoke --peer <id> forms still work.
 import { parseLink, redactLink, redactText, checkOrigin, readLinkFile } from './link.js';
 import { BrowserEngine } from './browserEngine.js';
-import { WireEngine } from './wireEngine.js';
 
-const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'compat', 'headed', 'insecure', 'no-turn', 'no-install', 'help', 'version', 'share-imports']);
+const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'headed', 'insecure', 'no-install', 'help', 'version', 'share-imports']);
 const MODES = ['mcp', 'serve', 'repl', 'smoke'];
 /** flags that may be given more than once (their value is then an array) */
 const REPEATABLE = new Set(['allow-dir', 'allow-origin']);
@@ -63,72 +60,13 @@ export function modeAndLink(args, io = {}) {
 }
 
 
-/** --peer-server host[:port[:insecure]] | public → an override for endpointsFor (undefined = from the link). */
-export function parseServer(/** @type {Record<string, any>} */ args) {
-	const v = args['peer-server'];
-	if (!v) return undefined;
-	if (v === 'public') return 'public';
-	const [host, port, insecure] = String(v).split(':');
-	return { host, port: Number(port) || 443, secure: insecure !== 'insecure', path: args['peer-path'] || '/peerjs', key: args['peer-key'] || '' };
-}
-
-/** Optional mesh-generation backend config from flags/env (roadmap 11 G8, wire engine). */
-function parseMeshConfig(/** @type {Record<string, any>} */ args) {
-	const kind = args['mesh-kind'] || process.env.AGENT_MESH_KIND;
-	const url = args['mesh-url'] || process.env.AGENT_MESH_URL;
-	if (!kind || !url) return null;
-	/** @type {any} */
-	const cfg = {
-		kind,
-		baseUrl: url,
-		apiKey: args['mesh-key'] || process.env.AGENT_MESH_KEY || '',
-		mode: args['mesh-mode'] || process.env.AGENT_MESH_MODE || 'preview',
-		outputNodeId: args['mesh-output-node'] || process.env.AGENT_MESH_OUTPUT_NODE || ''
-	};
-	const wfPath = args['mesh-workflow'] || process.env.AGENT_MESH_WORKFLOW;
-	if (kind === 'comfyui' && wfPath) {
-		try {
-			cfg.workflowJson = readFileSync(wfPath, 'utf8');
-		} catch (e) {
-			console.error('[agent] could not read --mesh-workflow ' + wfPath + ': ' + /** @type {any} */ (e).message);
-		}
-	}
-	return cfg;
-}
-
-/** The wire engine's PeerBridge for one host. */
-async function makePeerBridge(/** @type {Record<string, any>} */ args, /** @type {string} */ hostId, /** @type {any} */ endpoints, /** @type {string} */ name) {
-	const { PeerBridge } = await import('./peerBridge.js');
-	const bridge = new PeerBridge({
-		agentId: args.id || 'agt' + Math.floor(Math.random() * 90000 + 10000).toString(36),
-		name,
-		hostId,
-		server: endpoints.server,
-		stun: endpoints.stun,
-		turnApi: endpoints.turnApi,
-		approvalTimeout: args['approval-timeout'] ? Number(args['approval-timeout']) * 1000 : 120000,
-		verbose: !!args.verbose
-	});
-	bridge.meshConfig = parseMeshConfig(args);
-	return bridge;
-}
-
 /** One engine for one link. @param {Record<string, any>} args @param {string} link @param {string} name */
 function makeEngine(args, link, name) {
-	if ((args.engine || 'browser') === 'wire') {
-		return new WireEngine({
-			link,
-			server: parseServer(args),
-			turnUrl: args['no-turn'] ? false : args['turn-url'],
-			makeBridge: (hostId, endpoints) => makePeerBridge(args, hostId, endpoints, name)
-		});
-	}
 	return new BrowserEngine({
 		link,
 		name,
 		allowOrigins: listOf(args['allow-origin']),
 		shareImports: !!args['share-imports'],
-		compat: !!args.compat,
 		headless: !args.headed,
 		insecure: args.insecure ? true : undefined,
 		install: !args['no-install'],
@@ -148,7 +86,7 @@ async function runSmoke(/** @type {Record<string, any>} */ args, /** @type {stri
 		process.exit(code);
 	};
 	process.on('SIGINT', () => done(130));
-	console.error('[agent] joining ' + redactLink(link) + ' (' + engine.kind + ' engine)');
+	console.error('[agent] joining ' + redactLink(link) + '');
 	await engine.start();
 	console.error('[agent] waiting for the host to let us in (Approve, or an invite link)…');
 	const t0 = Date.now();
@@ -191,15 +129,10 @@ function usage() {
 			'  --allow-dir <folder>    a folder (besides the working directory) import_file / import_model may read; repeatable',
 			'  --allow-origin <origin> open a session on a server other than theprototype.app or this machine; repeatable',
 			'  --share-imports         share the files the agent imports with the session (default: they stay on this device)',
-			'  --engine browser|wire   browser (default): the real app in headless Chromium — scene, flows, physics, mesh gen;',
-			'                          wire: a light Node peer, objects only (needs @roamhq/wrtc)',
-			'  --name <display>        your name in the session (MCP: taken from the client, e.g. "Claude")',
-			'  --compat                browser engine on an app older than 1.48 (no window.tpAgent)',
+						'  --name <display>        your name in the session (MCP: taken from the client, e.g. "Claude")',
 			'  --headed                show the browser   --insecure  accept any TLS cert (auto on local dev)',
 			'  --no-install            never download a browser (TP_AGENT_BROWSER=<path> picks one)',
-			'  --peer-server h:p[:insecure] | public   wire: signaling override (default: from the link)',
-			'  --turn-url <url> | --no-turn            wire: TURN credentials endpoint (default: from the link)',
-			'  --id <id>               wire: stable peer id   --approval-timeout <s>  (default 120)',
+			'  --approval-timeout <s>  repl / smoke: how long to wait to be let in (default 120)',
 			'  --tools full|compact|basic  full (default): every host tool with its whole text; compact: the claude.ai connector\'s\n' +
 			'                          short family list ({action, <action>: {…}}), full text one what_can_you_do call away;\n' +
 			'                          basic: 16 tools for a small local model (the rest stay callable)',
@@ -236,16 +169,14 @@ async function main() {
 		return process.exit(args.help ? 0 : 2);
 	}
 	if (link) parseLink(link); // a bad link fails here, readably, before anything launches
-	const kind = (args.engine || 'browser') === 'wire' ? 'wire' : 'browser';
-	if (link && kind === 'browser') checkOrigin(parseLink(link), listOf(args['allow-origin']));
-	if (args.engine && !['browser', 'wire'].includes(args.engine)) throw new Error('--engine is browser or wire');
+	if (link) checkOrigin(parseLink(link), listOf(args['allow-origin']));
 
 	if (mode === 'mcp' || mode === 'serve') {
 		(await import('./toolProfile.js')).parseProfile(args.tools); // a bad --tools fails here, readably
 		const m = await import('./mcpServer.js');
 		const wantCatalog = mode === 'serve' ? !args['no-static-tools'] : !!args['static-tools'];
-		const staticTools = kind === 'wire' ? (await import('./tools.js')).TOOL_SCHEMAS : wantCatalog ? m.catalogHostTools() : undefined;
-		const deps = { kind, link, staticTools, tools: (await import('./toolProfile.js')).parseProfile(args.tools), makeEngine: (/** @type {string} */ l, /** @type {any} */ name) => makeEngine(args, l, name) };
+		const staticTools = wantCatalog ? m.catalogHostTools() : undefined;
+		const deps = { link, staticTools, tools: (await import('./toolProfile.js')).parseProfile(args.tools), makeEngine: (/** @type {string} */ l, /** @type {any} */ name) => makeEngine(args, l, name) };
 		if (mode === 'serve') {
 			const { runHttp } = await import('./httpServer.js');
 			await runHttp(args, deps);

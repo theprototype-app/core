@@ -80,9 +80,8 @@ export function catalogHostTools() {
 /**
  * The server, engine-agnostic (tests drive it with a fake engine over an in-memory transport).
  * @param {Object} opts
- * @param {'browser'|'wire'} opts.kind
  * @param {(link: string) => any} opts.createEngine
- * @param {any[]} [opts.staticTools] host tools known before connecting (the wire engine's catalog)
+ * @param {any[]} [opts.staticTools] host tools known before connecting (the catalog)
  * @param {number} [opts.pollMs] how often to re-read the host's tool list (default 5000)
  * @param {number} [opts.connectWaitMs]
  * @param {ImageSpool | null} [opts.spool] where chat images are written (null = no temp files)
@@ -97,7 +96,7 @@ export function catalogHostTools() {
  */
 export function createBridgeServer(opts) {
 	const log = (/** @type {string} */ m) => (opts.log || (() => {}))(redactText(m));
-	const builtins = [...bridgeTools(opts.kind), ...(opts.kind === 'browser' ? chatTools() : [])];
+	const builtins = [...bridgeTools(), ...chatTools()];
 	const spool = opts.spool === undefined ? new ImageSpool() : opts.spool;
 	const pathPolicy = createPathPolicy({ allowDirs: opts.allowDirs, spoolRoot: spool?.root ?? null });
 	const reserved = builtins.map((t) => t.name);
@@ -156,7 +155,7 @@ export function createBridgeServer(opts) {
 				.then((w) => w.startWatchHub({ engine: () => engine, label: opts.watch === true ? '' : String(opts.watch), log }))
 				.catch((/** @type {any} */ e) => (log('watch is off: ' + e.message), null))
 		: null;
-	const engineReady = () => !!engine && (engine.kind === 'wire' ? !!engine.bridge : engine.state === 'ready');
+	const engineReady = () => !!engine && engine.state === 'ready';
 
 	/** Re-read the host's tools; tell the client when the list it sees changed. */
 	/** the tool-list signature the page was last told (setListing) */
@@ -189,7 +188,7 @@ export function createBridgeServer(opts) {
 			await engine.call('setListing', { profile, tools: listing().map((/** @type {any} */ t) => t.name) }).catch(() => {});
 		}
 		// 67: a person used a panel (or typed) while nobody waits — a notification says so, once per new backlog
-		if (engine.kind === 'browser') await nudgeWaiting().catch(() => {});
+		await nudgeWaiting().catch(() => {});
 		// a join (or a role change that comes with it) can change what the host offers
 		const j = await engine.joined().catch(() => false);
 		if (j !== wasJoined) {
@@ -244,7 +243,7 @@ export function createBridgeServer(opts) {
 	/** @param {string} link */
 	async function connect(link) {
 		const parsed = parseLink(link); // throws a readable error on a bad link
-		if (opts.kind === 'browser') checkOrigin(parsed, opts.allowOrigins); // A2: before the engine that is up now is closed
+		checkOrigin(parsed, opts.allowOrigins); // A2: before the engine that is up now is closed
 		if (sameSession(link)) return starting;
 		if (engine) {
 			const old = engine;
@@ -391,7 +390,7 @@ export function createBridgeServer(opts) {
 				if (!r?.ok) return textResult(r, true);
 				return textResult({ ...(await statusInfo()), identity: r });
 			}
-			if (name === 'status' || (name === 'get_status' && opts.kind === 'wire')) return textResult(await statusInfo());
+			if (name === 'status') return textResult(await statusInfo());
 			if (!engine) return textResult({ error: 'not connected — join first', note: 'call connect with the session link first' }, true);
 			if (name === 'screenshot' && reserved.includes('screenshot')) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
@@ -551,7 +550,7 @@ export function nameFromClient(info) {
 /**
  * stdio entry point.
  * @param {Record<string, any>} args parsed CLI flags
- * @param {{ kind: 'browser'|'wire', link: string | null, makeEngine: (link: string, name: string) => any, staticTools?: any[], tools?: 'full'|'compact' }} deps
+ * @param {{ link: string | null, makeEngine: (link: string, name: string) => any, staticTools?: any[], tools?: 'full'|'compact' }} deps
  */
 export async function runMcp(args, deps) {
 	// stdout is the protocol: anything a dependency prints goes to stderr instead
@@ -560,7 +559,6 @@ export async function runMcp(args, deps) {
 	const log = (/** @type {string} */ m) => console.error('[agent] ' + redactText(m));
 	let name = args.name || null;
 	const bridge = createBridgeServer({
-		kind: deps.kind,
 		staticTools: deps.staticTools,
 		allowDirs: listArg(args['allow-dir']),
 		allowOrigins: listArg(args['allow-origin']),
@@ -576,7 +574,7 @@ export async function runMcp(args, deps) {
 		if (exiting) return;
 		exiting = true;
 		log('leaving the session (' + why + ')');
-		if (bridge.tally.stats().calls) console.error('[agent] ' + bridge.tally.line(name || deps.kind));
+		if (bridge.tally.stats().calls) console.error('[agent] ' + bridge.tally.line(name || 'agent'));
 		await bridge.shutdown();
 		process.exit(0);
 	};
@@ -589,6 +587,6 @@ export async function runMcp(args, deps) {
 	};
 	bridge.server.onclose = () => exit('transport closed');
 	await bridge.server.connect(new StdioServerTransport());
-	log('MCP stdio server ready (' + deps.kind + ' engine' + (deps.link ? ', joining as soon as the client initializes' : ', call connect to join a session') + ')');
+	log('MCP stdio server ready (' + (deps.link ? 'joining as soon as the client initializes' : 'call connect to join a session') + ')');
 	return bridge;
 }

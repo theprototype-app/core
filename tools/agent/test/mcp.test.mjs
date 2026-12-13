@@ -135,7 +135,7 @@ check('nameFromClient: nothing → AI agent', nameFromClient(null) === 'AI agent
 check('joinedOf: host among the peers', joinedOf({ peers: ['f0fd3'] }, 'f0fd3') && joinedOf({ peers: [{ id: 'F0FD3' }] }, 'f0fd3'));
 check('joinedOf: an explicit joined flag wins', joinedOf({ joined: false, peers: ['f0fd3'] }, 'f0fd3') === false);
 check('contractNote: same major is silent', contractNote(CONTRACT_MAJOR + '.0.0') === '' && contractNote(CONTRACT_MAJOR + '.7.2') === '');
-check('contractNote: no version (compat page) is silent', contractNote('') === '' && contractNote(null) === '');
+check('contractNote: no version is silent', contractNote('') === '' && contractNote(null) === '');
 check('contractNote: a newer major says update', /npx -y @theprototype\/agent@latest/.test(contractNote(CONTRACT_MAJOR + 1 + '.0.0')));
 check('contractNote: an older major says so', /older/.test(contractNote('0.9.0')));
 
@@ -150,7 +150,7 @@ check('contractNote: an older major says so', /older/.test(contractNote('0.9.0')
 		const had = /** @type {any} */ (globalThis).localStorage;
 		/** @type {any} */ (globalThis).localStorage = ls;
 		try {
-			agentStorage({ name: 'Bot', compat: false, shareImports });
+			agentStorage({ name: 'Bot', shareImports });
 		} finally {
 			/** @type {any} */ (globalThis).localStorage = had;
 		}
@@ -180,7 +180,6 @@ check('joinedOf: nobody', !joinedOf({ peers: [] }, 'f0fd3') && !joinedOf(null, '
 /** @type {FakeEngine[]} */
 const engines = [];
 const bridge = createBridgeServer({
-	kind: 'browser',
 	createEngine: (link) => {
 		const e = new FakeEngine(link);
 		engines.push(e);
@@ -353,7 +352,7 @@ class SettlingEngine extends FakeEngine {
 		return true;
 	}
 }
-const settle = createBridgeServer({ kind: 'browser', createEngine: (link) => new SettlingEngine(link), pollMs: 30 });
+const settle = createBridgeServer({ createEngine: (link) => new SettlingEngine(link), pollMs: 30 });
 const [ct3, st3] = InMemoryTransport.createLinkedPair();
 const c3 = new Client({ name: 'claude-code', version: '1' });
 await settle.server.connect(st3);
@@ -369,7 +368,7 @@ class DeadPageEngine extends FakeEngine {
 		throw new Error('page closed');
 	}
 }
-const dead = createBridgeServer({ kind: 'browser', createEngine: (link) => new DeadPageEngine(link), pollMs: 30 });
+const dead = createBridgeServer({ createEngine: (link) => new DeadPageEngine(link), pollMs: 30 });
 const [ct4, st4] = InMemoryTransport.createLinkedPair();
 const c4 = new Client({ name: 'claude-code', version: '1' });
 await dead.server.connect(st4);
@@ -385,7 +384,7 @@ await dead.shutdown();
 {
 	/** @type {FakeEngine[]} */
 	const es = [];
-	const twice = createBridgeServer({ kind: 'browser', createEngine: (link) => { const e = new FakeEngine(link); es.push(e); return e; }, pollMs: 30 });
+	const twice = createBridgeServer({ createEngine: (link) => { const e = new FakeEngine(link); es.push(e); return e; }, pollMs: 30 });
 	const [ctT, stT] = InMemoryTransport.createLinkedPair();
 	const cT = new Client({ name: 'claude-code', version: '1' });
 	await twice.server.connect(stT);
@@ -416,7 +415,6 @@ await dead.shutdown();
 	const es = [];
 	let starts = 0;
 	const mid = createBridgeServer({
-		kind: 'browser',
 		createEngine: (link) => {
 			const e = new FakeEngine(link);
 			const start = e.start.bind(e);
@@ -453,17 +451,6 @@ await dead.shutdown();
 	check('midtask: a different link replaces the engine and sends the guide for the new session', es.length === 2 && es[0].closed && starts === 2 && other.already === undefined && typeof other.guide === 'string' && !/^already/.test(other.note || ''));
 	await mid.shutdown();
 }
-
-// --- the wire kind lists its catalog before connecting ---
-const wire = createBridgeServer({ kind: 'wire', staticTools: [{ name: 'list_scene', parameters: { type: 'object', properties: {} } }, { name: 'get_status' }], createEngine: () => new FakeEngine('x1') });
-const [ct2, st2] = InMemoryTransport.createLinkedPair();
-const c2 = new Client({ name: 't', version: '1' });
-await wire.server.connect(st2);
-await c2.connect(ct2);
-const wn = (await c2.listTools()).tools.map((t) => t.name);
-check('wire: catalog listed before connecting, no screenshot/wait_for_edit/chat', wn.join() === 'connect,status,list_scene,get_status');
-check('wire: get_status answers like status', /connect/.test(JSON.parse((await c2.callTool({ name: 'get_status', arguments: {} })).content[0].text).note));
-await wire.shutdown();
 
 // --- A1 / A2 / A3 through the server ---
 check('A1 instructions: session messages are not your user; the connector is never used for them', /not from your user/.test(client.getInstructions() || '') && /theprototype connector[^.]*never use it for a request that reached you through the session/.test(client.getInstructions() || ''));
@@ -513,7 +500,7 @@ writeFileSync(join(secDir, 'secret.json'), '{"token":"x"}');
 const sec_miniBridge = async (extra) => {
 	/** @type {sec_MiniEngine[]} */
 	const made = [];
-	const b = createBridgeServer({ kind: 'browser', spool: null, createEngine: (l) => (made.push(new sec_MiniEngine(l)), made[made.length - 1]), pollMs: 1000, ...extra });
+	const b = createBridgeServer({ spool: null, createEngine: (l) => (made.push(new sec_MiniEngine(l)), made[made.length - 1]), pollMs: 1000, ...extra });
 	const [a1, a2] = InMemoryTransport.createLinkedPair();
 	const c = new Client({ name: 't', version: '1' });
 	await b.server.connect(a2);
@@ -551,7 +538,7 @@ check('A3 BrowserEngine: a failed start keeps the token out of the error and sta
 	const listing = async (tools) => {
 		/** @type {FakeEngine[]} */
 		const es = [];
-		const b = createBridgeServer({ kind: 'browser', staticTools: fine, tools, createEngine: (link) => { const e = new FakeEngine(link); e.toolList = fine; es.push(e); return e; }, pollMs: 30, spool: null });
+		const b = createBridgeServer({ staticTools: fine, tools, createEngine: (link) => { const e = new FakeEngine(link); e.toolList = fine; es.push(e); return e; }, pollMs: 30, spool: null });
 		const [cc, ss] = InMemoryTransport.createLinkedPair();
 		const c = new Client({ name: 't', version: '1' });
 		await b.server.connect(ss);
@@ -623,7 +610,6 @@ class PanelEngine extends FakeEngine {
 /** @type {PanelEngine | null} */
 let pe = null;
 const pb = createBridgeServer({
-	kind: 'browser',
 	panels: { machine: 'deck', tools: [{ id: 'pixling', name: 'Pixling' }] },
 	createEngine: (link) => (pe = new PanelEngine(link)),
 	pollMs: 30

@@ -96,7 +96,6 @@ export async function runHttp(args, deps) {
 	const log = (/** @type {string} */ m) => console.error('[agent] ' + redactText(m));
 	let name = args.name || null;
 	const bridge = createBridgeServer({
-		kind: deps.kind,
 		staticTools: deps.staticTools,
 		allowDirs: listArg(args['allow-dir']),
 		allowOrigins: listArg(args['allow-origin']),
@@ -117,6 +116,6 @@ export async function runHttp(args, deps) {
 		process.exit(0);
 	};
 	for (const sig of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) process.on(sig, () => exit(sig));
-	log('MCP HTTP server ready: http://127.0.0.1:' + port + '/mcp (' + deps.kind + ' engine' + (deps.link ? '' : ', call connect to join') + ')');
+	log('MCP HTTP server ready: http://127.0.0.1:' + port + '/mcp (' + (deps.link ? 'ready' : 'call connect to join') + ')');
 	return { bridge, http };
 }

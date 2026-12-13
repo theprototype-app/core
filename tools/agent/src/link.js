@@ -1,7 +1,6 @@
 // Session links (roadmap 55 A3). An agent is handed what a person is handed: a link like
 // `https://theprototype.app/#F0FD3&agent&invite=…` — or just the id `F0FD3`. This module turns
-// either into the three things a bridge needs: the page to open (browser engine), the
-// signaling server and the TURN endpoint (wire engine). Pure: no network, no peerjs.
+// either into the page the browser engine opens. Pure: no network, no peerjs.
 //
 // Hash grammar (the app's, see core src/lib/peerServer.js parseInviteHash + 55-invite):
 //   #<peerId>[&agent][&invite=<token>][&<key>[=<value>]…][~srv=<host[:port][/path]|public>]
@@ -10,13 +9,9 @@
 // edit), so nothing here logs it: `redactLink` is what goes to stderr and into `status`.
 import { readFileSync, statSync } from 'node:fs';
 
-/** Where theprototype.app's own sessions signal (test flight 2, T3): never the public cloud. */
+/** theprototype.app's own deployment. */
 export const PRODUCTION = Object.freeze({
-	origin: 'https://theprototype.app',
-	signaling: Object.freeze({ host: 'peerjs.theprototype.app', port: 443, path: '/peerjs', secure: true }),
-	stun: Object.freeze(['stun:peerjs.theprototype.app:3478']),
-	// PocketBase mints short-lived coturn credentials (cloud pb/pb_hooks/turn.pb.js, roadmap 36 B15)
-	turnApi: 'https://pb.theprototype.app/api/tp/turn'
+	origin: 'https://theprototype.app'
 });
 
 /** Hostnames that ARE theprototype.app's deployment (production, Pages previews, deployment ids). */
@@ -110,17 +105,13 @@ function decodeSafe(s) {
 
 /**
  * The page the browser engine opens: the link's own page with `&agent` (installs the app's
- * `window.tpAgent`, 55 A2) and the invite carried through. `compat` drops both — an app older
- * than 1.48 would read `id&agent` as the peer id and dial nobody.
- * @param {ReturnType<typeof parseLink>} link @param {{ compat?: boolean }} [opts]
+ * `window.tpAgent`, 55 A2) and the invite carried through.
+ * @param {ReturnType<typeof parseLink>} link
  */
-export function pageUrl(link, opts = {}) {
-	let hash = link.peerId;
-	if (!opts.compat) {
-		hash += '&agent';
-		if (link.invite) hash += '&invite=' + link.invite;
-		for (const e of link.extra) hash += '&' + e;
-	}
+export function pageUrl(link) {
+	let hash = link.peerId + '&agent';
+	if (link.invite) hash += '&invite=' + link.invite;
+	for (const e of link.extra) hash += '&' + e;
 	if (link.srv) hash += '~srv=' + link.srv;
 	return link.origin + (link.path || '/') + '#' + hash;
 }
@@ -129,53 +120,6 @@ export function pageUrl(link, opts = {}) {
 export function redactLink(link) {
 	if (typeof link === 'string') return redactText(link);
 	return redactLink(pageUrl(link)).replace('&agent', link.agent ? '&agent' : '');
-}
-
-/** Decode a `~srv=` value the way the app does (peerServer.js decodeInviteServer). @param {string} srv */
-export function decodeSrv(srv) {
-	if (!srv) return null;
-	if (srv === 'public') return { public: true };
-	const raw = decodeSafe(srv);
-	const m = /^([^:/]+)(?::(\d+))?(\/.*)?$/.exec(raw);
-	if (!m) return null;
-	return { host: m[1], port: Number(m[2]) || 443, path: m[3] || '/peerjs', secure: true };
-}
-
-/**
- * Signaling + ICE for the wire engine, from the link (T3/T4). Order: an explicit
- * `--peer-server` (the caller passes it as `override`) > the link's `~srv=` > the
- * deployment the link is on. A link on a host we do not know still gets production
- * signaling — that is what a default build of the app uses — flagged `guessed`.
- * `server: null` means the public PeerJS cloud, and only ever when asked for.
- * @param {ReturnType<typeof parseLink>} link
- * @param {{ override?: any, turnUrl?: string | false }} [opts]
- * @returns {{ server: any, stun: string[], turnApi: string | null, source: string, guessed: boolean }}
- */
-export function endpointsFor(link, opts = {}) {
-	const turnFlag = opts.turnUrl;
-	const turn = (/** @type {string | null} */ dflt) => (turnFlag === false ? null : turnFlag || dflt);
-	if (opts.override !== undefined) {
-		if (opts.override === 'public' || opts.override?.public) return { server: null, stun: [], turnApi: turn(null), source: 'flag:public', guessed: false };
-		return { server: opts.override, stun: [], turnApi: turn(null), source: 'flag', guessed: false };
-	}
-	const srv = link.srv ? decodeSrv(link.srv) : null;
-	if (srv?.public) return { server: null, stun: [], turnApi: turn(null), source: 'link:public', guessed: false };
-	if (srv) {
-		const prod = isProductionHost(srv.host) || srv.host === PRODUCTION.signaling.host;
-		return { server: srv, stun: prod ? [...PRODUCTION.stun] : [], turnApi: turn(prod ? PRODUCTION.turnApi : null), source: 'link:srv', guessed: false };
-	}
-	let host = '';
-	try {
-		host = new URL(link.origin).hostname;
-	} catch {}
-	const known = isProductionHost(host);
-	return {
-		server: { ...PRODUCTION.signaling },
-		stun: [...PRODUCTION.stun],
-		turnApi: turn(PRODUCTION.turnApi),
-		source: known ? 'origin' : 'default',
-		guessed: !known
-	};
 }
 
 /** A hostname that IS this machine (no name lookup). @param {string} hostname */

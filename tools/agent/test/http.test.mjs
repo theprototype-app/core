@@ -17,7 +17,7 @@ const check = (name, cond) => {
 const catalog = catalogHostTools();
 check('the catalog has the host tools, not the connector-only ones', catalog.some((t) => t.name === 'create_objects') && !catalog.some((t) => t.name === 'join_session' || t.name === 'where_are_users'));
 
-const bridge = createBridgeServer({ kind: 'browser', staticTools: catalog, createEngine: () => { throw new Error('no engine in this test'); } });
+const bridge = createBridgeServer({ staticTools: catalog, createEngine: () => { throw new Error('no engine in this test'); } });
 const http = await listenHttp(bridge, 0);
 const port = http.address().port;
 const url = new URL(`http://127.0.0.1:${port}/mcp`);

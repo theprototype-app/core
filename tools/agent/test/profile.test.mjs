@@ -114,7 +114,7 @@ class Engine extends EventEmitter {
 async function open(opts, connect = true) {
 	/** @type {Engine[]} */
 	const made = [];
-	const b = createBridgeServer({ kind: 'browser', spool: null, pollMs: 1000, createEngine: (l) => (made.push(new Engine(l)), made[made.length - 1]), ...opts });
+	const b = createBridgeServer({ spool: null, pollMs: 1000, createEngine: (l) => (made.push(new Engine(l)), made[made.length - 1]), ...opts });
 	const [ct, st] = InMemoryTransport.createLinkedPair();
 	const client = new Client({ name: 'qwen', version: '1' });
 	await b.server.connect(st);

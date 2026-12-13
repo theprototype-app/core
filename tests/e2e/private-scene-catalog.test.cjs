@@ -249,6 +249,9 @@ h.run(async () => {
 	await B.page.evaluate(() => window.__tp.test.v1.nodesHandler.createFlowNode({ id: 'cf1', type: 'script', position: { x: 0, y: 0 }, data: { type: 'script', code: '/* CFMARK99 */' } }));
 	await rawSend(A, B.id, { type: 'getnodes', sender: A.id });
 	await h.eventually(async () => hits(await log(A, '__in'), ['CFMARK99']), (x) => (x.CFMARK99 ?? []).includes('nodes'), 'counterfactual: a code node B holds openly IS answered on getnodes, and the tap sees it');
+	const outCf = await logLen(B, '__out');
+	await B.page.evaluate(() => window.__tp.test.v1.nodesHandler.shareNodeLibrary());
+	await h.eventually(async () => hits(await log(B, '__out', outCf), ['CFMARK99']), (x) => (x.CFMARK99 ?? []).includes('nodes'), 'counterfactual: a library share in the shared room IS delivered (the twin of R9c)');
 	h.check(Object.keys(hits(await log(A, '__in'), [M_CODE, M_NAME, SCENE])).length === 0, 'premise: nothing of the saved scene has reached A before the open');
 
 	// --- 2. B opens the scene privately
@@ -323,6 +326,18 @@ h.run(async () => {
 	const h7 = hits(await log(A, '__in', in3), WORDS2);
 	h.check(Object.keys(h7).length === 0, `R9: none of it arrived at A (got: ${JSON.stringify(h7)})`);
 	h.check(!(await holds(A, M_CODE)) && !(await holds(A, 'ZQEDIT7731')), 'R9b: A\'s graphs do not hold the node at the end');
+
+	// --- 5b. a library node joins the private scene (what a palette import or the AI's library id does):
+	// the share of graphs and library that follows goes to nobody. Its twin is in section 1, in the shared room.
+	const out5b = await logLen(B, '__out');
+	const in5b = await logLen(A, '__in');
+	await B.page.evaluate(() => window.__tp.test.v1.nodesHandler.shareNodeLibrary());
+	await B.page.waitForTimeout(2500);
+	const lib = await log(B, '__out', out5b);
+	const h9c = hits(lib, [M_CODE, M_NAME, 'ZQEDIT7731']);
+	h.check(Object.keys(h9c).length === 0 && !lib.some((e) => e.type === 'nodes'), `R9c LIBRARY: a library share while private sends no graphs (sent: ${JSON.stringify(h9c)}, types ${JSON.stringify(types(lib))})`);
+	const h9d = hits(await log(A, '__in', in5b), [M_CODE, M_NAME, 'ZQEDIT7731']);
+	h.check(Object.keys(h9d).length === 0, `R9d LIBRARY: and none arrive at A (got: ${JSON.stringify(h9d)})`);
 
 	// --- 6. B leaves the private scene WITHOUT sharing it (the record is cleared by hand, as private-scene does)
 	await B.page.evaluate(() => window.__tp.test.v1.levels.currentLevel.set(null));

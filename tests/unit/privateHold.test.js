@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { peers } from '../../src/stores/appStore.js';
 import { agentLog, publishAgentEntry, sendAgentLogTo, shareHeldAgentLines } from '../../src/lib/agentLog.js';
-import { setPrivateSceneProbe, isAgentLineHeld, takeHeldAgentLines } from '../../src/lib/privateHold.js';
+import { beginPrivateOpen, privateOpenInFlight, privateSceneNow, setPrivateSceneProbe, isAgentLineHeld, takeHeldAgentLines } from '../../src/lib/privateHold.js';
 
 const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
 const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
@@ -44,10 +44,10 @@ describe('the AI activity line is held while a scene is open privately', () => {
 	});
 	test('withholdFrom refuses a held type for every peer while private', () => {
 		const body = peerSrc.slice(peerSrc.indexOf('\twithholdFrom(peerId, payload) {'));
-		const at = body.indexOf('if (HELD_WHILE_PRIVATE.has(payload?.type) && amPrivate()) return true;');
+		const at = body.indexOf('if (HELD_WHILE_PRIVATE.has(payload?.type) && holdsPrivate()) return true;');
 		expect(at).toBeGreaterThan(0);
 		// right beside the room-scoped rule, before any per-peer reasoning: the answer does not depend on who asks
-		const room = body.indexOf('if (roomScoped && amPrivate()) return true;');
+		const room = body.indexOf('if (roomScoped && holdsPrivate()) return true;');
 		expect(room).toBeGreaterThan(0);
 		expect(at - room).toBeGreaterThan(0);
 		expect(at - room).toBeLessThan(80);
@@ -87,5 +87,48 @@ describe('AI activity lines written in a privately opened scene', () => {
 		expect(shareHeldAgentLines('S')).toBe(1);
 		expect(sent.map((m) => [m.type, m.entries.map((/** @type {any} */ e) => e.id)])).toEqual([['agentlog', ['me:2']]]);
 		expect(isAgentLineHeld('me:3')).toBe(true);
+	});
+});
+
+// A private open holds from before its content loads: the mark is up while the load runs and gone
+// when it ends either way. Counterfactual: without the mark the gates read the record alone, which
+// says private only after the load.
+describe('a private open in flight', () => {
+	const levelsSrc = readFileSync(new URL('../../src/lib/levels.js', import.meta.url), 'utf8');
+	test('the mark names the scene until it is ended, and nests', () => {
+		expect(privateOpenInFlight()).toBe(false);
+		expect(privateSceneNow()).toBe(null);
+		const endA = beginPrivateOpen('A');
+		const endB = beginPrivateOpen('B');
+		expect(privateOpenInFlight()).toBe(true);
+		expect(privateSceneNow()).toBe('A');
+		endA();
+		endA();
+		expect(privateSceneNow()).toBe('B');
+		endB();
+		expect(privateOpenInFlight()).toBe(false);
+		expect(privateSceneNow()).toBe(null);
+	});
+	test('an AI line written while the open is in flight is held with that scene', () => {
+		fakePeer();
+		const end = beginPrivateOpen('S');
+		publishAgentEntry(line('early'));
+		end();
+		expect(isAgentLineHeld('early')).toBe(true);
+		expect(takeHeldAgentLines('S')).toEqual(['early']);
+	});
+	test('the open sets the mark before the scene is applied and ends it in finally', () => {
+		const body = levelsSrc.slice(levelsSrc.indexOf('export async function travelToLevel('));
+		const begin = body.indexOf('endPrivateOpen = beginPrivateOpen(');
+		const apply = body.indexOf('await applySession(payload');
+		expect(begin).toBeGreaterThan(0);
+		expect(begin).toBeLessThan(apply);
+		const fin = body.slice(body.indexOf('} finally {'));
+		expect(fin.indexOf('endPrivateOpen?.();')).toBeGreaterThan(0);
+		expect(fin.indexOf('endPrivateOpen?.();')).toBeLessThan(200);
+	});
+	test('the content gates ask the mark too', () => {
+		expect(scenesSrc).toContain('return holdsPrivate() || isPeerPrivate(peerId);');
+		expect(scenesSrc).toContain('return amPrivate() || privateOpenInFlight();');
 	});
 });

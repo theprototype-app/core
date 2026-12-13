@@ -82,7 +82,7 @@ import { applyRemotePlayMode, dropPeerPlayMode, sendPlayModeState, peerPlayModes
 import { applyRemoteLookState, dropPeerLook, sendLookState } from '$lib/lookPresence';
 import { applyRemoteFilmPose, dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
 // P2b: which SCENE each peer is standing in — the gamePresence shape exactly
-import { applyRemotePeerScene, dropPeerScene, sendMySceneState, peerScenes, myScene, mySceneWire, amPrivate, HELD_WHILE_PRIVATE, privacySplit, elsewhereThan, sceneOfPeer, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown, myRoomLabel, roomLabelOf } from '$lib/peerScenes';
+import { applyRemotePeerScene, dropPeerScene, sendMySceneState, peerScenes, myScene, mySceneWire, amPrivate, holdsPrivate, HELD_WHILE_PRIVATE, privacySplit, elsewhereThan, sceneOfPeer, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown, myRoomLabel, roomLabelOf } from '$lib/peerScenes';
 // 21-G2: the project manifest — a latest-wins singleton like environment/scenephysics
 import { applyRemoteManifest, sendProjectManifest } from '$lib/projectManifest';
 // 21-G4: PEER-OWNED variables. The same three obligations as the mode above (dispatch,
@@ -3897,8 +3897,8 @@ export class PeerConnection {
 	withholdFrom(peerId, payload) {
 		const roomScoped = ROOM_SCOPED.has(payload?.type);
 		const gated = STREAM_TYPES.has(payload?.type) || roomScoped;
-		if (roomScoped && amPrivate()) return true;
-		if (HELD_WHILE_PRIVATE.has(payload?.type) && amPrivate()) return true;
+		if (roomScoped && holdsPrivate()) return true;
+		if (HELD_WHILE_PRIVATE.has(payload?.type) && holdsPrivate()) return true;
 		// R22 round 36 (rooms): THE HOST, because the unnamed world is a room with an
 		// identity now and only the host's row can say which. `null` is a real answer here
 		// (we are hosting, so the unnamed room is OURS) — it is OMITTING the argument that

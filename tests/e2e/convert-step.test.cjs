@@ -167,7 +167,11 @@ h.run(async () => {
 		h.check(vO.n5 === 5 && vO.n2 === 2, '6. its own nodes run (n5, n2)');
 		console.log('   the older build reads from the instances: ' + show(vO));
 		const back = await O.page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('convert-step', { thumbnail: false }));
-		h.check(instOf(back) === instOf(newSave), '6. saved by the older build, the instances come back whole');
+		// what the older build writes back: the pin and the settings survive; it does not know the bare
+		// convertedFrom mark of an instance nor the nodeLibrary key (reported, not gated: no compat guard in 2.0)
+		const pinOf = (p) => JSON.stringify(p.graphs.scene.nodes.filter((n) => IDS.includes(n.id)).map((n) => [n.id, n.type, n.data.use, n.data.hash, n.data.params, n.data.values, n.data.sockets]));
+		h.check(pinOf(back) === pinOf(newSave), '6. saved by the older build, each instance keeps its pin, params, values and sockets');
+		console.log('   convertedFrom kept by the older build: ' + back.graphs.scene.nodes.filter((n) => IDS.includes(n.id) && n.data.convertedFrom).length + ' of ' + IDS.length);
 		console.log('   nodeLibrary kept by the older build: ' + (back.nodeLibrary ? Object.keys(back.nodeLibrary).length + ' modules' : 'no (it does not know the key)'));
 		h.check(h.pageErrors(O).length === 0, '6. no page errors on the older build: ' + h.pageErrors(O).slice(0, 2).join(' | '));
 	}

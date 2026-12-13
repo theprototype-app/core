@@ -72,9 +72,12 @@ h.run(async () => {
 	h.check((await P.evaluate(() => window.__cmSeen.length)) === 0, 'the chevron never showed while loading');
 	// its items are in the app menu and work
 	await P.waitForTimeout(1500);
-	await P.locator('#logo-menu').click({ timeout: 8000 });
-	await P.waitForTimeout(800);
-	if (!(await P.locator('#open-command-palette').count())) { await P.locator('#logo-menu').click(); await P.waitForTimeout(800); }
+	// a click right after the reload can land before the menu listens, and a second click can close it again:
+	// click only while it is closed, until the rows are there
+	for (let i = 0; i < 8 && !(await P.locator('#open-command-palette').count()); i++) {
+		await P.locator('#logo-menu').click({ timeout: 8000 });
+		await P.waitForTimeout(800);
+	}
 	const row = P.locator('#open-connect-toasts');
 	h.check(await row.count() === 1, 'the app menu carries the items ' + JSON.stringify(await P.evaluate(() => ({ rows: document.querySelectorAll('.side-row').length, logo: !!document.querySelector('#logo-menu'), open: document.querySelector('#logo-menu')?.className.includes('logo-open'), st: JSON.stringify(window.__tpSlots ?? null) }))));
 	if (await row.count()) {

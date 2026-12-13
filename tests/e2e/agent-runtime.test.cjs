@@ -141,7 +141,9 @@ h.run(async () => {
 		await setV(gateSel, 9);
 		const hostV = await A.page.evaluate((nid) => Object.values(window.__tp.test.v1.nodesHandler ? (() => { let all; window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))(); return all; })() : {}).flatMap((g) => g.nodes).find((n) => n.id === nid)?.v, gateClick);
 		h.check(hostV === 9, 'premise: the host graph holds the node with v 9 (' + hostV + ')');
-		// the agent reads its own tab: the host's change reaches it with the graph sync (a few seconds)
+		// the agent reads its own tab. A store write sends nothing by itself, and the 10 s hash sync lets the peer with the
+		// higher id pull (equal counts), which half the time is the HOST taking the agent's copy back: send the graphs
+		await A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); for (const id of Object.keys(p?.connections ?? {})) window.__tp.test.v1.nodesHandler.sendNodes(id); });
 		await h.eventually(async () => json(await call(B.client, 'inspect_runtime', { node: gateSel })), (r) => /made with a newer version/.test(JSON.stringify(r?.node ?? null)), '2. a versioned type (Object Selector, v 9) carries the note in inspect_runtime', 60000);
 		const newer = json(await call(B.client, 'inspect_runtime', { node: gateClick }));
 		h.check(/made with a newer version/.test(JSON.stringify(newer)), '2. and so does a type with no upgrade steps of its own (On Click, v 9): ' + short(newer.node));

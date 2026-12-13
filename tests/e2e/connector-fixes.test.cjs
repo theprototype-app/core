@@ -73,6 +73,17 @@ h.run(async () => {
 	h.check(/No tool "import_model" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_model,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
 	const badArgs = await call('set_material', { objects: 'not-a-list' });
 	h.check(badArgs?.error?.code === 'invalid_args' && badArgs.error.message.includes('what_can_you_do {"tool": "set_material"}'), `an argument refusal names the help call (${badArgs?.error?.message?.slice(0, 160)})`);
+	// 2.0 arg-coerce (TEST-21): a list written as the JSON text that spells it is read as the list; other text is refused as before
+	const asText = await call('create_objects', { objects: JSON.stringify([{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'JsonText20', position: '[6, 0.5, 6]' }]) });
+	h.check(asText?.type === 'result' && !!asText.result?.created?.[0]?.uuid, `create_objects with objects as JSON text makes the box (${JSON.stringify(asText).slice(0, 200)})`);
+	h.check(['objects: JSON text -> array', 'objects[0].position: JSON text -> array'].every((c) => (asText?.result?.coerced ?? []).includes(c)), `and the answer names both readings (${JSON.stringify(asText?.result?.coerced)})`);
+	const textRow = (await call('list_scene', { name: 'JsonText20' }, 'read'))?.result?.objects?.[0];
+	h.check(textRow?.position?.join() === '6,0.5,6', `the box stands where the text said (${JSON.stringify(textRow?.position)})`);
+	const cutText = await call('create_objects', { objects: '[{"kind":"primitive","primitive":"Box","name":"CutText20"' });
+	h.check(cutText?.error?.code === 'invalid_args' && /args\.objects: expected array, got string/.test(cutText.error.message), `text that is not JSON is refused in the same words (${cutText?.error?.message?.slice(0, 120)})`);
+	const otherKind = await call('create_objects', { objects: '{"kind":"primitive","primitive":"Box","name":"CutText20"}' });
+	h.check(otherKind?.error?.code === 'invalid_args' && /args\.objects: expected array, got string/.test(otherKind.error.message), `an object's text where a list belongs is refused too (${otherKind?.error?.message?.slice(0, 120)})`);
+	h.check(!(await call('list_scene', { name: 'CutText20' }, 'read'))?.result?.objects?.length, 'and neither made anything');
 	const stillSay = await call('what_can_you_do', { tool: '  ' }, 'read');
 	h.check(/build/.test(stillSay?.result?.say ?? ''), 'an empty tool name is the spoken summary, as before');
 	const imp = await call('import_model', { data: 'AAAA' });

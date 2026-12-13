@@ -42,6 +42,22 @@ export function withAnswerFields(inner, args) {
 	return out;
 }
 
+/** 2.0 arg-coerce (TEST-21): some models write a list or an object argument as the JSON text that spells it
+ * (hud {action: "create", create: "{\"screens\": [...]}"}). The list (`open` "[") or object ("{") such a text spells, read
+ * by JSON.parse alone; anything else (other text, another kind, over the tab's string cap) is returned as it came.
+ * @param {any} v @param {'[' | '{'} open @returns {any} */
+function spelled(v, open) {
+	if (typeof v !== 'string' || v.length > 200000) return v;
+	const s = v.trim();
+	if (s[0] !== open) return v;
+	try {
+		const p = JSON.parse(s);
+		return (open === '[' ? Array.isArray(p) : p && typeof p === 'object' && !Array.isArray(p)) ? p : v;
+	} catch {
+		return v;
+	}
+}
+
 /**
  * A family call → the fine tool
  * and its arguments. A missing per-action object falls back to the call's other fields (a model that flattened them).
@@ -52,13 +68,14 @@ export function resolveFamilyCall(families, name, args) {
 	const actions = families?.[name];
 	if (!actions) return null;
 	// mcp-shapes: a batch is called with its list and no action (create_shape {shapes: [...]})
-	const batchKey = typeof args?.action !== 'string' ? Object.keys(actions).find((k) => Array.isArray(args?.[k])) : undefined;
-	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey], ...(args.verbose === true ? { verbose: true } : {}) } };
+	// 2.0 arg-coerce: a batch list or an action's fields written as the JSON text that spells them are read as meant
+	const batchKey = typeof args?.action !== 'string' ? Object.keys(actions).find((k) => Array.isArray(spelled(args?.[k], '['))) : undefined;
+	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: spelled(args[batchKey], '['), ...(args.verbose === true ? { verbose: true } : {}) } };
 	const action = typeof args?.action === 'string' ? args.action : '';
 	const tool = actions[action];
 	// 107-int-2 (claude:9 Q5): the refusal names the help call
 	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
-	const inner = args[action];
+	const inner = spelled(args[action], '{');
 	if (inner && typeof inner === 'object' && !Array.isArray(inner)) return { tool, args: withAnswerFields(inner, args) };
 	const { action: _a, ...rest } = args;
 	for (const a of Object.keys(actions)) delete rest[a];

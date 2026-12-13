@@ -6,6 +6,7 @@ import { explainMissing } from '../tools/toolLinks.js';
 // sk3-int: the chat client loads on the first prompt (~5 KB gz off the editor boot); the error half is a leaf
 import { describeAiError, explainAiError, AiHttpError } from './aiErrors.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, setTurnPictures } from './tools.js';
+import { coerceArgs, hasText } from '../connector/argsSchema.js'; // 2.0 arg-coerce: one reading of text arguments for every path
 import { userContent, limitPictures, hasPictures, isVisionRefusal } from './visionParts.js';
 import { visionSupport } from './visionLimits.js'; // 73 AI4
 import { chatProfileFor, chatTools, chatSystemPrompt, chatHelp, revealTool, withFields, HELP_TOOL } from './chatProfile.js'; // 197 chat-compact
@@ -487,6 +488,16 @@ export async function sentMessage(index) {
 /** words of the status line while a tool call of the Assistant waits for a connected AI app's call */
 export const WAITING_WRITER = 'Waiting for the other writer…';
 
+/** 2.0 arg-coerce: the in-app assistant's arguments get the ONE reading the connector's check and tpAgent.exec give a
+ * call (argsSchema.js coerceArgs): a list or an object written as its JSON text, a number or a switch written as text.
+ * Anything else stays as sent, for the tool to answer. @param {string} name @param {any} args @returns {any} */
+function readArgs(name, args) {
+	if (!hasText(args)) return args;
+	const real = repairToolCall(name, args).name;
+	const schema = getAiTools({ person: true }).find((t) => t.function.name === real)?.function?.parameters;
+	return schema ? coerceArgs(schema, args).value : args;
+}
+
 /** two-writers: one tool call of the person's Assistant: its turn (a connected AI app's running call ends first),
  * recorded into the prompt's own lane @param {string} name @param {any} args @returns {Promise<any>} */
 function assistantCall(name, args) {
@@ -495,7 +506,7 @@ function assistantCall(name, args) {
 		async () => {
 			const mine = enterHistoryLane(ASSISTANT_WRITER);
 			try {
-				return await executeAiTool(name, args, { person: true });
+				return await executeAiTool(name, readArgs(name, args), { person: true });
 			} finally {
 				if (mine) leaveHistoryLane(ASSISTANT_WRITER);
 			}

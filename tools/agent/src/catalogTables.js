@@ -765,7 +765,8 @@ export const EVERYDAY_TOOLS = freeze([
 	"group_objects",
 	"history",
 	"probe",
-	"what_can_you_do"
+	"what_can_you_do",
+	"scene"
 ]);
 /** @type {readonly string[]} */
 export const LIST_VIEWS = freeze([

@@ -2,7 +2,7 @@
 // two peers. Both worked builds of `rig`'s help are replayed call by call, and every check is made on BOTH tabs (each
 // peer solves the replicated stack itself; no pose travels):
 //   1. the connector lists rig, and what_can_you_do {tool: "rig"} answers both recipes;
-//   2. HYDRAULIC ARM from plain parts (create_objects + create_pivot + one rig set of three): a call is ONE undo step
+//   2. HYDRAULIC ARM from plain parts (create_objects + set_pivot + one rig set of three): a call is ONE undo step
 //      (undo_last takes all three off on both tabs); turned past its stop the shoulder holds at 60 degrees, and the
 //      barrel and the rod stay on the line between their mounts;
 //   3. LEG REACHES A POINT: Hip > Knee > Ankle pivot groups, two-bone IK to a target with a pole: the ankle is on the
@@ -63,7 +63,7 @@ h.run(async () => {
 		return a ? (a.type === 'result' ? a.result : { error: a.error }) : { error: 'no answer' };
 	};
 	const one = async (spec) => (await ex('create_objects', { objects: [spec] }))?.created?.[0]?.uuid;
-	const pivot = async (objects, at, name) => (await ex('create_pivot', { objects, at, name }))?.groupUuid;
+	const pivot = async (objects, at, name) => (await ex('set_pivot', { group: true, objects, at, name }))?.groupUuid;
 
 	// ---- 1. listed, and the help carries both recipes -------------------------------------------------------
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;

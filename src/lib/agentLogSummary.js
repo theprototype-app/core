@@ -284,12 +284,12 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			return 'undid ' + (done.length === 1 ? '“' + String(done[0]?.text ?? 'a step').slice(0, 100) + '”' : done.length + ' of its calls');
 		}
 		case 'set_pivot': {
+			// 2.0 AGEN-19: group: true answers a pivot group (the old create_pivot)
+			if (result.groupUuid || Array.isArray(result.members)) return 'made a pivot' + (result.name ? ' (' + String(result.name).slice(0, 60) + ')' : '') + ' for ' + count(arr(result.members).length, 'object');
 			const done = arr(result.updated).filter((r) => r && r.ok);
 			const names = nameList(done.map((r) => nameOf(r.uuid)));
 			return 'set the pivot of ' + count(done.length, 'object') + (names ? ' (' + names + ')' : '');
 		}
-		case 'create_pivot':
-			return 'made a pivot' + (result.name ? ' (' + String(result.name).slice(0, 60) + ')' : '') + ' for ' + count(arr(result.members).length, 'object');
 		case 'add_image':
 			if (result.partial) return null;
 			return (result.existed ? 'reused the image ' : 'added the image ') + String(result.name ?? '').slice(0, 80);

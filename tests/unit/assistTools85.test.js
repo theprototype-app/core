@@ -1,5 +1,5 @@
 // @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
-// Roadmap 85 (owner's 85a additions): undo_last, set_pivot, create_pivot, add_image.
+// Roadmap 85 (owner's 85a additions): undo_last, set_pivot, set_pivot, add_image.
 // Handlers on a real objectsGroup, the real history and a recording peer; the A8 recorder driven through
 // its observer seam exactly as executeAiTool drives it. Mocked only because they reach
 // `geometries.svelte.js` (runes need the svelte compiler): createGroup, objectActions, physics, tools.js.
@@ -453,13 +453,13 @@ describe('set_pivot', () => {
 	});
 });
 
-describe('create_pivot', () => {
+describe('set_pivot', () => {
 	it('a group at the point holding the objects, which stay put in the world; ids returned; one undo', async () => {
 		const a = box('Upper', [1, 2, 0]);
 		const b = box('Lower', [1, 1, 0]);
 		history.beginHistoryBatch();
-		const r = await assistTool('create_pivot', { objects: [a.uuid, b.uuid, a.uuid], at: [1, 2.5, 0], name: 'Shoulder' });
-		history.endHistoryBatch('Agent: create_pivot');
+		const r = await assistTool('set_pivot', { group: true, objects: [a.uuid, b.uuid, a.uuid], at: [1, 2.5, 0], name: 'Shoulder' });
+		history.endHistoryBatch('Agent: set_pivot');
 		const g = live(r.groupUuid);
 		expect(g.name).toBe('Shoulder');
 		expect(g.position.toArray()).toEqual([1, 2.5, 0]);
@@ -483,7 +483,7 @@ describe('create_pivot', () => {
 		group.add(lamp);
 		const a = box('Shade', [0, 2, 0]);
 		lamp.attach(a);
-		const r = await assistTool('create_pivot', { objects: [a.uuid], at: 'bottom' });
+		const r = await assistTool('set_pivot', { objects: [a.uuid], at: 'bottom' });
 		expect(r.at).toEqual([0, 1.5, 0]);
 		expect(r.parentUuid).toBe(lamp.uuid);
 		expect(live(r.groupUuid).parent).toBe(lamp);
@@ -498,7 +498,7 @@ describe('create_pivot', () => {
 		const tail = box('Tail');
 		fox.add(tail);
 		tail.position.set(0, 0.3, -0.6); // local, as list_scene shows it
-		const r = await assistTool('create_pivot', { objects: [tail.uuid], local: [0, 0.3, -0.4], name: 'TailRoot' });
+		const r = await assistTool('set_pivot', { objects: [tail.uuid], local: [0, 0.3, -0.4], name: 'TailRoot' });
 		const g = live(r.groupUuid);
 		expect(g.parent).toBe(fox);
 		expect(close(g.position.toArray(), [0, 0.3, -0.4])).toBe(true);
@@ -506,19 +506,19 @@ describe('create_pivot', () => {
 		// world: -90 deg about y maps local (x, y, z) to (-z, y, x), plus the group's position
 		expect(close(r.at, [-0.5, 0.3, 0.9])).toBe(true);
 		expect(close(tail.getWorldPosition(new THREE.Vector3()).toArray(), [-0.3, 0.3, 0.9])).toBe(true);
-		expect((await assistTool('create_pivot', { objects: [tail.uuid], local: [0, 0, 0], at: [0, 0, 0] })).error).toMatch(/not both/);
-		expect((await assistTool('create_pivot', { objects: [tail.uuid], local: [0, 0] })).error).toMatch(/local:/);
+		expect((await assistTool('set_pivot', { objects: [tail.uuid], local: [0, 0, 0], at: [0, 0, 0] })).error).toMatch(/not both/);
+		expect((await assistTool('set_pivot', { objects: [tail.uuid], local: [0, 0] })).error).toMatch(/local:/);
 		// at the scene root, local is world space
 		const a = box('Free', [2, 0, 0]);
-		expect((await assistTool('create_pivot', { objects: [a.uuid], local: [2, 1, 0] })).at).toEqual([2, 1, 0]);
+		expect((await assistTool('set_pivot', { objects: [a.uuid], local: [2, 1, 0] })).at).toEqual([2, 1, 0]);
 	});
 
 	it('refuses with nothing to hold or nowhere to go, and makes no group', async () => {
 		const a = box('A');
 		const count = group.children.length;
-		expect((await assistTool('create_pivot', { objects: ['gone'], at: [0, 0, 0] })).error).toMatch(/no object/);
-		expect((await assistTool('create_pivot', { objects: [a.uuid] })).error).toMatch(/at:/);
-		expect((await assistTool('create_pivot', { objects: [a.uuid], at: 'elsewhere' })).error).toMatch(/at:/);
+		expect((await assistTool('set_pivot', { objects: ['gone'], at: [0, 0, 0] })).error).toMatch(/no object/);
+		expect((await assistTool('set_pivot', { objects: [a.uuid] })).error).toMatch(/at:/);
+		expect((await assistTool('set_pivot', { objects: [a.uuid], at: 'elsewhere' })).error).toMatch(/at:/);
 		expect(group.children.length).toBe(count);
 	});
 });
@@ -631,10 +631,10 @@ describe('the tool contract', () => {
 		expect(summarizeToolCall('undo_last', {}, { undone: [] })).toBe(null);
 		expect(summarizeToolCall('undo_last', {}, { error: 'not undone: x', undone: [] })).toMatch(/^tried undo last/);
 		expect(summarizeToolCall('set_pivot', {}, { updated: [{ uuid: 'a', ok: true }] }, () => 'Head')).toBe('set the pivot of 1 object (Head)');
-		expect(summarizeToolCall('create_pivot', {}, { name: 'Neck', members: ['a', 'b'] })).toBe('made a pivot (Neck) for 2 objects');
+		expect(summarizeToolCall('set_pivot', {}, { name: 'Neck', members: ['a', 'b'] })).toBe('made a pivot (Neck) for 2 objects');
 		expect(summarizeToolCall('add_image', {}, { name: 'wood.png' })).toBe('added the image wood.png');
 		expect(summarizeToolCall('add_image', {}, { partial: true, received: 1, of: 3 })).toBe(null);
-		expect(touchedUuids('create_pivot', {}, { groupUuid: 'g', members: ['a'] })).toEqual(['g', 'a']);
+		expect(touchedUuids('set_pivot', {}, { groupUuid: 'g', members: ['a'] })).toEqual(['g', 'a']);
 	});
 });
 
@@ -729,5 +729,14 @@ describe('undo_last {redo: true} (mesh-tools-tail)', () => {
 	it('the schema takes redo', () => {
 		const t = ASSIST_AI_TOOLS.find((x) => x.function.name === 'undo_last');
 		expect(t.function.parameters.properties.redo).toEqual({ type: 'boolean' });
+	});
+});
+
+// 2.0 AGEN-19: create_pivot is gone; set_pivot {group: true} is the pivot group
+describe('set_pivot {group: true} (2.0 AGEN-19)', () => {
+	it('create_pivot is no tool any more, and group: true without objects says what it needs', async () => {
+		expect((await assistTool('create_pivot', { objects: ['x'], at: [0, 0, 0] })).error).toMatch(/unknown tool/);
+		expect((await assistTool('set_pivot', { group: true })).error).toMatch(/no objects/);
+		expect((await assistTool('set_pivot', {})).error).toMatch(/group: true/);
 	});
 });

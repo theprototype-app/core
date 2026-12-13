@@ -92,7 +92,11 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('listing-diet: a listed action object drops "type": "object" (its properties say it); the tool\'s root keeps it', v.tools.find((t) => t.name === 'create_shape').inputSchema.properties.lathe.type === undefined && look.inputSchema.type === 'object');
 	const imp = impliedObjects({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'array', items: { type: 'object', properties: { c: {} } } } } }, bag: { type: 'object' }, list: { type: 'array' }, either: { anyOf: [{ type: 'object', properties: { d: {} } }, { type: 'string' }] } } });
 	check('listing-diet: impliedObjects drops a nested object / array type only where its properties / items say it; root, bare objects and arrays, and anyOf alternatives keep theirs', JSON.stringify(imp) === '{"type":"object","properties":{"a":{"properties":{"b":{"items":{"properties":{"c":{}}}}}},"bag":{"type":"object"},"list":{"type":"array"},"either":{"anyOf":[{"type":"object","properties":{"d":{}}},{"type":"string"}]}}}');
-	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description) && !/\bset_pivot\b/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description));
+	// 2.0 AGEN-19: pivot has a written line now, so the check reads an action whose line is cut from its own text (simplify)
+	{
+		const s = connectorView([fine('simplify_mesh'), fine('set_pivot')], []).tools.find((t) => t.name === 'edit_shape').inputSchema.properties.simplify.description;
+		check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(s) && !/\bset_pivot\b/.test(s));
+	}
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
@@ -682,6 +686,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
+		['set_pivot: at in updates', 'top = the pivot GROUP\'s point (group: true; also "center" / "bottom" / "top" of the objects together); in updates = that one object\'s own point'],
+		['set_pivot: local in updates', 'top = the group\'s point in the space of the objects\' parent; in updates = in that object\'s own space'],
 		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],
 		['create_mesh: name in materials', 'object name vs a material slot\'s'],

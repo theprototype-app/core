@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 131,
+		"hostTools": 130,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -266,7 +266,7 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene's sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = create_pivot's at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. Every light with a place (a lamp, a point, spot or area light) is made HERE, kind light, and changed with update_objects; set_light is only the scene's sun and ambient. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}. A WHOLE BUILD IN ONE CALL: beside objects give groups [{name, members, pivot?}] (members = names from this call or object uuids; pivot = set_pivot {group: true}'s at: [x, y, z] world or \"center\" / \"bottom\" / \"top\", without it the group_objects way; built children first, whatever the order), rig (the constraints of rig set, exactly) and clip (ONE animate_parts parts clip: object, clip, tracks, loop, mode, play). Every reference may name an item of this call (call names first, then uuid, then exact scene name; a call name that is also in the scene is reported in shadowed). Order: everything is checked first (shapes, duplicate names, unknown references, a group cycle, an empty group, the limits: a refused check answers {error, at} and changes nothing), then objects, groups, rig, clip; ONE undo step (\"AI: build <its outer group>\") and one line for undo_last. onError (what a failure while running does): rollback (the default with groups, rig or clip) = everything this call made is taken back, answer {error, failedAt, rolledBack: true} (rolledBack: false + kept when a part could not be taken back); stop = what ran stays, nothing after it runs, answer {created, groups, stoppedAt, notRun}; skip = the failed item is left out and the rest goes on (a group loses that member, a constraint or clip on a skipped thing is skipped), answer {..., skipped: [{at, why}]}. Objects only with no onError = as before (bad items skipped, the rest made). Limits of a build: 200 objects, 50 groups nested 8 deep, 32 constraints (16 per object), 1 clip of 64 tracks, 512 keys a track, 2,000 keys in all, 64 KB of arguments. The answer: {created: {name: uuid}, groups: {name: uuid}, rig: [ids], clip: {clip, parts, missing}}. Undoing it leaves the clip file in the Explorer; the object stops playing it. A desk lamp that nods: {objects: [{kind: \"primitive\", primitive: \"Cylinder\", name: \"base\", params: [0.2, 0.2, 0.05], position: [0, 0.025, 0]}, {kind: \"primitive\", primitive: \"Box\", name: \"arm\", params: [0.05, 0.6, 0.05], position: [0, 0.35, 0]}, {kind: \"primitive\", primitive: \"Cone\", name: \"shade\", params: [0.15, 0.2], position: [0, 0.7, 0]}], groups: [{name: \"head\", members: [\"shade\"], pivot: [0, 0.65, 0]}, {name: \"lamp\", members: [\"base\", \"arm\", \"head\"]}], rig: [{object: \"head\", kind: \"limit\", x: [-40, 40]}], clip: {object: \"lamp\", clip: \"Nod\", tracks: [{part: \"head\", keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [30, 0, 0]}]}], loop: true}}.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -600,7 +600,7 @@
 									"description": "names from this call (objects or groups) or object uuids"
 								},
 								"pivot": {
-									"description": "create_pivot's at: [x, y, z] world metres or \"center\" / \"bottom\" / \"top\"; omit = a plain group"
+									"description": "set_pivot {group: true}'s at: [x, y, z] world metres or \"center\" / \"bottom\" / \"top\"; omit = a plain group"
 								}
 							},
 							"required": [
@@ -2638,8 +2638,7 @@
 				"type": "object",
 				"properties": {
 					"uuid": {
-						"type": "string",
-						"description": "the object to copy"
+						"type": "string"
 					},
 					"count": {
 						"type": "integer",
@@ -7325,8 +7324,8 @@
 		},
 		{
 			"name": "set_pivot",
-			"title": "Set the point an object turns about",
-			"description": "Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`.",
+			"title": "Set the point objects turn about",
+			"description": "Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`. For SEVERAL objects about one point (arm parts about a shoulder, the parts of a lamp about one joint), or a joint a rig constraint turns: group: true with objects and at makes a group at the point and puts the objects in it, so turning the group swings them; they stay where they are. Give the point as at (world) or local (in the group the objects are already in, the numbers list_scene shows inside it). Returns groupUuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7373,36 +7372,21 @@
 								"uuid"
 							]
 						}
-					}
-				},
-				"required": [
-					"updates"
-				]
-			},
-			"annotations": {
-				"title": "Set the point an object turns about",
-				"readOnlyHint": false,
-				"destructiveHint": true,
-				"openWorldHint": false
-			}
-		},
-		{
-			"name": "create_pivot",
-			"title": "Make a pivot group",
-			"description": "Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder, several parts of a lamp about one joint. The objects stay where they are. Give the point as at (world) or local (in the group the objects are already in — the numbers list_scene shows inside it). For one object, set_pivot needs no extra group. Returns groupUuid.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
+					},
+					"group": {
+						"type": "boolean",
+						"description": "true = make a pivot GROUP holding objects (no updates); the fields below are its own"
+					},
 					"objects": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						},
 						"maxItems": 500,
-						"description": "the uuids to swing"
+						"description": "group: the uuids to swing"
 					},
 					"at": {
-						"description": "the point: [x,y,z] world metres, or \"center\" / \"bottom\" / \"top\" of the objects together"
+						"description": "group: the point, [x,y,z] world metres, or \"center\" / \"bottom\" / \"top\" of the objects together"
 					},
 					"local": {
 						"type": "array",
@@ -7411,21 +7395,18 @@
 						},
 						"minItems": 3,
 						"maxItems": 3,
-						"description": "instead of at: [x,y,z] in the space of the group the objects are in (world space at the scene root)"
+						"description": "group, instead of at: [x,y,z] in the space of the group the objects are in (world space at the scene root)"
 					},
 					"name": {
 						"type": "string",
-						"description": "the group's name (default \"Pivot\")"
+						"description": "group: its name (default \"Pivot\")"
 					}
-				},
-				"required": [
-					"objects"
-				]
+				}
 			},
 			"annotations": {
-				"title": "Make a pivot group",
+				"title": "Set the point objects turn about",
 				"readOnlyHint": false,
-				"destructiveHint": false,
+				"destructiveHint": true,
 				"openWorldHint": false
 			}
 		},
@@ -7861,7 +7842,7 @@
 		{
 			"name": "rig",
 			"title": "Rig parts: aim, follow, limit and IK",
-			"description": "Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). Kinds: walk (the object walks on its legs: found in its rest pose, each foot gets a two_bone_ik, the feet step on the ground as whatever moves the object carries it; no target; recipe bug_that_crawls), look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target's world position / rotation / scale per channel), parent (follow the target keeping today's offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane), damped_follow (like parent, but it trails the target by `damp` seconds (0.01-5): ears that flop after a turning head, a pet behind its owner; rotation by default, position: true to trail the place too), spring_chain (no target: the part is the TIP, it and `joints` parents above it (0-15; ik_chain 2-16) swing on springs from how the object moves: a tail, a ponytail, an antenna; stiffness 1-2000 (default 120), damping 0-2 (default 0.15, higher settles sooner), gravity 0-5 (sag, default 0.3), max_offset 0-5 m). A creature: head look_at a ball (part head, aim the axis the face points along), ears damped_follow the head (part earL1, target the creature, target_part head), tail spring_chain (part = the last tail bone, joints = the tail bones above it). target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part's axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame (\"on target\", \"out of reach by 0.12 m\"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer's own). While a simulation runs, a dynamic body is left to physics. servo (a joint that moves to an angle: the part turns about its own axis x / y / z to `to` degrees from the pose it was built in, at `speed` degrees a second with `ease`; mode \"length\" slides it `to` metres along the axis instead; range = the [min, max] it may be sent to. A new `to` starts a move that every peer plays from the shared clock; nothing else is sent) and stroke (a piston's stroke stop, set on the JOINT that drives the piston: target = the barrel end, end = the rod end, range = [shortest, longest] metres; where the pose would push the piston out of it, the joint stops, and the answer says \"holding at the stop\"; put it after the joint's servo and before the piston's look_at pair). Worked builds: HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); create_pivot {objects: [Arm], at: the shoulder point, name: \"Shoulder\"} so the arm turns about the shoulder. 2. Barrel = a Cylinder standing on its mount point on the Base; create_pivot {objects: [Barrel], at: its bottom end, name: \"Barrel mount\"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; create_pivot {objects: [Rod], at: its top end, name: \"Rod mount\"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. 3. rig set [{object: \"Barrel mount\", kind: \"look_at\", target: \"Rod mount\", aim: \"+y\"}, {object: \"Rod mount\", kind: \"look_at\", target: \"Barrel mount\", aim: \"-y\"}, {object: \"Shoulder\", kind: \"limit\", z: [0, 60]}]. 4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees. LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. 2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: \"Ankle\"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: \"Knee\"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: \"Hip\"}; nest Hip in Body (update_objects parentUuid). 3. create_objects a small \"Foot target\" where the foot should go and a \"Knee pole\" in front of the knee. 4. rig set [{object: \"Ankle\", kind: \"two_bone_ik\", target: \"Foot target\", pole: \"Knee pole\"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says \"out of reach by 0.2 m\" when it cannot. A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call. BUG THAT CRAWLS (65 walk on legs): 1. Body = an empty group (create_objects); Hull = a group inside it holding the shell meshes. Each leg = pivot groups hanging from the Hull, built from the hip down: Coxa (at the hip) > Femur (at the knee) > Tibia (at the ankle) > Foot (at the toe, touching the ground), a thin box inside each for the segment; name every Foot uniquely (\"Foot L1\", \"Foot R1\" …), legs in pairs left (-x) and right (+x), the head toward +z. 2. rig set [{object: \"Body\", kind: \"walk\"}]: it finds the legs in the rest pose (2, 4, 6 or 8; bones of a rigged model too), adds a two_bone_ik per foot (knees bend up and out) and the walk; the answer lists the legs and the stride. stride / step_height (metres), step_time (seconds: short = a skitter, long = a stalk), follow (0-1, how much the hull tilts on its feet), mode (\"distance\", or \"clock\" = the same feet on every computer, for a game where a foot's contact matters). 3. Move the Body: a path (create_flow_nodes followpath, \"make this spider walk along the path\"), wander, possess, physics. The walk follows whatever moves it and lays the feet on the ground, slopes, steps and moving platforms; the body's speed and its height are its mover's (a body under a surface stays under it). A Walk on Legs flow node switches it on / off and sets its pace and stepping while it runs. Again after changing the legs: rig set [{object: \"Body\", kind: \"walk\"}] finds them again; change only the feel with {id, stride, …}. EXCAVATOR ARM (two servo joints, two pistons that stop): 1. Build the hydraulic arm twice over, as pivot groups: \"Boom joint\" at the boom's foot on the Base holding the Boom; \"Stick joint\" at the boom's tip, nested in Boom joint, holding the Stick. Piston 1: \"Barrel mount 1\" on the Base, \"Rod mount 1\" nested in Boom joint; piston 2: \"Barrel mount 2\" nested in Boom joint, \"Rod mount 2\" nested in Stick joint; each mount holds its Barrel or Rod cylinder. 2. rig set [{object: \"Boom joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 20}, {object: \"Boom joint\", kind: \"stroke\", target: \"Barrel mount 1\", end: \"Rod mount 1\", range: [0.6, 1.1]}, {object: \"Stick joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 30}, {object: \"Stick joint\", kind: \"stroke\", target: \"Barrel mount 2\", end: \"Rod mount 2\", range: [0.5, 0.9]}, then each piston's look_at pair as in the hydraulic arm]. Pick range from the piston lengths rig list reports (\"piston 0.82 m\"): the rest pose must sit inside it. 3. Move it: rig set [{id, to: 35}] (every peer plays the same move from the shared clock), or a Set Joint Target node (On Key Press into its trigger, or a HUD slider through HUD Input into its target); Joint Reached Target fires when a move ends. Past the stroke the joint stops: \"holding at the stop\".",
+			"description": "Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). Kinds: walk (the object walks on its legs: found in its rest pose, each foot gets a two_bone_ik, the feet step on the ground as whatever moves the object carries it; no target; recipe bug_that_crawls), look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target's world position / rotation / scale per channel), parent (follow the target keeping today's offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane), damped_follow (like parent, but it trails the target by `damp` seconds (0.01-5): ears that flop after a turning head, a pet behind its owner; rotation by default, position: true to trail the place too), spring_chain (no target: the part is the TIP, it and `joints` parents above it (0-15; ik_chain 2-16) swing on springs from how the object moves: a tail, a ponytail, an antenna; stiffness 1-2000 (default 120), damping 0-2 (default 0.15, higher settles sooner), gravity 0-5 (sag, default 0.3), max_offset 0-5 m). A creature: head look_at a ball (part head, aim the axis the face points along), ears damped_follow the head (part earL1, target the creature, target_part head), tail spring_chain (part = the last tail bone, joints = the tail bones above it). target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part's axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (set_pivot {group: true}) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame (\"on target\", \"out of reach by 0.12 m\"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer's own). While a simulation runs, a dynamic body is left to physics. servo (a joint that moves to an angle: the part turns about its own axis x / y / z to `to` degrees from the pose it was built in, at `speed` degrees a second with `ease`; mode \"length\" slides it `to` metres along the axis instead; range = the [min, max] it may be sent to. A new `to` starts a move that every peer plays from the shared clock; nothing else is sent) and stroke (a piston's stroke stop, set on the JOINT that drives the piston: target = the barrel end, end = the rod end, range = [shortest, longest] metres; where the pose would push the piston out of it, the joint stops, and the answer says \"holding at the stop\"; put it after the joint's servo and before the piston's look_at pair). Worked builds: HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); set_pivot {group: true, objects: [Arm], at: the shoulder point, name: \"Shoulder\"} so the arm turns about the shoulder. 2. Barrel = a Cylinder standing on its mount point on the Base; set_pivot {group: true, objects: [Barrel], at: its bottom end, name: \"Barrel mount\"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; set_pivot {group: true, objects: [Rod], at: its top end, name: \"Rod mount\"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. 3. rig set [{object: \"Barrel mount\", kind: \"look_at\", target: \"Rod mount\", aim: \"+y\"}, {object: \"Rod mount\", kind: \"look_at\", target: \"Barrel mount\", aim: \"-y\"}, {object: \"Shoulder\", kind: \"limit\", z: [0, 60]}]. 4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees. LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. 2. Build the joints from the foot up, each a pivot group: set_pivot {group: true, objects: [Foot], at: the ankle, name: \"Ankle\"}; set_pivot {group: true, objects: [Shin, Ankle], at: the knee, name: \"Knee\"}; set_pivot {group: true, objects: [Thigh, Knee], at: the hip, name: \"Hip\"}; nest Hip in Body (update_objects parentUuid). 3. create_objects a small \"Foot target\" where the foot should go and a \"Knee pole\" in front of the knee. 4. rig set [{object: \"Ankle\", kind: \"two_bone_ik\", target: \"Foot target\", pole: \"Knee pole\"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says \"out of reach by 0.2 m\" when it cannot. A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call. BUG THAT CRAWLS (65 walk on legs): 1. Body = an empty group (create_objects); Hull = a group inside it holding the shell meshes. Each leg = pivot groups hanging from the Hull, built from the hip down: Coxa (at the hip) > Femur (at the knee) > Tibia (at the ankle) > Foot (at the toe, touching the ground), a thin box inside each for the segment; name every Foot uniquely (\"Foot L1\", \"Foot R1\" …), legs in pairs left (-x) and right (+x), the head toward +z. 2. rig set [{object: \"Body\", kind: \"walk\"}]: it finds the legs in the rest pose (2, 4, 6 or 8; bones of a rigged model too), adds a two_bone_ik per foot (knees bend up and out) and the walk; the answer lists the legs and the stride. stride / step_height (metres), step_time (seconds: short = a skitter, long = a stalk), follow (0-1, how much the hull tilts on its feet), mode (\"distance\", or \"clock\" = the same feet on every computer, for a game where a foot's contact matters). 3. Move the Body: a path (create_flow_nodes followpath, \"make this spider walk along the path\"), wander, possess, physics. The walk follows whatever moves it and lays the feet on the ground, slopes, steps and moving platforms; the body's speed and its height are its mover's (a body under a surface stays under it). A Walk on Legs flow node switches it on / off and sets its pace and stepping while it runs. Again after changing the legs: rig set [{object: \"Body\", kind: \"walk\"}] finds them again; change only the feel with {id, stride, …}. EXCAVATOR ARM (two servo joints, two pistons that stop): 1. Build the hydraulic arm twice over, as pivot groups: \"Boom joint\" at the boom's foot on the Base holding the Boom; \"Stick joint\" at the boom's tip, nested in Boom joint, holding the Stick. Piston 1: \"Barrel mount 1\" on the Base, \"Rod mount 1\" nested in Boom joint; piston 2: \"Barrel mount 2\" nested in Boom joint, \"Rod mount 2\" nested in Stick joint; each mount holds its Barrel or Rod cylinder. 2. rig set [{object: \"Boom joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 20}, {object: \"Boom joint\", kind: \"stroke\", target: \"Barrel mount 1\", end: \"Rod mount 1\", range: [0.6, 1.1]}, {object: \"Stick joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 30}, {object: \"Stick joint\", kind: \"stroke\", target: \"Barrel mount 2\", end: \"Rod mount 2\", range: [0.5, 0.9]}, then each piston's look_at pair as in the hydraulic arm]. Pick range from the piston lengths rig list reports (\"piston 0.82 m\"): the rest pose must sit inside it. 3. Move it: rig set [{id, to: 35}] (every peer plays the same move from the shared clock), or a Set Joint Target node (On Key Press into its trigger, or a HUD slider through HUD Input into its target); Joint Reached Target fires when a move ends. Past the stroke the joint stops: \"holding at the stop\".",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12757,7 +12738,7 @@
 			}
 		},
 		"rig": {
-			"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target; copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target); servo = a joint goes to an angle `to` (mode length: a slide) at `speed` and holds it; stroke = on the joint driving a piston, stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = a tail that swings, no target. Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot_group\"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes, spring fields: what_can_you_do {\"tool\": \"rig\"}.",
+			"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target; copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target); servo = a joint goes to an angle `to` (mode length: a slide) at `speed` and holds it; stroke = on the joint driving a piston, stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = a tail that swings, no target. Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot\", group: true}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes, spring fields: what_can_you_do {\"tool\": \"rig\"}.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -14228,7 +14209,6 @@
 				"update": "update_mesh",
 				"duplicate": "duplicate",
 				"pivot": "set_pivot",
-				"pivot_group": "create_pivot",
 				"simplify": "simplify_mesh",
 				"align": "align_objects",
 				"boolean": "boolean_objects",
@@ -14236,7 +14216,11 @@
 				"check": "check_shapes",
 				"bones": "create_bones",
 				"deform": "deform_shape",
-				"form": "shape_form"
+				"form": "shape_form",
+				"unwrap": "uv_unwrap",
+				"uv": "set_uv",
+				"uv_islands": "uv_islands",
+				"uv_transform": "transform_uv"
 			},
 			"set_look": {
 				"material": "set_material",
@@ -14252,10 +14236,6 @@
 				"post": "set_post",
 				"get_post": "get_post",
 				"post_graph": "create_post_graph",
-				"unwrap": "uv_unwrap",
-				"uv": "set_uv",
-				"uv_islands": "uv_islands",
-				"uv_transform": "transform_uv",
 				"sky": "set_sky",
 				"light": "set_light",
 				"environment": "get_environment",
@@ -15373,7 +15353,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = reshape with a lattice (the mesh stays), form = named shapes to blend.\nCall it as {\"action\": \"params\", \"params\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: its full schema.",
+				"description": "Change the shape of objects that exist: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).\nCall it as {\"action\": \"params\", \"params\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: its full schema.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15385,7 +15365,6 @@
 								"update",
 								"duplicate",
 								"pivot",
-								"pivot_group",
 								"simplify",
 								"align",
 								"boolean",
@@ -15393,7 +15372,11 @@
 								"check",
 								"bones",
 								"deform",
-								"form"
+								"form",
+								"unwrap",
+								"uv",
+								"uv_islands",
+								"uv_transform"
 							]
 						},
 						"params": {
@@ -15471,9 +15454,7 @@
 						},
 						"duplicate": {
 							"properties": {
-								"uuid": {
-									"description": "the object to copy"
-								},
+								"uuid": {},
 								"count": {
 									"description": "copies (default 1)"
 								},
@@ -15503,7 +15484,7 @@
 							"required": [
 								"uuid"
 							],
-							"description": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image (a left arm → the right one)."
+							"description": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image."
 						},
 						"pivot": {
 							"properties": {
@@ -15532,15 +15513,8 @@
 											"uuid"
 										]
 									}
-								}
-							},
-							"required": [
-								"updates"
-							],
-							"description": "Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint…"
-						},
-						"pivot_group": {
-							"properties": {
+								},
+								"group": {},
 								"objects": {
 									"type": "array"
 								},
@@ -15550,10 +15524,7 @@
 								},
 								"name": {}
 							},
-							"required": [
-								"objects"
-							],
-							"description": "Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder…"
+							"description": "The point an object turns and scales about. group: true = a pivot group: several objects about one point."
 						},
 						"simplify": {
 							"properties": {
@@ -15615,7 +15586,7 @@
 								"limit": {},
 								"from": {}
 							},
-							"description": "A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding's fix is one update_objects, fixAll does the page (use it only for fix everything)."
+							"description": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything)."
 						},
 						"bones": {
 							"type": "object",
@@ -15638,6 +15609,34 @@
 								"op"
 							],
 							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list."
+						},
+						"unwrap": {
+							"type": "object",
+							"required": [
+								"objects"
+							],
+							"description": "New UVs: smart, box, planar, cylindrical, spherical, seams …"
+						},
+						"uv": {
+							"type": "object",
+							"required": [
+								"objects"
+							],
+							"description": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm."
+						},
+						"uv_islands": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "An object's UV islands and their overlaps."
+						},
+						"uv_transform": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "Move, turn, scale or flip the UVs of faces or islands (UV-view numbers)."
 						}
 					},
 					"required": [
@@ -15654,7 +15653,7 @@
 			{
 				"name": "set_look",
 				"title": "Materials, shaders, sky, light and post effects",
-				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality.\nCall it as {\"action\": \"material\", \"material\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"set_look\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).",
+				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality.\nCall it as {\"action\": \"material\", \"material\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"set_look\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15674,10 +15673,6 @@
 								"post",
 								"get_post",
 								"post_graph",
-								"unwrap",
-								"uv",
-								"uv_islands",
-								"uv_transform",
 								"sky",
 								"light",
 								"environment",
@@ -15765,34 +15760,6 @@
 								"wait": {}
 							},
 							"description": "A custom post effect: a preset, or a shader graph as text."
-						},
-						"unwrap": {
-							"type": "object",
-							"required": [
-								"objects"
-							],
-							"description": "New texture coordinates: smart, box, planar, cylindrical, spherical, seams …"
-						},
-						"uv": {
-							"type": "object",
-							"required": [
-								"objects"
-							],
-							"description": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm."
-						},
-						"uv_islands": {
-							"type": "object",
-							"required": [
-								"object"
-							],
-							"description": "One object's UV islands and their overlap on a slot."
-						},
-						"uv_transform": {
-							"type": "object",
-							"required": [
-								"object"
-							],
-							"description": "Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers."
 						},
 						"sky": {
 							"properties": {
@@ -16985,7 +16952,7 @@
 			{
 				"name": "rig",
 				"title": "Rig parts: aim, follow, limit and IK",
-				"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target; copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target); servo = a joint goes to an angle `to` (mode length: a slide) at `speed` and holds it; stroke = on the joint driving a piston, stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = a tail that swings, no target. Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot_group\"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes, spring fields: what_can_you_do {\"tool\": \"rig\"}.",
+				"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target; copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target); servo = a joint goes to an angle `to` (mode length: a slide) at `speed` and holds it; stroke = on the joint driving a piston, stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = a tail that swings, no target. Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot\", group: true}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes, spring fields: what_can_you_do {\"tool\": \"rig\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -18697,5 +18664,13 @@
 				}
 			}
 		]
+	},
+	"renamed": {
+		"create_pivot": "set_pivot",
+		"edit_shape.pivot_group": "edit_shape.pivot",
+		"set_look.unwrap": "edit_shape.unwrap",
+		"set_look.uv": "edit_shape.uv",
+		"set_look.uv_islands": "edit_shape.uv_islands",
+		"set_look.uv_transform": "edit_shape.uv_transform"
 	}
 }

@@ -186,13 +186,13 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = reshape with a lattice (the mesh stays), form = named shapes to blend.',
+			'Change the shape of objects that exist: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.'
+			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.'
 	},
 	// 85b R1-R4 (lane 85-runtime): playtest is agent-page only (B4b), so the connector's `run` has no playtest;
 	// play / stop stay control_simulation's (K1: start Play only when the person asks)

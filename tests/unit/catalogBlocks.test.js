@@ -36,7 +36,7 @@ describe('marked blocks', () => {
 	});
 	it('fields reads one tool or one family action, lists one level down, and marks what is needed', () => {
 		const t = block('fields', 'edit_shape.pivot').text;
-		expect(t).toContain('| `updates` (needed) |');
+		expect(t).toContain('| `updates` |'); // 2.0 AGEN-19: group: true takes objects in its place
 		expect(t).toContain('| `updates[].uuid` (needed) | string |');
 		expect(block('fields', 'delete_objects').errors).toEqual([]);
 	});

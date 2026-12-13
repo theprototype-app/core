@@ -81,7 +81,6 @@ export default [
 	'set_music',
 	'undo_last',
 	'set_pivot',
-	'create_pivot',
 	'add_image',
 	'inspect_runtime',
 	'validate_scene',

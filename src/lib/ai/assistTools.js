@@ -2,7 +2,7 @@
 //
 //   undo_last     an agent takes back its own last tool call(s): a voice client cannot see each call
 //   set_pivot     an object's pivot / origin, the Inspector's `objectOrigin` write path (head nod, lamp tilt)
-//   create_pivot  a group at a point, holding the objects: the cheap stand-in the owner approved
+//   set_pivot {group: true}  a group at a point, holding the objects: the cheap stand-in the owner approved
 //   add_image     an image into the library: URL, base64, a generated image, a procedural canvas
 //
 // Schemas live here, in the registry `getAiTools` builds, so the in-app assistant, the agent page, the
@@ -26,7 +26,7 @@ import { isPlanCall, planTool, undoTurn } from './planTurn.js'; // 102b: plan fi
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
-export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
+export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'add_image'];
 
 const MAX_PIVOT_UPDATES = 100;
 const MAX_PIVOT_MEMBERS = 500;
@@ -73,8 +73,10 @@ function setPivotOne(u) {
 
 /** @param {any} args */
 function setPivotTool(args) {
+	// 2.0 AGEN-19: group: true (or objects with no updates) makes a pivot group, the old create_pivot
+	if (args?.group === true || (args?.objects !== undefined && args?.updates === undefined)) return createPivotTool(args);
 	const updates = Array.isArray(args?.updates) ? args.updates : [];
-	if (!updates.length) return { error: 'no updates provided: updates: [{uuid, at: [x, y, z]}]' };
+	if (!updates.length) return { error: 'no updates provided: updates: [{uuid, at: [x, y, z]}] (or group: true with objects: [uuid, ...] and at, for a pivot group)' };
 	if (updates.length > MAX_PIVOT_UPDATES) return { error: 'at most ' + MAX_PIVOT_UPDATES + ' objects per call' };
 	const updated = updates.map(setPivotOne);
 	if (updated.every((/** @type {any} */ r) => r.error)) return { error: 'no pivot was set: ' + updated[0].error, updated };
@@ -82,7 +84,7 @@ function setPivotTool(args) {
 }
 
 /**
- * Where a create_pivot goes: a world point, or a named point of the members' joint bounds.
+ * Where a pivot group goes: a world point, or a named point of the members' joint bounds.
  * @param {any} at @param {any[]} members @returns {THREE.Vector3 | null}
  */
 function pivotPoint(at, members) {
@@ -284,8 +286,6 @@ export async function assistTool(name, args, opts) {
 			return undoLastTool(args, opts);
 		case 'set_pivot':
 			return setPivotTool(args);
-		case 'create_pivot':
-			return createPivotTool(args);
 		case 'add_image':
 			return (await import('./imageTool.js')).addImageTool(args ?? {});
 		default:
@@ -297,11 +297,10 @@ export async function assistTool(name, args, opts) {
 export const ASSIST_AI_TOOLS = [
 	aiTool('undo_last'),
 	aiTool('set_pivot'),
-	aiTool('create_pivot'),
 	aiTool('add_image')
 ];
 
 /** the assistant's system prompt lines */
 export const ASSIST_PROMPT =
-	'\nTo undo your own last change, call undo_last. To make something swing about a joint, set_pivot (one object) or create_pivot (several) and then rotate it. ' +
+	'\nTo undo your own last change, call undo_last. To make something swing about a joint, set_pivot (one object, or group: true with objects for several) and then rotate it. ' +
 	'For a texture that is not in the library yet, add_image first and use the hash it returns.';

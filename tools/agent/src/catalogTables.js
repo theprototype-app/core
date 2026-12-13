@@ -65,12 +65,8 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false
 	},
 	"set_pivot": {
-		"title": "Set the point an object turns about",
+		"title": "Set the point objects turn about",
 		"destructive": true
-	},
-	"create_pivot": {
-		"title": "Make a pivot group",
-		"destructive": false
 	},
 	"simplify_mesh": {
 		"title": "Simplify a mesh",
@@ -91,6 +87,22 @@ export const TOOL_ANNOTATIONS = freeze({
 	"shape_form": {
 		"title": "Named forms of a deformed object",
 		"destructive": false
+	},
+	"uv_unwrap": {
+		"title": "Unwrap UVs",
+		"destructive": true
+	},
+	"set_uv": {
+		"title": "Set texture tiling or face mapping",
+		"destructive": true
+	},
+	"uv_islands": {
+		"title": "Read UV islands and overlap",
+		"read": true
+	},
+	"transform_uv": {
+		"title": "Move, turn, scale or flip a texture mapping",
+		"destructive": true
 	},
 	"set_material": {
 		"title": "Change materials and textures",
@@ -144,22 +156,6 @@ export const TOOL_ANNOTATIONS = freeze({
 	"create_post_graph": {
 		"title": "Add a custom post effect",
 		"destructive": false
-	},
-	"uv_unwrap": {
-		"title": "Unwrap UVs",
-		"destructive": true
-	},
-	"set_uv": {
-		"title": "Set texture tiling or face mapping",
-		"destructive": true
-	},
-	"uv_islands": {
-		"title": "Read UV islands and overlap",
-		"read": true
-	},
-	"transform_uv": {
-		"title": "Move, turn, scale or flip a texture mapping",
-		"destructive": true
 	},
 	"set_sky": {
 		"title": "Change the sky and fog",
@@ -683,14 +679,19 @@ export const ACTION_BRIEF = freeze({
 	"create_shapes": "Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: \"mesh\", mesh: {…}}, {action: \"lathe\", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.",
 	"set_geometry": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.",
 	"edit_mesh": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Distances are metres.",
-	"duplicate": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image (a left arm → the right one).",
+	"duplicate": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image.",
+	"set_pivot": "The point an object turns and scales about. group: true = a pivot group: several objects about one point.",
 	"align_objects": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.",
 	"boolean_objects": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.",
 	"convert_to_mesh": "Merge a group or several objects into ONE mesh.",
-	"check_shapes": "A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
+	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
 	"create_bones": "A skeleton for a built mesh or part group.",
 	"deform_shape": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
 	"shape_form": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.",
+	"uv_unwrap": "New UVs: smart, box, planar, cylindrical, spherical, seams …",
+	"set_uv": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
+	"uv_islands": "An object's UV islands and their overlaps.",
+	"transform_uv": "Move, turn, scale or flip the UVs of faces or islands (UV-view numbers).",
 	"set_material": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass ….",
 	"list_materials": "What objects wear: the material slots of each object.",
 	"get_material": "One object's material in full, every slot.",
@@ -703,10 +704,6 @@ export const ACTION_BRIEF = freeze({
 	"set_post": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.",
 	"get_post": "The look stack as it is, and every effect kind.",
 	"create_post_graph": "A custom post effect: a preset, or a shader graph as text.",
-	"uv_unwrap": "New texture coordinates: smart, box, planar, cylindrical, spherical, seams …",
-	"set_uv": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
-	"uv_islands": "One object's UV islands and their overlap on a slot.",
-	"transform_uv": "Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers.",
 	"set_sky": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night.",
 	"set_light": "The SCENE's own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.",
 	"get_environment": "Read the scene's sky and light.",

@@ -1166,7 +1166,7 @@ const NAME_ALIASES = /** @type {Record<string,string>} */ ({
 	undo_tool_call: 'undo_last',
 	set_origin: 'set_pivot',
 	set_object_pivot: 'set_pivot',
-	make_pivot: 'create_pivot',
+	make_pivot: 'set_pivot',
 	upload_image: 'add_image',
 	import_image: 'add_image',
 	add_texture: 'add_image',
@@ -1431,7 +1431,7 @@ const PACE_FLUSH = 64;
 
 /**
  * build-one-call: create_objects {objects, groups, rig, clip, onError} -- the check, then objects, groups, rig, clip
- * through the SAME functions the tools call (createOne, group_objects / create_pivot, rig set, animateParts), as ONE
+ * through the SAME functions the tools call (createOne, group_objects / set_pivot, rig set, animateParts), as ONE
  * history step (folded into an open batch: an assistant prompt, a hand-over) and ONE wire envelope for objects +
  * groups + rig (split only where it paces under the receivers' rate limit); the clip follows on its own replicated path. The lazy chunks load BEFORE anything opens, so the batch is
  * open across the rig settle and the clip write only.
@@ -1485,7 +1485,7 @@ async function runBuildCall(args, opts) {
 			makeGroup: (g) =>
 				withHistoryTag(tag, () =>
 					g.pivot !== undefined
-						? assistTool('create_pivot', { objects: g.members, at: g.pivot, name: g.name }, opts)
+						? assistTool('set_pivot', { group: true, objects: g.members, at: g.pivot, name: g.name }, opts)
 						: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false)
 				),
 			setRig: (constraints) => withHistoryTag(tag, () => /** @type {any} */ (runRig)({ action: 'set', constraints })),
@@ -1761,7 +1761,6 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 
 		case 'undo_last':
 		case 'set_pivot':
-		case 'create_pivot':
 		case 'add_image':
 			return await assistTool(name, args, opts);
 

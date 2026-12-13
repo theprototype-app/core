@@ -1,7 +1,7 @@
 // build-one-call (wave card C5) -- "a whole build in one call": create_objects with groups / rig / clip / onError.
 // The PURE core: the check, the dependency order, the name table, the onError decisions. No three, no stores: the
 // runner beside create_objects in ai/tools.js hands in the same functions the tools themselves call (the create loop,
-// group_objects / create_pivot, rig set, animateParts) plus historyMark / rollbackTo, so there is no second
+// group_objects / set_pivot, rig set, animateParts) plus historyMark / rollbackTo, so there is no second
 // implementation of any of them. Order: check everything, then objects, groups, rig, clip (the clip writes the
 // Explorer file, so it is last: nothing can fail after it and a rollback never has a file to remove).
 

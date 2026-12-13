@@ -201,6 +201,9 @@ h.run(async () => {
 	);
 
 	await h.freshReload(B);
+	// the reload leaves an autosave snapshot of B's saved scene: the app asks "Restore previous session?" in a
+	// modal that covers the Connect pill, so Join… cannot be pressed until it is answered. Dismiss: B joins empty.
+	await h.answerRestore(B, 'dismiss');
 	await B.page.waitForFunction(() => !!window.__tp?.test.v1?.scenePrivacy, { timeout: 30000 });
 	B.id = await B.page.evaluate(
 		() => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(p?.peer?.id))())

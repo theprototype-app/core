@@ -247,7 +247,7 @@ h.run(async () => {
 		h.check(!imp.isError && impJ.file?.name === 'knight_walk.png' && impJ.spec?.name === 'knight_walk.pixling.json' && !!impJ.uuid, `import_asset by local path through the MCP bridge (${text(imp).slice(0, 160)})`);
 		await h.eventually(() => sceneNames(A.page), (n) => n.includes('knight_walk'), 'the imported card reached the host', 20000);
 		const bad = await call(B.client, 'import_asset', { path: path.join(pix, 'README.md') });
-		h.check(bad.isError === true && /not a PNG, WebP, JSON or \.tpanim/.test(text(bad)), `a non-image is refused by the bridge before sending (${text(bad).slice(0, 100)})`);
+		h.check(bad.isError === true && /is not a model/.test(text(bad)), `a non-image is refused by the bridge before sending (${text(bad).slice(0, 100)})`);
 
 		// ---- 7: a chat switch, get_thread, mute
 		const chatB = 'chat-b-' + Date.now().toString(36);

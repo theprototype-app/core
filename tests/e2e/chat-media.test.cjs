@@ -173,11 +173,11 @@ h.run(async () => {
 	// ---- 4. import_asset ----------------------------------------------------------------------------
 	const b64 = fs.readFileSync(GLB).toString('base64');
 	const imported = await A.page.evaluate(
-		async (data) => window.__tp.test.v1.aiTools.executeAiTool('import_asset', { data, name: 'Campfire', position: [2, 0, 1], rotation: [0, 90, 0], scale: 2, source: 'e2e fixture (img2threejs-shaped)', licence: 'CC0' }),
+		async (data) => window.__tp.test.v1.aiTools.executeAiTool('import_asset', { data, name: 'Campfire', position: [2, 0, 1], rotation: [0, Math.PI / 2, 0], scale: 2, source: 'e2e fixture (img2threejs-shaped)', licence: 'CC0' }),
 		b64
 	);
 	h.check(!!imported?.uuid, `import_asset placed the model (${imported?.error ?? imported?.uuid})`);
-	const names = (imported?.nodes ?? []).map((n) => n.path);
+	const names = (imported?.parts ?? []).map((n) => n.path);
 	h.check(['Campfire/Logs/Log_1', 'Campfire/Flame_Pivot/Flame', 'Campfire/Socket_Pot'].every((p) => names.some((n) => n.endsWith(p.split('/').slice(1).join('/')))), `the named hierarchy is kept and returned (${names.join(', ')})`);
 	const onB = await waitFor(
 		() => B.page.evaluate((uuid) => {

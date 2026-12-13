@@ -18,7 +18,7 @@ import { pressGate, PRESS_WORDS } from './planTurn.js'; // 102b
 import { PLAN_DELETE_N, AWAY_M } from '../agent/planCore.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
-import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte.js';
 import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen, newHistoryTag, withHistoryTag, taggedCount, rollbackTagged } from '$lib/history';
 import { beginWireBatch, endWireBatch, flushWireBatch, wireBatchHeld } from '$lib/wireBatch.js';
 import { sendPacer } from '$lib/peerRateLimit';
@@ -761,7 +761,7 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		createLight(command, uuid);
 		created = objectOf(uuid);
 		if (!created) return { error: 'light creation failed' };
-		broadcast({ type: 'light', command, uuid });
+		sendCreated(uuid, broadcast);
 	} else if (spec.kind === 'camera') {
 		// 107b-scene (I1): a camera OBJECT through the Add menu's own replicated command (a 1.84 peer builds the same
 		// marker); its lens and framing are update_objects set camera.* afterwards
@@ -769,14 +769,14 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		createGeometry(command, uuid);
 		created = objectOf(uuid);
 		if (!created) return { error: 'camera creation failed' };
-		broadcast({ type: 'create', command, uuid });
+		sendCreated(uuid, broadcast);
 	} else if (spec.kind === 'group') {
 		const name = (spec.name || 'Group').replace(/\s+/g, '_');
 		const command = '/group ' + name;
 		createGroup(command, uuid);
 		created = objectOf(uuid);
 		if (!created) return { error: 'group creation failed' };
-		broadcast({ type: 'group', command, uuid });
+		sendCreated(uuid, broadcast);
 	} else {
 		// primitive (default)
 		// 110-arrange: a wall, door, window or staircase by name, through the Add menu's own command
@@ -787,7 +787,7 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 			createGeometry(made.command, uuid);
 			created = objectOf(uuid);
 			if (!created) return { error: 'primitive creation failed' };
-			broadcast({ type: 'create', command: made.command, uuid });
+			sendCreated(uuid, broadcast);
 		}
 	}
 	if (!created) {
@@ -810,7 +810,7 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		createGeometry(command, uuid);
 		created = objectOf(uuid);
 		if (!created) return { error: 'primitive creation failed' };
-		broadcast({ type: 'create', command, uuid });
+		sendCreated(uuid, broadcast);
 	}
 	// record presence BEFORE edits: redo recreates the base, later batch entries
 	// carry it to final state; undo reverses the edits then deletes.

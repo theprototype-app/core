@@ -8,7 +8,7 @@ import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte'
+import { createGeometry, createLight, createGroup, sendCreated } from '$lib/geometries.svelte'
 import { applyMap, switchMaterialType, setMaterialParam, applyMaterials, isMultiMaterial, serializeMeshWithGroups } from '$lib/materialsHandler'
 import { recordObjectPresence } from '$lib/history'
 import { receiveSubdiv, receiveModifiers } from '$lib/subdivProp'
@@ -225,7 +225,7 @@ export function sceneCommand(command) {
                 let uuid = createGeometry(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'create', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));
@@ -245,7 +245,7 @@ export function sceneCommand(command) {
                 let uuid = createLight(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'light', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));
@@ -254,7 +254,7 @@ export function sceneCommand(command) {
                 let uuid = createGroup(command);
                 console.log(uuid + ' created');
                 if(uuid != null) {
-                peer.send({type: 'group', command: command, uuid: uuid});
+                sendCreated(uuid);
                 recordObjectPresence('create', sceneObjects.getObjectByProperty('uuid', uuid));
                 }
                 if (uuid != null) peer.send(lockMessage([uuid], peer.peer.id));

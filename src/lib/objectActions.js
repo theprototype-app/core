@@ -9,7 +9,7 @@ import { dropToSurface } from './snapping';
 import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
-import { createGroup } from './geometries.svelte';
+import { createGroup, sendCreated } from './geometries.svelte';
 import { withWireBatch } from './wireBatch'; // 37 R1: a set's edit = ONE replicated batch
 import { suspendAnimation, resumeAnimation, parkAnimatedAtBase, setBaseVisible } from './flowRuntime';
 import {
@@ -1377,7 +1377,7 @@ export function groupSelection() {
 		// empty group (replicated via the same message the /group command uses)
 		const made = createGroup('/group Selection');
 		const newGroup = group?.getObjectByProperty('uuid', made);
-		if (peer) peer.send({ type: 'group', command: '/group Selection', uuid: made });
+		sendCreated(made);
 		recordObjectPresence('create', newGroup);
 		// move the empty group to the centroid BEFORE attaching (both peers attach
 		// with the group already at the pivot, so member local coords match)

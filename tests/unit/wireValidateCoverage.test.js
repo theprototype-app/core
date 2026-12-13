@@ -57,8 +57,6 @@ const ROWS = {
 	lockrequest: [{ uuid: U, from: P, name: 'Ann' }, { uuid: {} }],
 	lockdenied: [{ uuid: U, to: P }, { uuid: U, to: {} }],
 	flowcursor: [{ id: P, name: 'Ann', x: 1.5, y: 2, graphId: 'scene' }, { id: P, x: 'left' }],
-	create: [{ command: 'create box 1 1 1', uuid: U }, { command: 'create', uuid: U }],
-	light: [{ command: 'light point', uuid: U }, { uuid: U }],
 	color: [{ uuid: 'fog', color: '#ff0000', near: 1, far: 20 }, { uuid: U, color: { r: 1 } }],
 	objectfile: [{ uuid: U, name: 'robot.glb', kind: 'gltf', pos: [0, 0, 0], anim: null }, { uuid: { x: 1 } }],
 	splineedit: [{ uuid: U, spline: { points: [] } }, { uuid: U, spline: 'curve' }],
@@ -106,7 +104,7 @@ describe('NET-02: every dispatched type carries a shape test', () => {
 	});
 
 	test('the 90 types 1.99 let through unread: a real sender shape passes, a wrong one is refused', () => {
-		expect(Object.keys(ROWS).length).toBe(83); // 90 in 1.99, less the three custom node definition types (NODE-06) and the four receive-only types (NET-04)
+		expect(Object.keys(ROWS).length).toBe(81); // 90 in 1.99, less the three custom node definition types (NODE-06), the four receive-only types (NET-04) and the two creation commands (NET-10)
 		for (const [type, [ok, bad]] of Object.entries(ROWS)) {
 			expect(dispatchedTypes(), type).toContain(type);
 			expect(validateWireMessage({ type, ...ok }), type + ' accepts').toBe(true);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toggleExpand, fixLight } from '../stores/appStore.js';
+import { get } from 'svelte/store';
+import { toggleExpand, fixLight, peers } from '../stores/appStore.js';
 import { customGeometryBuilders } from '$lib/customGeometries';
 import { stampGeometryParams } from '$lib/geometryEdit';
 import { GEOMETRY_PARAMS, boundCreateArgs } from '$lib/geometryParams';
@@ -340,6 +341,41 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
         return group.uuid
     }
 
+}
+
+/**
+ * Protocol 2 (NET-10): the ONE way a thing just made here reaches the peers. The wire carries what was made (the
+ * object as JSON, a group as its record), never the command that made it, so every peer holds the same name,
+ * parameters and data whatever its own defaults are. Sent at once, in the caller's order: the lock, the pose and the
+ * edits that follow find the object there. A fresh object is unedited, so `toJSON` is exact for every kind (a
+ * parametric geometry rides as its parameters, a built one as its arrays).
+ * @param {string | null | undefined} uuid the object made
+ * @param {(message: any) => void} [send] the sender to use; default every peer
+ * @returns {boolean} sent
+ */
+export function sendCreated(uuid, send) {
+    const element = uuid ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
+    /** @type {any} */
+    const peer = get(peers);
+    const out = send ?? (peer ? (/** @type {any} */ message) => peer.send(message) : null);
+    if (!element || !out) return false;
+    const inside = element.parent && element.parent !== sceneObjects ? element.parent.uuid : undefined;
+    const pose = { pos: element.position.toArray(), rot: [element.rotation.x, element.rotation.y, element.rotation.z], scale: element.scale.toArray() };
+    if (element.type === 'Group') {
+        out({
+            type: 'group',
+            name: element.name,
+            uuid: element.uuid,
+            groupparent: inside ?? null,
+            ...pose,
+            ...(element.userData && Object.keys(element.userData).length ? { userData: element.userData } : {}),
+            ...(element.visible === false ? { visible: false } : {})
+        });
+    } else {
+        // a fresh object has no revision stamps yet, so the message needs no `revs`
+        out({ type: 'object', element: element.toJSON(), groupuuid: inside, ...pose });
+    }
+    return true;
 }
 
 export function changeName(uuid, name) {

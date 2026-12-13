@@ -30,7 +30,9 @@ vi.mock('$lib/geometries.svelte.js', () => ({
 		const g = new THREE.Group();
 		get(objectsGroup).add(g);
 		return g.uuid;
-	}
+	},
+	// protocol 2 (NET-10): the made group goes out as its record
+	sendCreated: (uuid) => (get(peers)?.send({ type: 'group', uuid, name: 'Group' }), true)
 }));
 vi.mock('$lib/objectActions', () => ({
 	renameObject: (uuid, name) => (get(objectsGroup).getObjectByProperty('uuid', uuid).name = name),

@@ -17,8 +17,9 @@ import { PROOF_TYPES } from '$lib/rejoinProof.js';
 
 const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
 // types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
-// and the four receive-only types nothing sends under protocol 2 (NET-04)
-const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettransport', 'getpatch', 'getgame', 'lighttarget'];
+// the four receive-only types nothing sends under protocol 2 (NET-04), and the two creation commands (NET-10: a new
+// object travels as `object`, a new group as its `group` record)
+const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettransport', 'getpatch', 'getgame', 'lighttarget', 'create', 'light'];
 // the four wire names protocol 2 spells regularly (NET-15): same row, new name
 const RENAMED = { specator: 'spectator', sent: 'chat', objectParameters: 'objectparams', cameraSettings: 'camerasettings' };
 // seven more types whose speaker the link names under protocol 2 (NET-13): their senders no longer write the field

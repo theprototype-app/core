@@ -7,7 +7,7 @@ const STRICT = /** @type {NonNullable<typeof RATE_PRESETS.strict>} */ (RATE_PRES
 
 describe('peer rate limits', () => {
 	it('counts discrete edits and chat, never a stream or a state reply', () => {
-		for (const t of ['create', 'delete', 'clearscene', 'nodecreate']) expect(rateKind(t)).toBe('edit');
+		for (const t of ['duplicate', 'delete', 'clearscene', 'nodecreate']) expect(rateKind(t)).toBe('edit');
 		expect(rateKind('chat')).toBe('chat');
 		for (const t of ['move', 'camera', 'object', 'objectfile', 'nodes', 'hosts', 'cloud', 'getobjects', 'drawlive', 'kick', undefined]) expect(rateKind(t)).toBe(null);
 	});
@@ -48,7 +48,7 @@ describe('peer rate limits', () => {
 		const l = createRateLimiter(() => t);
 		for (let i = 0; i < NORMAL.chat.burst; i++) l.take('a', 'chat', 'normal');
 		expect(l.take('a', 'chat', 'normal')).toBe('chat');
-		expect(l.take('a', 'create', 'normal')).toBe('ok');
+		expect(l.take('a', 'duplicate', 'normal')).toBe('ok');
 		expect(l.take('b', 'chat', 'normal')).toBe('ok');
 	});
 
@@ -57,7 +57,7 @@ describe('peer rate limits', () => {
 		const count = (/** @type {string} */ preset) => {
 			const l = createRateLimiter(() => t);
 			let n = 0;
-			for (let i = 0; i < 2000; i++) if (l.take('a', 'create', preset) === 'ok') n++;
+			for (let i = 0; i < 2000; i++) if (l.take('a', 'duplicate', preset) === 'ok') n++;
 			return n;
 		};
 		expect(count('normal')).toBe(NORMAL.edit.burst);
@@ -81,7 +81,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 		const rx = createRateLimiter(() => t);
 		expect(pacer.waitMs(600)).toBe(0);
 		const send = (/** @type {any} */ m) => { pacer.note(m); return rx.take('agent', m.type, 'normal', m); };
-		for (let i = 0; i < 590; i++) send({ type: 'create', command: '/create Box', uuid: 'u' + i });
+		for (let i = 0; i < 590; i++) send({ type: 'name', name: 'Box', uuid: 'u' + i });
 		pacer.note({ type: 'batch', items: [] });
 		pacer.note({ type: 'move', uuid: 'u1' });
 		expect(pacer.waitMs(10)).toBe(0);
@@ -98,7 +98,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 		const rx = createRateLimiter(() => t);
 		// a flood far past the burst (a pasted scene): the receiver drops the tail and sits at empty, and so does the copy
 		for (let i = 0; i < 3000; i++) {
-			const m = { type: 'create', command: '/create Box', uuid: 'f' + i };
+			const m = { type: 'name', name: 'Box', uuid: 'f' + i };
 			pacer.note(m);
 			rx.take('agent', m.type, 'normal', m);
 		}
@@ -111,7 +111,7 @@ describe('build-one-call: the sender pacer mirrors a Normal receiver', () => {
 	});
 	it('counterfactual: the same 660 edits at once lose the tail at the receiver', () => {
 		const rx = createRateLimiter(() => 0);
-		const refused = Array.from({ length: 660 }, (_, i) => rx.take('agent', 'create', 'normal', { uuid: 'u' + i })).filter((r) => r !== 'ok').length;
+		const refused = Array.from({ length: 660 }, (_, i) => rx.take('agent', 'name', 'normal', { uuid: 'u' + i })).filter((r) => r !== 'ok').length;
 		expect(refused).toBe(60);
 	});
 });

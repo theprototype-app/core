@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer, lockedObjects, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
-import { createGeometry, createGroup } from '../geometries.svelte.js';
+import { createGeometry, createGroup, sendCreated } from '../geometries.svelte.js';
 import { recordObjectPresence, recordTransform, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
 import { renameObject, moveObjectToGroup, deleteObjectsByUuid } from '../objectActions';
 import { setObjectColor, setMaterialParam } from '../materialsHandler';
@@ -244,7 +244,7 @@ export function applyRoom(pieces) {
 			const command = '/group My_room';
 			createGroup(command, uuid);
 			group = root.getObjectByProperty('uuid', uuid);
-			send({ type: 'group', command, uuid });
+			sendCreated(uuid, send);
 			recordObjectPresence('create', group);
 			renameObject(uuid, ROOM_GROUP_NAME);
 		}
@@ -283,7 +283,7 @@ export function applyRoom(pieces) {
 				skipped.push(piece.name);
 				continue;
 			}
-			send({ type: 'create', command, uuid });
+			sendCreated(uuid, send);
 			recordObjectPresence('create', object);
 			renameObject(uuid, piece.name);
 			moveObjectToGroup(uuid, group.uuid);

@@ -4,7 +4,7 @@ import { backoffDelay } from '$lib/netBackoff';
 import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, spectator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
-import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
+import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteLibraryDigest, healLibraryFrom, myLibraryDigest, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
@@ -485,16 +485,10 @@ const APPLY = {
 	info(self, conn, data, dispatch) {
 		addMessage({message: data.message, type: data.type, sender: data.sender});
 	},
-	create(self, conn, data, dispatch) {
-		createGeometry(data.command, data.uuid);
-		if (isAgentPeer(conn.peer)) agentMadeObject(data.uuid); // 85b S5: fades in, in a headset
-	},
-	light(self, conn, data, dispatch) {
-		createLight(data.command, data.uuid);
-	},
 	group(self, conn, data, dispatch) {
 		// `override` (R22 round 32) rides an ARRIVAL HEAL only — see sendObject
-		createGroup(data.command, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
+		// protocol 2 (NET-10): a group arrives as its record (name, parent, pose), never as a command
+		createGroup(undefined, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
 		// 23-C1 fix: the late-joiner group message may carry userData (a device's
 		// document rides there); merge it onto the group just made
 		// fix-late-joiners: a HIDDEN group (a prefab original parked out of sight) arrives hidden — additive,
@@ -983,7 +977,11 @@ const APPLY = {
 		applyRemoteBehavior(data);
 	},
 	object(self, conn, data, dispatch) {
-		createObject(data, data.uuids, data.override, data.groupuuid, data.pos, data.rot, data.scale, conn.peer);
+		// 85b S5: what an agent's page just made fades in, in a headset (a heal or a copy we already hold does not)
+		const fresh = isAgentPeer(conn.peer) && !data.override && data.uuids == null ? data.element?.object?.uuid : null;
+		const news = typeof fresh === 'string' && !get(objectsGroup)?.getObjectByProperty('uuid', fresh);
+		const made = createObject(data, data.uuids, data.override, data.groupuuid, data.pos, data.rot, data.scale, conn.peer);
+		if (news) void made.then(() => agentMadeObject(fresh), () => {});
 	},
 	objectparams(self, conn, data, dispatch) {
 		objectParameters(data, conn.peer);

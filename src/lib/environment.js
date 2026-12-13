@@ -802,7 +802,6 @@ export function convertFromEnvironment(id) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		peer.send({ type: 'light', command, uuid });
 		peer.send({ type: 'object', element: light.toJSON(), override: true });
 	}
 	removeEnvLight(id);

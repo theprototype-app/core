@@ -913,8 +913,6 @@ export const VALIDATORS = {
 	flowcursor: (d) => optKey(d.id) && optNum(d.x) && optNum(d.y),
 
 	// objects
-	create: (d) => isCommand(d.command) && optKey(d.uuid),
-	light: (d) => isCommand(d.command) && optKey(d.uuid),
 	color: (d) => optKey(d.uuid) && (d.color === undefined || d.color === null || typeof d.color === 'string' || typeof d.color === 'number') && optNum(d.near) && optNum(d.far),
 	objectfile: (d) => optKey(d.uuid) && optStr(d.name, 1024),
 	splineedit: (d) => optKey(d.uuid) && optRecord(d.spline),

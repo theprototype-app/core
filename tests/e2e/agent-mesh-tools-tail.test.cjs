@@ -146,7 +146,7 @@ h.run(async () => {
 		const ul = tools.find((t) => t.name === 'history');
 		const opProps = em?.inputSchema?.properties?.ops?.items?.properties;
 		h.check(!!opProps?.points && ['duplicate', 'separate', 'knife'].every((n) => (opProps?.op?.enum ?? []).includes(n)), 'B0. the agent package lists edit_mesh with duplicate / separate / knife and points (' + short(Object.keys(opProps ?? {})).slice(0, 80) + ')');
-		h.check(ul?.inputSchema?.properties?.redo?.type === 'boolean', 'B0. and history with redo');
+		h.check(ul?.inputSchema?.properties?.action?.enum?.includes('redo') && ul.inputSchema.properties.redo === undefined, 'B0. and history with the redo action (no redo field)');
 		h.check(opProps?.only_selected?.type === 'boolean', 'B0. and the knife\'s only_selected (mesh-knife-picked)');
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {

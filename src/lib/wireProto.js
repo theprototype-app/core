@@ -79,14 +79,17 @@ export function protoVerdict(theirs, mine = WIRE_PROTO) {
  * @type {ReadonlyArray<{id: string, since: string, what: string, without: 'fallback' | 'skip' | 'tell'}>}
  */
 export const FEATURES = Object.freeze([
-	Object.freeze({ id: 'fc', since: '2.0', what: 'the fast movement channel: a second, unordered data channel for pose and cursor updates', without: 'fallback' })
+	Object.freeze({ id: 'fc', since: '2.0', what: 'the fast movement channel: a second, unordered data channel for pose and cursor updates', without: 'fallback' }),
+	// the answer side sends each kind exactly as its own request would (wire/registry.js STATE_PULLS, peerHandler APPLY.getstate)
+	Object.freeze({ id: 'getstate', since: '2.0', what: 'one request for the current state of a scene, in place of one request per kind of state', without: 'fallback' })
 ]);
 
 export const FEATURES_MAX = 64;
 export const FEATURE_ID_MAX = 32;
 
 /**
- * The features this build announces on a link, sorted. `fc` is on only where the fast channel is enabled.
+ * The features this build announces on a link, sorted. `fc` is on only where the fast channel is enabled; every
+ * other row is always on.
  * @param {{fc?: boolean}} [opts] @returns {string[]}
  */
 export function myFeatures(opts = {}) {

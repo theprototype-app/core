@@ -1,7 +1,7 @@
 // 2.0-n3c (roadmap 2.0 N4a, formatMinor 3): the three additive file fields and their 101 F2 scene rows —
 // saved custom node definitions, a per-node `v`, the Convert to code marker.
 import { describe, test, expect } from 'vitest';
-import { normalizeNodeDefs, convertedFromOk, nodeVersionOk, SCENE_FIELD_RULES, MAX_NODE_DEFS, MAX_NODE_DEF_CODE } from '../../src/lib/sceneSchema.js';
+import { convertedFromOk, nodeVersionOk, SCENE_FIELD_RULES, MAX_NODE_DEF_CODE } from '../../src/lib/sceneSchema.js';
 import { cleanFlowNode } from '../../src/lib/flowClean.js';
 import { stampNodeVersions } from '../../src/lib/nodes/index.js';
 import { registryErrors } from '../../src/lib/nodes/registry.js';
@@ -14,33 +14,10 @@ describe('formatMinor 3: schema rows', () => {
 		expect(Object.keys(SCENE_FIELD_RULES).sort()).toEqual(['node.data.convertedFrom', 'node.v', 'nodeDefs']);
 	});
 
-	test('nodeDefs: whole entries pass verbatim, absent = nothing, not a list = one row', () => {
-		expect(normalizeNodeDefs([def(), def({ id: 'd2', params: [{ key: 'mode', kind: 'select', options: ['a', 'b'] }] })])).toEqual({
-			defs: [def(), def({ id: 'd2', params: [{ key: 'mode', kind: 'select', options: ['a', 'b'] }] })],
-			dropped: []
-		});
-		expect(normalizeNodeDefs(undefined)).toEqual({ defs: [], dropped: [] });
-		expect(normalizeNodeDefs({ nope: 1 }).dropped).toEqual([{ path: 'nodeDefs', reason: 'not a list' }]);
-	});
-
-	test('nodeDefs: a broken entry is dropped with its path; a broken param drops alone', () => {
-		const { defs, dropped } = normalizeNodeDefs([
-			def({ id: '../x' }),
-			def({ id: 'ok', params: [{ key: 'speed', kind: 'range', min: NaN }, { key: '__proto__!', kind: 'range' }, { key: 'k', kind: 'eval' }] }),
-			def({ id: 'ok' }),
-			def({ id: 'big', code: 'x'.repeat(MAX_NODE_DEF_CODE + 1) }),
-			null
-		]);
-		expect(defs.map((d) => d.id)).toEqual(['ok']);
-		expect(defs[0].params).toEqual([{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }]);
-		expect(dropped.map((d) => d.path)).toEqual(['nodeDefs[0]', 'nodeDefs[1].params[1]', 'nodeDefs[1].params[2]', 'nodeDefs[2]', 'nodeDefs[3]', 'nodeDefs[4]']);
-	});
-
-	test('nodeDefs: capped', () => {
-		const many = Array.from({ length: MAX_NODE_DEFS + 5 }, (_, i) => def({ id: 'd' + i }));
-		const { defs, dropped } = normalizeNodeDefs(many);
-		expect(defs.length).toBe(MAX_NODE_DEFS);
-		expect(dropped.length).toBe(5);
+	test('nodeDefs: nothing checks or keeps the list any more (NODE-06: upgrade step U09 folds it into the nodes)', async () => {
+		const schema = await import('../../src/lib/sceneSchema.js');
+		expect('normalizeNodeDefs' in schema).toBe(false);
+		expect(SCENE_FIELD_RULES.nodeDefs).toContain('U09');
 	});
 
 	test('node.v: integer 1..1e6', () => {

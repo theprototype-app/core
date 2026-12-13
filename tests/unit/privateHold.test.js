@@ -1,19 +1,18 @@
-// A privately opened scene: its custom node definitions and AI activity lines stay on this machine
-// while it is open that way and after the person is back in the session, until that scene is shared.
+// A privately opened scene: its AI activity lines stay on this machine while it is open that way and
+// after the person is back in the session, until that scene is shared. (A custom node is a code node
+// of its graph since NODE-06: room-scoped scene content, no mesh-wide definition list is left to hold.)
 // Counterfactual for each group is stated in its name: remove the entry / the hold and the row is red.
 import { wireSet } from '$lib/wire/registry.js';
 import { describe, test, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
-import { customNodeDefs } from '../../src/stores/flowStore.js';
 import { peers } from '../../src/stores/appStore.js';
-import { saveNodeDef, sendNodeDefs, customNodeDefsRestore, holdSceneNodeDefs, unholdSceneNodeDefs, shareHeldNodeDefs } from '../../src/lib/customNodes.js';
 import { agentLog, publishAgentEntry, sendAgentLogTo, shareHeldAgentLines } from '../../src/lib/agentLog.js';
-import { setPrivateSceneProbe, isNodeDefHeld, isAgentLineHeld, takeHeldNodeDefs, takeHeldAgentLines } from '../../src/lib/privateHold.js';
+import { setPrivateSceneProbe, isAgentLineHeld, takeHeldAgentLines } from '../../src/lib/privateHold.js';
 
+const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
 const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 
-const def = (/** @type {string} */ id) => ({ id, name: 'N ' + id, params: [], code: 'object.position.y = 1;' });
 const line = (/** @type {string} */ id) => ({ id, peer: 'me', name: 'App (connector)', tool: 'create_objects', text: 'Added ' + id, uuids: [], at: 1, ok: true, undoable: false });
 
 /** a stand-in peer: records broadcasts and what goes down one open connection */
@@ -30,19 +29,18 @@ let privateScene = null;
 beforeEach(() => {
 	privateScene = null;
 	setPrivateSceneProbe(() => privateScene);
-	for (const s of ['S', 'T', '']) {
-		takeHeldNodeDefs(s);
-		takeHeldAgentLines(s);
-	}
-	customNodeDefs.set([]);
+	for (const s of ['S', 'T', '']) takeHeldAgentLines(s);
 	agentLog.set([]);
 });
 
-describe('the four types are held while a scene is open privately', () => {
+describe('the AI activity line is held while a scene is open privately', () => {
 	const list = wireSet('heldPrivate');
-	test.each(['nodedef', 'nodedefs', 'nodedefdelete', 'agentlog'])('%s is in the held set', (type) => {
-		expect(list.has(type)).toBe(true);
-		expect(list.size).toBe(4);
+	test('agentlog is the held set', () => {
+		expect([...list]).toEqual(['agentlog']);
+	});
+	test('no definition message is left on the wire (NODE-06): nothing to hold', () => {
+		expect(peerSrc).not.toMatch(/nodedef/i);
+		expect(scenesSrc).not.toMatch(/nodedef/i);
 	});
 	test('withholdFrom refuses a held type for every peer while private', () => {
 		const body = peerSrc.slice(peerSrc.indexOf('\twithholdFrom(peerId, payload) {'));
@@ -54,58 +52,9 @@ describe('the four types are held while a scene is open privately', () => {
 		expect(at - room).toBeGreaterThan(0);
 		expect(at - room).toBeLessThan(80);
 	});
-	test('the direct replies do not pass withholdFrom, so each has its own check', () => {
-		expect(peerSrc).toContain("if (!(amPrivate() && HELD_WHILE_PRIVATE.has('nodedefs'))) sendNodeDefs(data.sender);");
+	test('the direct reply does not pass withholdFrom, so it has its own check', () => {
 		expect(peerSrc).toContain("if (!(hostsPrivate && HELD_WHILE_PRIVATE.has('agentlog'))) sendAgentLogTo(conn);");
-		expect(peerSrc.match(/sendNodeDefs\(/g)?.length).toBe(1);
 		expect(peerSrc.match(/sendAgentLogTo\(/g)?.length).toBe(1);
-	});
-});
-
-describe('custom node definitions of a privately opened scene', () => {
-	test('an open definition is answered (the control)', () => {
-		const { direct } = fakePeer();
-		saveNodeDef(def('open'));
-		sendNodeDefs('a');
-		expect(direct[0]?.defs.map((/** @type {any} */ d) => d.id)).toEqual(['open']);
-	});
-	test('held by the private open: left out of the answer, also after the scene is left', () => {
-		const { direct } = fakePeer();
-		saveNodeDef(def('open'));
-		customNodeDefsRestore([def('p1')]); // the load itself runs before the scene is marked private
-		holdSceneNodeDefs([def('p1')], 'S');
-		privateScene = null; // back in the session, not shared
-		sendNodeDefs('a');
-		expect(direct[0]?.defs.map((/** @type {any} */ d) => d.id)).toEqual(['open']);
-	});
-	test('saved while private: held; nothing is sent when every definition is held', () => {
-		const { direct } = fakePeer();
-		privateScene = 'S';
-		saveNodeDef(def('p2'));
-		privateScene = null;
-		expect(isNodeDefHeld('p2')).toBe(true);
-		sendNodeDefs('a');
-		expect(direct).toEqual([]);
-	});
-	test('Share sends the shared scene\'s definitions and only those', () => {
-		const { sent } = fakePeer();
-		privateScene = 'S';
-		saveNodeDef(def('s1'));
-		privateScene = 'T';
-		saveNodeDef(def('t1'));
-		privateScene = null;
-		sent.length = 0;
-		expect(shareHeldNodeDefs('S')).toBe(1);
-		expect(sent).toEqual([{ type: 'nodedefs', defs: [def('s1')] }]);
-		expect(isNodeDefHeld('s1')).toBe(false);
-		expect(isNodeDefHeld('t1')).toBe(true);
-	});
-	test('the same scene opened openly, or the definition saved in the session, ends the hold', () => {
-		fakePeer();
-		holdSceneNodeDefs([def('p1'), def('p2')], 'S');
-		unholdSceneNodeDefs([def('p1')]);
-		saveNodeDef(def('p2'));
-		expect(isNodeDefHeld('p1') || isNodeDefHeld('p2')).toBe(false);
 	});
 });
 

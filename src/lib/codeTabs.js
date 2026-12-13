@@ -118,7 +118,7 @@ export function graphJson(graph) {
 
 /**
  * G1's OpenCodeRequest (graphContract.openCodeRequestFor) carries `ref` as a STRING — a node id
- * (script/behaviour), a def id (customnode) or `module/file` — with `graphId` beside it. Both
+ * (script/behaviour) or `module/file` — with `graphId` beside it. Both
  * that and the object form are accepted; this turns either into the object form.
  * @param {any} req */
 export function normalizeCodeRequest(req) {
@@ -127,8 +127,7 @@ export function normalizeCodeRequest(req) {
 		if (req.source === 'module') {
 			const cut = ref.indexOf('/');
 			ref = cut < 0 ? { moduleId: ref } : { moduleId: ref.slice(0, cut), name: ref.slice(cut + 1) };
-		} else if (req.source === 'customnode') ref = { defId: ref };
-		else ref = { nodeId: ref };
+		} else ref = { nodeId: ref };
 	}
 	if (req?.graphId && !ref.graphId && (ref.nodeId || req.source === 'graph' || req.source === 'flowtext')) ref = { ...ref, graphId: req.graphId };
 	return { ...req, ref };

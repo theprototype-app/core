@@ -27,6 +27,7 @@ function noteModuleVersion(key, name, def) {
 	noteNodeVersion(key, { v: def.v ?? 1, upgrade: def.upgrade });
 	return true;
 }
+import '../customNodes'; // NODE-06: keeps this small leaf in our chunk (no importer holds it statically now; alone it is one more build file)
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkNodes(ctx) {

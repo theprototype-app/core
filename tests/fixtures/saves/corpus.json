@@ -154,6 +154,7 @@
 			"nodes": 69,
 			"ran": [
 				"U02-main-graph",
+				"U08-library-instances",
 				"U05-walker-explicit"
 			],
 			"added": [
@@ -215,6 +216,7 @@
 			"nodes": 367,
 			"ran": [
 				"U07-node-versions",
+				"U08-library-instances",
 				"U05-walker-explicit"
 			],
 			"added": []
@@ -523,6 +525,17 @@
 			"objects": 4,
 			"nodes": 0,
 			"ran": [
+				"U05-walker-explicit"
+			],
+			"added": []
+		},
+		"fixtures/saves/custom-node-shape.tpscene": {
+			"app": "1.99.0",
+			"minor": 4,
+			"objects": 0,
+			"nodes": 3,
+			"ran": [
+				"U09-custom-nodes",
 				"U05-walker-explicit"
 			],
 			"added": []

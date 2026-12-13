@@ -12,7 +12,6 @@ import { preloadSandboxFor } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
 import { applyBurst } from '$lib/particleRuntime';
-import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs } from '$lib/customNodes';
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { receivePeerMeshGeo, meshNewerNotice, meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
@@ -176,7 +175,7 @@ import { botFrame } from './testPlayers/botFrame.js'; // 61 G3
 import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdmit (the runner sets them)
 
 /** 55: the full-state requests an AGENT page leaves unanswered — every one whose reply is scene content
- * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate/getnodedefs: bytes, the manifest,
+ * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate: bytes, the manifest,
  * chat and module versions are not a world, and a getasset answer is how a scene's files reach the room. */
 export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
 import { wireSet } from './wire/registry.js';
@@ -1095,19 +1094,6 @@ const APPLY = {
 	},
 	graphdelete(self, conn, data, dispatch) {
 		applyGraphDelete(data.uuid);
-	},
-	nodedef(self, conn, data, dispatch) {
-		applyNodeDef(data.def);
-	},
-	nodedefdelete(self, conn, data, dispatch) {
-		applyNodeDefDelete(data.id);
-	},
-	nodedefs(self, conn, data, dispatch) {
-		applyNodeDefsSnapshot(data.defs);
-	},
-	getnodedefs(self, conn, data, dispatch) {
-		// a direct reply never meets `withholdFrom`: while private the catalog holds the private scene's definitions
-		if (!(amPrivate() && HELD_WHILE_PRIVATE.has('nodedefs'))) sendNodeDefs(data.sender);
 	},
 	nodecreate(self, conn, data, dispatch) {
 		createFlowNode(data.node, data.graphId);
@@ -2924,7 +2910,7 @@ export class PeerConnection {
 		//     CLOBBER the host's sky, gravity and game with the look of a world nobody in
 		//     the room ever agreed to receive. Identity is not content, so `handmodel` and
 		//     the preset library still go.
-		//   · `requestFullState` (and `getnodedefs`) is an INVITATION for a world to arrive.
+		//   · `requestFullState` is an INVITATION for a world to arrive.
 		//     The share-or-stash gate can drop what a peer sends unasked, but the honest
 		//     thing is not to ask until there is a decision behind the asking.
 		//
@@ -2999,7 +2985,6 @@ export class PeerConnection {
 		conn.send({type: 'getmodulestate', sender: this.peer.id})
 		// 21-G2: the project manifest (scene histories + asset list) for late joiners
 		conn.send({type: 'getproject', sender: this.peer.id})
-		if (getobjects && !holdContent) conn.send({type: 'getnodedefs', sender: this.peer.id})
 		// join them into the voice mesh if our mic is live
 		voicePeerConnected(peerId);
 		// scatter-sync: what we said while this approved joiner's conn was still opening, in

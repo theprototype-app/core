@@ -94,7 +94,7 @@ export const SOCKET_TYPES = Object.freeze([
 /**
  * What double-click / "Open code" asks the code workspace for (36-code implements
  * `openCode`; until it is merged the editor's existing Script panel is the fallback).
- * @typedef {{ source: 'script' | 'behaviour' | 'module' | 'customnode', ref: string,
+ * @typedef {{ source: 'script' | 'behaviour' | 'module', ref: string,
  *   graphId?: string, line?: number, readonly?: boolean }} OpenCodeRequest
  */
 
@@ -110,7 +110,6 @@ const KIT_TYPE = /^kit-([a-z]+)-/;
 export function nodeHasCode(node, spec) {
 	if (!node) return false;
 	if (CODE_NODE_TYPES.includes(node.type)) return true;
-	if (node.type === 'customnode') return true; // the def's code (NodeDesigner)
 	if (node.type === 'coderef') return true; // a Main-graph link to a module's source
 	if (KIT_TYPE.test(String(node.type))) return true; // the kit piece's source
 	if (spec?.moduleId) return true; // a module's node: the module's source
@@ -136,9 +135,8 @@ export function openCodeRequestFor(node, graphId, spec) {
 		};
 	const kit = String(node.type).match(KIT_TYPE);
 	if (kit) return { source: 'module', ref: 'kit/' + kit[1] + '.js', graphId, readonly: true };
-	if (spec?.moduleId && !CODE_NODE_TYPES.includes(node.type) && node.type !== 'customnode')
+	if (spec?.moduleId && !CODE_NODE_TYPES.includes(node.type))
 		return { source: 'module', ref: String(spec.moduleId), graphId, readonly: true };
-	if (node.type === 'customnode') return { source: 'customnode', ref: String(node.data?.defId ?? ''), graphId };
 	return {
 		source: node.type === 'behaviour' ? 'behaviour' : 'script',
 		ref: node.id,

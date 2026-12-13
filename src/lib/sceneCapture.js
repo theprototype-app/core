@@ -13,7 +13,6 @@ import { SCENE_GRAPH } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { stampNodeVersions } from './nodes/index.js';
-import { customNodeDefsSnapshot } from './customNodes';
 import { seedForSave } from './sessionSeed.js';
 import { usedNodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { flowViewsSnapshot } from './flowView';
@@ -82,8 +81,6 @@ export function captureSceneFields(target, group, opts = {}) {
 		animations: animationsSnapshot(),
 		// H1: the full graph map (+ the scene graph again in `nodes` / `edges` for old builds)
 		graphs,
-		// 2.0-n3c (formatMinor 3): the custom node definitions the graphs' instances run
-		nodeDefs: customNodeDefsSnapshot(graphs ?? {}),
 		// LIB-01 (c): the session seed the code nodes' random() rolls from; null (left out) when no node holds code,
 		// so a scene without code is byte-identical and a reloaded save rolls the same numbers
 		seed: seedForSave(graphs),

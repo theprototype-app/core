@@ -332,7 +332,7 @@ export const syncedAnimations = writable(
 	typeof localStorage === 'undefined' || safeStorage.getItem('syncedAnimations') !== 'false'
 );
 
-// user-designed node definitions ({id, name, params, code}), replicated
+// the palette's Custom entries a module ships ({id, name, params, code}): session-only, local (lib/customNodes.js)
 /** @type {import('svelte/store').Writable<any[]>} */
 export const customNodeDefs = writable([]);
 
@@ -344,7 +344,7 @@ export const scriptEditorOpen = writable(null);
 /** @type {import('svelte/store').Writable<{id: string, graphId: string} | null>} */
 export const behaviourViewOpen = writable(null);
 
-// node designer modal: def being edited (null = closed, 'new' = create)
+// node designer modal: { nodeId } = edit that code node, { create } = make one (null = closed)
 /** @type {import('svelte/store').Writable<any>} */
 export const nodeDesignerOpen = writable(null);
 

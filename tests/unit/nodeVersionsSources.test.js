@@ -5,7 +5,6 @@ import {
 	noteNodeVersion, liveDefinitionOf, liveNodeIsNewer, versionChainErrors, cleanDefinitionV, defVersionKey,
 	takeLiveRuns, resetNotedVersionsForTest, upgradePayloadNodes, upgradeGraphNodes, CORE_NODE_VERSIONS
 } from '../../src/lib/nodes/nodeVersions.js';
-import { normalizeNodeDefs } from '../../src/lib/sceneSchema.js';
 import { stampNodeVersions } from '../../src/lib/nodes/index.js';
 import { nodeRuntime } from '../../src/lib/ai/runtimeCore.js';
 
@@ -15,14 +14,6 @@ const rename = { 1: (n) => ({ ...n, data: { ...n.data, speed: n.data.speed ?? n.
 beforeEach(() => resetNotedVersionsForTest());
 
 describe('nodeDefs[i].v (custom definitions)', () => {
-	it('keeps a whole version above 1, and writes none for 1 / absent / unreadable', () => {
-		expect(normalizeNodeDefs([def({ v: 3 })]).defs[0].v).toBe(3);
-		for (const v of [undefined, 1, 0, -2, 1.5, '2', 1e7, null]) expect('v' in normalizeNodeDefs([def({ v })]).defs[0]).toBe(false);
-	});
-	it('a file without v is byte-unchanged', () => {
-		const d = def();
-		expect(JSON.stringify(normalizeNodeDefs([d]).defs[0])).toBe(JSON.stringify(d));
-	});
 	it('cleanDefinitionV', () => {
 		expect(cleanDefinitionV(2)).toBe(2);
 		expect(cleanDefinitionV(1)).toBeUndefined();

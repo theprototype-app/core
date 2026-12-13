@@ -29,7 +29,6 @@ const ROWS = {
 	getgame: pull(),
 	getunderlays: pull(),
 	getkitentities: pull(),
-	getnodedefs: pull(),
 	gettriggers: pull(),
 	getmodulestate: pull(),
 	getannotations: pull(),
@@ -97,8 +96,6 @@ const ROWS = {
 	annotation: [{ op: 'delete', annotation: { id: 'n1' } }, { op: 'delete' }],
 	graphcreate: [{ uuid: U }, { uuid: {} }],
 	graphdelete: [{ uuid: U }, { uuid: [] }],
-	nodedef: [{ def: { id: 'custom-1', name: 'Mine' } }, { def: null }],
-	nodedefdelete: [{ id: 'custom-1' }, { id: {} }],
 	nodemove: [{ id: 'n1', position: { x: 1, y: 2 }, graphId: 'scene' }, { id: 'n1', position: 'left' }],
 	assetmissing: [{ hash: 'abc' }, { hash: {} }],
 	assetthumb: [{ hash: 'abc', thumb: 'data:image/webp;base64,AA' }, { hash: 'abc', thumb: {} }]
@@ -113,7 +110,7 @@ describe('NET-02: every dispatched type carries a shape test', () => {
 	});
 
 	test('the 90 types 1.99 let through unread: a real sender shape passes, a wrong one is refused', () => {
-		expect(Object.keys(ROWS).length).toBe(90);
+		expect(Object.keys(ROWS).length).toBe(87); // 90 in 1.99, less the three custom node definition types (NODE-06)
 		for (const [type, [ok, bad]] of Object.entries(ROWS)) {
 			expect(dispatchedTypes(), type).toContain(type);
 			expect(validateWireMessage({ type, ...ok }), type + ' accepts').toBe(true);

@@ -85,3 +85,6 @@ export function upgradeScriptToV2(nodeId, graphId) {
 	if (!code.trim() || code.startsWith(V1_TEMPLATE_HEAD)) setNodeData(nodeId, { code: SCRIPT_V2_TEMPLATE }, gid);
 	setScriptSockets(nodeId, { inputs: [{ name: 'a', type: 'number' }], outputs: [{ name: 'out', type: 'number' }] }, gid);
 }
+
+// NODE-06: the snapshot post-pass lives in nodesHandler (its caller; a dynamic import of this file cost a build file)
+export { pruneCustomControlEdges } from './nodesHandler';

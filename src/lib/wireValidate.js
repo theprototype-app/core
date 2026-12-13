@@ -602,7 +602,6 @@ export const VALIDATORS = {
 		(d.held === undefined || d.held === 1) &&
 		// 102b-flows: WHICH watched object fired (a many-target selector's member); older peers ignore it
 		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
-	nodedefs: (d) => isArray(d.defs),
 	// one vertex move: whole non-negative indices and a finite position (the applier writes it to each index)
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices) && d.indices.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0) && isVec3(d.position),
 	// a whole mesh: whole, finite triangles (a ragged or non-finite soup breaks the bounds and the spatial queries)
@@ -880,7 +879,6 @@ export const VALIDATORS = {
 	getgame: isPull,
 	getunderlays: isPull,
 	getkitentities: isPull,
-	getnodedefs: isPull,
 	gettriggers: isPull,
 	getmodulestate: isPull,
 	getannotations: isPull,
@@ -960,8 +958,6 @@ export const VALIDATORS = {
 	// logic
 	graphcreate: (d) => optKey(d.uuid),
 	graphdelete: (d) => optKey(d.uuid),
-	nodedef: (d) => !!d.def && typeof d.def === 'object' && !isArray(d.def) && (typeof d.def.id === 'string' || typeof d.def.id === 'number'),
-	nodedefdelete: (d) => optKey(d.id),
 	nodemove: (d) => optKey(d.id) && optKey(d.graphId) && optRecord(d.position),
 
 	// files

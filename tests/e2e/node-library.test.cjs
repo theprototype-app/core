@@ -118,7 +118,11 @@ h.run(async () => {
 	const C = await h.setupPage(browser, 'C');
 	h.check((await digest(C.page)) === '', '6. premise: a fresh page has no library map');
 	await C.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), payload);
-	await h.eventually(() => digest(C.page), (d) => d === dA, '6. the loaded scene has the same digest', 30000);
+	// CONV-01: the load converts the built-in math consumers to instances of std/math, so the
+	// map on C holds the pinned module (same hash) beside the standard one, and the digest moves
+	const libC = () => C.page.evaluate(() => window.__tp.test.v1.nodeLibrary.getNodeLibrary());
+	await h.eventually(libC, (l) => l[USE]?.hash === HASH && !!l['std/math@1.0.0'], '6. the loaded scene holds the pinned module at its hash, beside std/math for the converted consumers', 30000);
+	h.check(JSON.stringify(Object.keys(await libC()).sort()) === JSON.stringify([USE, 'std/math@1.0.0'].sort()) && (await digest(C.page)) !== dA && (await digest(C.page)) !== '', '6. two modules, and the digest says so');
 	await h.eventually(() => value(C.page, 'li'), (v) => v === 15, '6. the reloaded instance runs its pinned text: 15', 30000);
 	await h.eventually(() => value(C.page, 'om'), (v) => v === 11, '6. and the own code node: 11');
 
@@ -129,8 +133,9 @@ h.run(async () => {
 	}, { use: USE, code: MODULE });
 	h.check(reg === HASH, '7. the table hashes the text it is given to the pinned hash');
 	h.check((await C.page.evaluate(() => window.__nativeCalls)) === 0, '7. premise: the guest ran it so far (0 native calls)');
-	await setLib(C.page, {});
-	await setLib(C.page, LIB);
+	const fullC = await libC();
+	await setLib(C.page, { 'std/math@1.0.0': fullC['std/math@1.0.0'] });
+	await setLib(C.page, fullC);
 	await h.eventually(() => C.page.evaluate(() => window.__nativeCalls), (n) => n > 3, '7. the instance is now evaluated natively (calls counted in the page)', 20000);
 	h.check((await value(C.page, 'li')) === 15 && (await value(C.page, 'kli')) === 15, '7. with the same value: 15');
 	const before = await C.page.evaluate(() => window.__nativeCalls);

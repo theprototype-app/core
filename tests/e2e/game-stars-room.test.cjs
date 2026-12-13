@@ -330,7 +330,8 @@ h.run(async () => {
 	// the count node itself, for the NEW round below (playing, so its cutoff is finite)
 	const litCount = () => page.evaluate(() => {
 		let v; window.__tp.test.v1.flowValues.subscribe((x) => (v = x))();
-		return v['sum24'] ?? 0;
+		const r = v['sum24'] ?? 0; // CONV-01: a converted math publishes a handle map for its card
+		return r && typeof r === 'object' && r.__handles ? r.__default : r;
 	});
 	await h.eventually(litThisRound, (n) => n >= 24, 'all 24 latches were set this round (hit stamps at or after startedAt)', 10000);
 	await h.eventually(() => snap().then((v) => v.state), (v) => v === 'over', 'every star lit ends the round (over)', 10000);

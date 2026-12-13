@@ -5,7 +5,7 @@
 	//
 	// Without it xyflow falls back to its own bare default card: a tiny unlabelled
 	// box with no hint of what is wrong, so a perfectly good scene looks broken. This
-	// is the CustomNode "definition missing" shape scaled up to say what to DO.
+	// is the old custom node's "definition missing" shape scaled up to say what to DO.
 	//
 	// It renders NO sockets. There is no spec, so there is nothing to know about the
 	// node's shape — and drawing guesses would let a user wire edges that the real

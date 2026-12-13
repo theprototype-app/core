@@ -95,7 +95,7 @@ export { looksLikeNodeModule } from '../../scriptIO.js';
 /**
  * @typedef {{ name: string, id: string, type: string, value?: any }} ModuleSocket
  * @typedef {{ ok: true, kind: 'value' | 'effect', lib?: string, version?: string, name?: string, doc?: string,
- *   inputs: ModuleSocket[], outputs: ModuleSocket[], params: Record<string, any>, problems: string[],
+ *   inputs: ModuleSocket[], outputs: ModuleSocket[], params: Record<string, any>, controls?: any[], problems: string[],
  *   args: string[], declStart: number, declEnd: number, fnStart: number, fnEnd: number }} ParsedModule
  */
 
@@ -150,6 +150,9 @@ export function parseNodeModule(code) {
 		} else if (k === 'params') {
 			if (!v || typeof v !== 'object' || Array.isArray(v)) out.problems.push('`params` must be an object');
 			else out.params = v;
+		} else if (k === 'controls') {
+			// NODE-06: what the Node designer knows about each control (its range, its options); never read by the runtime
+			if (Array.isArray(v)) out.controls = v;
 		} else if (k === 'lib' || k === 'version' || k === 'name' || k === 'doc') {
 			if (typeof v !== 'string') out.problems.push(`\`${k}\` must be a string`);
 			else out[k] = v;

@@ -65,6 +65,8 @@ describe('the registry list', () => {
 			['U07-node-versions', SHAPE, '2.0.0', 'door'],
 			['U03-spot-rotation', SHAPE, '2.0.0', 'door'],
 			['U04-anim-clips', SHAPE, '2.0.0', 'door'],
+			['U08-library-instances', SHAPE, '2.0.0', 'apply'],
+			['U09-custom-nodes', SHAPE, '2.0.0', 'apply'],
 			['U05-walker-explicit', 6, '2.0.0', 'door'],
 			['U06-collider-hint', 7, '2.0.0', 'door']
 		];

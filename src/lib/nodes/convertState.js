@@ -34,6 +34,8 @@ export function conversionState(node, graph) {
 		return 'convert';
 	}
 	if (CONVERTIBLE.has(node.type)) return 'convert';
+	// CONV-01: a library instance the convert step made keeps a `{ type, v }` mark and offers nothing (one way)
+	if (node.type === 'script' && node.data?.use) return null;
 	if (node.type === 'script' && node.data?.convertedFrom) return isUnchangedConversion(node) ? 'back' : 'changed';
 	return null;
 }

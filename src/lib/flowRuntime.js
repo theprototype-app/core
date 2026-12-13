@@ -26,7 +26,6 @@ import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './modul
 import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
 import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, callNative, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
-import { findNodeDef } from './customNodes';
 import { updateSounds } from './soundRuntime';
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
@@ -3281,7 +3280,7 @@ function implicitOwnerOf(node) {
  */
 function effectActsOnNothing(node) {
 	if (!node || node.data?.muted) return false;
-	const effect = animationTypes.includes(node.type) || !!moduleEffects[node.type] || (node.type === 'script' && !isScriptValue(node.data)) || node.type === 'customnode';
+	const effect = animationTypes.includes(node.type) || !!moduleEffects[node.type] || (node.type === 'script' && !isScriptValue(node.data));
 	if (!effect) return false;
 	if (node.__graph && node.__graph !== SCENE_GRAPH) return false; // the owner is its object
 	if (directTargetOf(node)) return false;
@@ -5376,11 +5375,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 		}
 		return;
 	}
-	if (anim.type === 'customnode') {
-		const def = findNodeDef(data.defId);
-		if (def) runScript(anim.id, def.code ?? '', object, base, data, time);
-		return;
-	}
 	if (moduleEffects[anim.type]) {
 		try {
 			// A1: the 5th arg is ADDITIVE — every shipped module takes four params and
@@ -6310,8 +6304,7 @@ function runTick(now) {
 	const isEffectNode = (node) =>
 		(animationTypes.includes(node.type) ||
 			!!moduleEffects[node.type] ||
-			(node.type === 'script' && !isScriptValue(node.data)) || // 34 D3: outputs = a value
-			node.type === 'customnode') &&
+			(node.type === 'script' && !isScriptValue(node.data))) && // 34 D3: outputs = a value
 		!dormant(node);
 	if (sceneObjects) {
 		edges.forEach((edge) => {

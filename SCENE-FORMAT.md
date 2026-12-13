@@ -43,7 +43,7 @@ older app opens keeps the keys the older app does not know.
 | `animated` | always |  | Imported models that carry their own animation, kept as their original bytes or as a reference to a file in the scene. | the same |
 | `animations` | always |  | The movements made in the Animation window, by object id: clips of keyed tracks. | the same |
 | `graphs` | always |  | Every node graph, by owner: `scene` for the scene graph, an object id for an object graph. Each is `{nodes, edges}`. | the same |
-| `nodeDefs` | when set | minor 3 | The custom node definitions the graphs use. | the same |
+| `nodeDefs` | when set | minor 3 | The custom node definitions of a scene saved before 2.0. Read only: when the scene is opened each custom node becomes a code node (step U09) and the key is not written again. | the same |
 | `seed` | when set | minor 7 | The number that random() in scene code rolls from, so every device and a reloaded save roll the same. Saved only when a node holds code. | the same |
 | `nodeLibrary` | when set | minor 7 | The library node modules the graphs use, by name and version: each holds its code and the hash its nodes pin. Saved only when a node uses one. | the same |
 | `nodes` | always |  | A copy of the scene graph nodes for apps from before `graphs`. Read only when `graphs` is absent. | the same |

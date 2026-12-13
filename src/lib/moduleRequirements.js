@@ -29,12 +29,10 @@ export const GAME_MARKERS = {
 // `{type:'modules', versions:[{id,version}]}`, so there is exactly one shape for
 // "which modules" in the whole system.
 //
-// Two derivation signals, both riding data that already replicates and already
-// saves:
-//   1. a node TYPE registered by a module (moduleNodeGroups items carry moduleId)
-//   2. a `customnode` whose def id is `mod-<moduleId>-<key>` — the H2
-//      registerNodeDefs naming, which is how flow-toolkit-style modules ship
-//      code-editable nodes
+// One derivation signal, riding data that already replicates and already saves:
+// a node TYPE registered by a module (moduleNodeGroups items carry moduleId).
+// (A module's registerNodeDefs entry is no signal: placing one makes a code node
+// that holds its own text and needs no module, NODE-06.)
 // Deliberately NOT a signal: scene-root viewport content. That lives at the scene
 // root by golden rule 5, so it is never in the saved objects — a module that only
 // draws is rebuilt from its own state, and a scene cannot observe it.
@@ -77,15 +75,6 @@ export function moduleOfDeviceKind(kind) {
 	return null;
 }
 
-/** moduleId behind a customnode instance's def, or null. @param {any} node */
-function moduleOfCustomNode(node) {
-	if (node?.type !== 'customnode') return null;
-	const defId = node.data?.defId;
-	if (typeof defId !== 'string' || !defId.startsWith(MODULE_DEF_PREFIX)) return null;
-	for (const id of knownModuleIds()) if (defId.startsWith(MODULE_DEF_PREFIX + id + '-')) return id;
-	return null;
-}
-
 /**
  * The modules this scene's flow needs, newest-known version each.
  * @returns {{id: string, version: string}[]} `[]` when the scene needs none, so
@@ -95,7 +84,7 @@ export function moduleRequirements() {
 	/** @type {Set<string>} */
 	const ids = new Set();
 	for (const node of allNodes()) {
-		const owner = moduleOfNodeType(node.type) ?? moduleOfCustomNode(node);
+		const owner = moduleOfNodeType(node.type);
 		if (owner) ids.add(owner);
 	}
 	// 23-D3 (finding 12): a music room is authored as OBJECTS - its devices are

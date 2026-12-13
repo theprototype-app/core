@@ -63,6 +63,31 @@ export const SHAPE = 'shape';
 /** the scene graph's key in a payload's `graphs` map (flowStore.SCENE_GRAPH; a unit test holds them equal) */
 const SCENE_KEY = 'scene';
 
+/** CONV-01: the graph node types that have a standard-library form (std.js STD_TYPES; a unit test holds them equal) */
+export const LIBRARY_TYPES = Object.freeze(['math', 'compare', 'gate', 'select', 'maprange', 'random']);
+
+/** does some graph node of this payload have a library form? (an apply loads the library chunk first when so) @param {any} payload */
+export function hasLibraryTypes(payload) {
+	const lists = [payload?.nodes, ...Object.values(payload?.graphs && typeof payload.graphs === 'object' ? payload.graphs : {}).map((g) => /** @type {any} */ (g)?.nodes)];
+	return lists.some((list) => Array.isArray(list) && list.some((n) => LIBRARY_TYPES.includes(n?.type)));
+}
+
+/** @type {((payload: any) => any) | null} the converter (nodes/library/convertStep.js). It rides the library
+ * chunk with the module texts it embeds, so this file stays a leaf and the texts stay off the boot. */
+let libraryConvert = null;
+/** @type {((payload: any) => any) | null} NODE-06: the custom node converter, from the same chunk */
+let customConvert = null;
+/** @param {((payload: any) => any) | null} fn @param {((payload: any) => any) | null} [custom] */
+export function setLibraryConvert(fn, custom = null) {
+	libraryConvert = fn;
+	customConvert = custom;
+}
+
+/** NODE-06: does the payload hold a custom node that has its definition, or definitions at all? (an apply loads the chunk first when so) @param {any} payload */
+export function hasCustomNodes(payload) {
+	return Array.isArray(payload?.nodeDefs) && payload.nodeDefs.length > 0;
+}
+
 /**
  * @typedef {{ id: string, minor: number | 'shape', since: string, what: string, when?: 'apply', upgrade: (payload: any) => any }} UpgradeStep
  */
@@ -112,6 +137,33 @@ export const UPGRADE_STEPS = Object.freeze([
 		since: '2.0.0',
 		what: 'A v1 animation (one from-to segment and one bezier per track, no clips) becomes a clip set with two keys per track.',
 		upgrade: animationsToClips
+	}),
+	Object.freeze({
+		id: 'U08-library-instances',
+		// by shape: the step looks at every file and a file without such a node passes through
+		minor: SHAPE,
+		since: '2.0.0',
+		// when the scene is opened: the instance needs its module text in the scene, and the texts load
+		// with the library chunk (the apply waits for it; a file that is only read is left as it is)
+		when: 'apply',
+		what: 'A Math, Compare, Gate, Select, Map Range or Random node becomes an instance of its standard-library node: same id, same wires, the module text embedded once in nodeLibrary (nodes/library/convertStep.js).',
+		/** @param {any} payload */
+		upgrade(payload) {
+			return libraryConvert && hasLibraryTypes(payload) ? libraryConvert(payload) : payload;
+		}
+	}),
+	Object.freeze({
+		id: 'U09-custom-nodes',
+		// by shape: a file with no saved definitions passes through
+		minor: SHAPE,
+		since: '2.0.0',
+		// when the scene is opened, as U08: the module text is written with the parser half
+		when: 'apply',
+		what: 'A custom node becomes its own code node: same id, same wires, its definition written as the node({...}) text it runs, each control a socket or a param; the saved definitions (nodeDefs) go (nodes/library/convertStep.js).',
+		/** @param {any} payload */
+		upgrade(payload) {
+			return customConvert && hasCustomNodes(payload) ? customConvert(payload) : payload;
+		}
 	}),
 	Object.freeze({
 		id: 'U05-walker-explicit',

@@ -15,7 +15,10 @@ import { VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } fr
 import { PLAY_GUEST_TYPES } from '$lib/playGuestTypes.js';
 import { PROOF_TYPES } from '$lib/rejoinProof.js';
 
-const base = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
+const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
+// types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
+const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs'];
+const base = Object.fromEntries(Object.entries(base199).filter(([t]) => !REMOVED.includes(t)));
 const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 /** the applier table's keys, read from the source (a rune file does not load in node) */
 const appliers = () => {
@@ -30,10 +33,11 @@ describe('wire registry', () => {
 	const ADDED = ['seed'];
 	test('the same rows as 1.99 (198 the dispatcher or the protocol gate reads, 3 of the rejoin proof, 2 gone names), plus the 2.0 additions', () => {
 		const types = Object.keys(WIRE);
-		expect(types.length).toBe(203 + ADDED.length);
+		expect(types.length).toBe(203 - REMOVED.length + ADDED.length);
+		expect(REMOVED.filter((t) => t in WIRE || !(t in base199))).toEqual([]);
 		expect(types.filter((t) => !ADDED.includes(t)).sort()).toEqual(Object.keys(base));
 		expect(ADDED.filter((t) => t in base)).toEqual([]);
-		expect(dispatchedTypes().length).toBe(197 + ADDED.length);
+		expect(dispatchedTypes().length).toBe(197 - REMOVED.length + ADDED.length);
 		expect(types.filter((t) => WIRE[t].layer === 'link')).toEqual(['refuse', 'rjc', 'rjp', 'rjs']);
 		expect(types.filter((t) => WIRE[t].layer === 'gone')).toEqual(['map', 'materials']);
 	});

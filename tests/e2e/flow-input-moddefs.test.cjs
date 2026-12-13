@@ -22,38 +22,37 @@ h.run(async () => {
 	const def = await A.page.evaluate(
 		() => new Promise((r) => window.__tp.test.v1.customNodeDefs.subscribe((d) => r(d.find((x) => x.id === 'mod-hello-bobble') ?? null))())
 	);
-	h.check(!!def && /position\.y/.test(def.code), 'H2: hello module seeded the editable Bobble node def');
+	h.check(!!def && /position\.y/.test(def.code), 'H2: the hello module put its Bobble entry in the palette list');
 
-	// the def is editable like any custom node (applyNodeDef updates in place;
-	// the registerNodeDefs absent-only guard means reseeds never clobber this)
-	await A.page.evaluate(() => {
-		let defs; window.__tp.test.v1.customNodeDefs.subscribe((d) => (defs = d))();
-		const mine = { ...defs.find((x) => x.id === 'mod-hello-bobble'), code: '// user edited\nobject.position.y = base.pos[1] + Math.sin(time * (data.speed ?? 3)) * (data.height ?? 0.5);\n' };
-		window.__tp.test.v1.customNodes.applyNodeDef(mine);
-	});
-	const after = await A.page.evaluate(
-		() => new Promise((r) => window.__tp.test.v1.customNodeDefs.subscribe((d) => r(d.find((x) => x.id === 'mod-hello-bobble').code))())
-	);
-	h.check(after.includes('user edited'), 'H2: the module def is user-editable in place');
-
-	// the def drives an object end-to-end (customnode instance in an OBJECT graph,
-	// implicit owner — composes H1+H2)
-	const uuid = await A.page.evaluate(async () => {
+	// NODE-06: the entry is a palette TEMPLATE. Placing it writes a code node that owns its node({...})
+	// text (what Nodes.svelte's addCustomNode does), here in an OBJECT graph with the implicit owner (H1+H2)
+	const uuid = await A.page.evaluate(async (def) => {
+		const { customModuleText } = await import('/src/lib/nodes/library/convertStep.js');
 		window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
 		const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());
 		const box = g.children[g.children.length - 1];
 		window.__tp.test.v1.flowGraphsCtl.createObjectGraph(box.uuid);
 		window.__tp.test.v1.nodesHandler.createFlowNode(
-			{ id: 'bob-1', type: 'customnode', position: { x: 0, y: 0 }, data: { type: 'customnode', defId: 'mod-hello-bobble', height: 1, speed: 3 } },
+			{ id: 'bob-1', type: 'script', position: { x: 0, y: 0 }, data: { type: 'script', label: def.name, code: customModuleText(def), height: 1, speed: 3 } },
 			box.uuid
 		);
 		return box.uuid;
-	});
+	}, def);
 	await h.eventually(
 		() => A.page.evaluate((id) => window.__tp.test.v1.flowRuntime.isAnimatedTarget(id), uuid),
 		(v) => v === true,
-		'H2+H1: the module def animates its graph owner implicitly'
+		'H2+H1: a node made from the module\'s entry animates its graph owner implicitly',
+		20000
 	);
+	const y = (id) => A.page.evaluate((id) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.getObjectByProperty('uuid', id)?.position.y))()), id);
+	await h.eventually(async () => { const y1 = await y(uuid); await A.page.waitForTimeout(300); return (await y(uuid)) !== y1; }, (v) => v === true, 'H2: the placed node bobs the object (its code runs with the controls in data)', 20000);
+	// the node owns its text: the scene needs no module for it, and the palette entry is not in the save
+	const saved = await A.page.evaluate(() => {
+		const p = window.__tp.test.v1.sessions.buildSessionPayload();
+		return { nodeDefs: 'nodeDefs' in p, modules: JSON.stringify(p.modules ?? null) };
+	});
+	h.check(saved.nodeDefs === false, 'H2: the save carries no nodeDefs key');
+	h.check(!saved.modules.includes('hello'), 'H2: the placed node does not make the scene need the hello module (' + saved.modules + ')');
 
 	// --- H3: Key Press node -----------------------------------------------------
 	await A.page.evaluate(() => {

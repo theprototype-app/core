@@ -170,7 +170,11 @@ export function sdkFlow(ctx) {
 			 * how a module reads a core Latch's round-aware state without reimplementing it.
 			 * Undefined for nodes that carry no value. @param {string} id */
 			nodeValue(id) {
-				return get(flowValues)[id];
+				const v = get(flowValues)[id];
+				// CONV-01: a built-in that became a library instance on load publishes a handle
+				// map for its card; a module that read the built-in's number still reads a number
+				if (v && typeof v === 'object' && v.__handles && findNodeAnyGraph((n) => n.id === id)?.node?.data?.convertedFrom) return v.__default;
+				return v;
 			},
 			/** A node's OWN round-aware trigger-log entry: `{stamp, age}` or null (never
 			 * fired, or retired by `perRound` against the replicated round). The latch read

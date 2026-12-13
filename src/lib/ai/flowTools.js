@@ -213,6 +213,30 @@ function codeModuleProblem(code) {
 	return cn && !cn.ok && !cn.pending ? cn.reason : '';
 }
 
+/**
+ * NODE-06: one control of a custom node (a code node whose module has `controls`), written as its card writes it:
+ * a control that is a socket holds its value at data[key], any other one in data.params. null = `key` is no control.
+ * @param {any} data the node's data (with its code) @param {string} key @param {any} value
+ * @returns {{ error: string } | { patch: Record<string, any> } | null}
+ */
+function controlWrite(data, key, value) {
+	if (!looksLikeNodeModule(data?.code)) return null;
+	/** @type {any} */
+	const cn = codeNode(data);
+	const c = cn?.ok ? cn.controls?.find((/** @type {any} */ x) => x.key === key) : null;
+	if (!c) return null;
+	let v = value;
+	if (c.kind === 'select') {
+		if (!c.options?.includes(v)) return { error: 'control ' + key + ': one of ' + (c.options ?? []).join(', ') };
+	} else {
+		if (typeof v !== 'number' || !Number.isFinite(v)) return { error: 'control ' + key + ': a number' + (c.min !== undefined && c.max !== undefined ? ' from ' + c.min + ' to ' + c.max : '') };
+		if (typeof c.min === 'number') v = Math.max(c.min, v);
+		if (typeof c.max === 'number') v = Math.min(c.max, v);
+	}
+	const socket = cn.inputs?.some((/** @type {any} */ s) => s.name === key);
+	return { patch: socket ? { [key]: v } : { params: { ...(data.params ?? {}), [key]: v } } };
+}
+
 /** LIB-01: the parser half is in before a call that carries a node({...}) module is answered
  * @param {any} args create_flow_nodes / update_flow_nodes arguments */
 export async function codeModulesReady(args) {
@@ -276,6 +300,14 @@ function buildNodeData(type, spec, raw, errors) {
 		if (v?.ok) data[key] = v.value;
 		else if (v) errors.push(type + ' ' + v.error + ' — kept the default');
 		// unknown keys are dropped silently — defaults render fine without them
+	}
+	// NODE-06: the controls of a custom node's own code take their values here (the card's slider and select)
+	if (type === 'script' && data.code) {
+		for (const [key, value] of Object.entries(raw)) {
+			const w = controlWrite(data, key, value);
+			if (w && 'error' in w) errors.push(w.error + ' (kept the default)');
+			else if (w) Object.assign(data, w.patch);
+		}
 	}
 	// mcp-fix: an assistant that asks for world space means world axes (a person's own nodes default to "with the object")
 	if (type === 'particle' && raw.space === 'world' && raw.aim === undefined) data.aim = 'world';
@@ -652,6 +684,19 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 				before[key] = node.data[key];
 				patch[key] = value;
 				continue;
+			}
+			// NODE-06: a control of a custom node (the card's slider / select)
+			if (node.type === 'script') {
+				const w = controlWrite({ ...node.data, ...patch }, key, value);
+				if (w && 'error' in w) {
+					errors.push(w.error);
+					continue;
+				}
+				if (w) {
+					for (const k of Object.keys(w.patch)) if (!(k in before)) before[k] = node.data[k];
+					Object.assign(patch, w.patch);
+					continue;
+				}
 			}
 			// 2.0-n3b: every editor param of the type is settable (perRound, who, to had no default)
 			const v = key === 'label' ? null : paramValue(spec, key, value);

@@ -144,7 +144,7 @@ describe('the readers of the table', () => {
 	test('every field the builder writes is a key of the capture or of the builder itself', () => {
 		const builder = fnBody(sessions, 'export function buildSessionPayload(');
 		const text = fnBody(capture, 'export function captureSceneFields(') + builder;
-		const elsewhere = ['gameId', 'parentGameId', 'template', 'chat', 'library', 'sharedGeometries']; // gameFields() and the writers named in their rows
+		const elsewhere = ['gameId', 'parentGameId', 'template', 'chat', 'library', 'sharedGeometries', 'nodeDefs']; // gameFields() and the writers named in their rows; nodeDefs is read only (step U09)
 		const missing = SCENE_FIELDS.filter((row) => !elsewhere.includes(row.key) && !new RegExp('^\\t+' + row.key + '[:,]', 'm').test(text)).map((row) => row.key);
 		expect(missing).toEqual([]);
 		expect(text).toContain('gameFields()');

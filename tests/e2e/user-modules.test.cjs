@@ -315,5 +315,53 @@ export default {
 		'disable also unsubscribes onInput'
 	);
 
+	// ---- NODE-15 (2.0): a module written for 1.x is refused whole, with a notice ----
+	// (the same path a module saved inside an old scene takes when the scene loads)
+	const oldSource = (id, sdkLine) => `
+export default {
+	id: '${id}', name: 'Old ${id}', version: '1.0.0',
+	description: 'a 1.x module',
+	${sdkLine}
+	register(api) {
+		window.__oldRan = (window.__oldRan ?? 0) + 1;
+		api.registerMenu('Old ${id}', () => {});
+		api.registerEffect('${id}-effect', () => {});
+	}
+};`;
+	for (const id of ['oldmod', 'halfmod']) {
+		await A.page.route('**/' + id + '/**', (route) => {
+			if (route.request().url().includes('manifest.json'))
+				return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id, name: 'Old ' + id, version: '1.0.0', entry: 'module.js' }) });
+			return route.fulfill({ contentType: 'text/javascript', body: oldSource(id, id === 'halfmod' ? 'sdk: 2,' : '') });
+		});
+	}
+	const oldState = (id) =>
+		A.page.evaluate((id) => {
+			const sdk = window.__tp.test.v1.moduleSDK;
+			let menu = [];
+			sdk.moduleMenuItems.subscribe((items) => (menu = items))();
+			return {
+				ran: window.__oldRan ?? 0,
+				effects: Object.keys(sdk.moduleEffects).filter((t) => t.startsWith(id)).length,
+				menu: menu.filter((i) => i.moduleId === id).length,
+				loaded: sdk.loadedModules.some((m) => m.id === id)
+			};
+		}, id);
+	await A.page.evaluate(() => window.__tp.test.v1.userModules.installUrl('https://dev.local/oldmod').catch(() => false));
+	await h.eventually(() => h.toastShown(A.page, 'needs updating for this version'), (v) => v === true, 'a module without sdk: 2 is refused with the "needs updating" notice', 6000);
+	const old = await oldState('oldmod');
+	h.check(old.ran === 0 && !old.loaded && old.effects === 0 && old.menu === 0, 'its register() never ran and nothing of it is registered (' + JSON.stringify(old) + ')');
+	// a module that says sdk: 2 and still calls a removed node call: it fails, and what it registered before the call is taken down
+	await A.page.evaluate(() => window.__tp.test.v1.userModules.installUrl('https://dev.local/halfmod').catch(() => false));
+	await h.eventually(() => h.toastShown(A.page, 'failed to load'), (v) => v === true, 'a module that says sdk: 2 and calls a removed node call fails to load, with a notice', 6000);
+	const half = await oldState('halfmod');
+	h.check(half.ran === 1 && !half.loaded && half.effects === 0 && half.menu === 0, 'the menu entry it added before the removed call is taken down again (' + JSON.stringify(half) + ')');
+	// the scene goes on working after both refusals
+	const countObjects = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.length))()));
+	const before = await countObjects();
+	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
+	await h.eventually(countObjects, (n) => n === before + 1, 'the scene still works after the refusals (a box is added)', 6000);
+	h.check(h.pageErrors(A).length === 0, 'no page errors (' + JSON.stringify(h.pageErrors(A).slice(0, 2)) + ')');
+
 	await h.finish(browser);
 });

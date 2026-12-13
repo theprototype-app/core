@@ -212,6 +212,13 @@ describe('play_mode: the person\'s own Play, its own question', () => {
 		expect(stop).toMatchObject({ playing: false, changed: true, viewBack: true });
 		expect(P.exits).toBe(1);
 		expect(personAskDebug().asked).toBe(asked + 1);
+		// a Play the person starts by hand afterwards is theirs: the app's stop is asked
+		isLocked.set(true);
+		const theirs = await play({ do: 'stop' });
+		expect(theirs.needsConfirm, JSON.stringify(theirs)).toBe(true);
+		expect(P.exits).toBe(1);
+		expect(answerNewestAsk('No')).toBe(true);
+		isLocked.set(null);
 		// ...and its next start is a new question
 		const next = await play({ do: 'start' });
 		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);

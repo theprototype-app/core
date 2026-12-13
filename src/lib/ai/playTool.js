@@ -34,6 +34,10 @@ const pressPace = createRateLimit(PRESS_PER_MINUTE);
 let started = null;
 /** whose call started that Play (its own identity: an app with no name of its own is its connection) */
 let startedOwner = '';
+// ...and only while that Play runs: once it has ended, by this tool or by the person's own Esc, nobody started the next one
+isLocked.subscribe((v) => {
+	if (v !== true) startedOwner = '';
+});
 const debug = { starts: 0, stops: 0, presses: 0, refused: 0, last: /** @type {any} */ (null) };
 
 /** @param {string} msg @param {any} [extra] */

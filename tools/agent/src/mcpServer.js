@@ -587,6 +587,6 @@ export async function runMcp(args, deps) {
 	};
 	bridge.server.onclose = () => exit('transport closed');
 	await bridge.server.connect(new StdioServerTransport());
-	logx;
+	log('MCP stdio server ready (' + (deps.link ? 'joining as soon as the client initializes' : 'call connect to join a session') + ')');
 	return bridge;
 }

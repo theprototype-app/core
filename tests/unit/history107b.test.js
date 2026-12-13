@@ -227,13 +227,13 @@ describe('history: preview, history and the person\'s own Undo / Redo', () => {
 		expect(again.redone).toBeUndefined();
 		expect(a.position.x).toBe(1);
 		// the same answer cannot be spent twice: the answered question's id answers what it already did
-		const replay = await undoLast({ press: 'undo', confirmId: ask.confirmId });
+		const replay = await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId });
 		expect(replay.alreadyApplied).toBe(true);
 		expect(a.position.x).toBe(1);
 		// nothing is held for the session, so the Privacy list has no row to revoke
 		expect(grants.showGrants().filter((g) => g.kind === 'undo')).toEqual([]);
 		expect(answerNewestAsk('This time')).toBe(true);
-		expect((await undoLast({ press: 'redo', confirmId: again.confirmId })).redone.length).toBe(1);
+		expect((await undoLast({ action: 'redo', person: true, confirmId: again.confirmId })).redone.length).toBe(1);
 		expect(a.position.x).toBe(2);
 		// another app is asked for itself
 		expect((await undoLast({ action: 'undo', person: true }, 'ChatGPT')).needsConfirm).toBe(true);

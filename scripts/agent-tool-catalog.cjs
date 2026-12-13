@@ -44,7 +44,7 @@ async function hostTools() {
 	return {
 		tools,
 		listedTools: [...listedTools(tools.filter((/** @type {any} */ t) => !conditional.includes(t.function.name))), ...conditional.map(cat.aiTool)],
-		own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
+		own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users'],
 		excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
 		families: JSON.parse(JSON.stringify(cat.FAMILY_ACTIONS)),
 		batch: { ...cat.FAMILY_BATCH },
@@ -97,7 +97,7 @@ async function appTools() {
 			listedTools: names(list).includes('generate_mesh') ? list : [...list, MESH_TOOL],
 			tabTools: names(tab),
 			conditional: ['generate_mesh'],
-			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
+			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users'],
 			excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
 			families: JSON.parse(JSON.stringify(fam.FAMILY_ACTIONS)),
 			batch: { ...fam.FAMILY_BATCH },

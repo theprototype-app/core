@@ -113,7 +113,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
 | `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `pivot_group`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form` |
 | `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `unwrap`, `uv`, `uv_islands`, `uv_transform`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
-| `inspect` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `record`, `tree`, `point`, `assistant`, `say` |
+| `inspect` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `record`, `tree` |
 | `play` | Play on the person's screen | `play`, `press` |
 | `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
 | `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
@@ -387,9 +387,7 @@ The `permission` rows today (made from the catalog):
 <!-- catalog:permission -->
 | tool | needs |
 |---|---|
-| `assistant_task` | ask once |
 | `bake_light` | free; do: bake = prepare only |
-| `chat_say` | ask once |
 | `clear_scene` | prepare only |
 | `create_post_graph` | prepare only |
 | `create_shader` | free; scene: true, the default for every object = prepare only |
@@ -408,7 +406,7 @@ The `permission` rows today (made from the catalog):
 | `set_quality` | ask once |
 | `set_sky` | prepare only |
 | `shader_code` | free; scene: true, the default for every object = prepare only |
-| `show` | ask once; a read (state, list, check) = free; guide marks = free; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
+| `show` | ask once; a read (state, list, check) = free; guide marks = free; point: a ring, when Guide marks is on = free; say: its own question, once per app = ask once; assistant: asked each time unless Always = ask once; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
 | `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
 | `ui_tree` | ask once |
 | `undo_last` | free; press: the person's own Undo / Redo = ask once |

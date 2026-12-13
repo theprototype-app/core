@@ -199,10 +199,8 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	inspect: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data."
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; record = Profiler recordings of their device."
 		// 2.0 AGEN-21: the run family split into inspect (look, check) and play (act as a player)
-		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
-		// 113-consent row 5: say {to: "chat", text} = one line in the session's Chat (flag ai-together-3; the `chat` kind)
 	},
 	play: {
 		title: 'Play on the person\'s screen',

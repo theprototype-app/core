@@ -6,8 +6,8 @@
 // 107b-nodes: flow_debug (the connector's inspect {action: "debug"}), select_hud (hud {action: "select"})
 // 107b-play: play_mode + press_game (the connector's play {play, press})
 // 107b-perf: perf_recording (the connector's inspect {action: "record"})
-// 108 U1: ui_tree + point_at (the connector's inspect {tree, point})
-export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at', 'chat_say']);
+// 108 U1: ui_tree (the connector's inspect {tree}); 2.0: the ring and the Chat line are show {point, say}
+export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree']);
 
 /** 107b-int-3 (claude:9): one call per read branch of personToolReads, so the read-scope id scan (connector-read-ids-107b)
  * reaches every one without a list of its own; unit personToolReadCalls fails when a branch is added without one
@@ -53,7 +53,7 @@ export function personToolReads(name, args) {
 	if (name === 'flow_debug') return String(args?.do ?? 'status') === 'status'; // 107b-nodes: status only reads
 	if (name === 'perf_recording') return ['status', 'list', 'read', 'compare'].includes(String(args?.do ?? 'status')); // 107b R1: start / stop / rename / keep write this device's recordings
 	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads
-	// 108 U1: the tree only reads (it asks `read` first); point_at draws on the person's screen, like show's guide marks
+	// 108 U1: the tree only reads (it asks `read` first); show {point} draws on the person's screen, like show's guide marks
 	if (name === 'ui_tree') return true;
 	return false;
 }

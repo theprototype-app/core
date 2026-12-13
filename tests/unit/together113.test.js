@@ -337,7 +337,7 @@ import { createInbox, CHAT_SAY_PER_MIN } from '../../src/lib/agent/agentInboxCor
 import { CHAT_PER_MIN } from '../../src/lib/ai/together3.js';
 import { validateWireMessage as validateWire } from '../../src/lib/wireValidate.js';
 
-describe('113-consent row 5: inspect {action: "say", to: "chat"} (connector, the person\'s tab)', () => {
+describe('113-consent row 5: show {action: "say", say: {text}} (connector, the person\'s tab)', () => {
 	/** @type {any[]} */ let lines;
 	beforeEach(async () => {
 		showToolResetForTest();

@@ -34,11 +34,11 @@ const CANNOT_WITH_FILES = 'change your settings, or see anything outside this ta
 export const HAND_OVER = {
 	actDirectly: 'Act directly for what the person asks you: you have the same tools here, and it costs them nothing extra.',
 	handOver:
-		'Hand a task to their own Assistant (inspect {action: "assistant", task}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
+		'Hand a task to their own Assistant (show {action: "assistant", assistant: {task}}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
 };
 
 /**
- * @param {{status?: any, tools: string[]}} facts the page's status() and its tool names
+ * @param {{status?: any, tools: string[], handOver?: boolean}} facts the page's status(), its tool names, and whether this tab answers hand-overs
  * @returns {{say: string, can: string[], cannot: string, tryAsking: string[], role: string, handOver?: typeof HAND_OVER}}
  */
 export function whatCanYouDo(facts) {
@@ -59,7 +59,7 @@ export function whatCanYouDo(facts) {
 		: 'I can build in your open theprototype tab: ' + (can.length > 1 ? can.slice(0, 3).join(', ') + ', and more' : can[0] ?? 'look at the scene') + '. Everything I change shows for everyone here, and you can undo it.';
 	if (names.has('scene')) tryAsking.push('Open my other scene');
 	// 108 A1: when to hand a task to the person's own Assistant, and when to act directly
-	const handOver = names.has('assistant_task') && !viewer ? { handOver: HAND_OVER } : {};
+	const handOver = facts.handOver === true && !viewer ? { handOver: HAND_OVER } : {};
 	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + (names.has('files') ? CANNOT_WITH_FILES : CANNOT), tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor'), ...handOver };
 }
 

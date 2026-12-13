@@ -24,14 +24,8 @@
 	"set_look.preset": [
 		"Changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
 	],
-	"inspect": [
-		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
-	],
 	"inspect.tree": [
 		"The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
-	],
-	"inspect.assistant": [
-		"The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
 	],
 	"play": [
 		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
@@ -56,7 +50,8 @@
 		"delete moves it to the Explorer's Deleted bin, exactly as the person's own delete (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back)."
 	],
 	"show": [
-		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
+		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+		"For assistant the person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
 	],
 	"scene": [
 		"When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId.",

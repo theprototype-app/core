@@ -425,8 +425,8 @@ export function inviterChatAnswer(name) {
 	const host = get(sessionHost);
 	if (!host || !together3On()) return 'none';
 	/** @type {Ask} */
-	const ask = { id: questionId('q'), owner: 'agent', tool: 'chat_say', summary: TOGETHER3_WORDS.chat, status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], remote: true };
-	if (!sendTo(host, { type: 'agentconfirmreq', id: ask.id, tool: 'chat_say', summary: ask.summary, own: 'chat', who: cleanWho(name) })) return 'none';
+	const ask = { id: questionId('q'), owner: 'agent', tool: 'show.say', summary: TOGETHER3_WORDS.chat, status: 'pending', targets: new Set([host]), apply: () => null, at: Date.now(), waiters: [], remote: true };
+	if (!sendTo(host, { type: 'agentconfirmreq', id: ask.id, tool: 'show.say', summary: ask.summary, own: 'chat', who: cleanWho(name) })) return 'none';
 	asks.set(ask.id, ask);
 	chatAskId = ask.id;
 	return 'pending';

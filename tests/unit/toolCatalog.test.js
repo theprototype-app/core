@@ -47,8 +47,8 @@ describe('the catalog folder is plain data', () => {
 			const [oldFam, oldAction] = old.split('.');
 			if (oldAction === undefined) expect(toolEntry(old) ?? FAMILIES.find((f) => f.family === old), old + ' is still an entry').toBeUndefined();
 			else expect(FAMILIES.find((f) => f.family === oldFam)?.actions[oldAction], old + ' is still an action').toBeUndefined();
-			// a dotted new name is a family action; a plain one a tool or a family
-			if (action !== undefined) expect(FAMILIES.find((f) => f.family === fam)?.actions[action], now).toBeTruthy();
+			// a dotted new name is a family action, or an action of a tool with its own `action` field; a plain one a tool or a family
+			if (action !== undefined) expect(FAMILIES.find((f) => f.family === fam)?.actions[action] ?? (toolEntry(fam)?.parameters?.properties?.action?.enum?.includes(action) || undefined), now).toBeTruthy();
 			else expect(toolEntry(now) ?? FAMILIES.find((f) => f.family === now), now).toBeTruthy();
 		}
 	});

@@ -1,6 +1,6 @@
 // @ts-nocheck — fakes built ad hoc (the checkJs rule for test fixtures)
-// Roadmap 108 A1 (lane 108-assistant) — hand a task to the person's own Assistant: inspect {action: "assistant"} =
-// the dispatcher's own `assistant_task`. Real dispatcher, real showGrants / personAsk / history; the agent and the
+// Roadmap 108 A1 (lane 108-assistant) — hand a task to the person's own Assistant: show {action: "assistant"} =
+// the dispatcher's own show {action: "assistant"}. Real dispatcher, real showGrants / personAsk / history; the agent and the
 // Assistant's model (runChat) are fakes with the real seams' shape; no provider is ever called.
 //   · consent: its own kind `assistant`, asked once, keyed app + kind; an "Allow everything" saved on 1.87.0 does not
 //     cover it, nor does show's combined question now; an app the Worker cannot name gets no Always; Revoke asks again
@@ -45,7 +45,9 @@ function tab(over = {}) {
 		{ type: 'function', function: { name: 'play_mode', description: 'play', parameters: { type: 'object', properties: { do: { type: 'string' } } } } },
 		{ type: 'function', function: { name: 'ui_state', description: 'a read-type person tool', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'install_modules', description: 'blocked', parameters: { type: 'object', properties: {} } } },
-		{ type: 'function', function: { name: 'what_can_you_do', description: 'help', parameters: { type: 'object', properties: {} } } }
+		{ type: 'function', function: { name: 'what_can_you_do', description: 'help', parameters: { type: 'object', properties: {} } } },
+		// 2.0 AGEN-21: the hand-over is show's action (the dispatcher answers it before the person's show)
+		{ type: 'function', function: { name: 'show', description: 'show', parameters: { type: 'object', properties: { action: { type: 'string' }, assistant: { type: 'object', properties: { task: { type: 'string' }, reply: { type: 'boolean' } } }, confirmId: { type: 'string' }, wait: { type: 'number' } } } } }
 	];
 	const agent = {
 		tools: () => tools,
@@ -160,12 +162,14 @@ describe('handoverCore (pure)', () => {
 		expect(core.assistantStatus({ providerSet: false, busy: false, viewer: false })).toMatchObject({ available: false, providerSet: 'no' });
 	});
 	it('no loops: the hand-over and the connector\'s own tools are refused inside a run', () => {
-		expect(core.innerRefusal('assistant_task')).toMatch(/cannot start a hand-over/);
+		expect(core.innerRefusal('show', { action: 'assistant', assistant: { task: 't' } })).toMatch(/cannot start a hand-over/);
 		for (const n of ['status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users']) expect(core.innerRefusal(n)).toMatch(/cannot call the connector/);
 		expect(core.innerRefusal('create_objects')).toBeNull();
 	});
-	it('the schema is the agent package\'s, word for word', () => {
-		expect(CONNECTOR_SCHEMAS.assistant_task).toEqual(connectorOnlyTools().find((t) => t.name === 'assistant_task').inputSchema);
+	it('2.0: the hand-over is show\'s action, not a tool of its own', () => {
+		expect(CONNECTOR_SCHEMAS.assistant_task).toBeUndefined();
+		expect(connectorOnlyTools().map((t) => t.name)).toEqual(['join_session', 'where_are_users']);
+		expect(core.innerRefusal('show', { action: 'panels' })).toBeNull();
 	});
 });
 
@@ -176,20 +180,20 @@ describe('consent: the assistant kind', () => {
 		expect(grants.alwaysAllowed('assistant', 'Claude')).toBe(false);
 		const x = tab({ runChat: model(['Done.']) });
 		const asked = personAskDebug().asked;
-		const ask = await x.call('assistant_task', { task: 'build a hut' });
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'build a hut' } });
 		expect(ask.result.needsConfirm).toBe(true);
 		expect(ask.result.choices).toEqual(['Always', 'This time', 'No']);
 		expect(personAskDebug().asked).toBe(asked + 1);
 		expect(personAskDebug().open.at(-1).summary).toMatch(/may cost you credits/);
 		answerNewestAsk('Always');
-		const done = await x.call('assistant_task', { task: 'build a hut', confirmId: ask.result.confirmId, wait: 5 });
+		const done = await x.call('show', { action: 'assistant', assistant: { task: 'build a hut' }, confirmId: ask.result.confirmId, wait: 5 });
 		expect(done.result.done).toBe(true);
 		expect(JSON.parse(safeStorage.getItem('show:grants')).Claude).toContain('assistant');
 		// asked once
-		const again = await x.call('assistant_task', { task: 'and a fence' });
+		const again = await x.call('show', { action: 'assistant', assistant: { task: 'and a fence' } });
 		expect(again.result.done).toBe(true);
 		grants.revokeGrant('assistant', 'Claude');
-		expect((await x.call('assistant_task', { task: 'and a gate' })).result.needsConfirm).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'and a gate' } })).result.needsConfirm).toBe(true);
 	});
 	it('a NEW "Allow everything" (show\'s combined question) never names it', () => {
 		expect(combinedKinds('panel', 'Claude')).not.toContain('assistant');
@@ -198,15 +202,15 @@ describe('consent: the assistant kind', () => {
 	it('keyed app + kind: Claude\'s Always does not cover ChatGPT; an app the Worker cannot name gets no Always', async () => {
 		grants.setAlways('assistant', true, 'Claude');
 		const x = tab({ runChat: model(['ok']) });
-		expect((await x.call('assistant_task', { task: 't' }, 'edit', 'g_gpt')).result.needsConfirm).toBe(true);
-		expect((await x.call('assistant_task', { task: 't' }, 'edit', 'g_anon')).result.choices).toEqual(['This time', 'No']);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 't' } }, 'edit', 'g_gpt')).result.needsConfirm).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 't' } }, 'edit', 'g_anon')).result.choices).toEqual(['This time', 'No']);
 	});
 	it('No runs nothing', async () => {
 		const seen = [];
 		const x = tab({ runChat: model(['ok'], seen) });
-		const ask = await x.call('assistant_task', { task: 't' });
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 't' } });
 		answerNewestAsk('No');
-		const no = await x.call('assistant_task', { task: 't', confirmId: ask.result.confirmId, wait: 5 });
+		const no = await x.call('show', { action: 'assistant', assistant: { task: 't' }, confirmId: ask.result.confirmId, wait: 5 });
 		expect(no.result.cancelled).toBe(true);
 		expect(seen).toEqual([]);
 	});
@@ -215,23 +219,23 @@ describe('consent: the assistant kind', () => {
 describe('refusals before anything runs', () => {
 	beforeEach(() => grants.setAlways('assistant', true, 'Claude'));
 	it('a viewer, no provider, a look-only connection, a task too long', async () => {
-		expect((await tab({ viewer: true }).call('assistant_task', { task: 't' })).error.message).toMatch(/viewer/);
+		expect((await tab({ viewer: true }).call('show', { action: 'assistant', assistant: { task: 't' } })).error.message).toMatch(/viewer/);
 		P.ready = false;
-		const np = await tab().call('assistant_task', { task: 't' });
+		const np = await tab().call('show', { action: 'assistant', assistant: { task: 't' } });
 		expect(np.error.message).toMatch(/no AI provider set/);
 		P.ready = true;
-		expect((await tab().call('assistant_task', { task: 't' }, 'read')).error.message).toMatch(/read-only/);
-		expect((await tab().call('assistant_task', { task: 'x'.repeat(2001) })).error.message).toMatch(/too long/);
+		expect((await tab().call('show', { action: 'assistant', assistant: { task: 't' } }, 'read')).error.message).toMatch(/read-only/);
+		expect((await tab().call('show', { action: 'assistant', assistant: { task: 'x'.repeat(2001) } })).error.message).toMatch(/too long/);
 	});
 	it('the seventh hand-over in 10 minutes is refused', async () => {
 		const x = tab({ runChat: model(['ok']) });
-		for (let i = 0; i < 6; i++) expect((await x.call('assistant_task', { task: 't' + i })).result.done).toBe(true);
-		const seventh = await x.call('assistant_task', { task: 't7' });
+		for (let i = 0; i < 6; i++) expect((await x.call('show', { action: 'assistant', assistant: { task: 't' + i } })).result.done).toBe(true);
+		const seventh = await x.call('show', { action: 'assistant', assistant: { task: 't7' } });
 		expect(seventh.error.message).toMatch(/At most 6 hand-overs in 10 minutes/);
 	});
 	it('busy both ways: while the person\'s own prompt runs, a hand-over is refused busy', async () => {
 		aiBusy.set(true);
-		const r = await tab({ runChat: model(['ok']) }).call('assistant_task', { task: 't' });
+		const r = await tab({ runChat: model(['ok']) }).call('show', { action: 'assistant', assistant: { task: 't' } });
 		expect(r.error.code).toBe('busy');
 	});
 	it('status.assistant says available / busy / providerSet', async () => {
@@ -247,8 +251,9 @@ describe('no escalation, no loops', () => {
 	it('the run is offered the app\'s tools minus the hand-over, the connector\'s own tools and blocked ones; it runs as the app', async () => {
 		const seen = [];
 		const x = tab({ runChat: model([[{ name: 'create_objects', args: { name: 'Hut' } }], 'Built a hut.'], seen) });
-		const r = await x.call('assistant_task', { task: 'build a hut' });
-		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode', 'ui_state']);
+		const r = await x.call('show', { action: 'assistant', assistant: { task: 'build a hut' } });
+		// 2.0: show is offered (the person's own show); its assistant action is refused inside a run (the no-loops test)
+		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode', 'ui_state', 'show']);
 		expect(seen[0].maxIterations).toBe(12);
 		expect(seen[0].messages[1].content).toMatch(/Task from "Claude" \(an outside app, not the person\):\nbuild a hut/);
 		expect(x.ran.find((c) => c.name === 'create_objects').as).toBe('Claude');
@@ -258,9 +263,9 @@ describe('no escalation, no loops', () => {
 		const seen = [];
 		const x = tab({ runChat: model([[{ name: 'play_mode', args: { do: 'start' } }, { name: 'install_modules' }, { name: 'create_objects', args: {} }], 'ok'], seen) });
 		const direct = await x.call('play_mode', { do: 'start' });
-		await x.call('assistant_task', { task: 'start Play' }, 'edit', 'g_gpt').then(async (ask) => {
+		await x.call('show', { action: 'assistant', assistant: { task: 'start Play' } }, 'edit', 'g_gpt').then(async (ask) => {
 			answerNewestAsk('This time');
-			await x.call('assistant_task', { task: 'start Play', confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_gpt');
+			await x.call('show', { action: 'assistant', assistant: { task: 'start Play' }, confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_gpt');
 		});
 		const inner = (tool) => seen.find((s) => s.tool === tool).result;
 		// the app's own call and the Assistant's: the same refusal, for the app that asked (ChatGPT here, not "the assistant")
@@ -271,9 +276,9 @@ describe('no escalation, no loops', () => {
 	});
 	it('a hand-over cannot start a hand-over, and cannot call the connector', async () => {
 		const seen = [];
-		const x = tab({ runChat: model([[{ name: 'assistant_task', args: { task: 'again' } }, { name: 'status' }, { name: 'where_are_users' }], 'ok'], seen) });
-		const r = await x.call('assistant_task', { task: 'loop' });
-		expect(seen.find((s) => s.tool === 'assistant_task').result.error).toMatch(/cannot start a hand-over/);
+		const x = tab({ runChat: model([[{ name: 'show', args: { action: 'assistant', assistant: { task: 'again' } } }, { name: 'status' }, { name: 'where_are_users' }], 'ok'], seen) });
+		const r = await x.call('show', { action: 'assistant', assistant: { task: 'loop' } });
+		expect(seen.find((s) => s.tool === 'show').result.error).toMatch(/cannot start a hand-over/);
 		expect(seen.find((s) => s.tool === 'status').result.error).toMatch(/cannot call the connector/);
 		expect(seen.find((s) => s.tool === 'where_are_users').result.error).toMatch(/cannot call the connector/);
 		expect(seen.filter((s) => s.messages).length).toBe(1); // one run, never a second
@@ -281,7 +286,7 @@ describe('no escalation, no loops', () => {
 	});
 	it('the run ends at the step limit and says so', async () => {
 		const turns = Array.from({ length: 12 }, () => [{ name: 'list_scene' }]);
-		const r = await tab({ runChat: model(turns) }).call('assistant_task', { task: 'look forever' });
+		const r = await tab({ runChat: model(turns) }).call('show', { action: 'assistant', assistant: { task: 'look forever' } });
 		expect(r.result.ended).toBe('step limit');
 	});
 });
@@ -302,8 +307,8 @@ describe('one at a time, one undo step each', () => {
 			return { content: name + ' done', iterations: 2 };
 		};
 		const x = tab({ runChat });
-		const a = x.start('assistant_task', { task: 'first' });
-		const b = x.start('assistant_task', { task: 'second' });
+		const a = x.start('show', { action: 'assistant', assistant: { task: 'first' } });
+		const b = x.start('show', { action: 'assistant', assistant: { task: 'second' } });
 		await flush();
 		await flush();
 		expect(order).toEqual(['A start']);
@@ -339,7 +344,7 @@ describe('one at a time, one undo step each', () => {
 			return { content: 'x', iterations: 2 };
 		};
 		const x = tab({ runChat });
-		const a = x.start('assistant_task', { task: 'build and keep going' });
+		const a = x.start('show', { action: 'assistant', assistant: { task: 'build and keep going' } });
 		await at;
 		expect(get(aiBusy)).toBe(true);
 		expect(x.handOver.busy()).toBe(true);
@@ -355,7 +360,7 @@ describe('one at a time, one undo step each', () => {
 		const runChat = async () => {
 			throw Object.assign(new Error('401 from https://example.invalid/v1 key SECRET-KEY'), { status: 401 });
 		};
-		const r = await tab({ runChat }).call('assistant_task', { task: 't' });
+		const r = await tab({ runChat }).call('show', { action: 'assistant', assistant: { task: 't' } });
 		expect(r.result.ended).toBe('failed');
 		expect(r.result.problem).toBe('the Assistant stopped: its AI provider refused or failed (HTTP 401)');
 		expect(JSON.stringify(r)).not.toMatch(/SECRET|example\.invalid/);
@@ -366,39 +371,39 @@ describe('one at a time, one undo step each', () => {
 describe('review: This time is one hand-over, a No holds, replies by connection, not while hidden', () => {
 	it('change 2: "This time" runs THIS hand-over only: the next one asks again, and nothing is kept for the session', async () => {
 		const x = tab({ runChat: model(['ok']) });
-		const ask = await x.call('assistant_task', { task: 'one' });
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'one' } });
 		answerNewestAsk('This time');
-		expect((await x.call('assistant_task', { task: 'one', confirmId: ask.result.confirmId, wait: 5 })).result.done).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'one' }, confirmId: ask.result.confirmId, wait: 5 })).result.done).toBe(true);
 		expect([...grants.sessionAnswers.keys()].some((k) => k.startsWith('assistant\n'))).toBe(false);
 		expect(grants.showGrants().some((g) => g.kind === 'assistant')).toBe(false);
-		expect((await x.call('assistant_task', { task: 'two' })).result.needsConfirm).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'two' } })).result.needsConfirm).toBe(true);
 	});
 	it('change 3: after No, that app\'s later hand-overs are refused without a card, even when the app never read the answer', async () => {
 		const seen = [];
 		const x = tab({ runChat: model(['ok'], seen) });
-		const ask = await x.call('assistant_task', { task: 'one' });
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'one' } });
 		answerNewestAsk('No'); // the app never calls back with the confirmId
 		const asked = personAskDebug().asked;
 		for (const task of ['two', 'three', 'four']) {
-			const r = await x.call('assistant_task', { task });
+			const r = await x.call('show', { action: 'assistant', assistant: { task } });
 			expect(r.error.code).toBe('refused');
 			expect(r.error.message).toMatch(/answered No to hand-overs from Claude in this session, so they were not asked again/);
 			expect(r.error.message).toMatch(/Settings ▸ Privacy/);
 		}
 		expect(personAskDebug().asked).toBe(asked);
 		// the answer itself still reads as a No; another app is asked for itself
-		expect((await x.call('assistant_task', { task: 'one', confirmId: ask.result.confirmId, wait: 1 })).result.cancelled).toBe(true);
-		expect((await x.call('assistant_task', { task: 'two' }, 'edit', 'g_gpt')).result.needsConfirm).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'one' }, confirmId: ask.result.confirmId, wait: 1 })).result.cancelled).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'two' } }, 'edit', 'g_gpt')).result.needsConfirm).toBe(true);
 		expect(seen).toEqual([]);
 		// the person's own switch in Settings ▸ Privacy (Always) still lets it go
 		grants.setAlways('assistant', true, 'Claude');
-		expect((await x.call('assistant_task', { task: 'five' })).result.done).toBe(true);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'five' } })).result.done).toBe(true);
 	});
 	it('change 3: one open question per app: a new task while the card is up gets that card\'s confirmId, not a second card', async () => {
 		const x = tab({ runChat: model(['ok']) });
-		const ask = await x.call('assistant_task', { task: 'one' });
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'one' } });
 		const asked = personAskDebug().asked;
-		const again = await x.call('assistant_task', { task: 'something else' });
+		const again = await x.call('show', { action: 'assistant', assistant: { task: 'something else' } });
 		expect(again.error.message).toContain(ask.result.confirmId);
 		expect(personAskDebug().asked).toBe(asked);
 	});
@@ -406,41 +411,41 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 		let release;
 		const gate = new Promise((r) => (release = r));
 		const x = tab({ runChat: async () => (await gate, { content: 'secret answer', iterations: 1 }) });
-		const ask = await x.call('assistant_task', { task: 'mine' }, 'edit', 'g_anon_a');
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'mine' } }, 'edit', 'g_anon_a');
 		// B tries A's question
-		const steal = await x.call('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 1 }, 'edit', 'g_anon_b');
-		expect(steal.error.message).toMatch(/no question "p[^"]*" is open for assistant_task/);
+		const steal = await x.call('show', { action: 'assistant', assistant: { task: 'mine' }, confirmId: ask.result.confirmId, wait: 1 }, 'edit', 'g_anon_b');
+		expect(steal.error.message).toMatch(/no question "p[^"]*" is open for show\.assistant/);
 		answerNewestAsk('This time');
-		const a = x.start('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_anon_a');
+		const a = x.start('show', { action: 'assistant', assistant: { task: 'mine' }, confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_anon_a');
 		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
-		expect((await x.call('assistant_task', { reply: true }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
+		expect((await x.call('show', { action: 'assistant', assistant: { reply: true } }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
 		release();
 		expect((await a.answer()).result.reply.text).toBe('secret answer');
-		expect((await x.call('assistant_task', { reply: true }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
+		expect((await x.call('show', { action: 'assistant', assistant: { reply: true } }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
 	});
 	it('change 4: a finished reply waits for its own connection only', async () => {
 		grants.setAlways('assistant', true, 'Claude');
 		let release;
 		const gate = new Promise((r) => (release = r));
 		const x = tab({ runChat: async () => (await gate, { content: 'for g_1', iterations: 1 }) });
-		const a = x.start('assistant_task', { task: 't' }, 'edit', 'g_1');
+		const a = x.start('show', { action: 'assistant', assistant: { task: 't' } }, 'edit', 'g_1');
 		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
 		release();
 		await a.answer();
 		// a second connection of the same app name ("Claude") cannot take the kept reply
-		const other = await x.call('assistant_task', { reply: true }, 'edit', 'g_2');
+		const other = await x.call('show', { action: 'assistant', assistant: { reply: true } }, 'edit', 'g_2');
 		expect(other.error.message).toMatch(/No hand-over of yours/);
 	});
 	it('change 5: no hand-over starts while the tab is hidden, under Always too; a run already going goes on; the closing line stays', async () => {
 		let shown = false;
 		const x = tab({ runChat: model(['ok']), visible: () => shown });
 		const asked = personAskDebug().asked;
-		const r = await x.call('assistant_task', { task: 't' });
+		const r = await x.call('show', { action: 'assistant', assistant: { task: 't' } });
 		expect(r.error.code).toBe('hidden');
 		expect(r.error.message).toMatch(/the person's tab is in the background/);
 		expect(personAskDebug().asked).toBe(asked);
 		grants.setAlways('assistant', true, 'Claude');
-		expect((await x.call('assistant_task', { task: 't' })).error.code).toBe('hidden');
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 't' } })).error.code).toBe('hidden');
 		// a run that started in front goes on when the tab goes to the background
 		let release;
 		const gate = new Promise((res) => (release = res));
@@ -453,7 +458,7 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 			},
 			visible: () => shown
 		});
-		const a = y.start('assistant_task', { task: 'keep going' });
+		const a = y.start('show', { action: 'assistant', assistant: { task: 'keep going' } });
 		await vi.waitFor(() => expect(y.handOver.busy()).toBe(true));
 		shown = false;
 		release();
@@ -481,7 +486,7 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 		};
 		// ChatGPT may read the person's screen; Claude may not
 		const x = tab({ runChat, granted: ['ChatGPT'] });
-		const a = x.start('assistant_task', { task: 'look, then build' }, 'edit', 'g_gpt');
+		const a = x.start('show', { action: 'assistant', assistant: { task: 'look, then build' } }, 'edit', 'g_gpt');
 		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
 		// app B (Claude) calls the read-type person tool in the run's window: a read passes the busy gate, and runs as B
 		const b = await x.call('ui_state', {}, 'edit', 'g_1');
@@ -498,7 +503,7 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 	});
 	it('the hand-over question is owned by the asking connection (1.88.1 owners): status lists it for that app only', async () => {
 		const x = tab({ runChat: model(['ok']) });
-		const ask = await x.call('assistant_task', { task: 'mine' }, 'edit', 'g_gpt');
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'mine' } }, 'edit', 'g_gpt');
 		const { openPersonQuestions } = await import('../../src/lib/ai/personAsk.js');
 		expect(openPersonQuestions('connector:g_gpt').map((q) => q.confirmId)).toContain(ask.result.confirmId);
 		expect(openPersonQuestions('connector:g_1').map((q) => q.confirmId)).not.toContain(ask.result.confirmId);
@@ -510,30 +515,30 @@ describe('857 follow-up: a No given to one unnamed app is not another unnamed ap
 	it('the other connection is still asked; the one that was refused stays refused; a named app\'s No is by name', async () => {
 		const seen = [];
 		const x = tab({ runChat: model(['ok'], seen) });
-		const ask = await x.call('assistant_task', { task: 'one' }, 'edit', 'g_anon_a');
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'one' } }, 'edit', 'g_anon_a');
 		expect(ask.result.needsConfirm).toBe(true);
 		answerNewestAsk('No');
-		const again = await x.call('assistant_task', { task: 'two' }, 'edit', 'g_anon_a');
+		const again = await x.call('show', { action: 'assistant', assistant: { task: 'two' } }, 'edit', 'g_anon_a');
 		expect(again.error.code).toBe('refused');
 		expect(again.error.message).toMatch(/answered No to hand-overs from An AI app in this session/);
 		// another connection under the same shown name was never answered: it is asked for itself
-		const other = await x.call('assistant_task', { task: 'three' }, 'edit', 'g_anon_b');
+		const other = await x.call('show', { action: 'assistant', assistant: { task: 'three' } }, 'edit', 'g_anon_b');
 		expect(other.error, JSON.stringify(other)).toBeUndefined();
 		expect(other.result.needsConfirm).toBe(true);
 		answerNewestAsk('No');
 		// Settings lists the shown name once
 		expect(grants.showGrants().filter((g) => g.kind === 'assistant' && g.app === 'An AI app' && g.answer === 'no')).toHaveLength(1);
 		// a named app: the No holds on every connection of that name
-		await x.call('assistant_task', { task: 'four' }, 'edit', 'g_1');
+		await x.call('show', { action: 'assistant', assistant: { task: 'four' } }, 'edit', 'g_1');
 		answerNewestAsk('No');
-		expect((await x.call('assistant_task', { task: 'five' }, 'edit', 'g_2')).error.message).toMatch(/answered No to hand-overs from Claude/);
+		expect((await x.call('show', { action: 'assistant', assistant: { task: 'five' } }, 'edit', 'g_2')).error.message).toMatch(/answered No to hand-overs from Claude/);
 		expect(seen).toEqual([]);
 	});
 	it('one hand-over card per shown name at a time, as before', async () => {
 		const x = tab({ runChat: model(['ok']) });
-		const ask = await x.call('assistant_task', { task: 'one' }, 'edit', 'g_anon_a');
+		const ask = await x.call('show', { action: 'assistant', assistant: { task: 'one' } }, 'edit', 'g_anon_a');
 		expect(ask.result.needsConfirm).toBe(true);
-		const other = await x.call('assistant_task', { task: 'two' }, 'edit', 'g_anon_b');
+		const other = await x.call('show', { action: 'assistant', assistant: { task: 'two' } }, 'edit', 'g_anon_b');
 		expect(other.error.message).toMatch(/A hand-over question from An AI app is already on the person's screen/);
 		expect(other.error.message).not.toContain(ask.result.confirmId);
 	});

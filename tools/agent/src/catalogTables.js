@@ -213,15 +213,6 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Read the controls in the person's open panels",
 		"read": true
 	},
-	"point_at": {
-		"title": "Ring one control on the person's screen",
-		"destructive": false
-	},
-	"assistant_task": {
-		"title": "Give a task to the person's Assistant",
-		"destructive": true,
-		"openWorld": true
-	},
 	"play_mode": {
 		"title": "Start or stop Play on the person's screen",
 		"destructive": false
@@ -651,6 +642,14 @@ export const LEAN_FIELDS = freeze({
 		"onError"
 	],
 	"show": [
+		"say",
+		"point",
+		"assistant",
+		"pane",
+		"current",
+		"note",
+		"through",
+		"savedView",
 		"title",
 		"summary",
 		"tags",
@@ -719,8 +718,6 @@ export const ACTION_BRIEF = freeze({
 	"flow_debug": "The person's node Debugger (their tab, Play only).",
 	"perf_recording": "Profiler recordings of the person's own device.",
 	"ui_tree": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden).",
-	"point_at": "A 2 s ring round one control on the person's screen (an id from tree); presses nothing.",
-	"chat_say": "One line in this session's Chat, marked as from you (an agent); everyone there sees it.",
 	"play_mode": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays.",
 	"press_game": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.",
 	"edit_reference": "Place, scale (calibrate) or level a reference image; add one from a Library picture.",
@@ -739,8 +736,7 @@ export const ACTION_BRIEF = freeze({
 	"list_clips": "An object's clips, or a .tpanim's.",
 	"play_clip": "Play or stop a clip for everyone.",
 	"edit_clip": "Put on, trim, split, join, loop, re-key or bake (a script's bone poses) a .tpanim.",
-	"show_timeline": "On the person's screen; play = preview.",
-	"assistant_task": "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one."
+	"show_timeline": "On the person's screen; play = preview."
 });
 /** @type {readonly string[]} */
 export const BASIC_TOOLS = freeze([

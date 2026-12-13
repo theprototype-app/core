@@ -80,8 +80,8 @@
 		"brief": "0076dab1a553"
 	},
 	"show": {
-		"description": "f398110724f1",
-		"brief": "5582258a8bf3"
+		"description": "e51cca42fa36",
+		"brief": "ce2d66b29ced"
 	},
 	"create_lathe": {
 		"description": "a19469480583",
@@ -271,14 +271,6 @@
 		"description": "13ed8c9a76c3",
 		"brief": "477df8699c4b"
 	},
-	"point_at": {
-		"description": "ea214ae4a3f2",
-		"brief": "4e59bce59717"
-	},
-	"chat_say": {
-		"description": "21f1b5608128",
-		"brief": "5862a4e266af"
-	},
 	"play_mode": {
 		"description": "15d72bb596f0",
 		"brief": "971aba438c30"
@@ -342,9 +334,5 @@
 	"show_timeline": {
 		"description": "f52c0c5e3845",
 		"brief": "6ee0c682af4f"
-	},
-	"assistant_task": {
-		"description": "cac6cdf5aa3f",
-		"brief": "736032303967"
 	}
 }

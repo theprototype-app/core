@@ -1,4 +1,4 @@
-// Roadmap 107b P1 (lane 107b-play) — PLAY AND TEST INPUT in the person's OWN tab (the connector's `run {action:
+// Roadmap 107b P1 (lane 107b-play) — PLAY AND TEST INPUT in the person's OWN tab (the connector's `play {action:
 // "play" | "press"}`; the in-app assistant's play_mode / press_game). Rides showTool's lazy chunk (showTool.js
 // re-exports it: no new build file). The pure half is playToolCore.js.
 //

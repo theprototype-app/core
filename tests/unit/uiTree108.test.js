@@ -289,7 +289,7 @@ describe('108 U1 tree: limits, outline, since', () => {
 	});
 });
 
-describe('108 U1 point_at geometry', () => {
+describe('108 U1 show {point} geometry', () => {
 	it('the ring sits around the box, inside the window', () => {
 		expect(
 			ringRect({ left: 10, top: 10, width: 20, height: 10 }, { width: 800, height: 600 })

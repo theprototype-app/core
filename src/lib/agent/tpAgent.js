@@ -784,7 +784,8 @@ export function createTpAgent(extra = {}) {
 						: whatCanYouDo({
 						status: core.agent.status(),
 						// 108 A1: the dispatcher's own hand-over, so the answer says when to hand over and when to act directly
-						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
+						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : [])],
+						handOver: !!extra.handOver
 					})
 			},
 			// 56 C12: keep this scene (the person's Library; a guest's goes to the host's)
@@ -814,7 +815,7 @@ export const CONNECTOR_LABEL = 'Claude (connector)';
 /** 89: `label` names the app on the other end per call ("ChatGPT (connector)"); it defaults to the fixed words.
  * `who` is the bare name ("ChatGPT") the person's own lines use (104 files / show / scene, the scene panel's edit mark).
  * 108 A1: `opts.holdsBatch` = a hand-over run holds ONE history batch for its whole run, so while it is true a call opens
- * no batch of its own (beginHistoryBatch would flush the run's); `opts.handOver` = this tab answers inspect {assistant}.
+ * no batch of its own (beginHistoryBatch would flush the run's); `opts.handOver` = this tab answers show {assistant}.
  * @param {() => string} [label] @param {() => string} [who] @param {{holdsBatch?: () => boolean, handOver?: boolean}} [opts] */
 export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 'Claude', opts = {}) {
 	const held = () => !!opts.holdsBatch?.();

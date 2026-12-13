@@ -1,6 +1,6 @@
 // Roadmap 108 A1 (lane 108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT, the runtime. Rides the connector's
 // chunk (connector.js imports it; the chat client loads by the dynamic import the Assistant already uses). The rules are
-// in handoverCore.js; the dispatcher answers `assistant_task` (inspect {action: "assistant"}) through `run` here.
+// in handoverCore.js; the dispatcher answers show {action: "assistant"} through `run` here.
 //
 //   CONSENT   its own first-use kind `assistant`, keyed app + kind (Always for a named app / This time / No), listed in
 //             Settings > Privacy with Revoke, never part of show's combined question, so no "Allow everything" covers it.
@@ -15,7 +15,7 @@
 //             as the app's own calls) and tpAgent's exec, each call CARRYING the hand-over frame's own app (its connection):
 //             every grant question is the app's, never the Assistant's own. Nothing tab-wide is pinned, so another app's
 //             call during the run is still that other app's.
-//   NO LOOPS  the run is never offered assistant_task or the connector's own tools, and is refused them if it names one.
+//   NO LOOPS  the run is never offered show {action: "assistant"} or the connector's own tools, and is refused them if it names one.
 //   ONE STEP  the run holds ONE history batch from start to end (the inner calls open none: createConnectorAgent's
 //             holdsBatch), so undo takes back the whole hand-over; Stop ends it and the step keeps what was done.
 //   ONE AT A TIME  a second hand-over waits (WAIT_MS), then is refused "busy"; the app's own edits are refused "busy"
@@ -115,7 +115,7 @@ export function createHandOver(deps) {
 			running: true,
 			busy: true,
 			steps: run.steps.slice(0, 40),
-			note: 'The Assistant is still working on it. Call inspect {action: "assistant", reply: true} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
+			note: 'The Assistant is still working on it. Call show {action: "assistant", assistant: {reply: true}} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
 		};
 	}
 
@@ -170,7 +170,7 @@ export function createHandOver(deps) {
 					maxIterations: STEP_LIMIT,
 					signal: controller.signal,
 					executeTool: async (/** @type {string} */ name, /** @type {any} */ args) => {
-						const no = innerRefusal(String(name));
+						const no = innerRefusal(String(name), args);
 						if (no) {
 							run.steps.push({ tool: String(name), ok: false });
 							return { error: no, refused: true };
@@ -232,7 +232,7 @@ export function createHandOver(deps) {
 	}
 
 	/**
-	 * The dispatcher's `assistant_task` call. @param {any} args @param {RunCtx} ctx
+	 * The dispatcher's show {action: "assistant"} call. @param {any} args @param {RunCtx} ctx
 	 * @returns {Promise<any>} the tool's answer (`{error, refused}` = a refusal the dispatcher says as one)
 	 */
 	async function run(args, ctx) {

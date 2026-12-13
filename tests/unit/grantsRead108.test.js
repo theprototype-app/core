@@ -29,7 +29,7 @@ import { safeStorage } from '../../src/lib/safeStorage';
 import { get } from 'svelte/store';
 
 // 108 (lane 108-grants-read, claude:9 ruling 29 Nov): the `read` first-use kind (ui_tree) and the Guide marks switch
-// (point_at and guide marks ask no question; one switch per app, a one-time toast).
+// (show {point} and guide marks ask no question; one switch per app, a one-time toast).
 
 /** what a 1.87.0 "Allow everything" Always wrote (show's three kinds) plus that release's own undo */
 const SAVED_ON_187 = JSON.stringify({ Claude: ['panel', 'camera', 'code', 'undo'] });
@@ -181,7 +181,7 @@ describe('108: the Guide marks switch (no question)', () => {
 		expect(toastTexts()).toEqual([marksToastText('ChatGPT')]);
 		expect(marksApps().map((m) => m.app)).toEqual(['Claude', 'ChatGPT']);
 	});
-	it('off: point_at refuses and says so, with no question and no toast', async () => {
+	it('off: show {point} refuses and says so, with no question and no toast', async () => {
 		setMarksEnabled('Claude', false);
 		const why = marksOffReason('Claude');
 		expect(why).toMatch(/turned Guide marks off for Claude in Settings ▸ Privacy/);
@@ -219,14 +219,14 @@ describe('108: guide marks anchor only on ui_tree ids', () => {
 });
 
 describe('108: the listing', () => {
-	it('ui_tree and point_at are person tools, inspect {tree, point}; the tree reads, the ring needs the edit scope', () => {
+	it('ui_tree is a person tool, inspect {tree}; the ring is show {point}; the tree reads, the ring needs the edit scope', () => {
 		const names = PERSON_AI_TOOLS.map((t) => t.function.name);
 		expect(names).toContain('ui_tree');
-		expect(names).toContain('point_at');
+		expect(names).not.toContain('point_at');
 		expect(FAMILY_ACTIONS.inspect.tree).toBe('ui_tree');
-		expect(FAMILY_ACTIONS.inspect.point).toBe('point_at');
+		expect(FAMILY_ACTIONS.inspect.point).toBeUndefined();
 		expect(personToolReads('ui_tree', {})).toBe(true);
-		expect(personToolReads('point_at', { id: 'x' })).toBe(false);
+		expect(personToolReads('show', { action: 'point', point: { id: 'x' } })).toBe(false);
 		const tree = PERSON_AI_TOOLS.find((t) => t.function.name === 'ui_tree');
 		expect(tree.function.description).toMatch(/call again with the confirmId/);
 		expect(Object.keys(tree.function.parameters.properties)).toEqual(['panel', 'since', 'confirmId', 'wait']);

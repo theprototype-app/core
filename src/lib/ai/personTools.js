@@ -12,7 +12,7 @@ const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
 
 export { PERSON_TOOL_NAMES, personToolReads, personToolEdits } from './personToolNames.js';
 import { UI_STATE_AI_TOOLS } from './uiStateTools.js'; // 107-ui-state: ui_state, scene_stats
-import { UI_TREE_AI_TOOLS } from './uiTreeTools.js'; // 108 U1: ui_tree, point_at
+import { UI_TREE_AI_TOOLS } from './uiTreeTools.js'; // 108 U1: ui_tree
 import { aiTool } from '../agent/catalog/index.js';
 
 /** @type {any[]} the tools, OpenAI function shape (getAiTools' shape) */
@@ -28,7 +28,6 @@ export const PERSON_AI_TOOLS = [
 	aiTool('select_hud'),
 	// 107b P1 (107b-play): Play for the person, and pressing as a player in it (playTool.js, in showTool's chunk)
 	aiTool('play_mode'),
-	aiTool('chat_say'),
 	aiTool('press_game'),
 	// 107b R1 (107b-perf): Profiler recordings in the person's own tab (perfRecordTool.js, in the ui-state chunk)
 	aiTool('perf_recording'),
@@ -58,6 +57,15 @@ export async function runPersonTool(name, args, opts) {
 		return filesTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
 	if (name === 'show') {
+		// 2.0 AGEN-21: say, point and assistant are show's actions; each keeps its own gate and is not paced as a show step
+		const action = String(args?.action ?? '');
+		const beside = { ...(args?.confirmId !== undefined ? { confirmId: args.confirmId } : {}), ...(args?.wait !== undefined ? { wait: args.wait } : {}) };
+		const own = (/** @type {string} */ key) => ({ ...(args?.[key] && typeof args[key] === 'object' && !Array.isArray(args[key]) ? args[key] : {}), ...beside });
+		// 113-consent row 5: one line in the session's Chat (flag ai-together-3; the `chat` kind's own question)
+		if (action === 'say') return (await import('./showTool.js')).chatSayTool(own('say'), { by: byOf(opts), owner: opts?.owner });
+		if (action === 'point') return pointOrTree('point', own('point'), opts);
+		// 108 A1: the hand-over is answered by the connector's dispatcher, before a call gets here
+		if (action === 'assistant') return { error: 'show {action: "assistant"} is answered only for a connected AI app, in a tab where hand-overs are on: nothing was handed over', refused: true };
 		const { showTool } = await import('./showTool.js');
 		return showTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
@@ -75,14 +83,17 @@ export async function runPersonTool(name, args, opts) {
 	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
 	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts), owner: opts?.owner });
 	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts), owner: opts?.owner });
-	// 113-consent row 5: the connector's inspect {action: "say", to: "chat"} (flag ai-together-3; the `chat` kind's own question)
-	if (name === 'chat_say') return (await import('./showTool.js')).chatSayTool(args, { by: byOf(opts), owner: opts?.owner });
-	// 108 U1: the tree rides the uiStateTool chunk; its gates (the `read` question, the Guide marks switch) ride showTool's
-	if (name === 'ui_tree' || name === 'point_at') {
-		const [U, S] = await Promise.all([import('./uiStateTool.js'), import('./showTool.js')]);
-		U.setReadGate(S.gateReadKind);
-		U.setPointGate(S.marksGate);
-		return name === 'ui_tree' ? U.readTree(args, { by: byOf(opts), owner: opts?.owner }) : U.pointAt(args, { by: byOf(opts), owner: opts?.owner });
-	}
+	if (name === 'ui_tree') return pointOrTree('tree', args, opts);
 	return { error: 'unknown tool "' + name + '"' };
+}
+
+/**
+ * 108 U1: the tree and the ring ride the uiStateTool chunk; their gates (the `read` question, the Guide marks switch) ride showTool's
+ * @param {'tree' | 'point'} what @param {any} args @param {{by?: string, owner?: string}} [opts]
+ */
+async function pointOrTree(what, args, opts) {
+	const [U, S] = await Promise.all([import('./uiStateTool.js'), import('./showTool.js')]);
+	U.setReadGate(S.gateReadKind);
+	U.setPointGate(S.marksGate);
+	return what === 'tree' ? U.readTree(args, { by: byOf(opts), owner: opts?.owner }) : U.pointAt(args, { by: byOf(opts), owner: opts?.owner });
 }

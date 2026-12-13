@@ -14,7 +14,7 @@
 //     call already inside a tool finishes (a tool is not interruptible) and its late answer is dropped.
 //   · 86-fix N2: `join_session` (when the tab hands in `joinSession`) is an EDIT-scope call the PERSON
 //     answers on a Join / Cancel card (joinSession.js); a cancel takes the card down.
-//   · 108 A1: `assistant_task` (when the tab hands in `handOver`) hands a task to the person's own Assistant. Its run calls
+//   · 108 A1: show {action: "assistant"} (when the tab hands in `handOver`) hands a task to the person's own Assistant. Its run calls
 //     tools only through `inner` below: the SAME blocked list, schema check and scope as a relayed call, then the same
 //     exec. While a run goes the app's own edits are refused "busy", so the run's one undo step never holds half of one.
 
@@ -112,16 +112,6 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 	where_are_users: {
 		type: 'object',
 		properties: { pings: { type: 'boolean', description: 'also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' } }
-	},
-	// 108 A1: the connector's inspect {action: "assistant"}
-	assistant_task: {
-		type: 'object',
-		properties: {
-			task: { type: 'string', description: "what the person's Assistant should do, in words (at most 2000 characters)" },
-			reply: { type: 'boolean', description: 'true, with no task: wait for the reply of your hand-over that is still running' },
-			confirmId: { type: 'string', description: 'from a needsConfirm answer' },
-			wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
-		}
 	}
 });
 
@@ -251,8 +241,7 @@ export function createDispatcher(deps) {
 	/** the connector-only tools this tab answers (each when the tab hands it in) @returns {string[]} */
 	const ownTools = () => [
 		...(typeof deps.joinSession === 'function' ? ['join_session'] : []),
-		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : []),
-		...(deps.handOver ? ['assistant_task'] : [])
+		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : [])
 	];
 
 	/** every name a relayed call may use (hello's `tools`) */
@@ -497,7 +486,7 @@ export function createDispatcher(deps) {
 	/**
 	 * 108 A1: ONE tool call of a handed-over run, checked exactly as a relayed call of the asking app (blocked list,
 	 * a tool this tab answers, the tool's own schema, the call's scope), then run by the same exec. Never the
-	 * connector's own tools (a run cannot call the connector) and never assistant_task (no hand-over from a hand-over).
+	 * connector's own tools (a run cannot call the connector) and never show {action: "assistant"} (no hand-over from a hand-over).
 	 * @param {string} tool @param {any} args @param {'read'|'edit'} scope @param {string | null} connection the hand-over's app
 	 * (its frame's grant id): the run's calls act as that app, whatever other app calls meanwhile
 	 * @returns {Promise<any>} the tool's own answer, or {error, code}
@@ -637,8 +626,10 @@ export function createDispatcher(deps) {
 				return;
 			}
 			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
-			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with inspect {action: "assistant", reply: true}, then call again.'));
+			// 2.0 AGEN-21: the hand-over is show {action: "assistant", assistant: {task | reply}}, answered here (not by the person's show)
+			const handOver = !!deps.handOver && tool === 'show' && args?.action === 'assistant';
+			if (deps.handOver?.busy() && !handOver && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with show {action: "assistant", assistant: {reply: true}}, then call again.'));
 				return;
 			}
 			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });
@@ -655,8 +646,8 @@ export function createDispatcher(deps) {
 							? waitForEdit(id, args, connection)
 							: tool === 'where_are_users'
 								? whereCall(frame.scope, args)
-								: tool === 'assistant_task'
-									? handOverCall(frame, args)
+								: handOver
+									? handOverCall(frame, { ...(args.assistant && typeof args.assistant === 'object' ? args.assistant : {}), ...(args.confirmId !== undefined ? { confirmId: args.confirmId } : {}), ...(args.wait !== undefined ? { wait: args.wait } : {}) })
 									: own
 										? joinCall(id, args, connection)
 										: sceneCall(id, tool, args, connection);

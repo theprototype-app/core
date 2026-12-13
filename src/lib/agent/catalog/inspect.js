@@ -1,4 +1,4 @@
-// 2.0 D0, the one tool catalog: the inspect family (2.0: split from run; say, point and assistant are on their way to show), one entry per action (`full` = the tool's own name).
+// 2.0 D0, the one tool catalog: the inspect family (2.0: split from run; say, point and assistant are actions of show), one entry per action (`full` = the tool's own name).
 // Plain data. This folder loads in plain Node and imports nothing from the app (tests/unit/toolCatalog.test.js).
 // The text and fields here ARE the tool: the app list, tools/agent/catalog.json and the Worker list are made from it.
 export default {
@@ -158,32 +158,6 @@ export default {
 					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
 				}
-			}
-		},
-		point: {
-			full: 'point_at',
-			wasAction: ['run.point'],
-			title: 'Ring one control on the person\'s screen',
-			marks: { destructive: false },
-			actionBrief: 'A 2 s ring round one control on the person\'s screen (an id from tree); presses nothing.',
-			description: 'A ring around one control on the person\'s screen for 2 s, to show where to click. Nothing is pressed, focused or scrolled; an open panel that is not in front comes forward. The id comes from a ui_tree read on this page: a made-up id is refused. A control scrolled out of its panel is not scrolled to: tell the person where to scroll. Refused under a dialog, in Play, and when the person turned Guide marks off (Settings ▸ Privacy).',
-			parameters: { type: 'object', properties: { id: { type: 'string', description: 'a control id from ui_tree' } }, required: ['id'] }
-		},
-		assistant: { full: 'assistant_task', wasAction: ['run.assistant'] },
-		say: {
-			full: 'chat_say',
-			wasAction: ['run.say'],
-			actionBrief: 'One line in this session\'s Chat, marked as from you (an agent); everyone there sees it.',
-			description: 'Post one line in this session\'s Chat, marked as from you (agent); everyone in the session sees it. The person is asked once (Always / This time / No). At most 6 a minute; the host\'s mute silences you.',
-			permission: 'ask once',
-			parameters: {
-				type: 'object',
-				properties: {
-					to: { type: 'string', enum: ['chat'] },
-					text: { type: 'string', description: 'the line (at most 1000 characters)' },
-					confirmId: { type: 'string', description: 'from a needsConfirm answer' }
-				},
-				required: ['text']
 			}
 		}
 	}

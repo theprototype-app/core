@@ -651,14 +651,13 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const fams = cat.connector.families;
 	const tools = Object.fromEntries(cat.connector.tools.map((t) => [t.name, t]));
-	const say = resolveFamilyCall(fams, 'inspect', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
-	check('113-consent row 5: inspect {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
-	check('113-consent row 5: flattened inspect {action: "say", to, text} too', resolveFamilyCall(fams, 'inspect', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
+	check('2.0 AGEN-21: say, point and assistant left the inspect family', ['say', 'point', 'assistant'].every((a) => !(a in fams.inspect)));
 	check('113-consent row 3: inspect {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'inspect', { action: 'ui' })?.tool === 'ui_state');
 	const sp = tools.show?.inputSchema?.properties ?? {};
+	check('2.0 AGEN-21: show lists say, point and assistant, each with its own object', ['say', 'point', 'assistant'].every((a) => sp.action?.enum?.includes(a) && sp[a]?.type === 'object') && /say \{text\}.*point \{id\}.*assistant \{task\}/.test(tools.show?.description ?? ''));
 	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.choice?.enum) === '["save","cancel","discard"]' && sp.state?.enum?.includes('close_tab'));
 	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));
-	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat_say'].some((n) => n in tools));
+	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat' + '_say', 'point' + '_at', 'assistant' + '_task'].some((n) => n in tools));
 }
 
 // local-tool-compact (Q22): list_scene lists no default values; the fine text keeps them (what_can_you_do)
@@ -682,6 +681,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
+		['show: id in point', 'top = a Library file\'s id (reveal, preview, code); in point = a control id from inspect {action: "tree"}'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
 		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],

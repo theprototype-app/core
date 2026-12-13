@@ -108,11 +108,15 @@ export const TOOL_BRIEF = table((e) => e.brief);
  *   a tool or an action entry `was: ['old_tool']`             the tool's own name changed
  *   a family `was: ['old_family']`                             the family's name changed
  *   an action `wasAction: ['old']` or `['other_family.old']`   the action's name changed, or it moved here
+ *   a tool with its own `action` field `wasActions: {say: ['family.old']}`   a family's action became this tool's action
  */
 export const RENAMED = freeze(
 	Object.fromEntries(
 		[
 			...[...entries.values()].flatMap((e) => (e.was ?? []).map((old) => [old, e.name])),
+			...[...entries.values()].flatMap((e) =>
+				Object.entries(/** @type {Record<string, string[]>} */ (/** @type {any} */ (e).wasActions ?? {})).flatMap(([action, olds]) => olds.map((o) => [o, e.name + '.' + action]))
+			),
 			...FAMILIES.flatMap((f) => (/** @type {any} */ (f).was ?? []).map((/** @type {string} */ old) => [old, f.family])),
 			...FAMILIES.flatMap((f) =>
 				Object.entries(/** @type {Record<string, any>} */ (f.actions)).flatMap(([action, a]) =>

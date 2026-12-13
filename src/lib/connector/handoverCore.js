@@ -1,7 +1,7 @@
 // Roadmap 108 A1 (lane 108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT: the PURE half (limits, the pace,
 // the words the person and the Assistant see, which tools a hand-over run may use, the reply as data). The runtime is
-// handover.js (the connector's chunk); the dispatcher answers the tool (`assistant_task`, the connector's run
-// {action: "assistant"}). Imports NOTHING.
+// handover.js (the connector's chunk); the dispatcher answers the call, show
+// {action: "assistant"}. Imports NOTHING.
 //
 // The rules this file holds (task-108-assistant.md, word for word where they are words):
 //   · a task is at most TASK_MAX characters; at most PACE_COUNT hand-overs in PACE_WINDOW_MS;
@@ -13,8 +13,8 @@
 
 /** the first-use kind (showGrants GRANT_KINDS) */
 export const ASSISTANT_KIND = 'assistant';
-/** the tab's own tool (the connector lists it as inspect {action: "assistant"}) */
-export const HANDOVER_TOOL = 'assistant_task';
+/** the label of the hand-over's question (a confirmId answers only the call that asked) */
+export const HANDOVER_TOOL = 'show.assistant';
 /** the longest task, in characters */
 export const TASK_MAX = 2000;
 /** at most this many hand-overs ... */
@@ -32,7 +32,7 @@ export const STEP_LIMIT = 12;
 
 /** what a hand-over run is never offered: itself (no hand-over from a hand-over), the connector's own tools (status,
  * screenshot, wait_for_edit, join_session, where_are_users: a run cannot call the connector) and the help */
-export const INNER_LEFT_OUT = Object.freeze([HANDOVER_TOOL, 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'what_can_you_do']);
+export const INNER_LEFT_OUT = Object.freeze(['status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'what_can_you_do']);
 
 /** the words of the first-use question and the Privacy row (the task's own sentence) */
 export const KIND_SENTENCE = 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits.';
@@ -108,10 +108,10 @@ export function taskMessage(app, task, scene) {
 
 /**
  * Whether a hand-over run may call `name` at all (before the dispatcher's own checks): never a left-out tool.
- * @param {string} name @returns {string | null} the refusal, or null
+ * @param {string} name @param {any} [args] @returns {string | null} the refusal, or null
  */
-export function innerRefusal(name) {
-	if (name === HANDOVER_TOOL) return 'A hand-over cannot start a hand-over: this run was handed over, so it cannot hand a task on.';
+export function innerRefusal(name, args) {
+	if (name === 'show' && String(args?.action ?? '') === 'assistant') return 'A hand-over cannot start a hand-over: this run was handed over, so it cannot hand a task on.';
 	if (INNER_LEFT_OUT.includes(name)) return name + ' is the connector\'s own tool: a handed-over run cannot call the connector.';
 	return null;
 }

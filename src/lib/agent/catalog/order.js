@@ -128,11 +128,9 @@ export default [
 	'flow_debug',
 	'select_hud',
 	'play_mode',
-	'chat_say',
 	'press_game',
 	'perf_recording',
 	'ui_tree',
-	'point_at',
 	'generate_mesh'
 
 ];

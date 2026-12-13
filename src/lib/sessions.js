@@ -11,7 +11,6 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, globalCamera, globalScene, globalRenderer, orbitControls, TControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
 import { restoreGraphs, clearGraphs, SCENE_GRAPH, allNodes, withDataType } from '../stores/flowStore';
 import { serializeGraphs, copyGraphFrom } from './flowGraphs';
-import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { seedForSave } from './sessionSeed.js';
@@ -333,9 +332,6 @@ export function buildSessionPayload(name, opts = {}) {
 			graphs: (graphs = stampNodeVersions(serializeGraphs(serializeNode, serializeEdge, {
 				pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
 			}))),
-			// 2.0-n3c (formatMinor 3): the custom node definitions the graphs' instances run — OMITTED
-			// when there are none, so a scene without one is byte-identical
-			...usedNodeDefs(graphs),
 			// LIB-01: the library modules the graphs' instances pin (sorted, each once); omitted when none
 			...usedNodeLibrary(graphs),
 			// LIB-01 (c): the session seed the code nodes' random() rolls from: OMITTED when no node holds code,
@@ -472,8 +468,6 @@ export function buildSelectionPayload(name, uuids) {
 					([key]) => key !== SCENE_GRAPH
 				)
 			))),
-			// 2.0-n3c: the custom node definitions THESE graphs use (a prefab carries its own nodes)
-			...usedNodeDefs(selGraphs),
 			...usedNodeLibrary(selGraphs),
 			nodes: [],
 			edges: [],
@@ -711,12 +705,6 @@ function savedSeed(graphs) {
 	return seed ? { seed } : {};
 }
 
-/** 2.0-n3c: `{nodeDefs}` holding the custom definitions some node in `graphs` runs (by `data.defId`), or {}
- * @param {Record<string, {nodes: any[]}>} graphs */
-function usedNodeDefs(graphs) {
-	const defs = customNodeDefsSnapshot(graphs ?? {});
-	return defs ? { nodeDefs: defs } : {};
-}
 
 // the format numbers live beside the upgrade steps that read them (format/upgrades.js)
 export { SESSION_FORMAT, SESSION_FORMAT_MINOR };
@@ -1811,8 +1799,6 @@ async function applySessionNow(payload, opts, job) {
 	// its object graphs) by now: step U02 of the upgrade registry ran at the top of this apply, so the
 	// one 'nodes' snapshot below carries them to the room.
 	const graphsPayload = loadedGraphs;
-	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
-	customNodeDefsRestore(payload.nodeDefs, replicate);
 	// LIB-01: the scene's library map BEFORE its instances (the save is the authority; additive,
 	// so an import into a live scene keeps what the scene already pins), and the parser half with it
 	mergeNodeLibrary(payload.nodeLibrary, { theirsWins: true });
@@ -2249,8 +2235,8 @@ export function gateHolds(peerId) {
  * R22 round 33 — PEERS WHOSE HANDSHAKE CONTENT HALF WE WITHHELD.
  *
  * When the connect decision is going to be put, our own handshake sends its mesh-wide half
- * and stops (`sendHandshake` in peerHandler): no scene singletons, no `requestFullState`,
- * no `getnodedefs`. That is what makes "nothing moves until you decide" true of the
+ * and stops (`sendHandshake` in peerHandler): no scene singletons, no `requestFullState`.
+ * That is what makes "nothing moves until you decide" true of the
  * direction the gate cannot reach — the gate withholds what a peer SENDS us and what WE
  * send them, but a request we make is an invitation for a world to arrive.
  *
@@ -2283,9 +2269,6 @@ function askDeferredState(peerId, full = true) {
 	if (!conn?.open) return false;
 	try {
 		if (full) peer.requestFullState?.(conn);
-		// `getnodedefs` rides the withheld half and is NOT part of `requestFullState`, so
-		// the round-32 refetch below cannot stand in for it
-		conn.send({ type: 'getnodedefs', sender: peer.peer?.id });
 	} catch {}
 	return true;
 }
@@ -2304,8 +2287,7 @@ function resolveGate(opts = {}) {
 	for (const sender of pending.senders.nodes) replyNodes(sender);
 	const every = new Set([...pending.senders.objects, ...pending.senders.nodes]);
 	if (opts.refetch === false) {
-		// still owed the withheld `getnodedefs` — the arrival re-sync covers everything
-		// `requestFullState` covers and nothing this one adds
+		// the arrival re-sync covers everything `requestFullState` covers: only clear the deferred mark
 		for (const sender of every) askDeferredState(sender, false);
 		return;
 	}
@@ -2321,8 +2303,7 @@ function resolveGate(opts = {}) {
 	/** @type {any} */
 	const peer = get(peers);
 	for (const sender of every) {
-		// R22 round 33: a DEFERRED peer's ask is the same burst plus the withheld
-		// `getnodedefs`, so it stands in for this one entirely
+		// R22 round 33: a DEFERRED peer's ask is the same burst, so it stands in for this one entirely
 		if (askDeferredState(sender)) continue;
 		const conn = peer?.connections?.[sender];
 		if (!conn?.open) continue;

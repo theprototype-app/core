@@ -279,10 +279,7 @@ export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re, libr
 		// legacy format (pre-H1 peer / old session): scene graph only
 		mergeGraphSnapshot(SCENE_GRAPH, nodes, edges, askedAt);
 	}
-	// B4.5: a stale snapshot must not resurrect edges into removed custom-node
-	// params -- prune deterministically after every snapshot apply
-	import('./customNodes').then((m) => m.pruneAllCustomNodeEdges());
-	// H5: same invariant for embedded Object Flow sockets
+	// H5: a stale snapshot must not resurrect edges into removed embedded Object Flow sockets
 	import('./objectFlow').then((m) => m.pruneObjectFlowEdges());
 }
 

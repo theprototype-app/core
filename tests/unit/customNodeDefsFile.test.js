@@ -1,50 +1,41 @@
-// 2.0-n3c step 4: custom node definitions had NO save path (customNodeDefs was a session store), so a
-// scene reloaded alone kept its instances and lost what they run. Counterfactual: on v1.68.0 there is no
-// customNodeDefsSnapshot / customNodeDefsRestore and buildSessionPayload writes no `nodeDefs`.
+// NODE-06: a custom node is a code node that holds its own node({...}) text. The definition list is
+// only the palette's "Custom" entries a module ships (registerNodeDefs): session-only, never saved, never sent.
+// Counterfactual: put `nodeDefs` back into a save path or a `nodedef` message back on the wire and a row is red.
 import { describe, test, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { customNodeDefs } from '../../src/stores/flowStore.js';
-import { customNodeDefsSnapshot, customNodeDefsRestore, applyNodeDef } from '../../src/lib/customNodes.js';
+import * as customNodes from '../../src/lib/customNodes.js';
+import { customModuleText, customModuleParts } from '../../src/lib/nodes/library/convertStep.js';
 
-const def = (/** @type {string} */ id, code = 'object.position.y = 1;') => ({ id, name: 'N ' + id, params: [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }], code });
+const src = (/** @type {string} */ f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
+const def = (/** @type {any} */ over = {}) => ({ id: 'mod-kit-wobble', name: 'Wobble', params: [{ key: 'speed', kind: 'range', min: 1, max: 10, step: 0.1 }], code: 'object.position.y = base.position.y + Math.sin(time * data.speed);\n', ...over });
 
-describe('custom node definitions ride in the scene file', () => {
-	beforeEach(() => customNodeDefs.set([]));
-	test('no definitions = no field (a scene without one saves byte-identical)', () => {
-		expect(customNodeDefsSnapshot()).toBeNull();
+beforeEach(() => customNodeDefs.set([]));
+
+describe('the palette list of custom node definitions', () => {
+	test('apply adds or replaces by id, delete removes, find reads', () => {
+		customNodes.applyNodeDef(def());
+		customNodes.applyNodeDef(def({ name: 'Wobble 2' }));
+		customNodes.applyNodeDef(def({ id: 'mod-kit-spin' }));
+		expect(get(customNodeDefs).map((d) => d.id + ':' + d.name)).toEqual(['mod-kit-wobble:Wobble 2', 'mod-kit-spin:Wobble']);
+		expect(customNodes.findNodeDef('mod-kit-spin')?.id).toBe('mod-kit-spin');
+		customNodes.applyNodeDefDelete('mod-kit-wobble');
+		expect(customNodes.findNodeDef('mod-kit-wobble')).toBe(null);
 	});
-	test('snapshot -> restore into an empty session brings every definition back', () => {
-		applyNodeDef(def('a'));
-		applyNodeDef(def('b'));
-		const saved = JSON.parse(JSON.stringify(customNodeDefsSnapshot()));
-		customNodeDefs.set([]);
-		expect(customNodeDefsRestore(saved)).toEqual([]);
-		expect(get(customNodeDefs).map((d) => d.id)).toEqual(['a', 'b']);
+	test('the module is the three list functions and nothing that saves or sends', () => {
+		expect(Object.keys(customNodes).sort()).toEqual(['applyNodeDef', 'applyNodeDefDelete', 'findNodeDef']);
+		expect(src('customNodes.js')).not.toMatch(/peers|\.send\(/);
 	});
-	test('a load MERGES by id: the file wins for its ids, a room definition it lacks stays', () => {
-		applyNodeDef(def('room'));
-		applyNodeDef(def('a', 'old'));
-		customNodeDefsRestore([def('a', 'new')]);
-		const defs = get(customNodeDefs);
-		expect(defs.map((d) => d.id).sort()).toEqual(['a', 'room']);
-		expect(defs.find((d) => d.id === 'a')?.code).toBe('new');
+	test('no save path writes or restores nodeDefs', () => {
+		for (const f of ['autosave.js', 'sessions.js', 'levels.js']) expect(src(f), f).not.toMatch(/nodeDefs|customNodeDefs/);
 	});
-	test('only the definitions a saved node RUNS are saved (a module seed nobody uses is not scene data)', () => {
-		applyNodeDef(def('mod-hello-bobble'));
-		expect(customNodeDefsSnapshot({ scene: { nodes: [{ type: 'math', data: {} }] } })).toBeNull();
-		applyNodeDef(def('mine'));
-		const graphs = { scene: { nodes: [{ type: 'customnode', data: { defId: 'mine' } }] }, 'obj-1': { nodes: [{ type: 'customnode', data: { defId: 'mod-hello-bobble' } }] } };
-		expect(customNodeDefsSnapshot(graphs)?.map((d) => d.id).sort()).toEqual(['mine', 'mod-hello-bobble']);
-		expect(customNodeDefsSnapshot({ scene: { nodes: [{ type: 'customnode', data: { defId: 'mine' } }] } })?.map((d) => d.id)).toEqual(['mine']);
+	test('no definition message is on the wire', () => {
+		for (const f of ['peerHandler.svelte.js', 'wireValidate.js', 'cloudHooks.js', 'peerScenes.js', 'testPlayers/roles.js']) expect(src(f), f).not.toMatch(/nodedef/i);
 	});
-	test('a broken entry is dropped and reported, the rest loads', () => {
-		const dropped = customNodeDefsRestore([def('ok'), { id: 'x' }, 'nope']);
-		expect(get(customNodeDefs).map((d) => d.id)).toEqual(['ok']);
-		expect(dropped.map((d) => d.path)).toEqual(['nodeDefs[1]', 'nodeDefs[2]']);
-	});
-	test('an older file (no field) leaves the session alone', () => {
-		applyNodeDef(def('room'));
-		expect(customNodeDefsRestore(undefined)).toEqual([]);
-		expect(get(customNodeDefs).map((d) => d.id)).toEqual(['room']);
+	test('a palette entry placed in a graph is a code node text the designer reads back whole', () => {
+		const text = customModuleText(def());
+		expect(text).toContain('controls:');
+		expect(customModuleParts(text)).toEqual({ name: 'Wobble', params: def().params, code: def().code });
 	});
 });

@@ -29,7 +29,6 @@
 // would close the TDZ cycle (the moduleSDK rule).
 
 import { writable, get } from 'svelte/store';
-import { holdSceneNodeDefs, unholdSceneNodeDefs, shareHeldNodeDefs } from './customNodes';
 import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
@@ -224,8 +223,6 @@ export function sceneSignature(payload) {
 		// (the branch's own merge note asked for exactly this)
 		transport: stripStamps(payload.transport ?? null),
 		patch: stripStamps(payload.patch ?? null),
-		// 2.0-n3c: a custom node definition is scene data worth a save — keyed in only when present
-		...(payload.nodeDefs ? { nodeDefs: payload.nodeDefs } : {}),
 		...(payload.nodeLibrary ? { nodeLibrary: payload.nodeLibrary } : {}) // LIB-01
 	};
 	return JSON.stringify(pick);
@@ -1273,8 +1270,6 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			extra = fresh ? null : (travelCarry?.capture() ?? null);
 		} catch {}
 		adopted = true;
-		// held BEFORE the load merges them into the catalog, so no request in between is answered with them
-		if (opts.private === true) holdSceneNodeDefs(payload?.nodeDefs, '');
 		if (!(await applySession(payload, { backup: false, replicate: false, game: fresh, workspace: false, job }))) return false;
 		// 93 LP4: a game with a keep list carries only what the list names
 		try {
@@ -1341,9 +1336,6 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		// other half, and it is the half that covers a host (which publishes whole).
 		if (secret) setScenePrivateHere(here, true);
 		else noteSceneOpened(here);
-		// the definitions the file carried follow the same choice (the load above ran before the mark)
-		if (secret) holdSceneNodeDefs(payload?.nodeDefs, here);
-		else unholdSceneNodeDefs(payload?.nodeDefs);
 		// …and the "save this into your project" prompt is an invitation to publish, so
 		// arming it here would nag a decision the user has just made
 		if (!tracked && !secret) void armSaveIntoProject(here);
@@ -1592,9 +1584,8 @@ export async function sharePrivateScene() {
 	try {
 		sendProjectManifest('');
 	} catch {}
-	// what was held back as part of this scene goes with it: its custom nodes and its AI activity lines
+	// what was held back as part of this scene goes with it: its AI activity lines
 	try {
-		shareHeldNodeDefs(scene);
 		shareHeldAgentLines(scene);
 	} catch {}
 	try {

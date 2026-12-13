@@ -23,8 +23,6 @@ import {
 	flowGraphs,
 	scriptEditorOpen,
 	scriptFileErrors,
-	customNodeDefs,
-	nodeDesignerOpen,
 	SCENE_GRAPH,
 	findNodeAnyGraph,
 	setActiveGraph
@@ -278,18 +276,12 @@ async function resolve(req) {
  * OPEN SOURCE CODE IN THE WORKSPACE — the G1 entry point. Raises an already-open tab.
  * `ref` is an object (`{nodeId, graphId?}` · `{itemId}` · `{hash}` · `{moduleId, name?, code?}`
  * · `{graphId}`) or G1's string form (see `normalizeCodeRequest`).
- * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'customnode' | 'text', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
+ * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'text', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
  * @returns {Promise<string | null>} the tab id
  */
 export async function openCode(request) {
 	startCodeWorkspace();
 	const req = normalizeCodeRequest(request);
-	if (req.source === 'customnode') {
-		// a custom node's code is its DEF's, edited where defs are (NodeDesigner)
-		const def = get(customNodeDefs).find((/** @type {any} */ d) => d.id === req.ref.defId);
-		if (def) nodeDesignerOpen.set(/** @type {any} */ (def));
-		return null;
-	}
 	const tab = await resolve(req);
 	if (!tab) {
 		// a module file we cannot read is declined quietly: the Module source window takes it
@@ -966,7 +958,6 @@ export function startCodeWorkspace() {
 	import('./codeOpen')
 		.then((m) =>
 			m.registerCodeOpener(async (req) => {
-				if (req.source === 'customnode') return false; // NodeDesigner is the def's editor
 				return (await openCode(/** @type {any} */ (req))) !== null;
 			})
 		)

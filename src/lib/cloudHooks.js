@@ -31,7 +31,6 @@ const ALWAYS_ALLOWED = new Set([
 	'getnodes',
 	'getannotations',
 	'getmodulestate',
-	'getnodedefs',
 	'getjoints',
 	'getchat', // 37 R15: the chat-history REQUEST (its reply stays gateable, the getnodes rule)
 	// 60 Q2: "I opened the fast movement channel on this connection" — transport, no content. A

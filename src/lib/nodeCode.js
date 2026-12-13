@@ -3,8 +3,7 @@
 // their derived view, custom nodes the node designer. 36-dataflow / 36-code (G1: double-
 // click opens a script node's source in the code workspace) register their own openers
 // in front through `registerCodeOpener`, so this file never has to learn about them.
-import { get } from 'svelte/store';
-import { scriptEditorOpen, behaviourViewOpen, nodeDesignerOpen, customNodeDefs } from '../stores/flowStore';
+import { scriptEditorOpen, behaviourViewOpen } from '../stores/flowStore';
 
 /** @typedef {(node: any, graphId: string) => boolean} CodeOpener — true = handled */
 
@@ -24,7 +23,7 @@ export function registerCodeOpener(has, open) {
 
 /** @param {any} node */
 function builtinHas(node) {
-	return node?.type === 'script' || node?.type === 'behaviour' || node?.type === 'customnode';
+	return node?.type === 'script' || node?.type === 'behaviour';
 }
 
 /** Does this node have code a user can open? @param {any} node */
@@ -43,13 +42,6 @@ export function openNodeCode(node, graphId) {
 	if (node?.type === 'behaviour') {
 		behaviourViewOpen.set({ id: node.id, graphId });
 		return true;
-	}
-	if (node?.type === 'customnode') {
-		const def = get(customNodeDefs).find((d) => d.id === node.data?.defId);
-		if (def) {
-			nodeDesignerOpen.set(def);
-			return true;
-		}
 	}
 	return false;
 }

@@ -164,7 +164,9 @@ h.run(async () => {
 	h.check((await values(C.page))['i-rnd'] === rndA, '5. std/random reads the same number after the reload: ' + rndA);
 	// CONV-01: the load made the eight built-ins instances too, so every pair is native on C
 	const allNative = [...INSTANCES, ...PAIRS.map((p) => 'b-' + p.key)].sort();
-	h.check(JSON.stringify(await nativeIds(C.page)) === JSON.stringify(allNative), '5. evaluated natively again, the converted built-ins as well (' + allNative.length + ')');
+	// the native table fills as each instance is first evaluated: wait for it, and say what is missing when it does not
+	await h.eventually(() => nativeIds(C.page), (ids) => JSON.stringify(ids) === JSON.stringify(allNative), '5. evaluated natively again, the converted built-ins as well (' + allNative.length + ')', 20000);
+	{ const got = await nativeIds(C.page); if (JSON.stringify(got) !== JSON.stringify(allNative)) console.log('   not native on C: ' + allNative.filter((id) => !got.includes(id)).join(', ')); }
 
 	for (const [name, P] of [['A', A], ['B', B], ['C', C]]) h.check(h.pageErrors(P).length === 0, 'no page errors on ' + name + ': ' + h.pageErrors(P).slice(0, 2).join(' | '));
 	await h.finish(browser);

@@ -586,9 +586,6 @@ export function roomsOfSession(map, mine, host) {
 //     Travel PULLS the destination scene's bytes from peers who are, by definition,
 //     standing in a different scene from the traveller. Gating these would deadlock the
 //     one operation the gate exists to make safe.
-//   'nodedef'/'nodedefs'/'nodedefdelete'/'getnodedefs' - a project-level node CATALOG,
-//     not scene content: `applySession` does not restore defs, so a def is not part of a
-//     scene document and a scoped one would vanish on travel.
 //   'roomanchor'/'getroomanchor' - the PHYSICAL room. Colocation is about where bodies
 //     are, which no amount of travelling changes.
 //   'module'/'modules'/'modulestate'/'getmodulestate' - a module owns its own state and
@@ -661,13 +658,12 @@ ROOM_SCOPED.add('underlay');
 ROOM_SCOPED.add('underlaydelete');
 
 /**
- * Mesh-wide types that still describe the scene being edited: a custom node's definition (a scene file
- * carries the ones it runs, and a load merges them into the catalog) and the AI's activity lines (tool
+ * Mesh-wide types that still describe the scene being edited: the AI's activity lines (tool
  * summaries with object names). They stay mesh-wide between rooms; a peer editing PRIVATELY sends none
- * of them, by broadcast or as a reply. MUTABLE for the suite's counterfactual, like ROOM_SCOPED.
+ * of them, by broadcast or as a reply. (A custom node is a code node of its graph since NODE-06: scene content.) MUTABLE for the suite's counterfactual, like ROOM_SCOPED.
  * @type {Set<string>}
  */
-export const HELD_WHILE_PRIVATE = new Set(['nodedef', 'nodedefs', 'nodedefdelete', 'agentlog']);
+export const HELD_WHILE_PRIVATE = new Set(['agentlog']);
 
 /**
  * THE ONE PREDICATE, used on both sides of the wire: `broadcast` will not SEND a

@@ -1,0 +1,1 @@
+- Behind the scenes: importing a file that is not a model (an image, JSON, a clip, a font) is open only to a local agent page that says so; every other caller is offered model files, as a connected AI app already was.

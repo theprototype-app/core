@@ -20,6 +20,7 @@ import {
 	facingOf,
 	importRefusal,
 	addChunk,
+	takesAnyFile,
 	parseJsonBytes,
 	MAX_IMAGE_BYTES,
 	MAX_JSON_BYTES,
@@ -311,5 +312,27 @@ describe('roles: only editors\' agents import', () => {
 		deps.role = () => 'editor';
 		await agent.exec('import_asset', { data: 'AAAA' });
 		expect(ran).toEqual(['import_asset']);
+	});
+});
+
+describe('takesAnyFile: who may import a file that is not a model (2.0 AGEN-17)', () => {
+	it('only a call that says it is a local agent page; no options, a connector call and every other caller get models only', () => {
+		expect(takesAnyFile({ agentPage: true })).toBe(true);
+		expect(takesAnyFile({ agentPage: true, physics: true })).toBe(true);
+		for (const opts of [undefined, null, {}, { personTab: true }, { person: true }, { by: 'Claude', owner: 'connector:g1', personTab: true }, { agentPage: 'true' }, { agentPage: 1 }, 'agentPage', true])
+			expect(takesAnyFile(opts), JSON.stringify(opts)).toBe(false);
+	});
+	it('the page agent sets the flag for an agent page only, and a connector call never carries it', () => {
+		const src = readFileSync(new URL('../../src/lib/agent/tpAgent.js', import.meta.url), 'utf8');
+		// the agent page's own options: the flag, unless this tab is a connector's
+		expect(src).toContain("...(extra.connector ? {} : { agentPage: true })");
+		// a connector call's options are built on their own, without it
+		const optsFor = /const optsFor = \(call\) => \(extra\.connector \? (\{[^}]*\})/.exec(src)?.[1] ?? '';
+		expect(optsFor).toContain('personTab: true');
+		expect(optsFor).not.toContain('agentPage');
+		// the importer asks the pure rule, and nothing else decides
+		const imp = readFileSync(new URL('../../src/lib/ai/importShape.js', import.meta.url), 'utf8');
+		expect(imp).toContain('if (!takesAnyFile(opts)) return { error:');
+		expect(imp).not.toMatch(/opts\?\.personTab/);
 	});
 });

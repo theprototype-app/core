@@ -15,6 +15,7 @@ import {
 } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
 import { heldByOther } from './lockHeld';
+import { privateSceneNow } from './privateHold.js'; // a leaf: the private mark, read when a snapshot goes out
 import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
 import { retryUntilOpen } from './netBackoff.js';
@@ -483,6 +484,8 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 		retryUntilOpen(attempt, 20, 500, (n) => sendNodes(peerId, n, re));
 		return;
 	}
+	// a snapshot is scene content: a scene open privately sends none, also one queued before it opened
+	if (privateSceneNow() !== null) return;
 	console.log('Sending ' + total + ' nodes+edges across ' + Object.keys(graphs).length + ' graphs to ' + peerId);
 	conn.send({
 		type: 'nodes',
@@ -529,11 +532,16 @@ export function healLibraryFrom(peerId) {
 }
 
 /** A module joined the scene's library here (an import, a paste, an agent): every peer gets the
- * map before the node that pins it, so no card ever shows "not in this scene" on the way. */
+ * map before the node that pins it, so no card ever shows "not in this scene" on the way.
+ * Graphs and the library go only to peers the room allows. */
 export function shareNodeLibrary() {
 	/** @type {any} */
 	const peer = get(peers);
-	for (const [peerId, conn] of Object.entries(peer?.connections ?? {})) if (/** @type {any} */ (conn)?.open) sendNodes(peerId);
+	for (const [peerId, conn] of Object.entries(peer?.connections ?? {})) {
+		// the same per-peer rules a broadcast of graphs obeys: the peer's room, its pending join
+		if (!(/** @type {any} */ (conn)?.open) || peer.withholdFrom?.(peerId, { type: 'nodes' })) continue;
+		sendNodes(peerId);
+	}
 }
 
 /** tests / debug */

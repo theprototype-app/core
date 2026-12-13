@@ -68,7 +68,7 @@ h.run(async () => {
 		const tools = (await B.client.listTools()).tools;
 		h.check(TOOLS.every((n) => tools.some((t) => t.name === n)), '1. the four runtime tools are listed');
 		const undo = tools.find((t) => t.name === 'history');
-		h.check(!!undo?.inputSchema?.properties?.checkpoint && !!undo.inputSchema.properties.restore, '1. history takes checkpoint / restore');
+		h.check(['checkpoint', 'restore'].every((a) => undo?.inputSchema?.properties?.action?.enum?.includes(a)) && undo.inputSchema.properties.name?.type === 'string', '1. history takes the checkpoint / restore actions and a name');
 		const create = tools.find((t) => t.name === 'create_objects');
 		h.check(JSON.stringify(create?.inputSchema ?? {}).includes('"face_user"'), '1. create_objects takes at / align / snap / face_user');
 		let st = null;

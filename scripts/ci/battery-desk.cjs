@@ -394,7 +394,9 @@ function compatTags(b, names, previous) {
  */
 async function serveCompat(b, names, root) {
 	process.env.BATTERY_TIER = 'compat';
-	const previous = process.env.BATTERY_PREVIOUS_RELEASE || previousRelease(root);
+	// 2.0: a 1.x tab cannot link to a 2.0 tab (protocol 2), so `previous` is the 2.0 line's branch (desk.compat-previous)
+	// until v2.0.0 is tagged; BATTERY_PREVIOUS_RELEASE still wins
+	const previous = process.env.BATTERY_PREVIOUS_RELEASE || b.desk?.['compat-previous'] || previousRelease(root);
 	const dirRoot = process.env.COMPAT_BUILDS_DIR || path.join(process.env.MAC_DESK_CACHE || path.join(require('os').homedir(), '.cache', 'theprototype', 'mac-desk'), 'release');
 	const dirOf = (/** @type {string} */ tag) => path.join(dirRoot, tag, 'build');
 	const tags = compatTags(b, names, previous);

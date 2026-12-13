@@ -109,10 +109,6 @@
 	"src/components/editors/nodes/CounterNode.svelte": {
 		"select": 1
 	},
-	"src/components/editors/nodes/CustomNode.svelte": {
-		"range": 1,
-		"select": 1
-	},
 	"src/components/editors/nodes/EffectNode.svelte": {
 		"checkbox": 3,
 		"select": 1
@@ -173,6 +169,10 @@
 	"src/components/editors/nodes/PlayAnimNode.svelte": {
 		"select": 1,
 		"range": 2
+	},
+	"src/components/editors/nodes/ScriptNode.svelte": {
+		"range": 1,
+		"select": 1
 	},
 	"src/components/editors/nodes/SelectorSetFields.svelte": {
 		"select": 1

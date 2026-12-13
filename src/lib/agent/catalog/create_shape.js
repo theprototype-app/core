@@ -7,6 +7,9 @@ export default {
 	actions: {
 		lathe: {
 			full: 'create_lathe',
+			title: 'Make a lathed shape',
+			marks: { destructive: false },
+			actionBrief: 'ROUND, turned about the Y axis (a vase, a bowl, a bottle, a column): profile = [[radius, height], …] from bottom to top.',
 			description: 'A lathed (turned) object, always ROUND — vase, bowl, bottle, column, lamp shade: revolve a 2D profile around the Y axis. profile = [[radius, height], …] from bottom to top (radius ≥ 0; start and end at radius 0 to close the bottom / top). Editable afterwards with set_geometry (segments, phiLength). Returns the uuid.',
 			parameters: {
 				type: 'object',
@@ -43,6 +46,9 @@ export default {
 		},
 		tube: {
 			full: 'create_tube',
+			title: 'Make a tube along a path',
+			marks: { destructive: false },
+			actionBrief: 'A ROUND pipe through 3D points (a pipe, a cable, a handrail): path = [[x, y, z], …], radius or radii per point; ring = a closed ring. Your own profile along a path is loft.',
 			description: 'A ROUND tube through 3D points, from a radius and no profile — pipe, cable, handrail, tentacle (a profile of your own carried along a path is create_loft mode sweep). path = [[x, y, z], …] in SCENE space, or in the group\'s own space with parentUuid (the object is placed at the path\'s centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.',
 			parameters: {
 				type: 'object',
@@ -68,6 +74,9 @@ export default {
 		},
 		extrude: {
 			full: 'extrude_shape',
+			title: 'Extrude an outline',
+			marks: { destructive: false },
+			actionBrief: 'A SOLID from a 2D outline with depth (a thick sign, a letter, a gear, a floor plan): points = [[x, y], …], holes, bevel. Flat 2D or an SVG is vector.',
 			description: 'A SOLID with thickness from a 2D outline — sign, letter, floor plan, gear, cookie (a flat 2D shape or an SVG is create_vector): points = [[x, y], …] (x right, y up), extruded along +Z by depth and centred on it, so it stands upright facing +Z (rotate [-1.5708, 0, 0] to lay it flat). holes = outlines cut through it (a window, the inside of an O). bevel rounds the edges. Editable with set_geometry (depth, bevel …). Returns the uuid.',
 			parameters: {
 				type: 'object',
@@ -105,6 +114,9 @@ export default {
 		},
 		mesh: {
 			full: 'create_mesh',
+			title: 'Make a mesh from data',
+			marks: { destructive: false },
+			actionBrief: 'A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each.',
 			description: 'A mesh from RAW vertices and faces, for a shape no other tool makes (a pane, a roof, a rock, a hull): vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex; without them it is unwrapped at its sharp edges, unwrap: false skips that). Up to 20000 vertices and 20000 faces; normals are computed (smooth: true for smooth shading, flatShading: true for hard facets). Colour it as you make it: materials [{color, roughness, metalness, …}] (up to 16 slots) with faceMaterials [slot per face, same order as faces] for parts in different colours; or colors (one per vertex: [r, g, b] 0-1 meant as sRGB, the way a colour picker or a hex code means them, or a "#rrggbb" string; colorSpace: "linear" takes the numbers as linear) for a painted gradient — they multiply the material colour, which is white when you give colors and no color. Material slots last through edit_mesh; vertex colours last only while an edit keeps the vertex count. subdivide: 1 or 2 smooths it (Catmull-Clark: a box of six quads becomes a rounded pebble, a few quads become a soft organic shape; each level about four times the faces, checked against the caps). Edit it afterwards with edit_mesh, or send new vertices with update_mesh. Returns the uuid.',
 			parameters: {
 				type: 'object',
@@ -174,6 +186,8 @@ export default {
 		},
 		text: {
 			full: 'create_text',
+			title: 'Add 3D text',
+			marks: { destructive: false, openWorld: true },
 			description: 'Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params.',
 			parameters: {
 				type: 'object',
@@ -213,6 +227,9 @@ export default {
 		},
 		import: {
 			full: 'import_shape',
+			title: 'Import a model file (glTF / GLB / OBJ)',
+			marks: { destructive: false, openWorld: true },
+			actionBrief: 'Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.',
 			description: 'Bring in a 3D model file: glTF 2.0 (.glb, or .gltf JSON with everything embedded) or Wavefront .obj, as data (base64; for a big file send chunk: {id, index, total} parts, each a multiple of 4 base64 characters) or an https url (public addresses only, ≤ 25 MB; the file is copied into the library first, so the scene never needs the address again). Named sub-meshes become named children, returned in parts with uuids, so animate_parts can move them (a lid, a wheel, a door). position / rotation (radians) / scale as create_objects; with parentUuid they are the group\'s own space. castShadow / receiveShadow apply to every mesh in it. A model is data: nothing in it runs, and a file that points at outside files is refused. One undo step; everyone sees it.',
 			parameters: {
 				type: 'object',
@@ -239,6 +256,9 @@ export default {
 		},
 		path: {
 			full: 'create_path',
+			title: 'Add a path to walk along',
+			marks: { destructive: false },
+			actionBrief: 'A Path object, a ROUTE and not a visible shape: guards patrol it, animals wander it, a camera rides it; points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.',
 			description: 'Add a Path object, a ROUTE and not a visible shape: a line through the scene that guards patrol, animals wander along or a camera rides. Points are WORLD positions; each point may also say how long to wait there, the speed and ease of the stretch after it, jump (skip straight to the next point), an event name fired on arrival (an On Path Event node hears it) and a facing to hold while waiting. walk: loop | pingpong | once | random. Hidden in Play unless show_in_play. walkers = object uuids that walk it at once (each gets a Path patrol node). Returns the path uuid; walk it later with create_flow_nodes pathpatrol {path: "<uuid>", offset}.',
 			parameters: {
 				type: 'object',
@@ -286,6 +306,9 @@ export default {
 		},
 		vector: {
 			full: 'create_vector',
+			title: 'Draw a flat vector shape',
+			marks: { destructive: false },
+			actionBrief: 'A FLAT 2D vector shape standing in the scene (a star, a logo; a solid with depth is extrude): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.',
 			description: 'Add a FLAT 2D vector shape (a drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble; a solid with thickness from an outline is extrude_shape): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture\'s PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
 			parameters: {
 				type: 'object',
@@ -354,6 +377,9 @@ export default {
 		},
 		loft: {
 			full: 'create_loft',
+			title: 'Sweep a profile along a path, or loft through sections',
+			marks: { destructive: false },
+			actionBrief: 'mode sweep = a profile (a circle, a square, any vector shape) carried along a path (a rail, a moulding, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
 			description: 'Make a SWEEP or a LOFT, a shape the basic objects cannot. mode sweep = a profile (a circle, a square, any vector shape) carried along a path: a rail, a bent pipe, a handle, a cable, a frame moulding, a twisted column (twist degrees over the length, scaleStart / scaleEnd taper it). mode loft = a surface through two or more sections in order: a vase, a bottle, a boat hull, a lampshade, a transition between two shapes (closed: back to the first, a ring). Profiles and sections are vector shapes in the scene (by uuid, where they stand) or numbers; the path is a vector shape, a Path or tube object (uuid) or world points. A path\'s corners are mitred; smooth runs a curve through the points. caps close the two ends. The result is a mesh with editable params: change twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples later with set_geometry params, one undo step each. The sources stay. The answer says what it built and checks it in words (floating, inside another object, open edges, size against the scene).',
 			parameters: {
 				type: 'object',
@@ -392,9 +418,10 @@ export default {
 				required: ['mode']
 			}
 		},
-		from_image: { full: 'create_vector' },
+		from_image: { full: 'create_vector', actionBrief: 'Trace a reference image: kind trace, on, trace {at}.' },
 		shapes: {
 			full: 'create_shapes',
+			actionBrief: 'Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: "mesh", mesh: {…}}, {action: "lathe", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.',
 			description: 'Make up to 50 shapes in ONE call and ONE undo step: shapes = [{action: "mesh", mesh: {…create_mesh\'s fields…}}, {action: "lathe", lathe: {…}}, …] with action one of lathe, tube, extrude, mesh (the same fields as create_mesh / create_lathe / extrude_shape / create_tube, parentUuid included). Every entry is checked first and nothing is made if one is wrong (the error names its index, shapes[3]); the uuids come back in the order given.',
 			parameters: {
 				type: 'object',

@@ -4,9 +4,12 @@
 export default [
 	{
 		name: 'set_physics',
+		title: 'Set physics',
+		marks: { destructive: true },
 		brief: 'Set physics body params on objects (batch). NOTE: objects made with create_objects are STATIC unless created with physics "dynamic" or a mass: use this to make existing objects dynamic, to TUNE bodies, or to pin scenery (mode "static"). mode "auto" reverts to scenery defaults. FLOATING: a dynamic body floats in any water; how deep it sits comes from its float setting ("auto", "cork", "wood", "stone", "sink" … or density in kg/m³), not its mass, and any float field answers where it rests (water {under, draft, sinks}, restingBottomY).',
 		description: 'Set physics body params on objects (batch). NOTE: objects made with create_objects are STATIC unless created with physics "dynamic" or a mass — use this to make existing objects dynamic, to TUNE bodies, or to pin scenery (mode "static"). mode "auto" reverts to scenery defaults. FLOATING: a dynamic body floats in any water (effects water, or an object made water). How deep it sits comes from its float setting, not its mass: float "auto" = half under, "foam" / "cork" ride high, "wood" / "ice" sit low, "rubber" / "stone" / "metal" / "sink" sink; or density in kg/m³ (water is 1000: below floats, above sinks); float "mass" makes it mass ÷ its volume, so a heavier object of the same size sits lower and past 1000 kg per m³ sinks. buoyancy scales the lift, waterDrag how fast the water slows it. Any float field answers water {density, under (share below the surface), draft (metres under), height, sinks} and, when water is under it, surface and restingBottomY (where its bottom rests): put a floating thing at that height so it does not drop in. A cube between ~0.2 and ~0.8 of the density of water tips onto an edge, as a real one does (upright: false, with a note). probe reads the water surface and depth at any point.',
 		when: 'physics',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -59,9 +62,12 @@ export default [
 	},
 	{
 		name: 'create_joints',
+		title: 'Add physics joints',
+		marks: { destructive: false },
 		brief: 'Attach object pairs with physics joints: "fixed" welds them rigidly, "revolute" hinges around an axis (optional motor spins it), "ball" lets b swing freely about one point, "slider" lets b move only along a\'s axis (limits in metres), "spring" pulls the two toward rest metres apart, "rope" lets them get no further than length metres apart. Move parts to their final pose WORLD-ALIGNED (no rotation) before jointing. Pass anchor [x,y,z] (world) for the real pivot, e.g. a door\'s edge (default: b\'s origin). Jointed bodies that touch (a door in its frame) also need contacts:false.',
 		description: 'Attach object pairs with physics joints: "fixed" welds them rigidly, "revolute" hinges around an axis (optional motor spins it), "ball" lets b swing and twist freely about one point (a ragdoll shoulder, a wrecking ball on a rod), "slider" lets b move only along a\'s axis (a piston, a drawer, an elevator; limits in metres), "spring" pulls the two toward rest metres apart (a bouncy seat, a car suspension), "rope" lets them get no further than length metres apart and never pushes (a hanging lamp, a rope bridge plank). Move parts to their final pose WORLD-ALIGNED (no rotation) before jointing. Without anchor a hinge sits at b\'s origin (its centre) and a weld midway: pass anchor [x,y,z] (world) for the real pivot, e.g. the top of a pendulum rod or a door\'s edge. Jointed bodies that touch (a door in its frame, a wheel in its arch) also need contacts:false, or the solver pushes them apart.',
 		when: 'physics',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -105,8 +111,11 @@ export default [
 	},
 	{
 		name: 'control_simulation',
+		title: 'Run or stop the simulation',
+		marks: { destructive: true },
 		description: 'Start, stop, pause, resume or reset the physics simulation. After building a physics assembly, start the simulation so the user sees it move. Flow motion (Spin, Orbit, a path) runs WITHOUT the simulation: do not start it just to see a flow move. Starting turns objects with dynamic physics into falling bodies (and, when none has physics, the selected object, for that run): the answer names each, and any whose flow motion physics overrides while it runs.',
 		when: 'physics',
+		standalone: true,
 		parameters: { type: 'object', properties: { action: { type: 'string', enum: ['start', 'stop', 'pause', 'resume', 'reset'] } }, required: ['action'] }
 	}
 ];

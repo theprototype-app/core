@@ -6,7 +6,11 @@ export default {
 	actions: {
 		params: {
 			full: 'set_geometry',
+			title: 'Reshape objects',
+			marks: { destructive: true },
+			actionBrief: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
 			description: 'Reshape existing objects in place (they keep uuid, transform, material and flows): change a primitive\'s params (the keys list_scene shows under geometry, e.g. {width, height, depth} for a Box (plus {radius, radiusSegments} to round its edges and corners: a rounded box, saved as two numbers), {radiusTop, radiusBottom, height, radialSegments} for a Cylinder, {segments, phiLength} for a Lathe, {depth, bevel} for an extrusion), or its TYPE (box → Cylinder) with params on top of the new type\'s defaults. A tube (create_tube) takes path, radius / radii, closed. A 3D text (create_text) takes its text fields as params (text, font, size, depth, bevel, align, maxWidth, anchor, color …). An object whose vertices were hand-edited refuses unless force: true (the rebuild replaces those edits). Up to 100 objects per call, one undo step.',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -68,7 +72,10 @@ export default {
 		},
 		mesh: {
 			full: 'edit_mesh',
+			title: 'Edit a mesh',
+			marks: { destructive: true },
 			brief: 'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Call with ops: [] first to preview the faces and vertices (summary: true = what the mesh is made of, as facts); an edit answers changed (counts and bounds before and after): read that to check the result, and take a picture only when looks matter. Face ops: extrude, inset, move, bevel, subdivide, subdivide_smooth, bisect, delete, flip, duplicate, separate, knife, loop_cut, bridge, solidify. Whole mesh: symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, subdivision, modifier, derive_marks. Vertex ops: weld, move, shear, smooth, dissolve, bevel, delete, connect, create_face. Edge ops (select mode "edges"): bevel, dissolve, slide, extrude, subdivide, fill, delete, crease, mark. Every mode: transform (falloff = a soft move). An op without its own select goes on with what the previous op left selected. One undo step per call, all or nothing. Named parts ({name, select}; select {part: name}), play (the ops shown over time) and session (the person\'s own Edit Mesh, in their tab): each op\'s fields and worked examples are in the full text.',
+			actionBrief: 'Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person\'s own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: "undo-extrude"}. Distances are metres.',
 			description: 'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat; repeat for more), subdivide_smooth {levels 1-3} (Catmull-Clark on the picked faces; select all for the whole mesh), bisect {point, normal, clear: below|above, fill} (cut the picked faces, or with no select all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (below = inner) or in front (above = outer), fill closes the cut), delete, flip, duplicate {offset: [x, y, z], or distance along the normal} (a copy of the picked faces, set off by that; it stays selected), separate (the picked faces leave the mesh as a new object: created {uuid, name}), knife {points: [[x, y, z], ...], along: "x" | "y" | "z", or normal: [x, y, z]} (cuts new edges along a line of 2-20 object-local points, looked at along that direction: everything the line crosses from there is cut, the far side too; its own select or only_selected: true = those faces alone; nothing is removed), loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat), repair {distance} (weld, drop slivers, fix normals; answers report: what changed + health), subdivision {levels 0-3, uv, apply} (the smooth surface drawn over this cage; 0 = off; apply: true makes it the mesh), modifier {type: mirror {axis, merge m, clip} | bevel {width, segments 1-6, from: angle (angle 30) | sharp (marked edges) | all} | solidify {distance = thickness, amount -1 in..1 out, even}; at: stack position (replace); remove; apply} (a live stack over the mesh, under the subdivision; apply makes it the mesh), derive_marks {from: angle {angle 30} = sharp edges | uv_islands = seams | sharp = crease the sharp}. Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (the edge becomes a strip; edges sharing vertices bevel as ONE mitered run: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them), crease {amount 0-1} (how tight a Subdivision surface keeps them), mark {sharp, seam: true | false}. Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (moves and transforms animate, extrude / inset appear at once; the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode (on unless false) = their Edit Mesh stays in the mode THEY chose (an op in another mode runs; nothing lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. summary: true answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. With ops it is the mesh AFTER them, in the same answer: use it in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after). A wrong extrude that is not your own last call (undo_last takes that back): describe_node_types {recipe: "undo-extrude"}. A select given as a direction word ("top") or a list of numbers, and ops given as one op object, are read as {normal}, {indices} and a list of one; the answer\'s read says so.',
 			parameters: {
 				type: 'object',
@@ -240,6 +247,8 @@ export default {
 		},
 		update: {
 			full: 'update_mesh',
+			title: 'Change a mesh made from data',
+			marks: { destructive: true },
 			description: 'New data for a mesh create_mesh made, by uuid, as ONE undo step: mode "replace" sends every vertex and face again (the same fields and caps as create_mesh, subdivide included); mode "patch" replaces vertices from offset on (vertices[0] lands on index offset) and keeps the faces — for moving part of a mesh made in this tab (after a reload, send "replace"). uvs/colors patch the same way. Primitives use set_geometry; to model any mesh use edit_mesh.',
 			parameters: {
 				type: 'object',
@@ -270,7 +279,11 @@ export default {
 		},
 		duplicate: {
 			full: 'duplicate',
+			title: 'Copy or mirror an object',
+			marks: { destructive: false },
+			actionBrief: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',
 			description: 'Copy an object you built (its children, materials, behaviour and physics come along; nothing is resent): count copies stepping by offset [x, y, z] metres in its parent\'s space (default: a row to the side), or mirror "x"|"y"|"z" = the mirror image across that plane through the PARENT\'s centre (in a group: its centre line — a left arm or ear becomes the right one; at the scene root: the world\'s), its triangles re-wound so normals stay right (Box and even-segment round shapes keep their params). parentUuid nests the copies (they keep their place in the world). One undo step; everyone sees it. For tens to hundreds of copies spread over a terrain or mesh, use scatter with source: <uuid>.',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -293,6 +306,8 @@ export default {
 		},
 		pivot: {
 			full: 'set_pivot',
+			title: 'Set the point an object turns about',
+			marks: { destructive: true },
 			description: 'Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`.',
 			parameters: {
 				type: 'object',
@@ -322,6 +337,8 @@ export default {
 		},
 		pivot_group: {
 			full: 'create_pivot',
+			title: 'Make a pivot group',
+			marks: { destructive: false },
 			description: 'Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder, several parts of a lamp about one joint. The objects stay where they are. Give the point as at (world) or local (in the group the objects are already in — the numbers list_scene shows inside it). For one object, set_pivot needs no extra group. Returns groupUuid.',
 			parameters: {
 				type: 'object',
@@ -342,6 +359,8 @@ export default {
 		},
 		simplify: {
 			full: 'simplify_mesh',
+			title: 'Simplify a mesh',
+			marks: { destructive: true },
 			description: 'Lower a mesh or imported model\'s triangle count; UVs, normals, colours, skin weights and materials are kept. percent = how much to KEEP (1-100), or triangles = a target. Parametric primitives need bake: true; scatter, VRM and morph targets are refused. One undo step.',
 			parameters: {
 				type: 'object',
@@ -356,7 +375,9 @@ export default {
 		},
 		align: {
 			full: 'align_objects',
+			actionBrief: 'Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.',
 			description: 'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall\'s uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall\'s own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -376,6 +397,7 @@ export default {
 		},
 		boolean: {
 			full: 'boolean_objects',
+			actionBrief: 'Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.',
 			description: 'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back.',
 			parameters: {
 				type: 'object',
@@ -390,6 +412,7 @@ export default {
 		},
 		convert: {
 			full: 'convert_to_mesh',
+			actionBrief: 'Merge a group or several objects into ONE mesh.',
 			description: 'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
 			parameters: {
 				type: 'object',
@@ -402,7 +425,11 @@ export default {
 		},
 		check: {
 			full: 'check_shapes',
+			title: 'Check a build in words',
+			marks: { read: true },
+			actionBrief: 'A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
 			description: 'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -422,6 +449,9 @@ export default {
 		},
 		bones: {
 			full: 'create_bones',
+			title: 'Give a built object bones',
+			marks: { destructive: true },
+			actionBrief: 'A skeleton for a built mesh or part group.',
 			description: 'Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. List bones as {name, parent, head: [x, y, z]} in the object\'s OWN space (rest rotations are identity; +y up), and / or chains for a tail, a neck or a leg: {name, parent, from, to, count} or {name, parent, points} makes name1..nameN. Skin weights are automatic (nearest bone, soft at the joints, 4 per vertex); in a group, each part follows only the bones that run through it unless parts pins it. The object keeps its uuid and becomes a rigged model (its part meshes are no longer separate objects); one undo step. Afterwards: key the bones by name (animate_parts), constrain them (rig), or pose them per frame from a Script node with api.bone(name).',
 			parameters: {
 				type: 'object',
@@ -476,6 +506,9 @@ export default {
 		},
 		deform: {
 			full: 'deform_shape',
+			title: 'Deform a shape with a lattice',
+			marks: { destructive: false },
+			actionBrief: 'Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.',
 			description: 'Change an object\'s SHAPE without editing its mesh: a lattice (a box of control points around it; moving a point pulls the surface near it) on any object, a model or a whole group. preset = squash | stretch | bend | twist | taper | skew with amount (0.3 = 30 % of its size; bend / twist: 1 = 90 degrees) along axis x | y | z (default y; squash and stretch keep the volume and hold the low face, as a ball on the ground does). Or points = {"index": [x, y, z]} offsets in metres from each control point\'s rest place (index = i + nx * (j + ny * k), i along x). lattice = [nx, ny, nz] control points per axis, 2 to 5 (default [2, 2, 2]; more points = finer control; changing it keeps the shape). smooth: true = one smooth curve through all points (Bezier), false = straight between neighbours. It stays editable (the mesh is untouched): apply: true bakes it into the mesh and removes the lattice, remove: true takes it off. To switch between shapes over time use shape_form; to animate it use key_object with deform / form in the keys. take_photo shows the result. One undo step; every peer sees it.',
 			parameters: {
 				type: 'object',
@@ -500,6 +533,9 @@ export default {
 		},
 		form: {
 			full: 'shape_form',
+			title: 'Named forms of a deformed object',
+			marks: { destructive: false },
+			actionBrief: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.',
 			description: 'Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; "rest" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · rename = form name gets the name to (timeline keys that name the old form are not renamed) · delete · list. "rest" with seconds 0 = Reset. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.',
 			parameters: {
 				type: 'object',

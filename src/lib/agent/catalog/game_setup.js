@@ -6,6 +6,8 @@ export default {
 	actions: {
 		spawn: {
 			full: 'place_spawn',
+			title: 'Set where Play starts',
+			marks: { destructive: true },
 			description: 'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. One undo step.',
 			parameters: {
 				type: 'object',
@@ -20,6 +22,9 @@ export default {
 		},
 		play_camera: {
 			full: 'set_play_camera',
+			title: 'Set the play camera and opening view',
+			marks: { destructive: true },
+			actionBrief: 'How Play looks: mode first (the player\'s eyes), third (behind), side (side-scroller), top (top-down) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts ("here" = the person\'s view now).',
 			description: 'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "here" (the person\'s view now), "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
 			parameters: {
 				type: 'object',
@@ -171,6 +176,9 @@ export default {
 		},
 		npc: {
 			full: 'set_npc',
+			title: 'Make an object an enemy',
+			marks: { destructive: true },
+			actionBrief: 'Make an object an ENEMY (an NPC) in ONE call: it walks the navmesh, patrols, sees the player in a cone (sight), hears (hearing), chases and attacks, then walks back. path = "new" makes its loop patrol path around it in this same call (no Path first), a Path object uuid follows that one, "none" guards the spot. remove: true makes it an ordinary object again.',
 			description: 'Make an object an ENEMY (an NPC): it walks the navmesh (baked from the scene, round walls), patrols a Path, sees the player in a cone (sight angle + range, blocked by walls), hears noises (hearing radius; louder noises reach further), chases, attacks in attack range (an "attack" event every attack.every s), gives up after giveUp s without the player and walks back to its path or home spot. A target it cannot reach stops it at the closest point with an "unreachable" event. path = a Path object uuid, "new" (a loop path around it) or "none" (guard the spot). Fields you leave out keep their value (the defaults on a new enemy). remove: true makes it an ordinary object again. Same as the object menu\'s "Make this an enemy" sheet. One undo step (two with path "new": the path, then the enemy).',
 			parameters: {
 				type: 'object',
@@ -224,6 +232,8 @@ export default {
 		},
 		dialogue: {
 			full: 'set_dialogue',
+			title: 'Give an object a talk',
+			marks: { destructive: true },
 			description: 'Give an object a TALK (an NPC, a sign, a door that speaks): its lines show in a box at the bottom of the screen (a world-locked panel in VR), ONLY for the player who walked up to it or clicked it (who: "everyone" shows each player their own copy). lines = [{speaker?, text, choices?: [{text, set?: {name, value, op?}, goto?}], label?, goto?, set?}] — a missing speaker is the object\'s name; a choice can set a game variable (scope "shared", or "player" = each player\'s own) and/or jump to the line with that label ("end" finishes). Or script = the same as text: "Speaker: line", "> choice [set x = 1] -> label", "# label", "-> end". start: "near" (default: within radius m) | "click" | "none" (wire your own trigger into the node). The node pulses when the talk ends. Call with only object to read it; remove: true takes it away. A second call changes the same talk. One undo step.',
 			parameters: {
 				type: 'object',

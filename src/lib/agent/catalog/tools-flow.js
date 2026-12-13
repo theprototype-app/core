@@ -4,8 +4,11 @@
 export default [
 	{
 		name: 'create_flow_nodes',
+		title: 'Add and wire flow nodes',
+		marks: { destructive: false },
 		brief: 'Add flow nodes to a node graph and WIRE them: this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT\'s graph with no edges automatically drives that object: most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[]: resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: ""}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, random): describe_node_types {search} finds the library node, its id is the type ("std/math"); write a script only when nothing fits.',
 		description: 'Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT\'s graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: ""}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, a random number): describe_node_types {search} finds the library node, and its id is the type ("std/math"); write a script only when nothing fits.',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -47,8 +50,11 @@ export default [
 	},
 	{
 		name: 'update_flow_nodes',
+		title: 'Change or remove flow nodes',
+		marks: { destructive: true },
 		brief: 'Tune or remove flow nodes in one graph (ids and data: the scene summary\'s "flow", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor\'s hand actions too: disconnect wires ("a.out -> b.in"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type "note". One undo step. library_update moves library nodes to the newest version (asked for, never automatic).',
 		description: 'Tune or remove existing flow nodes in one graph. Node ids and current data are in the scene summary under each object\'s "flow" (and "sceneFlow"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). The Node editor\'s hand actions, as the person\'s own: disconnect wires ("a.out -> b.in", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type "note" {text, title, frame: [ids]}. The whole call is one undo step.',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -107,7 +113,10 @@ export default [
 	},
 	{
 		name: 'describe_node_types',
+		title: 'Look up flow node types',
+		marks: { read: true },
 		description: 'Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…), library first: search before you write a node of your own. Changes nothing.',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -126,9 +135,12 @@ export default [
 	},
 	{
 		name: 'create_behaviour',
+		title: 'Write game logic as code (a behaviour)',
+		marks: { destructive: false },
 		brief: 'Write game LOGIC as code, a behaviour: rules, waves, scoring, timers, win/lose as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules; a motion (spin, bounce, patrol) is one flow node, not a behaviour. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets: wire them with create_flow_nodes.\nexport default behaviour({ name, params: {k: literal}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\nA trigger wired into input "x" runs on.x({by}); a state field = a value output, any other output = an event fired by this.emit("name"). It does NOT move, recolour or hide objects: its outputs drive effect nodes. NO per-frame hook: repeat with this.after(seconds, "method"). Refused: Math.random, Date, setTimeout/setInterval, fetch, document/window, import: use this.rand(), this.now(), this.after(). The whole API (this.*, events, kit calls) and a worked example: what_can_you_do {"tool": "create_behaviour"}: read it before writing more than a counter.',
 		description: 'Write game LOGIC as code, a behaviour: rules, waves, scoring, timers, win/lose as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules; a motion (spin, bounce, patrol) is one flow node, not a behaviour. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes (an On Click / On Enter into an input; an output into HUD Text, Visibility, Announce…). Its state reaches a late joiner; a press says who made it (on.x({by})). Worked builds: describe_node_types {recipe: ""}.\nBEHAVIOURS (create_behaviour / edit_behaviour): game logic as ONE JavaScript module, run on ONE peer (the session authority); `state` replicates to everyone.\nexport default behaviour({ name, params: {k: literal | {value, min, max, step, unit}}, state: {plain JSON}, inputs: [names], outputs: [names], on: {event(payload) {...}}, ...methods });\ninputs: a trigger wired into input "x" runs on.x({by}) (by = the peer id of whoever fired it). outputs: a state field = a value output, any other name = an event fired by this.emit("name").\nState is SHARED; per person = keyed by `by` (state.coins[by]). A shared toggle two people press at once must not cancel: ignore a press within 0.3 s of the last (this.now()).\nA behaviour does NOT move, rotate, recolour or hide objects (no such this.*): it drives effect nodes (spin, visibility, setcolor…) via its outputs. NO per-frame hook (no onTick/update): repeat with this.after(seconds, "method").\nthis: params, state, kit (also bare `kit`), after(seconds, "method", ...args) (survives the host leaving; counts PLAY time — it holds while the game is paused), cancel(key), rand(), randInt(a,b), pick(list), now(), find(glob) / findAll(glob) -> {uuid, name, pos, tags}, object, log() — always as this.find(…) etc. (only `kit` and the helpers are bare). Helpers: dist(a,b), clamp, lerp.\nevents: load (runs on EVERY peer when the behaviour loads — local, state read-only: register things there), start (once, on the authority); grabRequest({piece, distance, hand, refuse}) (runs on the grabbing peer, read-only: call refuse(reason)); any kit event as "piece.event" or roundStart, go, won, lost, paused, resumed, menu, levelSelected, scored, collected, allCollected, spawned, despawned, emptied, damaged, healed, died, revived, stuck, grabRefused. Entity payloads have entity.is(glob), entity.hasTag(t).\nkit calls: kit.round.start/win(reason)/lose(reason), kit.score.add(n), kit.spawner.spawn({kind, template: uuid, at, count, hp, mover: {speed}}), kit.health.damage(id, n), kit.mover.chase(kind, "nearestPlayer"), kit.rules.set({reach, jump}), kit.pickups.register({id, score, respawn, radius}) — register pickups in on.load (every peer must know them, or touching one does nothing), never in start.\nA handler that throws is rolled back (state, after() timers, emits; kit calls already sent stay) and its error names the handler. A refused kit call answers {refused: true, reason}.\nForbidden (the load is refused): Math.random, Date / Date.now, performance.now, localStorage, document/window/globalThis, fetch, eval, setTimeout/setInterval, import. Unknown this.* members, unknown events and hook-named methods nothing calls are refused too.\nEXAMPLE (passes the lint; wire a trigger into input gemTouched, output left into a HUD Text, timeUp into a Visibility or Announce):\nexport default behaviour({\n  name: \'Countdown\',\n  params: { seconds: 30 },\n  state: { left: 30, found: 0 },\n  inputs: [\'gemTouched\'],\n  outputs: [\'left\', \'found\', \'timeUp\'],\n  on: {\n    start() { this.state.left = this.params.seconds; this.after(1, \'tick\'); },\n    gemTouched() { this.state.found += 1; }\n  },\n  tick() {\n    this.state.left -= 1;\n    if (this.state.left > 0) this.after(1, \'tick\');\n    else this.emit(\'timeUp\');\n  }\n});',
 		when: 'behaviours',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -144,8 +156,11 @@ export default [
 	},
 	{
 		name: 'edit_behaviour',
+		title: 'Edit a code behaviour',
+		marks: { destructive: true },
 		description: 'Replace an existing behaviour\'s source (the scene summary lists them; read the current source with the name). Linted before it is applied. Same format as create_behaviour (see its description).',
 		when: 'behaviours',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {

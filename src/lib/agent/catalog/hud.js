@@ -6,6 +6,9 @@ export default {
 	actions: {
 		create: {
 			full: 'create_hud',
+			title: 'Add a HUD',
+			marks: { destructive: false },
+			actionBrief: 'Give the game a HUD: screens of elements (timer, score text, bar, button, image). Returns every element id: bind live values with create_flow_nodes (hudtext / hudbar / hudtimer, data.element = the id). It draws in Play, not over the editor view.',
 			description: 'Give the game a HUD (2D screen overlay): screens of elements — a timer, a score text, a health bar, buttons, an image. A screen named like an existing one gets the elements added. Returns every element id: bind live values with create_flow_nodes (a hudtext / hudbar / hudtimer node with data.element = the id, e.g. counter -> hudtext; for a game value — score, clock, best, level, stars, lives, a variable, a stored or published value — use gamevalue -> hudtext with data.read and data.format: number, time, fraction, percent, stars, text). A new screen becomes the one that shows when active: true, or (unless active: false) when the HUD is new or the screen showing now is empty; otherwise the one showing stays, and the answer says so. The HUD draws in Play, not over the editor view: each screen in the answer says where it shows (shows.play / shows.editor), and an open HUD Editor turns to it. One undo step.',
 			parameters: {
 				type: 'object',
@@ -55,6 +58,8 @@ export default {
 		},
 		list: {
 			full: 'list_hud',
+			title: 'Read the HUD',
+			marks: { read: true },
 			description: 'Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size, style) and what each element is bound to. Read this before editing a HUD a person made.',
 			parameters: {
 				type: 'object',
@@ -63,6 +68,9 @@ export default {
 		},
 		update: {
 			full: 'edit_hud',
+			title: 'Change the HUD',
+			marks: { destructive: true },
+			actionBrief: 'Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.',
 			description: 'Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}], duplicate = copies (a panel brings its rows), arrange = align / distribute / equalize as the HUD Editor does. One undo step.',
 			parameters: {
 				type: 'object',
@@ -137,6 +145,8 @@ export default {
 		},
 		panel: {
 			full: 'hud_panel',
+			title: 'Add a HUD panel',
+			marks: { destructive: false },
 			description: 'A panel on the HUD: a backdrop box with a title and rows laid out top-down inside it (a settings menu with sliders and toggles, a scoreboard, a start menu with buttons). Goes on `screen` (made if missing) or the screen showing. Returns the panel id and each row id; moving or removing the panel with edit_hud moves or removes its rows. One undo step.',
 			parameters: {
 				type: 'object',
@@ -190,6 +200,9 @@ export default {
 		},
 		select: {
 			full: 'select_hud',
+			title: 'Select HUD elements in the person\'s HUD Editor',
+			marks: { destructive: false },
+			actionBrief: 'The person\'s HUD Editor on a screen with elements selected (never in Play).',
 			description: 'Show the person a HUD screen and select elements in THEIR HUD Editor (opened or brought forward; never in Play). It rides show\'s panel answer (the same first-use question; asked: call again with the confirmId). Changes nothing in the HUD.',
 			permission: 'ask once',
 			parameters: {

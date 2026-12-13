@@ -4,6 +4,8 @@
 export default [
 	{
 		name: 'playtest',
+		title: 'Play the game as a test player',
+		marks: { destructive: false },
 		description: 'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor; your eye is 1.6 m above them. Clicks and pickups count for real in the shared game, like a person playing.',
 		audience: 'agent page',
 		parameters: {
@@ -35,6 +37,8 @@ export default [
 	},
 	{
 		name: 'import_model',
+		title: 'Import a 3D model',
+		marks: { destructive: false },
 		description: 'Import a self-contained GLB (binary glTF 2.0, everything embedded, ≤ 25 MB) into the scene through the app\'s own import pipeline (auto-optimize, LOD, budget check). Named nodes are kept as a hierarchy and returned with uuids. One undo step; syncs to every peer; provenance is recorded. Use for models built outside the app (e.g. an img2threejs rebuild exported with named pivots). Materials: standard PBR only — custom shaders do not survive glTF.',
 		audience: 'agent page',
 		parameters: {
@@ -56,6 +60,8 @@ export default [
 	},
 	{
 		name: 'import_file',
+		title: 'Import a file',
+		marks: { destructive: false },
 		description: 'Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder "Generated" unless `folder`), shared as the person\'s setting allows. Pass the generator\'s input as `spec` and it is saved beside the file as <name>.<generator>.json (e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: "nearest"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: "camera-y"` turns it to face each viewer. One undo step; editors and admins only. Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).',
 		audience: 'agent page',
 		parameters: {
@@ -94,12 +100,16 @@ export default [
 	},
 	{
 		name: 'install_modules',
+		title: 'Install modules',
+		marks: { destructive: false, openWorld: true },
 		description: 'Install the modules the other peers in this session run and this page lacks (status().missingModules), from the module gallery. Local to this page; omit ids to install every missing one.',
 		audience: 'agent page',
 		parameters: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, description: 'module ids; omit for all missing' } } }
 	},
 	{
 		name: 'pending_offers',
+		title: 'List questions the app is asking',
+		marks: { read: true },
 		description: 'List the questions the app is asking this page. The ones meant for you (a role offered to you, "share or stash your scene", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.',
 		audience: 'agent page',
 		parameters: { type: 'object', properties: {} }
@@ -147,13 +157,19 @@ export default [
 	},
 	{
 		name: 'accept_offer',
+		title: 'Answer a question the app asks',
+		marks: { destructive: true },
 		description: 'Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.',
 		audience: 'agent page',
 		parameters: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string' } }, required: ['id'] }
 	},
 	{
 		name: 'what_can_you_do',
+		title: 'What can you do here',
+		marks: { read: true },
 		description: 'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.',
+		standalone: true,
+		basic: true,
 		parameters: {
 			type: 'object',
 			properties: {
@@ -164,9 +180,12 @@ export default [
 	},
 	{
 		name: 'generate_mesh',
+		title: 'Generate a 3D model',
+		marks: { destructive: false, openWorld: true },
 		description: 'Generate a NEW custom 3D mesh from a text description when no primitive fits (an organic prop, a detailed object, a character). SLOW (~1-3 min) and async — it returns immediately and the mesh appears in the scene when ready. Use sparingly; prefer primitives for simple/blocky shapes.',
 		audience: 'agent page',
 		when: 'mesh provider',
+		standalone: true,
 		parameters: {
 			type: 'object',
 			properties: {

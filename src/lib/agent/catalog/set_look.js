@@ -6,7 +6,11 @@ export default {
 	actions: {
 		material: {
 			full: 'set_material',
+			title: 'Change materials and textures',
+			marks: { destructive: true, openWorld: true },
+			actionBrief: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass ….',
 			description: 'Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like "Wood051", "Bricks076", "Metal032", "Ground037"), or by words ("brown planks"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object\'s whole material (every slot, textures and tiling) onto these. One undo step.',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -78,6 +82,9 @@ export default {
 		},
 		list_materials: {
 			full: 'list_materials',
+			title: 'Read materials',
+			marks: { read: true },
+			actionBrief: 'What objects wear: the material slots of each object.',
 			description: 'What objects wear: per object its material slots (type, colour, numbers, which maps; on a slot list each slot\'s id and the shader that draws it) and shader, plus the preset names (the starters Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, and any the person saved) and shader keys. Read this before editing.',
 			parameters: {
 				type: 'object',
@@ -91,6 +98,9 @@ export default {
 		},
 		get_material: {
 			full: 'get_material',
+			title: 'Read one material',
+			marks: { read: true },
+			actionBrief: 'One object\'s material in full, every slot.',
 			description: 'One object\'s material in full: every slot (on a slot list with the face numbers it draws), each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
 			parameters: {
 				type: 'object',
@@ -100,6 +110,9 @@ export default {
 		},
 		shader: {
 			full: 'create_shader',
+			title: 'Give objects a shader',
+			marks: { destructive: true },
+			actionBrief: 'A node shader on objects, written as text like a flow graph.',
 			description: 'Give objects a node shader, written as text like flow graphs: one line per node (id = type {param: value}), one per edge (source[.output] -> target.input), ending at a "surface" node. Example: c = color {value: "#ff8800"}\\nout = surface\\nc -> out.emissive. Call describe_shader_nodes for the types. Each object gets its own copy. Compiler errors come back in the result, per node, and nothing is written; warnings name nodes not wired to the surface (dangling). Name a node for the person with {label: "Glow"} in its params. Returns the graph key and its uniforms (u_<nodeId>_<param>): a flow "setuniform" node on that object drives a float, colour or vector one. scene: true makes the default for every object, which asks the host first.',
 			permission: { default: 'free', cases: { 'scene: true, the default for every object': 'prepare only' } },
 			parameters: {
@@ -124,6 +137,9 @@ export default {
 		},
 		edit_shader: {
 			full: 'edit_shader',
+			title: 'Edit a shader',
+			marks: { destructive: true },
+			actionBrief: 'Change a shader graph: params [{node, param, value}] and more.',
 			description: 'Change a shader graph: params [{node, param, value}] for values (param "label" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph; disconnect deletes wires, move / tidy place the cards (get_material {positions: true} reads them). Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default ("scene") or a post graph ("post:…") changes the whole scene\'s look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {"shader": "<uuid>", "add": "t = time\\ns = sin\\ng = color {value: \\"#33ccff\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive", "params": [{"node": "g", "param": "label", "value": "Glow colour"}]}.',
 			permission: { default: 'free', cases: { 'the scene default ("scene") or a post graph ("post:…")': 'prepare only' } },
 			parameters: {
@@ -167,6 +183,8 @@ export default {
 		},
 		assign_shader: {
 			full: 'assign_shader',
+			title: 'Copy or remove a shader',
+			marks: { destructive: true },
 			description: 'Copy an existing shader graph onto objects (each gets its own copy), or take a shader off with shader: null.',
 			parameters: {
 				type: 'object',
@@ -183,6 +201,9 @@ export default {
 		},
 		shader_nodes: {
 			full: 'describe_shader_nodes',
+			title: 'Look up shader node types',
+			marks: { read: true },
+			actionBrief: 'The shader node catalog: types, params, inputs, outputs.',
 			description: 'The shader node catalog: each type with what it does, its params (which become uniforms), inputs and outputs. UV warps include polarCoordinates, twirl and rotateUV; the glsl node keeps the type wired into a, b and c (float, vec2, vec3, vec4) and returns its declared type.',
 			parameters: {
 				type: 'object',
@@ -191,6 +212,9 @@ export default {
 		},
 		shader_preview: {
 			full: 'preview_shader',
+			title: 'See a shader on a sample sphere',
+			marks: { destructive: false },
+			actionBrief: 'A picture of one shader on a sample sphere. Changes nothing.',
 			description: 'A picture of one shader graph on a sample sphere (fixed light, plain backdrop, nothing of the scene): shader = a graph key (list_materials / create_shader), object = whatever drives that object, or text = a graph to try BEFORE creating it (same format as create_shader). Changes nothing. Surface graphs only. Each call compiles on the graphics driver: at most 10 compiles a minute per app.',
 			parameters: {
 				type: 'object',
@@ -204,6 +228,9 @@ export default {
 		},
 		shader_code: {
 			full: 'shader_code',
+			title: 'Write your own GLSL for a shader',
+			marks: { destructive: true },
+			actionBrief: 'Your own GLSL on objects (vertex + fragment); use: false = back to the graph.',
 			description: 'Write your own GLSL for objects (the Shader editor\'s Your GLSL tab): vertex + fragment, a three.js ShaderMaterial (position, normal, uv, the matrices and cameraPosition are given; uShaderTime is the shared clock; a float / vec2-4 uniform you declare gets a field, set it with uniforms {name: value}). Refused, with nothing changed: any # line (no #define, #include, #extension, #version), a precision line, while / do loops, a for loop without a constant bound, over 4000 characters a stage, or code the graphics driver does not compile in its test. use: false switches back to the graph. At most 10 compiles a minute per app. scene: true makes it the default for every object, which asks the host first.',
 			permission: { default: 'free', cases: { 'scene: true, the default for every object': 'prepare only' } },
 			parameters: {
@@ -226,6 +253,9 @@ export default {
 		},
 		shader_glsl: {
 			full: 'shader_glsl',
+			title: 'Read the GLSL a shader compiles to',
+			marks: { read: true },
+			actionBrief: 'Read the GLSL a shader compiles to, capped, as data.',
 			description: 'Read the GLSL a shader graph compiles to (or a graph\'s own GLSL), as data: shader = a graph key (surface or "post:…"), object = whatever drives that object, or text = a graph. Capped at 6000 characters (truncated says so). Changes nothing.',
 			parameters: {
 				type: 'object',
@@ -239,6 +269,9 @@ export default {
 		},
 		post: {
 			full: 'set_post',
+			title: 'Change the post effects',
+			marks: { destructive: true },
+			actionBrief: 'The scene\'s post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.',
 			description: 'The scene\'s post effects (bloom, huesaturation, brightnesscontrast, tonemapping, vignette, grain, chromaticaberration, lensflare, godrays, volumetricfog, ao, lut, pixelation, scanlines, dotscreen, antialias {method: traa | smaa} — it replaces the older smaa; get_post lists every param). effects: [{kind, params, enabled, at, remove}], matched to what is there by id or kind, so repeating a call does not stack a second bloom; replace: true drops the rest; the stack order is the order of effect. This changes the whole scene\'s look: the first call returns needsConfirm and the host is asked; repeat it with confirmId. One undo step. The answer says shownHere: false with a reason when this screen does not draw post effects (reason "quality tier" = the device turned them off to keep its frame rate, usual on a phone: the scene keeps them; say so, and offer to ask with set_quality).',
 			permission: 'prepare only',
 			parameters: {
@@ -273,11 +306,17 @@ export default {
 		},
 		get_post: {
 			full: 'get_post',
+			title: 'Read the post effects',
+			marks: { read: true },
+			actionBrief: 'The look stack as it is, and every effect kind.',
 			description: 'The look stack as it is (effects with ids and params) and every effect kind with its params and ranges.',
 			parameters: { type: 'object', properties: { camera: { type: 'string', description: 'a camera\'s own look instead of the scene\'s' } } }
 		},
 		post_graph: {
 			full: 'create_post_graph',
+			title: 'Add a custom post effect',
+			marks: { destructive: false },
+			actionBrief: 'A custom post effect: a preset, or a shader graph as text.',
 			description: 'A custom post effect: a preset, or a shader graph as text ending at a "postOutput" node (describe_shader_nodes domain post), added to the look. Changes the whole scene\'s look, so it asks the host first like set_post. Compiler errors come back in the result.',
 			permission: 'prepare only',
 			parameters: {
@@ -297,6 +336,9 @@ export default {
 		},
 		unwrap: {
 			full: 'uv_unwrap',
+			title: 'Unwrap UVs',
+			marks: { destructive: true },
+			actionBrief: 'New texture coordinates: smart, box, planar, cylindrical, spherical, seams …',
 			description: 'New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams (flattened pieces cut at the edges edit_mesh marked as seams; answers islands + problems). faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.',
 			parameters: {
 				type: 'object',
@@ -313,6 +355,9 @@ export default {
 		},
 		uv: {
 			full: 'set_uv',
+			title: 'Set texture tiling or face mapping',
+			marks: { destructive: true },
+			actionBrief: 'Tile, shift or rotate a material slot\'s textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.',
 			description: 'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling and tileMetres (one repeat\'s size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
 			parameters: {
 				type: 'object',
@@ -345,6 +390,9 @@ export default {
 		},
 		uv_islands: {
 			full: 'uv_islands',
+			title: 'Read UV islands and overlap',
+			marks: { read: true },
+			actionBrief: 'One object\'s UV islands and their overlap on a slot.',
 			description: 'Read how one object\'s texture coordinates are laid out on a material slot, in counts and bounds (never every coordinate): its UV islands (pieces that are separate in UV space), each with its number, triangles, bounds [uMin, vMin, uMax, vMax], centre, area, mirrored triangles and whether it leaves 0..1, and the overlap (the share of the mapped area drawn twice or more, the island pairs that overlap, an island that overlaps itself). At most 20 islands per answer: more = how many are left, from = nextFrom lists them. cannotEdit says why transform_uv would refuse (a mesh too large to sync). To see it: screenshot view "uv".',
 			parameters: {
 				type: 'object',
@@ -358,6 +406,9 @@ export default {
 		},
 		uv_transform: {
 			full: 'transform_uv',
+			title: 'Move, turn, scale or flip a texture mapping',
+			marks: { destructive: true },
+			actionBrief: 'Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers.',
 			description: 'Move, rotate, scale or flip the texture mapping of some faces or UV islands of one object, the UV editor\'s own edit (one undo step, everyone in the session sees it). Pick faces (as set_uv takes them) or islands (numbers from uv_islands), or neither for the whole slot. Numbers are in the UV view (u right, v up, 1 = the whole image), so the picture on the faces goes the other way: move [0.5, 0] slides the image half its width to the LEFT on the faces; degrees 90 turns the mapping counter-clockwise, so the image on the faces turns clockwise; scale 2 shows twice as much of the image (it looks half as big); flip "u" mirrors it left to right. About the picked corners\' centre unless pivot says [u, v]. A mesh too large to sync is refused before anything changes, with the reason. The answer gives the bounds before and after.',
 			parameters: {
 				type: 'object',
@@ -383,8 +434,12 @@ export default {
 		},
 		sky: {
 			full: 'set_sky',
+			title: 'Change the sky and fog',
+			marks: { destructive: true },
+			actionBrief: 'The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. "Make it night": preset night.',
 			description: 'The sky and the air: a look preset (studio, daylight, sunset, night, classic, clearsky, meadow, sunrise, starlight, photostudio, product, cinematic, stylised), a sky image by name (clearsky, meadow, sunrise, starlight, photostudio; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library — upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
 			permission: 'prepare only',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -435,8 +490,12 @@ export default {
 		},
 		light: {
 			full: 'set_light',
+			title: 'Change the scene light',
+			marks: { destructive: true },
+			actionBrief: 'The SCENE\'s own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.',
 			description: 'The SCENE\'s own lighting, never a lamp (a light with a name and a place is an object: create_objects kind light makes it, update_objects changes it): sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (directional / point / hemisphere, at most 8): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
 			permission: 'prepare only',
+			basic: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -492,11 +551,17 @@ export default {
 		},
 		environment: {
 			full: 'get_environment',
+			title: 'Read the sky and light',
+			marks: { read: true },
+			actionBrief: 'Read the scene\'s sky and light.',
 			description: 'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names. Read this before changing the look.',
 			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
 		},
 		quality: {
 			full: 'set_quality',
+			title: 'Ask for higher quality on this device',
+			marks: { destructive: true },
+			actionBrief: 'Ask the person to change THIS device\'s quality (high, medium, low, auto; hold; full). They are asked on their own screen, once per app; never anyone else\'s device or the scene.',
 			description: 'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person is asked on their own screen, once per app (Always / This time / No: the same question as show {preference}); nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. After their yes later calls just apply, each shown on their screen with Undo. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
 			permission: 'ask once',
 			parameters: {
@@ -514,6 +579,7 @@ export default {
 		},
 		preset: {
 			full: 'set_look_preset',
+			actionBrief: 'A pro look in one step: preset product, cinematic or stylised sets sky, light, exposure and post effects together. Replaces the scene\'s post effects.',
 			description: 'A pro look in one step: preset product (Product shot: studio light, clean AO, neutral tone mapping), cinematic (low sun, volumetric fog, god rays, lens flare, film grain, ACES) or stylised (bright sky, punchy colour, AgX). Sets the sky + light, exposure, tone mapping and the post effects together as ONE undo step, saved in the scene; each device draws its own share (a phone marches less fog, a headset leaves fog / god rays / lens flare out). Replaces the scene\'s post effects. Changes the whole scene\'s look: the first call returns needsConfirm and the host is asked; repeat it with confirmId.',
 			permission: 'prepare only',
 			parameters: {
@@ -531,6 +597,7 @@ export default {
 		},
 		bake: {
 			full: 'bake_light',
+			actionBrief: 'Bake light (Pro look): AO and bounced light for objects that do not move. do: bake, status, cancel, clear, strength.',
 			description: 'Bake light (Pro look): soft shadows in corners (AO) and light bouncing off walls, worked out once for every object that does not move (no physics body that moves, no flow or clip animation) and saved with the scene — everyone sees it, it undoes as one step. do: bake (the default; runs on this device, takes seconds; asks the host first like set_post), status (read: baked?, stale = things moved since, notes such as objects with overlapping UVs that got AO only), cancel, clear (remove it), strength (light 0-3, ao 0-1). quality: draft, normal, high. Bake AFTER the layout is final; bake again when status says stale. wait: seconds to wait for the result (default 60, max 120).',
 			permission: { default: 'free', cases: { 'do: bake': 'prepare only' } },
 			parameters: {

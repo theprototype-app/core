@@ -14,6 +14,7 @@ import {
 	graphTombstoned
 } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
+import { codeNode } from './scriptIO'; // NODE-06: pruneCustomControlEdges reads a code node's sockets (scriptIO imports nothing of ours)
 import { heldByOther } from './lockHeld';
 import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
@@ -280,7 +281,7 @@ export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re, libr
 		mergeGraphSnapshot(SCENE_GRAPH, nodes, edges, askedAt);
 	}
 	// a stale snapshot must not resurrect edges into a control a custom node no longer has (NODE-06)...
-	import('./scriptSockets').then((m) => m.pruneCustomControlEdges());
+	pruneCustomControlEdges();
 	// H5: ...nor into removed embedded Object Flow sockets
 	import('./objectFlow').then((m) => m.pruneObjectFlowEdges());
 }
@@ -547,4 +548,26 @@ export function replyNodes(peerId) {
 	const re = asksToAnswer.get(peerId) ?? 0;
 	asksToAnswer.delete(peerId);
 	sendNodes(peerId, 0, re);
+}
+
+/**
+ * NODE-06: the snapshot post-pass (what customNodes.pruneAllCustomNodeEdges was). A stale peer's
+ * snapshot must not bring back a wire into a control a custom node no longer has. Local and
+ * deterministic (every peer drops the same wires), never a broadcast. A module that is not read
+ * yet keeps its wires.
+ */
+export function pruneCustomControlEdges() {
+	for (const [graphId, graph] of Object.entries(get(flowGraphs))) {
+		/** @type {Set<string>} */
+		const bad = new Set();
+		for (const node of graph.nodes) {
+			if (node.type !== 'script') continue;
+			/** @type {any} */
+			const cn = codeNode(node.data);
+			if (!cn || !cn.ok || !cn.controls) continue;
+			const names = new Set(cn.inputs.map((/** @type {any} */ s) => s.name));
+			for (const e of graph.edges) if (e.target === node.id && e.targetHandle && !names.has(e.targetHandle)) bad.add(e.id);
+		}
+		if (bad.size) updateGraph(graphId, (g) => ({ nodes: g.nodes, edges: g.edges.filter((/** @type {any} */ e) => !bad.has(e.id)) }));
+	}
 }

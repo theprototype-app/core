@@ -18,7 +18,7 @@ import { get } from 'svelte/store';
 import { flowGraphs, updateGraph } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
-import { serializeNode, serializeEdge } from './nodesHandler';
+import { serializeNode, serializeEdge, pruneCustomControlEdges } from './nodesHandler';
 
 /** @typedef {{nodes: any[], edges: any[]}} Doc */
 
@@ -99,7 +99,7 @@ export function applyGraphJson(graphId, result) {
 	replaceDocument(graphId, before, after);
 	recordEntry({ kind: 'graphjson', graphId, before, after });
 	// the same invariants every snapshot apply keeps (custom node controls, objectFlow sockets)
-	import('./scriptSockets').then((m) => m.pruneCustomControlEdges()).catch(() => {});
+	pruneCustomControlEdges();
 	import('./objectFlow').then((m) => m.pruneObjectFlowEdges()).catch(() => {});
 	return true;
 }

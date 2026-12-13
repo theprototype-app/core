@@ -98,7 +98,8 @@ export function applyGraphJson(graphId, result) {
 	if (same(before, after)) return false;
 	replaceDocument(graphId, before, after);
 	recordEntry({ kind: 'graphjson', graphId, before, after });
-	// the same invariant every snapshot apply keeps (objectFlow sockets)
+	// the same invariants every snapshot apply keeps (custom node controls, objectFlow sockets)
+	import('./scriptSockets').then((m) => m.pruneCustomControlEdges()).catch(() => {});
 	import('./objectFlow').then((m) => m.pruneObjectFlowEdges()).catch(() => {});
 	return true;
 }

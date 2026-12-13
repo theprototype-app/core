@@ -8,7 +8,7 @@
 // apply-locally-then-send path every editor edge removal takes (Nodes.svelte).
 
 import { get } from 'svelte/store';
-import { graphOf, activeGraphId } from '../stores/flowStore';
+import { graphOf, activeGraphId, flowGraphs, updateGraph } from '../stores/flowStore';
 import { peers } from '../stores/appStore.js';
 import { setNodeData, deleteFlowEdges } from './nodesHandler';
 import { scriptInputs, scriptOutputs, codeNode, SCRIPT_V2_TEMPLATE } from './scriptIO';
@@ -84,4 +84,26 @@ export function upgradeScriptToV2(nodeId, graphId) {
 	const code = String(node.data?.code ?? '');
 	if (!code.trim() || code.startsWith(V1_TEMPLATE_HEAD)) setNodeData(nodeId, { code: SCRIPT_V2_TEMPLATE }, gid);
 	setScriptSockets(nodeId, { inputs: [{ name: 'a', type: 'number' }], outputs: [{ name: 'out', type: 'number' }] }, gid);
+}
+
+/**
+ * NODE-06: the snapshot post-pass (what customNodes.pruneAllCustomNodeEdges was). A stale peer's
+ * snapshot must not bring back a wire into a control a custom node no longer has. Local and
+ * deterministic (every peer drops the same wires), never a broadcast. A module that is not read
+ * yet keeps its wires.
+ */
+export function pruneCustomControlEdges() {
+	for (const [graphId, graph] of Object.entries(get(flowGraphs))) {
+		/** @type {Set<string>} */
+		const bad = new Set();
+		for (const node of graph.nodes) {
+			if (node.type !== 'script') continue;
+			/** @type {any} */
+			const cn = codeNode(node.data);
+			if (!cn || !cn.ok || !cn.controls) continue;
+			const names = new Set(cn.inputs.map((/** @type {any} */ s) => s.name));
+			for (const e of graph.edges) if (e.target === node.id && e.targetHandle && !names.has(e.targetHandle)) bad.add(e.id);
+		}
+		if (bad.size) updateGraph(graphId, (g) => ({ nodes: g.nodes, edges: g.edges.filter((/** @type {any} */ e) => !bad.has(e.id)) }));
+	}
 }

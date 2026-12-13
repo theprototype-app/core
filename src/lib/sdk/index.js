@@ -9,7 +9,6 @@
 // heavy or cyclic edges stay DYNAMIC (`import('../x')`, or a primed ref in sdk/refs.js);
 // every registration journals its undo through `onDispose`.
 import { makeModuleContext } from './context.js';
-import { sdkNodes } from './nodes.js';
 import { sdkScene } from './scene.js';
 import { sdkPlayer } from './player.js';
 import { sdkNet } from './net.js';
@@ -46,7 +45,6 @@ import { sdkValues } from './values.js';
 
 /** The api, slice by slice, in key order. @type {[string, (ctx: import('./context.js').SdkContext) => object][]} */
 export const SDK_TABLE = [
-	['nodes', sdkNodes], // registerNodeGroup, registerEffect, registerValueNode, registerNodeDefs
 	['scene', sdkScene], // registerPrimitive … onSceneClear, inScene, editorMode
 	['player', sdkPlayer], // setSpawn, respawnPlayer, pointerRay
 	['net', sdkNet], // onMessage, send, registerStateSync

@@ -12,7 +12,7 @@
 //   · T10 — tools() is the assistant's own list with FULL JSON schemas, plus the agent-only tools.
 //   · the agent's own exec never wakes its own waitForEdit.
 
-import { TP_AGENT_VERSION } from './contract.js';
+import { TP_AGENT_VERSION, isPhotoShot } from './contract.js';
 import { takeProfileGap, NOT_IN_PROFILE } from './toolFamilies.js';
 import { listedTools } from './toolListing.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
@@ -613,7 +613,8 @@ export function createAgentCore(deps) {
 		status,
 		waitForEdit,
 		screenshot: (/** @type {any} */ opts = {}, /** @type {AgentCall | undefined} */ call = undefined) => {
-			if (deps.inVR()) return Promise.resolve(null);
+			// 2.0 (AGEN-15): a photo is not this headset's frame (a PC in the session renders it), so VR does not stop it
+			if (deps.inVR() && !isPhotoShot(opts)) return Promise.resolve(null);
 			return deps.screenshot(opts ?? {}, call).catch(() => null);
 		},
 		lastShot: () => deps.lastShot?.() ?? null,

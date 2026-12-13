@@ -92,7 +92,7 @@ for (const [name, schema] of TOOLS) {
 describe('arg-coerce: every list / object field of every tool, sent as JSON text', () => {
 	it('the table covers the catalog (a tool the sampler cannot fill would be a hole in it)', () => {
 		expect(UNSAMPLED).toEqual([]);
-		expect(new Set(CASES.map((c) => c[0])).size).toBeGreaterThanOrEqual(89); // 2.0: open_panel + update_panel are one tool, panels
+		expect(new Set(CASES.map((c) => c[0])).size).toBeGreaterThanOrEqual(88); // 2.0: open_panel + update_panel are one tool, panels; take_photo is a mode of screenshot
 		expect(CASES.length).toBeGreaterThanOrEqual(400);
 		for (const must of ['create_objects', 'update_objects']) expect(CASES.some((c) => c[0] === must)).toBe(true);
 	});

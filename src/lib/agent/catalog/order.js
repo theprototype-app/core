@@ -87,7 +87,6 @@ export default [
 	'validate_scene',
 	'logs',
 	'playtest',
-	'take_photo',
 	'probe',
 	'rig',
 	'create_bones',

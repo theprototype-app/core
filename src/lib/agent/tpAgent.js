@@ -24,7 +24,9 @@ import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
 import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh, requestHostSim } from './hostRelay.js';
-import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
+import { takeScreenshot, lastShot, shotAnswer, shotPhoto } from './screenshot.js';
+import { isPhotoShot } from './contract.js';
+import { answerAlways } from '../ai/toolAnswer.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
@@ -730,6 +732,18 @@ export function createTpAgent(extra = {}) {
 		screenshot: (opts, call) =>
 			(extra.screenshot ??
 				(async (/** @type {any} */ o) => {
+					// 2.0 (AGEN-15): mode photo / video = the old take_photo, with the call's own identity and the tools' time limit.
+					// The picture is the URL; its facts, or an answer with no picture (a film, a question, a refusal), ride lastShot
+					if (isPhotoShot(o)) {
+						const r = await answerAlways('screenshot', async () => (await import('../ai/runtimeTools.js')).photoTool(o, optsFor(call)));
+						if (r && typeof r === 'object' && typeof r.image_url === 'string' && r.image_url) {
+							const { image_url, ...facts } = r;
+							shotPhoto(facts);
+							return image_url;
+						}
+						shotAnswer(r && typeof r === 'object' ? r : { error: 'No photo was made.' });
+						return null;
+					}
 					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
 					const gate = await referenceShotGate(o, optsFor(call));
 					if ('answer' in gate) {

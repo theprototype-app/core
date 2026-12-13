@@ -54,26 +54,6 @@ export default {
 				}
 			}
 		},
-		photo: {
-			full: 'take_photo',
-			title: 'Take a path-traced photo of the view',
-			marks: { destructive: false },
-			actionBrief: 'A PHOTO of the person\'s current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot.',
-			description: 'A PHOTO of the person\'s current view: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. Use it when the person asks for a photo, a render or a nice picture of the scene; for checking your work use screenshot.',
-			parameters: {
-				type: 'object',
-				properties: {
-					samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'path-tracing samples (more = cleaner, slower; default 256)' },
-					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'time limit in seconds (default 60)' },
-					denoise: { type: 'boolean', description: 'smooth the remaining noise (default true)' },
-					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' },
-					video: {
-						type: 'object',
-						description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} into the Library (file = a .vtt beside it)'
-					}
-				}
-			}
-		},
 		stats: {
 			full: 'scene_stats',
 			title: 'Read the Statistics and Profiler numbers',

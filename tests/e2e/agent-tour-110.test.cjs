@@ -5,7 +5,7 @@
 //      suggest with a uuid; defect 7: a camera looking away over the ground does not read "Ground (100 %)"
 //   2  create_objects cameras at the suggested viewpoints with lookAt: each camera's lens faces its target
 //   3  create_sequence {tour}: held shots, glides, captions with no sound, stop-n events; list_sequences shows stops
-//   4  take_photo {video: {sequence}}: the tour filmed into Library/Recordings on the agent page
+//   4  screenshot {mode: "photo", video: {sequence}}: the tour filmed into Library/Recordings on the agent page
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-tour-110.test.cjs
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -107,24 +107,28 @@ h.run(async () => {
 		const listed = json(await call(B.client, 'list_sequences', { sequence: 'Courtyard tour' }));
 		h.check(listed.stops?.length === 3 && listed.stops[2].caption === 'The old wall', '3. list_sequences shows the stops: ' + short(listed.stops));
 
-		console.log('\n=== 4. take_photo {video} ===');
+		console.log('\n=== 4. screenshot {mode: photo, video} ===');
 		// a short cut of the tour: the agent page draws in software (seconds a frame), so 18 frames prove the chain
 		const cut = json(await call(B.client, 'create_sequence', { name: 'Tour teaser', tour: [
 			{ camera: 'Tour cam 1', caption: 'The courtyard', hold: 0.5, glide: 0.5 },
 			{ camera: 'Tour cam 2', caption: 'The fountain', hold: 0.5 }
 		] }));
 		h.check(!cut.error, '4. premise: the teaser sequence is made: ' + short(cut.error ?? cut.stops));
-		const vArgs = { video: { sequence: 'Tour teaser', format: 'webm', fps: 12 } };
-		let v = json(await call(B.client, 'take_photo', vArgs));
+		const vArgs = { mode: 'photo', video: { sequence: 'Tour teaser', format: 'webm', fps: 12 } };
+		let v = json(await call(B.client, 'screenshot', vArgs));
 		// a film longer than one call's wait answers its progress; the same call again picks the render up
 		let filmCalls = 1;
 		for (let i = 0; i < 6 && v.filming; i++) {
 			filmCalls++;
 			console.log('   still filming: ' + short(v.filming) + ' debug ' + JSON.stringify(v.debug ?? null));
-			v = json(await call(B.client, 'take_photo', vArgs));
+			v = json(await call(B.client, 'screenshot', vArgs));
 		}
 		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854 && v.video.frames === 18, '4. the teaser is filmed into the Library (480p by default on the agent page; the tour ends at its last stop: 1.5 s = 18 frames): ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
+		// 2.0 (AGEN-15): the photo itself: a picture plus its facts, never the page's canvas
+		const ph = await call(B.client, 'screenshot', { mode: 'photo', samples: 2, seconds: 4 });
+		const phFacts = (() => { try { return JSON.parse(ph.content.find((c) => c.type === 'text')?.text ?? '{}'); } catch { return {}; } })();
+		h.check(!ph.isError && ph.content.some((c) => c.type === 'image') && typeof phFacts.place === 'string' && /photo/.test(String(phFacts.say)), '4. screenshot {mode: "photo"} answers a picture and its facts: ' + short(phFacts));
 		h.check(filmCalls === 1, '4. the agent page films every frame it asks for (no 5 s draw gap): done in ' + filmCalls + ' call(s)');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);

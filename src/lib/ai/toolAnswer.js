@@ -3,7 +3,7 @@
 // turned into an answer (the layers above see an answer and stay quiet). Pure: no app imports, so agentCore (the
 // connector and the agent package) and tools.js (the in-app assistant) wrap their calls with the same rule.
 
-/** one call waits at most this long for its tool. Above every wait a tool means to make: take_photo {video} answers
+/** one call waits at most this long for its tool. Above every wait a tool means to make: screenshot {video} answers
  * after 100 s, a person's question with {wait} after 60 s, a fetch gives up after 20 s */
 export const TOOL_TIME_LIMIT_MS = 150000;
 

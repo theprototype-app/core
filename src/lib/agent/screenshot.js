@@ -139,6 +139,11 @@ export function shotAnswer(a) {
 	lastShot = typeof a?.error === 'string' ? { error: a.error, at: Date.now() } : { answer: a, at: Date.now() };
 }
 
+/** 2.0 (AGEN-15): a photo-mode shot leaves its facts (place, samples, notShown, saved) where a shot's camera is read @param {any} facts */
+export function shotPhoto(facts) {
+	lastShot = { photo: facts, at: Date.now() };
+}
+
 /** 110-tour: a top-level object that is not a thing to look at (a camera, a light rig) @param {any} o */
 function notAProp(o) {
 	if (o.userData?.camera || o.isLight || o.isCamera || isEditorHelper(o)) return true;

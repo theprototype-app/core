@@ -88,6 +88,23 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 ]);
 
 /** Camera views `screenshot` renders from (A5). */
+/**
+ * 2.0 (AGEN-15): a screenshot call that asks for a path-traced photo or a film (the old take_photo): mode "photo", or
+ * video. It is answered by the photo executor (ai/runtimeTools.js photoTool), not by the frame renderer.
+ * @param {any} o the screenshot arguments
+ */
+export function isPhotoShot(o) {
+	return !!o && typeof o === 'object' && (o.mode === 'photo' || o.video !== undefined);
+}
+/**
+ * 2.0 (AGEN-15, claude:2's ruling 13 Dec): the screenshot calls a look-only connection may NOT make. Today's access,
+ * kept as it was for take_photo: every photo-mode call, also one that saves nothing. If the W3 security read makes a
+ * photo that writes nothing a read, this is the one line: isPhotoShot(o) && (o.save === true || o.video !== undefined).
+ * @param {any} o the screenshot arguments
+ */
+export function screenshotWrites(o) {
+	return isPhotoShot(o);
+}
 export const SCREENSHOT_VIEWS = /** @type {const} */ (['current', 'top', 'front', 'iso', 'focus', 'camera']);
 
 /** Largest side a screenshot may ask for (px); `size` is clamped to it. */

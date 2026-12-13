@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 127,
+		"hostTools": 126,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -3622,7 +3622,7 @@
 		{
 			"name": "deform_shape",
 			"title": "Deform a shape with a lattice",
-			"description": "Change an object's SHAPE without editing its mesh: a lattice (a box of control points around it; moving a point pulls the surface near it) on any object, a model or a whole group. preset = squash | stretch | bend | twist | taper | skew with amount (0.3 = 30 % of its size; bend / twist: 1 = 90 degrees) along axis x | y | z (default y; squash and stretch keep the volume and hold the low face, as a ball on the ground does). Or points = {\"index\": [x, y, z]} offsets in metres from each control point's rest place (index = i + nx * (j + ny * k), i along x). lattice = [nx, ny, nz] control points per axis, 2 to 5 (default [2, 2, 2]; more points = finer control; changing it keeps the shape). smooth: true = one smooth curve through all points (Bezier), false = straight between neighbours. It stays editable (the mesh is untouched): apply: true bakes it into the mesh and removes the lattice, remove: true takes it off. To switch between shapes over time use shape_form; to animate it use key_object with deform / form in the keys. take_photo shows the result. One undo step; every peer sees it.",
+			"description": "Change an object's SHAPE without editing its mesh: a lattice (a box of control points around it; moving a point pulls the surface near it) on any object, a model or a whole group. preset = squash | stretch | bend | twist | taper | skew with amount (0.3 = 30 % of its size; bend / twist: 1 = 90 degrees) along axis x | y | z (default y; squash and stretch keep the volume and hold the low face, as a ball on the ground does). Or points = {\"index\": [x, y, z]} offsets in metres from each control point's rest place (index = i + nx * (j + ny * k), i along x). lattice = [nx, ny, nz] control points per axis, 2 to 5 (default [2, 2, 2]; more points = finer control; changing it keeps the shape). smooth: true = one smooth curve through all points (Bezier), false = straight between neighbours. It stays editable (the mesh is untouched): apply: true bakes it into the mesh and removes the lattice, remove: true takes it off. To switch between shapes over time use shape_form; to animate it use key_object with deform / form in the keys. screenshot shows the result. One undo step; every peer sees it.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7730,46 +7730,6 @@
 			}
 		},
 		{
-			"name": "take_photo",
-			"title": "Take a path-traced photo of the view",
-			"description": "A PHOTO of the person's current view: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. Use it when the person asks for a photo, a render or a nice picture of the scene; for checking your work use screenshot.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"samples": {
-						"type": "integer",
-						"minimum": 1,
-						"maximum": 2048,
-						"description": "path-tracing samples (more = cleaner, slower; default 256)"
-					},
-					"seconds": {
-						"type": "number",
-						"minimum": 2,
-						"maximum": 600,
-						"description": "time limit in seconds (default 60)"
-					},
-					"denoise": {
-						"type": "boolean",
-						"description": "smooth the remaining noise (default true)"
-					},
-					"save": {
-						"type": "boolean",
-						"description": "also save the PNG to the Library under Scene shots/<scene> (default false)"
-					},
-					"video": {
-						"type": "object",
-						"description": "instead of a photo: film a sequence {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} into the Library (file = a .vtt beside it)"
-					}
-				}
-			},
-			"annotations": {
-				"title": "Take a path-traced photo of the view",
-				"readOnlyHint": false,
-				"destructiveHint": false,
-				"openWorldHint": false
-			}
-		},
-		{
 			"name": "probe",
 			"title": "Read the ground and water under a point",
 			"description": "Read what is UNDER a point, without changing anything: the height of the ground (a terrain, a floor, a table top, the ground plane) straight under an x/z, its surface normal and which object it is, and the water there (its still surface level and how deep it is). Use it before placing things \"on the ground\", \"on the beach\", \"on the water\" or along a slope: put an object's base at y, or a floating thing at water.surface. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many (a row of posts, a path), ray: {from, dir, max} for the first thing a ray meets (what is in front of a door, under a lamp). Water bodies and trigger volumes are looked through unless include is \"all\". probe answers \"what is under this point\"; list_scene {near} answers \"which objects are around here\". RELATE and MEASURE, as numbers (no picture needed): relate: [a, b] = how a stands to b: relation (on, above, under, in front of, behind, left of, right of, against, overlapping, inside, around, sunk into, apart), distance, gap [x, y, z] between their boxes (below 0 = they overlap on that axis), clearance, a in b's own frame (inB {along, across, up} from b's centre, gapInB = the gap to b's faces), each one's size, up axis, tiltDeg and lies (flat / upright / tilted), and say = the sentence. b may be \"ground\" (is it flat on the ground, floating, sunk). relate: [a1, a2, …, b] (up to 16) = each against the LAST plus the row they make: straight, even, spacing, angleToB, sameGap. measure: [a, b] = distance, delta [x, y, z], level distance, pitchDeg / yawDeg of the line (two objects: also gap, clearance, turnDeg); a third thing = angleDeg at b; one object alone = its width / height / depth and its named points. A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT \"uuid:top\" (center, top, bottom, front, back, left, right, origin, or joined: \"uuid:top-front-left\"). Front is the object's own +Z, right its +X (your right as you face its front), top its side that is up; an object stands for its box.",
@@ -10989,7 +10949,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit's changed, probe relate / measure and edit_mesh summary come first): shading: \"wireframe\" = the edges, not the surfaces; projection: \"ortho\" = no perspective (a row reads as straight); dims: true = the subject's width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab's selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: \"undo\" = the last AI edit undo_last would take back: each changed object's box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image's picture leaves the device only after its holder's yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit's changed, probe relate / measure and edit_mesh summary come first): shading: \"wireframe\" = the edges, not the surfaces; projection: \"ortho\" = no perspective (a row reads as straight); dims: true = the subject's width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab's selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids]. compare: \"undo\" = the last AI edit undo_last would take back: each changed object's box before (dashed amber) and now (green), framed on them, answered as compare; words: true = no picture: the frame as rows (name, uuid, share %, where in the frame, distance), the cheap look. reference: an id (list_scene {references: true}) or {id, size, grid, overlay} = that REFERENCE IMAGE alone (a floor plan, a logo, a side view the person laid in the scene) with its pixel size and metres per pixel, to trace with create_vector / extrude_shape {on}: grid: true draws numbered pixel lines, overlay (a uuid, [uuids] or true) draws those objects over it to check a trace. references: true = an ordinary frame with the reference images in it, as the person sees them; the answer lists the ones left out. A reference image's picture leaves the device only after its holder's yes, once per image and app. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a PHOTO of the person's current view instead: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves, and the camera fields are not read. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. video: {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} films that sequence into the Library instead (file = a .vtt beside it). Use mode photo when the person asks for a photo, a render or a film; to check your work leave it out. Through the connector mode photo needs edit access.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -11184,6 +11144,38 @@
 					"avatars": {
 						"type": "boolean",
 						"description": "true = keep the people (avatars, an agent's camera marker) in the frame; default leaves them out, except view current"
+					},
+					"mode": {
+						"type": "string",
+						"enum": [
+							"frame",
+							"photo"
+						],
+						"description": "photo = a path-traced photo of the person's view; frame (default) = the picture of the scene"
+					},
+					"samples": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 2048,
+						"description": "mode photo: path-tracing samples (more = cleaner, slower; default 256)"
+					},
+					"seconds": {
+						"type": "number",
+						"minimum": 2,
+						"maximum": 600,
+						"description": "mode photo: time limit in seconds (default 60)"
+					},
+					"denoise": {
+						"type": "boolean",
+						"description": "mode photo: smooth the remaining noise (default true)"
+					},
+					"save": {
+						"type": "boolean",
+						"description": "mode photo: also save the PNG to the Library under Scene shots/<scene> (default false)"
+					},
+					"video": {
+						"type": "object",
+						"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it)"
 					},
 					"postEffects": {
 						"type": "boolean",
@@ -14222,7 +14214,7 @@
 			}
 		},
 		"screenshot": {
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -14372,6 +14364,29 @@
 					"avatars": {
 						"description": "true = keep the people (avatars, an agent's camera marker) in the frame; default leaves them out…"
 					},
+					"mode": {
+						"enum": [
+							"frame",
+							"photo"
+						],
+						"description": "photo = a path-traced photo of the person's view; frame (default) = the picture of the scene"
+					},
+					"samples": {
+						"description": "mode photo: path-tracing samples (more = cleaner, slower; default 256)"
+					},
+					"seconds": {
+						"description": "mode photo: time limit in seconds (default 60)"
+					},
+					"denoise": {
+						"description": "mode photo: smooth the remaining noise (default true)"
+					},
+					"save": {
+						"description": "mode photo: also save the PNG to the Library under Scene shots/<scene> (default false)"
+					},
+					"video": {
+						"type": "object",
+						"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?…"
+					},
 					"postEffects": {
 						"description": "true = draw it through the scene's post effects (bloom, vignette…"
 					}
@@ -14440,7 +14455,6 @@
 				"inspect": "inspect_runtime",
 				"validate": "validate_scene",
 				"logs": "logs",
-				"photo": "take_photo",
 				"stats": "scene_stats",
 				"debug": "flow_debug",
 				"play": "play_mode",
@@ -16036,7 +16050,6 @@
 								"inspect",
 								"validate",
 								"logs",
-								"photo",
 								"stats",
 								"debug",
 								"play",
@@ -16104,18 +16117,6 @@
 								}
 							},
 							"description": "The page's recent log: errors, warnings, console lines, Announce lines (scope announce: in Edit an Announce node draws no banner…"
-						},
-						"photo": {
-							"properties": {
-								"samples": {},
-								"seconds": {},
-								"denoise": {},
-								"save": {},
-								"video": {
-									"type": "object"
-								}
-							},
-							"description": "A PHOTO of the person's current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot."
 						},
 						"stats": {
 							"type": "object",
@@ -18658,7 +18659,7 @@
 			{
 				"name": "screenshot",
 				"title": "Take a picture of the scene",
-				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
+				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access. More: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -18805,6 +18806,29 @@
 						"wait": {},
 						"avatars": {
 							"description": "true = keep the people (avatars, an agent's camera marker) in the frame; default leaves them out…"
+						},
+						"mode": {
+							"enum": [
+								"frame",
+								"photo"
+							],
+							"description": "photo = a path-traced photo of the person's view; frame (default) = the picture of the scene"
+						},
+						"samples": {
+							"description": "mode photo: path-tracing samples (more = cleaner, slower; default 256)"
+						},
+						"seconds": {
+							"description": "mode photo: time limit in seconds (default 60)"
+						},
+						"denoise": {
+							"description": "mode photo: smooth the remaining noise (default true)"
+						},
+						"save": {
+							"description": "mode photo: also save the PNG to the Library under Scene shots/<scene> (default false)"
+						},
+						"video": {
+							"type": "object",
+							"description": "mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?…"
 						},
 						"postEffects": {
 							"description": "true = draw it through the scene's post effects (bloom, vignette…"

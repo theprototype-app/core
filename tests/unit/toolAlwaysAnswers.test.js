@@ -95,7 +95,7 @@ describe('answerAlways (toolAnswer.js)', () => {
 		expect(await answerAlways('t', async () => ({ error: 'that slot has no texture' }), quiet)).toEqual({ error: 'that slot has no texture' });
 		expect(await answerAlways('t', () => ({ error: { code: 'x', message: 'y' } }), quiet)).toEqual({ error: { code: 'x', message: 'y' } });
 	});
-	it('the limit is above every wait a tool means to make (take_photo video 100 s, a person question 60 s)', () => {
+	it('the limit is above every wait a tool means to make (screenshot video 100 s, a person question 60 s)', () => {
 		expect(TOOL_TIME_LIMIT_MS).toBeGreaterThan(100000);
 	});
 	it('a timed-out call clears nothing it should not, and a settled one clears its timer', async () => {

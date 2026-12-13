@@ -145,6 +145,14 @@ h.run(async () => {
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asksBefore, 'point_at asked no question');
 	const lookRing = await call('point_at', { id: target.id }, 'read');
 	h.check(!!lookRing?.error, `a look-only connection may not ring (${short(lookRing)})`);
+	// 2.0 (AGEN-15): screenshot's photo mode keeps take_photo's tier, checked per mode: a look-only connection is refused
+	// a photo that saves and a film with the same sentence as before; the plain picture stays a read
+	const PHOTO_REFUSED = 'This connection has read-only access (session:read), so screenshot {mode: "photo"} was not run.';
+	const lookSave = await call('screenshot', { mode: 'photo', save: true }, 'read');
+	const lookFilm = await call('screenshot', { mode: 'photo', video: { sequence: 'Any' } }, 'read');
+	h.check(err(lookSave) === PHOTO_REFUSED && err(lookFilm) === PHOTO_REFUSED, `a look-only connection may not take a saved photo or film (${short([lookSave, lookFilm])})`);
+	const lookShot = await call('screenshot', { view: 'iso', size: 128 }, 'read');
+	h.check(!lookShot?.error && !!res(lookShot).image, `a look-only connection still gets the plain picture (${short(lookShot).slice(0, 120)})`);
 	await page.waitForTimeout(2300);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------

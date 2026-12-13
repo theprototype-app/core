@@ -1,7 +1,7 @@
 {
 	"screenshot": {
-		"description": "930b1128f65e",
-		"brief": "cce4129cd5fb"
+		"description": "b228773adff0",
+		"brief": "71a7a5d23bc9"
 	},
 	"status": {
 		"description": "c2330a79742e",
@@ -152,7 +152,7 @@
 		"brief": "dd9b8c6da6e2"
 	},
 	"deform_shape": {
-		"description": "99a77b1c3639",
+		"description": "39dd05de5ff3",
 		"brief": "dff389cd55dd"
 	},
 	"shape_form": {
@@ -246,10 +246,6 @@
 	"bake_light": {
 		"description": "234958666892",
 		"brief": "159f71c4dc6c"
-	},
-	"take_photo": {
-		"description": "a4c02fc2f4fd",
-		"brief": "9c8b0cc37078"
 	},
 	"scene_stats": {
 		"description": "c4be7584ee76",

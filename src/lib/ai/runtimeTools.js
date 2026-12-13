@@ -38,7 +38,7 @@ import { watchMotion } from './motionInspect.js'; // 96 R4: feet, steps and slid
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
-export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest', 'take_photo'];
+export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest'];
 /** the read-only ones (viewers may run them; the connector's read scope allows them) */
 export const RUNTIME_READ_TOOLS = ['inspect_runtime', 'validate_scene', 'logs'];
 
@@ -439,17 +439,24 @@ export async function runtimeTool(name, args, opts) {
 			return logsTool(args ?? {});
 		case 'playtest':
 			return playtest(args ?? {});
-		case 'take_photo':
-			// 110-tour: video = a sequence filmed frame by frame into the Library
-			if (args?.video !== undefined) return takeVideoTool(args ?? {}, opts);
-			return takePhotoTool(args ?? {});
 		default:
 			return { error: 'unknown tool ' + name };
 	}
 }
 
 /**
- * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (connector `run {action: 'photo'}`).
+ * 2.0 (AGEN-15): screenshot {mode: "photo"}, the old take_photo. Not a tool of its own: tpAgent.screenshot calls it
+ * for a photo-mode call (contract.js isPhotoShot), so the connector's tab and an agent page share the one path.
+ * video = a sequence filmed frame by frame into the Library (110-tour).
+ * @param {any} args @param {any} [opts]
+ */
+export function photoTool(args, opts) {
+	if (args?.video !== undefined) return takeVideoTool(args ?? {}, opts);
+	return takePhotoTool(args ?? {});
+}
+
+/**
+ * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (`screenshot {mode: "photo"}`).
  * Runs in this tab (or a PC peer's when this is a Quest / weak phone; else a plain raster still), never
  * moves anybody's view; `save` files the PNG in the Library under Scene shots/<scene>.
  * @param {any} args
@@ -491,7 +498,7 @@ const VIDEO_WAIT_MS = 100000;
 let videoJob = null;
 
 /**
- * 110-tour: take_photo {video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
+ * 110-tour: screenshot {mode: "photo", video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
  * Recording dialog's Timeline mode: offlineRender.js) into Library ▸ Recordings, shared with the session. The
  * download stays the person's own press. On an agent page it films there (nobody's view moves); in the person's
  * tab the film takes over their view while it renders, so it asks first (show's camera question).
@@ -565,7 +572,7 @@ async function takeVideoTool(args, opts) {
 		if (!end) {
 			const pct = Math.round(job.progress() * 100);
 			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
-			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, debug: dbg, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
+			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, debug: dbg, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same screenshot {mode: "photo", video: {sequence}} for the result; it keeps filming meanwhile' };
 		}
 		videoJob = null;
 		if (end.status === 'timeout') return { error: end.error, ...(end.debug ? { debug: end.debug } : {}) };
@@ -602,8 +609,7 @@ export const RUNTIME_AI_TOOLS = [
 	aiTool('inspect_runtime'),
 	aiTool('validate_scene'),
 	aiTool('logs'),
-	aiTool('playtest'),
-	aiTool('take_photo')
+	aiTool('playtest')
 ];
 
 /** the system-prompt line */

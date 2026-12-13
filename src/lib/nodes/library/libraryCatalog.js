@@ -1,0 +1,197 @@
+// LIB-03: the standard library as the palette and the agent tools see it, and the two edits made
+// from it: IMPORT (embed the module text in the scene + pin it) and UPDATE (re-pin instances to a
+// newer version and run the module's `upgrade` steps). Pure: it reads the app's own module texts
+// (nativeTable: every text the app ships is there, with its parity-tested native side) and plans
+// data; libraryEdit.js applies a plan as one undoable, synced scene edit. Nothing here is automatic.
+import { parseNodeModule } from './nodeModule.js';
+import { nativeEntries } from './nativeTable.js';
+import { isInstance } from './libraryState.js';
+import { verifyEntry } from './nodeLibrary.js';
+
+/** @param {string} v `1.2.3` @returns {number[]} */
+const parts = (v) => String(v).split('.').map((n) => Number(n) || 0);
+/** @param {string} a @param {string} b @returns {number} below 0 when a is older */
+export function compareVersions(a, b) {
+	const x = parts(a);
+	const y = parts(b);
+	for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+	return 0;
+}
+/** @param {string} use `std/math@1.0.0` */
+export function splitUse(use) {
+	const at = String(use).lastIndexOf('@');
+	return at < 0 ? { lib: String(use), version: '' } : { lib: use.slice(0, at), version: use.slice(at + 1) };
+}
+
+/**
+ * @typedef {{ use: string, lib: string, version: string, name: string, doc: string, family: string,
+ *   kind: 'value' | 'effect', inputs: import('./nodeModule.js').ModuleSocket[], outputs: import('./nodeModule.js').ModuleSocket[],
+ *   params: Record<string, any>, upgrade: Record<string, any>, code: string, hash: string }} LibraryItem
+ */
+
+/** @param {string} use @param {string} code @param {string} hash @returns {LibraryItem | null} */
+function itemOf(use, code, hash) {
+	const p = parseNodeModule(code);
+	if (!p.ok || p.problems.length || !p.lib || !p.version || p.lib + '@' + p.version !== use) return null;
+	return {
+		use, lib: p.lib, version: p.version, name: p.name || p.lib.split('/').pop() || p.lib, doc: p.doc ?? '', family: p.family || 'Library',
+		kind: p.kind, inputs: p.inputs, outputs: p.outputs, params: p.params, upgrade: p.upgrade ?? {}, code, hash
+	};
+}
+
+/** @type {{ key: string, items: LibraryItem[] } | null} */
+let cached = null;
+
+/** The library that ships with the app: the NEWEST version of each module, by name. Offline by
+ * construction (the texts are in the build). @returns {LibraryItem[]} */
+export function libraryCatalog() {
+	const entries = nativeEntries();
+	const key = entries.map((e) => e.hash).join(' ');
+	if (cached?.key === key) return cached.items;
+	/** @type {Map<string, LibraryItem>} */
+	const newest = new Map();
+	for (const e of entries) {
+		const item = itemOf(e.use, e.code, e.hash);
+		if (!item) continue;
+		const have = newest.get(item.lib);
+		if (!have || compareVersions(have.version, item.version) < 0) newest.set(item.lib, item);
+	}
+	const items = [...newest.values()].sort((a, b) => a.name.localeCompare(b.name) || a.lib.localeCompare(b.lib));
+	cached = { key, items };
+	return items;
+}
+
+/** One shipped module by library id (`std/math`, or `std/math@1.0.0` for that exact version).
+ * @param {string} id @returns {LibraryItem | null} */
+export function libraryItem(id) {
+	const { lib, version } = splitUse(String(id ?? '').trim());
+	if (!version) return libraryCatalog().find((i) => i.lib === lib) ?? null;
+	const e = nativeEntries().find((x) => x.use === lib + '@' + version);
+	return e ? itemOf(e.use, e.code, e.hash) : null;
+}
+
+/**
+ * IMPORT: what placing `item` in a scene takes. The scene is the authority: when it already holds
+ * this `lib@version` (and that text verifies) the new node pins the scene's copy; when the scene's
+ * copy does not verify the import is refused, so nothing is ever replaced silently.
+ * @param {LibraryItem} item @param {Record<string, { code: string, hash: string }>} sceneLibrary
+ * @returns {{ ok: true, entry: Record<string, { code: string, hash: string }>, data: any } | { ok: false, error: string }}
+ */
+export function planImport(item, sceneLibrary) {
+	let hash = item.hash;
+	/** @type {Record<string, { code: string, hash: string }>} */
+	let entry = { [item.use]: { code: item.code, hash: item.hash } };
+	if (Object.hasOwn(sceneLibrary ?? {}, item.use)) {
+		const have = sceneLibrary[item.use];
+		if (verifyEntry(item.use, have) !== 'ok') return { ok: false, error: `This scene holds a copy of ${item.use} that cannot be read, so ${item.name} was not added.` };
+		hash = have.hash;
+		entry = {};
+	}
+	return {
+		ok: true, entry,
+		// an instance holds no code: the pin, its own params and values, and its live sockets
+		data: { label: item.name, type: 'script', use: item.use, hash, params: {}, values: {}, sockets: { in: item.inputs.map((s) => s.id), out: item.outputs.map((s) => s.id) } }
+	};
+}
+
+/**
+ * Which embedded modules have a newer version in the app: one row per `lib@version` some instance
+ * pins. `count` = the instances on it. Read-only: the palette shows it, a person or an agent decides.
+ * @param {Iterable<any>} nodes every node of every graph @param {LibraryItem[]} [catalog]
+ * @returns {{ use: string, lib: string, name: string, here: string, available: string, count: number }[]}
+ */
+export function libraryUpdates(nodes, catalog = libraryCatalog()) {
+	/** @type {Map<string, number>} */
+	const used = new Map();
+	for (const n of nodes) if (isInstance(n)) used.set(n.data.use, (used.get(n.data.use) ?? 0) + 1);
+	const out = [];
+	for (const [use, count] of [...used].sort()) {
+		const { lib, version } = splitUse(use);
+		const item = catalog.find((i) => i.lib === lib);
+		if (item && version && compareVersions(version, item.version) < 0) out.push({ use, lib, name: item.name, here: version, available: item.version, count });
+	}
+	return out;
+}
+
+/**
+ * The instance's data on `to`, coming from `fromVersion`: every `upgrade` step whose version is
+ * at or above the instance's and below the target runs in order (rename, drop, set-where-absent,
+ * params only); values and live sockets follow the socket IDS, which never change.
+ * @param {any} data the instance's data @param {string} fromVersion @param {LibraryItem} to
+ * @param {{ inputs: { id: string }[], outputs: { id: string }[] } | null} fromShape the module it pins now (null = unreadable)
+ * @returns {{ use: string, hash: string, params: Record<string, any>, values: Record<string, any>, sockets: { in: string[], out: string[] } }}
+ */
+export function upgradeInstance(data, fromVersion, to, fromShape) {
+	/** @type {Record<string, any>} */
+	let params = data?.params && typeof data.params === 'object' && !Array.isArray(data.params) ? { ...data.params } : {};
+	const steps = Object.keys(to.upgrade)
+		.filter((v) => compareVersions(v, fromVersion) >= 0 && compareVersions(v, to.version) < 0)
+		.sort(compareVersions);
+	for (const v of steps) {
+		const step = to.upgrade[v];
+		for (const [old, now] of Object.entries(step.rename ?? {})) {
+			if (!Object.hasOwn(params, old)) continue;
+			if (!Object.hasOwn(params, now)) params[now] = params[old];
+			delete params[old];
+		}
+		for (const name of step.drop ?? []) delete params[name];
+		for (const [name, value] of Object.entries(step.set ?? {})) if (!Object.hasOwn(params, name)) params[name] = value;
+	}
+	// only what the target declares is kept (an override of a param that is gone means nothing)
+	params = Object.fromEntries(Object.entries(params).filter(([k]) => Object.hasOwn(to.params, k)));
+	/** @param {'in' | 'out'} side @param {{ id: string }[]} now @param {{ id: string }[] | undefined} before */
+	const live = (side, now, before) => {
+		const had = Array.isArray(data?.sockets?.[side]) ? new Set(data.sockets[side]) : null;
+		const known = before ? new Set(before.map((s) => s.id)) : null;
+		// a socket the instance had stays, one it had removed stays removed, one the old version did not have arrives
+		return now.map((s) => s.id).filter((id) => !had || had.has(id) || !known || !known.has(id));
+	};
+	const ids = new Set(to.inputs.map((s) => s.id));
+	const values = Object.fromEntries(Object.entries(data?.values && typeof data.values === 'object' ? data.values : {}).filter(([id]) => ids.has(id)));
+	return { use: to.use, hash: to.hash, params, values, sockets: { in: live('in', to.inputs, fromShape?.inputs), out: live('out', to.outputs, fromShape?.outputs) } };
+}
+
+/**
+ * UPDATE, planned: the data patches that move instances to the app's newest version of their
+ * module. `lib` narrows it to one module, `ids` to named nodes (else the whole scene). An instance
+ * already on the newest version, or on a library the app does not ship, is left alone.
+ * @param {Record<string, { nodes?: any[] }>} graphs @param {Record<string, { code: string, hash: string }>} sceneLibrary
+ * @param {{ lib?: string, ids?: string[] }} [opts] @param {LibraryItem[]} [catalog]
+ * @returns {{ entry: Record<string, { code: string, hash: string }>, items: { id: string, graphId: string, before: any, after: any }[], moved: { lib: string, name: string, from: string, to: string, count: number }[] }}
+ */
+export function planLibraryUpdate(graphs, sceneLibrary, opts = {}, catalog = libraryCatalog()) {
+	const only = Array.isArray(opts.ids) ? new Set(opts.ids) : null;
+	/** @type {Record<string, { code: string, hash: string }>} */
+	const entry = {};
+	const items = [];
+	/** @type {Map<string, { lib: string, name: string, from: string, to: string, count: number }>} */
+	const moved = new Map();
+	/** @type {Map<string, any>} */
+	const shapes = new Map();
+	for (const [graphId, g] of Object.entries(graphs ?? {})) {
+		for (const n of Array.isArray(g?.nodes) ? g.nodes : []) {
+			if (!isInstance(n) || (only && !only.has(n.id))) continue;
+			const { lib, version } = splitUse(n.data.use);
+			if (opts.lib && opts.lib !== lib) continue;
+			const to = catalog.find((i) => i.lib === lib);
+			if (!to || !version || compareVersions(version, to.version) >= 0) continue;
+			// the scene's own copy of the target wins when it holds one that verifies (see planImport)
+			const have = Object.hasOwn(sceneLibrary ?? {}, to.use) ? sceneLibrary[to.use] : null;
+			if (have && verifyEntry(to.use, have) !== 'ok') continue;
+			if (!have) entry[to.use] = { code: to.code, hash: to.hash };
+			if (!shapes.has(n.data.use)) {
+				const old = sceneLibrary?.[n.data.use];
+				const p = old && verifyEntry(n.data.use, old) === 'ok' ? parseNodeModule(old.code) : null;
+				shapes.set(n.data.use, p && p.ok ? p : null);
+			}
+			const after = { ...upgradeInstance(n.data, version, to, shapes.get(n.data.use)), ...(have ? { hash: have.hash } : {}) };
+			const before = { use: n.data.use, hash: n.data.hash, params: n.data.params, values: n.data.values, sockets: n.data.sockets };
+			items.push({ id: n.id, graphId, before, after });
+			const key = n.data.use;
+			const m = moved.get(key) ?? { lib, name: to.name, from: version, to: to.version, count: 0 };
+			m.count++;
+			moved.set(key, m);
+		}
+	}
+	return { entry, items, moved: [...moved.values()] };
+}

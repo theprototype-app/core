@@ -13,7 +13,7 @@ import { setNodeLibrary, ensureCodeNodes, usedNodeLibrary } from '../../src/lib/
 import { verifyEmbed, libraryEntry, hashOf } from '../../src/lib/nodes/library/nodeLibrary.js';
 import { parseNodeModule } from '../../src/lib/nodes/library/nodeModule.js';
 import { nativeEntries, nativeEvalFor } from '../../src/lib/nodes/library/nativeTable.js';
-import { STD_VERSION, STD_TYPES, stdLibrary, stdUseOf, stdEntry, stdInstance } from '../../src/lib/nodes/library/std.js';
+import { STD_VERSION, STD_TYPES, STD_GAME, stdLibrary, stdUseOf, stdEntry, stdInstance } from '../../src/lib/nodes/library/std.js';
 import { STD_MODULES } from '../../src/lib/nodes/library/std.generated.js';
 import { generate, OUT } from '../../scripts/gen-std-library.mjs';
 import { REFERENCE_TYPES, REFERENCE_JS } from '../../src/lib/nodes/reference.js';
@@ -119,7 +119,8 @@ describe('LIB-02: the standard library v1', () => {
 	test('six modules at 1.0.0, named std/<old type name>, in palette order', () => {
 		expect(STD_VERSION).toBe('1.0.0');
 		expect(STD_TYPES).toEqual(['math', 'compare', 'gate', 'select', 'maprange', 'random']);
-		expect(Object.keys(stdLibrary())).toEqual(STD_TYPES.map((t) => `std/${t}@1.0.0`));
+		// the shared game nodes follow the six (TEMP-24: pinned and parity-tested in stdGameNodes.test.js)
+		expect(Object.keys(stdLibrary())).toEqual([...STD_TYPES.map((t) => `std/${t}@1.0.0`), ...STD_GAME]);
 		for (const t of STD_TYPES) expect(stdUseOf(t)).toBe(`std/${t}@1.0.0`);
 		// the six are the convertible types minus the one effect
 		expect(STD_TYPES).toEqual(REFERENCE_TYPES.filter((t) => t !== 'hudtext').sort((a, b) => STD_TYPES.indexOf(a) - STD_TYPES.indexOf(b)));
@@ -130,7 +131,7 @@ describe('LIB-02: the standard library v1', () => {
 	});
 
 	test('the released texts are pinned: every hash is the one 1.0.0 shipped with', () => {
-		expect(Object.fromEntries(Object.entries(stdLibrary()).map(([use, e]) => [use, e.hash]))).toEqual(PINNED);
+		expect(Object.fromEntries(Object.entries(stdLibrary()).filter(([use]) => !STD_GAME.includes(use)).map(([use, e]) => [use, e.hash]))).toEqual(PINNED);
 	});
 
 	test('each module is a valid library entry: canonical text, the reference body verbatim, sockets = the built-in handles, params = its defaults', () => {

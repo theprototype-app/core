@@ -129,3 +129,50 @@ export const STD_MODULES = [
 		}
 	}
 ];
+
+// TEMP-24: the shared game nodes (no built-in behind them; the body lives in the generator)
+/* prettier-ignore */
+export const STD_GAME_MODULES = [
+	{
+		use: "std/timer@1.0.0",
+		code: "export default node({\n\tlib: \"std/timer\",\n\tversion: \"1.0.0\",\n\tname: \"Timer\",\n\tdoc: \"On for a number of seconds after a start pulse, the same on every device. A stop pulse ends it early. Gives the time left, the progress from 0 to 1, and a done pulse when the time runs out.\",\n\tinputs: {\n\t\tstart: { id: \"start\", type: \"event\" },\n\t\tstop: { id: \"stop\", type: \"event\" }\n\t},\n\toutputs: {\n\t\ton: { id: \"on\", type: \"boolean\" },\n\t\tleft: { id: \"left\", type: \"number\" },\n\t\tprogress: { id: \"progress\", type: \"number\" },\n\t\tdone: { id: \"done\", type: \"event\" }\n\t},\n\tparams: { seconds: 5 },\n\teval(inputs, params, { time, api }) {\n\t\t// on from the newest start pulse for params.seconds, unless a stop pulse came at or after it.\n\t\t// Nothing is kept: the two stamps and the synced clock say it all, so a late joiner reads the same.\n\t\tconst since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };\n\t\tconst start = api.stamp('start');\n\t\tconst stop = api.stamp('stop');\n\t\tconst seconds = Math.max(0, Number(params.seconds) || 0);\n\t\tconst started = typeof start === 'number';\n\t\tconst stopped = started && typeof stop === 'number' && since(stop, start) >= 0;\n\t\tconst age = started ? Math.max(0, since(time, start)) : 0;\n\t\tconst running = started && !stopped;\n\t\tconst on = running && age < seconds;\n\t\treturn { on, left: on ? seconds - age : 0, progress: !running ? 0 : seconds > 0 ? Math.min(1, age / seconds) : 1, done: running && !on };\n\t}\n});\n",
+		native(inputs, params, { time, api }) {
+			// on from the newest start pulse for params.seconds, unless a stop pulse came at or after it.
+			// Nothing is kept: the two stamps and the synced clock say it all, so a late joiner reads the same.
+			const since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };
+			const start = api.stamp('start');
+			const stop = api.stamp('stop');
+			const seconds = Math.max(0, Number(params.seconds) || 0);
+			const started = typeof start === 'number';
+			const stopped = started && typeof stop === 'number' && since(stop, start) >= 0;
+			const age = started ? Math.max(0, since(time, start)) : 0;
+			const running = started && !stopped;
+			const on = running && age < seconds;
+			return { on, left: on ? seconds - age : 0, progress: !running ? 0 : seconds > 0 ? Math.min(1, age / seconds) : 1, done: running && !on };
+		}
+	},
+	{
+		use: "std/pickup@1.0.0",
+		code: "export default node({\n\tlib: \"std/pickup\",\n\tversion: \"1.0.0\",\n\tname: \"Pickup\",\n\tdoc: \"Remembers that something was taken: true from a take pulse until a reset pulse, the same on every device. The first pulse fires once per take, so a coin scores once however often it is touched.\",\n\tinputs: {\n\t\ttake: { id: \"take\", type: \"event\" },\n\t\treset: { id: \"reset\", type: \"event\" }\n\t},\n\toutputs: {\n\t\ttaken: { id: \"taken\", type: \"boolean\" },\n\t\tfree: { id: \"free\", type: \"boolean\" },\n\t\tfirst: { id: \"first\", type: \"event\" }\n\t},\n\teval(inputs, params, { api }) {\n\t\t// taken = a take pulse newer than the newest reset pulse. A reset in the same instant wins.\n\t\tconst since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };\n\t\tconst take = api.stamp('take');\n\t\tconst reset = api.stamp('reset');\n\t\tconst taken = typeof take === 'number' && !(typeof reset === 'number' && since(reset, take) >= 0);\n\t\treturn { taken, free: !taken, first: taken };\n\t}\n});\n",
+		native(inputs, params, { api }) {
+			// taken = a take pulse newer than the newest reset pulse. A reset in the same instant wins.
+			const since = (a, b) => { let d = a - b; if (d > 43200) d -= 86400; else if (d < -43200) d += 86400; return d; };
+			const take = api.stamp('take');
+			const reset = api.stamp('reset');
+			const taken = typeof take === 'number' && !(typeof reset === 'number' && since(reset, take) >= 0);
+			return { taken, free: !taken, first: taken };
+		}
+	},
+	{
+		use: "std/tally@1.0.0",
+		code: "export default node({\n\tlib: \"std/tally\",\n\tversion: \"1.0.0\",\n\tname: \"Tally\",\n\tdoc: \"Counts how many of its inputs are true: pickups taken, targets hit, switches on. Gives the count, the score (count times points, plus what add carries in), how many are left, and all when every wired input is true.\",\n\tinputs: {\n\t\ta: { id: \"a\", type: \"any\" },\n\t\tb: { id: \"b\", type: \"any\" },\n\t\tc: { id: \"c\", type: \"any\" },\n\t\td: { id: \"d\", type: \"any\" },\n\t\te: { id: \"e\", type: \"any\" },\n\t\tf: { id: \"f\", type: \"any\" },\n\t\tg: { id: \"g\", type: \"any\" },\n\t\th: { id: \"h\", type: \"any\" },\n\t\tadd: { id: \"add\", type: \"number\", value: 0 }\n\t},\n\toutputs: {\n\t\tcount: { id: \"count\", type: \"number\" },\n\t\tscore: { id: \"score\", type: \"number\" },\n\t\tleft: { id: \"left\", type: \"number\" },\n\t\tall: { id: \"all\", type: \"boolean\" }\n\t},\n\tparams: { points: 1 },\n\teval(inputs, params) {\n\t\t// an input with no wire and no value reads undefined and is not counted, in the total either\n\t\tconst wired = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k) => inputs[k]).filter((v) => v !== undefined && v !== null);\n\t\tconst count = wired.filter((v) => v === true || (typeof v === 'number' && v > 0)).length;\n\t\tconst points = Number(params.points);\n\t\tconst add = Number(inputs.add) || 0;\n\t\treturn { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all: wired.length > 0 && count === wired.length };\n\t}\n});\n",
+		native(inputs, params) {
+			// an input with no wire and no value reads undefined and is not counted, in the total either
+			const wired = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k) => inputs[k]).filter((v) => v !== undefined && v !== null);
+			const count = wired.filter((v) => v === true || (typeof v === 'number' && v > 0)).length;
+			const points = Number(params.points);
+			const add = Number(inputs.add) || 0;
+			return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all: wired.length > 0 && count === wired.length };
+		}
+	}
+];

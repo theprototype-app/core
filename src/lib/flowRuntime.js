@@ -3037,7 +3037,8 @@ const scriptEventLevels = new Map();
 function updateScriptEvents(time, ctx) {
 	let any = false;
 	for (const node of nodes) {
-		if (node.type !== 'script' || !Array.isArray(node.data?.outputs)) continue;
+		// a library instance declares its outputs in the module text, not on its data (TEMP-24: std/timer `done`)
+		if (node.type !== 'script' || !(Array.isArray(node.data?.outputs) || typeof node.data?.use === 'string' || typeof node.data?.code === 'string')) continue;
 		const events = scriptOutputs(node.data).filter((o) => o.type === 'event');
 		if (!events.length) continue;
 		any = true;

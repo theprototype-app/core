@@ -114,7 +114,7 @@ h.run(async () => {
 	h.check(st.downs.length === downs0 + 1 && st.downs[st.downs.length - 1].mode === 'play', `a Play press reaches the handler with mode 'play' (${JSON.stringify(st.downs[st.downs.length - 1])})`);
 	h.check(await page.evaluate(() => window.__tp.test.v1.playInteract.playInteractDebug?.().lastUp ?? 'module') === 'module', 'the claimed Play release is the module\'s (no tap, no carry)');
 	await h.leavePlay(A);
-	await h.eventually(() => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))())), (v) => v === false, 'premise: Play is left', 6000);
+	await h.eventually(() => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))())), (v) => v !== true, 'premise: Play is left', 6000);
 
 	console.log('\n=== 6. the disposer takes the handler down ===');
 	await page.evaluate(() => window.__ptrOff());

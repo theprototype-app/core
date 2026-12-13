@@ -7,6 +7,15 @@ import { GAME_MODULE_IDS, GAME_MARKERS } from './moduleRequirements';
 // `modules` list, a peer's module list or an unknown node triggers it. Module ids do not change, so
 // old saves resolve exactly as before.
 
+/** @type {(() => void) | null} */
+let announce = null;
+/**
+ * The peer handler's re-announce. The `modules` handshake goes out once, at the link; a game module that loads after it
+ * (the host opens a game while a guest is already in) is told again, so the guest loads it too (game-graphs-peers).
+ * @param {() => void} fn
+ */
+export const registerGameModulesAnnounce = (fn) => void (announce = fn);
+
 /** @param {string} id */
 export const isGameModuleId = (id) => GAME_MODULE_IDS.includes(id);
 
@@ -29,6 +38,7 @@ export async function ensureGameModules(ids) {
 	if (!want.length) return false;
 	const { gameModules } = await import('../modules/games.js');
 	initModules(gameModules.filter((/** @type {any} */ mod) => want.includes(mod.id)));
+	announce?.();
 	return true;
 }
 

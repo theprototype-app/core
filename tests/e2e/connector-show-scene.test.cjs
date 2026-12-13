@@ -78,7 +78,8 @@ h.run(async () => {
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	for (const name of ['Settings', 'Sign in', 'Publish', 'Connected apps']) {
 		const r = await call('show', { action: 'panel', name });
-		h.check(r?.type === 'error' && /not something show opens/.test(r.error?.message ?? ''), `rule 2: "${name}" is refused without asking (${short(r)})`);
+		// 2.0 EDIT-07: Publish goes the prepared Publish way; a build without publishing (this one) refuses it in its own words
+		h.check(r?.type === 'error' && r.error?.code === 'refused' && (name === 'Publish' ? /not something show opens|this app has no publishing/ : /not something show opens/).test(r.error?.message ?? ''), `rule 2: "${name}" is refused without asking (${short(r)})`);
 	}
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------

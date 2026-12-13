@@ -80,7 +80,8 @@ h.run(async () => {
 	await B.page.waitForTimeout(400);
 	h.check(await B.page.locator('#whats-new-window').isVisible(), 'RW: the toast action opens the changelog window');
 	const body = await B.page.locator('#whats-new-window .wn-body').innerText();
-	h.check(body.includes('1.0.0'), 'RW: changelog renders the release heading');
+	// 2.0 DOCS-24: the app ships the newest part of the changelog only, so look for this build's own release
+	h.check(body.includes(require('../../package.json').version), 'RW: changelog renders the release heading');
 	h.check(body.length > 400, 'RW: changelog renders real content (' + body.length + ' chars)');
 	// markdown was parsed into real elements, not dumped raw
 	const wn = B.page.locator('#whats-new-window .wn-body');

@@ -90,7 +90,7 @@ import { applyRemoteManifest, sendProjectManifest } from '$lib/projectManifest';
 // late-joiner reply, drop on disconnect) and a DIFFERENT lifetime on purpose — a row
 // survives its owner leaving PLAY and is dropped only when they leave the SESSION.
 import { applyRemotePeerVars, dropPeerVars, sendPeerVarsState } from '$lib/peerVars';
-import { ensureGameModules } from './gameModules';
+import { ensureGameModules, registerGameModulesAnnounce } from './gameModules';
 import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVersion, sendModuleStates, applyModuleStates } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
@@ -4308,3 +4308,15 @@ function pushWorldState(peerId) {
 		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: simEpoch() });
 }
 registerWorldStatePush(pushWorldState);
+// 2.0 TEMP-19: a game module that loads after the handshake (a game opened while peers are in) is announced again, in
+// the handshake's own shape minus `fc` (the fast channel is already agreed); a peer that has it does nothing
+registerGameModulesAnnounce(() => {
+	/** @type {any} */
+	const peer = get(peers);
+	for (const conn of Object.values(peer?.connections ?? {})) {
+		if (!(/** @type {any} */ (conn)?.open)) continue;
+		try {
+			/** @type {any} */ (conn).send({ type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, caps: myCaps({ fc: fastChannelEnabled() }) });
+		} catch {}
+	}
+});

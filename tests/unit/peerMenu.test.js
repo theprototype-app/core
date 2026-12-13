@@ -104,6 +104,15 @@ describe('peer activity', () => {
 		dropPeerFacts(P);
 		expect(peerActivity(P)).toEqual([]);
 	});
+	it('a made light keeps its own note (protocol 2: it arrives as an object)', () => {
+		const P = 'pact2';
+		notePeerActivity(P, { type: 'object', made: true, element: { object: { uuid: 'l', type: 'PointLight' } } }, 1);
+		notePeerActivity(P, { type: 'object', element: { object: { uuid: 'm', type: 'SpotLight' } } }, 2);
+		const log = peerActivity(P);
+		expect(log[1]).toMatchObject({ verb: 'added a light', uuid: 'l' });
+		expect(log[0]).toMatchObject({ verb: 'added', uuid: 'm' });
+		dropPeerFacts(P);
+	});
 	it('agoText', () => {
 		expect(agoText(0, 5000)).toBe('just now');
 		expect(agoText(0, 30_000)).toBe('30 s ago');

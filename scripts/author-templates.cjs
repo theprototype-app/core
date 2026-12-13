@@ -1332,6 +1332,25 @@ async function runAgentSteps(page, def) {
 				await new Promise((r) => setTimeout(r, 300));
 			}
 			const payload = s.sessions.buildSessionPayload(d.title);
+			// TEMP-01: THE FILE, as it will be written, whatever made its graphs (the def, agentSteps, a
+			// module's seed): every library instance has its module in the file's own nodeLibrary and
+			// every code node resolves, else nothing is written. An old value node that came from
+			// outside the def's graphs is reported (the def's own were converted above).
+			{
+				const fileNodes = Object.values(payload.graphs ?? {}).flatMap((g) => g?.nodes ?? []);
+				const isModule = (n) => n.type === 'script' && (n.data?.use || /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*export\s+default\s+node\s*\(/.test(n.data?.code ?? ''));
+				const OLD_VALUE = ['math', 'compare', 'gate', 'select', 'maprange', 'random'];
+				const old = fileNodes.filter((n) => OLD_VALUE.includes(n.type));
+				if (old.length) console.log('[library] ' + d.slug + ': WARN ' + old.length + ' old value node(s) in the file came from outside the def (' + old.slice(0, 5).map((n) => n.type + ' ' + n.id).join(', ') + ')');
+				if (fileNodes.some(isModule)) {
+					const cn = await s.nodeLibrary.ensureCodeNodes();
+					for (const n of fileNodes.filter(isModule)) {
+						if (n.data.use && !Object.hasOwn(payload.nodeLibrary ?? {}, n.data.use)) throw new Error(d.slug + ': node ' + n.id + ' pins ' + n.data.use + ', which the file does not embed');
+						const r = cn.resolveCodeNode(n.data);
+						if (!r?.ok) throw new Error(d.slug + ': node ' + n.id + ' does not run: ' + (r?.reason || 'not resolved'));
+					}
+				}
+			}
 			// 28-G: a def with music exports WITH assets — the track rides the .tpscene
 			// (sceneAssetList lists the music hash and the Sound node's, one blob for both)
 			const bytes = await s.sessions.exportSessionZip(payload, { assets: !!music || sounds.length > 0, packs: false, flow: true });

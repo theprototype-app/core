@@ -162,7 +162,9 @@ h.run(async () => {
 	await h.eventually(() => digest(C.page), (d) => d === dA, '5. the loaded scene has the same digest', 30000);
 	await h.eventually(() => values(C.page), (v) => agree(v, false), '5. eight pairs agree exactly after the reload', 30000);
 	h.check((await values(C.page))['i-rnd'] === rndA, '5. std/random reads the same number after the reload: ' + rndA);
-	h.check(JSON.stringify(await nativeIds(C.page)) === JSON.stringify(INSTANCES), '5. evaluated natively again');
+	// CONV-01: the load made the eight built-ins instances too, so every pair is native on C
+	const allNative = [...INSTANCES, ...PAIRS.map((p) => 'b-' + p.key)].sort();
+	h.check(JSON.stringify(await nativeIds(C.page)) === JSON.stringify(allNative), '5. evaluated natively again, the converted built-ins as well (' + allNative.length + ')');
 
 	for (const [name, P] of [['A', A], ['B', B], ['C', C]]) h.check(h.pageErrors(P).length === 0, 'no page errors on ' + name + ': ' + h.pageErrors(P).slice(0, 2).join(' | '));
 	await h.finish(browser);

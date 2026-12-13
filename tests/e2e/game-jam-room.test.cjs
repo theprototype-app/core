@@ -221,7 +221,8 @@ h.run(async () => {
 	await h.eventually(
 		async () => (barsNow = await page.evaluate(() => {
 			let v; window.__tp.test.v1.flowValues.subscribe((x) => (v = x))();
-			return { bars: v['bars'], beat: v['tbeat'], start: v['startbeat'] };
+			const num = (r) => (r && typeof r === 'object' && r.__handles ? r.__default : r); // CONV-01: a converted math publishes a handle map
+			return { bars: num(v['bars']), beat: num(v['tbeat']), start: num(v['startbeat']) };
 		})),
 		(v) => v.start > 16, 'the count-in kept the beat it ended on (a replicated sample-and-hold)', 4000
 	);

@@ -103,7 +103,7 @@ export function registerNode(moduleId, moduleName, row) {
 	};
 
 	// the palette row. Tagged with its module: moduleRequirements() walks a graph's node types back to their owner
-	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(def.doc ? { note: def.doc } : {}), moduleId };
+	const item = { label: type, ...rest, defaults: { ...(def.params ?? {}) }, ...(Array.isArray(def.controls) ? { params: def.controls } : {}), ...(def.doc ? { doc: def.doc } : {}), moduleId };
 	// FORM-23: a row may carry `v` + `upgrade: {1: (node) => node, ...}`; nodes saved before run the steps once
 	const versioned = noteModuleVersion(type, type, row);
 	if (versioned) upgradeLiveNodes([type]);

@@ -82,12 +82,37 @@ const ROOMS = [
 ];
 const HINT_AFTER = 60;
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'escape',
 	name: "The Alchemist's Escape",
 	version: '2.0.0',
 	description: "The Alchemist's Escape: three rooms of drawers, keys, dials, levers and a crank to twist: find the gems and get out. Best time saved on this device.",
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'escapeinfo',
+				group: 'Escape',
+				label: 'Escape info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'room' },
+					controls: [{ key: 'read', kind: 'select', options: ['room', 'clock', 'inventory', 'gems', 'goal', 'result', 'best', 'menuBest'] }],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		/** @type {any} */ let gs = null;
@@ -513,25 +538,7 @@ export default {
 			return ' ';
 		};
 		let lastTime = 0;
-		api.registerValueNode(
-			'escapeinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
-		api.registerNodeGroup({
-			group: 'Escape',
-			items: [
-				{
-					type: 'escapeinfo',
-					label: 'Escape info',
-					defaults: { read: 'room' },
-					params: [{ key: 'read', kind: 'select', options: ['room', 'clock', 'inventory', 'gems', 'goal', 'result', 'best', 'menuBest'] }]
-				}
-			]
-		});
+		live.info = info;
 
 		const HELP = [
 			"You are locked in the alchemist's house. Three rooms, three gems, one way out.",

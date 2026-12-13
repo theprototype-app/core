@@ -195,6 +195,7 @@ export default {
 	name: 'Pong',
 	version: '1.0.0',
 	description: 'Two-player pong table: claim a paddle, spawner simulates the ball.',
+	sdk: 2,
 	/** @param {any} api */
 	register(api) {
 		apiRef = api;

@@ -32,6 +32,7 @@ export default {
 	version: '2.0.0',
 	description: 'The Mini Golf engine: the ball, putting with the mouse or a VR putter. The rules are the "Mini Golf rules" node on the Main graph.',
 
+	sdk: 2,
 	/** @param {any} api */
 	register(api) {
 		/** @type {any} */ let gs = null;

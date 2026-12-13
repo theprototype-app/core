@@ -9,6 +9,7 @@ import { objectsGroup } from '../../stores/sceneStore.js';
 import { graphOf } from '../../stores/flowStore';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const DIALOGUE_TOOL_NAMES = ['set_dialogue'];
 
@@ -176,63 +177,8 @@ export async function dialogueTool(name, args) {
 	return setDialogueTool(args);
 }
 
-const SET = {
-	type: 'object',
-	properties: {
-		name: { type: 'string' },
-		value: { type: ['number', 'string'] },
-		op: { type: 'string', enum: ['set', 'add', 'subtract', 'toggle'] }
-	},
-	description: 'a variable the choice changes'
-};
-
 export const DIALOGUE_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_dialogue',
-			description:
-				'Give an object a TALK (an NPC, a sign, a door that speaks): its lines show in a box at the bottom of the screen ' +
-				'(a world-locked panel in VR), ONLY for the player who walked up to it or clicked it (who: "everyone" shows each player their own copy). ' +
-				'lines = [{speaker?, text, choices?: [{text, set?: {name, value, op?}, goto?}], label?, goto?, set?}] — a missing speaker is the object\'s name; ' +
-				'a choice can set a game variable (scope "shared", or "player" = each player\'s own) and/or jump to the line with that label ("end" finishes). ' +
-				'Or script = the same as text: "Speaker: line", "> choice [set x = 1] -> label", "# label", "-> end". ' +
-				'start: "near" (default: within radius m) | "click" | "none" (wire your own trigger into the node). ' +
-				'The node pulses when the talk ends. Call with only object to read it; remove: true takes it away. A second call changes the same talk. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string', description: 'the uuid of the object that talks' },
-					lines: {
-						type: 'array',
-						items: {
-							type: 'object',
-							properties: {
-								speaker: { type: 'string' },
-								text: { type: 'string' },
-								label: { type: 'string', description: 'a name a choice or goto can jump to' },
-								choices: {
-									type: 'array',
-									items: { type: 'object', properties: { text: { type: 'string' }, set: SET, goto: { type: 'string' } } }
-								},
-								set: SET,
-								goto: { type: 'string', description: 'after this line, jump to the line with this label ("end" finishes)' },
-								portrait: { type: 'string', description: 'the speaker\'s picture: an image name or hash in the library' }
-							}
-						}
-					},
-					script: { type: 'string', description: 'the talk as script text (instead of lines)' },
-					start: { type: 'string', enum: STARTS },
-					radius: { type: 'number', description: 'm, for start "near" (default 2.5)' },
-					who: { type: 'string', enum: ['me', 'everyone'] },
-					scope: { type: 'string', enum: ['shared', 'player'], description: 'what a choice\'s set writes (default shared)' },
-					portraits: { type: 'object', description: '{speaker: image name or hash}' },
-					remove: { type: 'boolean' }
-				},
-				required: ['object']
-			}
-		}
-	}
+	aiTool('set_dialogue')
 ];
 
 export const DIALOGUE_PROMPT =

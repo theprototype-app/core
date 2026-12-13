@@ -37,6 +37,7 @@ import {
 	placementPoints
 } from './worldToolsCore.js';
 import { PARTICLE_PRESETS, PARTICLE_DEFAULTS, particlePreset } from '$lib/particlePresets';
+import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
 export const WORLD_TOOL_NAMES = ['search_assets', 'place_asset', 'prefab', 'create_particles', 'scatter', 'terrain', 'water', 'place_sound', 'set_music'];
@@ -1405,7 +1406,6 @@ export async function worldTool(name, args, createBase) {
 
 // ---------------------------------------------------------------- schemas
 
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
 const PATTERN_LIST = Object.entries(TEXTURE_PATTERNS)
 	.map(([k, v]) => k + ' (' + v + ')')
 	.join(', ');
@@ -1416,230 +1416,15 @@ export const PATTERN_SCHEMA = {
 };
 
 export const WORLD_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'search_assets',
-			description:
-				'Find assets to build with, by words and kind: models and prefabs to place, sounds, images, CC0 materials and HDRIs. Searches the shared library, the packs (models, and the sounds of the sound packs: pack:<name>/<file>), your prefabs and Poly Haven. Each result has an id, name, kind, source, licence, size when known, and how to use it. Read-only.',
-			parameters: {
-				type: 'object',
-				properties: {
-					query: { type: 'string', description: 'words, e.g. "pine tree", "wooden crate", "campfire crackle"; empty lists everything of the kinds' },
-					kinds: { type: 'array', items: { type: 'string', enum: [...ASSET_KINDS] }, description: 'default all' },
-					sources: { type: 'array', items: { type: 'string', enum: ['library', 'packs', 'prefabs', 'cc0'] }, description: 'default all' },
-					limit: { type: 'integer', minimum: 1, maximum: MAX_RESULTS, description: 'default 12' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'place_asset',
-			description:
-				'Place a model or prefab found with search_assets, the way dragging it from the Asset Browser does (replicated, one undo step). count + spacing make a row; yaw turns it. Returns the new uuids. A model by URL goes through import_model instead.',
-			parameters: {
-				type: 'object',
-				properties: {
-					asset: { type: 'string', description: 'an id from search_assets: lib:<hash>, pack:<pack>/<item> or prefab:<id>' },
-					position: { ...V3, description: 'world metres; the model stands on this point' },
-					yaw: { type: 'number', description: 'radians about the up axis' },
-					scale: { type: 'number', description: 'a size factor (1 = as authored)' },
-					count: { type: 'integer', minimum: 1, maximum: MAX_PLACE, description: 'copies in a row (default 1)' },
-					spacing: { type: 'number', description: 'metres between copies (default 2)' },
-					name: { type: 'string' }
-				},
-				required: ['asset']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'prefab',
-			description:
-				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; one rigged character keeps its rig, clips and pose. mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. ' +
-				'The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: "update" / "reset" = its copies in the scene follow, one undo step).',
-			parameters: {
-				type: 'object',
-				properties: {
-					mode: { type: 'string', enum: ['save', 'place', 'list', 'tags', 'move', 'rename', 'update'] },
-					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'save: the uuids to keep together; update: re-save the prefab from these' },
-					name: { type: 'string', description: 'save / rename: the prefab\'s name' },
-					prefab: { type: 'string', description: 'place / tags / move / rename / update: the prefab id (prefab:…) or its name' },
-					prefabs: { type: 'array', items: { type: 'string' }, description: 'move: several prefabs' },
-					tags: { type: 'array', items: { type: 'string' }, description: 'tags: the whole tag list' },
-					addTags: { type: 'array', items: { type: 'string' } },
-					removeTags: { type: 'array', items: { type: 'string' } },
-					folder: { type: 'string', description: 'move: the prefab folder "Kitchen/Chairs" ("" = top level)' },
-					instances: { type: 'string', enum: ['update', 'reset'], description: 'update: bring its copies in the scene along (reset drops their overrides)' },
-					position: V3,
-					yaw: { type: 'number' },
-					count: { type: 'integer', minimum: 1, maximum: MAX_PLACE },
-					spacing: { type: 'number' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'create_particles',
-			description:
-				'Particles by preset name: ' +
-				PARTICLE_PRESETS.map((p) => p.key).join(', ') +
-				'. Without object it places an invisible emitter (an empty group, nothing drawn but the particles) at position (rain and snow hang at cloud height over it); with object it attaches to that object (a torch, a campfire log). overrides tune any field (count, lifetime, speed, gravity, sizeStart, colorStart, colorEnd, opacity, …). remove: true takes them off. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					preset: { type: 'string', enum: PARTICLE_PRESETS.map((p) => p.key) },
-					object: { type: 'string', description: 'attach to this object (uuid) instead of placing an emitter' },
-					position: V3,
-					name: { type: 'string' },
-					overrides: { type: 'object', description: 'particle fields: ' + Object.keys(PARTICLE_DEFAULTS).join(', ') },
-					remove: { type: 'boolean' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'scatter',
-			description:
-				'Scatter many instances over a terrain or any mesh (a forest on hills, rocks on a beach, flowers on a slope): asset = a primitive (Box, Sphere, Cone, Cylinder, Capsule, Dodecahedron) or a model id from search_assets, or assets = up to 8 mixed evenly. density per m² (or count), scale range, rules {slope: [min°, max°], height: [min, max] m, layer: {i, min}} keep them where they belong. Cheap instancing, seeded (the same on every peer; seed picks another layout). avoid (or rules.avoid) = up to 16 places nothing lands on: an object uuid (its footprint: a path, a house, a portal), {uuid, radius} or {position, radius} (a clear circle, metres). All the assets of one call make ONE set (id names it). source = the uuid of an object you built: up to 200 REAL copies of it (editable, with its children, materials and behaviour) instead of instances — for one or a few copies in a row or mirrored, use duplicate. Returns the set id (or the copies\' uuids); remove: <set id> deletes a set. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					surface: { type: 'string', description: 'the terrain or mesh uuid' },
-					asset: { type: 'string' },
-					assets: { type: 'array', items: { type: 'string' }, maxItems: 8 },
-					density: { type: 'number', description: 'instances per square metre, 0.01-4 (default 0.2)' },
-					count: { type: 'integer', description: 'or an exact count, 1-8000' },
-					scale: { description: '[min, max] size factors (default [0.8, 1.2]) or one number' },
-					spacing: { type: 'number', description: 'minimum metres between instances' },
-					randomRotation: { type: 'boolean', description: 'default true' },
-					rules: { type: 'object', description: '{slope: [0, 25] degrees from flat, height: [min, max] metres, layer: {i: paint layer 0-3, min: 0-1}, avoid: the same list as avoid}' },
-					seed: { type: 'integer', description: 'the same seed puts them in the same spots; another seed, another layout' },
-					source: { type: 'string', description: 'the uuid of an object in the scene: scatter real copies of it (max 200) instead of asset' },
-					avoid: { type: 'array', maxItems: 16, items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { uuid: { type: 'string' }, position: V3, radius: { type: 'number' } } }] }, description: 'places to keep clear: an object uuid (its footprint), {uuid, radius} or {position, radius} (a circle, metres)' },
-					id: { type: 'string', description: 'a name for the set (default from the first asset); remove takes it' },
-					tint: { type: 'number', description: '0-1 colour variation' },
-					sink: { type: 'number', description: 'metres pushed into the ground' },
-					collider: { type: 'string', enum: ['none', 'box', 'sphere', 'hull'], description: 'physics for the instances (default none)' },
-					remove: { type: 'string', description: 'a set id to delete instead' }
-				},
-				required: ['surface']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'terrain',
-			description:
-				'Make or change a terrain. Without uuid it makes one (size metres, at position); with uuid it changes that one. Shape by noise: height (the highest peak, metres — the answer says the peak it got), detail (0.005-0.6), octaves, ridged, warp, edges (flat|island|bowl: island sinks the rim below the water so it rises out of a sea — rim metres, default -2 on a new island; bowl raises the rim), seed; amplitude is the raw noise scale if you want it. Sculpt with ops [{op: raise|lower|smooth|flatten, at: [x, z] from the terrain\'s centre, radius, strength 0-1, height (metres, raise/lower), passes}] and paint with {op: "paint", at, radius, layer 0-3, strength}; a flatten answers pad {y (world height of the flat ground), radius, at} to build on. layers: up to 4 {color, texture (a library hash or a pattern name like grass, sand, stone), tiling} — layer 0 covers the ground until you paint the others; paintBy: "height" paints them for you, layer 0 in the low ground up to the last on the peaks. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					uuid: { type: 'string' },
-					name: { type: 'string' },
-					position: V3,
-					size: { type: 'number', minimum: 1, maximum: 200 },
-					height: { type: 'number', minimum: 0, maximum: 100, description: 'the highest peak, metres' },
-					amplitude: { type: 'number', minimum: 0, maximum: 40, description: 'the raw noise scale (height sets it for you)' },
-					paintBy: { type: 'string', enum: ['height'], description: 'paint the layers by height: layer 0 low, the last layer on the peaks' },
-					detail: { type: 'number' },
-					octaves: { type: 'integer', minimum: 1, maximum: 6 },
-					ridged: { type: 'boolean' },
-					warp: { type: 'number' },
-					edges: { type: 'string', enum: ['flat', 'island', 'bowl'] },
-					rim: { type: 'number', maximum: 0, minimum: -20, description: 'island only: how far the edge sinks (metres, default -2 on a new island)' },
-					seed: { type: 'integer' },
-					ops: { type: 'array', maxItems: 64, items: { type: 'object' } },
-					layers: { type: 'array', maxItems: 4, items: { type: 'object', properties: { color: { type: 'string' }, texture: { type: 'string' }, pattern: PATTERN_SCHEMA, tiling: { type: 'number' } } } },
-					force: { type: 'boolean', description: 'reshape even though it was hand-sculpted (the sculpting is lost)' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'water',
-			description:
-				'Water: without uuid it makes a body of water — kind tank, pool, round, lake or ocean, size [w, h, d] (round: [diameter, depth, diameter]), at position (its bottom centre). With uuid it changes one (or makes an object water with a preset). preset: pool, aquarium, ocean, lake, river, lava, swamp, toxic, ice. level 0-1 (how full; 1 = to the top), color (tints the whole body, shallow to deep), look {shallowColor, deepColor, clarity, foam, …}, waves {count, amplitude, wavelength, speed, direction}, flow. Things float in it in Play. remove: true makes it a plain object again. The answer gives surface (world height of the still water) and waves {height} (how far they rise and fall), and warns when a terrain lies inside that band. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					uuid: { type: 'string' },
-					kind: { type: 'string', enum: Object.keys(WATER_SHAPES) },
-					preset: { type: 'string' },
-					size: { type: 'array', items: { type: 'number' } },
-					position: V3,
-					name: { type: 'string' },
-					level: { type: 'number' },
-					color: { type: 'string' },
-					look: { type: 'object' },
-					waves: { type: 'object' },
-					flow: { type: 'object' },
-					remove: { type: 'boolean' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'place_sound',
-			description:
-				'A sound in the world: asset = a sound from search_assets kinds ["sound"] — a library hash / lib: id, or a pack sound pack:<name>/<file> (copied into the library on first use) — or an https URL of a sound file (it is checked and added to the library first). A sound you made or fetched yourself goes through assets upload (base64 bytes → a hash), so a site without CORS does not matter. Positional: heard near position (or on object), radius metres. Without on it loops all the time (a campfire crackle, a river); on: click | enter | exit | grab | hit plays it once when that happens on the object. One undo step for the file\'s node and its wiring.',
-			parameters: {
-				type: 'object',
-				properties: {
-					asset: { type: 'string', description: 'lib:<hash>, a library hash, pack:<name>/<file>, or https://…' },
-					object: { type: 'string', description: 'put the sound on this object (uuid) instead of at position' },
-					position: V3,
-					name: { type: 'string' },
-					volume: { type: 'number', minimum: 0, maximum: 1 },
-					radius: { type: 'number' },
-					loop: { type: 'boolean' },
-					on: { type: 'string', enum: Object.keys(SOUND_TRIGGERS) },
-					trim: {
-						type: ['object', 'null'],
-						description:
-							'how this scene plays the file, without changing it: start / end (seconds into the file; end 0 = its end), fadeIn / fadeOut (seconds), normalize (true = the loudest moment at -1 dB). Every player of this file in the scene uses it (sound nodes, timeline clips, the music, videos). null = the original. Its own undo step.',
-						properties: { start: { type: 'number' }, end: { type: 'number' }, fadeIn: { type: 'number' }, fadeOut: { type: 'number' }, normalize: { type: 'boolean' } }
-					}
-				},
-				required: ['asset']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_music',
-			description:
-				'The scene\'s background music, heard by everyone in sync: asset = a library sound (hash / lib:), a pack sound pack:<name>/<file>, an https URL, or the hash assets upload gave you for your own music (null clears it), volume 0-1, play / stop. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					asset: { type: ['string', 'null'] },
-					volume: { type: 'number', minimum: 0, maximum: 1 },
-					play: { type: 'boolean' },
-					stop: { type: 'boolean' },
-					trim: {
-						type: ['object', 'null'],
-						description:
-							'how this scene plays the file, without changing it: start / end (seconds into the file; end 0 = its end), fadeIn / fadeOut (seconds), normalize (true = the loudest moment at -1 dB). Every player of this file in the scene uses it (sound nodes, timeline clips, the music, videos). null = the original. Its own undo step.',
-						properties: { start: { type: 'number' }, end: { type: 'number' }, fadeIn: { type: 'number' }, fadeOut: { type: 'number' }, normalize: { type: 'boolean' } }
-					}
-				}
-			}
-		}
-	}
+	aiTool('search_assets'),
+	aiTool('place_asset'),
+	aiTool('prefab'),
+	aiTool('create_particles'),
+	aiTool('scatter'),
+	aiTool('terrain'),
+	aiTool('water'),
+	aiTool('place_sound'),
+	aiTool('set_music')
 ];
 
 export const WORLD_PROMPT =

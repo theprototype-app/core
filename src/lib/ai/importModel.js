@@ -26,6 +26,7 @@ import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/histo
 import { APP_VERSION } from '$lib/version.js';
 
 import { inspectGlb, MAX_IMPORT_BYTES } from './importModelCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 export { inspectGlb, MAX_IMPORT_BYTES };
 
 /** base64 (with or without a data: prefix) → bytes @param {string} s */
@@ -207,27 +208,4 @@ export async function importModelTool(args = {}) {
 }
 
 /** the OpenAI-format schema (agents only: tpAgent offers it; a small local model is not handed base64) */
-export const IMPORT_MODEL_TOOL = {
-	type: 'function',
-	function: {
-		name: 'import_model',
-		description:
-			'Import a self-contained GLB (binary glTF 2.0, everything embedded, ≤ 25 MB) into the scene through the app\'s own import pipeline (auto-optimize, LOD, budget check). Named nodes are kept as a hierarchy and returned with uuids. One undo step; syncs to every peer; provenance is recorded. Use for models built outside the app (e.g. an img2threejs rebuild exported with named pivots). Materials: standard PBR only — custom shaders do not survive glTF.',
-		parameters: {
-			type: 'object',
-			properties: {
-				path: { type: 'string', description: 'a local .glb path on the agent\'s machine (the bridge reads it)' },
-				data: { type: 'string', description: 'the GLB as base64 (alternative to path/url)' },
-				url: { type: 'string', description: 'an http(s) URL of a .glb (the host may block other origins)' },
-				name: { type: 'string' },
-				position: { type: 'array', items: { type: 'number' }, description: '[x,y,z] metres (local to parent when given)' },
-				rotation: { type: 'array', items: { type: 'number' }, description: '[x,y,z] degrees, XYZ order' },
-				scale: { description: 'a number or [x,y,z]' },
-				parent: { type: 'string', description: 'uuid (or exact name) of the object to parent under' },
-				source: { type: 'string', description: 'where the model came from, e.g. "img2threejs from photo campfire.jpg"' },
-				licence: { type: 'string', description: 'its licence, e.g. CC0, CC-BY-4.0, "own work"' },
-				prompt: { type: 'string', description: 'the request it was made for' }
-			}
-		}
-	}
-};
+export const IMPORT_MODEL_TOOL = aiTool('import_model');

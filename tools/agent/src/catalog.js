@@ -12,6 +12,7 @@ import { helpCall, sayToolNames, withAnswerFields, resolveFamilyCall, audienceOf
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, ASKED_FIRST, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
+import { TOOL_ANNOTATIONS, GUIDANCE, CONNECTOR_STANDALONE, HELPED, BRIDGE_ONLY_FIELDS, LEAN_FIELDS } from './catalogTables.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 // 2.0 AGEN-41: the call resolver and the name rewrite live in connectorCalls.js (import-free, so another runtime can
@@ -29,145 +30,7 @@ export const CATALOG_FORMAT = 2;
  * what a call does, not whether it can be taken back. A tool missing here is treated as a destructive
  * edit (fail closed) with a title made from its name.
  */
-export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?: true, destructive?: boolean, openWorld?: true}>} */ ({
-	list_scene: { title: 'Read the scene', read: true },
-	describe_node_types: { title: 'Look up flow node types', read: true },
-	what_can_you_do: { title: 'What can you do here', read: true },
-	status: { title: 'Session status', read: true },
-	screenshot: { title: 'Take a picture of the scene', read: true },
-	wait_for_edit: { title: 'Wait for someone to edit', read: true },
-	pending_offers: { title: 'List questions the app is asking', read: true },
-	create_objects: { title: 'Add objects', destructive: false },
-	create_flow_nodes: { title: 'Add and wire flow nodes', destructive: false },
-	create_behaviour: { title: 'Write game logic as code (a behaviour)', destructive: false },
-	create_joints: { title: 'Add physics joints', destructive: false },
-	group_objects: { title: 'Group objects', destructive: false },
-	generate_mesh: { title: 'Generate a 3D model', destructive: false, openWorld: true },
-	save_scene: { title: 'Save the scene', destructive: false },
-	import_model: { title: 'Import a 3D model', destructive: false },
-	import_file: { title: 'Import a file', destructive: false },
-	import_shape: { title: 'Import a model file (glTF / GLB / OBJ)', destructive: false, openWorld: true },
-	upload_asset: { title: 'Upload a sound or an HDR sky', destructive: false },
-	update_objects: { title: 'Change objects', destructive: true },
-	update_flow_nodes: { title: 'Change or remove flow nodes', destructive: true },
-	edit_behaviour: { title: 'Edit a code behaviour', destructive: true },
-	set_physics: { title: 'Set physics', destructive: true },
-	control_simulation: { title: 'Run or stop the simulation', destructive: true },
-	delete_objects: { title: 'Delete objects', destructive: true },
-	clear_scene: { title: 'Clear the scene', destructive: true },
-	create_lathe: { title: 'Make a lathed shape', destructive: false },
-	create_text: { title: 'Add 3D text', destructive: false, openWorld: true },
-	list_fonts: { title: 'List fonts for 3D text', read: true },
-	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
-	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
-	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
-	edit_reference: { title: 'Place, scale or level a reference image', destructive: false }, // 110 reference-trace
-	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
-	deform_shape: { title: 'Deform a shape with a lattice', destructive: false }, // 111 deform
-	shape_form: { title: 'Named forms of a deformed object', destructive: false }, // 111 deform
-	create_tube: { title: 'Make a tube along a path', destructive: false },
-	extrude_shape: { title: 'Extrude an outline', destructive: false },
-	create_mesh: { title: 'Make a mesh from data', destructive: false },
-	set_geometry: { title: 'Reshape objects', destructive: true },
-	edit_mesh: { title: 'Edit a mesh', destructive: true },
-	simplify_mesh: { title: 'Simplify a mesh', destructive: true }, // 102 M1
-	create_bones: { title: 'Give a built object bones', destructive: true }, // 96 R1
-	set_material: { title: 'Change materials and textures', destructive: true, openWorld: true },
-	list_materials: { title: 'Read materials', read: true },
-	get_material: { title: 'Read one material', read: true },
-	create_shader: { title: 'Give objects a shader', destructive: true },
-	edit_shader: { title: 'Edit a shader', destructive: true },
-	assign_shader: { title: 'Copy or remove a shader', destructive: true },
-	describe_shader_nodes: { title: 'Look up shader node types', read: true },
-	preview_shader: { title: 'See a shader on a sample sphere', destructive: false }, // 108 M2
-	shader_code: { title: 'Write your own GLSL for a shader', destructive: true },
-	shader_glsl: { title: 'Read the GLSL a shader compiles to', read: true },
-	set_post: { title: 'Change the post effects', destructive: true },
-	get_post: { title: 'Read the post effects', read: true },
-	create_post_graph: { title: 'Add a custom post effect', destructive: false },
-	uv_unwrap: { title: 'Unwrap UVs', destructive: true },
-	set_uv: { title: 'Set texture tiling or face mapping', destructive: true },
-	uv_islands: { title: 'Read UV islands and overlap', read: true }, // 108 V1
-	transform_uv: { title: 'Move, turn, scale or flip a texture mapping', destructive: true }, // 108 V1
-	undo_last: { title: 'Undo your last change', destructive: true },
-	set_pivot: { title: 'Set the point an object turns about', destructive: true },
-	create_pivot: { title: 'Make a pivot group', destructive: false },
-	add_image: { title: 'Add an image to the library', destructive: false, openWorld: true },
-	install_modules: { title: 'Install modules', destructive: false, openWorld: true },
-	accept_offer: { title: 'Answer a question the app asks', destructive: true },
-	connect: { title: 'Join a session', destructive: false, openWorld: true },
-	// 86-fix N2: the connector's join — the person confirms in the tab; joining may replace what the tab shows
-	join_session: { title: 'Join a session (asks the person)', destructive: true, openWorld: true },
-	where_are_users: { title: 'Where the people are', read: true },
-	// 85-scene (85b)
-	create_hud: { title: 'Add a HUD', destructive: false },
-	edit_hud: { title: 'Change the HUD', destructive: true },
-	list_hud: { title: 'Read the HUD', read: true },
-	hud_panel: { title: 'Add a HUD panel', destructive: false },
-	set_sky: { title: 'Change the sky and fog', destructive: true },
-	set_light: { title: 'Change the scene light', destructive: true },
-	// mcp-diorama2: this device's quality preset, asked of the person on their own screen
-	set_quality: { title: 'Ask for higher quality on this device', destructive: true },
-	get_environment: { title: 'Read the sky and light', read: true },
-	place_spawn: { title: 'Set where Play starts', destructive: true },
-	set_play_camera: { title: 'Set the play camera and opening view', destructive: true },
-	// 61-nav G10: game_setup {npc}
-	set_npc: { title: 'Make an object an enemy', destructive: true },
-	// 92-dialogue GC6: game_setup {dialogue}
-	set_dialogue: { title: 'Give an object a talk', destructive: true },
-	// 85b 85-world
-	search_assets: { title: 'Find assets', read: true, openWorld: true },
-	place_asset: { title: 'Place an asset', destructive: false, openWorld: true },
-	prefab: { title: 'Save or place a prefab', destructive: false },
-	create_particles: { title: 'Add particles', destructive: true },
-	scatter: { title: 'Scatter over a surface', destructive: true },
-	terrain: { title: 'Make or shape terrain', destructive: true },
-	water: { title: 'Add or change water', destructive: true },
-	place_sound: { title: 'Place a sound', destructive: false, openWorld: true },
-	set_music: { title: 'Set the background music', destructive: true, openWorld: true },
-	update_mesh: { title: 'Change a mesh made from data', destructive: true },
-	duplicate: { title: 'Copy or mirror an object', destructive: false },
-	// 85b R1-R4
-	inspect_runtime: { title: 'See what the game is doing', read: true },
-	validate_scene: { title: 'Check the game for problems', read: true },
-	logs: { title: 'Read the recent log', read: true },
-	playtest: { title: 'Play the game as a test player', destructive: false },
-	// 98 P2
-	take_photo: { title: 'Take a path-traced photo of the view', destructive: false },
-	// 104 B1
-	probe: { title: 'Read the ground and water under a point', read: true },
-	// 104 C1-C3: the person's own Explorer, interface and scenes (a person's tab only)
-	files: { title: "Work with the person's files", destructive: true },
-	show: { title: "Show the person something on their screen", destructive: false },
-	scene: { title: "Open the person's scenes", destructive: true },
-	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
-	ui_state: { title: "Read what the person's screen shows", read: true },
-	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
-	// 108 U1 (108-grants-read): the controls in the person's open panels, and a ring round one (connector: run {tree, point})
-	ui_tree: { title: "Read the controls in the person's open panels", read: true },
-	point_at: { title: "Ring one control on the person's screen", destructive: false },
-	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
-	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true },
-	// 107b-timeline (roadmap 107 T1): the connector's timeline {action}
-	list_sequences: { title: 'Read the sequences', read: true },
-	create_sequence: { title: 'Make a sequence (cutscene)', destructive: false },
-	edit_sequence: { title: 'Change or delete a sequence', destructive: true },
-	list_clips: { title: "Read an object's clips or a clip file", read: true },
-	play_clip: { title: 'Play or stop a clip', destructive: true },
-	key_object: { title: 'Animate an object with keys', destructive: true },
-	edit_clip: { title: 'Put on, trim, join or re-key clip files', destructive: true },
-	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false },
-	// 107b-nodes (N1): the connector's run {debug} and hud {select}, both on the person's own screen
-	flow_debug: { title: "Use the person's node Debugger", destructive: false },
-	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false },
-	// 107b-play (roadmap 107 P1): the connector's run {play, press}
-	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
-	press_game: { title: 'Press a game button as a player', destructive: true },
-	// 107b-perf (roadmap 107 R1): the connector's run {record}
-	perf_recording: { title: "Record and read this device's performance", destructive: false },
-	// 108 A1: the connector's run {assistant} (it runs on the person's own AI provider: open world)
-	assistant_task: { title: "Give a task to the person's Assistant", destructive: true, openWorld: true }
-});
+export { TOOL_ANNOTATIONS };
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
 const titleOf = (name) => (name.charAt(0).toUpperCase() + name.slice(1)).replace(/_/g, ' ');
@@ -198,48 +61,7 @@ const EDITS = 'EDITS';
  * 107 T0: `standing` = a line that holds for the whole conversation; the connector's instructions are those lines only.
  * @type {{line: string, on: (string|'EDITS')[], when?: string, standing?: true}[]}
  */
-export const GUIDANCE = [
-	{
-		line: 'You are building in the person\'s own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.',
-		on: ['status', 'what_can_you_do'],
-		standing: true
-	},
-	{
-		line: 'This may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words ("Added three trees by the fire"). Never read out uuids, lists of numbers or JSON.',
-		on: ['status', 'what_can_you_do'],
-		standing: true
-	},
-	{
-		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.',
-		on: ['status', 'list_scene'],
-		standing: true
-	},
-	{ line: 'Call status first: it says whether you may edit (a viewer can only look).', on: ['status'], standing: true },
-	{ line: 'When the person says "undo that" or "take that back", call undo_last; if it refuses, say who changed what.', on: ['undo_last'], standing: true },
-	{
-		line: 'You act as this person in their own tab: status "you" is them (their peer id, name and role); the other users are everyone else.',
-		on: ['status', 'where_are_users'],
-		when: 'join_session',
-		standing: true
-	},
-	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'update_objects'] },
-	{
-		line: 'For "in front of me", call where_are_users and build at the spots it gives, facing the person (face_user: true). For "here" or "this", build at the person\'s latest ping: at: {ping: "latest"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.',
-		on: ['where_are_users']
-	},
-	{ line: 'For "give me a flashlight" or another prop, make the object, then attach_to_user to the person who asked.', on: ['attach_to_user'] },
-	{
-		line: 'Motion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.',
-		on: ['create_flow_nodes', 'describe_node_types'],
-		when: 'describe_node_types'
-	},
-	{ line: 'Motion and interaction are flow nodes (create_flow_nodes).', on: ['create_flow_nodes'], when: '!describe_node_types' },
-	// 110 (listing-diet): data first. The line "Take a screenshot after each change to check your work." sat on EVERY edit
-	// tool (102 of 129 descriptions, 36 of the connector's) and taught a picture per edit; the scout's probes took 23 shots
-	// in 133 calls and a data answer covered 19 of them. It is said ONCE now, on the tool it is about.
-	{ line: 'Check an edit by its answer\'s `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
-	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
-];
+export { GUIDANCE };
 
 /** @param {{line: string, on: string[], when?: string, standing?: true}} g @param {Set<string>} has */
 function applies(g, has) {
@@ -454,41 +276,7 @@ export const CONNECTOR_FAMILIES = committedTable();
 
 /** Connector tools that are not in a family: the 22 published ones + undo_last (1.56). A tool in none of these,
  * no family and not left out on purpose fails the generator: a new connector name needs an owner row. */
-export const CONNECTOR_STANDALONE = Object.freeze([
-	'list_scene',
-	'create_objects',
-	'update_objects',
-	'delete_objects',
-	'group_objects',
-	'clear_scene',
-	'animate_parts',
-	'create_flow_nodes',
-	'update_flow_nodes',
-	'describe_node_types',
-	'create_behaviour',
-	'edit_behaviour',
-	'set_physics',
-	'create_joints',
-	'control_simulation',
-	'what_can_you_do',
-	'save_scene',
-	'status',
-	'screenshot',
-	'wait_for_edit',
-	'join_session',
-	'where_are_users',
-	'undo_last',
-	// 104 B1 (roadmap 104 row B1, owner-approved name): the ground / water / ray read
-	'probe',
-	// 104 C1-C3 (roadmap 104, owner rows C1-C3; the 85 budget table's slots for files / show and scene)
-	'files',
-	'show',
-	'scene',
-	// 107b K1 (roadmap 107 part 2 row K1, owner 29 Nov: rig motion by tool): constraints on objects, parts and bones
-	'rig',
-	// left out by the Worker's own policy (generate_mesh), kept listed so the Worker's EXCLUDED_TOOLS stays the scope call
-	'generate_mesh'
-]);
+export { CONNECTOR_STANDALONE };
 
 /** fine tool → `family {action}` wording, for text the connector's model reads @param {FamilyTable} [table] @returns {Map<string, string>} */
 export function familyNames(table = CONNECTOR_FAMILIES) {
@@ -521,7 +309,7 @@ export function connectorView(plain, excluded, table = CONNECTOR_FAMILIES, texts
 	for (const [family, f] of Object.entries(table)) for (const tool of [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]) familyOf.set(tool, family);
 	const stray = plain.map((t) => t.name).filter((n) => !CONNECTOR_STANDALONE.includes(n) && !familyOf.has(n) && !excluded.includes(n));
 	if (stray.length)
-		throw new Error('tools with no place in the connector (src/lib/agent/toolFamilies.js FAMILY_ACTIONS, tools/agent/src/catalog.js CONNECTOR_STANDALONE, or its audience in src/lib/agent/toolMarks.js): ' + stray.join(', '));
+		throw new Error('tools with no place in the connector (in core src/lib/agent/catalog: an action of a family, `standalone: true`, or an audience): ' + stray.join(', '));
 	/** @type {any[]} */
 	const list = [];
 	/** @type {Record<string, Record<string, string>>} */
@@ -607,7 +395,7 @@ export function withConsent(full, listed) {
 export const CONSENT_TOOLS = Object.freeze(['scene']);
 
 /** the dispatcher's own tools whose long text the app keeps a copy of (src/lib/connector/bridgeHelp.js), so they may be listed short */
-export const HELPED = Object.freeze(['status', 'screenshot', 'where_are_users']);
+export { HELPED };
 
 /** the other tools the tab's dispatcher answers itself (wait_for_edit, join_session …): the tab has no other text of
  * them to hand back, so their listing stays whole */
@@ -615,7 +403,7 @@ const WHOLE = new Set([...BRIDGE_TOOL_NAMES, ...connectorOnlyTools().map((t) => 
 
 /** 113: fields only an agent of its own (the bridge) serves: the AI in a person's tab IS that person, so it has no
  * label, task line or model of its own to set */
-export const BRIDGE_ONLY_FIELDS = Object.freeze({ status: ['name', 'task', 'model'] });
+export { BRIDGE_ONLY_FIELDS };
 
 /** @template {{name: string, inputSchema: any}} T @param {T} t @returns {T} */
 function withoutBridgeFields(t) {
@@ -628,11 +416,7 @@ function withoutBridgeFields(t) {
 /** build-one-call: fields a standalone tool LISTS as their bare kind only (an array, an object, an enum); the item shapes
  * are other tools' listed shapes (rig set's constraints, animate_parts' fields) and the brief says so; the full schema
  * is what_can_you_do {tool} */
-export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({
-	create_objects: ['groups', 'rig', 'clip', 'onError'],
-	// 2.0 connector-trim: the fields of show's rarer actions (publish, preference, layout, code, guide_marks) by name and type
-	show: ['title', 'summary', 'tags', 'bundle', 'set', 'press', 'moves', 'filter', 'marks', 'clear_after_s']
-});
+export { LEAN_FIELDS };
 
 /** @param {string} name @param {any} schema */
 function leanFields(name, schema) {

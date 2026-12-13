@@ -64,6 +64,12 @@
 - Setup status: [Tools & connections](https://docs.theprototype.app/tools-and-connections/); an agent reads
   what is missing from `status().missingTools`.
 
+Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
+
+<!-- catalog:names -->
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
+<!-- /catalog -->
+
 ## Key concepts
 
 - Everything replicates over the peer mesh: apply the change locally, then

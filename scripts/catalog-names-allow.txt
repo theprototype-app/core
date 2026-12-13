@@ -1,0 +1,5 @@
+# Words the name scan (npm run check:catalog-names) lets through: right, but not a name of the tool catalog.
+# One per line. Keep it short: a tool the app or the bridge answers belongs in src/lib/agent/catalog instead.
+wait_for_message   # the bridge's chat tools (tools/agent/src/chat.js) are not catalog entries yet
+get_thread
+image_url          # a message part of the OpenAI chat format

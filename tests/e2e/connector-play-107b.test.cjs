@@ -1,7 +1,7 @@
 // 107b P1 — PLAY AND TEST INPUT through a real connector tab (the fake relay), with a second person (B) in the session.
 //   1. the tab answers play_mode + press_game; a press outside Play is refused (the HUD is inert in the editor)
 //   2. play start asks first (kind play, its own question); This time: A is in Play FLAT (no XR), B is not: B only
-//      hears A's presence; Settings > Privacy lists it
+//      hears A's presence; This time is one call, so Settings > Privacy holds no row
 //   3. THE PROOF ROW: a HAND press of the Start button and a TOOL press of it fire the same nodes; the tool press asks
 //      first (kind press, its own question, the play grant does not cover it); B's trigger log has the press
 //   4. a shared slider set by press_game reaches B; a text field is refused; an element on another screen is refused
@@ -94,7 +94,7 @@ h.run(async () => {
 	await h.eventually(() => B.page.evaluate((id) => window.__tp.test.v1.gamePresence.playModeOf(id), aId), (m) => m === 'playing', 'B hears that A plays (presence)', 10000);
 	h.check((await locked(B)) !== true, 'B is NOT in Play: entering Play changed only A\'s tab');
 	const grants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
-	h.check(grants.some((g) => g.kind === 'play' && g.answer === 'this time' && /start and stop Play/.test(g.what)), `Settings > Privacy lists it (${short(grants)})`);
+	h.check(!grants.some((g) => g.kind === 'play'), `This time is that one call: Settings > Privacy holds no row for it (${short(grants)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. the proof row: a hand press and a tool press fire the same nodes ===');

@@ -530,7 +530,8 @@ export function createDispatcher(deps) {
 		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
 		const check = validateArgs(scene.get(tool), a);
 		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + '.' + wrongInputText(wrongInputHelp(tool, scene.get(tool), a))));
-		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, check.args)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
+		// the same rule as handle()'s: a photo-mode screenshot is not a read
+		if (scope !== 'edit' && ((tool === 'screenshot' && screenshotWrites(check.args)) || (!READ_TOOLS.has(tool) && !personToolReads(tool, check.args)))) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 		const r = plain(withCoerced(await execAnswer(tool, check.args, connection), check.coerced));
 		// a photo stays in the tab: the Assistant gets the facts, not the picture
 		if (r && typeof r === 'object' && typeof r.image_url === 'string') {

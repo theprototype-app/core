@@ -365,6 +365,61 @@ describe('screenshot() / leave()', () => {
 		const { agent } = createAgentCore(fakeApp({ screenshot: async () => { throw new Error('gl'); } }).deps);
 		expect(await agent.screenshot()).toBe(null);
 	});
+	it('photo mode is not a read: a viewer, an away host, a left-behind room and the owner gate refuse it; the plain frame is answered', async () => {
+		/** @type {any[]} */ const shots = [];
+		/** @type {any[]} */ const said = [];
+		/** @type {any} */ let away = null;
+		/** @type {any} */ let room = null;
+		/** @type {any} */ let held = null;
+		const app = fakeApp({
+			screenshot: async (/** @type {any} */ o) => (shots.push(o), 'data:image/png;base64,AAAA'),
+			shotAnswer: (/** @type {any} */ a) => said.push(a),
+			hostAway: () => away,
+			room: () => room,
+			gate: async (/** @type {string} */ name, /** @type {boolean} */ isEdit) => (said.push(['gate', name, isEdit]), held)
+		});
+		const { agent } = createAgentCore(app.deps);
+		// an editor: the photo, the saved photo and the film all reach the renderer, after the owner's gate
+		for (const o of [{ mode: 'photo' }, { mode: 'photo', save: true }, { video: { sequence: 's' } }]) expect(await agent.screenshot(o)).toMatch(/^data:/);
+		expect(shots.length).toBe(3);
+		expect(said).toEqual([['gate', 'screenshot', true], ['gate', 'screenshot', true], ['gate', 'screenshot', true]]);
+		shots.length = said.length = 0;
+		// a viewer: every photo-mode call is refused in the viewer's words and never runs; the plain frame is answered
+		app.state.role = 'viewer';
+		for (const o of [{ mode: 'photo' }, { mode: 'photo', save: true }, { video: { sequence: 's' } }, { video: null }]) expect(await agent.screenshot(o)).toBe(null);
+		expect(shots).toEqual([]);
+		const refusals = said.filter((a) => !Array.isArray(a));
+		expect(refusals.length).toBe(4);
+		expect(refusals[0]).toEqual({ error: viewerRefusal('e6f54'), refused: true, role: 'viewer' });
+		expect(await agent.screenshot({ view: 'top' })).toMatch(/^data:/);
+		expect(shots).toEqual([{ view: 'top' }]);
+		// the plain frame never asks the owner's gate
+		expect(said.filter((a) => Array.isArray(a)).length).toBe(4);
+		app.state.role = 'editor';
+		shots.length = said.length = 0;
+		// the host is away
+		away = { host: 'ff637aa', since: 1000, until: Date.now() + 600000, expired: false };
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[1]).toMatchObject({ refused: true, hostAway: { host: 'ff637aa' } });
+		away = null;
+		// not joined (the host's link is gone)
+		app.state.peers = [];
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[3]).toMatchObject({ refused: true, joined: false });
+		app.state.peers = [{ id: 'host1', name: 'Alex' }];
+		// the host moved to another scene
+		room = { withHost: false, hostScene: 'B', following: false };
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[5]).toMatchObject({ refused: true, withHost: false });
+		room = null;
+		// the owner's gate holds it (a viewer's request, a Stop)
+		held = { error: 'stopped', cancelled: true };
+		expect(await agent.screenshot({ mode: 'photo', save: true })).toBe(null);
+		expect(said[7]).toEqual(held);
+		expect(shots).toEqual([]);
+		held = null;
+		expect(await agent.screenshot({ mode: 'photo' })).toMatch(/^data:/);
+	});
 	it('leave() delegates', async () => {
 		const app = fakeApp();
 		await createAgentCore(app.deps).agent.leave();

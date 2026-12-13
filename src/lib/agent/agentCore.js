@@ -12,7 +12,7 @@
 //   · T10 — tools() is the assistant's own list with FULL JSON schemas, plus the agent-only tools.
 //   · the agent's own exec never wakes its own waitForEdit.
 
-import { TP_AGENT_VERSION, isPhotoShot } from './contract.js';
+import { TP_AGENT_VERSION, isPhotoShot, screenshotWrites } from './contract.js';
 import { takeProfileGap, NOT_IN_PROFILE } from './toolFamilies.js';
 import { listedTools } from './toolListing.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
@@ -149,6 +149,7 @@ export function toolName(tool) {
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
  * @property {(opts: any, call?: AgentCall) => Promise<string|null>} screenshot `call`: whose shot it is (110: a reference image's picture asks per app)
  * @property {() => any} [lastShot] what the last screenshot used
+ * @property {(answer: any) => void} [shotAnswer] leaves a shot's answer with no picture (a refusal) where lastShot is read
  * @property {() => Promise<void>} leave
  * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
  *   agent-only tools (run locally, never batched — they change no shared scene state)
@@ -292,6 +293,33 @@ export function createAgentCore(deps) {
 		});
 	}
 
+	/** the session's say on a call that is not a read: a viewer, a host who is away, not joined (null = it may run) */
+	function roleRefusal() {
+		if (!canEdit()) return { error: viewerRefusal(deps.peerId()), refused: true, role: 'viewer' };
+		const away = deps.hostAway?.() ?? null;
+		if (away) return { error: hostAwayRefusal(away), refused: true, hostAway: away };
+		// 55 (41's round 5): status().joined and what an edit does must agree — an edit while not joined
+		// either reaches nobody or reaches a session that thinks the agent is gone
+		if (!isJoined()) return { error: notJoinedRefusal(deps.host(), deps.waiting()), refused: true, joined: false };
+		return null;
+	}
+
+	/** ...and the room's: the host moved to another scene and this one stayed behind (null = it may run) */
+	function roomRefusal() {
+		const room = deps.room?.() ?? null;
+		return room && !room.withHost ? { error: leftBehindRefusal(room.hostScene, room.following), refused: true, withHost: false } : null;
+	}
+
+	/**
+	 * screenshot's photo mode is not a read (contract.screenshotWrites): it passes what run() asks of every call that
+	 * is not one, in the same order (the owner's gate, the role, the host, the room), as the old photo tool did.
+	 * @param {any} opts @returns {Promise<any>} the refusal, or null = it may run
+	 */
+	async function photoRefusal(opts) {
+		const held = await deps.gate?.('screenshot', true, opts);
+		return held || roleRefusal() || roomRefusal();
+	}
+
 	/** @param {string} name @param {any} args @param {AgentCall} [call] */
 	async function run(name, args, call) {
 		const real = resolved(name, args);
@@ -302,17 +330,11 @@ export function createAgentCore(deps) {
 		// behind this call moves on); the gate above may wait for a person and is not timed
 		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
 		if (extra[real]) return guard(() => extra[real].run(args ?? {}, call));
-		if (!READ_ONLY_TOOLS.has(real) && !canEdit()) return { error: viewerRefusal(deps.peerId()), refused: true, role: 'viewer' };
-		const away = deps.hostAway?.() ?? null;
-		if (!READ_ONLY_TOOLS.has(real) && away) return { error: hostAwayRefusal(away), refused: true, hostAway: away };
-		// 55 (41's round 5): status().joined and what an edit does must agree — an edit while not joined
-		// either reaches nobody or reaches a session that thinks the agent is gone
-		if (!READ_ONLY_TOOLS.has(real) && !isJoined())
-			return { error: notJoinedRefusal(deps.host(), deps.waiting()), refused: true, joined: false };
+		const no = READ_ONLY_TOOLS.has(real) ? null : roleRefusal();
+		if (no) return no;
 		await sceneArrived();
-		const room = deps.room?.() ?? null;
-		if (!READ_ONLY_TOOLS.has(real) && room && !room.withHost)
-			return { error: leftBehindRefusal(room.hostScene, room.following), refused: true, withHost: false };
+		const left = READ_ONLY_TOOLS.has(real) ? null : roomRefusal();
+		if (left) return left;
 		const readOnly = READ_ONLY_TOOLS.has(real);
 		// 85 R6: undo_last takes steps back and makes none, and an open batch would keep the line of the
 		// call just before it from settling (agentLogRecorder waits for "no batch open")
@@ -615,7 +637,14 @@ export function createAgentCore(deps) {
 		screenshot: (/** @type {any} */ opts = {}, /** @type {AgentCall | undefined} */ call = undefined) => {
 			// 2.0 (AGEN-15): a photo is not this headset's frame (a PC in the session renders it), so VR does not stop it
 			if (deps.inVR() && !isPhotoShot(opts)) return Promise.resolve(null);
-			return deps.screenshot(opts ?? {}, call).catch(() => null);
+			if (!screenshotWrites(opts)) return deps.screenshot(opts ?? {}, call).catch(() => null);
+			return photoRefusal(opts)
+				.then((no) => {
+					if (!no) return deps.screenshot(opts ?? {}, call);
+					deps.shotAnswer?.(no);
+					return null;
+				})
+				.catch(() => null);
 		},
 		lastShot: () => deps.lastShot?.() ?? null,
 		pendingOffers: () => offers.list(),

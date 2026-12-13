@@ -753,6 +753,7 @@ export function createTpAgent(extra = {}) {
 					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture, lastChange } : { uvPicture, references: gate.references, lastChange });
 				}))(opts),
 		lastShot: () => lastShot,
+		shotAnswer,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us
 			lastHost = '';

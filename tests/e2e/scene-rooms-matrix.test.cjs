@@ -238,7 +238,7 @@ h.run(async () => {
 		s.peerScenes.subscribe((x) => (map = x))();
 		return {
 			away: s.elsewhereThan(map, '', id, null),
-			content: s.canApplyByRoom(id, 'create'),
+			content: s.canApplyByRoom(id, 'object'), // protocol 2: a new object travels as `object`
 			replies: s.sameRoomOrUnknown(id),
 			presence: s.canApplyByRoom(id, 'atscene')
 		};

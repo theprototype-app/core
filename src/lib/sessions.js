@@ -925,7 +925,10 @@ export async function exportSessionZip(payload, opts = { assets: true, packs: fa
 	// it, because the requirement is DERIVED from the flow: keeping it would prompt
 	// for a module the exported file no longer uses.
 	if (opts.flow === false) {
-		payload = { ...payload, nodes: [], edges: [], graphs: {} };
+		// 2.0: top-level nodes / edges are never written (a payload read from an older file may still hold them)
+		payload = { ...payload, graphs: {} };
+		delete payload.nodes;
+		delete payload.edges;
 		delete payload.modules;
 	}
 	// 37 R15: a saved session's chat stays on this device — a file is for sharing

@@ -35,9 +35,10 @@ const inPage = (peer, body, arg) =>
 const read = (peer, store) => inPage(peer, `let v; s.${store}.subscribe((x) => (v = x))(); return v;`);
 const notes = (peer) => inPage(peer, 'let v = []; s.notifications.subscribe((x) => (v = x))(); return v.map((n) => String(n.text));');
 
-/** an incoming conn as peerjs hands it to the `connection` event */
+/** an incoming conn as peerjs hands it to the `connection` event. Protocol 2: every dial says proto 2 and its features (a dial
+ *  that does not is a 1.x tab and is refused before anything else is read), so "no metadata" here means "no jr, no result". */
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	const fake = { peer: arg.peer, metadata: { proto: 2, features: ['fc'], ...(arg.metadata ?? {}) }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	window.__lastFake = fake;
 	pc.peer.emit('connection', fake);
@@ -125,6 +126,7 @@ h.run(async () => {
 	await inPage(J, `
 		const fake = { peer: 'dddd1', open: true, handlers: {}, on(ev, fn) { this.handlers[ev] = fn; }, close() {}, send() {} };
 		pc.wireData(fake);
+		fake.handlers.data({ type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc'] }); // protocol 2: a link is held until it has said its protocol
 		fake.handlers.data({ type: 'joinresult', result: 'denied' });`);
 	const r5 = await read(J, 'connectionState.joinRefusal');
 	h.check(r5?.peerId === 'dddd1' && r5?.result === 'denied', `a joinresult message ends the request the same way (${JSON.stringify(r5)})`);

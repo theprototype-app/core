@@ -400,12 +400,14 @@ h.run(async () => {
 		`…and the private peer’s own edit does not reach the host (${await objectCount(A)} vs ${aHolds})`
 	);
 	const sent = await B.page.evaluate(() => window.__sentTypes ?? []);
+	// protocol 2: a made object's "added a box" note rides its `object` message (1.x sent a separate `info`), so the
+	// gesture itself puts nothing past the gate; the premise is that the spy is on the link at all (it saw its traffic)
 	h.check(
-		sent.includes('info'),
-		`premise: the spy sees the very same gesture put something on the wire (${JSON.stringify(sent)})`
+		sent.length > 0,
+		`premise: the spy is on the link to the host while the gesture runs (${JSON.stringify(sent)})`
 	);
 	h.check(
-		!sent.some((t) => ['create', 'object', 'move', 'loading', 'nodes'].includes(t)),
+		!sent.some((t) => ['object', 'group', 'info', 'move', 'loading', 'nodes'].includes(t)),
 		`THE SEND GATE: not one byte of scene CONTENT leaves a private peer (${JSON.stringify(sent)})`
 	);
 	// THE RECEIVE SIDE and the REPLY side, read as the predicates they are. The nine
@@ -416,7 +418,7 @@ h.run(async () => {
 	const gates = await A.page.evaluate((bid) => {
 		const s = window.__tp.test.v1.peerScenes;
 		return {
-			content: s.canApplyByRoom(bid, 'create'),
+			content: s.canApplyByRoom(bid, 'object'), // protocol 2: a new object travels as `object` (the `create` type is gone)
 			replies: s.sameRoomOrUnknown(bid),
 			presence: s.canApplyByRoom(bid, 'atscene'),
 			access: s.canApplyByRoom(bid, 'sceneaccess'),

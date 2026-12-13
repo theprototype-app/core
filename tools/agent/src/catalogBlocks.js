@@ -30,6 +30,8 @@ const table = (/** @type {string[]} */ head, /** @type {string[][]} */ rows) =>
 const view = (c) => c.connector?.tools ?? c.tools;
 /** family -> action -> the tool's own name @param {Catalog} c @returns {Record<string, Record<string, string>>} */
 const families = (c) => c.connector?.families ?? {};
+/** a family's ACTIONS: its batch key (create_shape's `shapes`, a list sent with no action) is not one (2.0 AGEN-18) @param {Catalog} c @param {string} f */
+const actionsOf = (c, f) => Object.keys(families(c)[f] ?? {}).filter((k) => k !== /** @type {any} */ (c.connector)?.batch?.[f]);
 
 /** the full tool behind `tool` or `family.action` @param {Catalog} c @param {string} ref */
 function fullTool(c, ref) {
@@ -56,7 +58,7 @@ const KINDS = {
 	tools: (c) =>
 		table(
 			['tool', 'what it is', 'actions'],
-			view(c).map((t) => [tick(t.name), cell(t.title ?? ''), Object.keys(families(c)[t.name] ?? {}).map(tick).join(', ')])
+			view(c).map((t) => [tick(t.name), cell(t.title ?? ''), actionsOf(c, t.name).map(tick).join(', ')])
 		),
 	// the same names on one line
 	names: (c) =>
@@ -66,7 +68,7 @@ const KINDS = {
 	families: (c) =>
 		table(
 			['family', 'actions'],
-			Object.entries(families(c)).map(([f, a]) => [tick(f), Object.keys(a).map(tick).join(', ')])
+			Object.keys(families(c)).map((f) => [tick(f), actionsOf(c, f).map(tick).join(', ')])
 		),
 	// the fields of one tool or one family action: `fields edit_shape.pivot`
 	fields: (c, ref) => {
@@ -205,7 +207,7 @@ export function scanNames(text, catalog, allow = []) {
 			else if (b === undefined && Object.hasOwn(renamed, a)) bad(a, 'renamed: now ' + renamed[a]);
 			else if (Object.hasOwn(known.families, a)) {
 				const act = b ?? /^\S+\s*\{\s*"?action"?\s*:\s*["']([a-z0-9_]+)["']/.exec(span)?.[1];
-				if (act !== undefined && !Object.hasOwn(known.families[a], act) && !ok.has(a + '.' + act)) bad(a + '.' + act, 'the family ' + a + ' has no action ' + act);
+				if (act !== undefined && (!Object.hasOwn(known.families[a], act) || /** @type {any} */ (catalog.connector)?.batch?.[a] === act) && !ok.has(a + '.' + act)) bad(a + '.' + act, 'the family ' + a + ' has no action ' + act);
 			} else if (b === undefined && span === a && SNAKE.test(a) && !known.tools.has(a) && !known.actions.has(a) && !known.fields.has(a)) bad(a, 'not a tool, action or field of the catalog');
 		}
 	});

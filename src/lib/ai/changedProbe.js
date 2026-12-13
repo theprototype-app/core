@@ -9,7 +9,7 @@
 // over SUM_MAX_VERTS vertices and every object past FULL_MAX use the cached bounding box and the geometry's version.
 // An object under a running animation is read at its AUTHORED pose (list_scene's rule), never the frame it shows.
 //
-// `undo_last {preview}` carries the same block for what it WOULD take back: the last calls' snapshots are kept
+// `history {action: "undo", preview: true}` carries the same block for what it WOULD take back: the last calls' snapshots are kept
 // (KEEP_CALLS per caller) and the preview answers the diff from now back to before them, with `preview: true`.
 
 import * as THREE from 'three';
@@ -45,7 +45,7 @@ const SUM_MAX_VERTS = 200000;
 const SUM_BUDGET = 1500000;
 /** strings read out of a call's arguments or answer */
 const STRINGS_MAX = 600;
-/** calls kept per caller for undo_last {preview} */
+/** calls kept per caller for history {preview} */
 const KEEP_CALLS = 32;
 
 /** @param {number} n */
@@ -200,7 +200,7 @@ export function beginChanged(name, args, opts, baseOf) {
 	const group = get(objectsGroup);
 	if (!group) return null;
 	// a preview or a list changes nothing: only the preview's own block is added, afterwards
-	if (name === 'undo_last' && (args?.preview === true || args?.history === true || args?.checkpoints === true)) return { name, quiet: true, caller: callerOf(opts) };
+	if (name === 'history' && (args?.preview === true || args?.action === 'list')) return { name, quiet: true, caller: callerOf(opts) };
 	// what a frame does anyway: an object deleted before it was ever drawn still has its true world matrix
 	group.updateMatrixWorld();
 	const { byUuid, byName } = sceneMaps(group);
@@ -214,7 +214,7 @@ export function beginChanged(name, args, opts, baseOf) {
 		if (o) targets.set(o.uuid, o);
 	}
 	// undo names nothing: what it can touch is what this caller's last calls touched
-	if (name === 'undo_last') for (const call of kept.get(callerOf(opts)) ?? []) for (const uuid of [...call.before.keys(), ...call.after.keys()]) if (byUuid.has(uuid)) targets.set(uuid, byUuid.get(uuid));
+	if (name === 'history') for (const call of kept.get(callerOf(opts)) ?? []) for (const uuid of [...call.before.keys(), ...call.after.keys()]) if (byUuid.has(uuid)) targets.set(uuid, byUuid.get(uuid));
 	/** @type {Map<string, any>} */
 	const before = new Map();
 	let n = 0;
@@ -242,7 +242,7 @@ const failed = (result) => !!result.error && !result.created && !result.updated;
  */
 export function endChanged(probe, args, result, baseOf) {
 	if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
-	if (probe.quiet) return probe.name === 'undo_last' && result.preview === true ? previewChanged(probe.caller, result) : result;
+	if (probe.quiet) return probe.name === 'history' && result.preview === true ? previewChanged(probe.caller, result) : result;
 	if (result.needsConfirm || result.alreadyApplied) return result;
 	const { group, byUuid: was, parents, before } = /** @type {any} */ (probe);
 	const { byUuid: now } = sceneMaps(group);
@@ -309,7 +309,7 @@ export function endChanged(probe, args, result, baseOf) {
 	const measured = changedFrom(then, after, { hints, otherwise });
 	if (failed(result) && !measured.objects.length) return result;
 	if (measured.objects.length) keep(probe.caller, probe.name, then, after, measured);
-	if (probe.name === 'undo_last' && Array.isArray(result.undone)) forget(probe.caller, result.undone.length);
+	if (probe.name === 'history' && Array.isArray(result.undone)) forget(probe.caller, result.undone.length);
 	const merged = mergeChanged(result.changed, measured);
 	if (args && /** @type {any} */ (args).verbose === true) return { ...result, changed: merged };
 	// fw-mcp-enhance M1: the short block by default; what the tool's own rows already name is not said twice
@@ -320,10 +320,10 @@ export function endChanged(probe, args, result, baseOf) {
 	return { ...result, changed: terseChanged(merged, own) };
 }
 
-/** remember a call's two sides (only the objects that changed) for undo_last {preview}
+/** remember a call's two sides (only the objects that changed) for history {preview}
  * @param {string} caller @param {string} tool @param {Map<string, any>} before @param {Map<string, any>} after @param {any} block */
 function keep(caller, tool, before, after, block) {
-	if (tool === 'undo_last') return;
+	if (tool === 'history') return;
 	const uuids = new Set(block.objects.map((/** @type {any} */ o) => o.uuid));
 	const pick = (/** @type {Map<string, any>} */ m) => new Map([...m].filter(([uuid]) => uuids.has(uuid)));
 	const list = kept.get(caller) ?? [];
@@ -336,7 +336,7 @@ function keep(caller, tool, before, after, block) {
 const COMPARE_MAX = 12;
 
 /**
- * 110 (110-data-eyes-2): screenshot {compare: "undo"} — the newest editing call any AI made in this tab that undo_last
+ * 110 (110-data-eyes-2): screenshot {compare: "undo"} — the newest editing call any AI made in this tab that history
  * would take back: its tool and, per object it changed, the world box before and after (null = not there).
  * @returns {{tool: string, at: number, objects: {uuid: string, name: string, before: any, after: any}[], more: number} | null}
  */
@@ -369,7 +369,7 @@ function forget(caller, count) {
 }
 
 /**
- * undo_last {preview}: what taking the listed calls back would change, from now to before them. Left out when the
+ * history {preview}: what taking the listed calls back would change, from now to before them. Left out when the
  * kept calls do not line up with the list (a call that changed no object has no kept sides).
  * @param {string} caller @param {any} result
  */

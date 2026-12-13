@@ -1,5 +1,5 @@
 // 2.0 AGEN-01, 02: the bridge's tool list views (compact, the default; full), the answers to unlisted and made-up tool names,
-// the where_are_users alias and the argument reading (src/toolProfile.js + src/mcpServer.js), over a real MCP client.
+// status {users: true} on an agent page and the argument reading (src/toolProfile.js + src/mcpServer.js), over a real MCP client.
 import { EventEmitter } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -150,14 +150,14 @@ check('a made-up name: one line with the real name', made.isError === true && bo
 const none = await dflt.call('fly_to_moon', {});
 check('a name with nothing close: the old answer', none.isError === true && /^unknown tool: fly_to_moon$/.test(body(none).error) && /status/.test(body(none).note));
 
-const wau = await dflt.call('where_are_users', {});
-check('where_are_users: answered from the status peers, not an error', !wau.isError && body(wau).people?.[0]?.name === 'Ana' && /status/.test(body(wau).note));
-check('where_are_users: not listed (no new listing text)', !dn.includes('where_are_users'));
+const wau = await dflt.call('status', { users: true });
+check('status {users: true}: on an agent page the people are its peers, with a note, not an error (2.0 AGEN-13)', !wau.isError && body(wau).session?.peers?.[0]?.name === 'Ana' && /in peers/.test(body(wau).usersNote) && body(await basic.call('status', {})).usersNote === undefined);
+check('where_are_users is no tool: not listed, and a call to it is an error', !dn.includes('where_are_users') && (await basic.call('where_are_users', {})).isError === true);
 const full = await open({ tools: 'full' });
 const fl = (await full.client.listTools()).tools;
 const fn = fl.map((t) => t.name);
 check('full: every tool listed on its own, no family', fn.includes('create_lathe') && fn.includes('screenshot') && !fn.includes('create_shape'));
-check('full: where_are_users not listed, still answered', !fn.includes('where_are_users') && !(await full.call('where_are_users', { pings: true })).isError);
+check('full: where_are_users not listed, status {users: true, pings: true} answered', !fn.includes('where_are_users') && !(await full.call('status', { users: true, pings: true })).isError);
 const fullBad = await full.call('create_lathe', {});
 check('full: a failing tool answers as before (no fields)', fullBad.isError === true && !('fields' in body(fullBad)));
 

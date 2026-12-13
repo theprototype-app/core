@@ -23,8 +23,8 @@ import { compactView, resolveFamilyCall, listedBridgeTools, listedCatalogTools, 
 import { announcePanels, machineName, readToolManifests } from './panels.js';
 import { parseProfile, nearestTool, fieldsOf, coerceArgs } from './toolProfile.js';
 
-/** what the local where_are_users answer is */
-export const WHERE_NOTE = 'the people in the session, as status lists them (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
+/** 2.0 AGEN-13: what status {users: true} says on an agent page of its own (no person's tab) */
+export const WHERE_NOTE = 'the people in the session are in peers (each one\'s selection and latest ping); where they stand and look comes with an AI app connected to a person\'s tab';
 
 export const PKG_VERSION = (() => {
 	try {
@@ -108,11 +108,14 @@ export function createBridgeServer(opts) {
 	let listed = [];
 	/** @type {Record<string, Record<string, string>>} */
 	let families = {};
+	/** @type {Record<string, string>} family -> its batch key (2.0 AGEN-18) */
+	let familyBatch = {};
 	const relist = () => {
 		if (!compact) return void (listed = hostTools);
 		const v = hostTools.length ? compactView(hostTools) : { tools: [], families: {} };
 		listed = v.tools.filter((t) => !reserved.includes(t.name));
 		families = v.families;
+		familyBatch = /** @type {any} */ (v).batch ?? {};
 	};
 	let wasJoined = false;
 	/** agent-connect-midtask: the engine whose guide the client already holds (it is sent once per session) */
@@ -367,7 +370,7 @@ export function createBridgeServer(opts) {
 				if (!r?.ok) return textResult(r, true);
 				return textResult({ ...(await statusInfo()), identity: r });
 			}
-			if (name === 'status') return textResult(await statusInfo());
+			if (name === 'status') return textResult({ ...(await statusInfo()), ...(a.users === true ? { usersNote: WHERE_NOTE } : {}) });
 			if (!engine) return textResult({ error: 'not connected — join first', note: 'call connect with the session link first' }, true);
 			if (name === 'screenshot' && reserved.includes('screenshot')) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
@@ -398,17 +401,11 @@ export function createBridgeServer(opts) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				return await chatCall(name, a, extra?.signal);
 			}
-			// where_are_users is the connector's (a person's tab); every local model guesses it. Here it
-			// answers with the session's own people list (status peers: name, selection, latest ping), unlisted.
-			if (name === 'where_are_users' && engineReady() && !hostTools.some((t) => t.name === name)) {
-				const st = /** @type {any} */ (await engine.status());
-				return textResult({ people: st?.peers ?? [], ...(st?.dataNote ? { dataNote: st.dataNote } : {}), note: WHERE_NOTE });
-			}
 			// the name the caller used: a failure of a tool its list did not show answers with the fields
 			const calledAs = name;
 			// local-tool-compact: a family call is the fine tool's call (the Worker's resolveCall, same words)
 			if (compact && families[name]) {
-				const r = /** @type {any} */ (resolveFamilyCall(families, name, a));
+				const r = /** @type {any} */ (resolveFamilyCall(families, name, a, familyBatch));
 				if (r.error) return textResult({ error: r.error }, true);
 				name = r.tool;
 				a = r.args;

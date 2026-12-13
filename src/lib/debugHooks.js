@@ -695,7 +695,7 @@ export const DEBUG_HOOKS = [
 	['exportStores', () => import('./export/exportStores.js')],
 	// 102b-embed: the embed settings (origins / events / values, pendingOrigins)
 	['embedSettings', () => import('./embedSettings.js')],
-	// 63-publish: the publish check's data door (save_scene, cloudApi.publishCheck)
+	// 63-publish: the publish check's data door (scene {action: "save"}, cloudApi.publishCheck)
 	['publishCheckData', () => import('./export/publishCheckData.js')],
 	// 63: the pure export core (EXPORT_ALLOWED_HOSTS, the preset limits) + the export check rules
 	['exportCore', () => import('./export/exportCore.js')],

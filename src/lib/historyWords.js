@@ -185,7 +185,7 @@ export function pressPlan(stack, args) {
 	if (!stack.length) return { error: 'nothing to take back there: the list is empty' };
 	if (args.to !== undefined) {
 		const at = stack.findIndex((e) => e?.id === String(args.to));
-		if (at < 0) return { error: 'no step "' + String(args.to).slice(0, 20) + '" in that list (ask undo_last {history: true} for the ids)' };
+		if (at < 0) return { error: 'no step "' + String(args.to).slice(0, 20) + '" in that list (ask history {action: "list"} for the ids)' };
 		const steps = stack.slice(at).reverse();
 		if (steps.length > PRESS_MAX) return { error: 'that is ' + steps.length + ' steps; one call takes at most ' + PRESS_MAX };
 		return { steps };

@@ -8,7 +8,7 @@
 //   include: "solid" (default)         water bodies and sensor volumes are looked THROUGH (they are not ground)
 //            "all"                     they count too, and each point lists every surface top-down (`hits`)
 //
-// Everything is in the frame create_objects builds in (objectsGroup-local), like where_are_users. The pure half
+// Everything is in the frame create_objects builds in (objectsGroup-local), like status {users: true}. The pure half
 // (`probeScene`) takes the group and the ground config, so tests/unit/probe.test.js drives it with three only.
 import * as THREE from 'three';
 import { get } from 'svelte/store';

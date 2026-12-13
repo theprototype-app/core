@@ -22,7 +22,7 @@ paths:
 Person tools that drive the app itself: Play and test input, layouts, performance, files, the interface tree, the hand-over to the person's Assistant.
 
 ## Person tools in general
-- **List every scene-writing person tool in `personToolEdits`.** Person tools are `extraTools` with no history batch and no action-log observer, so their scene entry reads as the person's own edit and blocks `undo_last` of the call before. Listed calls run in a batch under `executeAiTool`. (`personToolNames.js`; `tpAgent.js`: `personSceneEdit`)
+- **List every scene-writing person tool in `personToolEdits`.** Person tools are `extraTools` with no history batch and no action-log observer, so their scene entry reads as the person's own edit and blocks `history` of the call before. Listed calls run in a batch under `executeAiTool`. (`personToolNames.js`; `tpAgent.js`: `personSceneEdit`)
 - **List every read in `personToolReads`.** An unlisted action counts as an edit.
 - **Say who started a state.** Stop and status answer `startedBy` (the app's name or `person`); an agent stops a person's Play or recording only when asked. Keep the tool description and its listing brief in step. (`playTool.js`, `perfRecordTool.js`)
 - **Add no build file for a new tool module.** The build sits at the `MAX_BUILD_FILES` ceiling: re-export it from the lazy entry its caller already imports (playTool from `showTool.js`, perfRecordTool and uiTree from `uiStateTool.js`), never a dynamic import of its own. A codeSplitting group never names a boot module. (`scripts/check-lazy-groups.cjs`)

@@ -161,7 +161,7 @@ describe('handoverCore (pure)', () => {
 	});
 	it('no loops: the hand-over and the connector\'s own tools are refused inside a run', () => {
 		expect(core.innerRefusal('assistant_task')).toMatch(/cannot start a hand-over/);
-		for (const n of ['status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users']) expect(core.innerRefusal(n)).toMatch(/cannot call the connector/);
+		for (const n of ['status', 'screenshot', 'wait_for_edit', 'join_session']) expect(core.innerRefusal(n)).toMatch(/cannot call the connector/);
 		expect(core.innerRefusal('create_objects')).toBeNull();
 	});
 	it('the schema is the agent package\'s, word for word', () => {
@@ -271,11 +271,10 @@ describe('no escalation, no loops', () => {
 	});
 	it('a hand-over cannot start a hand-over, and cannot call the connector', async () => {
 		const seen = [];
-		const x = tab({ runChat: model([[{ name: 'assistant_task', args: { task: 'again' } }, { name: 'status' }, { name: 'where_are_users' }], 'ok'], seen) });
+		const x = tab({ runChat: model([[{ name: 'assistant_task', args: { task: 'again' } }, { name: 'status', args: { users: true } }], 'ok'], seen) });
 		const r = await x.call('assistant_task', { task: 'loop' });
 		expect(seen.find((s) => s.tool === 'assistant_task').result.error).toMatch(/cannot start a hand-over/);
 		expect(seen.find((s) => s.tool === 'status').result.error).toMatch(/cannot call the connector/);
-		expect(seen.find((s) => s.tool === 'where_are_users').result.error).toMatch(/cannot call the connector/);
 		expect(seen.filter((s) => s.messages).length).toBe(1); // one run, never a second
 		expect(r.result.done).toBe(true);
 	});

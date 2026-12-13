@@ -44,7 +44,7 @@ async function hostTools() {
 	return {
 		tools,
 		listedTools: [...listedTools(tools.filter((/** @type {any} */ t) => !conditional.includes(t.function.name))), ...conditional.map(cat.aiTool)],
-		own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
+		own: [...protocol.BRIDGE_TOOLS, 'join_session', 'assistant_task'], // 108 A1: assistant_task
 		excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
 		families: JSON.parse(JSON.stringify(cat.FAMILY_ACTIONS)),
 		batch: { ...cat.FAMILY_BATCH },
@@ -89,15 +89,17 @@ async function appTools() {
 		// 104 C1-C3: the person's own tools exist only in a person's tab (the connector), never on an agent page
 		const { PERSON_TOOL_NAMES } = await server.ssrLoadModule('/src/lib/ai/personTools.js');
 		const tab = tp.createConnectorAgent().agent.tools({ listing: true });
-		const list = [...base, ...tab.filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
+		// 2.0 AGEN-14: an agent page lists `scene` with its one action (save); the list names the person's whole tool once
+		const notPersons = (/** @type {any} */ t) => !PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name);
+		const list = [...base.filter(notPersons), ...tab.filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
 		// 2.0 AGEN-03: `list` = the tools as an agent's list carries them; here the same tools with their full text and fields
-		const fullList = [...tp.createTpAgent().agent.tools(), ...tp.createConnectorAgent().agent.tools().filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
+		const fullList = [...tp.createTpAgent().agent.tools().filter(notPersons), ...tp.createConnectorAgent().agent.tools().filter((/** @type {any} */ t) => PERSON_TOOL_NAMES.includes(t?.function?.name ?? t?.name))];
 		return {
 			tools: names(fullList).includes('generate_mesh') ? fullList : [...fullList, MESH_TOOL],
 			listedTools: names(list).includes('generate_mesh') ? list : [...list, MESH_TOOL],
 			tabTools: names(tab),
 			conditional: ['generate_mesh'],
-			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
+			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'assistant_task'], // 108 A1: assistant_task
 			excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
 			families: JSON.parse(JSON.stringify(fam.FAMILY_ACTIONS)),
 			batch: { ...fam.FAMILY_BATCH },

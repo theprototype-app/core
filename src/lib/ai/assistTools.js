@@ -1,8 +1,8 @@
 // Roadmap 85 (owner's additions to 85a, connector voice test 2026-10-29) — the agent's helpers:
 //
-//   undo_last     an agent takes back its own last tool call(s): a voice client cannot see each call
+//   history     an agent takes back its own last tool call(s): a voice client cannot see each call
 //   set_pivot     an object's pivot / origin, the Inspector's `objectOrigin` write path (head nod, lamp tilt)
-//   create_pivot  a group at a point, holding the objects: the cheap stand-in the owner approved
+//   set_pivot {group: true}  a group at a point, holding the objects: the cheap stand-in the owner approved
 //   add_image     an image into the library: URL, base64, a generated image, a procedural canvas
 //
 // Schemas live here, in the registry `getAiTools` builds, so the in-app assistant, the agent page, the
@@ -26,7 +26,7 @@ import { isPlanCall, planTool, undoTurn } from './planTurn.js'; // 102b: plan fi
 import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
-export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
+export const ASSIST_TOOL_NAMES = ['history', 'set_pivot', 'add_image'];
 
 const MAX_PIVOT_UPDATES = 100;
 const MAX_PIVOT_MEMBERS = 500;
@@ -73,8 +73,10 @@ function setPivotOne(u) {
 
 /** @param {any} args */
 function setPivotTool(args) {
+	// 2.0 AGEN-19: group: true (or objects with no updates) makes a pivot group, the old create_pivot
+	if (args?.group === true || (args?.objects !== undefined && args?.updates === undefined)) return createPivotTool(args);
 	const updates = Array.isArray(args?.updates) ? args.updates : [];
-	if (!updates.length) return { error: 'no updates provided: updates: [{uuid, at: [x, y, z]}]' };
+	if (!updates.length) return { error: 'no updates provided: updates: [{uuid, at: [x, y, z]}] (or group: true with objects: [uuid, ...] and at, for a pivot group)' };
 	if (updates.length > MAX_PIVOT_UPDATES) return { error: 'at most ' + MAX_PIVOT_UPDATES + ' objects per call' };
 	const updated = updates.map(setPivotOne);
 	if (updated.every((/** @type {any} */ r) => r.error)) return { error: 'no pivot was set: ' + updated[0].error, updated };
@@ -82,7 +84,7 @@ function setPivotTool(args) {
 }
 
 /**
- * Where a create_pivot goes: a world point, or a named point of the members' joint bounds.
+ * Where a pivot group goes: a world point, or a named point of the members' joint bounds.
  * @param {any} at @param {any[]} members @returns {THREE.Vector3 | null}
  */
 function pivotPoint(at, members) {
@@ -224,11 +226,11 @@ async function checkpointTool(args, recorder, opts) {
 	if (args.checkpoints === true) return { checkpoints: recorder.listCheckpoints(opts?.owner) };
 	if (args.checkpoint !== undefined) {
 		const name = checkpointName(args.checkpoint);
-		if (!name) return { error: 'checkpoint: a name, 1-40 characters' };
+		if (!name) return { error: 'checkpoint: name, 1-40 characters' };
 		return recorder.saveCheckpoint(name, opts?.owner);
 	}
 	const name = checkpointName(args.restore);
-	if (!name) return { error: 'restore: the name of a checkpoint you saved' };
+	if (!name) return { error: 'restore: name, a checkpoint you saved (history {action: "list", checkpoints: true} lists them)' };
 	// answer a waiting question (confirmId) or check first, so a refusal never becomes a prompt
 	if (args.confirmId === undefined) {
 		const plan = await recorder.planRestore(name, opts?.owner);
@@ -236,17 +238,42 @@ async function checkpointTool(args, recorder, opts) {
 		if (!plan.lines.length) return { restored: name, undone: [], note: 'Nothing of yours changed since that checkpoint.' };
 		if (!(await otherPeople()).length) return recorder.restoreCheckpoint(name, opts?.owner);
 		const { gateScenewide } = await import('$lib/agent/confirmGate.js');
-		return gateScenewide('undo_last', args, {
+		return gateScenewide('history', args, {
 			summary: 'go back to a checkpoint "' + name + '" (undo its last ' + plan.lines.length + ' change' + (plan.lines.length === 1 ? '' : 's') + ')',
 			apply: () => recorder.restoreCheckpoint(name, opts?.owner)
 		}, caller);
 	}
 	const { gateScenewide } = await import('$lib/agent/confirmGate.js');
-	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name, opts?.owner) }, caller);
+	return gateScenewide('history', args, { summary: '', apply: () => recorder.restoreCheckpoint(name, opts?.owner) }, caller);
 }
 
-/** @param {any} args @param {{by?: string, owner?: string}} [opts] */
-async function undoLastTool(args, opts) {
+/**
+ * 2.0 AGEN-25: history {action, ...} as the model sends it -> the fields the handlers below read. Built from the new
+ * fields alone: the old shape (redo: true, press, history: true, checkpoint / restore as the name) is not read, so
+ * it is no alias.
+ * @param {any} args @returns {any} the handlers' fields, or {error}
+ */
+export function historyCall(args) {
+	const a = args && typeof args === 'object' ? args : {};
+	const ask = { ...(a.confirmId !== undefined ? { confirmId: a.confirmId } : {}), ...(a.wait !== undefined ? { wait: a.wait } : {}) };
+	const n = a.count !== undefined ? { count: a.count } : {};
+	const preview = a.preview === true ? { preview: true } : {};
+	const action = String(a.action ?? '');
+	if (action === 'undo' || action === 'redo') {
+		if (a.person === true) return { press: action, ...n, ...(a.to !== undefined ? { to: a.to } : {}), ...ask };
+		return { ...(action === 'redo' ? { redo: true } : {}), ...n, ...preview, ...ask };
+	}
+	if (action === 'list') return a.checkpoints === true ? { checkpoints: true } : { history: true, ...n };
+	if (action === 'checkpoint') return { checkpoint: a.name ?? '' };
+	if (action === 'restore') return { restore: a.name ?? '', ...ask };
+	if (action === 'plan') return { ...(a.plan !== undefined ? { plan: a.plan } : {}), ...ask, ...(a.plan === undefined && a.confirmId === undefined ? { plan: {} } : {}) };
+	return { error: 'action: undo, redo, list, checkpoint, restore or plan ("undo that" is history {action: "undo"})' };
+}
+
+/** @param {any} call history's own arguments @param {{by?: string, owner?: string}} [opts] */
+async function undoLastTool(call, opts) {
+	const args = historyCall(call);
+	if (args.error) return args;
 	// 107b H1: the list in words, and the person's own Undo / Redo (their own first-use question)
 	if (args?.history === true || args?.press !== undefined) {
 		const h = historyTool;
@@ -268,7 +295,7 @@ async function undoLastTool(args, opts) {
 	const preview = args?.preview === true;
 	// mesh-tools-tail: redo = its own undone call(s) again (the person's own Redo is press: "redo")
 	if (args?.redo === true)
-		return recorder.recordingThisCall(opts?.owner) ? recorder.redoLastCalls(count, { preview, owner: opts?.owner }) : { error: 'redo: true brings back a connected app\'s own undone call; here use press: "redo" (the person\'s Redo)' };
+		return recorder.recordingThisCall(opts?.owner) ? recorder.redoLastCalls(count, { preview, owner: opts?.owner }) : { error: 'redo brings back a connected app\'s own undone call; here use {action: "redo", person: true} (the person\'s Redo)' };
 	return recorder.recordingThisCall(opts?.owner) ? recorder.undoLastCalls(count, { preview, owner: opts?.owner }) : undoAssistantSteps(count, preview);
 }
 
@@ -280,12 +307,10 @@ async function undoLastTool(args, opts) {
  */
 export async function assistTool(name, args, opts) {
 	switch (name) {
-		case 'undo_last':
+		case 'history':
 			return undoLastTool(args, opts);
 		case 'set_pivot':
 			return setPivotTool(args);
-		case 'create_pivot':
-			return createPivotTool(args);
 		case 'add_image':
 			return (await import('./imageTool.js')).addImageTool(args ?? {});
 		default:
@@ -295,13 +320,12 @@ export async function assistTool(name, args, opts) {
 
 /** the assistant's OpenAI-format schemas */
 export const ASSIST_AI_TOOLS = [
-	aiTool('undo_last'),
+	aiTool('history'),
 	aiTool('set_pivot'),
-	aiTool('create_pivot'),
 	aiTool('add_image')
 ];
 
 /** the assistant's system prompt lines */
 export const ASSIST_PROMPT =
-	'\nTo undo your own last change, call undo_last. To make something swing about a joint, set_pivot (one object) or create_pivot (several) and then rotate it. ' +
+	'\nTo undo your own last change, call history {action: "undo"}. To make something swing about a joint, set_pivot (one object, or group: true with objects for several) and then rotate it. ' +
 	'For a texture that is not in the library yet, add_image first and use the hash it returns.';

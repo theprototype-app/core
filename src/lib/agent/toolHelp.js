@@ -5,7 +5,7 @@
 // describe a tool the page does not have. Imports NOTHING but the family table (unit-tested).
 import { FAMILY_ACTIONS } from './toolFamilies.js';
 
-/** tools a page answers outside its own tool list, with their full text (the connector's status, screenshot, where_are_users) */
+/** tools a page answers outside its own tool list, with their full text (the connector's status, screenshot) */
 /** @type {Map<string, {name: string, description: string, parameters: any}>} */
 const more = new Map();
 

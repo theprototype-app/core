@@ -20,20 +20,22 @@ export default [
 	},
 	{ line: 'Call status first: it says whether you may edit (a viewer can only look).', on: ['status'], standing: true },
 	{
-		line: 'When the person says "undo that" or "take that back", call undo_last; if it refuses, say who changed what.',
-		on: ['undo_last'],
+		line: 'When the person says "undo that" or "take that back", call history {action: "undo"}; if it refuses, say who changed what.',
+		on: ['history'],
 		standing: true
 	},
 	{
 		line: 'You act as this person in their own tab: status "you" is them (their peer id, name and role); the other users are everyone else.',
-		on: ['status', 'where_are_users'],
+		on: ['status'],
 		when: 'join_session',
 		standing: true
 	},
 	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'update_objects'] },
 	{
-		line: 'For "in front of me", call where_are_users and build at the spots it gives, facing the person (face_user: true). For "here" or "this", build at the person\'s latest ping: at: {ping: "latest"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.',
-		on: ['where_are_users']
+		line: 'For "in front of me", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For "here" or "this", build at the person\'s latest ping: at: {ping: "latest"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.',
+		// 2.0 AGEN-13: status {users: true} says where the person is only in a person's tab (the connector)
+		on: ['status'],
+		when: 'join_session'
 	},
 	{ line: 'For "give me a flashlight" or another prop, make the object, then attach_to_user to the person who asked.', on: ['attach_to_user'] },
 	{

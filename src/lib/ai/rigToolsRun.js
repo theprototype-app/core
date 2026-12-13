@@ -347,10 +347,10 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (!joints) {
 			let have = 0;
 			for (let p = at.node.parent; p && p !== group; p = p.parent) have++;
-			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (' + sayTool('create_pivot') + ' at each joint), or pick a tip lower down' };
+			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (' + sayTool('set_pivot') + ' {group: true}' + ' at each joint), or pick a tip lower down' };
 		}
 		const pivoted = [...joints, at.node].filter((n) => Array.isArray(n.userData?.origin) && n.userData.origin.some((/** @type {number} */ v) => v !== 0));
-		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a ' + sayTool('set_pivot') + ' point: constraints turn a part about its own origin, so make the joint a ' + sayTool('create_pivot') + ' group instead');
+		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a ' + sayTool('set_pivot') + ' point: constraints turn a part about its own origin, so make the joint a ' + sayTool('set_pivot') + ' {group: true}' + ' group instead');
 		if (targetNode && joints.includes(targetNode)) return { error: 'target: the IK target cannot be one of its own joints' };
 	} else if (stored === 'stroke') {
 		// the stop moves the joint, so one end must ride it
@@ -364,13 +364,13 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (tn && en && tn === en) return { error: 'end: the two ends of the piston must be different parts' };
 	} else if (stored === 'lookat' || stored === 'limit' || stored === 'servo') {
 		const o = at.node.userData?.origin;
-		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a ' + sayTool('set_pivot') + ' point: constraints turn it about its own origin, so make the joint a ' + sayTool('create_pivot') + ' group instead');
+		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a ' + sayTool('set_pivot') + ' point: constraints turn it about its own origin, so make the joint a ' + sayTool('set_pivot') + ' {group: true}' + ' group instead');
 	}
 	if (stored !== 'limit' && stored !== 'stroke') {
 		const s = stretchedAbove(at.node, group);
 		if (s)
 			warnings.push(
-				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (create_pivot), or size that object with its own shape rather than scale'
+				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (' + sayTool('set_pivot') + ' {group: true}), or size that object with its own shape rather than scale'
 			);
 	}
 	// parent / damped_follow: keep where the part is now, relative to the target (the Inspector's withOffset)

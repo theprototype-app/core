@@ -98,7 +98,7 @@ export const RECIPES = [
 		when: 'an extrude went on the wrong face or the wrong way (yours, or one made before you came)',
 		rule: false,
 		steps: [
-			'your own last call: undo_last takes it back. An edit_mesh answer carries changed (size before and after), so a wrong extrude shows at once',
+			'your own last call: history {action: "undo"} takes it back. An edit_mesh answer carries changed (size before and after), so a wrong extrude shows at once',
 			'someone else\'s, or an older one: repair the mesh. edit_mesh {object: "<uuid>", summary: true} gives its size and its faces by direction: the side that stands out too far is the extruded cap, and how far = the size now minus the size it should have',
 			'edit_mesh {object: "<uuid>", select: {normal: "bottom"}, ops: [{op: "move", distance: -1}, {op: "repair"}]}: the cap goes back by that distance (negative = against its normal) and repair removes the flattened side walls. changed then says "shorter by 1 m" and the face count is the old one',
 			'then the extrude that was meant: edit_mesh {object: "<uuid>", select: {normal: "top"}, ops: [{op: "extrude", distance: 1}]}',

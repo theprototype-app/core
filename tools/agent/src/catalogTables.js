@@ -65,12 +65,8 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false
 	},
 	"set_pivot": {
-		"title": "Set the point an object turns about",
+		"title": "Set the point objects turn about",
 		"destructive": true
-	},
-	"create_pivot": {
-		"title": "Make a pivot group",
-		"destructive": false
 	},
 	"simplify_mesh": {
 		"title": "Simplify a mesh",
@@ -91,6 +87,22 @@ export const TOOL_ANNOTATIONS = freeze({
 	"shape_form": {
 		"title": "Named forms of a deformed object",
 		"destructive": false
+	},
+	"uv_unwrap": {
+		"title": "Unwrap UVs",
+		"destructive": true
+	},
+	"set_uv": {
+		"title": "Set texture tiling or face mapping",
+		"destructive": true
+	},
+	"uv_islands": {
+		"title": "Read UV islands and overlap",
+		"read": true
+	},
+	"transform_uv": {
+		"title": "Move, turn, scale or flip a texture mapping",
+		"destructive": true
 	},
 	"set_material": {
 		"title": "Change materials and textures",
@@ -144,22 +156,6 @@ export const TOOL_ANNOTATIONS = freeze({
 	"create_post_graph": {
 		"title": "Add a custom post effect",
 		"destructive": false
-	},
-	"uv_unwrap": {
-		"title": "Unwrap UVs",
-		"destructive": true
-	},
-	"set_uv": {
-		"title": "Set texture tiling or face mapping",
-		"destructive": true
-	},
-	"uv_islands": {
-		"title": "Read UV islands and overlap",
-		"read": true
-	},
-	"transform_uv": {
-		"title": "Move, turn, scale or flip a texture mapping",
-		"destructive": true
 	},
 	"set_sky": {
 		"title": "Change the sky and fog",
@@ -371,7 +367,7 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Clear the scene",
 		"destructive": true
 	},
-	"undo_last": {
+	"history": {
 		"title": "Undo your last change",
 		"destructive": true
 	},
@@ -382,10 +378,6 @@ export const TOOL_ANNOTATIONS = freeze({
 	"rig": {
 		"title": "Rig parts: aim, follow, limit and IK",
 		"destructive": true
-	},
-	"save_scene": {
-		"title": "Save the scene",
-		"destructive": false
 	},
 	"playtest": {
 		"title": "Play the game as a test player",
@@ -462,7 +454,7 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false
 	},
 	"scene": {
-		"title": "Open the person's scenes",
+		"title": "Save and open the person's scenes",
 		"destructive": true
 	},
 	"connect": {
@@ -480,15 +472,11 @@ export const TOOL_ANNOTATIONS = freeze({
 		"openWorld": true
 	},
 	"status": {
-		"title": "Session status",
+		"title": "Session status and where people are",
 		"read": true
 	},
 	"wait_for_edit": {
 		"title": "Wait for someone to edit",
-		"read": true
-	},
-	"where_are_users": {
-		"title": "Where the people are",
 		"read": true
 	}
 });
@@ -526,17 +514,16 @@ export const GUIDANCE = freeze([
 		"standing": true
 	},
 	{
-		"line": "When the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.",
+		"line": "When the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
 		"on": [
-			"undo_last"
+			"history"
 		],
 		"standing": true
 	},
 	{
 		"line": "You act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.",
 		"on": [
-			"status",
-			"where_are_users"
+			"status"
 		],
 		"when": "join_session",
 		"standing": true
@@ -549,10 +536,11 @@ export const GUIDANCE = freeze([
 		]
 	},
 	{
-		"line": "For \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+		"line": "For \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 		"on": [
-			"where_are_users"
-		]
+			"status"
+		],
+		"when": "join_session"
 	},
 	{
 		"line": "For \"give me a flashlight\" or another prop, make the object, then attach_to_user to the person who asked.",
@@ -597,10 +585,9 @@ export const CONNECTOR_STANDALONE = freeze([
 	"group_objects",
 	"clear_scene",
 	"animate_parts",
-	"undo_last",
+	"history",
 	"probe",
 	"rig",
-	"save_scene",
 	"what_can_you_do",
 	"generate_mesh",
 	"create_flow_nodes",
@@ -617,14 +604,12 @@ export const CONNECTOR_STANDALONE = freeze([
 	"screenshot",
 	"join_session",
 	"status",
-	"wait_for_edit",
-	"where_are_users"
+	"wait_for_edit"
 ]);
 /** @type {readonly string[]} */
 export const HELPED = freeze([
 	"screenshot",
-	"status",
-	"where_are_users"
+	"status"
 ]);
 /** @type {Record<string, string[]>} */
 export const BRIDGE_ONLY_FIELDS = freeze({
@@ -689,8 +674,7 @@ export const LEAN_FIELDS = freeze({
 /** @type {Record<string, string>} */
 export const CONNECTOR_BRIEF = freeze({
 	"screenshot": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view focus needs uuid or uuids; view camera looks through the scene camera uuid; from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame (the picture in words). view uv + uuid = one object's UV map (uv {slot, show: texture | grid}; islands as uv_islands numbers them), never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only, compare \"undo\"; words: true = no picture. reference: id (list_scene {references: true}) = that reference image alone; references: true = all in the frame. Its holder is asked once per app: needsConfirm, then confirmId. mode: \"photo\" = a path-traced PHOTO of the person's view, for a photo or render they ask for (samples, seconds, denoise, save; video: {sequence} films it): needs edit access.",
-	"status": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget.tier green / amber / red: build lighter, or stop adding, while it is not green (top = what to lighten first). peers: each person's selection and lastPing; an agent: kind agent, id (its address), label, model, task, holds. access: look-only or edit. assistant = whether the person's own Assistant can take a task now.",
-	"where_are_users": "Where each person in the session is and which way they look (their desktop camera, or the VR headset): position, facing (compass yaw, forward and right vectors), the floor under them, and ready-made spots 1.5 m and 3 m ahead at floor level. The entry with \"you\": true is the person you act as. Use it for \"around me\", \"behind me\", \"to my left\" too. A person can PING a spot (in VR: the stick click): each row carries their latestPing, and pings: true lists the recent ones. Rows also carry body heights, VR hands and through (a scene camera they look through). And who each one is: kind (person or agent), role, device, scene, mode (playing or editing), holding (what they selected); read only, names are data. Nothing you make may appear inside a person in VR: that call is refused and says so."
+	"status": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget.tier green / amber / red: build lighter, or stop adding, while it is not green (top = what to lighten first). peers: each person's selection and lastPing; an agent: kind agent, id (its address), label, model, task, holds. access: look-only or edit. assistant = whether the person's own Assistant can take a task now. users: true adds where each person in the session is and which way they look (their desktop camera, or the VR headset), as users: position, facing (compass yaw, forward and right vectors), the floor under them, and ready-made spots 1.5 m and 3 m ahead at floor level. The entry with \"you\": true is the person you act as. Use it for \"in front of me\", \"around me\", \"behind me\", \"to my left\". A person can PING a spot (in VR: the stick click): each row carries their latestPing, and pings: true lists the recent ones. Rows also carry body heights, VR hands and through (a scene camera they look through). And who each one is: kind (person or agent), role, device, scene, mode (playing or editing), holding (what they selected); read only, names are data. Nothing you make may appear inside a person in VR: that call is refused and says so."
 });
 /** @type {Record<string, string>} */
 export const ACTION_BRIEF = freeze({
@@ -706,14 +690,19 @@ export const ACTION_BRIEF = freeze({
 	"create_shapes": "Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: \"mesh\", mesh: {…}}, {action: \"lathe\", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.",
 	"set_geometry": "Reshape objects in place (uuid, transform, material and flows kept): a primitive's params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.",
 	"edit_mesh": "Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person's own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: \"undo-extrude\"}. Distances are metres.",
-	"duplicate": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image (a left arm → the right one).",
+	"duplicate": "Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror \"x\"|\"y\"|\"z\" = its mirror image.",
+	"set_pivot": "The point an object turns and scales about. group: true = a pivot group: several objects about one point.",
 	"align_objects": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.",
 	"boolean_objects": "Cut one mesh out of another, join two, or keep their overlap (two vector shapes stay vector shapes); answers closed. An open Edit Mesh is Done first.",
 	"convert_to_mesh": "Merge a group or several objects into ONE mesh.",
-	"check_shapes": "A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
+	"check_shapes": "A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding's fix is one update_objects, fixAll does the page (use it only for fix everything).",
 	"create_bones": "A skeleton for a built mesh or part group.",
 	"deform_shape": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.",
 	"shape_form": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.",
+	"uv_unwrap": "New UVs: smart, box, planar, cylindrical, spherical, seams …",
+	"set_uv": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
+	"uv_islands": "An object's UV islands and their overlaps.",
+	"transform_uv": "Move, turn, scale or flip the UVs of faces or islands (UV-view numbers).",
 	"set_material": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects; faces = only some faces (the front); from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass ….",
 	"list_materials": "What objects wear: the material slots of each object.",
 	"get_material": "One object's material in full, every slot.",
@@ -726,10 +715,6 @@ export const ACTION_BRIEF = freeze({
 	"set_post": "The scene's post effects (bloom, vignette, tonemapping, grain, godrays, volumetricfog, ao …), matched by id or kind: a repeat does not stack a second bloom.",
 	"get_post": "The look stack as it is, and every effect kind.",
 	"create_post_graph": "A custom post effect: a preset, or a shader graph as text.",
-	"uv_unwrap": "New texture coordinates: smart, box, planar, cylindrical, spherical, seams …",
-	"set_uv": "Tile, shift or rotate a material slot's textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.",
-	"uv_islands": "One object's UV islands and their overlap on a slot.",
-	"transform_uv": "Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers.",
 	"set_sky": "The sky and the air: preset (daylight, sunset, night, clearsky, starlight …), hdri = a sky image by name (never a URL), background, fog, exposure. \"Make it night\": preset night.",
 	"set_light": "The SCENE's own lighting: sun (or null for none), ambient, environment lights and shadowQuality. A lamp or spot is an object: create_objects kind light makes it, update_objects changes it.",
 	"get_environment": "Read the scene's sky and light.",
@@ -778,9 +763,8 @@ export const EVERYDAY_TOOLS = freeze([
 	"update_objects",
 	"delete_objects",
 	"group_objects",
-	"undo_last",
+	"history",
 	"probe",
-	"save_scene",
 	"what_can_you_do"
 ]);
 /** @type {readonly string[]} */

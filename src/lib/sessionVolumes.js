@@ -13,7 +13,7 @@
 //           and re-sent on change; thumbnails follow in `volthumbs`, once per hash per peer. It
 //           answers `volget` ONLY for a hash in the projection it sent THAT peer (the trust
 //           boundary lives here, never in the guest's UI), and `volsave` through `hostSave.js` —
-//           the same host-side path an agent's save_scene takes (C12), editors only.
+//           the same host-side path an agent's scene {action: "save"} takes (C12), editors only.
 //   GUEST — the `sessionVolumes` store (rows + thumbnails, no bytes) and the three actions: Open
 //           (bytes by hash through assetShare.pullVolumeBytes, which never lands them in the
 //           Library), Copy to my library (`addItemFromBytes`, keeps the name and the folder path)

@@ -150,7 +150,7 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	get code() {
 		return together3On() ? TOGETHER3_WORDS.code : 'open code for you';
 	},
-	// 107b H1: not a show kind (undo_last {press} asks it, on its own question); here so the Privacy list names it the same way
+	// 107b H1: not a show kind (history {press} asks it, on its own question); here so the Privacy list names it the same way
 	undo: 'press your Undo and Redo',
 	// 107b P1: run {play} / run {press} ask these, each on its own question
 	play: 'start and stop Play for you',

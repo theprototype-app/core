@@ -182,7 +182,7 @@ export function destructiveCall(name, args) {
 	const path = typeof a.path === 'string' && a.path ? ' "' + a.path.slice(0, 80) + '"' : '';
 	if (name === 'delete_objects') return n === 1 ? 'delete 1 object' : n ? 'delete ' + n + ' objects' : 'delete objects';
 	if (name === 'clear_scene') return 'clear the whole scene';
-	if (name === 'undo_last') return 'take back earlier changes';
+	if (name === 'history') return 'take back earlier changes';
 	if (name === 'files') {
 		if (a.action === 'delete') return 'delete the file' + path;
 		if (a.action === 'write') return 'overwrite the file' + path;

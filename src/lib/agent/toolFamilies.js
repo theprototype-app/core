@@ -25,7 +25,7 @@ export { FAMILY_BATCH } from './catalog/index.js';
 // 'material'}`); else the listed alternative, else "a tool that is not in this profile" and the call's answer gains
 // `notInProfile` (agentCore).
 /** the listed tool that answers where an unlisted one would be named */
-export const ALTERNATIVE = Object.freeze({ where_are_users: 'status (its peers: name, selection, latest ping)' });
+export const ALTERNATIVE = Object.freeze({});
 export const NOT_IN_PROFILE = 'not in this profile: ask the person to connect with --tools full';
 export const UNLISTED_WORDS = 'a tool that is not in this profile';
 

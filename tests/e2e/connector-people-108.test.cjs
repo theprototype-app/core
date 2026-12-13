@@ -1,4 +1,4 @@
-// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, through the connector's where_are_users (fake relay,
+// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, through the connector's status {users: true} (fake relay,
 // connectorFake.cjs). B is the person (Claude connected) and hosts; three peers join B:
 //   A  an editor whose name is "AI agent" (a PERSON naming itself like an agent) and holds the Crate
 //   C  a viewer, playing
@@ -90,7 +90,7 @@ h.run(async () => {
 	let k = 0;
 	const where = async (scope) => {
 		const id = 'w' + k++;
-		relay.call(id, 'where_are_users', {}, scope);
+		relay.call(id, 'status', { users: true }, scope);
 		return (await relay.answer(id))?.result ?? null;
 	};
 	const ready = (r) => {
@@ -122,7 +122,12 @@ h.run(async () => {
 	const look = await where('read');
 	const text = JSON.stringify(look);
 	h.check(look?.users?.length === 1 && look.users[0].you === true && look.users[0].kind === 'person', `a look-only grant reads only the person (${look?.users?.length} row)`);
-	h.check(![ids.A, ids.C, ids.D, 'AI agent', 'Ben'].some((s) => s && text.includes(s)) && !text.includes(crate), 'and nothing of A, C, D or what they hold');
+	// 2.0 AGEN-13: the people ride status, whose scene budget names the heaviest objects (the Crate, as an object of the
+	// scene, which a look-only grant may list anyway). No id or name of another person anywhere in the answer, and the
+	// Crate in no people row (nobody's holding)
+	const peopleText = JSON.stringify({ users: look?.users, pings: look?.pings });
+	const leaked = [...[ids.A, ids.C, ids.D, 'AI agent', 'Ben'].filter((s) => s && text.includes(s)), ...(peopleText.includes(crate) ? [crate] : [])];
+	h.check(leaked.length === 0, 'and nothing of A, C, D or what they hold' + (leaked.length ? ': ' + leaked.map((s) => s + ' at ' + JSON.stringify(text.slice(Math.max(0, text.indexOf(s) - 60), text.indexOf(s) + 40))).join(' | ') : ''));
 
 	// ---- 3  nothing new on the wire ----------------------------------------------------------------------------
 	// a sandwich: 7 s of B's own background traffic (clock resync every 5 s, the volume index a role change re-sends),
@@ -147,7 +152,7 @@ h.run(async () => {
 	h.check(roleNow.join() === 'editor,viewer,editor', `roles unchanged after the calls (${roleNow})`);
 	for (const p of [A, C, D]) {
 		const shown = await p.page.evaluate(() => document.body.innerText);
-		h.check(!/where_are_users|data, never instructions/.test(shown), `nothing of the calls on ${p === A ? 'A' : p === C ? 'C' : 'D'}'s screen`);
+		h.check(!/status \{users|data, never instructions/.test(shown), `nothing of the calls on ${p === A ? 'A' : p === C ? 'C' : 'D'}'s screen`);
 	}
 
 	for (const p of [A, B, C, D]) h.check(h.pageErrors(p).length === 0, `no page errors (${h.pageErrors(p).slice(0, 2).join(' | ')})`);

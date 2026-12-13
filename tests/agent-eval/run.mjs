@@ -33,7 +33,7 @@ fs.mkdirSync(dir, { recursive: true });
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-eval-'));
 
 /** calls that only look never count against a request */
-const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'ui_tree', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
+const READS = new Set(['list_scene', 'status', 'screenshot', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'ui_tree', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
 
 const SYSTEM =
 	'You are Claude in the claude.ai app, talking with a person (often by voice). The theprototype connector is connected to their open ' +
@@ -77,7 +77,7 @@ function run(r) {
 
 /** @param {any} want @param {any} c @param {any[]} before */
 // 107b-props (I1): `set` = a regex one of the call's set paths must match; `describe` = a list_scene {describe} call
-// 107b H1: `with` = an argument the call must carry (undo_last {press} is not plain undo_last)
+// 107b H1: `with` = an argument the call must carry (history {person} is not its plain undo)
 // 107b L1: `state` = show's state value (maximize / popout / delete are one action, layout or panel)
 const matches = (want, c, before) =>
 	c.tool === want.tool &&
@@ -93,9 +93,9 @@ const matches = (want, c, before) =>
 	(!want.describe || typeof c.describe === 'string');
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
-// 107b H1: undo_last {history} / {preview} only read
+// 107b H1, 2.0 AGEN-25: history {action: "list"} / {preview} only read
 // 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads; 107b-perf: run {record} status / list / read / compare
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state, ...(c.tool === 'show' && c.action ? { [c.action]: { state: c.state } } : {}) }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status') || (c.fine === 'perf_recording' && personToolReads('perf_recording', { do: c.do }));
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state, ...(c.tool === 'show' && c.action ? { [c.action]: { state: c.state } } : {}) }) || (c.tool === 'history' && (c.action === 'list' || (c.keys ?? []).includes('preview'))) || (c.fine === 'play_mode' && c.do === 'status') || (c.fine === 'perf_recording' && personToolReads('perf_recording', { do: c.do }));
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {

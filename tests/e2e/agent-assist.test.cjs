@@ -1,12 +1,12 @@
-// Roadmap 85 (owner's 85a additions) — undo_last, set_pivot, create_pivot, add_image END TO END: a REAL MCP
+// Roadmap 85 (owner's 85a additions) — history, set_pivot, set_pivot, add_image END TO END: a REAL MCP
 // stdio client spawns `tools/agent/src/cli.js mcp <link>`, the host approves, and every result is read back
 // on the HOST page (a second peer), where it has to be true:
 //   1  the four tools are listed, schemas verbatim from the host app's shared registry
 //   2  set_pivot: the host holds the origin; update_objects rotation then swings about it (the neck stays put)
-//   3  create_pivot: a group at the point on the host, its members in it, world poses kept; turning it swings them
+//   3  set_pivot: a group at the point on the host, its members in it, world poses kept; turning it swings them
 //   4  add_image: a canvas, base64 in chunks, a URL (a JPEG with a planted EXIF block comes back as pixels
 //      only), each in the host's library by hash; the hash goes on a material; SVG / http / a web page refused
-//   5  undo_last: takes back the last call on the host, count takes several, a person's later edit of the same
+//   5  history: takes back the last call on the host, count takes several, a person's later edit of the same
 //      object refuses with their name, one A8 line, per-line Undo works on the new tools
 //   6  the connector's shape (the agent in a PERSON's tab): Ctrl+Z-able edits by the person refuse it too
 //   7  a viewer's page refuses all four
@@ -19,7 +19,7 @@ const h = require('./helpers.cjs');
 const root = path.resolve(__dirname, '../..');
 const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
-const TOOLS = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
+const TOOLS = ['history', 'set_pivot', 'set_pivot', 'add_image'];
 
 const read = (page, expr) =>
 	page.evaluate(
@@ -89,6 +89,13 @@ h.run(async () => {
 			return JSON.stringify((t.function || t).parameters);
 		});
 		h.check(JSON.stringify(tools.find((t) => t.name === 'add_image')?.inputSchema) === hostSchema, '1. add_image schema = the host registry, verbatim');
+		// 2.0 AGEN-14: save_scene is scene {action: "save"}; an agent page lists that one action and refuses the rest
+		const sceneTool = tools.find((t) => t.name === 'scene');
+		h.check(JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum) === '["save"]' && !tools.some((t) => t.name === 'save_scene'), '1. scene is listed with the save action alone, and no save_scene: ' + JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum));
+		const sceneList = json(await call(B.client, 'scene', { action: 'list' }));
+		h.check(/own tab/.test(sceneList.error ?? '') && !sceneList.scenes, '1. scene {action: "list"} is refused on an agent page: ' + short(sceneList));
+		const sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		h.check(sceneSave.saved === true && sceneSave.onHost === true, '1. scene {action: "save"} saves on the host: ' + short(sceneSave));
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await call(B.client, 'status'));
@@ -108,11 +115,11 @@ h.run(async () => {
 		const listed = json(await call(B.client, 'list_scene', { name: 'Head' }));
 		h.check(listed.objects?.find((o) => o.uuid === head)?.pivot?.length === 3, '2. list_scene reports the pivot: ' + short(listed.objects?.find((o) => o.uuid === head)?.pivot));
 
-		console.log('\n=== 3. create_pivot: two parts about one shoulder ===');
+		console.log('\n=== 3. set_pivot: two parts about one shoulder ===');
 		const upper = await make('Upper', [3, 2, 0]);
 		const lower = await make('Lower', [3, 1, 0]);
-		const piv = json(await call(B.client, 'create_pivot', { objects: [upper, lower], at: [3, 2.5, 0], name: 'Shoulder' }));
-		h.check(!!piv.groupUuid && piv.members?.length === 2, 'create_pivot returns the group and members: ' + short(piv));
+		const piv = json(await call(B.client, 'set_pivot', { group: true, objects: [upper, lower], at: [3, 2.5, 0], name: 'Shoulder' }));
+		h.check(!!piv.groupUuid && piv.members?.length === 2, 'set_pivot returns the group and members: ' + short(piv));
 		await h.eventually(() => onHost(A.page, piv.groupUuid), (o) => o?.name === 'Shoulder' && near(o.pos, [3, 2.5, 0]), '3. the host has the Shoulder group at the point', 20000);
 		await h.eventually(() => onHost(A.page, upper), (o) => o?.parent === piv.groupUuid && near(o.world, [3, 2, 0]), '3. the host has Upper inside it, same place in the world', 20000);
 		await call(B.client, 'update_objects', { updates: [{ uuid: piv.groupUuid, rotation: [0, 0, Math.PI] }] });
@@ -195,22 +202,22 @@ h.run(async () => {
 		noCors.close();
 		if (publicName && !reachable) h.sectionNotRun('the no-CORS row', 'deck-local', 'the browser cannot reach this machine on a free port (a remote / pc slot)');
 
-		console.log('\n=== 5. undo_last ===');
+		console.log('\n=== 5. history ===');
 		const a = await make('UndoMe', [6, 0.5, 0]);
-		const u1 = json(await call(B.client, 'undo_last', {}));
-		h.check(u1.undone?.length === 1 && /UndoMe/.test(u1.undone[0].text), 'undo_last names what it took back: ' + short(u1));
+		const u1 = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(u1.undone?.length === 1 && /UndoMe/.test(u1.undone[0].text), 'history names what it took back: ' + short(u1));
 		await h.eventually(() => onHost(A.page, a), (o) => o === null, '5. the object is gone from the host', 20000);
 
 		// a canvas add is one step too: its file goes to the bin on the host
 		const temp = json(await call(B.client, 'add_image', { name: 'temp', canvas: { width: 8, height: 8, background: '#123456' } }));
 		await h.eventually(() => inLibrary(A.page, temp.hash), (x) => x === true, '5. premise: the temp image reached the host', 40000);
-		const u2 = json(await call(B.client, 'undo_last', {}));
-		h.check(u2.undone?.length === 1, 'undo_last takes an image back: ' + short(u2));
+		const u2 = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(u2.undone?.length === 1, 'history takes an image back: ' + short(u2));
 		await h.eventually(() => inLibrary(A.page, temp.hash), (x) => x === false, '5. the image left the host\'s library', 40000);
 
 		const c1 = await make('One', [7, 0.5, 0]);
 		const c2 = await make('Two', [8, 0.5, 0]);
-		const u3 = json(await call(B.client, 'undo_last', { count: 2 }));
+		const u3 = json(await call(B.client, 'history', { action: 'undo', count: 2 }));
 		h.check(u3.count === 2, 'count: 2 takes back two: ' + short(u3));
 		await h.eventually(() => onHost(A.page, c1), (o) => o === null, '5. count: the first object is gone', 20000);
 		await h.eventually(() => onHost(A.page, c2), (o) => o === null, '5. count: the second too', 20000);
@@ -219,25 +226,26 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 200));
 		await exec('update_objects', { updates: [{ uuid: shared, position: [9, 3, 0] }] }); // the PERSON moves it
 		await new Promise((r) => setTimeout(r, 1500));
-		const u4 = json(await call(B.client, 'undo_last', {}));
+		const u4 = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(u4.refused === true && u4.conflicts?.[0]?.uuid === shared && /Shared/.test(u4.error) && !u4.error.includes(shared), '5. COUNTERFACTUAL: a person\'s later edit refuses it, in words: ' + String(u4.error).slice(0, 110));
 		h.check(!!(await onHost(A.page, shared)), '5. the object stayed');
 		h.check(near((await onHost(A.page, shared)).pos, [9, 3, 0]), '5. and the person\'s edit stands');
 
 		await h.eventually(
 			() => read(A.page, 'agentLog.agentLog'),
-			(l) => ['set_pivot', 'create_pivot', 'add_image', 'undo_last'].every((t) => (l || []).some((e) => e.tool === t)),
+			(l) => ['set_pivot', 'set_pivot', 'add_image', 'history'].every((t) => (l || []).some((e) => e.tool === t)),
 			'5. the host\'s A8 log has a line for each tool',
 			20000
 		);
 		const log = await read(A.page, 'agentLog.agentLog');
 		for (const e of (log || []).filter((x) => TOOLS.includes(x.tool))) console.log('   · ' + e.tool + ': ' + e.text);
-		const pivotLine = log.find((e) => e.tool === 'set_pivot');
+		// 2.0 AGEN-19: both lines are set_pivot's now; the group's says "made a pivot"
+		const pivotLine = log.find((e) => e.tool === 'set_pivot' && !/^made a pivot/.test(e.text));
 		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), pivotLine);
 		await h.eventually(() => onHost(A.page, head), (o) => o && o.origin === null, '5. per-line Undo on the set_pivot line clears it on the host', 20000);
-		const groupLine = log.find((e) => e.tool === 'create_pivot');
+		const groupLine = log.find((e) => e.tool === 'set_pivot' && /^made a pivot/.test(e.text));
 		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), groupLine);
-		await h.eventually(() => onHost(A.page, piv.groupUuid), (o) => o === null, '5. per-line Undo on the create_pivot line removes the group on the host', 20000);
+		await h.eventually(() => onHost(A.page, piv.groupUuid), (o) => o === null, '5. per-line Undo on the set_pivot line removes the group on the host', 20000);
 		await h.eventually(() => onHost(A.page, upper), (o) => o?.parent === 'root', '5. and Upper is back at the root', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
@@ -279,9 +287,9 @@ h.run(async () => {
 		const uuid = made.created[0].uuid;
 		await new Promise((r) => setTimeout(r, 100));
 		await tools.executeAiTool('update_objects', { updates: [{ uuid, position: [0, 4, 0] }] }); // the person, by hand
-		const refused = await relayed('undo_last', {});
+		const refused = await relayed('history', { action: 'undo' });
 		window.__tp.test.v1.history.undo(); // their own step off the stack
-		const undone = await relayed('undo_last', {});
+		const undone = await relayed('history', { action: 'undo' });
 		await new Promise((r) => setTimeout(r, 500)); // the line lands a beat after the result
 		/** @type {any} */ let group;
 		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g))();
@@ -302,9 +310,9 @@ h.run(async () => {
 	);
 	const before = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.length))()));
 	for (const [tool, args] of [
-		['undo_last', {}],
+		['history', { action: 'undo' }],
 		['set_pivot', { updates: [{ uuid: 'x', at: [0, 0, 0] }] }],
-		['create_pivot', { objects: ['x'], at: [0, 0, 0] }],
+		['set_pivot', { objects: ['x'], at: [0, 0, 0] }],
 		['add_image', { canvas: { width: 4, height: 4, background: 'red' } }]
 	]) {
 		const r = await V.page.evaluate(([t, a]) => window.tpAgent.exec(t, a), [tool, args]);

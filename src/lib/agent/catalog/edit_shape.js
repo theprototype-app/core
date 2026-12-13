@@ -76,7 +76,7 @@ export default {
 			marks: { destructive: true },
 			brief: 'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Call with ops: [] first to preview the faces and vertices (summary: true = what the mesh is made of, as facts); an edit answers changed (counts and bounds before and after): read that to check the result, and take a picture only when looks matter. Face ops: extrude, inset, move, bevel, subdivide, subdivide_smooth, bisect, delete, flip, duplicate, separate, knife, loop_cut, bridge, solidify. Whole mesh: symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, subdivision, modifier, derive_marks. Vertex ops: weld, move, shear, smooth, dissolve, bevel, delete, connect, create_face. Edge ops (select mode "edges"): bevel, dissolve, slide, extrude, subdivide, fill, delete, crease, mark. Every mode: transform (falloff = a soft move). An op without its own select goes on with what the previous op left selected. One undo step per call, all or nothing. Named parts ({name, select}; select {part: name}), play (the ops shown over time) and session (the person\'s own Edit Mesh, in their tab): each op\'s fields and worked examples are in the full text.',
 			actionBrief: 'Model a mesh like Edit Mesh: ops on picked faces, edges or vertices (extrude, inset, bevel, loop_cut, knife, bridge, weld, transform …); whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads, shading, repair, derive_marks, subdivision, modifier mirror | bevel | solidify) need no select. ops: [] previews the faces and vertices; summary: true = the mesh as facts; an edit answers changed. session = the person\'s own Edit Mesh; play = the ops played in their view. Wrong extrude: describe_node_types {recipe: "undo-extrude"}. Distances are metres.',
-			description: 'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat; repeat for more), subdivide_smooth {levels 1-3} (Catmull-Clark on the picked faces; select all for the whole mesh), bisect {point, normal, clear: below|above, fill} (cut the picked faces, or with no select all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (below = inner) or in front (above = outer), fill closes the cut), delete, flip, duplicate {offset: [x, y, z], or distance along the normal} (a copy of the picked faces, set off by that; it stays selected), separate (the picked faces leave the mesh as a new object: created {uuid, name}), knife {points: [[x, y, z], ...], along: "x" | "y" | "z", or normal: [x, y, z]} (cuts new edges along a line of 2-20 object-local points, looked at along that direction: everything the line crosses from there is cut, the far side too; its own select or only_selected: true = those faces alone; nothing is removed), loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat), repair {distance} (weld, drop slivers, fix normals; answers report: what changed + health), subdivision {levels 0-3, uv, apply} (the smooth surface drawn over this cage; 0 = off; apply: true makes it the mesh), modifier {type: mirror {axis, merge m, clip} | bevel {width, segments 1-6, from: angle (angle 30) | sharp (marked edges) | all} | solidify {distance = thickness, amount -1 in..1 out, even}; at: stack position (replace); remove; apply} (a live stack over the mesh, under the subdivision; apply makes it the mesh), derive_marks {from: angle {angle 30} = sharp edges | uv_islands = seams | sharp = crease the sharp}. Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (the edge becomes a strip; edges sharing vertices bevel as ONE mitered run: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them), crease {amount 0-1} (how tight a Subdivision surface keeps them), mark {sharp, seam: true | false}. Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (moves and transforms animate, extrude / inset appear at once; the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (show {action: "panels"} answers it as screen.editing) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode (on unless false) = their Edit Mesh stays in the mode THEY chose (an op in another mode runs; nothing lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. summary: true answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. With ops it is the mesh AFTER them, in the same answer: use it in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after). A wrong extrude that is not your own last call (undo_last takes that back): describe_node_types {recipe: "undo-extrude"}. A select given as a direction word ("top") or a list of numbers, and ops given as one op object, are read as {normal}, {indices} and a list of one; the answer\'s read says so.',
+			description: 'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat; repeat for more), subdivide_smooth {levels 1-3} (Catmull-Clark on the picked faces; select all for the whole mesh), bisect {point, normal, clear: below|above, fill} (cut the picked faces, or with no select all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (below = inner) or in front (above = outer), fill closes the cut), delete, flip, duplicate {offset: [x, y, z], or distance along the normal} (a copy of the picked faces, set off by that; it stays selected), separate (the picked faces leave the mesh as a new object: created {uuid, name}), knife {points: [[x, y, z], ...], along: "x" | "y" | "z", or normal: [x, y, z]} (cuts new edges along a line of 2-20 object-local points, looked at along that direction: everything the line crosses from there is cut, the far side too; its own select or only_selected: true = those faces alone; nothing is removed), loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat), repair {distance} (weld, drop slivers, fix normals; answers report: what changed + health), subdivision {levels 0-3, uv, apply} (the smooth surface drawn over this cage; 0 = off; apply: true makes it the mesh), modifier {type: mirror {axis, merge m, clip} | bevel {width, segments 1-6, from: angle (angle 30) | sharp (marked edges) | all} | solidify {distance = thickness, amount -1 in..1 out, even}; at: stack position (replace); remove; apply} (a live stack over the mesh, under the subdivision; apply makes it the mesh), derive_marks {from: angle {angle 30} = sharp edges | uv_islands = seams | sharp = crease the sharp}. Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (the edge becomes a strip; edges sharing vertices bevel as ONE mitered run: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them), crease {amount 0-1} (how tight a Subdivision surface keeps them), mark {sharp, seam: true | false}. Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (moves and transforms animate, extrude / inset appear at once; the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (show {action: "panels"} answers it as screen.editing) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode (on unless false) = their Edit Mesh stays in the mode THEY chose (an op in another mode runs; nothing lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. summary: true answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. With ops it is the mesh AFTER them, in the same answer: use it in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after). A wrong extrude that is not your own last call (history {action: "undo"} takes that back): describe_node_types {recipe: "undo-extrude"}. A select given as a direction word ("top") or a list of numbers, and ops given as one op object, are read as {normal}, {indices} and a list of one; the answer\'s read says so.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -281,13 +281,13 @@ export default {
 			full: 'duplicate',
 			title: 'Copy or mirror an object',
 			marks: { destructive: false },
-			actionBrief: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',
+			actionBrief: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image.',
 			description: 'Copy an object you built (its children, materials, behaviour and physics come along; nothing is resent): count copies stepping by offset [x, y, z] metres in its parent\'s space (default: a row to the side), or mirror "x"|"y"|"z" = the mirror image across that plane through the PARENT\'s centre (in a group: its centre line — a left arm or ear becomes the right one; at the scene root: the world\'s), its triangles re-wound so normals stay right (Box and even-segment round shapes keep their params). parentUuid nests the copies (they keep their place in the world). One undo step; everyone sees it. For tens to hundreds of copies spread over a terrain or mesh, use scatter with source: <uuid>.',
 			everyday: true,
 			parameters: {
 				type: 'object',
 				properties: {
-					uuid: { type: 'string', description: 'the object to copy' },
+					uuid: { type: 'string' },
 					count: { type: 'integer', minimum: 1, maximum: 50, description: 'copies (default 1)' },
 					offset: {
 						type: 'array',
@@ -306,9 +306,12 @@ export default {
 		},
 		pivot: {
 			full: 'set_pivot',
-			title: 'Set the point an object turns about',
+			was: ['create_pivot'],
+			wasAction: ['pivot_group'],
+			actionBrief: 'The point an object turns and scales about. group: true = a pivot group: several objects about one point.',
+			title: 'Set the point objects turn about',
 			marks: { destructive: true },
-			description: 'Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`.',
+			description: 'Set the point an object turns and scales about, without moving it: a head that nods at the neck, a lamp that tilts at its joint, a door on its hinge. After this, update_objects rotation and scale, clips and Spin nodes all turn it about that point. list_scene reports it as `pivot`. For SEVERAL objects about one point (arm parts about a shoulder, the parts of a lamp about one joint), or a joint a rig constraint turns: group: true with objects and at makes a group at the point and puts the objects in it, so turning the group swings them; they stay where they are. Give the point as at (world) or local (in the group the objects are already in, the numbers list_scene shows inside it). Returns groupUuid.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -330,31 +333,19 @@ export default {
 							},
 							required: ['uuid']
 						}
-					}
-				},
-				required: ['updates']
-			}
-		},
-		pivot_group: {
-			full: 'create_pivot',
-			title: 'Make a pivot group',
-			marks: { destructive: false },
-			description: 'Make a group at a point and put objects in it, so turning the group swings them about that point: arm parts about a shoulder, several parts of a lamp about one joint. The objects stay where they are. Give the point as at (world) or local (in the group the objects are already in — the numbers list_scene shows inside it). For one object, set_pivot needs no extra group. Returns groupUuid.',
-			parameters: {
-				type: 'object',
-				properties: {
-					objects: { type: 'array', items: { type: 'string' }, maxItems: 500, description: 'the uuids to swing' },
-					at: { description: 'the point: [x,y,z] world metres, or "center" / "bottom" / "top" of the objects together' },
+					},
+					group: { type: 'boolean', description: 'true = make a pivot GROUP holding objects (no updates); the fields below are its own' },
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 500, description: 'group: the uuids to swing' },
+					at: { description: 'group: the point, [x,y,z] world metres, or "center" / "bottom" / "top" of the objects together' },
 					local: {
 						type: 'array',
 						items: { type: 'number' },
 						minItems: 3,
 						maxItems: 3,
-						description: 'instead of at: [x,y,z] in the space of the group the objects are in (world space at the scene root)'
+						description: 'group, instead of at: [x,y,z] in the space of the group the objects are in (world space at the scene root)'
 					},
-					name: { type: 'string', description: 'the group\'s name (default "Pivot")' }
-				},
-				required: ['objects']
+					name: { type: 'string', description: 'group: its name (default "Pivot")' }
+				}
 			}
 		},
 		simplify: {
@@ -427,7 +418,7 @@ export default {
 			full: 'check_shapes',
 			title: 'Check a build in words',
 			marks: { read: true },
-			actionBrief: 'A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
+			actionBrief: 'A build in words (default the whole scene): what floats, what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first: each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
 			description: 'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.',
 			everyday: true,
 			parameters: {
@@ -552,6 +543,108 @@ export default {
 					points: { type: 'object' }
 				},
 				required: ['object', 'op']
+			}
+		},
+		unwrap: {
+			wasAction: ['set_look.unwrap'],
+			full: 'uv_unwrap',
+			title: 'Unwrap UVs',
+			marks: { destructive: true },
+			actionBrief: 'New UVs: smart, box, planar, cylindrical, spherical, seams …',
+			description: 'New texture coordinates: smart (flat islands by surface direction, the default), box, planar, cylindrical, spherical, seams (flattened pieces cut at the edges edit_mesh marked as seams; answers islands + problems). faces limits it to those faces and leaves the rest. Use it when a texture smears on a model. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'object uuids (list_scene)' },
+					method: { type: 'string', enum: ['box', 'planar', 'smart', 'cylindrical', 'spherical', 'seams'] },
+					faces: {
+						type: 'object',
+						description: 'which faces: {"normal": a word or [x,y,z], "angle": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object\'s own axes, turning with it), {"slot": the faces one material slot draws (index, id or name)}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {"all": true}; filters AND together'
+					}
+				},
+				required: ['objects']
+			}
+		},
+		uv: {
+			wasAction: ['set_look.uv'],
+			full: 'set_uv',
+			title: 'Set texture tiling or face mapping',
+			marks: { destructive: true },
+			actionBrief: 'Tile, shift or rotate a material slot\'s textures: tiling: 4 = four repeats, tileSize: 0.3 = one repeat is 30 cm.',
+			description: 'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling and tileMetres (one repeat\'s size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'object uuids (list_scene)' },
+					tiling: { type: ['array', 'number'], items: { type: 'number' }, description: '[u, v] or one number' },
+					tileSize: {
+						type: ['array', 'number'],
+						items: { type: 'number' },
+						description: 'metres per repeat of the image ([u, v] or one number) instead of tiling: "bricks 30 cm tall"'
+					},
+					offset: { type: 'array', items: { type: 'number' }, description: '[u, v]' },
+					rotation: {
+						type: 'number',
+						description: 'radians, about the image\'s corner, as the Inspector\'s Rotation row turns it (it shows degrees; the answer gives both)'
+					},
+					slot: { type: ['integer', 'string'], description: 'material slot: its index (default 0), or its id or name from list_materials' },
+					maps: { type: 'array', items: { type: 'string', enum: ['albedo', 'normal', 'roughness', 'metalness', 'emissive', 'ao'] } },
+					faces: {
+						type: 'object',
+						description: 'which faces: {"normal": a word or [x,y,z], "angle": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object\'s own axes, turning with it), {"slot": the faces one material slot draws (index, id or name)}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {"all": true}; filters AND together'
+					},
+					shared: {
+						type: 'boolean',
+						description: 'an object whose material is shared with copies (duplicates): true retiles every object sharing it; default gives this object its own copy first and retiles only it (the answer says which)'
+					}
+				},
+				required: ['objects']
+			}
+		},
+		uv_islands: {
+			wasAction: ['set_look.uv_islands'],
+			full: 'uv_islands',
+			title: 'Read UV islands and overlap',
+			marks: { read: true },
+			actionBrief: 'An object\'s UV islands and their overlaps.',
+			description: 'Read how one object\'s texture coordinates are laid out on a material slot, in counts and bounds (never every coordinate): its UV islands (pieces that are separate in UV space), each with its number, triangles, bounds [uMin, vMin, uMax, vMax], centre, area, mirrored triangles and whether it leaves 0..1, and the overlap (the share of the mapped area drawn twice or more, the island pairs that overlap, an island that overlaps itself). At most 20 islands per answer: more = how many are left, from = nextFrom lists them. cannotEdit says why transform_uv would refuse (a mesh too large to sync). To see it: screenshot view "uv".',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'object uuid (list_scene); an imported model reads its first mesh with texture coordinates' },
+					slot: { type: ['integer', 'string'], description: 'material slot: its index (default 0), or its id or name from list_materials' },
+					from: { type: 'integer', minimum: 0, description: 'the first island to list (an answer\'s nextFrom)' }
+				},
+				required: ['object']
+			}
+		},
+		uv_transform: {
+			wasAction: ['set_look.uv_transform'],
+			full: 'transform_uv',
+			title: 'Move, turn, scale or flip a texture mapping',
+			marks: { destructive: true },
+			actionBrief: 'Move, turn, scale or flip the UVs of faces or islands (UV-view numbers).',
+			description: 'Move, rotate, scale or flip the texture mapping of some faces or UV islands of one object, the UV editor\'s own edit (one undo step, everyone in the session sees it). Pick faces (as set_uv takes them) or islands (numbers from uv_islands), or neither for the whole slot. Numbers are in the UV view (u right, v up, 1 = the whole image), so the picture on the faces goes the other way: move [0.5, 0] slides the image half its width to the LEFT on the faces; degrees 90 turns the mapping counter-clockwise, so the image on the faces turns clockwise; scale 2 shows twice as much of the image (it looks half as big); flip "u" mirrors it left to right. About the picked corners\' centre unless pivot says [u, v]. A mesh too large to sync is refused before anything changes, with the reason. The answer gives the bounds before and after.',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'object uuid (list_scene)' },
+					slot: { type: ['integer', 'string'], description: 'material slot: index (default 0), id or name; with faces it narrows them to that slot' },
+					faces: {
+						type: 'object',
+						description: 'which faces: {"normal": a word or [x,y,z], "angle": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object\'s own axes, turning with it), {"slot": the faces one material slot draws (index, id or name)}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {"all": true}; filters AND together'
+					},
+					islands: { type: ['array', 'integer'], items: { type: 'integer' }, description: 'island numbers from uv_islands (same object and slot)' },
+					move: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[u, v] in UV units' },
+					degrees: { type: 'number', description: 'counter-clockwise in the UV view' },
+					scale: { type: ['array', 'number'], items: { type: 'number' }, description: 'one number or [u, v]' },
+					flip: { type: 'string', enum: ['u', 'v', 'both'] },
+					pivot: {
+						description: '"center" (default) or [u, v]',
+						anyOf: [{ type: 'string', enum: ['center'] }, { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }]
+					}
+				},
+				required: ['object']
 			}
 		}
 	}

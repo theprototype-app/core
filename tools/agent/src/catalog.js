@@ -186,13 +186,13 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = reshape with a lattice (the mesh stays), form = named shapes to blend.',
+			'Change the shape of objects that exist: resize or retype, model faces and vertices, replace mesh data, copy or mirror, pivots, fewer triangles, align, boolean, merge into one mesh, check a build, lattice deform and named forms, texture mapping (UVs).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.'
+			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality.'
 	},
 	// 85b R1-R4 (lane 85-runtime): playtest is agent-page only (B4b), so the connector's `run` has no playtest;
 	// play / stop stay control_simulation's (K1: start Play only when the person asks)
@@ -274,7 +274,7 @@ function committedTable() {
 /** The connector's families as the committed catalog has them: title, summary, actions, batch. */
 export const CONNECTOR_FAMILIES = committedTable();
 
-/** Connector tools that are not in a family: the 22 published ones + undo_last (1.56). A tool in none of these,
+/** Connector tools that are not in a family: the 22 published ones + history (1.56). A tool in none of these,
  * no family and not left out on purpose fails the generator: a new connector name needs an owner row. */
 export { CONNECTOR_STANDALONE };
 
@@ -370,14 +370,14 @@ function withoutRepeats(list) {
  * list (the ones the connector leaves out, a newer host's tool) is listed on its own, shortened like any standalone.
  * Calls to a family go back to the fine tool through resolveFamilyCall, as in the Worker.
  * @param {{name: string, description: string, inputSchema: any}[]} fine the host tools, mapped
- * @returns {{tools: any[], families: Record<string, Record<string, string>>}}
+ * @returns {{tools: any[], families: Record<string, Record<string, string>>, batch: Record<string, string>}}
  */
 export function compactView(fine) {
 	const plain = fine.map(annotate);
 	const member = new Set(Object.values(CONNECTOR_FAMILIES).flatMap((f) => [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]));
 	const loose = plain.map((t) => t.name).filter((n) => !member.has(n) && !CONNECTOR_STANDALONE.includes(n));
 	const v = connectorView(plain, loose);
-	return { tools: v.tools, families: v.families };
+	return { tools: v.tools, families: v.families, batch: v.batch };
 }
 
 /**

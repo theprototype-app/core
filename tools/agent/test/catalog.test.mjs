@@ -52,11 +52,12 @@ check('an unlisted tool fails closed: a destructive edit with a title from its n
 // T3: the instructions speak only about tools that exist
 const base = connectorInstructions(['status', 'list_scene', 'create_objects']);
 check('voice rules are always there', /VOICE/.test(base) && /Never read out uuids/.test(base) && /turn on AI building/.test(base));
-check('no line about a missing tool', !/where_are_users|describe_node_types|screenshot|what_can_you_do|attach_to_user/.test(base));
-const full = connectorInstructions(['status', 'list_scene', 'create_flow_nodes', 'describe_node_types', 'where_are_users', 'attach_to_user', 'screenshot', 'what_can_you_do']);
-check('spatial (85 S1) and prop (85 P1) lines appear once the tools land', /where_are_users/.test(full) && /flashlight/.test(full));
+check('no line about a missing tool', !/in front of me|describe_node_types|screenshot|what_can_you_do|attach_to_user/.test(base));
+const full = connectorInstructions(['status', 'list_scene', 'create_flow_nodes', 'describe_node_types', 'join_session', 'attach_to_user', 'screenshot', 'what_can_you_do']);
+check('spatial (85 S1) and prop (85 P1) lines appear once the tools land (2.0 AGEN-13: a person\'s tab, where status {users: true} answers)', /For "in front of me", call status \{users: true\}/.test(full) && /flashlight/.test(full));
 check('describe_node_types is named beside flow nodes', /describe_node_types before wiring/.test(full));
-check('the instructions stay short (< 1500 chars)', full.length < 1500);
+// 2.0 AGEN-13: this list is a person's tab (join_session), so it carries the "You act as this person" line too; without it the text is under 1200
+check('the instructions stay short (< 1600 chars with every line a person\'s tab can carry)', full.length < 1600 && connectorInstructions(['status', 'list_scene', 'create_flow_nodes', 'describe_node_types', 'attach_to_user', 'screenshot', 'what_can_you_do']).length < 1200);
 
 // 86-fix B4: claude.ai drops server instructions — every instruction line lives in a tool description too
 check('every instruction line is in some tool description (built catalog)', guidanceGaps(c).length === 0);
@@ -70,17 +71,17 @@ check('status says to call it first and carries the voice rules', /Call status f
 check('a tool keeps its own text first', c.tools.find((t) => t.name === 'create_objects').description.startsWith('make'));
 check('a line only the instructions carry is a gap (the check catalog:agent --check runs)', guidanceGaps({ instructions: 'Say hello.\n' + c.instructions, tools: c.tools }).join() === 'Say hello.');
 check('withGuidance never repeats a line a description already holds', withGuidance([{ name: 'status', description: 'Call status first: it says whether you may edit (a viewer can only look).', annotations: { readOnlyHint: true } }])[0].description.split('Call status first').length === 2);
-check('where_are_users (86-fix) is listed read-only and names the person you act as', c.tools.some((t) => t.name === 'where_are_users' && t.annotations.readOnlyHint === true && /"you": true/.test(t.description) && /in front of me/.test(t.description)));
+check('status {users: true} (86-fix, 2.0 AGEN-13) is listed read-only, names the person you act as, and where_are_users is gone', c.tools.some((t) => t.name === 'status' && t.annotations.readOnlyHint === true && t.inputSchema.properties.users?.type === 'boolean' && t.inputSchema.properties.pings?.type === 'boolean' && /"you": true/.test(t.description) && /in front of me/.test(t.description)) && !c.tools.some((t) => t.name === 'where_are_users'));
 check('status says you act as the person in their own tab', /You act as this person in their own tab/.test(c.tools.find((t) => t.name === 'status').description));
 check('join_session (86-fix N2) is listed as an edit that asks the person', c.tools.some((t) => t.name === 'join_session' && t.annotations.destructiveHint === true && /presses Join/.test(t.description)));
 
 // 85a TB: the connector's families (owner tool budget 2026-11-01)
 {
 	const fine = (name, extra = {}) => annotate({ name, description: 'about ' + name + ', see set_pivot', inputSchema: { type: 'object', properties: { x: { type: 'number' } } }, ...extra });
-	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('undo_last'), fine('import_file')];
+	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('history'), fine('import_file')];
 	const v = connectorView(plain, ['import_file']);
 	const names = v.tools.map((t) => t.name);
-	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,import_file');
+	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,history,import_file');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
 	// 2.0 connector-trim: every set_look action lists no fields (ASKED_FIRST); a described action (lathe) and a kept one (pivot) carry the tool's own
@@ -92,7 +93,11 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('listing-diet: a listed action object drops "type": "object" (its properties say it); the tool\'s root keeps it', v.tools.find((t) => t.name === 'create_shape').inputSchema.properties.lathe.type === undefined && look.inputSchema.type === 'object');
 	const imp = impliedObjects({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'array', items: { type: 'object', properties: { c: {} } } } } }, bag: { type: 'object' }, list: { type: 'array' }, either: { anyOf: [{ type: 'object', properties: { d: {} } }, { type: 'string' }] } } });
 	check('listing-diet: impliedObjects drops a nested object / array type only where its properties / items say it; root, bare objects and arrays, and anyOf alternatives keep theirs', JSON.stringify(imp) === '{"type":"object","properties":{"a":{"properties":{"b":{"items":{"properties":{"c":{}}}}}},"bag":{"type":"object"},"list":{"type":"array"},"either":{"anyOf":[{"type":"object","properties":{"d":{}}},{"type":"string"}]}}}');
-	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description) && !/\bset_pivot\b/.test(v.tools.find((t) => t.name === 'edit_shape').inputSchema.properties.pivot.description));
+	// 2.0 AGEN-19: pivot has a written line now, so the check reads an action whose line is cut from its own text (simplify)
+	{
+		const s = connectorView([fine('simplify_mesh'), fine('set_pivot')], []).tools.find((t) => t.name === 'edit_shape').inputSchema.properties.simplify.description;
+		check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(s) && !/\bset_pivot\b/.test(s));
+	}
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
@@ -121,11 +126,15 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 		check('batch: shapes is a top-level list, not an action, and action is then optional', shape.inputSchema.properties.shapes.type === 'array' && shape.inputSchema.properties.shapes.maxItems === 50 && !shape.inputSchema.properties.action.enum.includes('shapes') && shape.inputSchema.required === undefined && /Many at once/.test(shape.description));
 		const bf = withBatch.families;
 		check('batch resolve: {shapes: [...]} with no action → create_shapes', JSON.stringify(resolveFamilyCall(bf, 'create_shape', { shapes: [{ action: 'mesh' }] })) === '{"tool":"create_shapes","args":{"shapes":[{"action":"mesh"}]}}');
+		// 2.0 AGEN-18: the batch key is a list with no action, never an action (no second door)
+		check('AGEN-18: {action: "shapes"} is refused and says the list form', /has no action "shapes": send create_shape \{"shapes"/.test(resolveFamilyCall(bf, 'create_shape', { action: 'shapes', shapes: { shapes: [{ action: 'mesh' }] } }, withBatch.batch).error ?? ''));
+		check('AGEN-18: an unknown action does not name the batch key as one', /one of lathe, mesh\./.test(resolveFamilyCall(bf, 'create_shape', { action: 'paint' }, withBatch.batch).error ?? ''));
+		check('AGEN-18: the list form still runs with the batch table given', resolveFamilyCall(bf, 'create_shape', { shapes: [{ action: 'mesh' }] }, withBatch.batch).tool === 'create_shapes');
 		check('batch resolve: the single form is unchanged', JSON.stringify(resolveFamilyCall(bf, 'create_shape', { action: 'mesh', mesh: { vertices: [] } })) === '{"tool":"create_mesh","args":{"vertices":[]}}');
 		check('batch: create_shapes is said the connector\'s way', sayFamilyNames('use create_shapes or create_mesh') === "use create_shape {shapes: […]} or create_shape {action: 'mesh'}");
 		check('batch: a family with a batch keeps the other families required:[action]', withBatch.tools.find((t) => t.name === 'set_look').inputSchema.required.join() === 'action');
 	}
-	check('TB: the 22 published tools + undo_last are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'save_scene', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'undo_last'].every((n) => CONNECTOR_STANDALONE.includes(n)));
+	check('TB: the 22 published tools + history are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'history'].every((n) => CONNECTOR_STANDALONE.includes(n)));
 	// 110 row 3: one family may open the same tool by two actions (create_shape vector and from_image = create_vector);
 	// two FAMILIES never share a tool (a call's family is still one), and a family member is never standalone
 	check('TB: no tool is in two families, and none is also standalone', (() => {
@@ -166,7 +175,7 @@ check('catalog.json carries the connector view: the 5 new names of 1.56 and ever
 	const v = committed.connector;
 	const names = v.tools.map((t) => t.name);
 	const fine = new Set(committed.tools.map((t) => t.name));
-	return ['create_shape', 'edit_shape', 'set_look', 'assets', 'undo_last'].every((n) => names.includes(n)) && Object.values(v.families).every((a) => Object.values(a).every((t) => fine.has(t))) && guidanceGaps(v).length === 0;
+	return ['create_shape', 'edit_shape', 'set_look', 'assets', 'history'].every((n) => names.includes(n)) && Object.values(v.families).every((a) => Object.values(a).every((t) => fine.has(t))) && guidanceGaps(v).length === 0;
 })());
 
 check('catalog.json: 85-scene adds hud + game_setup and set_look {sky, light, environment}', (() => {
@@ -538,7 +547,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const fake = { ...pins, [n0]: { ...pins[n0], description: 'not-the-hash' } };
 		check('diet: the pin catches a changed description with its brief untouched (counterfactual)', staleOf(fake).join() === n0);
 	}
-	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /undo_last/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
+	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /history/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
 }
 
 // 102b-publish (AI tier "prepare only, the person presses", claude:9 1 Dec; canonical cloud #563): the connector may run
@@ -595,9 +604,9 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const shape = listed.find((/** @type {any} */ t) => t.name === 'edit_shape').inputSchema.properties;
 		check('connector-trim: an action that lists no fields still has its line, and its fine tool (what what_can_you_do {tool, action} answers) has the fields', [[look.material, 'set_material'], [look.sky, 'set_sky'], [look.light, 'set_light'], [shape.mesh, 'edit_mesh']].every(([a, n]) => Object.keys(a.properties ?? {}).every((k) => k === 'confirmId' || k === 'wait') && a.description.length > 60 && Object.keys(fullBy.get(n).inputSchema.properties).length > 5));
 		check('connector-trim: every family says to ask what_can_you_do {tool, action} first for such an action', ['set_look', 'edit_shape', 'create_shape'].every((f) => listed.find((/** @type {any} */ t) => t.name === f).description.includes('what_can_you_do {"tool": "' + f + '", "action": "<action>"} first')));
-		check('connector-trim: create_objects keeps the guidance of its neighbours out (still on where_are_users, list_scene, status)', (() => {
+		check('connector-trim: create_objects keeps the guidance of its neighbours out (still on list_scene, status)', (() => {
 			const d = (/** @type {string} */ n) => listed.find((/** @type {any} */ t) => t.name === n).description;
-			return !/VOICE conversation/.test(d('create_objects')) && /VOICE conversation/.test(d('status')) && /in front of me/.test(d('where_are_users')) && /Call list_scene before editing/.test(d('list_scene'));
+			return !/VOICE conversation/.test(d('create_objects')) && /VOICE conversation/.test(d('status')) && /in front of me/.test(d('status')) && /Call list_scene before editing/.test(d('list_scene'));
 		})());
 	}
 	check('AGEN-03: the catalog keeps every tool\'s full text and fields beside the listed form', sent.length === full.length && Object.keys(committed.listed).every((n) => fullBy.has(n) && bytes(fullBy.get(n)) > bytes(sent.find((/** @type {any} */ t) => t.name === n))));
@@ -682,6 +691,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
+		['set_pivot: at in updates', 'top = the pivot GROUP\'s point (group: true; also "center" / "bottom" / "top" of the objects together); in updates = that one object\'s own point'],
+		['set_pivot: local in updates', 'top = the group\'s point in the space of the objects\' parent; in updates = in that object\'s own space'],
 		['edit_mesh: from in ops', 'top = a preview\'s first row (paging); in ops = derive_marks\' source (angle, uv_islands, sharp)'],
 		['create_mesh: color in materials', 'top = the mesh colour; in materials = one slot\'s'],
 		['create_mesh: name in materials', 'object name vs a material slot\'s'],

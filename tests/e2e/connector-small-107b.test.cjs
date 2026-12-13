@@ -2,7 +2,7 @@
 // second tab connected as a peer: one row per item, each read back on B where it is scene content, and on A only where
 // it is this device's view. Nothing asserts on a frame, so both pages stop drawing once B has the scene (the 206b94a5
 // pattern; camera flights run on requestAnimationFrame, not the render loop).
-//   1. edit_mesh loop_cut / symmetrize / triangulate: B has the same triangles and faces; undo_last takes it back on B
+//   1. edit_mesh loop_cut / symmetrize / triangulate: B has the same triangles and faces; history takes it back on B
 //   2. align_objects: B sees the lined-up positions; boolean_objects: B loses the cutter and gets the cut wall;
 //      convert_to_mesh: B gets one mesh where the group was
 //   3. one tag added / removed (update_objects set tags.add / tags.remove): B's tags
@@ -108,8 +108,8 @@ h.run(async () => {
 	const cut = await call('edit_mesh', { object: crate, select: { normal: '+x' }, ops: [{ op: 'loop_cut', cuts: 2 }] });
 	h.check(row(cut)?.ok === true, `loop_cut: two loops round the crate (${short(cut)})`);
 	await h.eventually(() => objOn(B, crate), (o) => o?.tris === 28, 'B: the crate has 28 triangles (12 + 2 x 8)', 15000);
-	const back = await call('undo_last', {});
-	h.check(!back?.error, `undo_last (${short(back)})`);
+	const back = await call('history', { action: 'undo' });
+	h.check(!back?.error, `history (${short(back)})`);
 	await h.eventually(() => objOn(B, crate), (o) => o?.tris === 12, 'B: one undo puts the crate back to 12 triangles', 15000);
 	const sym = await call('edit_mesh', { object: crate, ops: [{ op: 'triangulate' }, { op: 'quads' }] });
 	h.check(row(sym)?.ok === true && row(sym).faces === 6, `triangulate then quads, no select needed: 6 faces again (${short(sym)})`);

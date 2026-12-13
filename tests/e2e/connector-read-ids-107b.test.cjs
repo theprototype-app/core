@@ -138,7 +138,7 @@ h.run(async () => {
 		console.log(`   REPORT error ${tool} with edit access [${e?.error?.code ?? e?.type}]: ${idPaths(e, others).length} id hit(s) (error frames are scrubbed for every scope since 107-int)`);
 	}
 	if (!RECORD) h.check(errPremise >= 3, `error-path premise: ${errPremise} read tool(s) really fail with another person's id in their own message`);
-	// the scan can see an id when one is there (status / where_are_users / list_scene name the others with edit access)
+	// the scan can see an id when one is there (status / list_scene name the others with edit access)
 	h.check(editSaw >= 2, `positive control: with edit access the same scan finds the others' ids in ${editSaw} replies`);
 	h.check(scanned.length === CALLS.length, `${CALLS.length} read-scope calls scanned`);
 	await h.finish(browser);

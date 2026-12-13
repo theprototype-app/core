@@ -45,8 +45,8 @@ edit_mesh (selection by words, edge ops, loop cut, transform, the person's sessi
 ## The person's Edit Mesh session
 - **Only the connector's person tab and the in-app assistant may run `session`.** The scene tools carry `personTab: true` from tpAgent down to the tool; only edit_mesh reads it.
 - **`sessionRefusal` refuses with nothing changed.** In Play, in a headset, while watching someone's view, mid-drag, mid box-select, or with Edit Mesh open on another object. e2e `agent-mesh-session-110`.
-- **A session the AI closes gets its own agent log line.** That is how undo_last owns the sealed Done step. (`agentLogSummary.js`)
-- **There is no ask on open and no undo_last refusal for a step that holds the person's own edits.** Do not document or assume either.
+- **A session the AI closes gets its own agent log line.** That is how history owns the sealed Done step. (`agentLogSummary.js`)
+- **There is no ask on open and no history refusal for a step that holds the person's own edits.** Do not document or assume either.
 
 ## Play (`editPlayer.js`) and captures
 - **With `play` the ops run exactly as without it.** The real mesh is the end shape at once (saved, synced, one undo step); the motion is a tween geometry swapped in only between the scene's `onBeforeRender` and `onAfterRender`, so a save, raycast, peer or undo mid-play sees the real mesh.

@@ -32,7 +32,7 @@ function world() {
 describe('trust book: default and fail closed', () => {
 	it('no record = ask, for every tool', () => {
 		const { book } = world();
-		for (const tool of [...TRUST_ALL_TOOLS, 'undo_last', 'chat_say']) expect(book.allows('a1', tool)).toBe(null);
+		for (const tool of [...TRUST_ALL_TOOLS, 'history', 'chat_say']) expect(book.allows('a1', tool)).toBe(null);
 	});
 	it('unknown level, duration, kind, scope, subject: nothing is granted', () => {
 		const { book } = world();
@@ -59,10 +59,10 @@ describe('trust book: default and fail closed', () => {
 	it('a tool outside the tables is never covered, at any level', () => {
 		const { book } = world();
 		book.grant('agent', 'a1', { level: 'all', duration: 'session' });
-		for (const tool of ['undo_last', 'chat_say', 'delete_objects', 'clear_scene', 'set_camera_view', '', 'constructor', '__proto__', 'toString']) expect(book.allows('a1', tool)).toBe(null);
+		for (const tool of ['history', 'chat_say', 'delete_objects', 'clear_scene', 'set_camera_view', '', 'constructor', '__proto__', 'toString']) expect(book.allows('a1', tool)).toBe(null);
 		expect(book.allows('a1', /** @type {any} */ (null))).toBe(null);
 		expect(book.allows('a1', /** @type {any} */ ({ toString: () => 'set_sky' }))).toBe(null);
-		expect(TRUST_ALL_TOOLS).not.toContain('undo_last');
+		expect(TRUST_ALL_TOOLS).not.toContain('history');
 		for (const tool of Object.keys(LOOK_KIND_OF_TOOL)) expect(book.allows('a1', tool)?.level).toBe('all');
 	});
 	it('a clock that is not a number: no grant, and a standing grant ends', () => {
@@ -97,7 +97,7 @@ describe('trust book: levels', () => {
 		book.grant('agent', 'a1', { level: 'all', duration: 'session' });
 		for (const tool of TRUST_ALL_TOOLS) expect(book.allows('a1', tool)).not.toBe(null);
 		expect(grantCovers({ level: 'ask', kind: '' }, 'set_sky')).toBe(false);
-		expect(grantCovers({ level: 'kind', kind: '' }, 'undo_last')).toBe(false);
+		expect(grantCovers({ level: 'kind', kind: '' }, 'history')).toBe(false);
 	});
 });
 
@@ -137,7 +137,7 @@ describe('trust book: expiry', () => {
 		for (let i = 0; i < 7; i++) {
 			w.tick(TASK_IDLE_MS - 1000);
 			// an uncovered question is the agent at work too
-			expect(book.allows('a1', i % 2 ? 'undo_last' : 'set_sky')).toEqual(i % 2 ? null : expect.objectContaining({ duration: 'task' }));
+			expect(book.allows('a1', i % 2 ? 'history' : 'set_sky')).toEqual(i % 2 ? null : expect.objectContaining({ duration: 'task' }));
 		}
 		w.tick(TASK_IDLE_MS - 1000); // 8 x 119 s = 15 min 52 s > the cap, though never quiet
 		expect(book.allows('a1', 'set_sky')).toBe(null);

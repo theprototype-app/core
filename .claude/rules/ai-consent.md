@@ -40,7 +40,7 @@ Scope: the questions an AI app or invited agent must put to a person, the grants
 - **Show the scene's own names on the card.** `delete` and `hide` are uuids; the card and `planSummary` use the scene's names (never the agent's words) and lead with every count so the length cut cannot hide one. (`planCore.js`)
 - **Count removals by effect, per caller.** An agent removes at most `PLAN_DELETE_N` objects between two presses: `treeCount` counts everything inside, and `outOfSight` rows of `update_objects` count like deletes. The count never refills by time. Past it, and for `clear_scene` of a non-empty scene, `pressGate` asks. (`planCore.js`, `planTurn.js`)
 - **A press runs the args the card showed.** An OK'd plan covers only the uuids it lists, each once, and clear once, for `PLAN_COVER_MS`.
-- **Undo of a turn is a checkpoint restore.** Plain `undo_last` goes through `checkpointTool`, so with other people present the host is asked like any restore. (`assistTools.js`)
+- **Undo of a turn is a checkpoint restore.** `history` undo with no count goes through `checkpointTool`: with other people present the host is asked. (`assistTools.js`)
 
 ## Device preferences and "Allow everything"
 - **The preference allow-list is data, reviewed row by row.** A row needs a line in both `PREFS` and `PREF_BINDINGS` and a hand-written row in `tests/unit/prefs110.test.js`, plus a security read before it lands. A name outside the list is refused. (`prefsCore.js`, `prefsTool.js`)
@@ -54,6 +54,6 @@ Scope: the questions an AI app or invited agent must put to a person, the grants
 ## Host trust for invited agents
 - **Trust is decided in the host's tab from the host's own facts.** `trust.allows(from, data.tool)` runs only when this tab is the host and `admittedAgent(from)` holds. The request carries no trust field, and the strict `agentconfirmreq` / `agentconfirmans` rows in `wireValidate.js` drop one. Guards: `trustDurationGate`, e2e `trust-duration-114`. (`confirmGate.js`: `handleConfirmRelay`)
 - **Keep `trustCore.js` pure and failing closed.** A missing record or invite id, an unknown tool, level or duration, or an unreadable clock all mean ask. Guard: `trustDuration`.
-- **Never widen what trust covers without review.** `TRUST_ALL_TOOLS` is a fixed table. `undo_last` (undo, plans, mass delete), the relay, Chat and reference-image questions are never covered.
+- **Never widen what trust covers without review.** `TRUST_ALL_TOOLS` is a fixed table. `history` (undo, plans, mass delete), the relay, Chat and reference-image questions are never covered.
 - **Wide level and invite scope are never on a card.** They are set only from the host's Activity row. A per-invite grant has no task duration and a dead invite covers nothing.
 - **Grants are page memory.** A reload means ask for everyone. A task grant ignores the agent's own "done". Stop ends task grants (`haltAgent` calls `trustStopped`), Revoke all ends everything, and an ended per-agent grant pins that agent at ask.

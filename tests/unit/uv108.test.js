@@ -220,7 +220,7 @@ describe('transform_uv', () => {
 });
 
 describe('the registry', () => {
-	it('uv_islands only reads (a viewer may), transform_uv edits; both are set_look actions with an A8 line', () => {
+	it('uv_islands only reads (a viewer may), transform_uv edits; both are edit_shape actions with an A8 line', () => {
 		const names = LOOK_AI_TOOLS.map((t) => t.function.name);
 		expect(names).toContain('uv_islands');
 		expect(names).toContain('transform_uv');
@@ -229,8 +229,8 @@ describe('the registry', () => {
 		expect(READ_ONLY_TOOLS.has('transform_uv')).toBe(false);
 		expect(viewerToolRefusal('uv_islands', true)).toBe(null);
 		expect(viewerToolRefusal('transform_uv', true)?.viewOnly).toBe(true);
-		expect(FAMILY_ACTIONS.set_look.uv_islands).toBe('uv_islands');
-		expect(FAMILY_ACTIONS.set_look.uv_transform).toBe('transform_uv');
+		expect(FAMILY_ACTIONS.edit_shape.uv_islands).toBe('uv_islands');
+		expect(FAMILY_ACTIONS.edit_shape.uv_transform).toBe('transform_uv');
 		expect(summarizeToolCall('uv_islands', {}, { islands: 2 })).toBe(null);
 		expect(summarizeToolCall('transform_uv', {}, { ok: true, triangles: 2 })).toMatch(/texture mapping of 2 triangles/);
 	});

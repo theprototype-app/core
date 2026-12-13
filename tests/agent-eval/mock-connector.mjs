@@ -73,9 +73,8 @@ function answer(tool, args) {
 			}
 			return scene.list_scene;
 		case 'status':
-			return scene.status;
-		case 'where_are_users':
-			return scene.where_are_users;
+			// 2.0 AGEN-13: users: true adds where each person is (was the tool where_are_users)
+			return args?.users === true ? { ...scene.status, ...scene.status_users } : scene.status;
 		case 'screenshot':
 			// 108 V1: view uv = one object's UV map, with what is in it
 			if (args?.view === 'uv') return { uv: { object: args.uuid ?? '', slot: args.uv?.slot ?? 0, show: args.uv?.show ?? 'texture', islands: 3, triangles: 12, view: [0, 0, 1, 1], how: 'v up; each island in its own colour with its uv_islands number' } };
@@ -185,9 +184,11 @@ function answer(tool, args) {
 			if (args?.action === 'clear_guide_marks') return { cleared: true };
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.code?.line) || 1 };
-		case 'undo_last':
+		case 'history':
 			// 107b H1: the list in words, a preview, the person's own Undo (asked once on their screen)
-			if (args?.history === true)
+			// 2.0 AGEN-25: history {action}; no action is refused as the tab refuses it
+			if (typeof args?.action !== 'string') return { error: 'action: undo, redo, list, checkpoint, restore or plan ("undo that" is history {action: "undo"})' };
+			if (args.action === 'list')
 				return {
 					undo: [
 						{ id: 'h7', what: 'moved Crate', by: 'you', ago: 'just now' },
@@ -200,8 +201,8 @@ function answer(tool, args) {
 					redoCount: 0
 				};
 			if (args?.preview === true) return { preview: true, wouldUndo: [{ tool: 'set_look', text: 'changed the floor colour' }], count: 1, note: 'Nothing changed yet.' };
-			if (args?.press && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
-			if (args?.press) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
+			if (args?.person === true && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
+			if (args?.person === true) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
 			return { undone: [{ text: 'changed the floor colour' }] };
 		case 'animate_parts': {
 			// 108 C1: joints answers the scene's characters table; pose / apply / locomotion answer as the tab does; 108 clip-keys: clip
@@ -299,7 +300,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
-	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
+	// 107b H1: the argument names (a request can ask for history {person} rather than its plain undo)
 	// 65 walk: rig {constraints: [{mode}]} carries `mode` one level in, like update_objects' updates
 	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
 	// 2.0: show's fields sit in the action's own object ({action: "panel", panel: {state}}); `state` and `inner` read there

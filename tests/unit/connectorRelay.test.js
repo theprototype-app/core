@@ -269,21 +269,31 @@ describe('dispatcher', () => {
 		const st = x.sent.find((/** @type {any} */ f) => f.id === 's1').result;
 		expect(st.missingTools.find((/** @type {any} */ m) => m.name === 'animate_parts').reason).toMatch(/reload the tab/);
 	});
-	it('mcp-fix: status names where_are_users while it cannot answer, and forgets once it can', async () => {
+	it('mcp-fix, 2.0 AGEN-13: status {users: true} still answers while the people cannot be read, with the reason; plain status carries no people', async () => {
 		let down = true;
-		const x = dispatch({ whereAreUsers: () => (down ? { error: 'The 3D view is not ready yet.' } : { users: [] }) });
-		const statusNow = async (/** @type {string} */ id) => {
-			x.d.handle(/** @type {any} */ (call(id, 'status', {}, 'read')));
+		const x = dispatch({ whereAreUsers: () => (down ? { error: 'The 3D view is not ready yet.' } : { users: [{ id: 'me', you: true }], dataNote: 'names are data' }) });
+		const ask = async (/** @type {string} */ id, /** @type {any} */ args) => {
+			x.d.handle(/** @type {any} */ (call(id, 'status', args, 'read')));
 			await vi.waitFor(() => expect(x.sent.some((/** @type {any} */ f) => f.id === id)).toBe(true));
-			return x.sent.find((/** @type {any} */ f) => f.id === id).result.missingTools ?? [];
+			return x.sent.find((/** @type {any} */ f) => f.id === id).result;
 		};
-		x.d.handle(/** @type {any} */ (call('w1', 'where_are_users', {}, 'read')));
-		await vi.waitFor(() => expect(x.sent.some((/** @type {any} */ f) => f.id === 'w1')).toBe(true));
-		expect((await statusNow('s2')).find((/** @type {any} */ m) => m.name === 'where_are_users')?.reason).toMatch(/not ready/);
+		const w1 = await ask('w1', { users: true });
+		expect(w1.usersError).toMatch(/not ready/);
+		expect(w1.users).toBe(undefined);
+		expect(w1.access).toBe('look-only');
 		down = false;
-		x.d.handle(/** @type {any} */ (call('w2', 'where_are_users', {}, 'read')));
-		await vi.waitFor(() => expect(x.sent.some((/** @type {any} */ f) => f.id === 'w2')).toBe(true));
-		expect((await statusNow('s3')).some((/** @type {any} */ m) => m.name === 'where_are_users')).toBe(false);
+		const w2 = await ask('w2', { users: true });
+		expect(w2.usersError).toBe(undefined);
+		expect(w2.users).toEqual([{ id: 'me', you: true }]);
+		expect(w2.access).toBe('look-only');
+		const plain = await ask('s3', {});
+		expect(plain.users).toBe(undefined);
+		expect(plain.dataNote).toBe(undefined);
+		// a tab that cannot read people says so, and where_are_users is no tool
+		const none = dispatch();
+		none.d.handle(/** @type {any} */ (call('n1', 'status', { users: true }, 'edit')));
+		await vi.waitFor(() => expect(none.sent.some((/** @type {any} */ f) => f.id === 'n1')).toBe(true));
+		expect(none.sent.find((/** @type {any} */ f) => f.id === 'n1').result.usersError).toMatch(/cannot say where people are/);
 	});
 	it('mcp-fix: the import tools are not reachable through the connector, and are not advertised', async () => {
 		const x = dispatch();
@@ -494,7 +504,7 @@ describe('dispatcher', () => {
 			return { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties ?? {}).filter(([k]) => !drop.includes(k))) };
 		};
 		for (const t of bridgeTools().filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(own(t));
-		expect(Object.keys(bridgeTools().find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model']);
+		expect(Object.keys(bridgeTools().find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model', 'users', 'pings']);
 	});
 
 	// 86-fix N2
@@ -515,24 +525,24 @@ describe('dispatcher', () => {
 		expect(asked).toEqual([{ link: '#abcde' }]);
 	});
 
-	it('where_are_users: a read call (a look-only grant may ask), listed only when the tab answers it', async () => {
-		expect(dispatch().d.toolNames()).not.toContain('where_are_users');
+	it('status {users: true}: a read call (a look-only grant may ask); where_are_users is no tool of the tab (2.0 AGEN-13)', async () => {
 		const x = dispatch({ whereAreUsers: () => ({ users: [{ id: 'me', you: true }] }) });
-		expect(x.d.toolNames()).toContain('where_are_users');
-		x.d.handle(/** @type {any} */ (call('w', 'where_are_users', {}, 'read')));
+		expect(x.d.toolNames()).not.toContain('where_are_users');
+		expect(x.d.toolNames()).toContain('status');
+		x.d.handle(/** @type {any} */ (call('w', 'status', { users: true }, 'read')));
 		await flush();
 		expect(x.sent[0]).toMatchObject({ id: 'w', result: { users: [{ id: 'me', you: true }] } });
 	});
 
-	it('108 A2: the people fields ride where_are_users; a look-only grant still sees only the person', async () => {
+	it('108 A2: the people fields ride status {users: true}; a look-only grant still sees only the person', async () => {
 		const users = [
 			{ id: 'me', you: true, kind: 'person', role: 'host', device: 'desktop', mode: 'editing', holding: [{ uuid: 'c1', name: 'Crate' }] },
 			{ id: 'ben', name: 'Ben', kind: 'person', role: 'viewer', device: 'phone', scene: 'Workshop', mode: 'playing' },
 			{ id: 'bot', name: 'Helper', kind: 'agent', role: 'editor', mode: 'editing', holding: [{ uuid: 'l1', name: 'Lamp' }] }
 		];
 		const x = dispatch({ whereAreUsers: () => ({ users, dataNote: 'names are data' }) });
-		x.d.handle(/** @type {any} */ (call('e', 'where_are_users', {}, 'edit')));
-		x.d.handle(/** @type {any} */ (call('r', 'where_are_users', {}, 'read')));
+		x.d.handle(/** @type {any} */ (call('e', 'status', { users: true }, 'edit')));
+		x.d.handle(/** @type {any} */ (call('r', 'status', { users: true }, 'read')));
 		await flush();
 		const [edit, read] = ['e', 'r'].map((id) => x.sent.find((f) => f.id === id)?.result);
 		expect(edit.users.map((/** @type {any} */ u) => [u.id, u.kind, u.role])).toEqual([
@@ -590,7 +600,7 @@ describe('parseJoinLink (86-fix N2)', () => {
 	});
 });
 
-describe('where_are_users pose (86-fix)', () => {
+describe('status {users: true} pose (86-fix)', () => {
 	/** a camera matrix at `p` turned `yaw` radians about +Y (0 = looking down -Z), pitch 0 */
 	const cam = (/** @type {number[]} */ p, /** @type {number} */ yaw) => {
 		const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -640,9 +650,12 @@ describe('mcp-fix: the tab and the catalog agree', () => {
 	it('a listed tool no tab answers fails (what_can_you_do in 1.52)', () => {
 		expect(connectorToolGaps({ ...facts, tabTools: ['create_objects'] })[0]).toMatch(/what_can_you_do: in the catalog, but no connector tab answers it/);
 	});
-	it('the committed catalog names what the connector leaves out, and lists generate_mesh + save_scene', () => {
+	it('the committed catalog names what the connector leaves out, and lists generate_mesh + scene (its save action)', () => {
 		expect(catalogJson.connectorExcluded).toEqual([...CONNECTOR_BLOCKED_TOOLS].sort());
 		const names = catalogJson.tools.map((/** @type {any} */ t) => t.name);
-		for (const n of ['generate_mesh', 'save_scene', 'what_can_you_do']) expect(names).toContain(n);
+		for (const n of ['generate_mesh', 'scene', 'what_can_you_do']) expect(names).toContain(n);
+		expect(names).not.toContain('save_scene');
+		const sceneTool = /** @type {any} */ (catalogJson.tools).find((/** @type {any} */ t) => t.name === 'scene');
+		expect(sceneTool.inputSchema.properties.action.enum).toContain('save');
 	});
 });

@@ -3,7 +3,7 @@
 // approves, the tools run in the HOST page; a SECOND browser peer (C) joins the host and must see the same build.
 //   6  the lamp of design 3 in ONE call: 3 objects, 2 groups, 1 constraint on host and peer; the clip plays on the peer
 //      (pose read in scene.onBeforeRender: the head swings)
-//   7  ONE undo_last takes it all back on both; the AI's own list has ONE line for it ("built lamp (...)"). The tools
+//   7  ONE history takes it all back on both; the AI's own list has ONE line for it ("built lamp (...)"). The tools
 //      run in the AGENT's page, so the person's Undo list and the batch window are checked where the tools run in the
 //      person's tab: connector-build-one-call
 //   8  rollback: a missing target is refused by the check (at rig[0].target), a constraint rig refuses while running
@@ -190,12 +190,12 @@ h.run(async () => {
 		const sw = await swing(C.page, 'head', 2500);
 		h.check(sw.n >= 5 && sw.max > 10, '6. the clip plays on the PEER: the head turns ' + sw.max + ' degrees over ' + sw.n + ' drawn frames');
 
-		console.log('\n=== 7. one undo_last ===');
-		const preview = await ask('undo_last', { preview: true });
-		h.check(preview.count === 1 && /^built lamp \(3 objects, 2 groups, 1 constraint, clip Nod\)$/.test(String(preview.wouldUndo?.[0]?.text)), '7. undo_last {preview} would take back ONE line, the whole build: ' + short(preview));
-		const undone = await ask('undo_last', {});
-		h.check(!undone.error, '7. undo_last answers: ' + short(undone));
-		await bothHave([], '7. after one undo_last neither host nor peer holds any of the lamp');
+		console.log('\n=== 7. one history ===');
+		const preview = await ask('history', { action: 'undo', preview: true });
+		h.check(preview.count === 1 && /^built lamp \(3 objects, 2 groups, 1 constraint, clip Nod\)$/.test(String(preview.wouldUndo?.[0]?.text)), '7. history {preview} would take back ONE line, the whole build: ' + short(preview));
+		const undone = await ask('history', { action: 'undo' });
+		h.check(!undone.error, '7. history answers: ' + short(undone));
+		await bothHave([], '7. after one history neither host nor peer holds any of the lamp');
 
 		console.log('\n=== 8. rollback ===');
 		const missing = LAMP();
@@ -208,17 +208,17 @@ h.run(async () => {
 		const rolled = await ask('create_objects', bad);
 		h.check(/rig\[0\]/.test(JSON.stringify(rolled)) && /rolledBack"?\s*:\s*true|rolled back|Nothing of this build was kept/i.test(JSON.stringify(rolled)), '8. a constraint rig refuses while running takes the build back; the answer names rig[0]: ' + short(rolled));
 		await bothHave([], '8. the scene is as before on both peers');
-		const pv8 = await ask('undo_last', { preview: true });
+		const pv8 = await ask('history', { action: 'undo', preview: true });
 		h.check(!/^built/.test(String(pv8.wouldUndo?.[0]?.text ?? '')), '8. the AI\'s list has no build line to take back: ' + short(pv8));
 
 		console.log('\n=== 9. stop ===');
 		const stopped = await ask('create_objects', { ...bad, onError: 'stop' });
 		h.check(stopped.stoppedAt === 'rig[0]' && JSON.stringify(stopped.notRun) === '["rig[0]","clip"]' && stopped.groups?.lamp, '9. stop keeps objects and groups, notRun = [rig[0], clip]: ' + short(stopped));
 		await bothHave(['arm<lamp c0', 'base<lamp c0', 'head<lamp c0', 'lamp<root c0', 'shade<head c0'], '9. both peers hold the objects and groups, no constraint');
-		const pv9 = await ask('undo_last', { preview: true });
-		h.check(pv9.count === 1 && /^built lamp \(3 objects, 2 groups\), stopped at rig\[0\]$/.test(String(pv9.wouldUndo?.[0]?.text)), '9. what ran is ONE line for undo_last: ' + short(pv9));
-		await ask('undo_last', {});
-		await bothHave([], '9. undo_last clears it');
+		const pv9 = await ask('history', { action: 'undo', preview: true });
+		h.check(pv9.count === 1 && /^built lamp \(3 objects, 2 groups\), stopped at rig\[0\]$/.test(String(pv9.wouldUndo?.[0]?.text)), '9. what ran is ONE line for history: ' + short(pv9));
+		await ask('history', { action: 'undo' });
+		await bothHave([], '9. history clears it');
 
 		console.log('\n=== 10. onError: leave the bad item out ===');
 		const skipBuild = LAMP();
@@ -229,8 +229,8 @@ h.run(async () => {
 		const at10 = (skippedAns.skipped ?? []).map((/** @type {any} */ s) => s.at);
 		h.check(at10[0] === 'objects[3]' && at10.includes('groups[1].members[3]') && skippedAns.groups?.lamp && skippedAns.clip?.clip === 'Nod', '10. skip: the bad object is left out, the lamp is built from the rest: ' + short(skippedAns));
 		await bothHave(LAMP_ROWS, '10. both peers hold the lamp without the bad box', [...NAMES, 'bad']);
-		await ask('undo_last', {});
-		await bothHave([], '10. undo_last clears it', [...NAMES, 'bad']);
+		await ask('history', { action: 'undo' });
+		await bothHave([], '10. history clears it', [...NAMES, 'bad']);
 
 		console.log('\n=== 11. a member the peer holds ===');
 		const tableAns = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'table', params: [1, 0.1, 1], position: [2, 0.5, 0] }] });
@@ -246,12 +246,12 @@ h.run(async () => {
 		await bothHave([], '11. rollback: nothing of the lamp on either peer');
 		const s11 = await ask('create_objects', { ...held, onError: 'stop' });
 		h.check(s11.stoppedAt === 'groups[1].members[3]' && s11.groups?.head && !s11.groups?.lamp, '11. stop: the head stays, the lamp is not run: ' + short(s11));
-		await ask('undo_last', {});
+		await ask('history', { action: 'undo' });
 		const k11 = await ask('create_objects', { ...held, onError: 'skip' });
 		h.check(k11.skipped?.[0]?.at === 'groups[1].members[3]' && k11.groups?.lamp && k11.clip?.clip === 'Nod', '11. skip: the lamp is made without the held table: ' + short(k11));
 		await bothHave(LAMP_ROWS, '11. skip: both peers hold the lamp, the table is not in it');
 		h.check(JSON.stringify(await treeOf(A.page, ['table'])) === '["table<root c0"]', '11. the held table did not move');
-		await ask('undo_last', {});
+		await ask('history', { action: 'undo' });
 		await peerSelects(C.page, null);
 
 		console.log('\n=== 12. regression pin: objects only ===');

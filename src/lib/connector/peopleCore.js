@@ -1,4 +1,4 @@
-// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, as where_are_users says it. Imports NOTHING: the
+// Roadmap 108 A2 (lane 108-people) — WHO IS IN THE SESSION, as status {users: true} says it. Imports NOTHING: the
 // wiring in whereAreUsers.js reads the stores and hands this file plain facts, so every rule below is a unit test.
 //
 // For each row: kind (person | agent), role, device class, scene, playing or editing, what they hold.
@@ -106,7 +106,7 @@ export function sceneFields(at, elsewhere) {
 }
 
 /**
- * The people fields of one where_are_users row. Pure.
+ * The people fields of one status {users: true} row. Pure.
  * @param {{
  *   row: any, you?: boolean, youKind?: 'agent' | undefined, host: boolean, plugin: boolean, role?: any,
  *   device?: any, inVRNow?: boolean, at?: {scene?: any, private?: any} | null, elsewhere?: string,
@@ -131,7 +131,7 @@ export function personFields(f) {
  * 110 (agent context): what a person has in hand for the local agent's status — their SELECTION (the lock table's
  * set for them: in a "Lock while selected" room, the default, it is exactly what they selected; in "Lock only while
  * editing" what they are editing now) and their newest PING. Pure: the caller passes the uuids they hold, the names
- * and the log row, described the way where_are_users describes a ping.
+ * and the log row, described the way status {users: true} describes a ping.
  * @param {{uuids: string[], nameOf: (uuid: string) => string | null, ping?: any}} f
  * @returns {{selection: {uuid: string, name: string}[], selectionMore?: number, lastPing?: {id: string, at: number, secondsAgo: number, position?: number[], object?: {uuid: string, name: string}}}}
  */

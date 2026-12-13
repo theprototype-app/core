@@ -401,7 +401,7 @@ h.run(async () => {
 		const a = await primitive(page, { primitive: 'Box', name: 'G box', position: [-1.6, 0.5, 0], scale: [0.5, 0.5, 0.5] });
 		const b = await primitive(page, { primitive: 'Sphere', name: 'G ball', position: [0, 0.6, 0], scale: [0.6, 0.6, 0.6] });
 		const c = await primitive(page, { primitive: 'Cone', name: 'G cone', position: [1.6, 0.6, 0], scale: [0.6, 0.6, 0.6] });
-		const made = await tool(page, 'create_pivot', { objects: [a, b, c], at: [0, 0, 0], name: 'Trio' });
+		const made = await tool(page, 'set_pivot', { objects: [a, b, c], at: [0, 0, 0], name: 'Trio' });
 		const trio = made?.groupUuid;
 		h.check(!!trio, '4.0 three built shapes in one group: ' + JSON.stringify(made).slice(0, 160));
 		await deselect();
@@ -446,7 +446,7 @@ h.run(async () => {
 		const a2 = await primitive(page, { primitive: 'Box', name: 'R box', position: [-1.6, 0.5, 0], scale: [0.5, 0.5, 0.5] });
 		const b2 = await primitive(page, { primitive: 'Sphere', name: 'R ball', position: [0, 0.6, 0], scale: [0.6, 0.6, 0.6] });
 		const c2 = await primitive(page, { primitive: 'Cone', name: 'R cone', position: [1.6, 0.6, 0], scale: [0.6, 0.6, 0.6] });
-		const rest = (await tool(page, 'create_pivot', { objects: [a2, b2, c2], at: [0, 0, 0], name: 'Rest trio' }))?.groupUuid;
+		const rest = (await tool(page, 'set_pivot', { objects: [a2, b2, c2], at: [0, 0, 0], name: 'Rest trio' }))?.groupUuid;
 		await deselect();
 		// every corner of every mesh as it is drawn (index expanded): position and normal bytes, as hex
 		const corners = (u) =>

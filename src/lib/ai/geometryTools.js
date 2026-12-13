@@ -1307,7 +1307,7 @@ function runOp(fe, uuid, object, mode, op, picked, tris, topo) {
 			clear: op.clear === undefined ? undefined : BISECT_CLEAR[op.clear],
 			fill: op.fill
 		});
-		return r.ok ? { kept: r.kept, ...(name === 'duplicate' && !shift ? { note: 'the copy lies exactly on its source, so a move or transform after it takes both. To move the copy: undo_last, then duplicate with offset: [x, y, z] or distance (along the normal)' } : {}) } : r.error;
+		return r.ok ? { kept: r.kept, ...(name === 'duplicate' && !shift ? { note: 'the copy lies exactly on its source, so a move or transform after it takes both. To move the copy: history {action: "undo"}, then duplicate with offset: [x, y, z] or distance (along the normal)' } : {}) } : r.error;
 	}
 	const keys = picked.map((v) => v.key);
 	switch (name) {
@@ -2111,7 +2111,7 @@ uiStateViews.editing = meshEditingView;
 function failed(uuid, done, error, rolledBack) {
 	if (!done.length) return { error };
 	if (rolledBack) return { error, rolledBack: true, note: 'nothing changed: the ' + done.length + ' op(s) before it were taken back (' + done.map((d) => d.op).join(', ') + ')' };
-	return { updated: [{ uuid, ok: false, ops: done, errors: [error] }], warning: 'stopped at: ' + error + '. These ops could not be taken back and were KEPT: ' + done.map((d) => d.op).join(', ') + ' (undo_last takes them back).', kept: done.map((d) => d.op) };
+	return { updated: [{ uuid, ok: false, ops: done, errors: [error] }], warning: 'stopped at: ' + error + '. These ops could not be taken back and were KEPT: ' + done.map((d) => d.op).join(', ') + ' (history {action: "undo"} takes them back).', kept: done.map((d) => d.op) };
 }
 
 // ---- 107b-small (S1): align / distribute, boolean, convert to mesh --------------------------------------------

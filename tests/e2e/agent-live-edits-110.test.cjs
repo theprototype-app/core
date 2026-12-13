@@ -7,7 +7,7 @@
 //      mesh at the end shape at once, the bar, the canvas moving between two moments
 //   2  "pause" from the AI holds the picture; the person's Slower / Play / Skip on the bar; the bar leaves when done
 //   3  step mode: nothing moves until a Step (the AI's word, then the person's button)
-//   4  undo_last in the middle of a play: the play ends and the mesh is back (one undo step for the whole call)
+//   4  history in the middle of a play: the play ends and the mesh is back (one undo step for the whole call)
 //   5  the agent package: edit_mesh lists play + falloff; the scout's request is one call; the host has the end shape
 //   4b 1.92 int (#820 L3, device-lab-192): a capture taken MID-PLAY in the person's tab (the scene thumbnail
 //      sessions.viewportThumbnail, and the AI screenshot through the connector) draws the END shape, never the tween:
@@ -203,13 +203,13 @@ h.run(async () => {
 	await page.locator('#edit-play-step').click();
 	await h.eventually(() => bar(page), (b) => b === null || /done/.test(b.words), '3. the person\'s Step plays the last one: done', 8000);
 
-	console.log('\n=== 4. undo_last in the middle of a play ===');
+	console.log('\n=== 4. history in the middle of a play ===');
 	const mid0 = await mesh(page, headId);
 	const r4 = await call('edit_mesh', { object: headId, play: { seconds: 30 }, select: NOSE, ops: noseOps(0.2) });
 	h.check(r4?.play?.state === 'playing', '4. a 30 s play starts');
 	await sleep(800);
-	const u = await call('undo_last', {});
-	h.check(!u?.error, '4. undo_last answers (' + short(u).slice(0, 120) + ')');
+	const u = await call('history', { action: 'undo' });
+	h.check(!u?.error, '4. history answers (' + short(u).slice(0, 120) + ')');
 	await h.eventually(() => bar(page), (b) => b === null, '4. the play ends at the undo (the bar leaves)', 8000);
 	const back = await mesh(page, headId);
 	h.check(JSON.stringify(back) === JSON.stringify(mid0), '4. ONE undo step took the whole played call back (' + short(back) + ' = ' + short(mid0) + ')');

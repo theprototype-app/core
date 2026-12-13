@@ -1,7 +1,7 @@
 // Roadmap 107 part 2 I1 (lane 107b-props) — PROPERTY PATHS ON OBJECTS through a real connector tab (fake relay),
 // with a second tab connected as a peer. TABLE-DRIVEN: one row per Inspector area field, and for every row
 //   read (list_scene {describe}, A) → write (update_objects {set}, A) → the answer's `set` says the new value →
-//   B's own describe reads the same value (it travelled as the hand edit's message) → undo_last (one step) →
+//   B's own describe reads the same value (it travelled as the hand edit's message) → history (one step) →
 //   A and B both read the old value again.
 // Areas: object, light, physics, decal, tags, layer, script. Then the refusals: out of range (never clamped), a
 // read-only path, an unknown path, an area the object lacks, a path outside the fixed table, binding a Script node
@@ -139,8 +139,8 @@ h.run(async () => {
 		h.check(row?.ok === true && (path === 'tags.add' ? row.set?.[path] === 'done' : same(row.set?.[path], want)), `${path} = ${JSON.stringify(value)}: the answer says so (${short(row)})`);
 		await h.eventually(() => readOn(A, uuid, readPath), (r) => same(r.v, want), `${path}: A holds it`, 5000);
 		await h.eventually(() => readOn(B, uuid, readPath), (r) => same(r.v, want), `${path}: B (the peer) sees it`, 15000);
-		const undo = await call('undo_last', {});
-		h.check(undo?.undone?.[0]?.tool === 'update_objects', `${path}: undo_last takes back that one call (${short(undo)})`);
+		const undo = await call('history', { action: 'undo' });
+		h.check(undo?.undone?.[0]?.tool === 'update_objects', `${path}: history takes back that one call (${short(undo)})`);
 		await h.eventually(() => readOn(A, uuid, readPath), (r) => same(r.v, before.v), `${path}: A is back to ${JSON.stringify(before.v)}`, 5000);
 		await h.eventually(() => readOn(B, uuid, readPath), (r) => same(r.v, before.v), `${path}: B is back too`, 15000);
 	}
@@ -204,7 +204,7 @@ h.run(async () => {
 	const pos0 = await A.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u).position.toArray(); }, box);
 	const both = (await call('update_objects', { updates: [{ uuid: box, position: [3, 0.5, 3], set: { 'physics.lock.rz': true, 'object.renderOrder': 5 } }] }))?.updated?.[0];
 	h.check(both?.ok && both.set?.['physics.lock.rz'] === true, `a move with a set (${short(both)})`);
-	await call('undo_last', {});
+	await call('history', { action: 'undo' });
 	const pos1 = await A.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', u).position.toArray(); }, box);
 	h.check(same(pos0.map((n) => +n.toFixed(3)), pos1.map((n) => +n.toFixed(3))) && (await readOn(A, box, 'physics.lock.rz')).v === false && (await readOn(A, box, 'object.renderOrder')).v === 0, `one undo takes back the move and both paths (${pos0} -> ${pos1})`);
 

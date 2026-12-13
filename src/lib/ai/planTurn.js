@@ -1,13 +1,13 @@
 // Roadmap 102b (scout row 12) — PLAN FIRST, AND A WHOLE TURN IS ONE UNDO. The stateful half (planCore.js is the pure one).
 //
-//   undo_last {plan: {request, add, change, hide, delete, clear, shots}}
+//   history {action: "plan", plan: {request, add, change, hide, delete, clear, shots}}
 //        a card in THIS tab reads the plan as one sentence: OK / Change / No (personAsk: never relayed, never applied
 //        without the press). The answer comes back the confirmGate way: {needsConfirm, confirmId} then a call with
 //        {confirmId, wait}. delete / hide are uuids: the card shows the scene's own names and counts for them.
 //   OK   opens a TURN for this caller: a named checkpoint "Before: <request>" (the recorder's own, so it takes back only
 //        this caller's calls and a second peer's edits stay), and the press for the removals the plan LISTS: those
 //        objects, each once, clear once, for PLAN_COVER_MS.
-//   undo_last (no count, a turn open) takes back the whole turn: the checkpoint's restore, all or nothing (with other
+//   history {action: "undo"} (no count, a turn open) takes back the whole turn: the checkpoint's restore, all or nothing (with other
 //        people here the host is asked first, as for any restore).
 //
 // The tier rule (roadmap 110, claude:9): an agent removes at most PLAN_DELETE_N objects on its own word between two
@@ -36,7 +36,7 @@ export const TURN_TTL_MS = 30 * 60 * 1000;
  * @type {Map<string, {plan: import('../agent/planCore.js').Plan, name: string, del: Set<string>, hide: Set<string>, sizes: Map<string, number>, clear: boolean, at: number, sentence: string}>}
  */
 const turns = new Map();
-/** the confirmIds plan questions gave (a confirmId call to undo_last reads the plan's answer only for these) @type {Set<string>} */
+/** the confirmIds plan questions gave (a confirmId call to history reads the plan's answer only for these) @type {Set<string>} */
 const planAsks = new Set();
 /** the confirmIds the removal cards gave (another question of the same tool, e.g. a "scene" row's, is not ours) @type {Set<string>} */
 const pressAsks = new Set();
@@ -78,7 +78,7 @@ export function openTurnName(owner) {
 	return turnOf(owner)?.name ?? '';
 }
 
-/** is this undo_last call a plan's (a new plan, or reading a plan question's answer)? @param {any} args */
+/** is this history call a plan's (a new plan, or reading a plan question's answer)? @param {any} args */
 export function isPlanCall(args) {
 	if (!args || typeof args !== 'object') return false;
 	if (args.plan !== undefined) return true;
@@ -98,14 +98,14 @@ async function askThePerson(tool, args, q, opts) {
 	if (!get(sessionHost)) return { error: 'nobody can press OK here: this agent page is not in anyone\'s session. Nothing changed.' };
 	const [{ gateScenewide }, { callerOf }] = await Promise.all([import('../agent/confirmGate.js'), import('../agent/confirmCore.js')]);
 	// the host alone: an admin guest is not the person whose scene this is
-	return gateScenewide('undo_last', args, { summary: q.summary, apply: () => q.apply('ok') }, callerOf(opts) ?? undefined, { hostOnly: true });
+	return gateScenewide('history', args, { summary: q.summary, apply: () => q.apply('ok') }, callerOf(opts) ?? undefined, { hostOnly: true });
 }
 
 /** the app's name on the card @param {{by?: string}} [opts] */
 const whoOf = (opts) => String(opts?.by || 'The assistant').slice(0, 40);
 
 /**
- * undo_last {plan}: show the plan on the person's screen, or read their answer.
+ * history {plan}: show the plan on the person's screen, or read their answer.
  * @param {any} args @param {{by?: string, owner?: string}} [opts]
  */
 export async function planTool(args, opts) {
@@ -115,7 +115,7 @@ export async function planTool(args, opts) {
 	if (plan && 'error' in plan) return { error: plan.error };
 	const sentence = plan ? planSentence(plan, whoOf(opts)) : '';
 	if (plan) debug.planned++;
-	const r = await askThePerson('undo_last', reading ? { confirmId: args.confirmId, wait: args.wait } : { plan: args.plan }, {
+	const r = await askThePerson('history', reading ? { confirmId: args.confirmId, wait: args.wait } : { plan: args.plan }, {
 		// the host's relayed card reads "<app> wants to <summary>", cut at 160 characters: what goes stands first
 		summary: plan ? planSummary(plan) : '',
 		prompt: sentence,
@@ -145,7 +145,7 @@ export async function planTool(args, opts) {
 				status: 'ok',
 				turn: name,
 				plan: sentence,
-				note: 'The person said OK. Go ahead. ' + sayTool('undo_last') + ' (no count) now takes back this whole turn' + (plan.clear || plan.delete.count || plan.hide.count ? '; what this plan lists to delete or hide needs no second press for ' + PLAN_COVER_MS / 60000 + ' minutes' : '') + '.'
+				note: 'The person said OK. Go ahead. ' + sayTool('history') + ' {action: "undo"} (no count) now takes back this whole turn' + (plan.clear || plan.delete.count || plan.hide.count ? '; what this plan lists to delete or hide needs no second press for ' + PLAN_COVER_MS / 60000 + ' minutes' : '') + '.'
 			};
 		}
 	}, opts);
@@ -154,7 +154,7 @@ export async function planTool(args, opts) {
 }
 
 /**
- * undo_last with no count while a turn is open: the whole turn. It goes back the way ANY checkpoint does (`restore` is
+ * history with no count while a turn is open: the whole turn. It goes back the way ANY checkpoint does (`restore` is
  * the checkpoint tool's own restore: with other people here the host is asked first), never by a shorter road.
  * @param {any} args the call's own (`confirmId` / `wait` read the host's answer)
  * @param {{owner?: string} | undefined} opts
@@ -353,7 +353,7 @@ export async function pressGate(tool, args, opts, run, seen = args) {
 /** the words the tool descriptions use */
 export const PLAN_RULE_WORDS =
 	'Removing more than ' + PLAN_DELETE_N + ' objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host)';
-/** the same, for the tools that ask (how to read the answer is in the needsConfirm answer itself, and in undo_last's text) */
+/** the same, for the tools that ask (how to read the answer is in the needsConfirm answer itself, and in history's text) */
 export const PRESS_WORDS = 'the person is asked first (on an agent page, the host)';
 
 /** unit / e2e */

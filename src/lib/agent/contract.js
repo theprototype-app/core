@@ -22,7 +22,7 @@
 // missing-handle, action-as-event, not-a-sensor, sensor-is-target, sensor-any, pickup-stays, toggle-per-person;
 // kit-pickups-collect param `hide` (additive: an optional argument, optional fields, new codes, no tool renamed)
 // 1.12.0 (104): files / show / scene, the person's own tools: only the connector tab and the in-app assistant list them,
-// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; where_are_users you.through;
+// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; status {users: true} you.through;
 // set_physics float / density / buoyancy / waterDrag + the water answer (waterline) (104-world, additive: one new tool name)
 // 1.13.0 (64-vector): a new tool create_vector (the connector's create_shape {action: 'vector'}: rect / ellipse / star /
 // polygon / path / svg); set_geometry params reach a vector shape's record (additive: a new tool behind an existing family)
@@ -33,7 +33,7 @@
 // 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
 // connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
 // 1.16.0 (107b wave 1, 1.87.0): list_scene {describe} + update_objects {set} by Inspector path; tools rig and the
-// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
+// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; history {action, preview, person,
 // to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
 // optional arguments and answer fields, nothing renamed)
 // 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (run {debug}, hud {select}) and play_mode /
@@ -239,7 +239,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
  *   pick (lastShot().selection lists it)
  * @property {boolean|string[]} [only] true = nothing but the subject (`uuid` / `uuids`) in the frame; an array = just those
- * @property {'undo'} [compare] 110: the last AI edit undo_last would take back, each changed object's box before (dashed
+ * @property {'undo'} [compare] 110: the last AI edit history {action: "undo"} would take back, each changed object's box before (dashed
  *   amber) and now (green); framed on them unless a subject is given (lastShot().compare)
  * @property {boolean} [words] 110: the frame as rows in lastShot().words (name, uuid, share %, where, distance); the
  *   caller sends no picture

@@ -76,7 +76,7 @@ export function notePeerActivity(peerId, data, now = Date.now()) {
 	if (!verb || !peerId) return false;
 	// protocol 2: a light arrives as an `object` like everything else made; the note still says which
 	if (data.type === 'object' && data.made === true && /Light$/.test(String(data.element?.object?.type ?? ''))) verb = 'added a light';
-	// node messages name their object by the graph they edit (85 R6: undo_last reads this)
+	// node messages name their object by the graph they edit (85 R6: history reads this)
 	// an `object` names its object inside its JSON
 	const inner = data.type === 'object' ? data.element?.object?.uuid : undefined;
 	const uuid = typeof data.uuid === 'string' ? data.uuid : typeof data.graphId === 'string' ? data.graphId : typeof inner === 'string' ? inner : '';

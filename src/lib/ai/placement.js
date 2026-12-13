@@ -190,7 +190,7 @@ export function placeObject(object, spec, apply) {
 		const ref = spec.at && typeof spec.at === 'object' ? spec.at.ping : spec.at;
 		const me = /** @type {any} */ (get(peers))?.peer?.id ?? null;
 		const rec = findPing(recentPings(), typeof ref === 'string' ? ref : '', agentRequested() ? null : me, (id) => isAgentPeer(id));
-		if (!rec) warnings.push('at: no such ping (pings last 2 minutes; where_are_users {pings: true} lists them, or use {ping: "latest"})');
+		if (!rec) warnings.push('at: no such ping (pings last 2 minutes; status {users: true, pings: true} lists them, or use {ping: "latest"})');
 		else {
 			const where = pingWorld(rec);
 			if (where.on === object) warnings.push('at: that ping is on this object itself — it was not moved');
@@ -307,7 +307,7 @@ export function comfortRefusal(object) {
 		if (where)
 			return (
 				'refused: it would be inside ' + (person.name || 'a person') + "'s " + (where === 'head' ? 'head space' : 'body') +
-				' (they are in VR; nothing comes within ' + COMFORT_HEAD_R + ' m of a head or through a body) — place it in front of them, e.g. where_are_users inFront1_5m'
+				' (they are in VR; nothing comes within ' + COMFORT_HEAD_R + ' m of a head or through a body) — place it in front of them, e.g. status {users: true} inFront1_5m'
 			);
 	}
 	return null;

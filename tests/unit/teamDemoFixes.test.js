@@ -115,7 +115,7 @@ describe('destructive relay: the owner answers first', () => {
 	it('destructiveCall names what a call destroys, and nothing else', () => {
 		expect(destructiveCall('clear_scene', {})).toBe('clear the whole scene');
 		expect(destructiveCall('delete_objects', { uuids: ['a', 'b'] })).toBe('delete 2 objects');
-		expect(destructiveCall('undo_last', {})).toBe('take back earlier changes');
+		expect(destructiveCall('history', { action: 'undo' })).toBe('take back earlier changes');
 		expect(destructiveCall('files', { action: 'delete', path: 'Notes/team/a.md' })).toBe('delete the file "Notes/team/a.md"');
 		expect(destructiveCall('files', { action: 'write', path: 'x.md' })).toBe('overwrite the file "x.md"');
 		expect(destructiveCall('files', { action: 'replace', path: 'Models/chair.glb' })).toBe('replace the model of an object'); // not a file overwrite

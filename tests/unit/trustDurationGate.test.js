@@ -140,13 +140,13 @@ describe('the gate reads the host\'s record, never the question', () => {
 	it('the tool\'s kind is this tab\'s: a sky grant never answers a question that only SAYS it is sky', () => {
 		trustGrant('bot1', { level: 'kind', kind: 'sky', duration: 'hour' });
 		expect(ask('bot1', 'set_light', { kind: 'sky' })).toMatchObject({ allow: false });
-		expect(ask('bot1', 'undo_last', { kind: 'sky' })).toBe(undefined);
+		expect(ask('bot1', 'history', { action: 'undo', kind: 'sky' })).toBe(undefined);
 		expect(labels()).toEqual(['Allow', 'Deny']);
 	});
-	it('all: the table\'s tools are a yes; undo_last (undo, a plan, a mass delete), the relay, Chat and a reference picture never', () => {
+	it('all: the table\'s tools are a yes; history (undo, a plan, a mass delete), the relay, Chat and a reference picture never', () => {
 		expect(trustGrant('bot1', { level: 'all', duration: 'session' })).toBe(true);
 		for (const tool of ['set_sky', 'set_light', 'set_post', 'bake_light', 'set_look_preset', 'create_shader', 'edit_shader', 'shader_code', 'update_objects']) expect(ask('bot1', tool), tool).toMatchObject({ allow: true, grant: 'session' });
-		expect(ask('bot1', 'undo_last')).toBe(undefined);
+		expect(ask('bot1', 'history')).toBe(undefined);
 		expect(labels()).toEqual(['Allow', 'Deny']);
 		expect(ask('bot1', 'delete_objects', { relay: { asker: 'Painter' } })).toBe(undefined);
 		expect(labels()).toEqual(['Allow once', 'No']);

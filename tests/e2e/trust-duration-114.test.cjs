@@ -6,7 +6,7 @@
 //   3. AI window > Activity (host): the row says what stands with the time left; Revoke -> the next sky asks again;
 //      This task on the next card
 //   4. the chooser: "Every look and shader change" for every agent on its invite -> light and a scene shader apply
-//      with no card; a checkpoint restore (undo_last) is still a card; Revoke for the invite -> asking again;
+//      with no card; a checkpoint restore (history) is still a card; Revoke for the invite -> asking again;
 //      Stop ends a This task grant
 //   5. the Trust log lists each grant and each end; the interface tree holds no node of the trust controls
 // The clocks (1 hour, the task's quiet time) are the unit rows' (tests/unit/trustDuration*.test.js): no waiting here.
@@ -167,9 +167,9 @@ h.run(async () => {
 		const sh = await quiet('create_shader', { scene: true, name: 'TrustGlow', text: 'c = color {value: "#ff8800"}\nout = surface\nc -> out.emissive' }, /default shader/);
 		h.check(sh.r?.needsConfirm !== true && !sh.r?.error && sh.added <= 0, `4. a scene shader applies with no card (added ${sh.added}): ` + short(sh.r));
 		// never covered: going back to a checkpoint with other people in the session
-		const cp = await agent('undo_last', { checkpoint: 'trust-cp' });
+		const cp = await agent('history', { action: 'checkpoint', name: 'trust-cp' });
 		await agent('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'TrustBox', position: [0, 0.5, 0] }] });
-		const un = await agent('undo_last', { restore: 'trust-cp' });
+		const un = await agent('history', { action: 'restore', name: 'trust-cp' });
 		h.check(un?.needsConfirm === true, '4. a checkpoint restore is still a question: ' + short({ cp, un }));
 		if (un?.needsConfirm) {
 			await h.eventually(() => cardsFor(/checkpoint/), (c) => c.length >= 1, '4. its card is on the host', 20000);

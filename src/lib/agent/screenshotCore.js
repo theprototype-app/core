@@ -328,7 +328,7 @@ export function frameText(f) {
 //   dims: true               the subject's width / height / depth drawn on its box, and answered as numbers
 //   selection: true          what is selected (this tab's selection, what other people hold, an Edit Mesh pick) outlined
 //   only: true | [uuids]     nothing else in the frame (true = just the subject)
-//   compare: "undo"          (110-data-eyes-2) the last AI edit undo_last would take back: each changed object's box
+//   compare: "undo"          (110-data-eyes-2) the last AI edit history {action: "undo"} would take back: each changed object's box
 //                            before (dashed amber) and now (green), framed on them unless a subject is given
 //   words: true              (110-data-eyes-2) no picture: the frame in words and one row per thing in view
 

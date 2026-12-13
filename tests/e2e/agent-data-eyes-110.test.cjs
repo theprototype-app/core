@@ -15,7 +15,7 @@
 //      says no ring around x; after three plane cuts it says three closed loops around x at -0.25, 0, 0.25
 //   5  requests 1 / 2, "10 cm taller" (rows 12, 15): the edit's `changed` says taller by 0.1 m, probe {measure}
 //      bottom to top says 1.1, create_objects kind measurement leaves the dimension line on the host
-//   6  row 15: undo_last {preview} carries what it would take back; a boolean's answer says what it did to the size
+//   6  row 15: history {preview} carries what it would take back; a boolean's answer says what it did to the size
 //   7  the picture fallbacks answer a picture AND their numbers (dims, projection, shading, only, selection)
 // Run: e2e-slot --dev <tree> 8058 -- node tests/e2e/agent-data-eyes-110.test.cjs
 const path = require('path');
@@ -160,7 +160,7 @@ h.run(async () => {
 		const ringsX = (/** @type {any} */ s) => (s?.loops ?? []).filter((/** @type {any} */ l) => l.around === 'x' && l.edges === 4).map((/** @type {any} */ l) => l.at).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b);
 		h.check(cut1.updated?.[0]?.ok === true && !same(ringsX(after1.summary), [-0.25, 0, 0.25]), '4. after the scout\'s first loop cut ONE summary says the rings are not there: ' + short(after1.summary?.say).slice(0, 220));
 		h.check(typeof cut1.changed?.say === 'string' && cut1.changed?.objects?.[0]?.what?.includes('reshaped'), '4. … and the cut\'s own answer carries changed: ' + short(cut1.changed?.say));
-		await ask('request 7', 'undo_last', {});
+		await ask('request 7', 'history', { action: 'undo' });
 		const cut2 = await ask('request 7', 'edit_mesh', { object: armId, ops: [-0.25, 0, 0.25].map((x) => ({ op: 'bisect', select: { all: true }, point: [x, 0, 0], normal: [1, 0, 0] })) });
 		const after2 = await ask('request 7', 'edit_mesh', { object: armId, summary: true });
 		h.check(cut2.updated?.[0]?.ok === true && same(ringsX(after2.summary), [-0.25, 0, 0.25]) && after2.summary?.closed === true && after2.summary?.loose?.vertices === 0, '4. after three plane cuts the summary says three closed loops around x at -0.25, 0, 0.25, closed, no loose vertex: ' + short(after2.summary?.say).slice(0, 200));
@@ -184,9 +184,9 @@ h.run(async () => {
 		const kept = await onHost(A.page, dimId);
 		h.check(!!kept && near(Math.abs(kept.measure[1][1] - kept.measure[0][1]), 1.1), '5. … 1.1 m apart on the host: ' + short(kept?.measure));
 
-		console.log('\n=== 6. what changed: undo_last {preview}, a boolean ===');
-		const preview = json(await call(B.client, 'undo_last', { preview: true }));
-		h.check(preview.preview === true && preview.changed?.preview === true && /^if undone: /.test(preview.changed?.say ?? '') && preview.changed?.removed === 1, '6. undo_last {preview} carries what it would take back: ' + short(preview.changed?.say));
+		console.log('\n=== 6. what changed: history {preview}, a boolean ===');
+		const preview = json(await call(B.client, 'history', { action: 'undo', preview: true }));
+		h.check(preview.preview === true && preview.changed?.preview === true && /^if undone: /.test(preview.changed?.say ?? '') && preview.changed?.removed === 1, '6. history {preview} carries what it would take back: ' + short(preview.changed?.say));
 		h.check(!!(await onHost(A.page, dimId)), '6. … and changed nothing (the measurement is still on the host)');
 		const slabs = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [2, 0.4, 2], name: 'Slab', position: [8, 0.2, 8] }, { kind: 'primitive', primitive: 'Box', params: [0.6, 1, 4], name: 'Cutter', position: [8, 0.2, 8] }] }));
 		const [slabId, cutterId] = (slabs.created ?? []).map((/** @type {any} */ c) => c.uuid);

@@ -104,8 +104,8 @@ h.run(async () => {
 	h.check(picked.length === 2 && picked.every((f) => f.slot === 1) && JSON.stringify(picked.map((f) => f.index).sort()) === JSON.stringify([...(read?.slots?.[1]?.faces ?? [])].sort()), `edit_mesh's preview filters by slot, the same faces (${short(picked)})`);
 	const word = row(await look('material', { objects: [crate], faces: { normal: 'sideways' } }));
 	h.check(/top \/ up \(\+y\).*front \(\+z\).*right \(\+x/.test(JSON.stringify(word)), `an unknown direction word lists the words and their axes (${short(word)})`);
-	await call('undo_last', {});
-	await h.eventually(() => matsOn(B, chair), (m) => m?.tris[1] === 2, '1. undo_last takes back the move only, on B too', 10000);
+	await call('history', { action: 'undo' });
+	await h.eventually(() => matsOn(B, chair), (m) => m?.tris[1] === 2, '1. history takes back the move only, on B too', 10000);
 	await look('material', { objects: [chair], faces: { normal: 'bottom' }, slot: 1 });
 	await h.eventually(() => matsOn(B, chair), (m) => m?.tris[1] === 4, '1. moved again', 10000);
 
@@ -119,8 +119,8 @@ h.run(async () => {
 	h.check(JSON.stringify(await lookOn(B, chair)) === JSON.stringify(chairLook), 'the source is untouched on B');
 	const onto = row(await look('material', { objects: [crate], faces: { normal: 'front' }, slot: 1 }));
 	h.check(onto?.ok && onto.moved?.triangles === 2, `faces onto a copied slot (${short(onto)})`);
-	await call('undo_last', {});
-	await call('undo_last', {});
+	await call('history', { action: 'undo' });
+	await call('history', { action: 'undo' });
 	await h.eventually(() => matsOn(B, crate), (m) => m?.n === 1 && m.colors[0] === '#808080', '2. two undo steps: the crate is back to its own grey on B', 10000);
 	const refused = await look('material', { objects: [crate], from: chair, color: 'red' });
 	h.check(/whole look/.test(JSON.stringify(refused)), `from takes nothing else (${short(refused)})`);

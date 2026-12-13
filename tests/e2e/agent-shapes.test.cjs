@@ -5,7 +5,7 @@
 //   2  create_shapes: three shapes in one call — uuids in order, a mesh coloured per vertex, one with a material
 //      per face; ONE A8 line, and its Undo takes all three back on the host
 //   3  list_scene: the mesh's local pose and its mesh {vertexCount, faceCount, bounds}
-//   4  create_pivot local (in the group's space)
+//   4  set_pivot local (in the group's space)
 //   5  create_objects from: copies in a row; lookAt; castShadow off reaches the host
 //   6  status carries sceneBudget; set_material names the presets
 // Run: e2e-slot --dev <tree> 5968 -- node tests/e2e/agent-shapes.test.cjs
@@ -127,10 +127,10 @@ h.run(async () => {
 		h.check(row && near(row.position, [1, 0, 0]) && row.parentUuid === foxId, '3. list_scene: Tail at local [1, 0, 0] in Fox: ' + short(row?.position));
 		h.check(row?.mesh?.vertexCount === 36 && row.mesh.faceCount === 12 && near(row.mesh.bounds.local[1], [0.2, 0.4, 0.2]) && near(row.mesh.bounds.world[0], [-0.1, 0, 0.7]), '3. list_scene: mesh {vertexCount 36, faceCount 12, bounds local + world}: ' + short(row?.mesh));
 
-		console.log('\n=== 4. create_pivot local ===');
+		console.log('\n=== 4. set_pivot local ===');
 		json(await call(B.client, 'update_objects', { updates: [{ uuid: foxId, rotation: [0, -1.5708, 0] }] }));
-		const piv = json(await call(B.client, 'create_pivot', { objects: [tailId], local: [0.8, 0, 0], name: 'TailRoot' }));
-		h.check(!!piv.groupUuid && near(piv.local, [0.8, 0, 0]) && near(piv.at, [-0.9, 0, 1.7]), '4. create_pivot local [0.8, 0, 0] in Fox = world [-0.9, 0, 1.7]: ' + short(piv));
+		const piv = json(await call(B.client, 'set_pivot', { objects: [tailId], local: [0.8, 0, 0], name: 'TailRoot' }));
+		h.check(!!piv.groupUuid && near(piv.local, [0.8, 0, 0]) && near(piv.at, [-0.9, 0, 1.7]), '4. set_pivot local [0.8, 0, 0] in Fox = world [-0.9, 0, 1.7]: ' + short(piv));
 		await h.eventually(() => onHost(A.page, tailId), (o) => o?.parent === piv.groupUuid && near(o.world, [-0.9, 0, 1.9]), '4. the host: Tail inside TailRoot, where it was', 20000);
 
 		console.log('\n=== 5. copies, lookAt, shadows ===');

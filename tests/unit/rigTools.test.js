@@ -136,7 +136,7 @@ describe('rig tool: a leg reaches a point (two-bone IK on plain parts)', () => {
 	it('refuses an IK tip without enough parents, and names how to fix it', async () => {
 		leg();
 		const res = await runRig({ action: 'set', constraints: [{ object: 'Body', kind: 'two_bone_ik', target: 'Foot target' }] });
-		expect(res.error).toMatch(/2 parents above it: "Body" has 0\. Nest the parts \(create_pivot/);
+		expect(res.error).toMatch(/2 parents above it: "Body" has 0\. Nest the parts \(set_pivot/);
 	});
 
 	it('warns when a part sits inside an unevenly stretched object (the turn shears)', async () => {
@@ -153,7 +153,7 @@ describe('rig tool: a leg reaches a point (two-bone IK on plain parts)', () => {
 		knee.userData.origin = [0, 0.1, 0];
 		const res = await runRig({ action: 'set', constraints: [{ object: 'Ankle', kind: 'two_bone_ik', target: 'Foot target' }] });
 		expect(res.ok).toBe(true);
-		expect(res.warnings[0]).toMatch(/Knee has a set_pivot point: .*create_pivot group/);
+		expect(res.warnings[0]).toMatch(/Knee has a set_pivot point: .*set_pivot \{group: true\} group/);
 	});
 });
 

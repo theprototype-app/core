@@ -22,13 +22,13 @@ export const RIG_MAX_PER_CALL = 16;
 /** the two worked builds the row asks for (help text; the e2e `agent-rig` replays both) */
 export const RIG_RECIPES = Object.freeze({
 	hydraulic_arm:
-		'HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); create_pivot {objects: [Arm], at: the shoulder point, name: "Shoulder"} so the arm turns about the shoulder. ' +
-		'2. Barrel = a Cylinder standing on its mount point on the Base; create_pivot {objects: [Barrel], at: its bottom end, name: "Barrel mount"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; create_pivot {objects: [Rod], at: its top end, name: "Rod mount"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. ' +
+		'HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); set_pivot {group: true, objects: [Arm], at: the shoulder point, name: "Shoulder"} so the arm turns about the shoulder. ' +
+		'2. Barrel = a Cylinder standing on its mount point on the Base; set_pivot {group: true, objects: [Barrel], at: its bottom end, name: "Barrel mount"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; set_pivot {group: true, objects: [Rod], at: its top end, name: "Rod mount"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. ' +
 		'3. rig set [{object: "Barrel mount", kind: "look_at", target: "Rod mount", aim: "+y"}, {object: "Rod mount", kind: "look_at", target: "Barrel mount", aim: "-y"}, {object: "Shoulder", kind: "limit", z: [0, 60]}]. ' +
 		'4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees.',
 	leg_reaches_point:
 		'LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. ' +
-		'2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: "Ankle"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: "Knee"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: "Hip"}; nest Hip in Body (update_objects parentUuid). ' +
+		'2. Build the joints from the foot up, each a pivot group: set_pivot {group: true, objects: [Foot], at: the ankle, name: "Ankle"}; set_pivot {group: true, objects: [Shin, Ankle], at: the knee, name: "Knee"}; set_pivot {group: true, objects: [Thigh, Knee], at: the hip, name: "Hip"}; nest Hip in Body (update_objects parentUuid). ' +
 		'3. create_objects a small "Foot target" where the foot should go and a "Knee pole" in front of the knee. ' +
 		'4. rig set [{object: "Ankle", kind: "two_bone_ik", target: "Foot target", pole: "Knee pole"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says "out of reach by 0.2 m" when it cannot. ' +
 		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.',
@@ -51,7 +51,7 @@ export const RIG_AI_TOOLS = [
 ];
 
 export const RIG_PROMPT =
-	'\nRig motion (rig): look_at, copy, parent, limit, two_bone_ik, ik_chain, servo (a joint moves to an angle) stroke (a piston stop), damped_follow (trails a target with a lag) and spring_chain (a tail that swings) constraints on an object, a child part or a bone; they hold every frame on every peer. Joints are pivot groups (create_pivot), not set_pivot points.';
+	'\nRig motion (rig): look_at, copy, parent, limit, two_bone_ik, ik_chain, servo (a joint moves to an angle) stroke (a piston stop), damped_follow (trails a target with a lag) and spring_chain (a tail that swings) constraints on an object, a child part or a bone; they hold every frame on every peer. Joints are pivot groups (set_pivot {group: true}), not set_pivot points.';
 
 /** @param {string} name @param {any} args */
 export async function rigTool(name, args) {

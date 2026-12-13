@@ -14,9 +14,12 @@ describe('86 T3 what_can_you_do', () => {
 		expect(r.tryAsking).toEqual(['Build a campfire with logs and a warm light', 'Make the box spin slowly', 'Drop a ball onto the table']);
 		expect(JSON.stringify(r).length).toBeLessThan(1200);
 	});
-	it('mcp-fix: with save_scene it offers saving and stops saying it cannot', () => {
-		const r = whatCanYouDo({ status: { role: 'editor' }, tools: ['create_objects', 'save_scene'] });
+	it('mcp-fix, 2.0 AGEN-14: with scene (its save action) it offers saving and stops saying it cannot', () => {
+		const r = whatCanYouDo({ status: { role: 'editor' }, tools: ['create_objects', 'scene'] });
 		expect(r.can).toContain('save this scene to your library');
+		// an agent page has the save alone: no promise to open the person's other scenes
+		expect(r.can.join(' | ')).not.toMatch(/other scenes/);
+		expect(r.tryAsking).not.toContain('Open my other scene');
 		expect(r.cannot).not.toMatch(/save/);
 	});
 	it('never promises a tool the page does not have', () => {
@@ -25,7 +28,7 @@ describe('86 T3 what_can_you_do', () => {
 		expect(JSON.stringify(r)).not.toMatch(/physics|flashlight|in front of me|spin/);
 	});
 	it('spatial and prop tools (85 S1 / P1) add their examples when they land', () => {
-		const r = whatCanYouDo({ status: {}, tools: [...ALL, 'where_are_users', 'attach_to_user'] });
+		const r = whatCanYouDo({ status: {}, tools: [...ALL, 'status:users', 'attach_to_user'] });
 		expect(r.tryAsking).toContain('Put a tree in front of me');
 		expect(r.tryAsking).toContain('Give me a flashlight');
 	});

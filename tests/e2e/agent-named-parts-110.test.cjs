@@ -8,7 +8,7 @@
 //   3  edit ELSEWHERE (subdivide the back, inset the top): the nose is untouched (1 face), on the host too
 //   4  "make the nose longer": edit_mesh {select: {part: "nose"}, ops: [inset, extrude 0.3]}: the nose grows to the 9
 //      faces made from it and reaches z 0.8, on the host too; `changed` says so without a picture
-//   5  a call that fails half way changes nothing (the part neither); undo_last takes request 4 back whole, part too
+//   5  a call that fails half way changes nothing (the part neither); history takes request 4 back whole, part too
 //   6  {parts: "suggest"} on a fresh box: six regions named by facing, nothing saved
 //   7  a boolean cut through the nose (an edit that does not carry parts) SAYS so: partsLost ["nose"]
 //   8  {forget}: the part is gone on the host as well
@@ -134,8 +134,8 @@ h.run(async () => {
 		h.check(!!(bad.error ?? bad.updated?.[0]?.error), '5. the second op cannot run: ' + short(bad.error ?? bad.updated?.[0]?.error));
 		await new Promise((r) => setTimeout(r, 1500));
 		h.check(same(await partsOnHost(A.page, headId), host4), '5. all taken back on the host, the part as it was');
-		const undone = json(await call(B.client, 'undo_last'));
-		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.parts?.nose?.tris === 2 && same(o.parts.nose.z, [0.5, 0.5]), '5. undo_last takes request 4 back whole on the host, the part too: ' + short(undone).slice(0, 80), 20000);
+		const undone = json(await call(B.client, 'history', { action: 'undo' }));
+		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.parts?.nose?.tris === 2 && same(o.parts.nose.z, [0.5, 0.5]), '5. history takes request 4 back whole on the host, the part too: ' + short(undone).slice(0, 80), 20000);
 		const unknown = json(await call(B.client, 'edit_mesh', { object: headId, select: { part: 'ear' }, ops: [] }));
 		h.check(/no part "ear" \(it has "nose"\)/.test(String(unknown.error)), '5. a part that does not exist is said, with the ones that do: ' + short(unknown.error));
 

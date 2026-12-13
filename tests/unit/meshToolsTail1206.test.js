@@ -264,11 +264,11 @@ describe('mesh-knife-picked: knife {only_selected}', () => {
 
 describe('mesh-knife-picked: duplicate in place', () => {
 	const flat = (object, y) => facePartitionOf(object.geometry).tris.filter((t) => t.every((p) => Math.abs(p.y - y) < 1e-6)).length;
-	it('stays in place, and the note says how to get a moved copy (undo_last, then offset or distance)', async () => {
+	it('stays in place, and the note says how to get a moved copy (history, then offset or distance)', async () => {
 		const b = box();
 		const r = await edit(b, { ops: [{ op: 'duplicate', select: { normal: 'top' } }] });
 		expect(r.error).toBeUndefined();
-		expect(r.updated[0].ops[0].note).toMatch(/exactly on its source.*undo_last.*offset: \[x, y, z\] or distance/);
+		expect(r.updated[0].ops[0].note).toMatch(/exactly on its source.*history.*offset: \[x, y, z\] or distance/);
 		expect(flat(b, 0.5)).toBe(4);
 		b.geometry.computeBoundingBox();
 		expect(b.geometry.boundingBox.max.y).toBeCloseTo(0.5, 5);

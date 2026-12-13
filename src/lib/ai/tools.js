@@ -1108,7 +1108,7 @@ const TOOL_NAMES = [
 	...NPC_TOOL_NAMES, // 61-nav G10: set_npc = game_setup {npc} (npcTools.js)
 	...DIALOGUE_TOOL_NAMES, // 92-dialogue GC6: set_dialogue = game_setup {dialogue} (dialogueTools.js)
 	...WORLD_TOOL_NAMES, // 85b W1-W7 (worldTools.js)
-	...ASSIST_TOOL_NAMES, // 85 undo_last, pivots, images (assistTools.js): unlisted, their arguments read as create_objects / update_objects
+	...ASSIST_TOOL_NAMES, // 85 history, pivots, images (assistTools.js): unlisted, their arguments read as create_objects / update_objects
 	...RUNTIME_TOOL_NAMES, // 85b R1-R4 (runtimeTools.js): inspect, validate, logs, playtest
 	...PROBE_TOOL_NAMES, // 104 B1 (probeTools.js): what is under a point
 	...RIG_TOOL_NAMES, // 107b K1 (rigTools.js): constraints on objects, parts and bones
@@ -1161,12 +1161,12 @@ const NAME_ALIASES = /** @type {Record<string,string>} */ ({
 	list_objects: 'list_scene',
 	list: 'list_scene',
 	clear: 'clear_scene',
-	undo: 'undo_last',
-	undo_last_call: 'undo_last',
-	undo_tool_call: 'undo_last',
+	undo: 'history',
+	undo_last_call: 'history',
+	undo_tool_call: 'history',
 	set_origin: 'set_pivot',
 	set_object_pivot: 'set_pivot',
-	make_pivot: 'create_pivot',
+	make_pivot: 'set_pivot',
 	upload_image: 'add_image',
 	import_image: 'add_image',
 	add_texture: 'add_image',
@@ -1266,6 +1266,8 @@ function withActionFill(name, sourceKey, args) {
 		const action = SIM_ACTIONS.find((a) => sourceKey.includes(a)) ?? 'start';
 		return { name, args: { ...args, action }, repaired: true };
 	}
+	// 2.0 AGEN-25: an invented name that says undo ("undo", "undo_tool_call") means history's undo action
+	if (name === 'history' && !args.action) return { name, args: { ...args, action: 'undo' }, repaired: true };
 	return { name, args, repaired: true };
 }
 
@@ -1431,7 +1433,7 @@ const PACE_FLUSH = 64;
 
 /**
  * build-one-call: create_objects {objects, groups, rig, clip, onError} -- the check, then objects, groups, rig, clip
- * through the SAME functions the tools call (createOne, group_objects / create_pivot, rig set, animateParts), as ONE
+ * through the SAME functions the tools call (createOne, group_objects / set_pivot, rig set, animateParts), as ONE
  * history step (folded into an open batch: an assistant prompt, a hand-over) and ONE wire envelope for objects +
  * groups + rig (split only where it paces under the receivers' rate limit); the clip follows on its own replicated path. The lazy chunks load BEFORE anything opens, so the batch is
  * open across the rig settle and the clip write only.
@@ -1485,7 +1487,7 @@ async function runBuildCall(args, opts) {
 			makeGroup: (g) =>
 				withHistoryTag(tag, () =>
 					g.pivot !== undefined
-						? assistTool('create_pivot', { objects: g.members, at: g.pivot, name: g.name }, opts)
+						? assistTool('set_pivot', { group: true, objects: g.members, at: g.pivot, name: g.name }, opts)
 						: dispatchAiTool('group_objects', { name: g.name, memberUuids: g.members }, opts, 'group_objects', false)
 				),
 			setRig: (constraints) => withHistoryTag(tag, () => /** @type {any} */ (runRig)({ action: 'set', constraints })),
@@ -1759,9 +1761,8 @@ async function dispatchCases(name, args, opts, rawName, physics) {
 			return asked ?? (await clear());
 		}
 
-		case 'undo_last':
+		case 'history':
 		case 'set_pivot':
-		case 'create_pivot':
 		case 'add_image':
 			return await assistTool(name, args, opts);
 

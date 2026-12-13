@@ -188,7 +188,7 @@ describe('the fired list: the same rows as inspect', () => {
 });
 
 describe('play_mode: the person\'s own Play, its own question', () => {
-	it('asks first (play kind), starts FLAT once allowed, and This time covers the stop', async () => {
+	it('asks first (play kind), starts FLAT once allowed; This time is that one call, and the stop of its own Play', async () => {
 		const ask = await play({ do: 'start' });
 		expect(ask.needsConfirm).toBe(true);
 		expect(ask.choices).toEqual(['Always', 'This time', 'No']);
@@ -197,12 +197,26 @@ describe('play_mode: the person\'s own Play, its own question', () => {
 		const r = await play({ do: 'start', confirmId: ask.confirmId });
 		expect(r).toMatchObject({ playing: true, changed: true, here: false });
 		expect(P.requests).toEqual([{ flat: true }]);
-		expect(grants.showGrants().map((g) => [g.kind, g.answer])).toEqual([['play', 'this time']]);
+		// nothing is held for the session: no row in the Privacy list
+		expect(grants.showGrants()).toEqual([]);
 		const st = await play({ do: 'status' });
 		expect(st).toMatchObject({ playing: true, startedBy: 'Claude' });
+		// another app may not stop it without its own question
+		const asked = personAskDebug().asked;
+		const foreign = await play({ do: 'stop' }, 'ChatGPT');
+		expect(foreign.needsConfirm, JSON.stringify(foreign)).toBe(true);
+		expect(P.exits).toBe(0);
+		expect(answerNewestAsk('No')).toBe(true);
+		// the app that started it ends it with no second question
 		const stop = await play({ do: 'stop' });
 		expect(stop).toMatchObject({ playing: false, changed: true, viewBack: true });
 		expect(P.exits).toBe(1);
+		expect(personAskDebug().asked).toBe(asked + 1);
+		// ...and its next start is a new question
+		const next = await play({ do: 'start' });
+		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
+		expect(P.requests.length).toBe(1);
+		expect(answerNewestAsk('No')).toBe(true);
 	});
 	it('Play here is flat too; Stop puts the editor view back where it was', async () => {
 		grants.setAlways('play', true, 'Claude');
@@ -350,8 +364,14 @@ describe('press_game: as a player, in Play, its own question', () => {
 		answerNewestAsk('This time');
 		const r = await press({ hud: 'start', confirmId: ask.confirmId });
 		expect(r.fired.length).toBe(1);
-		expect(grants.showGrants().map((g) => g.kind).sort()).toEqual(['play', 'press']);
+		expect(grants.showGrants().map((g) => g.kind).sort()).toEqual(['play']);
 		expect(playToolDebug().presses).toBe(presses + 1);
+		// This time was that one press: the next one asks again and fires nothing
+		const fired = P.fired.length;
+		const next = await press({ hud: 'start' });
+		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
+		expect(P.fired.length).toBe(fired);
+		expect(answerNewestAsk('No')).toBe(true);
 	});
 });
 
@@ -361,18 +381,27 @@ describe('857 follow-up: Play and game presses, an app with no name of its own',
 	const A = 'connector:g_a';
 	const B = 'connector:g_b';
 	const ANON = 'An AI app';
-	it('play_mode: This time given to one connection is not another connection\'s', async () => {
+	it('play_mode: This time is one connection\'s one call (and the stop of its own Play), never another connection\'s', async () => {
 		const q = await play({ do: 'start' }, ANON, A);
 		expect(q.needsConfirm, JSON.stringify(q)).toBe(true);
 		expect(answerNewestAsk('This time')).toBe(true);
 		await play({ do: 'start', confirmId: q.confirmId, wait: 1 }, ANON, A);
 		expect(P.requests.length).toBe(1);
 		isLocked.set(true);
-		// the answered connection goes on without a question
+		// another connection under the same shown name may not stop it unasked
 		const asked = personAskDebug().asked;
+		const foreign = await play({ do: 'stop' }, ANON, B);
+		expect(foreign.needsConfirm, JSON.stringify(foreign)).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		// the connection that started it stops it without a question
 		await play({ do: 'stop' }, ANON, A);
-		expect(personAskDebug().asked).toBe(asked);
+		expect(personAskDebug().asked).toBe(asked + 1);
 		isLocked.set(null);
+		// its next start is asked again
+		const next = await play({ do: 'start' }, ANON, A);
+		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
+		expect(P.requests.length).toBe(1);
+		expect(answerNewestAsk('No')).toBe(true);
 		// another connection under the same shown name is asked for itself, and Play does not start
 		const other = await play({ do: 'start' }, ANON, B);
 		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
@@ -402,10 +431,12 @@ describe('857 follow-up: Play and game presses, an app with no name of its own',
 		expect(answerNewestAsk('No')).toBe(true);
 		expect((await press({ hud: 'start', confirmId: other.confirmId }, ANON, B)).cancelled).toBe(true);
 		expect(await press({ hud: 'start' }, ANON, B)).toMatchObject({ refused: true, denied: true });
-		// the first connection's This time still stands
+		// the first connection's This time was one call: not refused, asked again
 		const again = await press({ hud: 'start' }, ANON, A);
 		expect(again.denied).toBeUndefined();
-		expect(again.needsConfirm).toBeUndefined();
+		expect(again.needsConfirm).toBe(true);
+		expect(P.fired.length).toBe(fired);
+		expect(answerNewestAsk('No')).toBe(true);
 	});
 	it('a named app is one app on every connection', async () => {
 		const q = await play({ do: 'start' }, 'ChatGPT', A);

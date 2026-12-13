@@ -27,22 +27,26 @@ beforeEach(() => {
 });
 
 describe('857 follow-up: the Undo / Redo question, an app with no name of its own', () => {
-	it('This time given to one connection is not another connection\'s: the other is asked for itself', async () => {
+	it('This time is one call: the same connection is asked again, and another connection for itself', async () => {
 		const q = await undoPress(ANON, A);
 		expect(q.needsConfirm, JSON.stringify(q)).toBe(true);
 		expect(q.choices).toEqual(['This time', 'No']);
 		expect(answerNewestAsk('This time')).toBe(true);
 		await undoPress(ANON, A, { confirmId: q.confirmId, wait: 1 });
 		expect(get(undoStack).length).toBe(5);
-		// the answered connection goes on without a question
+		// the answered connection is asked again for its next press: nothing undone
 		const asked = personAskDebug().asked;
-		await undoPress(ANON, A);
-		expect(personAskDebug().asked).toBe(asked);
-		expect(get(undoStack).length).toBe(4);
+		const next = await undoPress(ANON, A);
+		expect(next.needsConfirm, JSON.stringify(next)).toBe(true);
+		expect(personAskDebug().asked).toBe(asked + 1);
+		expect(get(undoStack).length).toBe(5);
 		// another connection under the same shown name holds nothing: asked, nothing undone
 		const other = await undoPress(ANON, B);
 		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
-		expect(get(undoStack).length).toBe(4);
+		expect(get(undoStack).length).toBe(5);
+		// close both open questions unread, so the next row starts with none
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
 	});
 	it('a No to one connection is not a No to the other', async () => {
 		const q = await undoPress(ANON, A);
@@ -54,25 +58,34 @@ describe('857 follow-up: the Undo / Redo question, an app with no name of its ow
 		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
 		expect(get(undoStack).length).toBe(6);
 	});
-	it('Settings lists the shown name once, and its Revoke takes every connection\'s This time back', async () => {
+	it('This time leaves nothing in Settings: no row, and every connection is asked again', async () => {
 		for (const owner of [A, B]) {
 			const q = await undoPress(ANON, owner);
 			expect(answerNewestAsk('This time')).toBe(true);
 			await undoPress(ANON, owner, { confirmId: q.confirmId, wait: 1 });
 		}
-		expect(showGrants().filter((g) => g.kind === 'undo' && g.app === ANON)).toHaveLength(1);
+		expect(showGrants().filter((g) => g.kind === 'undo' && g.app === ANON)).toHaveLength(0);
 		revokeGrant('undo', ANON);
 		expect((await undoPress(ANON, A)).needsConfirm).toBe(true);
 		expect((await undoPress(ANON, B)).needsConfirm).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
+		expect(answerNewestAsk('No')).toBe(true);
 	});
-	it('a named app is one app on every connection (its answer is by name, as before)', async () => {
+	it('a named app is one app on every connection (its Always is by name, as before); its This time is one call', async () => {
 		const q = await undoPress('Claude', A);
 		expect(q.choices).toEqual(['Always', 'This time', 'No']);
 		expect(answerNewestAsk('This time')).toBe(true);
 		await undoPress('Claude', A, { confirmId: q.confirmId, wait: 1 });
-		const asked = personAskDebug().asked;
-		await undoPress('Claude', B);
-		expect(personAskDebug().asked).toBe(asked);
+		expect(get(undoStack).length).toBe(5);
+		const q2 = await undoPress('Claude', B);
+		expect(q2.needsConfirm, JSON.stringify(q2)).toBe(true);
+		expect(get(undoStack).length).toBe(5);
+		expect(answerNewestAsk('Always')).toBe(true);
+		await undoPress('Claude', B, { confirmId: q2.confirmId, wait: 1 });
 		expect(get(undoStack).length).toBe(4);
+		const asked = personAskDebug().asked;
+		await undoPress('Claude', A);
+		expect(personAskDebug().asked).toBe(asked);
+		expect(get(undoStack).length).toBe(3);
 	});
 });

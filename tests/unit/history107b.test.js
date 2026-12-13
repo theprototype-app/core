@@ -210,7 +210,7 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		expect(get(history.undoStack).length).toBe(1);
 	});
 
-	it('press asks the person first; This time lets it run; the next press does not ask', async () => {
+	it('press asks the person first; This time lets that one call run; the next press asks again', async () => {
 		const a = box('Crate');
 		move(a, 1);
 		move(a, 2);
@@ -221,12 +221,20 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		const r = await undoLast({ press: 'undo', confirmId: ask.confirmId });
 		expect(r.undone.map((s) => s.what)).toEqual(['moved Crate']);
 		expect(a.position.x).toBe(1);
+		// This time was that one call: the next press is a new question and changes nothing until answered
 		const again = await undoLast({ press: 'redo' });
-		expect(again.needsConfirm).toBeUndefined();
-		expect(again.redone.length).toBe(1);
+		expect(again.needsConfirm).toBe(true);
+		expect(again.redone).toBeUndefined();
+		expect(a.position.x).toBe(1);
+		// the same answer cannot be spent twice: the answered question's id answers what it already did
+		const replay = await undoLast({ press: 'undo', confirmId: ask.confirmId });
+		expect(replay.alreadyApplied).toBe(true);
+		expect(a.position.x).toBe(1);
+		// nothing is held for the session, so the Privacy list has no row to revoke
+		expect(grants.showGrants().filter((g) => g.kind === 'undo')).toEqual([]);
+		expect(answerNewestAsk('This time')).toBe(true);
+		expect((await undoLast({ press: 'redo', confirmId: again.confirmId })).redone.length).toBe(1);
 		expect(a.position.x).toBe(2);
-		// the Privacy list shows it, with the question's words
-		expect(grants.showGrants()).toContainEqual({ kind: 'undo', what: 'press your Undo and Redo', answer: 'this time', app: 'Claude' });
 		// another app is asked for itself
 		expect((await undoLast({ press: 'undo' }, 'ChatGPT')).needsConfirm).toBe(true);
 	});

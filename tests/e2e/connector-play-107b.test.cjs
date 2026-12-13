@@ -120,8 +120,13 @@ h.run(async () => {
 	const aTool = (await triggers(A))[pressNode]?.lastT;
 	h.check(typeof aTool === 'number' && aTool > (t1[pressNode]?.lastT ?? 0), 'the tool press stamped the node on A');
 	await h.eventually(() => triggers(B), (t) => t[pressNode]?.lastT === aTool, 'B has the tool press too (the same stamp): a real game event for everyone', 10000);
-	const r3b = await call('press_game', { hud: 'start' });
-	h.check(!r3b?.result?.needsConfirm && (r3b?.result?.fired ?? []).length === tool.length, `the next press does not ask (${short(r3b?.result?.say)})`);
+	// 2.0: This time is the one call that asked; the next press asks again, and Always lets the rows below run
+	const q3b = await call('press_game', { hud: 'start' });
+	h.check(q3b?.result?.needsConfirm === true && !q3b.result.fired, `This time was one press: the next press asks again (${short(q3b)})`);
+	h.check((await triggers(A))[pressNode]?.lastT === aTool, 'nothing is pressed while it asks');
+	await answerAsk('Always');
+	const r3b = await call('press_game', { hud: 'start', confirmId: q3b?.result?.confirmId, wait: 10 });
+	h.check((r3b?.result?.fired ?? []).length === tool.length, `Always: the press runs (${short(r3b?.result?.say)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. a shared slider; what a player cannot press ===');
@@ -140,8 +145,11 @@ h.run(async () => {
 	h.check((await locked(A)) !== true, 'A is back in the editor');
 	h.check(JSON.stringify(await view()) === JSON.stringify(viewBefore), 'the editor view is exactly where it was before Play');
 	await h.eventually(() => B.page.evaluate((id) => window.__tp.test.v1.gamePresence.playModeOf(id), aId), (m) => m === 'editor', 'B hears A left Play', 10000);
-	const here = await call('play_mode', { do: 'start', here: true });
-	h.check(here?.result?.playing === true && here.result.here === true, `Play here starts under the same grant (${short(here)})`);
+	const hereAsk = await call('play_mode', { do: 'start', here: true });
+	h.check(hereAsk?.result?.needsConfirm === true && (await locked(A)) !== true, `This time was one start: the next start asks again (${short(hereAsk)})`);
+	await answerAsk('Always');
+	const here = await call('play_mode', { do: 'start', here: true, confirmId: hereAsk?.result?.confirmId, wait: 10 });
+	h.check(here?.result?.playing === true && here.result.here === true, `Always: Play here starts (${short(here)})`);
 	const stop2 = await call('play_mode', { do: 'stop' });
 	h.check(stop2?.result?.viewBack === true && JSON.stringify(await view()) === JSON.stringify(viewBefore), `after Play here the view is back too (${short(stop2)})`);
 	// play-start-choice: the AI may pass where THIS run starts (FREE, per run); it never writes the person's preference

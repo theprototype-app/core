@@ -7,7 +7,7 @@
 //     count, or to: <a step id>          linear only — always the top of the stack, in order ("undo back to here" =
 //                                         every step down to and including that one). Never one old step out of order.
 //   · Its own first-use question ("press your Undo and Redo"): Always / This time / No, per app, shown in the tab and
-//     answered by the person only; Settings ▸ Privacy lists it with Revoke (showGrants, kind `undo`).
+//     answered by the person only; This time = the one call that asked (the next press asks again); Settings ▸ Privacy lists it with Revoke (showGrants, kind `undo`).
 //   · Refused, nothing changed, when another person has edited an object those steps touch since (an undo would write
 //     old values over their work): the answer names the object and the person.
 // Undo stays per tab and the author is stamped locally (history.js): nothing new is sent.
@@ -92,19 +92,19 @@ export async function pressTool(args, ctx = {}) {
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
 	const run = () => doPress(which, args);
-	if (sessionAnswers.get(answerKey(by, ctx.owner)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
+	// "This time" is this one call: only Always (a named app, Settings > Privacy) presses again without a question
+	if (trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
 	return askPerson('undo_last', args, {
 		owner: ctx.owner,
 		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
 		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
 		choices: [
 			...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []),
-			{ label: 'This time', value: 'session' },
+			{ label: 'This time', value: 'once' },
 			{ label: 'No', value: 'no', cancel: true }
 		],
 		apply: async (value) => {
 			if (value === 'always') setAlways(UNDO_KIND, true, by);
-			else sessionAnswers.set(answerKey(by, ctx.owner), 'session');
 			return run();
 		}
 	}).then((r) => {

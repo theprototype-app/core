@@ -377,6 +377,32 @@ describe('classifyLazyLeaves', () => {
 		expect(classifyLazyLeaves(g(), new Map([['/r/src/a.js', 'boot']])).size).toBe(0);
 		expect(classifyLazyLeaves(g({ '/r/src/z.js': mod(['/r/src/b.js']) }), new Map()).has('/r/src/b.js')).toBe(false);
 	});
+	it('leaves of different modules of ONE boot group share a file; a lazy dependency or a non-free boot pull keeps one apart', () => {
+		const A = '/r/src/lib/a.js';
+		const B = '/r/src/lib/b.js';
+		const boot = new Map([[A, 'three'], [B, 'three'], ['/r/src/lib/play.js', 'playonly'], ['/r/src/lib/ed.js', 'edonly']]);
+		const sigs = new Map([[A, 'b2-4'], [B, 'b2-4'], ['/r/src/lib/play.js', 'b4'], ['/r/src/lib/ed.js', 'b2']]);
+		const gr = {
+			modules: new Map(Object.entries({
+				[A]: mod([], ['/r/src/x.js', '/r/src/dep.js']),
+				[B]: mod([], ['/r/src/y.js', '/r/src/z.js', '/r/src/w.js']),
+				'/r/src/x.js': mod(['/r/src/lib/ed.js']),
+				'/r/src/y.js': mod(['/r/src/lib/a.js']),
+				'/r/src/z.js': mod(['/r/src/lib/play.js']),
+				'/r/src/w.js': mod(['/r/src/lazyhelper.js']),
+				'/r/src/lazyhelper.js': mod(),
+				'/r/src/dep.js': mod(),
+				'/r/src/lib/play.js': mod(),
+				'/r/src/lib/ed.js': mod()
+			}))
+		};
+		const n = classifyLazyLeaves(gr, boot, { sigs, maxLazyDeps: 0 });
+		expect(n.get('/r/src/y.js')).toBe(n.get('/r/src/dep.js'));
+		expect(n.get('/r/src/y.js')).toBeTruthy();
+		expect(n.has('/r/src/w.js')).toBe(false); // a lazy static dependency rides its file: apart
+		expect(n.has('/r/src/z.js')).toBe(false); // pulls a play-only group the editor page never booted
+		expect(n.has('/r/src/x.js')).toBe(false); // pulls an editor-only group a player never booted
+	});
 	it('never takes ?raw, node_modules or an entry', () => {
 		const q = { modules: new Map([[X, mod([], ['/r/src/a.js?raw', '/r/node_modules/p/i.js', '/r/src/e.js'])], ['/r/src/a.js?raw', mod()], ['/r/node_modules/p/i.js', mod()], ['/r/src/e.js', mod([], [], 300, true)]]) };
 		expect(classifyLazyLeaves(q, new Map()).size).toBe(0);

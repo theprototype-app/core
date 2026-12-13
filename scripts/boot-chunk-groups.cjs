@@ -552,7 +552,7 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
  * @param {Map<string, string>} bootNames modules a boot group already holds
  * @returns {Map<string, string>} module id -> lazy group name
  */
-function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384 } = {}) {
+function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384, sigs = null, maxLazyDeps = 0 } = {}) {
 	const staticBy = new Map();
 	const dynBy = new Map();
 	for (const [id, m] of graph.modules) {
@@ -560,8 +560,21 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 		for (const t of m.dynamicImports) (dynBy.get(t) || dynBy.set(t, new Set()).get(t)).add(id);
 	}
 	// what loading a leaf pulls in from the BOOT groups its static closure holds. Siblings with a different
-	// pull stay apart, or a page that fetches one would fetch the other's dependencies too (play-entry: nodeTypePrefs)
-	const pull = (/** @type {string} */ id) => {
+	// pull stay apart, or a page that fetches one would fetch the other's dependencies too (play-entry: nodeTypePrefs).
+	// With `sigs` (classifyBootModules' module -> "b<pages>|..."), a pulled group the fetching page already booted does not
+	// count: it is FREE when it is in the importer's own static closure, or when every page that boots the importer's
+	// group boots it too, or every page does. Before this the pull key split every sibling set in the client build.
+	/** @type {Map<string, Set<string>>} group -> pages that boot every module of it */
+	const groupPages = new Map();
+	if (sigs) {
+		for (const [id, g] of bootNames) {
+			const pages = new Set(String(sigs.get(id) ?? '').split('|')[0].replace(/^b/, '').split('-').filter(Boolean));
+			const had = groupPages.get(g);
+			groupPages.set(g, had ? new Set([...had].filter((p) => pages.has(p))) : pages);
+		}
+	}
+	const allPages = new Set([...groupPages.values()].flatMap((s) => [...s]));
+	const closure = (/** @type {string} */ id) => {
 		const seen = new Set([id]);
 		const out = new Set();
 		const stack = [id];
@@ -573,18 +586,55 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
 				else stack.push(t);
 			}
 		}
+		return out;
+	};
+	const pull = (/** @type {string} */ id, /** @type {string} */ importer) => {
+		let out = closure(id);
+		if (sigs) {
+			const free = closure(importer);
+			const own = bootNames.get(importer);
+			if (own) free.add(own);
+			const ip = own ? groupPages.get(own) : null;
+			out = new Set([...out].filter((g) => {
+				if (free.has(g)) return false;
+				const gp = groupPages.get(g);
+				if (!gp) return true;
+				return !((ip && ip.size && [...ip].every((p) => gp.has(p))) || [...allPages].every((p) => gp.has(p)));
+			}));
+		}
 		return [...out].sort().join(',');
+	};
+	/** static dependencies of a leaf that no boot group holds: they ride its file, so a sibling's fetch takes them too */
+	const lazyDeps = (/** @type {string} */ id) => {
+		const seen = new Set([id]);
+		const stack = [id];
+		let n = 0;
+		while (stack.length) {
+			for (const t of graph.modules.get(stack.pop())?.imports || []) {
+				if (seen.has(t)) continue;
+				seen.add(t);
+				if (!bootNames.has(t)) {
+					n++;
+					stack.push(t);
+				}
+			}
+		}
+		return n;
 	};
 	const byImporter = new Map();
 	for (const [id, m] of graph.modules) {
 		if (bootNames.has(id) || m.isEntry || m.size > maxSize || !/[\\/]src[\\/]/.test(id) || id.includes('?') || /[\\/]node_modules[\\/]/.test(id) || kitOwned(id)) continue;
 		if (staticBy.get(id)?.size || dynBy.get(id)?.size !== 1) continue;
-		const x = [...dynBy.get(id)][0] + '\n' + pull(id);
+		const imp = [...dynBy.get(id)][0];
+		if (LAZY_LEAF_APART.test(imp)) continue;
+		if (lazyDeps(id) > maxLazyDeps) continue;
+		// leaves of one BOOT chunk's modules are fetched after that chunk, whichever module asks: they share a key
+		const x = (bootNames.get(imp) ?? imp) + '\n' + pull(id, imp);
 		(byImporter.get(x) || byImporter.set(x, []).get(x)).push([id, m.size]);
 	}
 	const names = new Map();
 	for (const [x, leaves] of byImporter) {
-		if (leaves.length < 2 || LAZY_LEAF_APART.test(x)) continue;
+		if (leaves.length < 2) continue;
 		leaves.sort((a, b) => a[1] - b[1]);
 		let total = 0;
 		const kept = [];
@@ -605,8 +655,10 @@ function classifyLazyLeaves(graph, bootNames, { maxSize = 4096, maxTotal = 16384
  * debugHooks.js (W2 train 1, measured): its leaves gameKit / gameMenusKit / behaviours/debugHook statically reach boot
  * modules no boot group names (the kit client, shortcuts, playMode, gameShellWire); one file for the siblings took those
  * boot modules AND the siblings' lazy halves (acorn, behaviours/*, arTable, the VR radial menu) into one chunk that both
- * pages then fetched at boot: /play +41 KB gz against v1.99.1. Apart, the boot set is what it was. */
-const LAZY_LEAF_APART = /[\\/]components[\\/]Scene\.svelte\n?|[\\/]lib[\\/]debugHooks\.js\n?/;
+ * pages then fetched at boot: /play +41 KB gz against v1.99.1. Apart, the boot set is what it was.
+ * Nodes.svelte (20-file-diet-2): FlowCodePane statically imports graphLayout, a member of the hand-made node-editor-tools
+ * group, so its file would be that group's static importer (check-lazy-groups). */
+const LAZY_LEAF_APART = /[\\/]components[\\/]Scene\.svelte\n?|[\\/]lib[\\/]debugHooks\.js\n?|[\\/]editors[\\/]Nodes\.svelte\n?/;
 
 /** the ONE rolldown group for classifyLazyLeaves: below the boot groups and the hand-made lazy groups (priority 50) */
 function lazyLeafGroup({ priority = 40 } = {}) {
@@ -618,7 +670,7 @@ function lazyLeafGroup({ priority = 40 } = {}) {
 				forCtx = ctx;
 				const graph = graphFrom(id, ctx);
 				const boot = classifyBootModules(graph, { mergeBelow: Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 262144), relax: process.env.TP_BOOT_CHUNKS_RELAX !== '0', afterBoot: process.env.TP_BOOT_CHUNKS_VR === '0' ? null : AFTER_BOOT });
-				names = classifyLazyLeaves(graph, boot.names);
+				names = classifyLazyLeaves(graph, boot.names, { sigs: boot.sigs, maxSize: 12288, maxTotal: 49152, maxLazyDeps: 4 });
 				if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').appendFileSync(process.env.TP_BOOT_CHUNKS_DUMP + '.lazy', JSON.stringify([...names]) + '\n');
 				if (names.size) console.log(`boot-chunk-groups: ${names.size} lazy leaves into ${new Set(names.values()).size} files`);
 			}

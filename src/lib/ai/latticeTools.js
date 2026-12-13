@@ -13,60 +13,15 @@ const wordPhoto = () => sayTool('take_photo');
 const wordDeform = () => sayCall('deform_shape', ' {object}');
 const wordKey = (/** @type {string} */ nm) => sayCall('key_object', ' {keys: [{t, form: "' + nm + '"}]}');
 import { objectsGroup } from '../../stores/sceneStore';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const LATTICE_TOOL_NAMES = ['deform_shape', 'shape_form'];
 
 const PRESETS = ['squash', 'stretch', 'bend', 'twist', 'taper', 'skew'];
 
 export const LATTICE_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'deform_shape',
-			description:
-				'Change an object\'s SHAPE without editing its mesh: a lattice (a box of control points around it; moving a point pulls the surface near it) on any object, a model or a whole group. preset = squash | stretch | bend | twist | taper | skew with amount (0.3 = 30 % of its size; bend / twist: 1 = 90 degrees) along axis x | y | z (default y; squash and stretch keep the volume and hold the low face, as a ball on the ground does). Or points = {"index": [x, y, z]} offsets in metres from each control point\'s rest place (index = i + nx * (j + ny * k), i along x). lattice = [nx, ny, nz] control points per axis, 2 to 5 (default [2, 2, 2]; more points = finer control; changing it keeps the shape). smooth: true = one smooth curve through all points (Bezier), false = straight between neighbours. It stays editable (the mesh is untouched): apply: true bakes it into the mesh and removes the lattice, remove: true takes it off. To switch between shapes over time use shape_form; to animate it use key_object with deform / form in the keys. take_photo shows the result. One undo step; every peer sees it.',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string', description: 'uuid or exact name' },
-					lattice: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-					preset: { type: 'string', enum: PRESETS },
-					amount: { type: 'number' },
-					axis: { type: 'string', enum: ['x', 'y', 'z'] },
-					points: { type: 'object', description: '{"index": [x, y, z]} offsets in metres; unnamed points keep theirs' },
-					smooth: { type: 'boolean' },
-					order: { type: 'string', enum: ['post', 'pre'], description: 'a skinned model only: post (default) = the lattice stays put and the posed body moves through it; pre = the shape change rides the bones' },
-					apply: { type: 'boolean' },
-					remove: { type: 'boolean' }
-				},
-				required: ['object']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'shape_form',
-			description:
-				'Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; "rest" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · rename = form name gets the name to (timeline keys that name the old form are not renamed) · delete · list. "rest" with seconds 0 = Reset. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string' },
-					op: { type: 'string', enum: ['save', 'apply', 'rename', 'delete', 'list'] },
-					name: { type: 'string' },
-					to: { type: 'string', description: 'rename: the new name' },
-					seconds: { type: 'number' },
-					ease: { type: 'string', enum: ['linear', 'in', 'out', 'inout', 'spring'] },
-					preset: { type: 'string', enum: PRESETS },
-					amount: { type: 'number' },
-					axis: { type: 'string', enum: ['x', 'y', 'z'] },
-					points: { type: 'object' }
-				},
-				required: ['object', 'op']
-			}
-		}
-	}
+	aiTool('deform_shape'),
+	aiTool('shape_form')
 ];
 
 export const LATTICE_PROMPT =

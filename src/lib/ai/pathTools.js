@@ -7,62 +7,15 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { createPath } from '../path/pathActions.js';
-import { PATH_MODES, PATH_EASES } from '../path/pathCore.js';
+import { PATH_MODES } from '../path/pathCore.js';
 import { pathOfObject } from '../path/pathRuntime.js';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const PATH_TOOL_NAMES = ['create_path'];
 
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-
 export const PATH_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_path',
-			description:
-				'Add a Path object, a ROUTE and not a visible shape: a line through the scene that guards patrol, animals wander along or a camera rides. Points are WORLD positions; each point may also say how long to wait there, the speed and ease of the stretch after it, jump (skip straight to the next point), an event name fired on arrival (an On Path Event node hears it) and a facing to hold while waiting. walk: loop | pingpong | once | random. Hidden in Play unless show_in_play. walkers = object uuids that walk it at once (each gets a Path patrol node). Returns the path uuid; walk it later with create_flow_nodes pathpatrol {path: "<uuid>", offset}.',
-			parameters: {
-				type: 'object',
-				properties: {
-					points: {
-						type: 'array',
-						minItems: 2,
-						maxItems: 200,
-						description: 'at least 2: [x,y,z] or {pos: [x,y,z], wait?, speed?, ease?, jump?, event?, facing?}',
-						items: {
-							anyOf: [
-								V3,
-								{
-									type: 'object',
-									properties: {
-										pos: V3,
-										wait: { type: 'number', description: 'seconds to stand at this point' },
-										speed: { type: 'number', description: 'm/s for the stretch AFTER this point (default: the path speed)' },
-										ease: { type: 'string', enum: [...PATH_EASES], description: 'the stretch after this point: linear, in (speed up), out (slow down), inout' },
-										jump: { type: 'boolean', description: 'skip straight to the next point (no walking in between)' },
-										event: { type: 'string', description: 'a name fired when a walker arrives here' },
-										facing: { type: 'number', description: 'degrees of yaw to face while waiting (0 = +Z)' }
-									},
-									required: ['pos']
-								}
-							]
-						}
-					},
-					walk: { type: 'string', enum: [...PATH_MODES], description: 'default loop' },
-					speed: { type: 'number', description: 'm/s, default 1.5' },
-					closed: { type: 'boolean', description: 'join the last point back to the first (3+ points)' },
-					smooth: { type: 'boolean', description: 'a smooth curve through the points (default) or straight lines' },
-					show_in_play: { type: 'boolean', description: 'draw the line while playing (default hidden)' },
-					seed: { type: 'number', description: 'random walk: which random order' },
-					name: { type: 'string' },
-					walkers: { type: 'array', items: { type: 'string' }, description: 'object uuids that walk this path now' },
-					offset: { type: 'number', description: 'walkers: seconds between each one along the path (spreads them out)' }
-				},
-				required: ['points']
-			}
-		}
-	}
+	aiTool('create_path')
 ];
 
 export const PATH_PROMPT =

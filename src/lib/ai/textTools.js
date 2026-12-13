@@ -12,6 +12,7 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { TEXT_FONTS, TEXT_ANCHORS, TEXT_QUALITIES, normalizeTextPath, textCharCap } from '../textPathCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const TEXT_TOOL_NAMES = ['create_text', 'list_fonts'];
 
@@ -177,8 +178,6 @@ export async function textTool(name, args) {
 	return { error: 'unknown text tool ' + name };
 }
 
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-
 /** the text fields create_text takes and set_geometry's params take for a text */
 export const TEXT_PARAM_PROPS = {
 	text: { type: 'string', description: 'the words; \\n breaks a line' },
@@ -207,32 +206,8 @@ export const TEXT_PARAM_PROPS = {
 };
 
 export const TEXT_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_text',
-			description:
-				'Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params.',
-			parameters: {
-				type: 'object',
-				properties: {
-					...TEXT_PARAM_PROPS,
-					name: { type: 'string' },
-					position: { ...V3, description: 'world point, metres (default: in front of the camera)' },
-					rotation: { ...V3, description: 'Euler radians' }
-				},
-				required: ['text']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'list_fonts',
-			description: 'The fonts 3D text can use: the bundled ones, the Library\'s (uploads and Google fonts, with their licences), and which the scene\'s texts use. Read only.',
-			parameters: { type: 'object', properties: {} }
-		}
-	}
+	aiTool('create_text'),
+	aiTool('list_fonts')
 ];
 
 export const TEXT_PROMPT =

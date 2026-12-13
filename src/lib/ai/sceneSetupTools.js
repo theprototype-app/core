@@ -18,8 +18,9 @@ import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
-import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
+import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 export const SCENE_SETUP_READ_TOOLS = ['get_environment'];
@@ -317,147 +318,12 @@ export async function sceneSetupTool(name, args, opts) {
 
 // ---- schemas --------------------------------------------------------------------------------
 
-const SKY_NAMES = Object.keys(BUNDLED_HDRIS).join(', ');
-const PRESET_NAMES = Object.keys(ENVIRONMENT_PRESETS).join(', ');
-const CONFIRM = {
-	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
-	wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
-};
-const TRIPLE = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-const LIGHT_FIELDS = { color: { type: 'string' }, intensity: { type: 'number', minimum: 0 }, position: TRIPLE };
-
 export const SCENE_SETUP_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_sky',
-			description:
-				'The sky and the air: a look preset (' +
-				PRESET_NAMES +
-				'), a sky image by name (' +
-				SKY_NAMES +
-				'; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library — upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					preset: { type: 'string', description: PRESET_NAMES },
-					hdri: {
-						type: ['string', 'object', 'null'],
-						description: 'a sky name (' + SKY_NAMES + '), a search_assets HDRI id ("cc0:polyhaven/<id>": fetched into the library once, CC0, credited) or "lib:<hash>", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}. A sky file you hold yourself: assets upload gives its hash',
-						properties: {
-							name: { type: 'string' },
-							hash: { type: 'string' },
-							rotation: { type: 'number' },
-							intensity: { type: 'number', minimum: 0, maximum: 4 },
-							blur: { type: 'number', minimum: 0, maximum: 1 },
-							background: { type: 'boolean' },
-							quality: { type: 'string', enum: SKY_QUALITY_WORDS },
-							minQuality: { type: 'string', enum: SKY_QUALITY_WORDS.slice(1) }
-						}
-					},
-					background: { type: 'string', description: 'a colour: hex or a CSS name' },
-					gradient: { type: ['object', 'null'], properties: { top: { type: 'string' }, bottom: { type: 'string' } } },
-					fog: {
-						type: ['object', 'null'],
-						properties: {
-							kind: { type: 'string', enum: ['linear', 'distance', 'height'], description: 'linear = near to far; distance = thickens with distance (density); height = ground fog (density, base, thickness)' },
-							color: { type: 'string' },
-							near: { type: 'number', minimum: 0 },
-							far: { type: 'number', minimum: 0 },
-							density: { type: 'number', exclusiveMinimum: 0 },
-							base: { type: 'number', description: 'ground fog: the height (m) where it is thickest' },
-							thickness: { type: 'number', exclusiveMinimum: 0, description: 'ground fog: how far up (m) it thins out' }
-						}
-					},
-					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
-					...CONFIRM
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_light',
-			description:
-				'The SCENE\'s own lighting, never a lamp (a light with a name and a place is an object: create_objects kind light makes it, update_objects changes it): sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (' +
-				ENV_LIGHT_KINDS.join(' / ') +
-				', at most ' +
-				MAX_ENV_LIGHTS +
-				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					sun: { type: ['object', 'null'], properties: { color: { type: 'string' }, intensity: { type: 'number', minimum: 0 }, direction: TRIPLE } },
-					ambient: { type: ['object', 'null'], properties: { sky: { type: 'string' }, ground: { type: 'string' }, intensity: { type: 'number', minimum: 0 } } },
-					add: { type: 'array', maxItems: MAX_ENV_LIGHTS, items: { type: 'object', properties: { kind: { type: 'string', enum: ENV_LIGHT_KINDS }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
-					update: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
-					remove: { type: 'array', items: { type: 'string' } },
-					shadowQuality: { type: 'string', enum: SHADOW_QUALITIES, description: 'the scene\'s shadows for everyone: off, basic (the default), soft (softer edges), far (soft + the sky sun casts sharp near and far, out to 300 m; none past that); a phone or headset may draw less (get_environment says shadowQualityDrawnHere)' },
-					...CONFIRM
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'get_environment',
-			description:
-				'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names. Read this before changing the look.',
-			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'place_spawn',
-			description:
-				'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					position: TRIPLE,
-					object: { type: 'string' },
-					facing: { type: ['array', 'string'], items: { type: 'number' } },
-					yaw: { type: 'number' },
-					clear: { type: 'boolean' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_play_camera',
-			description:
-				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "here" (the person\'s view now), "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
-			parameters: {
-				type: 'object',
-				properties: {
-					mode: { type: 'string', enum: PLAY_CAMERA_MODES },
-					fly: { type: 'boolean' },
-					speed: { type: 'number', minimum: 0.01, maximum: 1 },
-					jumpHeight: { type: 'number', minimum: 0, maximum: 5 },
-					eyeHeight: { type: 'number', minimum: 0.2, maximum: 3 },
-					gravity: { type: 'boolean' },
-					// 92-input GC4: the view tunables (third / side / top)
-					distance: { type: 'number', minimum: 0.5, maximum: 60 },
-					height: { type: 'number', minimum: -2, maximum: 10 },
-					lookAhead: { type: 'number', minimum: 0, maximum: 10 },
-					angle: { type: 'number', minimum: 15, maximum: 90 },
-					minZoom: { type: 'number', minimum: 0.5, maximum: 60 },
-					maxZoom: { type: 'number', minimum: 0.5, maximum: 120 },
-					collide: { type: 'boolean' },
-					openingView: {
-						type: ['object', 'string', 'null'],
-						description: '{position: [x,y,z], target: [x,y,z]}, "here", "spawn", "frame" or null',
-						properties: { position: TRIPLE, target: TRIPLE }
-					}
-				}
-			}
-		}
-	}
+	aiTool('set_sky'),
+	aiTool('set_light'),
+	aiTool('get_environment'),
+	aiTool('place_spawn'),
+	aiTool('set_play_camera')
 ];
 
 export const SCENE_SETUP_PROMPT =

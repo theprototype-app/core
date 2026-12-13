@@ -8,75 +8,17 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, globalCamera } from '../../stores/sceneStore';
-import { AGENT_VECTOR_KINDS, vectorArgs } from '../vector/vectorAgentCore.js';
+import { vectorArgs } from '../vector/vectorAgentCore.js';
 import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const VECTOR_TOOL_NAMES = ['create_vector'];
-
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
 
 /** 110 row 5: on.snap, the same field on create_vector, extrude_shape and create_lathe */
 export const SNAP = { description: 'true or a radius in picture pixels (default 10): each point placed by eye moves onto the nearest strong edge of the picture, in the app' };
 
 export const VECTOR_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_vector',
-			description:
-				'Add a FLAT 2D vector shape (a drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble; a solid with thickness from an outline is extrude_shape): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture\'s PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
-			parameters: {
-				type: 'object',
-				properties: {
-					kind: { type: 'string', enum: [...AGENT_VECTOR_KINDS, 'trace'] },
-					// 110 row 2: an outline over a reference image, in the picture's own pixels (facts only: nobody is asked)
-					on: {
-						type: 'object',
-						description: 'path in a reference image\'s pixels. vertices and holes are then PICTURE PIXELS (x right, y down) and the shape lands on the picture; pass it as screenshot {reference} answered it. No position or rotation',
-						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' }, snap: SNAP }
-					},
-					// 110 row 3: the app follows the edge (traceCore) from one pixel inside the thing
-					trace: {
-						type: 'object',
-						description: 'kind trace: at = a picture pixel inside the thing',
-						properties: {
-							at: { type: 'array', items: { type: 'number' } },
-							select: { type: 'string', enum: ['colour', 'figure'], description: 'colour (default) = the patch of the colour under at; figure = all unlike the backdrop' },
-							tolerance: { type: 'number', description: '0.05-0.95 (default 0.5)' },
-							simplify: { type: 'number', description: 'pixels (default 1.5; more = fewer points)' },
-							minWidth: { type: 'number', description: 'pixels: drop thinner lines that touch it (door swings)' },
-							all: { type: 'boolean', description: 'every patch of that colour' },
-							fillHoles: { type: 'boolean' }
-						},
-						required: ['at']
-					},
-					holes: { type: 'array', items: { type: 'array' }, description: 'closed path: outlines cut OUT of it (a window, the inside of a letter), in the units of vertices' },
-					width: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
-					height: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
-					radius: { type: 'number', description: 'star / polygon: outer radius, metres (default 0.5)' },
-					count: { type: 'number', description: 'star: how many points (3..32, default 5)' },
-					sides: { type: 'number', description: 'polygon: how many sides (3..32, default 6)' },
-					innerRatio: { type: 'number', description: 'star: inner / outer radius (0.05..1, default 0.45)' },
-					corner: { type: 'number', description: 'rect / star / polygon: corner radius in metres' },
-					vertices: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, description: 'path: [[x, y], …] metres in the shape\'s plane' },
-					closed: { type: 'boolean', description: 'path: join the last point to the first (it fills)' },
-					smooth: { type: 'boolean', description: 'path: a smooth curve through the points (default corners)' },
-					svg: { type: 'string', description: 'svg: the file\'s text' },
-					fill: { type: 'string', description: 'hex #rrggbb' },
-					fill2: { type: 'string', description: 'second gradient colour, hex' },
-					fillType: { type: 'string', enum: ['solid', 'linear', 'radial', 'none'] },
-					stroke: { type: 'string', description: 'outline colour, hex' },
-					strokeWidth: { type: 'number', description: 'outline width in metres (0 = none)' },
-					depth: { type: 'number', description: 'extrude into a solid this thick, metres (0 = flat)' },
-					name: { type: 'string' },
-					position: { ...V3, description: 'world point, metres (default 2 m in front of the camera)' },
-					rotation: { ...V3, description: 'Euler radians (default: facing the camera, upright)' }
-				}
-				// 110 row 3: no `required`: create_shape {action: 'from_image'} may leave kind out (trace {at} says it); a call
-				// with neither is refused by vectorArgs ("kind: one of ...")
-			}
-		}
-	}
+	aiTool('create_vector')
 ];
 
 export const VECTOR_PROMPT =

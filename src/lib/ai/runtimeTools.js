@@ -32,10 +32,10 @@ import {
 	normalizePlaytest,
 	walkSeconds,
 	firedBetween,
-	PLAYTEST_MAX_STEPS,
 	PLAYTEST_MAX_SECONDS
 } from './runtimeCore.js';
 import { watchMotion } from './motionInspect.js'; // 96 R4: feet, steps and slide
+import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
 export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest', 'take_photo'];
@@ -599,115 +599,11 @@ async function takeVideoTool(args, opts) {
 
 /** the assistant's OpenAI-format schemas */
 export const RUNTIME_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'inspect_runtime',
-			description:
-				'Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. ' +
-				'Pass node (a flow node id) or object (a uuid) to ask "why didn\'t it fire?": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing. Pass motion {object} to watch a rigged character walk: steps and foot slide per foot.',
-			parameters: {
-				type: 'object',
-				properties: {
-					node: { type: 'string', description: 'a flow node id: explain this node' },
-					object: { type: 'string', description: 'an object uuid: its nodes and why they did or did not fire' },
-					limit: { type: 'integer', minimum: 1, maximum: 80, description: 'overview: how many nodes (default 40)' },
-					motion: {
-						type: 'object',
-						description:
-							'how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body\'s travel. Only this; node / object are not read with it',
-						properties: {
-							object: { type: 'string', description: 'uuid or exact name' },
-							seconds: { type: 'number', minimum: 0.5, maximum: 8, description: 'default 2' },
-							feet: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'Foot bones or parts. Only when their names do not say foot / ankle / toe and a side (rig list names the bones)' }
-						},
-						required: ['object']
-					}
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'validate_scene',
-			description:
-				'Check the scene for what would not work when someone presses Play: actions nothing fires, effects that act on no object, an Object Selector wired the wrong way round, a scene-graph On Click that reaches no object, Game Start wired as an event, HUD nodes pointing at elements that do not exist, walk mode with no spawn, a scene with no light, behaviour code problems. Each issue says what to fix. Run it after building a game, then playtest.',
-			parameters: { type: 'object', properties: {} }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'logs',
-			description:
-				'The page\'s recent log: errors, warnings, console lines, Announce lines (scope announce: in Edit an Announce node draws no banner, its line lands here with the node that said it) and the toasts people saw, oldest first. Pass since (the "now" of the previous answer) for only what is new. status shows the newest few.',
-			parameters: {
-				type: 'object',
-				properties: {
-					since: { type: 'number', description: 'only lines after this time (ms since 1970, the "now" a previous logs answer gave)' },
-					level: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: 'the lowest level to include (default info)' },
-					limit: { type: 'integer', minimum: 1, maximum: LOGS_MAX, description: 'most lines (default 40)' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'playtest',
-			description:
-				'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. ' +
-				'It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor; your eye is ' +
-				EYE +
-				' m above them. Clicks and pickups count for real in the shared game, like a person playing.',
-			parameters: {
-				type: 'object',
-				properties: {
-					steps: {
-						type: 'array',
-						maxItems: PLAYTEST_MAX_STEPS,
-						description: 'in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
-						items: {
-							type: 'object',
-							properties: {
-								walk: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'floor points to walk through' },
-								speed: { type: 'number', description: 'walking speed m/s (default 3)' },
-								look: { type: 'array', items: { type: 'number' }, description: '[x,y,z] to face' },
-								click: { type: 'string', description: 'object uuid' },
-								grab: { type: 'string', description: 'object uuid' },
-								key: { type: 'string', description: 'a key code: KeyE, Space, ArrowUp …' },
-								hold: { type: 'number', description: 'seconds to hold the key (default 0.2)' },
-								hud: { type: 'string', description: 'a HUD button element id' },
-								wait: { type: 'number', description: 'seconds' }
-							}
-						}
-					},
-					stayInPlay: { type: 'boolean', description: 'keep this page in Play afterwards (default: leave Play if the playtest entered it)' }
-				},
-				required: ['steps']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'take_photo',
-			description:
-				"A PHOTO of the person's current view: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. " +
-				'On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. Use it when the person asks for a photo, a render or a nice picture of the scene; for checking your work use screenshot.',
-			parameters: {
-				type: 'object',
-				properties: {
-					samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'path-tracing samples (more = cleaner, slower; default 256)' },
-					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'time limit in seconds (default 60)' },
-					denoise: { type: 'boolean', description: 'smooth the remaining noise (default true)' },
-					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' },
-					video: { type: 'object', description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?, captions?: burn | file | both | none} into the Library (file = a .vtt beside it)' }
-				}
-			}
-		}
-	}
+	aiTool('inspect_runtime'),
+	aiTool('validate_scene'),
+	aiTool('logs'),
+	aiTool('playtest'),
+	aiTool('take_photo')
 ];
 
 /** the system-prompt line */

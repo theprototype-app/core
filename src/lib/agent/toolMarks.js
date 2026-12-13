@@ -51,7 +51,7 @@ export const PERMISSION_TIERS = Object.freeze(['free', 'ask once', 'prepare only
 export function permissionOf(tool, when) {
 	const p = TOOL_PERMISSION[tool];
 	if (!p) return 'free';
-	if (typeof p === 'string') return p;
+	if (typeof p === 'string') return /** @type {PermissionTier} */ (p);
 	const hit = when ? Object.keys(p.cases).find((c) => c.startsWith(when)) : undefined;
 	return hit ? p.cases[hit] : p.default;
 }

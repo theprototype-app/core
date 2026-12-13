@@ -39,9 +39,9 @@ const freeze = (/** @type {any} */ o) => {
 	return o;
 };
 
-/** the families, in listing order */
+/** the families, in listing order @type {readonly any[]} */
 export const FAMILIES = freeze([createShape, editShape, setLook, run, assets, effects, hud, gameSetup, timeline]);
-/** the standalone groups */
+/** the standalone groups @type {readonly CatalogEntry[][]} */
 export const STANDALONE = freeze([scene, session, flow, physics, person, bridge]);
 
 const entries = /** @type {Map<string, CatalogEntry>} */ (new Map());

@@ -33,18 +33,25 @@ h.run(async () => {
 				name: 'Test press',
 				version: '1.0.0',
 				description: 'counts rising edges on a press input',
-				sdk: 2, register(api) {
-					api.registerEffect(
-						'testpress',
-						(object, base, data, time, ctx) => {
-							const high = Number(data.press) > 0.5;
-							if (high && !window.__was[ctx.id]) window.__press[ctx.id] = (window.__press[ctx.id] ?? 0) + 1;
-							window.__was[ctx.id] = high;
-						},
-						{ inputs: { press: 'number' } }
-					);
-					api.registerNodeGroup({ group: 'Test press', items: [{ type: 'testpress', label: 'Test Press', defaults: {} }] });
-				}
+				sdk: 2,
+				provides: {
+					nodes: [
+						{
+							type: 'testpress',
+							group: 'Test press',
+							label: 'Test Press',
+							def: {
+								inputs: { press: { id: 'press', type: 'number' } },
+								run(inputs, params, ctx) {
+									const high = Number(inputs.press) > 0.5;
+									if (high && !window.__was[ctx.id]) window.__press[ctx.id] = (window.__press[ctx.id] ?? 0) + 1;
+									window.__was[ctx.id] = high;
+								}
+							}
+						}
+					]
+				},
+				register() {}
 			}
 		]);
 	});

@@ -178,10 +178,11 @@ h.run(async () => {
 export default {
 	id: 'devmod', name: 'Dev Mod', version: '${servedVersion}.0.0',
 	description: 'dev reload test',
-	sdk: 2, register(api) {
+	sdk: 2,
+	provides: { nodes: [{ type: 'devmod-effect-v${servedVersion}', label: 'Devmod effect', def: { run() {} } }] },
+	register(api) {
 		window.__devmodVersion = ${servedVersion};
 		api.registerMenu('Devmod v${servedVersion}', () => api.toast('devmod v${servedVersion}'));
-		api.registerEffect('devmod-effect-v${servedVersion}', () => {});
 		api.registerFrameTask(() => {
 			window.__devmodTicks${servedVersion} = (window.__devmodTicks${servedVersion} ?? 0) + 1;
 		});

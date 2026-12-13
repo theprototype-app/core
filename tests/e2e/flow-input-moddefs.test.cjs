@@ -1,5 +1,5 @@
 // Roadmap #13 H2 + H3.
-//   H2  api.registerNodeDefs: the hello module seeds a code-editable custom node
+//   H2  a `run` given as text in provides.nodes: the hello module seeds a code-editable custom node
 //       (mod-hello-bobble) that drives objects like any custom node; reseeding
 //       never clobbers a user-edited def.
 //   H3  Key Press node: a real keydown pulses the node (replicated trigger) and

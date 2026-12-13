@@ -29,10 +29,9 @@ h.run(async () => {
 		"  name: 'Gizmo Module',",
 		"  version: '2.1.0',",
 		"  description: 'mocked gallery module',",
-		'  sdk: 2, register(api) {',
-		"    api.registerNodeGroup({ group: 'Gizmo', items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }] });",
-		"    api.registerEffect('gizmoknob', () => {});",
-		'  }',
+		'  sdk: 2,',
+		"  provides: { nodes: [{ type: 'gizmoknob', group: 'Gizmo', label: 'Gizmo knob', def: { controls: [], run() {} } }] },",
+		'  register() {}',
 		'};'
 	].join('\n');
 	const manifest = JSON.stringify({
@@ -86,13 +85,9 @@ h.run(async () => {
 				id: 'gizmomod',
 				name: 'Gizmo Module',
 				version: '2.1.0',
-				sdk: 2, register(api) {
-					api.registerNodeGroup({
-						group: 'Gizmo',
-						items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }]
-					});
-					api.registerEffect('gizmoknob', () => {});
-				}
+				sdk: 2,
+				provides: { nodes: [{ type: 'gizmoknob', group: 'Gizmo', label: 'Gizmo knob', def: { controls: [], run() {} } }] },
+				register() {}
 			}
 		]);
 	});

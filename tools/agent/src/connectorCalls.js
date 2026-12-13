@@ -62,9 +62,10 @@ function spelled(v, open) {
  * A family call → the fine tool
  * and its arguments. A missing per-action object falls back to the call's other fields (a model that flattened them).
  * @param {Record<string, Record<string, string>>} families @param {string} name @param {any} args
+ * @param {Record<string, string>} [batch] family -> its batch key: a list sent with no action, never an action (2.0 AGEN-18)
  * @returns {{tool: string, args: any} | {error: string} | null} null = not a family
  */
-export function resolveFamilyCall(families, name, args) {
+export function resolveFamilyCall(families, name, args, batch = {}) {
 	const actions = families?.[name];
 	if (!actions) return null;
 	// mcp-shapes: a batch is called with its list and no action (create_shape {shapes: [...]})
@@ -72,9 +73,11 @@ export function resolveFamilyCall(families, name, args) {
 	const batchKey = typeof args?.action !== 'string' ? Object.keys(actions).find((k) => Array.isArray(spelled(args?.[k], '['))) : undefined;
 	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: spelled(args[batchKey], '['), ...(args.verbose === true ? { verbose: true } : {}) } };
 	const action = typeof args?.action === 'string' ? args.action : '';
+	const listKey = batch?.[name];
+	if (listKey && action === listKey) return { error: name + ' has no action "' + listKey + '": send ' + name + ' {"' + listKey + '": [{"action": …}, …]} with no action. ' + helpCall(name) + ' says more.' };
 	const tool = actions[action];
 	// 107-int-2 (claude:9 Q5): the refusal names the help call
-	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
+	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).filter((k) => k !== listKey).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
 	const inner = spelled(args[action], '{');
 	if (inner && typeof inner === 'object' && !Array.isArray(inner)) return { tool, args: withAnswerFields(inner, args) };
 	const { action: _a, ...rest } = args;

@@ -120,11 +120,14 @@ export function createBridgeServer(opts) {
 	let listed = [];
 	/** @type {Record<string, Record<string, string>>} */
 	let families = {};
+	/** @type {Record<string, string>} family -> its batch key (2.0 AGEN-18) */
+	let familyBatch = {};
 	const relist = () => {
 		if (!compact) return void (listed = hostTools);
 		const v = hostTools.length ? compactView(hostTools) : { tools: [], families: {} };
 		listed = v.tools.filter((t) => !reserved.includes(t.name));
 		families = v.families;
+		familyBatch = /** @type {any} */ (v).batch ?? {};
 	};
 	let wasJoined = false;
 	/** agent-connect-midtask: the engine whose guide the client already holds (it is sent once per session) */
@@ -430,7 +433,7 @@ export function createBridgeServer(opts) {
 			}
 			// local-tool-compact: a family call is the fine tool's call (the Worker's resolveCall, same words)
 			if (compact && families[name]) {
-				const r = /** @type {any} */ (resolveFamilyCall(families, name, a));
+				const r = /** @type {any} */ (resolveFamilyCall(families, name, a, familyBatch));
 				if (r.error) return textResult({ error: r.error }, true);
 				name = r.tool;
 				a = r.args;

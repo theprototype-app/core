@@ -377,7 +377,7 @@ export function compactView(fine) {
 	const member = new Set(Object.values(CONNECTOR_FAMILIES).flatMap((f) => [...Object.values(f.actions), ...(f.batch ? [f.batch.tool] : [])]));
 	const loose = plain.map((t) => t.name).filter((n) => !member.has(n) && !CONNECTOR_STANDALONE.includes(n));
 	const v = connectorView(plain, loose);
-	return { tools: v.tools, families: v.families };
+	return { tools: v.tools, families: v.families, batch: v.batch };
 }
 
 /**

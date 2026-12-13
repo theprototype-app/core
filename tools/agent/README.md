@@ -110,7 +110,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `group_objects` | Group objects |  |
 | `clear_scene` | Clear the scene |  |
 | `animate_parts` | Animate parts |  |
-| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
+| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image` |
 | `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form`, `unwrap`, `uv`, `uv_islands`, `uv_transform` |
 | `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
 | `run` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |

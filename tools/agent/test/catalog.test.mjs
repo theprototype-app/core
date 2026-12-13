@@ -125,6 +125,10 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 		check('batch: shapes is a top-level list, not an action, and action is then optional', shape.inputSchema.properties.shapes.type === 'array' && shape.inputSchema.properties.shapes.maxItems === 50 && !shape.inputSchema.properties.action.enum.includes('shapes') && shape.inputSchema.required === undefined && /Many at once/.test(shape.description));
 		const bf = withBatch.families;
 		check('batch resolve: {shapes: [...]} with no action → create_shapes', JSON.stringify(resolveFamilyCall(bf, 'create_shape', { shapes: [{ action: 'mesh' }] })) === '{"tool":"create_shapes","args":{"shapes":[{"action":"mesh"}]}}');
+		// 2.0 AGEN-18: the batch key is a list with no action, never an action (no second door)
+		check('AGEN-18: {action: "shapes"} is refused and says the list form', /has no action "shapes": send create_shape \{"shapes"/.test(resolveFamilyCall(bf, 'create_shape', { action: 'shapes', shapes: { shapes: [{ action: 'mesh' }] } }, withBatch.batch).error ?? ''));
+		check('AGEN-18: an unknown action does not name the batch key as one', /one of lathe, mesh\./.test(resolveFamilyCall(bf, 'create_shape', { action: 'paint' }, withBatch.batch).error ?? ''));
+		check('AGEN-18: the list form still runs with the batch table given', resolveFamilyCall(bf, 'create_shape', { shapes: [{ action: 'mesh' }] }, withBatch.batch).tool === 'create_shapes');
 		check('batch resolve: the single form is unchanged', JSON.stringify(resolveFamilyCall(bf, 'create_shape', { action: 'mesh', mesh: { vertices: [] } })) === '{"tool":"create_mesh","args":{"vertices":[]}}');
 		check('batch: create_shapes is said the connector\'s way', sayFamilyNames('use create_shapes or create_mesh') === "use create_shape {shapes: […]} or create_shape {action: 'mesh'}");
 		check('batch: a family with a batch keeps the other families required:[action]', withBatch.tools.find((t) => t.name === 'set_look').inputSchema.required.join() === 'action');

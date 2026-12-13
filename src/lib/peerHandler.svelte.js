@@ -3946,8 +3946,11 @@ export class PeerConnection {
 		// 78-int PL13: a live scene-singleton edit says it is one (`by`, additive; older peers ignore it)
 		const by = noteLocalSceneEdit(data);
 		if (by) data.by = by;
-		if (data.type == 'create') {
-			const kind = String(data.command).split(' ')[1];
+		// protocol 2: a thing just made here goes as itself (geometries.sendCreated, `made`); its chat note names the
+		// kind from what it is (a light and a group never had a note)
+		const madeObject = data.type === 'object' && data.made === true ? data.element?.object : null;
+		if (madeObject && !/Light$/.test(String(madeObject.type))) {
+			const kind = String(madeObject.userData?.geometryParams?.gtype ?? data.element?.geometries?.[0]?.type ?? madeObject.type).replace(/Geometry$/, '');
 			// wire-info-batch: inside a batch (an AI build, a paste, an array) the notes wait and leave as ONE
 			// line after the envelope (wireBatch.afterWireBatch): one note per object flushed the envelope per object
 			if (wireBatchOpen()) {

@@ -1226,18 +1226,8 @@ async function drainIngest() {
                     job.resolve(undefined);
                     continue;
                 }
-                try {
-                    lookAheadIngest();
-                    const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
-                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
-                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
-                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
-                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
-                    const made = await applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
-                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
-                    job.resolve(made);
-                    if (Number.isFinite(ingestCap)) ingestCap--;
-                } catch (error) {
+                /** @param {any} error */
+                const failed = (error) => {
                     // a parse that rejects is still an ARRIVAL as far as the progress bar
                     // is concerned, or the batch waits out the full 60s stall
                     console.log('Failed to create an incoming object: ' + error);
@@ -1246,6 +1236,32 @@ async function drainIngest() {
                     // a refusal is counted and told once by the check; it is not a failure to raise
                     if (/** @type {any} */ (error)?.loadCheck) job.resolve(undefined);
                     else job.reject(error);
+                };
+                try {
+                    lookAheadIngest();
+                    const [a0, a1, a2, a3, a4, a5, a6, a7] = job.args;
+                    // Q10 part 2: the stamps of the geometry this message puts here (a peer's message only); a mesh that
+                    // is here before a handshake is not replaced by it, so it keeps its own stamp (or none)
+                    const fromPeer = typeof a7 === 'string' && a7 !== 'peer';
+                    const had = fromPeer ? heldBeforeObject(a0, !!a2) : null;
+                    const landing = applyCreateObject(a0, a1, a2, a3, a4, a5, a6, a7, /** @type {any} */ (job).parsed);
+                    // Protocol 2 (NET-10): an object that travels as JSON is in the scene when the call returns (only a
+                    // glTF parse and a slots rejoin wait). Not waiting for it keeps the drain in the message's own task,
+                    // so the rename, the grouping and the pose that follow a just made object in the same envelope find
+                    // it here (waiting one tick dropped them: an agent's build kept its default names, ungrouped).
+                    if (a1 == null && !a0?.slots && !Number.isFinite(ingestCap)) {
+                        landing.then((made) => {
+                            if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
+                            job.resolve(made);
+                        }, failed);
+                        continue;
+                    }
+                    const made = await landing;
+                    if (fromPeer) adoptObjectRevs(a0, !!a2, a7, had);
+                    job.resolve(made);
+                    if (Number.isFinite(ingestCap)) ingestCap--;
+                } catch (error) {
+                    failed(error);
                 }
             }
             if (ingestQueue.length && !ingestHeld) await yieldToEventLoop();

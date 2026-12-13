@@ -78,6 +78,20 @@ export const RECIPES = [
 		]
 	},
 	{
+		// LIB-05: library first. The six value nodes an agent reached for most (math, compare, gate, select, maprange,
+		// random) are library nodes; a script of one's own comes last. agent-std-library.test.cjs replays these steps.
+		name: 'library-value',
+		when: 'a number or a yes / no worked out of other values: scale or clamp a speed, compare a score, pick one of two, map a range, a random number everyone shares',
+		rule: false,
+		steps: [
+			'describe_node_types {search: "clamp"} (or "compare", "pick one", "map range", "random number"): a result with `library` is a ready node; its card names its inputs, outputs and params',
+			'create_flow_nodes <graph>: s = slider {min: 0, max: 10}; m = std/maprange {params: {inMin: 0, inMax: 10, outMin: 0, outMax: 3}}; r = spin {axis: "y"}; s -> m.a; m.out -> r.speed (the library id is the type; wire by the socket names on its card)',
+			'set it with data {params: {…}, values: {<input name>: …}}: m = std/math {params: {op: "mul"}, values: {b: 2}}. A third input of Math or Gate (c to h) joins in once it has a wire or a value',
+			'the scene keeps its own copy of the module (the same result on every device); a newer version is never taken on its own: update_flow_nodes {library_update: {}} moves the scene when you ask',
+			'only when no result fits: a script node whose code is ONE node({ inputs, outputs, params, eval }) module'
+		]
+	},
+	{
 		// edit-mesh-hints: mesh-fix-injected (an extrude made before the model arrived) was the hardest mesh sequence of the
 		// tool-map runs. The unit layer replays these steps on a real mesh (editMeshHints.test.js).
 		name: 'undo-extrude',

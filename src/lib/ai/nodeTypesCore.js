@@ -22,7 +22,8 @@ export const MAX_TYPES = 12;
  *   match: (raw: any) => string | null,
  *   behaviourGap?: string,
  *   search?: (entries: any[], query: string) => any[],
- *   library?: () => any[]
+ *   library?: () => any[],
+ *   libraryForm?: (type: string) => string | null
  * }} NodeTypeSource
  */
 
@@ -129,24 +130,47 @@ export function codeShape(type, params, inputs, output) {
 /** Most results one search answers with (a voice conversation reads them). */
 export const MAX_SEARCH = 8;
 
+/** LIB-05: what every answer that names a library node says about it */
+export const LIBRARY_RULE =
+	'Library first: a node that works a value out of other values (math, compare, pick, map a range, a random number) is in the library; search for it and place it by its type. Write your own node({...}) only when no result fits.';
+
+/** LIB-05: the library type that stands for a built-in type (`math` -> `std/math`), when this app ships it
+ * @param {NodeTypeSource} src @param {any[]} library @returns {(type: string) => string | null} */
+function libraryFormOf(src, library) {
+	const shipped = new Set(library.map((m) => m.type));
+	return (type) => {
+		const form = src.libraryForm?.(type) ?? null;
+		return form && shipped.has(form) ? form : null;
+	};
+}
+
 /** @param {string} query @param {NodeTypeSource} src */
 function searchAnswer(query, src) {
+	const library = src.library?.() ?? [];
+	const formOf = libraryFormOf(src, library);
 	/** @type {any[]} */
 	const entries = [];
+	// LIB-05: the library goes in first, so on an equal score and name the library node leads
+	for (const m of library) entries.push({ type: m.type, label: m.label, group: m.group, doc: m.doc ?? '', sockets: [...(m.inputs ?? []), ...(m.outputs ?? [])].flatMap((s) => [s.name, s.reads]), card: m });
+	const cards = new Map(library.map((m) => [m.type, m]));
 	for (const g of src.vocabulary)
 		for (const t of g.types)
-			entries.push({ type: t, label: src.spec(t)?.label ?? t, group: g.group, doc: src.doc(t) || '', sockets: [...src.inputs(t), ...src.namedOutputs(t)].map((s) => s.name) });
-	const library = src.library?.() ?? [];
-	for (const m of library) entries.push({ type: m.type, label: m.label, group: m.group, doc: m.doc ?? '', sockets: [...(m.inputs ?? []), ...(m.outputs ?? [])].flatMap((s) => [s.name, s.reads]), card: m });
-	const found = src.search ? src.search(entries, query) : [];
+			entries.push({ type: t, label: src.spec(t)?.label ?? t, group: g.group, doc: src.doc(t) || '', sockets: [...src.inputs(t), ...src.namedOutputs(t)].map((s) => s.name), form: formOf(t) });
+	// a built-in type that has a library form answers AS its library node (once): the library node is the one to place
+	/** @type {any[]} */
+	const found = [];
+	const seen = new Set();
+	for (const e of src.search ? src.search(entries, query) : []) {
+		const card = e.form ? cards.get(e.form) : (e.card ?? { type: e.type, label: e.label, group: e.group, doc: e.doc || undefined });
+		if (seen.has(card.type)) continue;
+		seen.add(card.type);
+		found.push(card);
+	}
 	/** @type {any} */
-	const out = {
-		search: query,
-		results: found.slice(0, MAX_SEARCH).map((e) => e.card ?? { type: e.type, label: e.label, group: e.group, doc: e.doc || undefined })
-	};
+	const out = { search: query, results: found.slice(0, MAX_SEARCH) };
 	if (found.length > MAX_SEARCH) out.note = `the best ${MAX_SEARCH} of ${found.length}; narrow the search for the rest`;
 	if (!found.length) out.note = 'nothing matches. Try another word, or write the node yourself: a script node whose code is one node({...}) module';
-	else out.next = 'a result with `library` is a library node: create_flow_nodes { nodes: [{ type: "<its type>" }] } places it (wire by socket name; data.params and data.values set it). For a built-in pass types:[…] for the full card';
+	else out.next = 'a result with `library` is a library node: create_flow_nodes { nodes: [{ type: "<its type>" }] } places it (wire by socket name; data.params and data.values set it). For a built-in pass types:[…] for the full card. Write your own node({...}) only when no result fits';
 	return out;
 }
 
@@ -164,6 +188,7 @@ export function describeNodeTypes(args, src) {
 	// LIB-03: one search over the built-in types and the standard library (name, doc, family, sockets)
 	if (typeof args?.search === 'string' && args.search.trim()) return searchAnswer(args.search.trim().slice(0, 80), src);
 	const library = src.library?.() ?? [];
+	const formOf = libraryFormOf(src, library);
 	const raw = Array.isArray(args?.types) ? args.types : typeof args?.types === 'string' ? [args.types] : [];
 	if (raw.length) {
 		/** @type {any[]} */
@@ -184,12 +209,14 @@ export function describeNodeTypes(args, src) {
 				continue;
 			}
 			if (hit !== r) resolved[String(r).slice(0, 64)] = hit;
-			if (!cards.some((c) => c.type === hit)) cards.push(describeType(hit, groupOf.get(hit), src));
+			// LIB-05: the built-in's card stays (old graphs hold it), and names the library node to place instead
+			if (!cards.some((c) => c.type === hit)) cards.push({ ...describeType(hit, groupOf.get(hit), src), ...(formOf(hit) ? { library_form: formOf(hit) } : {}) });
 		}
 		/** @type {any} */
 		const out = { types: cards };
 		if (Object.keys(resolved).length) out.resolved = resolved;
 		if (unknown.length) out.unknown = unknown;
+		if (cards.some((c) => c.library_form)) out.library = 'a card with library_form has a library node with the same sockets and params: place that one (create_flow_nodes type = its library_form)';
 		if (raw.length > MAX_TYPES) out.note = `only the first ${MAX_TYPES} types are described per call; ask again for the rest`;
 		out.code = 'code: how each type reads in list_scene {flow} → code — `const x = type({ params that differ from the defaults }, { input: source, input2: other.namedOutput })`; an unnamed input reads `in`; `// #id` = the node id.';
 		out.wiring = 'edges: toHandle = an input name (or a param key, which a wire then drives); fromHandle only for namedOutputs (omit it for the plain output). Types must match, or number→boolean/vector3, boolean→number, event→number/boolean, vector3↔object.';
@@ -199,12 +226,14 @@ export function describeNodeTypes(args, src) {
 	if (wanted) {
 		const g = src.vocabulary.find((x) => x.group.toLowerCase() === wanted);
 		if (!g) return { error: 'no node group "' + args.group + '". Groups: ' + src.vocabulary.map((x) => x.group).join(', ') };
-		return { group: g.group, types: g.types.map((t) => ({ type: t, doc: src.doc(t) || undefined })), next: 'pass types:[…] for inputs, outputs and params' };
+		return { group: g.group, types: g.types.map((t) => ({ type: t, doc: src.doc(t) || undefined, ...(formOf(t) ? { library_form: formOf(t) } : {}) })), next: 'pass types:[…] for inputs, outputs and params' };
 	}
 	return {
 		groups: Object.fromEntries(src.vocabulary.map((g) => [g.group, g.types])),
 		rule: RECIPE_RULE,
 		recipes: RECIPES.map((r) => r.name),
-		next: 'pass group:"<name>" for one-line docs, types:[…] (up to ' + MAX_TYPES + ') for inputs, outputs and params, or recipe:"<name>" for a worked build'
+		// LIB-05: the standard library beside the built-in types, and the rule that goes with it
+		...(library.length ? { library: library.map((m) => m.type), library_rule: LIBRARY_RULE } : {}),
+		next: 'pass search:"<words>" to find a node (library nodes lead), group:"<name>" for one-line docs, types:[…] (up to ' + MAX_TYPES + ') for inputs, outputs and params, or recipe:"<name>" for a worked build'
 	};
 }

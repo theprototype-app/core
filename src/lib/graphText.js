@@ -31,13 +31,14 @@
 
 export const DEFAULT_CLASS = 'w-[150px]';
 const BARE_ID = /^[A-Za-z0-9_-]+$/;
-const BARE_TYPE = /^[A-Za-z0-9_$.:-]+$/;
+// LIB-05: a library id is a type too: `m = std/math {…}` (one slash, then a name, then an optional @version)
+const BARE_TYPE = /^[A-Za-z0-9_$.:-]+(?:\/[A-Za-z][A-Za-z0-9_-]*(?:@\d+\.\d+\.\d+)?)?$/;
 const BARE_KEY = /^[A-Za-z_$][\w$]*$/;
 const NODE_KEYS = ['id', 'type', 'position', 'data', 'class'];
 /** the parser's scanner per kind of name: the longest run of that kind's characters */
 const SCAN = new Map([
 	[BARE_ID, /^[A-Za-z0-9_-]+/],
-	[BARE_TYPE, /^[A-Za-z0-9_$.:-]+/],
+	[BARE_TYPE, /^[A-Za-z0-9_$.:-]+(?:\/[A-Za-z][A-Za-z0-9_-]*(?:@\d+\.\d+\.\d+)?)?/],
 	[BARE_KEY, /^[A-Za-z_$][\w$]*/]
 ]);
 

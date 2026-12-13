@@ -2423,7 +2423,7 @@ function flowToolSchemas(physics) {
 			function: {
 				name: 'create_flow_nodes',
 				description:
-					'Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT\'s graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: ""}.',
+					'Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT\'s graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) are LOGIC: code, in create_behaviour; nodes only WIRE it (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: ""}. LIBRARY FIRST for a value worked out of other values (math, compare, pick, map a range, a random number): describe_node_types {search} finds the library node, and its id is the type ("std/math"); write a script only when nothing fits.',
 				parameters: {
 					type: 'object',
 					properties: {
@@ -2445,7 +2445,7 @@ function flowToolSchemas(physics) {
 										type: 'string',
 										description: 'local key so edges in THIS call can reference the new node'
 									},
-									type: { type: 'string', description: 'a node type from the system prompt\'s Node types' },
+									type: { type: 'string', description: 'a node type from the system prompt\'s Node types, or a library id from describe_node_types {search} ("std/math"; its data: {params: {…}, values: {<input>: …}})' },
 									data: {
 										type: 'object',
 										description:
@@ -2530,14 +2530,14 @@ function flowToolSchemas(physics) {
 			function: {
 				name: 'describe_node_types',
 				description:
-					'Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…). Changes nothing.',
+					'Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…), library first: search before you write a node of your own. Changes nothing.',
 				parameters: {
 					type: 'object',
 					properties: {
 						types: { type: 'array', items: { type: 'string' }, description: 'node types to describe, e.g. ["latch","spin","onclick"]' },
 						group: { type: 'string', description: 'a palette group, e.g. "Logic" or "Triggers"' },
-						search: { type: 'string', description: 'words to find a node by, e.g. "clamp" or "random number"; library results carry `library` and are created by their type' },
-						recipe: { type: 'string', description: 'a recipe name ("pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "remembered-state", "undo-extrude" for a mesh), or "" for the list' }
+						search: { type: 'string', description: 'words to find a node by, e.g. "clamp" or "random number"; a library result carries `library` and is created by its type ("std/math")' },
+						recipe: { type: 'string', description: 'a recipe name ("pause-key", "shared-toggle", "pickup", "once-per-round", "zone-damage", "remembered-state", "library-value", "undo-extrude" for a mesh), or "" for the list' }
 					}
 				}
 			}
@@ -2738,8 +2738,10 @@ export function buildSystemPrompt(opts) {
 		'`export default node({ inputs: { speed: { id: "a", type: "number", value: 1 } }, outputs: { out: { id: "out", type: "number" } }, params: { gain: 2 }, eval(inputs, params) { return { out: inputs.speed * params.gain }; } })`',
 		'(run(inputs, params, { object, base, time }) instead of eval = an effect). Wires hold the socket id, the code reads the key:',
 		'to rename a socket change its key and keep its id. An existing socket keeps its id for ever.',
-		'LIBRARY nodes: search before you write one (describe_node_types { search: "clamp" }); a result with `library` is placed by its type,',
-		'e.g. { type: "std/math", data: { params: {…}, values: {…} } }. The scene keeps a copy of the module, so it runs the same for everyone.',
+		'LIBRARY FIRST: before you write a script, search (describe_node_types { search: "clamp" }). A result with `library` is placed by its type,',
+		'e.g. `m = std/math {params: {op: "mul"}, values: {b: 2}}` and wired by its socket names. The scene keeps a copy of the module, so it',
+		'runs the same for everyone. Math, compare, gate, select, map range and random are library nodes (std/…): place those, not the old types.',
+		'Write your own node only when no result fits.',
 		'Moving-creature recipe (e.g. "a moving spider"): create the body parts, group them, put',
 		"ONE pathpatrol node on the GROUP's graph, and a bounce node on each leg's graph.",
 		'Existing node ids/data appear in the scene summary ("flow"/"sceneFlow") — tune or remove',

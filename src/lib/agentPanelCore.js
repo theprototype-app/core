@@ -3,7 +3,7 @@
 // An agent connected through the bridge builds a small tool window for the person it works for: a JSON
 // PANEL SPEC (F1: our own small schema, one entry per kit component) that the person's page draws in a
 // floating window. This file is the one place that says what a spec may contain — the agent page checks a
-// spec before it leaves (open_panel / update_panel), and every receiver checks it AGAIN before drawing it
+// spec before it leaves (panels open / update), and every receiver checks it AGAIN before drawing it
 // (a peer's bytes are never trusted, the wireValidate rule).
 //
 // THE SPEC (version 1)

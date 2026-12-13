@@ -244,8 +244,8 @@ describe('107b S1 the view: saved views, notes, settings (this device), one Back
 	});
 
 	it('view {state: list} is a read (a read-scoped connector and a viewer may call it)', async () => {
-		expect(personToolReads('show', { action: 'view', state: 'list' })).toBe(true);
-		expect(personToolReads('show', { action: 'view', shading: 'ao' })).toBe(false);
+		expect(personToolReads('show', { action: 'view', view: { state: 'list' } })).toBe(true);
+		expect(personToolReads('show', { action: 'view', view: { shading: 'ao' } })).toBe(false);
 		const s = await V.viewState();
 		expect(s).toHaveProperty('views');
 		expect(s).toHaveProperty('snap.on');

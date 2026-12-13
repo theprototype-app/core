@@ -274,8 +274,11 @@ async function panelsView() {
 	}
 }
 
-/** @param {any} _args */
-export async function uiState(_args) {
+/**
+ * What the person's screen shows, read-only: show {action: "panels"} answers it as `screen` (2.0; the ui_state tool before).
+ * @param {{panels?: boolean}} [opts] panels: false = without the compact panel list (the caller holds the full one)
+ */
+export async function uiState(opts) {
 	const sel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const inspector = get(inspectorClose)
 		? { open: false }
@@ -295,7 +298,7 @@ export async function uiState(_args) {
 		shaderView(),
 		timelineView(),
 		grantsView(),
-		panelsView(),
+		opts?.panels === false ? Promise.resolve(undefined) : panelsView(),
 		// 110-mesh-words: the mesh tools register this view (uiStateCore `uiStateViews`): this lazy module imports nothing
 		// of theirs, so no chunk is split off the tools' graph
 		(uiStateViews.editing ? uiStateViews.editing() : Promise.resolve(null)).catch(() => null)
@@ -330,10 +333,10 @@ export async function uiState(_args) {
 		quality,
 		...(grants ? { permissions: grants } : {}),
 		// 107-int: 107-panels' registry (readPanels), compact: what is open, where, visible and in front
-		panels,
+		...(panels !== undefined ? { panels } : {}),
 		// 113-consent (flag ai-together-3): the modal dialogs open now; a sign-in / consent / permission one has no text
 		...(together3On() ? { dialogs: openDialogs(typeof document === 'undefined' ? null : document) } : {}),
-		note: "Read-only: nothing on the person's screen changed. scene_stats reads the Statistics and Profiler figures; show changes what they see."
+		note: "Read-only: nothing on the person's screen changed. run {action: \"stats\"} reads the Statistics and Profiler figures; the other show actions change what they see."
 	};
 }
 

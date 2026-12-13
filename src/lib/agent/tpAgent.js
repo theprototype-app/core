@@ -24,7 +24,9 @@ import { toolHelp, helpTools, helpArgs } from './toolHelp.js'; // 107 T0
 import { setCallerListing, sayTool } from './toolFamilies.js'; // result-hints-profile
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh, requestHostSim } from './hostRelay.js';
-import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
+import { takeScreenshot, lastShot, shotAnswer, shotPhoto } from './screenshot.js';
+import { isPhotoShot } from './contract.js';
+import { answerAlways } from '../ai/toolAnswer.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
@@ -407,60 +409,35 @@ const PANEL_SPEC_HELP =
 
 /** agent-only tools for panels: run locally on this page, never batched (a panel is not scene state) */
 const PANEL_TOOLS = {
-	open_panel: {
+	panels: {
 		schema: {
 			description:
-				'Open a floating tool panel in the app for the person you are working for (sliders, selects, buttons, an image preview…). ' +
-				'Their changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); ' +
-				'answer with update_panel (new preview, progress, status) and your normal tool calls. The panel never acts by itself. ' +
+				'Your own tool panels in the app, for the person you are working for (sliders, selects, buttons, an image preview…). action = open (a new panel from a spec) | update (change an open one: a new preview image, progress, a status line, a value; every copy redraws) | close (for everyone who has a copy) | list (your open panels: id, title, owner, shared, current values, control ids). The person\'s changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); answer with panels {action: "update"} and your normal tool calls. The panel never acts by itself. ' +
 				PANEL_SPEC_HELP,
 			parameters: {
 				type: 'object',
 				properties: {
-					spec: { type: 'object', description: 'the panel spec (see the tool description)' },
-					owner: { type: 'string', description: 'peer id of the person it is for (default: whoever you are working for, else the host)' },
-					values: { type: 'object', description: 'starting values by control id (optional)' }
+					action: { type: 'string', enum: ['open', 'update', 'close', 'list'] },
+					spec: { type: 'object', description: 'open: the panel spec (see the tool description)' },
+					owner: { type: 'string', description: 'open: peer id of the person it is for (default: whoever you are working for, else the host)' },
+					panelId: { type: 'string', description: 'update / close: the panel (from open or list)' },
+					values: { type: 'object', description: 'open: starting values by control id (optional); update: values to set, {id: value}' },
+					controls: { type: 'object', description: 'update: control id -> the fields to change ({label?, src?, options?, text?, value?, disabled?, …})' },
+					title: { type: 'string', description: 'update: a new title' }
 				},
-				required: ['spec']
-			}
-		},
-		run: (/** @type {any} */ args) => panels().then((m) => m.panelHost().open(args?.spec, { owner: args?.owner, values: args?.values }))
-	},
-	update_panel: {
-		schema: {
-			description:
-				'Change an open panel: values {id: value}, controls {id: {label?, src?, options?, text?, value?, disabled?, …}}, title. ' +
-				'Use it to show a new preview image, progress, a status line, or to set a value. Every copy redraws.',
-			parameters: {
-				type: 'object',
-				properties: {
-					panelId: { type: 'string' },
-					values: { type: 'object' },
-					controls: { type: 'object', description: 'control id -> the fields to change' },
-					title: { type: 'string' }
-				},
-				required: ['panelId']
+				required: ['action']
 			}
 		},
 		run: (/** @type {any} */ args) =>
 			panels().then((m) => {
-				const { panelId, panel_id, ...patch } = args ?? {};
-				return m.panelHost().update(panelId ?? panel_id, patch);
+				const { action, panelId, panel_id, spec, owner, ...patch } = args ?? {};
+				const id = panelId ?? panel_id;
+				if (action === 'open') return m.panelHost().open(spec, { owner, values: patch.values });
+				if (action === 'update') return m.panelHost().update(id, patch);
+				if (action === 'close') return m.panelHost().close(id);
+				if (action === 'list') return { panels: m.panelHost().list(), tools: m.panelHost().tools() };
+				return { error: 'panels: action is open, update, close or list' };
 			})
-	},
-	close_panel: {
-		schema: {
-			description: 'Close one of your panels (for everyone who has a copy).',
-			parameters: { type: 'object', properties: { panelId: { type: 'string' } }, required: ['panelId'] }
-		},
-		run: (/** @type {any} */ args) => panels().then((m) => m.panelHost().close(args?.panelId ?? args?.panel_id))
-	},
-	list_panels: {
-		schema: {
-			description: 'Your open panels: id, title, owner, shared, current values, control ids.',
-			parameters: { type: 'object', properties: {} }
-		},
-		run: () => panels().then((m) => ({ panels: m.panelHost().list(), tools: m.panelHost().tools() }))
 	}
 };
 
@@ -755,6 +732,18 @@ export function createTpAgent(extra = {}) {
 		screenshot: (opts, call) =>
 			(extra.screenshot ??
 				(async (/** @type {any} */ o) => {
+					// 2.0 (AGEN-15): mode photo / video = the old take_photo, with the call's own identity and the tools' time limit.
+					// The picture is the URL; its facts, or an answer with no picture (a film, a question, a refusal), ride lastShot
+					if (isPhotoShot(o)) {
+						const r = await answerAlways('screenshot', async () => (await import('../ai/runtimeTools.js')).photoTool(o, optsFor(call)));
+						if (r && typeof r === 'object' && typeof r.image_url === 'string' && r.image_url) {
+							const { image_url, ...facts } = r;
+							shotPhoto(facts);
+							return image_url;
+						}
+						shotAnswer(r && typeof r === 'object' ? r : { error: 'No photo was made.' });
+						return null;
+					}
 					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
 					const gate = await referenceShotGate(o, optsFor(call));
 					if ('answer' in gate) {

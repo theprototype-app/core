@@ -5,8 +5,8 @@
 // as `ctx.gate`.
 //
 //   show {action: "preference"}                        the list: {count, summary, items, more}; name = a group filters
-//   show {action: "preference", name}                  one row (its value once the person has allowed changes)
-//   show {action: "preference", name, value}           change it: asked once per app, then a line with Undo each time
+//   show {action: "preference", preference: {name}}                  one row (its value once the person has allowed changes)
+//   show {action: "preference", preference: {name, value}}           change it: asked once per app, then a line with Undo each time
 //
 // Never the Settings dialog (it stays unopened and unread), never another person's device, never a row that is not in
 // PREFS: privacy, safety, consent, sign-in, account, AI keys, connection, sharing and payment are refused by name.
@@ -99,7 +99,7 @@ export async function preferenceAction(a, ctx) {
 	// 2.0: a group name with a value changes nothing (fail closed, as a page name does: never a silent read in place of a write)
 	if (group && a.value !== undefined) return ctx.fail('"' + asked.slice(0, 60) + '" is a group of preferences, not one row: nothing changed. Read it without a value for its rows, then name one row.', { refused: true, group });
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
-	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once. A Settings page name (' + settingSections().join(', ') + ') lists its rows with their tier.' + (ctx.listMore ?? '') };
+	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "preference": {"name": "<name>", "value": <value>}}. The person is asked once. A Settings page name (' + settingSections().join(', ') + ') lists its rows with their tier.' + (ctx.listMore ?? '') };
 	// 114: a Settings page lists every row on it with its tier (a read: no question)
 	const page = sectionRows(prefKey(asked));
 	// 193-int: a page name with a value changes nothing (fail closed; never a silent read in place of a write)

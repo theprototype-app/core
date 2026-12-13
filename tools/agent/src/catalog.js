@@ -423,9 +423,14 @@ function leanFields(name, schema) {
 	const lean = LEAN_FIELDS[name];
 	if (!lean || !schema?.properties) return schema;
 	const properties = { ...schema.properties };
+	const bare = (/** @type {any} */ p) => (Array.isArray(p.enum) ? { enum: p.enum } : { type: p.type });
 	for (const f of lean) {
-		const p = properties[f];
-		if (p) properties[f] = Array.isArray(p.enum) ? { enum: p.enum } : { type: p.type };
+		// 2.0 AGEN-04: "action.field" names a field inside an action's own object (show)
+		const [own, inner] = f.split('.');
+		const p = properties[own];
+		if (!p) continue;
+		if (inner === undefined) properties[own] = bare(p);
+		else if (p.properties?.[inner]) properties[own] = { ...p, properties: { ...p.properties, [inner]: bare(p.properties[inner]) } };
 	}
 	return { ...schema, properties };
 }

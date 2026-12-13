@@ -11,7 +11,7 @@ const takesConfirm = (/** @type {string} */ name) => JSON.stringify(tools.get(na
 
 describe('toolMarks: audience (AGEN-42)', () => {
 	it('the tab refuses exactly the twelve it always did', () => {
-		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'close_panel', 'connect', 'import_file', 'import_model', 'install_modules', 'leave', 'list_panels', 'open_panel', 'pending_offers', 'playtest', 'update_panel']);
+		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'connect', 'import_file', 'import_model', 'install_modules', 'leave', 'panels', 'pending_offers', 'playtest']);
 		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(tabRefuses().sort());
 		expect(catalogJson.connectorExcluded).toEqual([...CONNECTOR_BLOCKED_TOOLS].sort());
 	});

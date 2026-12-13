@@ -7,7 +7,9 @@ import { GRANT_KINDS, GRANTS_KEY } from '../../src/lib/ai/showGrants.js';
 import { personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 
-const pref = (/** @type {any} */ args) => showTool({ action: 'preference', ...args }, { by: 'Claude' });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (/** @type {any} */ args) => showTool(shaped('preference', args), { by: 'Claude' });
 
 beforeEach(() => {
 	showToolResetForTest();

@@ -24,7 +24,9 @@ const { deniedPanel } = await import('../../src/lib/ai/showCore.js');
 const { playToolResetForTest } = await import('../../src/lib/ai/showTool.js');
 const G = await import('../../src/lib/ai/showGrants.js');
 
-const show = (/** @type {any} */ args, by = 'Claude') => runPersonTool('show', { action: 'publish', ...args }, { by });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const show = (/** @type {any} */ args, by = 'Claude') => runPersonTool('show', shaped('publish', args), { by });
 /** a plugin's Publish tab (the mount fn) and nothing pressed in it */
 const mount = vi.fn(() => () => {});
 
@@ -137,7 +139,7 @@ describe('102b-publish-2 first use asks (the panel kind)', () => {
 
 describe('102b show {action: publish}', () => {
 	it('state check reads the publish check: no question, nothing opens, a read for a read-scoped connector', async () => {
-		expect(personToolReads('show', { action: 'publish', state: 'check' })).toBe(true);
+		expect(personToolReads('show', { action: 'publish', publish: { state: 'check' } })).toBe(true);
 		expect(personToolReads('show', { action: 'publish' })).toBe(false);
 		const r = /** @type {any} */ (await show({ state: 'check', bundle: true }));
 		expect(r.check.problems[0].id).toBe('scene-no-spawn');
@@ -217,7 +219,10 @@ describe('102b: no AI path publishes or unpublishes', () => {
 		const names = PERSON_AI_TOOLS.map((t) => t.function.name);
 		expect(names.filter((n) => /publish/i.test(n))).toEqual([]);
 		const showSchema = /** @type {any} */ (PERSON_AI_TOOLS.find((t) => t.function.name === 'show')).function.parameters.properties;
-		for (const k of ['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish']) expect(k in showSchema).toBe(false);
+		// 2.0: show's top level holds one object per action; "publish" there is the prepare-only form, and neither level has a field that sends
+		for (const k of ['visibility', 'license', 'licence', 'contest', 'unpublish']) expect(k in showSchema).toBe(false);
+		for (const k of ['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish']) expect(k in showSchema.publish.properties).toBe(false);
+		expect(Object.keys(showSchema.publish.properties).sort()).toEqual(['bundle', 'state', 'summary', 'tags', 'title']);
 	});
 	it('no AI or agent source reaches a publish, update or unpublish seam (they live in the cloud plugin only)', () => {
 		const roots = ['src/lib/ai', 'src/lib/agent'];

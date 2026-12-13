@@ -154,7 +154,7 @@ h.run(async () => {
 			await frames(page, 4);
 			await shot(page, 'agent-bounce-top');
 		} else h.check(false, 'bounce 4. no clip to sample');
-		h.check(r.calls.some((c) => /screenshot|take_photo/.test(c.tool)), 'bounce 6. the model looked at its own result (a screenshot call)');
+		h.check(r.calls.some((c) => /screenshot/.test(c.tool)), 'bounce 6. the model looked at its own result (a screenshot call)');
 	}
 
 	if (!ONLY.length || ONLY.includes('forms')) {

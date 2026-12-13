@@ -78,11 +78,11 @@ describe('108: the read kind', () => {
 	});
 	it("show's combined question never names read, and its Always never grants it", async () => {
 		expect(combinedKinds('panel', 'Claude')).toEqual(['panel', 'camera', 'code']);
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		expect(ask.needsConfirm).toBe(true);
 		expect(ask.summary).not.toMatch(/names and values/);
 		expect(answerNewestAsk('Always')).toBe(true);
-		await showTool({ action: 'panel', name: 'Explorer', confirmId: ask.confirmId }, { by: 'Claude' });
+		await showTool({ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId }, { by: 'Claude' });
 		expect(alwaysAllowed('panel', 'Claude')).toBe(true);
 		expect(alwaysAllowed('read', 'Claude')).toBe(false);
 	});

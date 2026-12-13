@@ -3,8 +3,8 @@
 // works for, re-renders a preview when a slider moves, and imports the sheet when Render is pressed. Three
 // people: A hosts (the owner), E edits, V views (roles through the bridge's TP_AGENT_INIT_SCRIPT seam).
 //   1  the bridge declares Pixling (P6): A and E hear it, V does not; the panel tools are listed
-//   2  open_panel for A ("Panel by … on e2e-deck"); E and V have no copy; a password field is refused
-//   3  A moves the slider → a change event → the agent renders a PNG (node zlib) → update_panel preview
+//   2  panels open for A ("Panel by … on e2e-deck"); E and V have no copy; a password field is refused
+//   3  A moves the slider → a change event → the agent renders a PNG (node zlib) → panels update preview
 //   4  A presses Render → a press event → import_file (the Pixling fixture) → the card on every page;
 //      the AI window's Undo removes it on every page
 //   5  Share with editors: E gets a copy, V never does; E's change reaches the agent and A's copy; V's
@@ -251,8 +251,8 @@ h.run(async () => {
 		agentId = String(st?.session?.peerId ?? '').toLowerCase();
 		h.check(/^1\.([2-9]|\d{2,})\./.test(st?.session?.version ?? ''), 'tpAgent 1.2+ (agent panels): ' + st?.session?.version);
 		// the page's tools reach the bridge's list once it joined (tools.listChanged)
-		const listed = await poll(async () => (await B.client.listTools()).tools.map((t) => t.name), (l) => l.includes('open_panel'), 30000);
-		h.check(['open_panel', 'update_panel', 'close_panel', 'list_panels', 'import_file'].every((n) => listed.includes(n)), `the panel tools are listed by the bridge (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
+		const listed = await poll(async () => (await B.client.listTools()).tools.map((t) => t.name), (l) => l.includes('panels'), 30000);
+		h.check(['panels', 'import_file'].every((n) => listed.includes(n)), `the panel tools are listed by the bridge (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
 		// E and V hear the agent over their own connections: wait for the mesh before reading what they heard
 		for (const [who, P] of [['E', E], ['V', V]])
 			await h.eventually(() => inPage(P, `return [...(pc?.openedPeers ?? [])].map((x) => String(x).toLowerCase());`), (l) => l.includes(agentId), 'the agent is in the mesh with ' + who, 60000);
@@ -262,15 +262,15 @@ h.run(async () => {
 		h.check((await poll(() => toolsOn(E), (m) => !!m[agentId], 15000))[agentId]?.length === 1, 'E heard it too');
 		h.check(!(await toolsOn(V))[agentId], 'the viewer was not told about it');
 
-		// ---- 2. open_panel for the person the agent works for ----------------------------------------
+		// ---- 2. panels open for the person the agent works for ----------------------------------------
 		const chatId = 'chat-pix-' + Date.now().toString(36);
 		let w = call(B.client, 'wait_for_message', { timeoutS: 60 });
 		await inPage(A, `pc.send({ type: 'agentchat', from: pc.peer.id, id: 'q1', chatId: arg.chatId, to: arg.to, text: 'give me a Pixling panel for the knight' }); return true;`, { chatId, to: agentId });
 		h.check(json(await w).id === 'q1', 'the request reached the agent');
-		const bad = json(await call(B.client, 'open_panel', { spec: { v: 1, title: 'Login', controls: [{ type: 'text', id: 'password', label: 'Password' }] } }));
+		const bad = json(await call(B.client, 'panels', { action: 'open', spec: { v: 1, title: 'Login', controls: [{ type: 'text', id: 'password', label: 'Password' }] } }));
 		h.check(bad.refused === true && /password/i.test(bad.error ?? ''), `a password field is refused with the reason (${(bad.error ?? '').slice(0, 100)})`);
-		const opened = json(await call(B.client, 'open_panel', { spec: SPEC }));
-		h.check(opened.ok === true && opened.owner === A.id.toLowerCase(), `open_panel: for the person asking (owner ${opened.owner})`);
+		const opened = json(await call(B.client, 'panels', { action: 'open', spec: SPEC }));
+		h.check(opened.ok === true && opened.owner === A.id.toLowerCase(), `panels open: for the person asking (owner ${opened.owner})`);
 		const panelId = opened.panelId;
 		await call(B.client, 'reply', { text: 'Opened the Pixling panel.', final: true });
 		const onA = await poll(() => panelsOn(A), (l) => l.some((p) => p.id === panelId && p.live), 20000);
@@ -312,8 +312,8 @@ h.run(async () => {
 		h.check(ch?.value === 3 && ch.from === A.id.toLowerCase() && ch.role === 'editor' && ch.values?.clip === 'walk', `the slider move reached the agent as a panel change (${JSON.stringify(ch && { value: ch.value, role: ch.role, values: ch.values })})`);
 		h.check(typeof ch?.note === 'string' && /panel/.test(ch.note), 'with the MCP note telling the model what a panel event is');
 		const img = renderPng(ch?.value ?? 3);
-		const up = json(await call(B.client, 'update_panel', { panelId, controls: { preview: { src: img.src }, status: { text: 'Preview at 3x', tone: 'ok' } } }));
-		h.check(up.ok === true && up.rev > 1, `update_panel took the new preview (rev ${up.rev})`);
+		const up = json(await call(B.client, 'panels', { action: 'update', panelId, controls: { preview: { src: img.src }, status: { text: 'Preview at 3x', tone: 'ok' } } }));
+		h.check(up.ok === true && up.rev > 1, `panels update took the new preview (rev ${up.rev})`);
 		const shown = await poll(
 			() => A.page.locator(`[data-agent-panel="${pA.key}"] img.ap-image`).evaluate((el) => ({ w: el.naturalWidth, src: el.getAttribute('src')?.slice(0, 30) })).catch(() => null),
 			(x) => x?.w === img.w,
@@ -326,11 +326,11 @@ h.run(async () => {
 		await press(A.page.locator(`[data-agent-panel="${pA.key}"] [data-control="render"] button`));
 		const pressed = await nextPanel((m) => m.event === 'press' && m.control === 'render');
 		h.check(pressed?.values?.scale === 3, `Render arrived as a press, with the values (${JSON.stringify(pressed?.values)})`);
-		await call(B.client, 'update_panel', { panelId, controls: { status: { text: 'Rendering…' } } });
+		await call(B.client, 'panels', { action: 'update', panelId, controls: { status: { text: 'Rendering…' } } });
 		const imp = await call(B.client, 'import_file', { path: path.join(PIX, 'knight_walk.png'), spec_path: path.join(PIX, 'knight.pixling.json'), frame: { w: 64, h: 48, col: 0, row: 0 }, position: [4, 0.5, 0] });
 		const impJ = json(imp);
 		h.check(!imp.isError && !!impJ.uuid, `import_file placed the sheet (${text(imp).slice(0, 120)})`);
-		await call(B.client, 'update_panel', { panelId, controls: { status: { text: 'Rendered knight_walk.png', tone: 'ok' } } });
+		await call(B.client, 'panels', { action: 'update', panelId, controls: { status: { text: 'Rendered knight_walk.png', tone: 'ok' } } });
 		for (const [who, P] of [['A', A], ['E', E], ['V', V]]) await h.eventually(() => sceneNames(P), (n) => n.includes('knight_walk'), 'the card reached ' + who, 20000);
 		await inPage(A, "s.aiAssistantHidden.set('')");
 		const line = A.page.locator('#agent-log .alog-line', { hasText: 'imported knight_walk.png' });
@@ -358,7 +358,7 @@ h.run(async () => {
 		await inPage(V, `const c = Object.entries(pc.connections).find(([k]) => k.toLowerCase() === arg.agent)?.[1]; c.send({ type: 'agentpanel', op: 'event', panel: arg.panel, control: 'scale', kind: 'change', value: 7 }); c.send({ type: 'agentpanel', op: 'request', toolId: 'pixling' }); c.send({ type: 'agentpanel', op: 'event', panel: arg.panel, control: 'render', kind: 'press' }); return true;`, { agent: agentId, panel: panelId });
 		const forged = await nextPanel(() => true, 5);
 		h.check(forged === null, `nothing from the viewer reached the agent (${JSON.stringify(forged)?.slice(0, 160)})`);
-		h.check(json(await call(B.client, 'list_panels')).panels.length === 1, 'and no panel was opened for the viewer');
+		h.check(json(await call(B.client, 'panels', { action: 'list' })).panels.length === 1, 'and no panel was opened for the viewer');
 		h.check((await panelsOn(A)).find((p) => p.id === panelId)?.values?.scale === 3, 'the forged value changed nothing');
 
 		// ---- 6. Save as .tppanel, close, reopen ------------------------------------------------------
@@ -370,7 +370,7 @@ h.run(async () => {
 		const closed = await nextPanel((m) => m.event === 'closed');
 		h.check(!!closed && closed.from === A.id.toLowerCase(), "the owner's close reached the agent");
 		await h.eventually(() => panelsOn(E), (l) => !l.some((p) => p.id === panelId), "E's copy closed with it", 15000);
-		h.check(json(await call(B.client, 'list_panels')).panels.length === 0, 'the agent holds no panel now');
+		h.check(json(await call(B.client, 'panels', { action: 'list' })).panels.length === 0, 'the agent holds no panel now');
 		const key = await inPage(A, `return s.agentPanels.openSavedPanelItem(arg);`, saved);
 		h.check(typeof key === 'string', 'the saved file opens (Explorer open = openSavedPanelItem)');
 		const reopened = await nextPanel((m) => m.event === 'reopened');
@@ -407,7 +407,7 @@ h.run(async () => {
 		await press(A.page.locator('.ap-closeall').first());
 		await h.eventually(() => panelsOn(A), (l) => l.length === 0, 'Close all closed every panel on A', 10000);
 		h.check(!!(await nextPanel((m) => m.event === 'closed', 15)), 'the agent heard the closes');
-		await h.eventually(async () => json(await call(B.client, 'list_panels')).panels.length, (n) => n === 0, 'the agent holds none', 15000);
+		await h.eventually(async () => json(await call(B.client, 'panels', { action: 'list' })).panels.length, (n) => n === 0, 'the agent holds none', 15000);
 	} catch (e) {
 		console.log('--- bridge stderr ---\n' + B.log.slice(-60).join('\n'));
 		console.log('--- events seen ---\n' + JSON.stringify(seenEvents.map((m) => ({ kind: m.kind, event: m.event, control: m.control, from: m.from })), null, 1));

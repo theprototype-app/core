@@ -4,9 +4,9 @@
 // projectManifest, sharedLibrary: scene code) are loaded only when a prepare row is used, by dynamic import, so the
 // show chunk does not grow and no build file is added.
 //
-//   show {action: "preference", name, value}        a prepare row: a card on the person's screen, master Q2's words;
+//   show {action: "preference", preference: {name, value}}        a prepare row: a card on the person's screen, master Q2's words;
 //                                                    the agent hears "waiting for the person" and a confirmId
-//   show {action: "preference", name, confirmId}    the answer: pending / applied / not now / expired (+ wait <= 60 s)
+//   show {action: "preference", preference: {name}, confirmId}    the answer: pending / applied / not now / expired (+ wait <= 60 s)
 //
 // ONLY the person's press on Apply writes the value (the card is data-tree-skip: no ui_tree node, no agent press).
 // One card at a time on a device; it stays until a press or PREPARE_TTL_MS (10 min). Off (the default): the flag
@@ -80,7 +80,7 @@ const openCard = () => [...cards.values()].find((p) => p.status === 'pending' &&
 /** @param {Prepared} p */
 function answer(p) {
 	const where = findPreparePref(p.name)?.where ?? 'Settings';
-	if (p.status === 'pending') return { prepared: true, status: 'pending', waitingFor: 'the person', confirmId: p.id, note: PREPARE_WORDS.waiting + ': they press ' + PREPARE_WORDS.apply + ' or ' + PREPARE_WORDS.notNow + ' on their own screen (the card stays 10 minutes). Nothing has changed yet. Read their answer: show {"action": "preference", "name": "' + p.name + '", "confirmId": "' + p.id + '", "wait": 30}' };
+	if (p.status === 'pending') return { prepared: true, status: 'pending', waitingFor: 'the person', confirmId: p.id, note: PREPARE_WORDS.waiting + ': they press ' + PREPARE_WORDS.apply + ' or ' + PREPARE_WORDS.notNow + ' on their own screen (the card stays 10 minutes). Nothing has changed yet. Read their answer: show {"action": "preference", "preference": {"name": "' + p.name + '"}, "confirmId": "' + p.id + '", "wait": 30}' };
 	if (p.status === 'applied') return { preference: p.name, value: p.said, was: p.was, where, applied: true, answer: PREPARE_WORDS.apply, note: 'The person pressed ' + PREPARE_WORDS.apply + ': only this device changed.' };
 	if (p.status === 'not_now') return { cancelled: true, status: 'cancelled', answer: PREPARE_WORDS.notNow, note: 'The person chose "' + PREPARE_WORDS.notNow + '": nothing changed.' };
 	if (p.status === 'failed') return { error: p.label + ' did not take the value: nothing changed', preference: p.name };
@@ -109,7 +109,7 @@ export async function prepareAction(a, setting, ctx) {
 	const store = await binding.load().catch(() => null);
 	if (!store) return ctx.fail('"' + setting.label + '" could not be read on this device: nothing changed.');
 	const now = get(store);
-	if (a.value === undefined) return { preference: { name: row.name, label: row.label, tier: 'prepare', value: saidValue(row, now) }, where: row.where, note: 'Prepare a change: show {"action": "preference", "name": "' + row.name + '", "value": <value>}; the person presses ' + PREPARE_WORDS.apply + '.' };
+	if (a.value === undefined) return { preference: { name: row.name, label: row.label, tier: 'prepare', value: saidValue(row, now) }, where: row.where, note: 'Prepare a change: show {"action": "preference", "preference": {"name": "' + row.name + '", "value": <value>}}; the person presses ' + PREPARE_WORDS.apply + '.' };
 	const parsed = prefValue(row, typeof a.value === 'number' && row.type === 'enum' ? String(a.value) : a.value);
 	if (!parsed.ok) return ctx.fail(row.name + ' ' + parsed.error);
 	if (row.type === 'number' && !Number.isInteger(parsed.value)) return ctx.fail(row.name + ' value: a whole number from ' + row.min + ' to ' + row.max);
@@ -117,7 +117,7 @@ export async function prepareAction(a, setting, ctx) {
 	const open = openCard();
 	if (open) {
 		if (open.owner === owner && open.name === row.name && open.value === parsed.value) return { ...answer(open), reused: true };
-		return ctx.fail('a prepared change is already waiting for the person (' + open.label + '): one card at a time. Read it: show {"action": "preference", "name": "' + open.name + '", "confirmId": "' + open.id + '"}', { busy: true, waitingFor: 'the person' });
+		return ctx.fail('a prepared change is already waiting for the person (' + open.label + '): one card at a time. Read it: show {"action": "preference", "preference": {"name": "' + open.name + '"}, "confirmId": "' + open.id + '"}', { busy: true, waitingFor: 'the person' });
 	}
 	/** @type {Prepared} */
 	const p = { id: 'prep-' + (++seq).toString(36) + '-' + Math.random().toString(36).slice(2, 8), owner, name: row.name, label: row.label, value: parsed.value, said: parsed.said, was: saidValue(row, now), status: 'pending', at: Date.now(), waiters: [], timer: 0 };

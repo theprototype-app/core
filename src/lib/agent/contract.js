@@ -50,7 +50,7 @@
 // 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
 // motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
 // additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
-// 1.21.0 (67-panels, revived): agent panels on the agent page: open_panel / update_panel / close_panel / list_panels, panel
+// 1.21.0 (67-panels, revived): agent panels on the agent page: panels {action: open | update | close | list} (2.0; four tools before), panel
 // events through wait_for_message (additive: four new agent-page tool names, nothing renamed; the connector lists none)
 // 1.22.0 (result-hints-profile): setListing({profile, tools}) — the agent package says which tools its profile lists;
 // hints inside tool answers then name only those (additive: one new method and the optional answer field notInProfile)
@@ -79,7 +79,7 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 	'ask',
 	'chatStatus',
 	'thread',
-	// 1.21.0 (roadmap 67): agent panels — the tools are open_panel / update_panel / close_panel / list_panels in
+	// 1.21.0 (roadmap 67): agent panels — the tool is panels {action} in
 	// tools(); their events arrive through nextMessage (kind 'panel'). These two are the bridge's
 	'panelIdentity',
 	'declareTool',
@@ -88,6 +88,23 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 ]);
 
 /** Camera views `screenshot` renders from (A5). */
+/**
+ * 2.0 (AGEN-15): a screenshot call that asks for a path-traced photo or a film (the old take_photo): mode "photo", or
+ * video. It is answered by the photo executor (ai/runtimeTools.js photoTool), not by the frame renderer.
+ * @param {any} o the screenshot arguments
+ */
+export function isPhotoShot(o) {
+	return !!o && typeof o === 'object' && (o.mode === 'photo' || o.video !== undefined);
+}
+/**
+ * 2.0 (AGEN-15, claude:2's ruling 13 Dec): the screenshot calls a look-only connection may NOT make. Today's access,
+ * kept as it was for take_photo: every photo-mode call, also one that saves nothing. If the W3 security read makes a
+ * photo that writes nothing a read, this is the one line: isPhotoShot(o) && (o.save === true || o.video !== undefined).
+ * @param {any} o the screenshot arguments
+ */
+export function screenshotWrites(o) {
+	return isPhotoShot(o);
+}
 export const SCREENSHOT_VIEWS = /** @type {const} */ (['current', 'top', 'front', 'iso', 'focus', 'camera']);
 
 /** Largest side a screenshot may ask for (px); `size` is clamped to it. */

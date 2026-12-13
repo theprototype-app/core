@@ -179,7 +179,7 @@ async function createHudTool(args) {
 			hudEditorFocus.set({ key: where.key, screen: first.id, at: Date.now() });
 			return { ...out, hudEditor: 'selected "' + first.name + '" in the open ' + panel };
 		}
-		return { ...out, hudEditor: 'the ' + panel + ' is closed, so nothing was selected: show {action: "panel", name: "' + panel + '"} opens it (the person: the bottom dock\'s HUD tab), and it then shows the active screen' };
+		return { ...out, hudEditor: 'the ' + panel + ' is closed, so nothing was selected: show {action: "panel", panel: {name: "' + panel + '"}} opens it (the person: the bottom dock\'s HUD tab), and it then shows the active screen' };
 	});
 }
 

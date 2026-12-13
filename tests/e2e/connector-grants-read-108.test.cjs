@@ -145,6 +145,14 @@ h.run(async () => {
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asksBefore, 'point_at asked no question');
 	const lookRing = await call('point_at', { id: target.id }, 'read');
 	h.check(!!lookRing?.error, `a look-only connection may not ring (${short(lookRing)})`);
+	// 2.0 (AGEN-15): screenshot's photo mode keeps take_photo's tier, checked per mode: a look-only connection is refused
+	// a photo that saves and a film with the same sentence as before; the plain picture stays a read
+	const PHOTO_REFUSED = 'This connection has read-only access (session:read), so screenshot {mode: "photo"} was not run.';
+	const lookSave = await call('screenshot', { mode: 'photo', save: true }, 'read');
+	const lookFilm = await call('screenshot', { mode: 'photo', video: { sequence: 'Any' } }, 'read');
+	h.check(err(lookSave) === PHOTO_REFUSED && err(lookFilm) === PHOTO_REFUSED, `a look-only connection may not take a saved photo or film (${short([lookSave, lookFilm])})`);
+	const lookShot = await call('screenshot', { view: 'iso', size: 128 }, 'read');
+	h.check(!lookShot?.error && !!res(lookShot).image, `a look-only connection still gets the plain picture (${short(lookShot).slice(0, 120)})`);
 	await page.waitForTimeout(2300);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
@@ -221,7 +229,7 @@ h.run(async () => {
 	h.check(open6.els.length === 0 && !open6.modalStore, `premise: no dialog is open before the marks (${short(open6.els)})`);
 	const box = await page.evaluate(() => /** @type {any} */ (window).__grBox);
 	await page.evaluate(() => window.__tp.test.v1.showTool.marksPaceResetForTest());
-	const drew = await call('show', { action: 'guide_marks', marks: [{ kind: 'ring', object: box }], clear_after_s: 60 });
+	const drew = await call('show', { action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: box }], clear_after_s: 60 } });
 	await h.eventually(marksUp, (v) => v, `premise: a guide mark is on screen (${short(drew).slice(0, 160)})`, 5000);
 	const askPlay = await call('ui_tree', { panel: 'inspector' });
 	h.check(res(askPlay).needsConfirm === true && !res(askPlay).nodes, `with only the play grant the tree asks, and reads nothing (${short(askPlay)})`);

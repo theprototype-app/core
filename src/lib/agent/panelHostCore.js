@@ -130,14 +130,14 @@ export function createPanelHost(deps) {
 		const who = resolveOwner(opts.owner);
 		if (who.error) return { error: who.error, refused: who.error.startsWith('refused') || undefined };
 		const owner = /** @type {string} */ (who.owner);
-		if (countFor(owner) >= PANEL_CAP) return { error: 'refused: ' + PANEL_CAP + ' panels are open for this person already — close_panel one first', refused: true };
+		if (countFor(owner) >= PANEL_CAP) return { error: 'refused: ' + PANEL_CAP + ' panels are open for this person already — close one first (panels {action: "close"})', refused: true };
 		const p = { id: makeId(), spec: r.spec, values: mergeValues(r.spec, initialValues(r.spec), opts.values), owner, shared: false, rev: 1, hidden: new Set(), at: now() };
 		panels.set(p.id, p);
 		sendOpen(p, owner);
 		return {
 			ok: true,
 			...summary(p),
-			note: 'The panel is open for ' + (deps.nameOf?.(owner) || owner) + '. Their changes and button presses come to you through wait_for_message (kind "panel"); answer with update_panel and tool calls.'
+			note: 'The panel is open for ' + (deps.nameOf?.(owner) || owner) + '. Their changes and button presses come to you through wait_for_message (kind "panel"); answer with panels {action: "update"} and tool calls.'
 		};
 	}
 
@@ -148,7 +148,7 @@ export function createPanelHost(deps) {
 	 */
 	function update(id, patch) {
 		const p = panels.get(String(id ?? ''));
-		if (!p) return { error: 'no panel "' + id + '" (list_panels shows yours)' };
+		if (!p) return { error: 'no panel "' + id + '" (panels {action: "list"} shows yours)' };
 		const r = applyPatch(p.spec, p.values, patch);
 		if (!r.ok) return { error: 'refused: ' + r.error, refused: true };
 		if (!r.changed) return { ok: true, panelId: p.id, unchanged: true };

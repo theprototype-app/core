@@ -69,7 +69,9 @@ const PINNED = [
 const line = (p) => [p.name, p.key + (p.field ? '.' + p.field : ''), p.type, String(p.default), p.scope, p.tier].join(' | ');
 /** a value of the row that is not its default, as a call says it */
 const other = (p) => (p.type === 'bool' ? !p.default : p.type === 'number' ? (p.default === p.max ? p.min : p.max) : p.values.find((v) => v !== p.default));
-const pref = (args, by = 'Claude') => showTool({ action: 'preference', ...args }, { by });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (args, by = 'Claude') => showTool(shaped('preference', args), { by });
 
 beforeEach(() => showToolResetForTest());
 

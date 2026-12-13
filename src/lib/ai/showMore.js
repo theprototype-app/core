@@ -282,7 +282,7 @@ async function previewAction(args, ctx) {
 	/** @type {any} */
 	let entry = null;
 	if (delta) {
-		if (!win || !walkIdOf(win)) return ctx.fail('the Preview shows no file yet: show {action: "preview", path} first');
+		if (!win || !walkIdOf(win)) return ctx.fail('the Preview shows no file yet: show {action: "preview", preview: {path}} first');
 		const sib = get(fp.previewSiblings);
 		entry = (win.mode === 'edit' ? fp.stepImage : fp.stepPreview)(sib.entries, walkIdOf(win), delta);
 		if (!entry) {

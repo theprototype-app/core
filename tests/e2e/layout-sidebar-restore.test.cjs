@@ -47,7 +47,7 @@ h.run(async () => {
 		return state();
 	};
 	const apply = async (name) => {
-		let r = await show({ action: 'layout', name });
+		let r = await show({ action: 'layout', layout: { name } });
 		if (r?.result?.needsConfirm) {
 			await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Apply'));
 			await page.waitForTimeout(500);
@@ -56,16 +56,16 @@ h.run(async () => {
 	};
 
 	// ---- 1. Node editor in the right sidebar, saved
-	await show({ action: 'panel', name: 'Node editor', to: 'right' });
+	await show({ action: 'panel', panel: { name: 'Node editor', to: 'right' } });
 	let s = await settle();
 	h.check(inRight(s), `the Node editor stands in the right sidebar (${short(s)})`);
-	await show({ action: 'layout', name: 'Side', state: 'save' });
+	await show({ action: 'layout', layout: { name: 'Side', state: 'save' } });
 
 	// ---- 2. another layout: Node editor in the bottom dock
-	await show({ action: 'panel', name: 'Node editor', to: 'dock' });
+	await show({ action: 'panel', panel: { name: 'Node editor', to: 'dock' } });
 	s = await settle();
 	h.check(s.where === 'dock', `moved to the bottom dock (${short(s)})`);
-	await show({ action: 'layout', name: 'Dock', state: 'save' });
+	await show({ action: 'layout', layout: { name: 'Dock', state: 'save' } });
 
 	// ---- 3. apply the first: back in the right sidebar
 	await apply('Side');
@@ -81,8 +81,8 @@ h.run(async () => {
 	// ---- 5. the way a person does it: drag the dock tab to the right edge with the mouse, save, and come back to it
 	await apply('Dock');
 	await settle();
-	await show({ action: 'panel', name: 'Explorer', to: 'dock' });
-	await show({ action: 'panel', name: 'Node editor', to: 'dock' });
+	await show({ action: 'panel', panel: { name: 'Explorer', to: 'dock' } });
+	await show({ action: 'panel', panel: { name: 'Node editor', to: 'dock' } });
 	await settle();
 	const tab = await page.evaluate(() => {
 		const panel = [...document.querySelectorAll('#flow-list, #explorer-list, #timeline-dock, #uv-dock, #shader-editor, #hud-dock, #animation-dock')].find((el) => !el.classList.contains('hidden'));
@@ -99,7 +99,7 @@ h.run(async () => {
 		await page.mouse.up();
 		s = await settle();
 		h.check(inRight(s), `a tab dragged to the right edge stands in the right sidebar (${short(s)})`);
-		await show({ action: 'layout', name: 'Dragged', state: 'save' });
+		await show({ action: 'layout', layout: { name: 'Dragged', state: 'save' } });
 		await apply('Dock');
 		s = await settle();
 		h.check(s.where === 'dock', `Dock again (${short(s)})`);
@@ -140,7 +140,7 @@ h.run(async () => {
 	await page.evaluate(() => {
 		for (const k of Object.keys(localStorage)) if (k === 'dockedWindows' || k.startsWith('sidebar:') || k.startsWith('sidebarWidth:')) localStorage.removeItem(k);
 	});
-	await show({ action: 'layout', name: 'Bare', state: 'save' });
+	await show({ action: 'layout', layout: { name: 'Bare', state: 'save' } });
 	await apply('Side');
 	s = await settle();
 	h.check(inRight(s), `Side after a layout with no stored sides (${short(s)})`);

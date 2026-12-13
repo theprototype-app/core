@@ -21,6 +21,7 @@
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
 import { validateArgs, wrongInputHelp, wrongInputText } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
+import { isPhotoShot, screenshotWrites } from '../agent/contract.js';
 import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
 import { INNER_LEFT_OUT } from './handoverCore.js';
 
@@ -85,6 +86,12 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			only: { type: ['boolean', 'array'] },
 			compare: { type: 'string' },
 			words: { type: 'boolean' },
+			mode: { type: 'string', enum: ['frame', 'photo'], description: 'photo = a path-traced photo of the person\'s view; frame (default) = the picture of the scene' },
+			samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'mode photo: path-tracing samples (more = cleaner, slower; default 256)' },
+			seconds: { type: 'number', minimum: 2, maximum: 600, description: 'mode photo: time limit in seconds (default 60)' },
+			denoise: { type: 'boolean', description: 'mode photo: smooth the remaining noise (default true)' },
+			save: { type: 'boolean', description: 'mode photo: also save the PNG to the Library under Scene shots/<scene> (default false)' },
+			video: { type: 'object', description: 'mode photo: film a sequence instead, {sequence, format?, resolution?, fps?, captions?: burn | file | both | none}, into the Library (file = a .vtt beside it)' },
 			postEffects: {
 				type: 'boolean',
 				description:
@@ -384,6 +391,19 @@ export function createDispatcher(deps) {
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (110: a reference image's picture asks per app) */
 	async function screenshot(id, args, connection) {
+		// 2.0 (AGEN-15): mode photo / video = the old take_photo: the page's photo executor answers, a hidden tab too (a PC
+		// in the session may render it); the picture is downscaled like a screenshot, its facts ride beside it
+		if (isPhotoShot(args)) {
+			const asked0 = Date.now();
+			const { mode, samples, seconds, denoise, save, video, confirmId, wait } = args;
+			const url0 = await deps.agent.screenshot({ mode, samples, seconds, denoise, save, ...(video !== undefined ? { video } : {}), ...(typeof confirmId === 'string' ? { confirmId } : {}), ...(wait !== undefined ? { wait } : {}) }, { connection });
+			const last = deps.agent.lastShot?.();
+			const fresh0 = last && last.at >= asked0 ? last : null;
+			if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
+			if (!url0) return fresh0?.answer ? { result: fresh0.answer } : fail('failed', fresh0?.error ?? 'No photo was made.');
+			const shot = await deps.encodeShot(url0);
+			return { result: shot ? { ...shot, ...(fresh0?.photo ?? {}) } : (fresh0?.photo ?? {}) };
+		}
 		// 110-tour: suggest answers ranked viewpoints as data (rays, no render): no picture, so a hidden tab can answer
 		if (args.suggest !== undefined && args.suggest !== false) {
 			const asked0 = Date.now();
@@ -481,9 +501,8 @@ export function createDispatcher(deps) {
 			const a = await execAnswer(tool, args, connection);
 			if ('error' in a) return a;
 			const r = a.result;
-			// 98 P2: a photo comes back as an image the AI app can see (downscaled like a screenshot)
 			// 108 M2: so does a shader's preview on its sample sphere
-			if ((tool === 'take_photo' || tool === 'preview_shader') && typeof r?.image_url === 'string') {
+			if (tool === 'preview_shader' && typeof r?.image_url === 'string') {
 				const { image_url, ...rest } = r;
 				const shot = image_url ? await deps.encodeShot(image_url) : null;
 				return { result: shot ? { ...shot, ...rest } : rest };
@@ -632,13 +651,15 @@ export function createDispatcher(deps) {
 			args = check.args;
 			const coerced = check.coerced;
 			// 104: files {list, read} only read (a look-only grant may call them)
-			if (frame.scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				early(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
+			// 2.0 (AGEN-15): screenshot is a read, its photo mode is not (take_photo never was): the tier is per mode
+			const photoShot = tool === 'screenshot' && screenshotWrites(args);
+			if (frame.scope !== 'edit' && (photoShot || (!READ_TOOLS.has(tool) && !personToolReads(tool, args)))) {
+				early(fail('refused', 'This connection has read-only access (session:read), so ' + (photoShot ? 'screenshot {mode: "photo"}' : tool) + ' was not run.'));
 				return;
 			}
 			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
-			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
+			if (deps.handOver?.busy() && tool !== 'assistant_task' && (photoShot || (!READ_TOOLS.has(tool) && !personToolReads(tool, args)))) {
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + (photoShot ? 'screenshot {mode: "photo"}' : tool) + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
 				return;
 			}
 			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });

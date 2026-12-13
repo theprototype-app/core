@@ -38,14 +38,15 @@
   beside it, an image placed as a card (`filter: "nearest"`, `frame`, `facing`).
   Recipe: generate pixel art with Pixling and Claude Code (in the agent guide).
 - A person's tool panels in their own tab: `show {action: "panels"}` lists open
-  ones under `custom`; `show {action: "panel", name: "<title>"}` focuses or
+  ones under `custom`; `show {action: "panel", panel: {name: "<title>"}}` focuses or
   closes one, with `set: {controlId: value}` / `press: "<button id>"`.
-- Agent panels (contract 1.21): `open_panel {spec}` puts a small tool window in
+- Agent panels (contract 1.21): `panels {action: "open", spec}` puts a small tool
+  window in
   front of the person you work for — spec `{v: 1, title, controls | sections |
   tabs}`, controls slider / number / select / toggle / colour / text / textarea /
   button / image (data: URL) / files / progress / status / table. Their changes
   and presses arrive through `wait_for_message` as `{kind: "panel", event:
-  change | press | …, control, value, values}`; answer with `update_panel` and
+  change | press | …, control, value, values}`; answer with `panels {action: "update"}` and
   tool calls. Owner only until they Share with editors; viewers never get one;
   no password fields, no links, at most 6 per person. Full spec in the agent guide.
 - A plain link waits for the host's Approve; an invite link (`&invite=…`) joins
@@ -67,7 +68,7 @@
 Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
 
 <!-- catalog:names -->
-`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
 <!-- /catalog -->
 
 ## Key concepts

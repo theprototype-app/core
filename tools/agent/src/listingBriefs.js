@@ -28,7 +28,7 @@ export const DESCRIBED_ACTIONS = Object.freeze(
 		'water', 'create_particles', 'place_sound',
 		'create_hud',
 		'place_spawn', 'set_play_camera',
-		'inspect_runtime', 'validate_scene', 'logs', 'ui_state'
+		'inspect_runtime', 'validate_scene', 'logs'
 		// 113-consent (listing): run {stats} lists field names only; its detail is what_can_you_do {tool: "run", action: "stats"}
 	])
 );

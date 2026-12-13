@@ -17,7 +17,9 @@ import { gizmoStyle } from '../../src/lib/gizmo/gizmoPrefs';
 
 const A = 'connector:g_a';
 const B = 'connector:g_b';
-const pref = (args, by = 'Claude', owner) => showTool({ action: 'preference', ...args }, { by, ...(owner ? { owner } : {}) });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (args, by = 'Claude', owner) => showTool(shaped('preference', args), { by, ...(owner ? { owner } : {}) });
 const askAll = (by = 'Claude', extra = {}, owner) => pref({ name: 'all', ...extra }, by, owner);
 /** ask "all", press, read the answer */
 const allowAll = async (label, by = 'Claude', owner) => {

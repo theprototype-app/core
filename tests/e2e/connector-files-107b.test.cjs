@@ -203,20 +203,20 @@ h.run(async () => {
 	for (const n of ['brick.png', 'stone.png', 'wood.png'])
 		pics.push(await hook(A, async ([name, f]) => { const b = new Uint8Array(64); b.set([137, 80, 78, 71], 0); for (let i = 0; i < name.length; i++) b[8 + i] = name.charCodeAt(i); const it = await window.__tp.test.v1.explorer.addItemFromBytes(b.buffer, name, f); return it?.id; }, [n, folderId]));
 	const win = () => hook(A, () => { let l = []; window.__tp.test.v1.fileWindows.previewWindows.subscribe((v) => (l = v))(); const w = l[l.length - 1]; return w ? { id: w.id, itemId: w.itemId ?? '', kind: w.kind } : null; });
-	const pv = await asked('show', { action: 'preview', path: 'Textures/brick.png' }, 'This time');
+	const pv = await asked('show', { action: 'preview', preview: { path: 'Textures/brick.png' } }, 'This time');
 	h.check(pv?.previewing === 'brick.png' && pv.kind === 'image' && pv.at === '1 / 3' && pv.folder === 'Textures/', `preview: the file in A's Preview, 1 of 3 in its folder (${short(pv)})`);
 	h.check((await win())?.itemId === pics[0], 'A: the Preview shows brick.png');
 	h.check((await hook(A, () => { let f; window.__tp.test.v1.explorer.activeFolder.subscribe((v) => (f = v))(); return f; })) === folderId, 'A: the Explorer is on its folder');
-	const nx = await call('show', { action: 'preview', state: 'next' });
+	const nx = await call('show', { action: 'preview', preview: { state: 'next' } });
 	h.check(nx?.previewing === 'stone.png' && nx.at === '2 / 3' && (await win())?.itemId === pics[1], `next walks the folder in the Explorer's order (${short(nx)})`);
-	await call('show', { action: 'preview', state: 'next' });
-	const end = await call('show', { action: 'preview', state: 'next' });
+	await call('show', { action: 'preview', preview: { state: 'next' } });
+	const end = await call('show', { action: 'preview', preview: { state: 'next' } });
 	h.check(end?.moved === false && /last/.test(String(end.note ?? '')), `the walk stops at the end (${short(end)})`);
-	const pr = await call('show', { action: 'preview', state: 'previous' });
+	const pr = await call('show', { action: 'preview', preview: { state: 'previous' } });
 	h.check(pr?.previewing === 'stone.png' && (await win())?.itemId === pics[1], `previous (${short(pr)})`);
 	const bk = await call('show', { action: 'back' });
 	h.check(bk?.back === true && (await win())?.itemId === pics[2], `back puts the Preview where it was (${short(bk)})`);
-	const scn = await call('show', { action: 'preview', path: 'Harbour107.tpscene' });
+	const scn = await call('show', { action: 'preview', preview: { path: 'Harbour107.tpscene' } });
 	h.check(/cannot be previewed: a scene/.test(errOf(scn)), `a scene has no preview (${short(scn)})`);
 	h.check((await hook(B, () => { let l = []; window.__tp.test.v1.fileWindows.previewWindows.subscribe((v) => (l = v))(); return l.length; })) === 0, 'B: no Preview opened (the person\'s own screen only)');
 

@@ -794,7 +794,7 @@ async function findAction(args) {
 		...(out.capped ? { capped: true, narrow: 'More than ' + FIND_MAX_HITS + ' matches: narrow the text (match "word" or "case").' } : {}),
 		searched: sources.length + ' sources' + (match.includes('modules') ? ' (module sources included)' : ' (module sources: match "modules")'),
 		...(cut ? { cut: cut + (cut === 1 ? ' file was' : ' files were') + ' searched in its first 256 KB only' } : {}),
-		note: DATA_NOTE + ' Show one to the person with show {action: "code", path | node, line}.'
+		note: DATA_NOTE + ' Show one to the person with show {action: "code", code: {path | node, line}}.'
 	};
 }
 

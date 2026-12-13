@@ -78,7 +78,7 @@ h.run(async () => {
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	await page.evaluate(() => window.__tp.test.v1.safeStorage.setItem('show:allow:panel', 'always'));
-	const sh = await call('show', { action: 'flow', node: spin?.id });
+	const sh = await call('show', { action: 'flow', flow: { node: spin?.id } });
 	h.check(sh?.result?.flow === box && sh.result.node === spin?.id, `show flow {node} answers (${short(sh)})`);
 	await h.eventually(() => canvasState(), (c) => c.loaded && c.drawn, 'the panel opened and the canvas loaded then', 15000);
 	await h.eventually(

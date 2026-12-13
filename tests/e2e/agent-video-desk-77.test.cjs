@@ -8,7 +8,7 @@
 //   4  a video item naming no Library clip is refused with a reason (nothing written)
 //   5  77-cut-b K4: create_sequence with a ducked music track, a dialogue track and a volume curve; list reads
 //      them back; edit takes ducking (duck: false) and the curve (vol: null) off
-//   6  77-cut-b K6: take_photo films a 2 s cut (title + one cue) with captions: 'file': 24 frames written, a
+//   6  77-cut-b K6: screenshot {mode: "photo", video} films a 2 s cut (title + one cue) with captions: 'file': 24 frames written, a
 //      .vtt beside it; an unknown captions choice is refused
 // Counterfactual: on 1.92.1 create_sequence refuses `kind: caption` ("track kind ...: camera, clip, audio, event or property").
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-video-desk-77.test.cjs
@@ -125,15 +125,15 @@ h.run(async () => {
 			{ kind: 'title', items: [{ t: 0, dur: 2, text: 'Teaser', preset: 'title' }] }
 		] }));
 		h.check(!subs.error, '6. premise: a 2 s cut with a title and one cue: ' + short(subs.error ?? subs.created));
-		const vArgs = { video: { sequence: 'Subs', format: 'webm', fps: 12, captions: 'file' } };
-		let v = json(await call(B.client, 'take_photo', vArgs));
+		const vArgs = { mode: 'photo', video: { sequence: 'Subs', format: 'webm', fps: 12, captions: 'file' } };
+		let v = json(await call(B.client, 'screenshot', vArgs));
 		for (let i = 0; i < 6 && v.filming; i++) {
 			console.log('   still filming: ' + short(v.filming));
-			v = json(await call(B.client, 'take_photo', vArgs));
+			v = json(await call(B.client, 'screenshot', vArgs));
 		}
 		h.check(!v.error && v.video?.frames === 24 && v.video.written === 24, '6. frame count exact: 2 s at 12 fps = 24 frames written: ' + short(v.video ?? v));
 		h.check(v.captionsFile?.cues === 1 && /\.vtt$/.test(v.captionsFile.name), '6. a .vtt captions file is written beside the video: ' + short(v.captionsFile ?? v));
-		const bad6 = json(await call(B.client, 'take_photo', { video: { sequence: 'Subs', captions: 'sometimes' } }));
+		const bad6 = json(await call(B.client, 'screenshot', { mode: 'photo', video: { sequence: 'Subs', captions: 'sometimes' } }));
 		h.check(/burn, file/.test(String(bad6?.error ?? '')), '6. an unknown captions choice is refused with the choices: ' + short(bad6));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);

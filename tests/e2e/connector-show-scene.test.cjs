@@ -59,16 +59,16 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.explorerClose?.set?.(true); for (const k of ['panel', 'camera', 'code']) s.safeStorage.removeItem('show:allow:' + k); s.safeStorage.removeItem('show:grants'); });
 	await h.eventually(() => where('explorer'), (w) => w === null, 'Explorer closed to start', 5000);
-	const p1 = await call('show', { action: 'panel', name: 'Explorer' });
+	const p1 = await call('show', { action: 'panel', panel: { name: 'Explorer' } });
 	// 107-ui-state: the first question covers every kind not answered yet (+ Only this)
 	h.check(p1?.result?.needsConfirm === true && /Always \/ This time \/ (Only this \/ )?No/.test(p1.result.note ?? ''), `the first panel call asks (${short(p1)})`);
 	h.check((await where('explorer')) === null, 'nothing opened while it asks');
 	await press('This time');
-	const p1b = await call('show', { action: 'panel', name: 'Explorer', confirmId: p1?.result?.confirmId, wait: 10 });
+	const p1b = await call('show', { action: 'panel', panel: { name: 'Explorer' }, confirmId: p1?.result?.confirmId, wait: 10 });
 	h.check(p1b?.result?.panel === 'Explorer' && p1b.result.changed === true, `This time: the Explorer opens (${short(p1b)})`);
 	await h.eventually(() => where('explorer'), (w) => w !== null, 'the Explorer is open', 5000);
 	h.check((await toasts()).some((t) => /^Claude opened Explorer\./.test(t)), 'the person sees "Claude opened Explorer." with Back');
-	const p2 = await call('show', { action: 'panel', name: 'Explorer', state: 'close' });
+	const p2 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'close' } });
 	h.check(p2?.result?.state === 'closed', `asked once per kind: the next panel call runs (${short(p2)})`);
 	const bk = await call('show', { action: 'back' });
 	h.check(bk?.result?.back === true, `back undoes the close (${short(bk)})`);
@@ -77,7 +77,7 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	for (const name of ['Settings', 'Sign in', 'Publish', 'Connected apps']) {
-		const r = await call('show', { action: 'panel', name });
+		const r = await call('show', { action: 'panel', panel: { name } });
 		// 2.0 EDIT-07: Publish goes the prepared Publish way; a build without publishing (this one) refuses it in its own words
 		h.check(r?.type === 'error' && r.error?.code === 'refused' && (name === 'Publish' ? /not something show opens|this app has no publishing/ : /not something show opens/).test(r.error?.message ?? ''), `rule 2: "${name}" is refused without asking (${short(r)})`);
 	}
@@ -88,11 +88,11 @@ h.run(async () => {
 	const boxId = made?.result?.created?.[0]?.uuid;
 	h.check(!!boxId, `a box to look at (${short(made)})`);
 	const before = await camPos();
-	const c1 = await asked('show', { action: 'camera', frame: [boxId] }, 'Always');
+	const c1 = await asked('show', { action: 'camera', camera: { frame: [boxId] } }, 'Always');
 	h.check(c1.first?.result?.needsConfirm === true, 'the first camera call asks');
 	h.check(c1.final?.result?.moved === true, `Always: the view frames the box (${short(c1.final)})`);
 	// straight after the first move (any check in between can pass 2 s on a slow slot)
-	const c2 = await call('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] });
+	const c2 = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
 	await page.waitForTimeout(900);
 	const after = await camPos();
 	h.check(before && after && Math.hypot(after[0] - before[0], after[2] - before[2]) > 5, `the camera moved (${before} -> ${after})`);
@@ -100,42 +100,42 @@ h.run(async () => {
 	h.check(c2?.type === 'error' && /one camera move at a time/.test(c2.error?.message ?? ''), `a second move inside 2 s waits (${short(c2)})`);
 	await page.waitForTimeout(2100);
 	await page.evaluate(() => window.__tp.test.v1.isVRMode.set(true));
-	const vr = await call('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] });
+	const vr = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
 	await page.evaluate(() => window.__tp.test.v1.isVRMode.set(false));
 	h.check(vr?.type === 'error' && /VR headset/.test(vr.error?.message ?? ''), `no camera move in a headset (${short(vr)})`);
 	await page.evaluate(() => { const i = document.createElement('input'); i.id = 'show-e2e-typing'; i.type = 'text'; document.body.appendChild(i); i.focus(); });
 	await page.keyboard.type('ab');
-	const typing = await call('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] });
+	const typing = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
 	await page.evaluate(() => document.getElementById('show-e2e-typing')?.remove());
 	h.check(typing?.type === 'error' && /typing/.test(typing.error?.message ?? ''), `refused while the person types (${short(typing)})`);
 	await page.waitForTimeout(3100);
-	const c3 = await call('show', { action: 'camera', position: [6, 4, 6], target: [0, 0, 0] });
+	const c3 = await call('show', { action: 'camera', camera: { position: [6, 4, 6], target: [0, 0, 0] } });
 	h.check(c3?.result?.moved === true, `counterfactual: with nobody typing and 2 s passed, the same move runs (${short(c3)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	await reset();
 	await call('files', { action: 'create', path: 'Scripts/door.js', text: 'let a = 1;\nfunction open() {\n  door.open();\n}' });
-	const k1 = await asked('show', { action: 'code', path: 'Scripts/door.js', line: 2, to: 3 }, 'This time');
+	const k1 = await asked('show', { action: 'code', code: { path: 'Scripts/door.js', line: 2, to: 3 } }, 'This time');
 	h.check(k1.final?.result?.opened === 'door.js' && k1.final.result.line === 2, `code: door.js opens at line 2 (${short(k1.final)})`);
 	h.check(JSON.stringify(k1.final?.result?.selected) === JSON.stringify({ from: [2, 0], to: [3, 14] }), `lines 2..3 are selected (${JSON.stringify(k1.final?.result?.selected)})`);
 	const rev = await page.evaluate(() => { let r; window.__tp.test.v1.codeWorkspace.codeRevealLine.subscribe((v) => (r = v))(); return r; });
 	h.check(rev?.line === 2 && rev?.select?.to?.[0] === 3, `the editor got the range (${JSON.stringify(rev)})`);
-	const k2 = await call('show', { action: 'code', path: 'door.js', find: 'door.open' });
+	const k2 = await call('show', { action: 'code', code: { path: 'door.js', find: 'door.open' } });
 	h.check(JSON.stringify(k2?.result?.selected) === JSON.stringify({ from: [3, 2], to: [3, 11] }), `find selects the match (${short(k2)})`);
-	const k3 = await call('show', { action: 'code', path: 'door.js', text: 'x' });
+	const k3 = await call('show', { action: 'code', code: { path: 'door.js', text: 'x' } });
 	h.check(k3?.type === 'result' && !k3.result?.written, `show has no way to write text (an extra argument does nothing) (${short(k3)})`);
 	const focused = await page.evaluate(() => !!document.activeElement?.closest?.('.cm-editor'));
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
-	const k4 = await call('show', { action: 'panel', name: 'Explorer', state: 'open' });
+	const k4 = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 	h.check(k4?.type === 'result' && !k4.result?.needsConfirm, `an editor show opened is not typing: the next show runs (focused ${focused}, ${short(k4)})`);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('camera', false, 'Claude'));
-	const no = await asked('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] }, 'No');
+	const no = await asked('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } }, 'No');
 	h.check(no.final?.result?.cancelled === true, `No: nothing moves (${short(no.final)})`);
-	const no2 = await call('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] });
+	const no2 = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
 	h.check(no2?.type === 'error' && /said no/.test(no2.error?.message ?? ''), `after No it is refused without asking again (${short(no2)})`);
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
@@ -144,14 +144,14 @@ h.run(async () => {
 	// PC slot, longer than the refill, so a relay-driven burst never empties the bucket (connector-show-pace-113 does
 	// the rest of the pace rows through the relay). Even in the tab one select took ~4-6.5 s there (chain5, 4 Dec), so the
 	// bucket's clock is FROZEN for the burst (showToolClockForTest): the 9th call is paced whatever the page's speed.
-	await call('show', { action: 'panel', name: 'Objects', state: 'open' });
+	await call('show', { action: 'panel', panel: { name: 'Objects', state: 'open' } });
 	await reset();
 	const burst = await page.evaluate(async () => {
 		const st = window.__tp.test.v1.showTool;
 		st.showToolClockForTest(Date.now());
 		const out = [];
-		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
-		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
+		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude' }));
+		const close = await st.showTool({ action: 'panel', panel: { name: 'Objects', state: 'close' } }, { by: 'Claude' });
 		st.showToolClockForTest(null);
 		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), close: { error: close.error ?? null, state: close.state } };
 	});

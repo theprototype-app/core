@@ -1,5 +1,5 @@
 // Roadmap 114 (lane 114-allow-all) — "ALLOW EVERYTHING": ONE QUESTION FOR THE ASK-ONCE ROWS AND SHOW'S KINDS.
-// A LEAF (svelte/store, safeStorage, prefsCore): showTool asks it (show {action: "preference", name: "all"}), the card
+// A LEAF (svelte/store, safeStorage, prefsCore): showTool asks it (show {action: "preference", preference: {name: "all"}}), the card
 // on the person's screen (AllowAllCard.svelte) renders it, Settings ▸ Privacy lists the grant with Revoke.
 //
 // Behind the flag `ai-allow-all` (off by default): off = "all" is no preference and nothing here is asked or read.

@@ -205,7 +205,7 @@ function saidNo(kind, by, row, owner) {
 }
 
 /** 114: what the preference list says of the one question while the flag is on */
-const ALL_LIST_NOTE = ' One question for the ask-once rows plus panels, the view and code: show {"action": "preference", "name": "all"}.';
+const ALL_LIST_NOTE = ' One question for the ask-once rows plus panels, the view and code: show {"action": "preference", "preference": {"name": "all"}}.';
 
 /** 114: this page's "allow everything" questions, confirmId -> who asked (a re-call without the name still reads its own)
  * @type {Map<string, {by: string, owner: string}>} */
@@ -945,8 +945,63 @@ async function codeAction(args, by) {
 export async function showTool(args, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	acting = by;
+	// 2.0 AGEN-04: the listed shape is {action, <action>: {its fields}}; the handlers below read one flat object
+	const flat = showArgs(args);
+	if ('error' in flat) return paceFields(fail(flat.error, { refused: true }), paceNow(by));
 	// 113 row 3: EVERY answer carries the pace (remaining, retryAfterMs, pace), refusals and questions too
-	return paceFields(await showToolInner(args && typeof args === 'object' ? args : {}, ctx, by), paceNow(by));
+	return paceFields(await showToolInner(flat.args, ctx, by), paceNow(by));
+}
+
+/**
+ * The app's own callers (the timeline's show), which already hold one action's fields flat.
+ * @param {any} flat @param {{by?: string, owner?: string}} [ctx]
+ */
+export async function showFlat(flat, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	acting = by;
+	return paceFields(await showToolInner(flat && typeof flat === 'object' ? flat : {}, ctx, by), paceNow(by));
+}
+
+/** the fields a show call carries beside its action's own object */
+const SHOW_TOP = ['action', 'confirmId', 'wait'];
+/** actions whose value is not an object: steps is the list itself, pace the word itself */
+const SHOW_PLAIN = { steps: 'a list of actions', pace: 'calm, normal or tour' };
+
+/**
+ * 2.0 AGEN-04: one show call as it is listed, {action: "camera", camera: {...}, confirmId?, wait?}, read into the one
+ * flat object the handlers take. A field written beside the action (the 1.x shape) is refused and the answer shows
+ * where it goes; nothing is guessed.
+ * @param {any} args @param {boolean} [step] a step of `steps` (no confirmId of its own)
+ * @returns {{args: any} | {error: string}}
+ */
+export function showArgs(args, step = false) {
+	if (!args || typeof args !== 'object' || Array.isArray(args)) return { args: {} };
+	const action = typeof args.action === 'string' ? args.action : '';
+	if (!action) return { args: { ...args } }; // the handler's own answer lists the actions
+	const stray = Object.keys(args).filter((k) => k !== action && !SHOW_TOP.includes(k));
+	const shape = '{"action": "' + action + '", "' + action + '": ' + (action === 'steps' ? '[…]' : action === 'pace' ? '"calm"' : '{…}') + '}';
+	if (stray.length) return { error: 'show ' + action + ' takes its fields inside its own object: ' + shape + '. Move ' + stray.join(', ') + ' into "' + action + '"' };
+	const own = args[action];
+	const top = step ? {} : { ...(args.confirmId !== undefined ? { confirmId: args.confirmId } : {}), ...(args.wait !== undefined ? { wait: args.wait } : {}) };
+	if (action in SHOW_PLAIN) {
+		if (action === 'steps') {
+			if (own === undefined) return { args: { action, ...top } };
+			if (!Array.isArray(own)) return { error: 'show steps takes the list itself: ' + shape };
+			/** @type {any[]} */ const steps = [];
+			for (let i = 0; i < own.length; i++) {
+				const one = showArgs(own[i], true);
+				if ('error' in one) return { error: 'step ' + (i + 1) + ': ' + one.error };
+				steps.push(own[i] && typeof own[i] === 'object' && !Array.isArray(own[i]) ? one.args : own[i]);
+			}
+			return { args: { action, steps, ...top } };
+		}
+		if (own !== undefined && typeof own !== 'string') return { error: 'show pace takes the word itself: ' + shape };
+		return { args: { action, ...(own !== undefined ? { pace: own } : {}), ...top } };
+	}
+	if (own === undefined || own === null) return { args: { action, ...top } };
+	if (typeof own !== 'object' || Array.isArray(own)) return { error: 'show ' + action + ' takes an object of its fields: ' + shape };
+	const { action: _a, confirmId: _c, wait: _w, ...fields } = own;
+	return { args: { ...fields, action, ...top } };
 }
 
 /**
@@ -1049,7 +1104,10 @@ async function showToolInner(a, ctx, by) {
 	// 107-panels: the panel list only reads — no question, no pacing
 	if (raw === 'panels') {
 		const { readPanels } = await import('./panels.js');
-		return readPanels();
+		// 2.0 AGEN-16: the one read of the person's screen. `screen` is what ui_state answered (selection, Inspector, Flow
+		// editor, Edit Mesh pick, camera, device, Quality, permissions, open dialogs); the panels are this answer's own list
+		const [panels, screen] = await Promise.all([readPanels(), import('./uiStateTool.js').then((m) => m.uiState({ panels: false })).catch(() => null)]);
+		return screen ? { ...panels, screen } : panels;
 	}
 	// 107b L1: the saved layouts only read too
 	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();
@@ -1415,7 +1473,7 @@ const allCovers = () => ({
 });
 
 /**
- * show {action: "preference", name: "all"} (flag ai-allow-all): THE ONE QUESTION, on a card of its own on the person's
+ * show {action: "preference", preference: {name: "all"}} (flag ai-allow-all): THE ONE QUESTION, on a card of its own on the person's
  * screen (never a toast: toasts can be hidden), with Q1's words (allowAll.ALLOW_ALL_WORDS). This session / Always (a
  * named app only) / No. Only the person's press writes the grant; after a No this app is not asked again this page.
  * Already held: says so, asks nothing. @param {any} a @param {string} by @param {{owner?: string}} ctx

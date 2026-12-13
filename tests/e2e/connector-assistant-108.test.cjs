@@ -43,7 +43,7 @@ function scripted(body) {
 	if (word === 'TWO-A') return done === 0 ? toolSse('create_objects', box('A1')) : done === 1 ? toolSse('create_objects', box('A2')) : textSse('A done');
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
 	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit; this suite starts 5 runs, and a 7th ask would be paced)
-	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', name: 'Settings' }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
+	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', panel: { name: 'Settings' } }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
 	// 6: ChatGPT's hand-over tries Play (held after the first tool result)
 	if (word === 'PLAY6') return done === 0 ? toolSse('play_mode', { do: 'start' }) : textSse('Asked to start Play.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
@@ -190,7 +190,7 @@ h.run(async () => {
 	h.check(kindOf(innerPlay) !== 'ran' && kindOf(innerPlay).split(':')[0] === directKind.split(':')[0], `start Play: the Assistant is answered the way the app is: ${kindOf(innerPlay)} / ${directKind}`);
 	h.check(!innerPlay?.needsConfirm || askedTool === 'play_mode', `a question it raised is the app's own play question (${askedTool})`);
 	h.check((await locked()) !== true, 'Play did not start');
-	const directSet = await call('show', { action: 'panel', name: 'Settings' });
+	const directSet = await call('show', { action: 'panel', panel: { name: 'Settings' } });
 	h.check(/not something show opens/.test(String(innerSettings?.error ?? '')) && /not something show opens/.test(err(directSet) || JSON.stringify(directSet)), `a refused surface is refused there, as for the app (${short(innerSettings)})`);
 	h.check(/cannot start a hand-over/.test(String(innerLoop?.error ?? '')), `a hand-over cannot start a hand-over (${short(innerLoop)})`);
 	h.check(seen.slice(seenBefore).every((b) => !/not the person\):\nagain/.test(String(b?.messages?.find((m) => m.role === 'user')?.content ?? ''))), 'no second run was started');
@@ -317,7 +317,7 @@ h.run(async () => {
 	h.check(!!playCard && (await locked()) !== true, `ChatGPT's run is ASKED for Play although Claude holds Always for it, and Play did not start (${short(playCard)})`);
 	h.check(/ChatGPT/.test(playToast) && !/Claude/.test(playToast), `the play question names ChatGPT (${short(playToast)})`);
 	// app B (Claude) during app A's (ChatGPT's) run: its read runs as itself, its edit waits for the run
-	const bRead = await callAs('g_1', 'ui_state', {});
+	const bRead = await callAs('g_1', 'show', { action: 'panels' });
 	h.check(!bRead?.error && !!bRead?.result, `Claude's read runs during ChatGPT's run (${short(bRead?.error ?? 'ok')})`);
 	const bEdit = await callAs('g_1', 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'ClaudeBox' }] });
 	h.check(bEdit?.error?.code === 'busy' && !(await names()).includes('ClaudeBox'), `Claude's edit during ChatGPT's run is refused busy (${short(bEdit?.error)})`);

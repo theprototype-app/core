@@ -38,14 +38,15 @@
   beside it, an image placed as a card (`filter: "nearest"`, `frame`, `facing`).
   Recipe: generate pixel art with Pixling and Claude Code (in the agent guide).
 - A person's tool panels in their own tab: `show {action: "panels"}` lists open
-  ones under `custom`; `show {action: "panel", name: "<title>"}` focuses or
+  ones under `custom`; `show {action: "panel", panel: {name: "<title>"}}` focuses or
   closes one, with `set: {controlId: value}` / `press: "<button id>"`.
-- Agent panels (contract 1.21): `open_panel {spec}` puts a small tool window in
+- Agent panels (contract 1.21): `panels {action: "open", spec}` puts a small tool
+  window in
   front of the person you work for — spec `{v: 1, title, controls | sections |
   tabs}`, controls slider / number / select / toggle / colour / text / textarea /
   button / image (data: URL) / files / progress / status / table. Their changes
   and presses arrive through `wait_for_message` as `{kind: "panel", event:
-  change | press | …, control, value, values}`; answer with `update_panel` and
+  change | press | …, control, value, values}`; answer with `panels {action: "update"}` and
   tool calls. Owner only until they Share with editors; viewers never get one;
   no password fields, no links, at most 6 per person. Full spec in the agent guide.
 - A plain link waits for the host's Approve; an invite link (`&invite=…`) joins
@@ -67,7 +68,7 @@
 Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
 
 <!-- catalog:names -->
-`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
 <!-- /catalog -->
 
 ## Key concepts
@@ -214,7 +215,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
 | `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `pivot_group`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form` |
 | `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `unwrap`, `uv`, `uv_islands`, `uv_transform`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
-| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
+| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
 | `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
 | `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
 | `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
@@ -236,10 +237,7 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `import_file` | Import a file |  |
 | `install_modules` | Install modules |  |
 | `pending_offers` | List questions the app is asking |  |
-| `open_panel` | Open panel |  |
-| `update_panel` | Update panel |  |
-| `close_panel` | Close panel |  |
-| `list_panels` | List panels |  |
+| `panels` | Panels |  |
 | `accept_offer` | Answer a question the app asks |  |
 | `what_can_you_do` | What can you do here |  |
 | `save_scene` | Save the scene |  |
@@ -308,8 +306,8 @@ second window onto the same conversation: what you type there shows in the app "
   (`knight_walk.png` + `knight_walk.pixling.json`); an image is also placed as a card in the scene
   (`filter: "nearest"` for pixel art, `frame` for one frame of a sheet, `facing` to face the viewer).
   Viewers' agents are refused. Works the same in `repl`.
-- **Panels** (app 1.2 contract): `open_panel` gives the person you work for a small tool window
-  (sliders, selects, buttons, an image preview), and `update_panel` changes it (a new preview, a
+- **Panels** (app 1.2 contract): `panels {action: "open"}` gives the person you work for a small tool window
+  (sliders, selects, buttons, an image preview), and `panels {action: "update"}` changes it (a new preview, a
   status line). Their changes and presses come back through `wait_for_message` as messages of kind
   `panel` (`event: change | press | …`, `control`, `value`, `values`), with a note saying what they
   are; answer with tool calls. The header says "Panel by <name> on <machine>" (`--machine`). In
@@ -669,12 +667,12 @@ change and press is a **message to the agent**, and every effect is the agent's 
 
 **Tools** (contract 1.21, listed by `tools()` and the bridge):
 
-| tool | what it does |
+| `panels` action | what it does |
 |---|---|
-| `open_panel` | `{spec, owner?, values?}` → `{panelId, owner, values, controls}`. `owner` = a peer id; default: the person whose message you are working on, else the host |
-| `update_panel` | `{panelId, values?, controls?, title?}` — `controls` maps a control id to the fields to change (`src` of an image, `text`/`tone` of a status, `value`, `options`, `label`, `disabled`…). Every copy redraws |
-| `close_panel` | `{panelId}` — closes it for everyone holding a copy |
-| `list_panels` | your open panels (id, title, owner, shared, values, control ids) and your declared tools |
+| `open` | `{spec, owner?, values?}` → `{panelId, owner, values, controls}`. `owner` = a peer id; default: the person whose message you are working on, else the host |
+| `update` | `{panelId, values?, controls?, title?}` — `controls` maps a control id to the fields to change (`src` of an image, `text`/`tone` of a status, `value`, `options`, `label`, `disabled`…). Every copy redraws |
+| `close` | `{panelId}` — closes it for everyone holding a copy |
+| `list` | your open panels (id, title, owner, shared, values, control ids) and your declared tools |
 
 **Events** arrive through `wait_for_message` (`tpAgent.nextMessage` in the page), in the same queue
 as chat, as `{kind: "panel", event, panelId, title, control?, label?, value?, values, from, name,
@@ -706,7 +704,7 @@ needed. An MCP client that is not waiting gets a `notifications/message` when ev
 A Pixling panel:
 
 ```json
-{ "name": "open_panel", "arguments": { "spec": {
+{ "name": "panels", "arguments": { "action": "open", "spec": {
     "v": 1, "title": "Pixling", "icon": "image", "toolId": "pixling",
     "sections": [{ "title": "Sprite", "controls": [
       { "type": "select", "id": "clip", "label": "Clip", "options": ["walk", "idle"], "value": "walk" },
@@ -717,9 +715,9 @@ A Pixling panel:
 ```
 
 then the loop: `wait_for_message` → `{kind: "panel", event: "change", control: "scale", value: 3}` →
-render on your machine → `update_panel {panelId, controls: {preview: {src: "data:image/png;base64,…"}}}`
+render on your machine → `panels {action: "update", panelId, controls: {preview: {src: "data:image/png;base64,…"}}}`
 → `wait_for_message` → `{event: "press", control: "render", values}` → `import_file {path,
-spec_path}` → `update_panel {controls: {status: {text: "Rendered", tone: "ok"}}}`.
+spec_path}` → `panels {action: "update", panelId, controls: {status: {text: "Rendered", tone: "ok"}}}`.
 
 **Who sees it.** A panel belongs to its OWNER. The header says whose it is ("Panel by Claude on
 my-laptop" — the bridge names the machine). Only the owner holds a copy until they press **Share with
@@ -741,7 +739,7 @@ panels per person: a page shows 6 and refuses a 7th (you hear `closed` with `rea
 
 **The person's own AI sees them too.** In the person's tab (the connector, the in-app assistant) an open
 tool panel is a row of `show {action: "panels"}` under `custom` (title, who made it, whether this person can use
-it, its controls and values). `show {action: "panel", name: "<its title>"}` brings it forward or closes it, and
+it, its controls and values). `show {action: "panel", panel: {name: "<its title>"}}` brings it forward or closes it, and
 `set: {controlId: value}` / `press: "<button id>"` do what the person's hand does: the agent hears a change or a
 press from that person. The app's own panel names win a clash; a tool panel does not dock, move or collapse.
 The four tools above are the agent page's own: the connector does not list them.

@@ -82,16 +82,16 @@ h.run(async () => {
 		});
 
 	// 1. the check reads
-	const c1 = await call('show', { action: 'publish', state: 'check' });
+	const c1 = await call('show', { action: 'publish', publish: { state: 'check' } });
 	h.check(Array.isArray(res(c1).check?.problems) && res(c1).check?.target === 'publish' && /cannot do either/.test(res(c1).note ?? ''), '1 show publish check answers the check rows (' + short(c1) + ')');
 	h.check(await stores().then((s) => s.open === false && s.draft === null), '1 the check opens nothing and fills nothing');
-	const c1r = await call('show', { action: 'publish', state: 'check' }, 'read');
+	const c1r = await call('show', { action: 'publish', publish: { state: 'check' } }, 'read');
 	h.check(Array.isArray(res(c1r).check?.problems), '1 a read-scoped link may read the check (' + short(c1r) + ')');
 
 	// 2. the fill
-	const f0 = await call('show', { action: 'publish', title: 'x' }, 'read');
+	const f0 = await call('show', { action: 'publish', publish: { title: 'x' } }, 'read');
 	h.check(!!err(f0) && (await stores()).draft === null, '2 a read-scoped link may not fill the form (' + short(f0) + ')');
-	const fill1 = { action: 'publish', title: 'Marble run', summary: 'Roll the marble to the cup.', tags: ['Physics', 'marble'], visibility: 'unlisted', license: 'CC0-1.0' };
+	const fill1 = { action: 'publish', publish: { title: 'Marble run', summary: 'Roll the marble to the cup.', tags: ['Physics', 'marble'], visibility: 'unlisted', license: 'CC0-1.0' } };
 	const ask1 = await call('show', fill1);
 	const s1a = await stores();
 	h.check(res(ask1).needsConfirm === true && ['Always', 'This time', 'No'].every((c) => (res(ask1).choices ?? []).includes(c)) && /open and close your panels/.test(res(ask1).summary ?? ''), '2 FIRST USE ASKS: the fill rides the panel kind\'s Always / This time / No (' + short(ask1) + ')');
@@ -109,10 +109,10 @@ h.run(async () => {
 		const r = await call(name, { scene: 'abc' });
 		h.check(!!err(r) && !res(r).ok, '3 tool "' + name + '" does not exist (' + short(r) + ')');
 	}
-	const p3 = await call('show', { action: 'panel', name: 'Publish' });
+	const p3 = await call('show', { action: 'panel', panel: { name: 'Publish' } });
 	// 2.0 EDIT-07: Publish / Export is a prepare-only window by its panel name: the same prepared form, nothing pressed
 	h.check(!err(p3) && res(p3).prepareOnly === true && (await stores()).presses === 0, '3 show panel "Publish" is prepare-only: the form is the person\'s, nothing was pressed (' + short(p3) + ')');
-	const u3 = await call('show', { action: 'publish', unpublish: true, publish: true });
+	const u3 = await call('show', { action: 'publish', publish: { unpublish: true, publish: true } });
 	h.check(short(res(u3).ignored) === '["publish","unpublish"]' && (await stores()).presses === 0, '3 publish / unpublish fields are ignored, never acted on (' + short(u3) + ')');
 
 	// 4. back
@@ -126,7 +126,7 @@ h.run(async () => {
 	// The relay round trip can take longer than the 1.5 s hold under headless load (9 s seen), so the rows read the
 	// hold the fill set (draft.at + 1500, the link the unit rows also pin) and then re-arm the same store for the
 	// press rows: what is proven is the guard a fresh fill arms, not the relay's speed
-	await call('show', { action: 'publish', title: 'Hold test' });
+	await call('show', { action: 'publish', publish: { title: 'Hold test' } });
 	await page.locator('#tp-publish-go').waitFor({ state: 'visible', timeout: 10000 });
 	await page.waitForTimeout(50);
 	const f5 = await page.evaluate(() => {

@@ -38,7 +38,7 @@ import { peers } from '../stores/appStore';
 import { lockedObjects } from '../stores/sceneStore';
 import { myLockRows } from './lockHeld'; // 80a K3
 import { currentLevel } from './levels';
-import { setPrivateSceneProbe } from './privateHold.js';
+import { setPrivateSceneProbe, privateOpenInFlight } from './privateHold.js';
 // R22 round 36 (rooms): WHOSE world the unnamed room IS. A store-only leaf (the
 // `peerApproval` precedent), so importing it closes no cycle — and it is the one fact
 // the resolver below cannot derive from the rows themselves.
@@ -410,7 +410,14 @@ export function isPeerPrivate(peerId) {
  * @param {string} peerId @returns {boolean}
  */
 export function privacySplit(peerId) {
-	return amPrivate() || isPeerPrivate(peerId);
+	return holdsPrivate() || isPeerPrivate(peerId);
+}
+
+/** private, or opening a scene privately right now (its content is loading, its record not yet written): what the
+ * content gates ask. `amPrivate` stays the record's own answer, which is what our row in the session says.
+ * @returns {boolean} */
+export function holdsPrivate() {
+	return amPrivate() || privateOpenInFlight();
 }
 
 /** @param {string} peerId @returns {string} '' when we have not heard from them */

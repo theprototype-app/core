@@ -15,9 +15,24 @@ let probe = () => null;
 export function setPrivateSceneProbe(fn) {
 	probe = fn;
 }
+/** A private open in flight: from the moment its load starts until its record says private (or the
+ * load stops), so a request that arrives in between is treated as it will be a moment later.
+ * @type {Set<{scene: string}>} */
+const opening = new Set();
+/** @param {any} scene the name it will have @returns {() => void} call when the open is over, either way */
+export function beginPrivateOpen(scene) {
+	const mark = { scene: String(scene ?? '') };
+	opening.add(mark);
+	return () => void opening.delete(mark);
+}
+/** @returns {boolean} */
+export function privateOpenInFlight() {
+	return opening.size > 0;
+}
 /** @returns {string | null} */
 export function privateSceneNow() {
 	try {
+		for (const mark of opening) return mark.scene;
 		return probe();
 	} catch {
 		return null;

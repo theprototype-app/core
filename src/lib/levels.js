@@ -106,6 +106,7 @@ import { myKind } from './inviteStore';
 import { isLocked } from '../stores/sceneStore';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
+import { beginPrivateOpen } from './privateHold.js'; // a leaf
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
 /** 21-G1: the name of the conventional scenes folder. It is freely renamable and
@@ -1232,6 +1233,8 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 	// replaced by this one when its awaits come back
 	const job = claimLoad(name || 'scene');
 	let adopted = false;
+	/** @type {(() => void) | null} */
+	let endPrivateOpen = null;
 	try {
 		// 21-G2 fork 9: the departing scene's edits are PUBLISHED before the world is
 		// replaced (writer-only, signature-gated — see publishCurrentIfChanged)
@@ -1270,6 +1273,8 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			extra = fresh ? null : (travelCarry?.capture() ?? null);
 		} catch {}
 		adopted = true;
+		// a private open holds from before its content loads, so no request in between is answered with it
+		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name);
 		if (!(await applySession(payload, { backup: false, replicate: false, game: fresh, workspace: false, job }))) return false;
 		// 93 LP4: a game with a keep list carries only what the list names
 		try {
@@ -1360,6 +1365,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		return true;
 	} finally {
 		inFlight.delete(key);
+		endPrivateOpen?.();
 		// a hop that stopped before its apply (no item, unreadable, declined, superseded)
 		if (!adopted) endLoad(job);
 	}

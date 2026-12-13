@@ -690,7 +690,6 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
-		['show: id in point', 'top = a Library file\'s id (reveal, preview, code); in point = a control id from inspect {action: "tree"}'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
 		['set_pivot: at in updates', 'top = the pivot GROUP\'s point (group: true; also "center" / "bottom" / "top" of the objects together); in updates = that one object\'s own point'],
 		['set_pivot: local in updates', 'top = the group\'s point in the space of the objects\' parent; in updates = in that object\'s own space'],

@@ -70,7 +70,7 @@ export default [
 			}
 		},
 		standalone: true,
-		lean: ['action', 'panel.section', 'layout.state', 'select.mode', 'flow.object', 'reveal.path', 'code.line', 'publish.title', 'publish.summary', 'publish.tags', 'publish.bundle', 'panel.set', 'panel.press', 'arrange.moves', 'panel.filter', 'guide_marks.marks', 'guide_marks.clear_after_s', 'guide_marks.current', 'code.id', 'code.to', 'code.select', 'code.node', 'code.focus', 'reveal.id', 'reveal.open', 'reveal.select', 'preview.id', 'preview.state', 'flow.select', 'flow.node', 'panel.to', 'panel.pane', 'layout.name', 'view.name', 'view.state', 'camera.select', 'camera.target', 'camera.note', 'dialog.path', 'dialog.choice', 'publish.state', 'say', 'point', 'assistant'],
+		lean: ['action', 'panel.section', 'layout.state', 'select.mode', 'flow.object', 'reveal.path', 'code.line', 'publish.title', 'publish.summary', 'publish.tags', 'publish.bundle', 'panel.set', 'panel.press', 'arrange.moves', 'panel.filter', 'guide_marks.marks', 'guide_marks.clear_after_s', 'guide_marks.current', 'code.id', 'code.to', 'code.select', 'code.node', 'code.focus', 'reveal.id', 'reveal.open', 'reveal.select', 'preview.id', 'preview.state', 'flow.select', 'flow.node', 'panel.to', 'panel.pane', 'layout.name', 'view.name', 'view.state', 'camera.select', 'camera.target', 'camera.note', 'dialog.path', 'dialog.choice', 'publish.state', 'say', 'point', 'assistant', 'camera.through', 'camera.savedView', 'camera.frame', 'camera.position', 'preference.value', 'code.find', 'preview.path', 'code.object'],
 		parameters: {
 			type: 'object',
 			properties: {

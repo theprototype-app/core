@@ -76,8 +76,8 @@
 		"brief": "0076dab1a553"
 	},
 	"show": {
-		"description": "0f0b42185a3e",
-		"brief": "146fcdabc2b6"
+		"description": "665ccf841326",
+		"brief": "2600613800d9"
 	},
 	"create_lathe": {
 		"description": "a19469480583",
@@ -94,10 +94,6 @@
 	"create_mesh": {
 		"description": "e7b01b000066",
 		"brief": "2c8448bef60c"
-	},
-	"import_shape": {
-		"description": "457e1c87a4be",
-		"brief": "7ad954623338"
 	},
 	"create_path": {
 		"description": "8df056627ad6",
@@ -255,14 +251,6 @@
 		"description": "aa3799062e2d",
 		"brief": "ac73fca9ed4f"
 	},
-	"play_mode": {
-		"description": "15d72bb596f0",
-		"brief": "971aba438c30"
-	},
-	"press_game": {
-		"description": "cf21bf9e845b",
-		"brief": "e85a0f4a8a18"
-	},
 	"perf_recording": {
 		"description": "befa52d26c28",
 		"brief": "ea8a4df9b52f"
@@ -271,13 +259,17 @@
 		"description": "13ed8c9a76c3",
 		"brief": "477df8699c4b"
 	},
-	"point_at": {
-		"description": "ea214ae4a3f2",
-		"brief": "4e59bce59717"
+	"play_mode": {
+		"description": "15d72bb596f0",
+		"brief": "971aba438c30"
 	},
-	"chat_say": {
-		"description": "21f1b5608128",
-		"brief": "5862a4e266af"
+	"press_game": {
+		"description": "cf21bf9e845b",
+		"brief": "e85a0f4a8a18"
+	},
+	"import_asset": {
+		"description": "15a94fec3c30",
+		"brief": "7ad954623338"
 	},
 	"edit_reference": {
 		"description": "2eac658e07f4",
@@ -334,9 +326,5 @@
 	"show_timeline": {
 		"description": "f52c0c5e3845",
 		"brief": "6ee0c682af4f"
-	},
-	"assistant_task": {
-		"description": "cac6cdf5aa3f",
-		"brief": "736032303967"
 	}
 }

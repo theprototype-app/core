@@ -658,7 +658,15 @@ export const LEAN_FIELDS = freeze({
 		"publish.state",
 		"say",
 		"point",
-		"assistant"
+		"assistant",
+		"camera.through",
+		"camera.savedView",
+		"camera.frame",
+		"camera.position",
+		"preference.value",
+		"code.find",
+		"preview.path",
+		"code.object"
 	]
 });
 /** @type {Record<string, string>} */

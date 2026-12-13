@@ -17911,24 +17911,18 @@
 							"description": "move their editor view",
 							"properties": {
 								"frame": {
-									"type": "array",
-									"description": "object uuids to frame together"
+									"type": "array"
 								},
 								"select": {},
 								"position": {
-									"type": "array",
-									"description": "where the view goes [x, y, z] (with target)"
+									"type": "array"
 								},
 								"target": {
 									"type": "array"
 								},
-								"through": {
-									"description": "a scene camera's uuid to look through"
-								},
+								"through": {},
 								"note": {},
-								"savedView": {
-									"description": "a saved view, or \"start\""
-								},
+								"savedView": {},
 								"move": {
 									"type": "object",
 									"description": "{closer, turn, tilt, orbit, pan}"
@@ -17943,14 +17937,10 @@
 								},
 								"id": {},
 								"node": {},
-								"object": {
-									"description": "an object uuid: its first Script or Behaviour node"
-								},
+								"object": {},
 								"line": {},
 								"to": {},
-								"find": {
-									"description": "highlight the first match of this text (from line, when given)"
-								},
+								"find": {},
 								"select": {
 									"type": "object"
 								},
@@ -17999,9 +17989,7 @@
 						"preview": {
 							"description": "a Library file in their Preview window",
 							"properties": {
-								"path": {
-									"description": "any file, or a folder \"Sounds/\""
-								},
+								"path": {},
 								"id": {},
 								"state": {
 									"enum": [
@@ -18076,9 +18064,7 @@
 								"name": {
 									"description": "the row, a group or a Settings page name…"
 								},
-								"value": {
-									"description": "the new value"
-								}
+								"value": {}
 							}
 						},
 						"steps": {

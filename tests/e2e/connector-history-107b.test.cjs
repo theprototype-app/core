@@ -120,7 +120,7 @@ h.run(async () => {
 	console.log('\n=== 5. the proof row: Ana changed it since ===');
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'My crate'), uuid);
 	await h.eventually(() => objOf(B, uuid), (o) => o?.name === 'My crate', 'Ana sees "My crate"', 10000);
-	const t0 = Date.now();
+	const t0 = await page.evaluate(() => Date.now()); // the tab's clock: wait_for_edit compares its own, not node's
 	await B.page.evaluate((u) => {
 		const s = window.__tp.test.v1;
 		let g, p;

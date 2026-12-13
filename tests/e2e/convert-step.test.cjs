@@ -8,6 +8,8 @@
 //   5  the two built-in scenes that hold such nodes (jam-room 15, stars-room 55) convert whole
 //   6  two-version check (OLD_APP_URL = the previous release, the compat pass): the older build
 //      opens the file this build saves
+//   7  NODE-06: an OLD-shape save (customnode instances + nodeDefs, fixtures/saves/custom-node-shape.tpscene)
+//      opened here turns its object as the previous release does; this build's save holds only code nodes
 const fs = require('fs');
 const path = require('path');
 const { unzipSync, strFromU8 } = require('fflate');
@@ -174,6 +176,49 @@ h.run(async () => {
 		console.log('   convertedFrom kept by the older build: ' + back.graphs.scene.nodes.filter((n) => IDS.includes(n.id) && n.data.convertedFrom).length + ' of ' + IDS.length);
 		console.log('   nodeLibrary kept by the older build: ' + (back.nodeLibrary ? Object.keys(back.nodeLibrary).length + ' modules' : 'no (it does not know the key)'));
 		h.check(h.pageErrors(O).length === 0, '6. no page errors on the older build: ' + h.pageErrors(O).slice(0, 2).join(' | '));
+	}
+
+	console.log('\n=== 7. NODE-06: an old-shape custom node, here and on the previous release ===');
+	{
+		const oldShape = JSON.parse(strFromU8(unzipSync(fs.readFileSync(path.join(__dirname, '../fixtures/saves/custom-node-shape.tpscene')))['session.json']));
+		oldShape.graphs.scene.nodes.push({ id: 'sel1', type: 'objectselector', position: { x: 480, y: 0 }, data: { type: 'objectselector', selected: '' } });
+		oldShape.graphs.scene.edges.push({ id: 'e-c1-sel1', source: 'c1', target: 'sel1' });
+		// open the file, add a box, point the selector at it, read how fast the custom node turns it (rad/s; t1 = 2 is wired into speed)
+		const drive = async (P, who) => {
+			await P.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p, { backup: false }), oldShape);
+			await h.eventually(() => graphs(P.page), (g) => (g.scene?.nodes?.length ?? 0) === 4, '7. ' + who + ': the file is open (4 nodes)', 30000);
+			return P.page.evaluate(async () => {
+				const t = window.__tp.test.v1;
+				t.commandsHandler.sceneCommand('/create box');
+				await new Promise((r) => setTimeout(r, 1500));
+				const obj = await new Promise((resolve) => t.objectsGroup.subscribe((g) => resolve(g.children[g.children.length - 1]))());
+				t.flowNodes.update((ns) => ns.map((n) => (n.id === 'sel1' ? { ...n, data: { ...n.data, selected: obj.uuid } } : n)));
+				await new Promise((r) => setTimeout(r, 1500));
+				const r1 = obj.rotation.y, t1 = performance.now();
+				await new Promise((r) => setTimeout(r, 2000));
+				const rate = (obj.rotation.y - r1) / ((performance.now() - t1) / 1000);
+				let ns;
+				t.flowNodes.subscribe((v) => (ns = v))();
+				return { rate, types: ns.filter((n) => n.id === 'c1' || n.id === 'c2').map((n) => n.id + ':' + n.type).sort(), rx: obj.rotation.x, rz: obj.rotation.z };
+			});
+		};
+		const N = await h.setupPage(browser, 'N');
+		const head = await drive(N, 'here');
+		h.check(JSON.stringify(head.types) === '["c1:script","c2:script"]', '7. here both custom nodes are code nodes (' + head.types.join(', ') + ')');
+		h.check(Math.abs(head.rate - 2) < 0.3, '7. here the converted node turns the box about y at the wired speed (' + head.rate.toFixed(3) + ' rad/s, want 2)');
+		const saved = await N.page.evaluate(() => JSON.parse(JSON.stringify(window.__tp.test.v1.sessions.buildSessionPayload('custom-shape', { thumbnail: false }))));
+		const cs = saved.graphs.scene.nodes.filter((n) => n.id === 'c1' || n.id === 'c2');
+		h.check(saved.nodeDefs === undefined && cs.length === 2 && cs.every((n) => n.type === 'script' && /controls:/.test(n.data.code ?? '') && n.data.defId === undefined), "7. this build's save holds only the new shape (code nodes with controls, no nodeDefs, no defId)");
+		h.check(saved.graphs.scene.edges.some((e) => e.id === 'e-t1-c1') && saved.graphs.scene.edges.some((e) => e.id === 'e-c1-sel1'), '7. and both wires of the custom node');
+		h.check(h.pageErrors(N).length === 0, '7. no page errors here: ' + h.pageErrors(N).slice(0, 2).join(' | '));
+		if (!OLD_URL) h.sectionNotRun('7: the previous release turns the same box the same way', 'compat', 'CONVERT_OLD_URL / OLD_APP_URL is not set (the previous release, served by the compat pass)');
+		else {
+			const O2 = await h.setupPage(browser, 'O2', { url: OLD_URL });
+			const prev = await drive(O2, 'the previous release');
+			h.check(JSON.stringify(prev.types) === '["c1:customnode","c2:customnode"]', '7. premise: on the previous release they are custom node instances (' + prev.types.join(', ') + ')');
+			h.check(Math.abs(prev.rate - 2) < 0.3, '7. the previous release turns the box at the wired speed (' + prev.rate.toFixed(3) + ' rad/s)');
+			h.check(Math.abs(prev.rate - head.rate) < 0.3, '7. the same motion on both versions (' + head.rate.toFixed(3) + ' here, ' + prev.rate.toFixed(3) + ' there)');
+		}
 	}
 	await h.finish(browser);
 });

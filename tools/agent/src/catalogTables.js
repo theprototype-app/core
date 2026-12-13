@@ -651,16 +651,16 @@ export const LEAN_FIELDS = freeze({
 		"onError"
 	],
 	"show": [
-		"title",
-		"summary",
-		"tags",
-		"bundle",
-		"set",
-		"press",
-		"moves",
-		"filter",
-		"marks",
-		"clear_after_s"
+		"publish.title",
+		"publish.summary",
+		"publish.tags",
+		"publish.bundle",
+		"panel.set",
+		"panel.press",
+		"arrange.moves",
+		"panel.filter",
+		"guide_marks.marks",
+		"guide_marks.clear_after_s"
 	]
 });
 /** @type {Record<string, string>} */

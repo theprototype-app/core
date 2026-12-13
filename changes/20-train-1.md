@@ -1,0 +1,1 @@
+- Opening a game while a guest is already in the session now loads that game's module for the guest too, so its rules run on both sides.

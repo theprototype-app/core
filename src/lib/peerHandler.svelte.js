@@ -32,7 +32,7 @@ import { log } from '$lib/diagnostics';
 import { isRefusal, noteSnapshotAsked } from '$lib/connectionState';
 import { applyJoinRefusal, cancelOutboundRequest } from '$lib/peerApproval';
 // 101 F1/F4: the session protocol number + capabilities, and the per-peer inbound budget (both leaves)
-import { WIRE_PROTO, PROTO_ABSENT, protoOf, protoVerdict, myCaps, capsOf, refuseMessage, isRefuseMessage, noteOlderPeer, clearOlderPeer, staleNotice, olderPeers, resetWireProto, setWireProtoForTest } from '$lib/wireProto';
+import { WIRE_PROTO, protoOf, protoVerdict, myFeatures, setPeerFeatures, dropPeerFeatures, prunePeerFeatures, peerFeaturesForTest, peerHas, refuseMessage, isRefuseMessage, noteOlderPeer, clearOlderPeer, staleNotice, olderPeers, resetWireProto, setWireProtoForTest } from '$lib/wireProto';
 import { createInboundBudget, approxSize } from '$lib/wireBudget';
 import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
@@ -322,10 +322,10 @@ const STREAM_TYPES = wireSet('stream');
 function dialOptions(result, cloud, extra) {
 	/** @type {Record<string, any>} */
 	const metadata = result ? { jr: 1, joinresult: result } : { jr: 1 };
-	// 101 F1: every dial says which session protocol it speaks and what it can do — read by the far
-	// side BEFORE any data flows (an absent `proto` is protocol 1: every build up to 1.65)
+	// every dial says which session protocol it speaks and its optional features: read by the far
+	// side BEFORE any data flows (an absent `proto` is protocol 1: a 1.x build, refused)
 	metadata.proto = WIRE_PROTO;
-	metadata.caps = myCaps({ fc: fastChannelEnabled() });
+	metadata.features = myFeatures({ fc: fastChannelEnabled() });
 	// 101 F1: a refusal dial for a protocol mismatch carries the refuser's own protocol
 	if (extra?.refuse && result) metadata.refuse = extra.refuse;
 	// 29 (rooms access): a cloud plugin's own dial data — a knock's name, a room-code
@@ -1242,12 +1242,9 @@ const APPLY = {
 	},
 	modules(self, conn, data, dispatch) {
 		noteLibraryDigest(conn.peer, data.libraryDigest); // LIB-01: additive; an older peer omits it
-		// 37 R1: `wb` is ADDITIVE — an older peer omits it and keeps getting bare messages
-		if (data.wb === 1) self.wireBatchPeers.add(conn.peer);
-		else self.wireBatchPeers.delete(conn.peer);
-		// 60 Q2: `fc` is ADDITIVE too — they can take a fast channel, so open ours on THIS
+		// the `fc` FEATURE (wireProto.FEATURES): they can take a fast channel, so open ours on THIS
 		// conn and say so down it (`fastchan`), so both ends pick the same RTCPeerConnection
-		if (data.fc === 1 && self.openFastChannel(conn)) conn.send({ type: 'fastchan', v: 1 });
+		if (peerHas(conn.peer, 'fc') && self.openFastChannel(conn)) conn.send({ type: 'fastchan', v: 1 });
 		// 2.0 TEMP-19: a core game module the peer runs loads here first (no false "you do not have it")
 		ensureGameModules(Array.isArray(data.versions) ? data.versions.map((/** @type {any} */ v) => v?.id) : []).then(
 			() => checkModuleVersions(data.versions, conn.peer), // 55 T6: + who, for tpAgent.missingModules
@@ -1351,18 +1348,7 @@ const APPLY = {
 		applyVerts(data.uuid, data.indices, data.position);
 	},
 	meshgeo(self, conn, data, dispatch) {
-		// 64-extrude: a solid's mesh sent for builds WITHOUT vector shapes; we rebuild it from the record
-		// (108 M3: `loftFallback` is the same for sweeps and lofts, sent to builds without the `lf` cap)
-		if (!data.vectorFallback && !data.loftFallback) {
-			// 108 M3: a build without lofts edited a loft's MESH. Its own copy cannot rebuild from the record,
-			// so the record goes here too, on purpose: the object is a plain mesh for everyone from now on
-			const target = /** @type {any} */ (get(objectsGroup)?.getObjectByProperty('uuid', data.uuid));
-			if (isLoftObject(target) && !self.peerCaps.get(conn.peer)?.lf) {
-				delete target.userData.geometryParams;
-				showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
-			}
-			receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges, data.normals);
-		}
+		receivePeerMeshGeo(conn.peer, data, data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined, data.edges, data.normals);
 	},
 	uvpaint(self, conn, data, dispatch) {
 		// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
@@ -1504,9 +1490,6 @@ export class PeerConnection {
 			if (conn?.open) conn.send({ type: 'meshnewer', uuid, rev: rev.n, by: rev.by });
 		};
 		meshRevHooks.heal = (to, uuid) => this.healLockedEdit(to, uuid, false);
-		meshRevHooks.toOld = (msg) => {
-			for (const [id, conn] of Object.entries(this.connections)) if (/** @type {any} */ (conn)?.open && !this.peerCaps.get(id)?.mr) /** @type {any} */ (conn).send(msg);
-		};
 		/** @type {Set<string>} peers whose conn actually opened — so a conn that
 		 * closes without ever opening (a failed connect) doesn't fire a spurious
 		 * 'disconnected' teardown; the error handler already messaged the user */
@@ -1559,10 +1542,6 @@ export class PeerConnection {
 		/** scatter-sync: room broadcasts HELD for a peer whose approval dial-back has not opened
 		 * yet, flushed after its handshake (dialBackQueue.js says why) */
 		this.dialBackQueue = createDialBackQueue();
-		// 37 R1: peers that advertised `wb: 1` (the `modules` handshake) and so understand a
-		// `{type:'batch'}` envelope; everyone else gets the envelope's items one by one
-		/** @type {Set<string>} */
-		this.wireBatchPeers = new Set();
 		/** @type {string[]} wire-info-batch: kinds created inside the open wire batch, for its one note */
 		this.createdKinds = [];
 		/** @type {Map<string, any>} 29 (rooms access): a cloud plugin's dial data per peer we
@@ -1584,8 +1563,6 @@ export class PeerConnection {
 		// messages actually dispatched (what the e2e reads as "0 applied on the refused side")
 		/** @type {Map<string, number>} */
 		this.peerProto = new Map();
-		/** @type {Map<string, Record<string, any>>} */
-		this.peerCaps = new Map();
 		/** @type {Map<string, number>} */
 		this.protoRefused = new Map();
 		/** @type {Map<string, number>} */
@@ -1597,7 +1574,7 @@ export class PeerConnection {
 			setProto: setWireProtoForTest,
 			refused: () => Object.fromEntries(this.protoRefused),
 			peerProto: () => Object.fromEntries(this.peerProto),
-			peerCaps: () => Object.fromEntries(this.peerCaps),
+			peerFeatures: peerFeaturesForTest,
 			applied: (/** @type {string} */ peerId) => this.appliedFrom.get(peerId) ?? 0,
 			olderPeers,
 			staleNotice,
@@ -2134,7 +2111,7 @@ export class PeerConnection {
 			/** @type {any} */ (conn).__proto = theirProto;
 			/** @type {any} */ (conn).__protoOk = true;
 			this.peerProto.set(conn.peer, theirProto);
-			this.peerCaps.set(conn.peer, capsOf(conn?.metadata?.caps));
+			setPeerFeatures(conn.peer, conn?.metadata?.features);
 			this.prunePeerProto();
 			// a peer we refused is back on our protocol (it reloaded): the refusal is history
 			if (this.protoRefused.delete(conn.peer)) clearOlderPeer(conn.peer);
@@ -2841,7 +2818,7 @@ export class PeerConnection {
 		if (this.approvedDialBacks.delete(peerId)) conn.send({ type: 'joinresult', result: 'approved' });
 		// THE HOST GREETS AN ADMITTED GUEST WITH A SECRET OF ITS OWN, over this link and no other: what it
 		// proves itself with if it (or we) reload. A fresh one after every relink (it was taken by the dial).
-		if (!get(sessionHost) && !this.hostAway && myKind() !== 'agent' && this.peerCaps.get(peerId)?.rj && !this.rj.hasIssued(peerId)
+		if (!get(sessionHost) && !this.hostAway && myKind() !== 'agent' && !this.rj.hasIssued(peerId)
 			&& /** @type {any[]} */ (get(userdata)).some((/** @type {any} */ u) => u[0] === peerId)) {
 			this.rj.issue(peerId, conn, this.invitedRoles.get(peerId));
 		}
@@ -2895,7 +2872,7 @@ export class PeerConnection {
 		// V3: app version rides the modules handshake — old peers ignore the extras,
 		// old senders omit them (checkPeerAppVersion is silent on absence)
 		// 101 F1: `proto` + `caps` are additive too (the same two the dial metadata carries)
-		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, ...(hostsPrivate ? {} : { libraryDigest: myLibraryDigest() }), caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
+		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, ...(hostsPrivate ? {} : { libraryDigest: myLibraryDigest() }), features: myFeatures({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
 		// 37 R15: the chat so far. Chat is MESH-WIDE (not a room's content), so this goes out
 		// whatever the connect decision / privacy hold below decides about the scene.
 		conn.send({type: 'getchat', sender: this.peer.id})
@@ -3026,9 +3003,8 @@ export class PeerConnection {
 	 * 101 F1: THE PROTOCOL GATE at the receive pipeline head. Returns true when the message may go on.
 	 * A link is AGREED once (its dial metadata, else this peer's dial on another conn, else the first
 	 * `modules` on it) and latched; a `modules` that contradicts the agreement refuses the link.
-	 * While a link is unknown a protocol-1 build lets messages through — absent IS protocol 1, so that
-	 * is today's behaviour byte for byte — and a newer build HOLDS them, in order, until `modules`
-	 * says: then they all go on, or none do. A `refuse` message is read here and never dispatched.
+	 * While a link is unknown its messages are HELD, in order, until `modules` says: then they all go
+	 * on, or none do. A `refuse` message is read here and never dispatched.
 	 * @param {any} conn @param {any} data @param {'fast' | 'reliable'} via
 	 * @param {(data: any, via: 'fast' | 'reliable') => void} proceed @returns {boolean}
 	 */
@@ -3046,7 +3022,7 @@ export class PeerConnection {
 				this.refuseProto(conn.peer, said, conn);
 				return false;
 			}
-			this.peerCaps.set(conn.peer, capsOf(data.caps));
+			setPeerFeatures(conn.peer, data.features);
 			return true;
 		}
 		if (conn.__protoRefused) {
@@ -3055,7 +3031,6 @@ export class PeerConnection {
 		}
 		let theirs = data.type === 'modules' ? protoOf(data.proto) : this.peerProto.get(conn.peer);
 		if (theirs === undefined) {
-			if (WIRE_PROTO === PROTO_ABSENT) return true;
 			const held = (conn.__protoHeld ??= []);
 			const room = HELD_BYTES - (conn.__protoHeldBytes ?? 0);
 			const size = room > 0 ? approxSize(data, room) : Infinity;
@@ -3072,7 +3047,7 @@ export class PeerConnection {
 		conn.__proto = theirs;
 		conn.__protoOk = true;
 		this.peerProto.set(conn.peer, theirs);
-		if (data.type === 'modules') this.peerCaps.set(conn.peer, capsOf(data.caps));
+		if (data.type === 'modules') setPeerFeatures(conn.peer, data.features);
 		const held = conn.__protoHeld;
 		conn.__protoHeld = null;
 		conn.__protoHeldBytes = 0;
@@ -3153,13 +3128,14 @@ export class PeerConnection {
 	 */
 	prunePeerProto() {
 		const live = (/** @type {string} */ id) => this.openedPeers.has(id) || !!this.connections[id] || this.inboundDials.has(id);
-		for (const map of [this.peerProto, this.peerCaps, this.protoRefused]) {
+		for (const map of [this.peerProto, this.protoRefused]) {
 			if (map.size <= PEER_PROTO_KEEP) continue;
 			for (const id of [...map.keys()]) {
 				if (map.size <= PEER_PROTO_KEEP) break;
 				if (!live(id)) map.delete(id);
 			}
 		}
+		prunePeerFeatures(PEER_PROTO_KEEP, live);
 	}
 
 	/**
@@ -3671,7 +3647,7 @@ export class PeerConnection {
 		this.lastLeaveAt = Date.now();
 		this.inboundDials.delete(peerId);
 		this.peerProto.delete(peerId); // 101 F1: a later link says its protocol again
-		this.peerCaps.delete(peerId);
+		dropPeerFeatures(peerId);
 		this.inboundBudget.forget(peerId); // 101 F4
 		const conn = this.connections[peerId];
 		if (conn) {
@@ -3734,7 +3710,6 @@ export class PeerConnection {
 		this.wantsStateFrom.clear();
 		// 101 F1: protocol marks belong to the session they were made in
 		this.peerProto.clear();
-		this.peerCaps.clear();
 		this.protoRefused.clear();
 		resetWireProto();
 		// 60 Q2: every fast channel, sequence and owed keyframe goes with the session
@@ -3911,10 +3886,7 @@ export class PeerConnection {
 	/** @param {string} peerId @param {any} conn @param {any} payload */
 	sendTo(peerId, conn, payload) {
 		try {
-			// 37 R1: a peer that never said `wb: 1` gets the envelope's items one by one
-			if (payload?.type === 'batch' && !this.wireBatchPeers.has(peerId))
-				for (const item of payload.items) conn.send(item);
-			else conn.send(payload);
+			conn.send(payload);
 		} catch (err) {
 			log('error', 'net', 'send failed', { peer: peerId, error: String(err) });
 		}
@@ -4303,7 +4275,7 @@ registerGameModulesAnnounce(() => {
 	for (const conn of Object.values(peer?.connections ?? {})) {
 		if (!(/** @type {any} */ (conn)?.open)) continue;
 		try {
-			/** @type {any} */ (conn).send({ type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, caps: myCaps({ fc: fastChannelEnabled() }) });
+			/** @type {any} */ (conn).send({ type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, features: myFeatures({ fc: fastChannelEnabled() }) });
 		} catch {}
 	}
 });

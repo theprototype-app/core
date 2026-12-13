@@ -121,7 +121,6 @@ function as(r, fn) {
 		holder: () => r.holder ?? null,
 		newer: (to, uuid, rev) => r.newer.push({ to, uuid, rev: rev.n, by: rev.by }),
 		heal: (to, uuid) => r.heals.push({ to, uuid }),
-		toOld: (msg) => r.old.push(msg),
 		timer: (run, ms) => r.timers.push({ run: () => as(r, run), ms })
 	});
 	try {
@@ -619,10 +618,8 @@ describe('Q10 part 2: mesh revision stamp', () => {
 		expect(receive(a, { ...msgB }, b.id)).toBe(false);
 		expect(a.toasts).toEqual([KEPT]);
 		expect(view(a)).toEqual(VIEW_A);
-		// section 4: my kept commit goes once more, 1 s later, down the links of older builds only, with the SAME stamp
-		expect(a.timers.map((t) => t.ms)).toEqual([1000]);
-		a.timers[0].run();
-		expect(a.old).toEqual([msgA]);
+		// protocol 2: no re-send of my kept commit (every peer checks the stamp itself)
+		expect(a.timers).toEqual([]);
 		expect(a.revs.get(uuid)).toEqual({ n: 1, by: 'peerA' });
 		const m = texturedBox();
 		expect(fe.faceOpOnObject(m.uuid, 'move', topTris(m.geometry), { amount: 0.2 }).ok).toBe(true);

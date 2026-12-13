@@ -929,11 +929,6 @@ function applyPresence(entry, state) {
 		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
 		const record = peer ? vectorWireElement(object) : null;
 		if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
-		// 108 M3: ...so a build without vector shapes / lofts gets the mesh itself (vectorOldPeers decides who)
-		if (record && !record.geometries?.[0]?.data?.attributes?.position) {
-			const uuid = object.uuid;
-			void import('$lib/vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
-		}
 		if (entry.selected) presenceSelection?.(entry.uuid, true); // 141.18: back as it went, selected
 		return true;
 	}

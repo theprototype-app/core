@@ -27,7 +27,6 @@
 		deleteLatticeForm,
 		applyLatticeForm,
 		latticeRefusal,
-		latticeOlderPeers,
 		latticeLeftOut
 	} from '$lib/lattice/latticeActions.js';
 	import { latticeEditing, startLatticeEdit, stopLatticeEdit } from '$lib/lattice/latticeEdit.js';
@@ -50,11 +49,6 @@
 	const leftOut = $derived.by(() => {
 		void $sceneRevision;
 		return lat ? latticeLeftOut(uuid) : '';
-	});
-	const older = $derived.by(() => {
-		void $peers;
-		void $sceneRevision;
-		return lat ? latticeOlderPeers().length : 0;
 	});
 	const editing = $derived($latticeEditing?.uuid === uuid ? $latticeEditing : null);
 	const forms = $derived(lat ? [REST_FORM, ...Object.keys(lat.forms ?? {})] : []);
@@ -248,9 +242,6 @@
 
 			{#if leftOut}
 				<p id="deform-left-out" class="text-[length:var(--fs-badge)] text-text-faint">{leftOut}</p>
-			{/if}
-			{#if older}
-				<p id="deform-older" class="text-[length:var(--fs-badge)] text-text-2">{older === 1 ? 'Someone in this session uses' : older + ' people in this session use'} an older version: they do not see deform changes, and Apply waits until everyone is on this version.</p>
 			{/if}
 			<p class="text-[length:var(--fs-badge)] text-text-faint">Physics colliders keep the undeformed shape until you apply it.</p>
 		{/if}

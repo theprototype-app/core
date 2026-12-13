@@ -281,20 +281,6 @@ export function applyLatticeForm(uuid, name, seconds = 0.4, ease = 'inout', opts
 
 // --- Apply (bake) ----------------------------------------------------------------------------------------------
 
-/** The second sentence of Apply's refusal while a peer on an older version is linked (claude:9, 1 Dec, verbatim). */
-const LATTICE_APPLY_OLDER = 'Apply when everyone is on this version, or keep it as a live deform.';
-
-/**
- * The linked peers on a version without the lattice (no `lat` capability): they draw the plain mesh and hear no
- * lattice edit. The Deform section says so; Apply waits for them (see below). @returns {string[]} peer ids
- */
-export function latticeOlderPeers() {
-	/** @type {any} */
-	const pc = get(peers);
-	const conns = pc?.connections ?? {};
-	return Object.keys(conns).filter((id) => conns[id]?.open && !pc.peerCaps?.get?.(id)?.lat);
-}
-
 /** is this object, something above it or something under it an animated import (its save is the original file)? @param {any} object */
 function animatedIn(object) {
 	for (let o = object; o; o = o.parent) if (o.uuid && hasAnimatedImport(o.uuid)) return o;
@@ -374,11 +360,6 @@ export async function applyLattice(uuid, opts = {}) {
 	if (blocked) return fail(blocked);
 	const have = object.userData.lattice ? normalizeLattice(object.userData.lattice) : null;
 	if (!have) return fail('This object has no deformation to apply.');
-	// A peer on an older version would take the baked meshes (a mesh edit it knows) and KEEP the block it joined
-	// with (a removal it does not hear): a scene saved there would bend the baked mesh a second time in this version.
-	if (latticeOlderPeers().length)
-		// claude:9's sentence (1 Dec), verbatim after the reason: keep it so
-		return fail('Someone in this session is on an older version of the app. ' + LATTICE_APPLY_OLDER);
 	const rig = animatedIn(object);
 	if (rig)
 		return fail(

@@ -983,8 +983,7 @@ function setObjectColorOne(uuid, hex, replicate) {
 /**
  * Set a single material parameter (roughness, metalness, shininess, wireframe, ...)
  * 105-slots: `slot` picks the material of a slot list (absent on the wire when 0, so a single-material message is
- * byte-unchanged). A peer on the previous release ignores a value on a multi-slot object; while one is connected,
- * the gesture ends with one whole-list message to it (`healOlderPeers`).
+ * byte-unchanged).
  * @param {string} uuid @param {string} key @param {any} value @param {boolean} replicate @param {number} [slot]
  */
 export function setMaterialParam(uuid, key, value, replicate = true, slot = 0) {
@@ -1035,47 +1034,7 @@ function setMaterialParamOne(uuid, key, value, replicate, slot) {
 			value: value,
 			...(slot ? { slot } : {})
 		});
-		if (isMultiMaterial(object)) healOlderPeers(uuid);
 	}
 	return true;
 }
 
-// ---- 105-slots: peers on the previous release ------------------------------------------------------------------
-// A build without the `slots2` cap ignores a per-slot value on a multi-slot object (its setMaterialParam refuses an
-// array, no error). While such a peer is connected, a per-slot gesture ends with ONE whole-list `materials` message
-// to it, 400 ms after the last change, so it does not sit on a stale value. Sent to those peers only: the list
-// message rebuilds every material, which a current peer has no need for.
-
-/** @type {Map<string, any>} */
-const healTimers = new Map();
-
-/** Open links to peers that did not say `slots2`. @param {any} peer @returns {string[]} */
-function peersWithoutSlots2(peer) {
-	const links = peer?.connections ?? {};
-	return Object.keys(links).filter((id) => links[id]?.open && !peer.peerCaps?.get?.(id)?.slots2);
-}
-
-/** @param {string} uuid */
-export function healOlderPeers(uuid) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (typeof peer?.sendReliableTo !== 'function' || !peersWithoutSlots2(peer).length) return;
-	clearTimeout(healTimers.get(uuid));
-	healTimers.set(
-		uuid,
-		setTimeout(() => {
-			healTimers.delete(uuid);
-			const object = objectOf(uuid);
-			const older = peersWithoutSlots2(peer);
-			if (!object || !isMultiMaterial(object) || !older.length) return;
-			const message = {
-				type: 'objectParameters',
-				parameter: 'materials',
-				uuid,
-				payload: materialsPayload(object)
-			};
-			peer.sendReliableTo(message, older);
-			for (const other of fanTargets(uuid)) peer.sendReliableTo({ ...message, uuid: other }, older);
-		}, 400)
-	);
-}

@@ -15,9 +15,7 @@
 //  * ORDER IS KEPT. A payload that is not batchable (a pose stream, chat, a request)
 //    arriving while a batch is open FLUSHES what is held first and then goes out itself,
 //    so nothing overtakes an edit made before it.
-//  * AN OLDER PEER NEVER SEES AN ENVELOPE. Peers advertise `wb: 1` in the `modules`
-//    handshake; `broadcast` unpacks the envelope into its items for any peer that did not
-//    (an unknown type is dropped by a 1.25 dispatcher, which would silently lose the edit).
+//  * EVERY PEER TAKES AN ENVELOPE (protocol 2): it is never unpacked on the way out.
 //
 // A ZERO-IMPORT LEAF (the wireValidate shape) so it is unit-testable without a peer.
 

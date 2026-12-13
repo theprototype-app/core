@@ -266,8 +266,6 @@ async function setLoftOne(uuid, object, current, u) {
 	const { patch, errors, warnings } = cleanParamPatch(LOFT_GTYPE, u.params);
 	if (errors.length) return { uuid, ok: false, errors };
 	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params (twist, scaleStart, scaleEnd, segments, samples, smooth, caps, closed)'] };
-	const refusal = (await import('$lib/vector/vectorActions.js')).oldPeerRefusal(core.cleanLoft({ ...current.params, ...patch }));
-	if (refusal) return { uuid, ok: false, errors: [refusal] };
 	if (!applyGeometry(uuid, patch)) return { uuid, ok: false, errors: ['the loft could not be built from those params'] };
 	const after = objectOf(uuid);
 	const p = after?.userData?.geometryParams?.params ?? {};

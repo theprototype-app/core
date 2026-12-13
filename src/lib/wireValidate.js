@@ -895,7 +895,7 @@ export const VALIDATORS = {
 	fastchan: (d) => optNum(d.v),
 	ratelimited: (d) => optStr(d.kind, 16),
 	joinresult: (d) => optStr(d.result, 32),
-	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && optNum(d.wb) && optNum(d.fc),
+	modules: (d) => (d.versions === undefined || d.versions === null || isArray(d.versions)) && optStr(d.appVersion, 64) && (d.features === undefined || isArray(d.features)),
 	module: (d) => typeof d.moduleId === 'string' && d.moduleId.length <= 128 && !(d.moduleId in {}),
 	modulestate: (d) => optRecord(d.states),
 	sceneaccess: (d) => optStr(d.op, 32) && optStr(d.peerId, PEER_ID_MAX),

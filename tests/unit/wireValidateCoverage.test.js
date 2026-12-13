@@ -43,7 +43,7 @@ const ROWS = {
 	fastchan: [{ v: 1 }, { v: 'x' }],
 	ratelimited: [{ kind: 'chat' }, { kind: ['chat'] }],
 	joinresult: [{ result: 'approved' }, { result: { denied: true } }],
-	modules: [{ versions: [{ id: 'm', version: '1' }], appVersion: '2.0.0', sha: 'abc', wb: 1, fc: 1, dev: {}, proto: 3, caps: [] }, { versions: 'all' }],
+	modules: [{ versions: [{ id: 'm', version: '1' }], appVersion: '2.0.0', sha: 'abc', dev: {}, proto: 2, features: ['fc'] }, { versions: 'all' }],
 	module: [{ moduleId: 'my-module', body: 1 }, { moduleId: 'constructor' }],
 	modulestate: [{ states: { m: { on: true } } }, { states: [1] }],
 	sceneaccess: [{ op: 'request', peerId: P }, { op: {} }],

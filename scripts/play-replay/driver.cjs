@@ -174,7 +174,8 @@ class Run {
 			await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.isLocked.set(true));
 			const simOn = () => page.evaluate(() => { let v; /** @type {any} */ (window).__tp.test.v1.physics.simulating.subscribe((/** @type {any} */ x) => (v = x))(); return !!v; });
 			let polls = 0;
-			while (!(await simOn()) && polls++ < 200) await real(50);
+			// a scene whose Play does not start the physics (no simOnPlay) says so: play({ sim: false })
+			while (input.sim !== false && !(await simOn()) && polls++ < 200) await real(50);
 			if (polls >= 200) this.notes.push(`t=${this.t} play: the simulation did not start within 10 s of real time`);
 		} else if (input.kind === 'hud') {
 			result = await page.evaluate((/** @type {string} */ text) => {
@@ -208,7 +209,7 @@ class Run {
 		};
 		return {
 			wait: (/** @type {number} */ ms) => this.advanceTo(this.t + Math.ceil(ms / QUANTUM) * QUANTUM),
-			play: () => log({ kind: 'play' }),
+			play: (/** @type {{ sim?: boolean }} */ o = {}) => log({ kind: 'play', ...(o.sim === false ? { sim: false } : {}) }),
 			hud: (/** @type {string} */ text) => log({ kind: 'hud', text }),
 			call: (/** @type {string} */ fn, /** @type {any[]} */ ...args) => log({ kind: 'call', hook: this.session.hook, fn, args }),
 			eval: (/** @type {Function | string} */ fn, /** @type {any} */ arg) => log({ kind: 'eval', src: String(fn), arg }),
@@ -243,6 +244,12 @@ async function open(browser, session, opts) {
 	const mutated = opts.mutate ? await page.evaluate(`(${String(opts.mutate.fn)})(${JSON.stringify(opts.mutate.arg ?? null)})`) : undefined;
 	if (opts.mutate) await real(opts.mutate.settleMs ?? 0);
 	if (session.prepare) await page.evaluate(`(${String(session.prepare)})()`);
+	// a world that is generated after the load (a dungeon) is waited for in real time, before time 0
+	if (session.ready) {
+		let polls = 0;
+		while (!(await page.evaluate(`(${String(session.ready)})()`).catch(() => false)) && polls++ < 600) await real(100);
+		if (polls >= 600) throw new Error(`play-replay: ${session.slug} was not ready within 60 s (${session.ready})`);
+	}
 	await real(300);
 	await page.clock.pauseAt(T0 + START);
 	await page.evaluate(installRecorder);
@@ -270,7 +277,7 @@ async function record(browser, session, opts) {
 	const { run, ctx, seed, sceneSha } = await open(browser, session, opts);
 	try {
 		await session.script(run.api());
-		return await close(run, { slug: session.slug, seed, hook: session.hook ?? null, probe: session.probe ?? null, modules: session.modules ?? [], sceneSha, scene: path.basename(path.dirname(opts.scene)) }, run.t);
+		return await close(run, { slug: session.slug, seed, hook: session.hook ?? null, probe: session.probe ?? null, modules: session.modules ?? [], ready: session.ready ?? null, sceneSha, scene: path.basename(path.dirname(opts.scene)) }, run.t);
 	} finally {
 		await ctx.close();
 	}
@@ -283,7 +290,7 @@ async function record(browser, session, opts) {
  */
 async function replay(browser, recording, opts) {
 	const m = recording.meta;
-	const session = { slug: m.slug, seed: m.seed, hook: m.hook, probe: m.probe, prepare: opts.prepare, modules: m.modules ?? [] };
+	const session = { slug: m.slug, seed: m.seed, hook: m.hook, probe: m.probe, prepare: opts.prepare, modules: m.modules ?? [], ready: m.ready ?? undefined };
 	const { run, ctx, seed, sceneSha } = await open(browser, session, opts);
 	try {
 		for (const input of recording.inputs) {
@@ -292,7 +299,7 @@ async function replay(browser, recording, opts) {
 			await run.act(input);
 		}
 		await run.advanceTo(m.durationMs);
-		return await close(run, { slug: m.slug, seed, hook: m.hook, probe: m.probe, modules: m.modules ?? [], sceneSha, scene: path.basename(path.dirname(opts.scene)), replayOf: m.sceneSha }, run.t);
+		return await close(run, { slug: m.slug, seed, hook: m.hook, probe: m.probe, modules: m.modules ?? [], ready: m.ready ?? null, sceneSha, scene: path.basename(path.dirname(opts.scene)), replayOf: m.sceneSha }, run.t);
 	} finally {
 		await ctx.close();
 	}

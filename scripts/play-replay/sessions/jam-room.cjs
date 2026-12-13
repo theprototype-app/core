@@ -7,10 +7,11 @@ module.exports = {
 	modules: ['music-lab', 'music-fx'],
 	// a best tempo from an earlier run on this profile would change the start and the end screen
 	prepare: '() => { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i) ?? ""; if (/:jam-(best|last)-bpm$/.test(k)) localStorage.removeItem(k); } }',
-	probe: '() => ({ transport: window.__tp.test.v1.musicClock.transportState(), hud: (document.querySelector("#hud-layer")?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 240) })',
+	// transportState().changedAt is the wall clock of the page's boot, so only the tempo and the flag are read
+	probe: '() => ({ bpm: window.__tp.test.v1.musicClock.transportState().bpm, beat: window.__tp.test.v1.musicClock.transportState().playing, hud: (document.querySelector("#hud-layer")?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 240) })',
 	/** @param {any} api */
 	async script(api) {
-		await api.play();
+		await api.play({ sim: false }); // the room has no physics to start: Play is the cursor and the HUD
 		await api.wait(1500);
 		await api.hud('Start jam');
 		await api.wait(5000);

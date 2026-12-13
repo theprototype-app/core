@@ -35,7 +35,6 @@ const sessionJson = (/** @type {string} */ file) => JSON.parse(strFromU8(unzipSy
 const nodesOf = (/** @type {any} */ graphs) => Object.values(graphs ?? {}).flatMap((/** @type {any} */ d) => d?.nodes ?? []);
 const sixOf = (/** @type {any} */ graphs) => nodesOf(graphs).filter((n) => SIX.includes(n.type));
 const edgeKey = (/** @type {any} */ graphs) => JSON.stringify(Object.keys(graphs).sort().map((k) => [k, (graphs[k].edges ?? []).map((/** @type {any} */ e) => [e.source, e.sourceHandle ?? null, e.target, e.targetHandle ?? null].join('>')).sort()]));
-const typeKey = (/** @type {any} */ graphs, /** @type {Set<string>} */ skip) => JSON.stringify(Object.keys(graphs).sort().map((k) => [k, (graphs[k].nodes ?? []).filter((/** @type {any} */ n) => !skip.has(n.id)).map((/** @type {any} */ n) => n.id + ':' + n.type).sort()]));
 const bytes = (/** @type {any} */ v) => Buffer.byteLength(JSON.stringify(v ?? null));
 
 /** the page's graphs, its instances and which of them run natively @param {any} page */
@@ -97,7 +96,11 @@ h.run(async () => {
 		h.check(JSON.stringify(L.ids.filter((id) => beforeIds.has(id))) === JSON.stringify([...beforeIds].sort()) && L.native.length === L.ids.length && L.refused.length === 0, `${slug} b: ${beforeIds.size} library instances under the old ids, ${L.ids.length} instances in all, every one read natively (${L.uses.join(', ') || 'no module in use'})`);
 		const sameKeys = Object.fromEntries(Object.keys(raw.graphs).map((k) => [k, L.graphs[k] ?? { nodes: [], edges: [] }]));
 		h.check(edgeKey(sameKeys) === edgeKey(raw.graphs), `${slug} b: every wire of the file is still there, unchanged`);
-		h.check(typeKey(sameKeys, beforeIds) === typeKey(raw.graphs, beforeIds) && nodesOf(sameKeys).length === nodesOf(raw.graphs).length, `${slug} b: every other node keeps its id and its type (${nodesOf(sameKeys).length} nodes)`);
+		const was = new Map(nodesOf(raw.graphs).map((n) => [n.id, n.type]));
+		// the app adds one reference node per module the scene needs (main-mod-<id>, type coderef): not from the file
+		const refs = nodesOf(sameKeys).filter((n) => !was.has(n.id) && n.type === 'coderef');
+		const moved = nodesOf(sameKeys).filter((n) => !beforeIds.has(n.id) && !refs.includes(n) && was.get(n.id) !== n.type).map((n) => `${n.id} ${was.get(n.id) ?? 'new'} > ${n.type}`);
+		h.check(moved.length === 0 && nodesOf(sameKeys).length - refs.length === nodesOf(raw.graphs).length, `${slug} b: every other node keeps its id and its type (${nodesOf(raw.graphs).length} nodes of the file, ${refs.length} module reference nodes added by the app${moved.length ? '; changed: ' + moved.slice(0, 8).join(', ') : ''})`);
 		h.check(Object.keys(L.errors).length === 0, `${slug} b: no error on an instance after 3 s: ${JSON.stringify(L.errors).slice(0, 200)}`);
 
 		// c: saved again, and twice = once

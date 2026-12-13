@@ -7,7 +7,7 @@ module.exports = {
 	probe: '() => { const s = window.__untangle.state(); return { level: s.level, crossings: s.crossings, solved: s.solved, positions: s.positions }; }',
 	/** @param {any} api */
 	async script(api) {
-		await api.play();
+		await api.play({ sim: false }); // a board of dots: no physics to start
 		await api.wait(1500);
 		await api.hud('Start');
 		await api.wait(2000);

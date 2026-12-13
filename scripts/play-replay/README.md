@@ -64,6 +64,9 @@ module.exports = {
 A game whose module is not built in lists the module ids in `modules: ['music-lab', 'music-fx']`: their
 packed zips (`MODULES_REPO`) are installed before the scene loads, and a replay installs them too.
 
+`ready: '() => ...'` is a page test the driver waits for in real time before time 0 (a world that is
+generated after the load), and `api.play({ sim: false })` is Play in a scene that starts no physics.
+
 `api.read(fn)` reads from the page without logging. A script may decide on it while recording (see
 `sessions/marble-maze.cjs`); the replay then re-issues the logged actions and never reads.
 

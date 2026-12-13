@@ -1,4 +1,4 @@
-// play-replay session: Football, one player. Join RED, start the match, the kick-off is served and
+// play-replay session: Football, one player. Join RED, start the match through the module, the kick-off is served and
 // the ball rolls; the player walks at it.
 module.exports = {
 	slug: 'football',
@@ -11,7 +11,8 @@ module.exports = {
 		await api.wait(1500);
 		await api.hud('Join RED');
 		await api.wait(1000);
-		await api.hud('Start match');
+		// one player: the module's own start (it fills the teams), the path the toolbox's Start takes
+		await api.eval('() => window.__football.game.act("start")');
 		await api.wait(6000);
 		await api.key('down', 'KeyW');
 		await api.wait(2500);

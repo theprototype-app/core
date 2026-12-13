@@ -84,8 +84,6 @@ function answer(tool, args) {
 			// 107 T0: {tool, action} = that tool's full text, from the catalog's own fine tools (the tab's answer)
 			if (typeof args?.tool === 'string' && args.tool.trim()) return toolHelp([...catalog.members.values(), ...catalog.tools].map((/** @type {any} */ t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })), args);
 			return { say: 'I can build in your open theprototype tab.' };
-		case 'ui_state':
-			return { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] };
 		// 108 U1: the controls in the open panels (the person allowed `read` already) and a ring round one
 		case 'ui_tree': {
 			const scene = [
@@ -178,7 +176,7 @@ function answer(tool, args) {
 				return { opened: openScene, ...(saved ? { saved: 'Workshop' } : {}), note: 'The scene changed: call list_scene before editing.' };
 			}
 		case 'show':
-			if (args?.action === 'panels') return { panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
+			if (args?.action === 'panels') return { screen: { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] }, panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
 			// 108-marks (U1b): marks as the tab answers them
 			if (args?.action === 'guide_marks')
 				return Array.isArray(args.guide_marks?.marks) && args.guide_marks.marks.length

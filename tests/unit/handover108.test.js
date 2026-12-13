@@ -43,7 +43,7 @@ function tab(over = {}) {
 		{ type: 'function', function: { name: 'list_scene', description: 'read', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'create_objects', description: 'add', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } } },
 		{ type: 'function', function: { name: 'play_mode', description: 'play', parameters: { type: 'object', properties: { do: { type: 'string' } } } } },
-		{ type: 'function', function: { name: 'ui_state', description: 'a read-type person tool', parameters: { type: 'object', properties: {} } } },
+		{ type: 'function', function: { name: 'scene_stats', description: 'a read-type person tool', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'install_modules', description: 'blocked', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'what_can_you_do', description: 'help', parameters: { type: 'object', properties: {} } } }
 	];
@@ -53,7 +53,7 @@ function tab(over = {}) {
 			const who = () => appOf(call?.connection);
 			ran.push({ name, args, as: who(), batchOpen: history.historyBatchOpen() });
 			if (name === 'play_mode') return granted.has(who()) ? { playing: true } : { error: 'play: ' + who() + ' must be asked first', refused: true };
-			if (name === 'ui_state') return granted.has(who()) ? { panels: [] } : { error: 'ui_state: ' + who() + ' must be asked first', refused: true };
+			if (name === 'scene_stats') return granted.has(who()) ? { panels: [] } : { error: 'scene_stats: ' + who() + ' must be asked first', refused: true };
 			if (name === 'create_objects') {
 				if (over.slow) await over.slow;
 				history.recordEntry({ kind: 't108', uuid: args.name, before: 0, after: 1 });
@@ -248,7 +248,7 @@ describe('no escalation, no loops', () => {
 		const seen = [];
 		const x = tab({ runChat: model([[{ name: 'create_objects', args: { name: 'Hut' } }], 'Built a hut.'], seen) });
 		const r = await x.call('assistant_task', { task: 'build a hut' });
-		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode', 'ui_state']);
+		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode', 'scene_stats']);
 		expect(seen[0].maxIterations).toBe(12);
 		expect(seen[0].messages[1].content).toMatch(/Task from "Claude" \(an outside app, not the person\):\nbuild a hut/);
 		expect(x.ran.find((c) => c.name === 'create_objects').as).toBe('Claude');
@@ -474,7 +474,7 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 		const gate = new Promise((r) => (release = r));
 		const seen = [];
 		const runChat = async (opts) => {
-			seen.push({ tool: 'ui_state', result: await opts.executeTool('ui_state', {}) });
+			seen.push({ tool: 'scene_stats', result: await opts.executeTool('scene_stats', {}) });
 			await gate;
 			seen.push({ tool: 'create_objects', result: await opts.executeTool('create_objects', { name: 'GptHut' }) });
 			return { content: 'done', iterations: 2 };
@@ -484,9 +484,9 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 		const a = x.start('assistant_task', { task: 'look, then build' }, 'edit', 'g_gpt');
 		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
 		// app B (Claude) calls the read-type person tool in the run's window: a read passes the busy gate, and runs as B
-		const b = await x.call('ui_state', {}, 'edit', 'g_1');
-		expect(b.error.message).toMatch(/ui_state: Claude must be asked first/);
-		expect(x.ran.filter((c) => c.name === 'ui_state').map((c) => c.as)).toEqual(['ChatGPT', 'Claude']);
+		const b = await x.call('scene_stats', {}, 'edit', 'g_1');
+		expect(b.error.message).toMatch(/scene_stats: Claude must be asked first/);
+		expect(x.ran.filter((c) => c.name === 'scene_stats').map((c) => c.as)).toEqual(['ChatGPT', 'Claude']);
 		release();
 		const f = await a.answer();
 		expect(seen[0].result).toEqual({ panels: [] });
@@ -494,7 +494,7 @@ describe('review change 1: each inner call carries the hand-over\'s app; nothing
 		// the run's one undo step carries A's own label, not the tab-wide name
 		expect(f.result.undo).toMatch(/^ChatGPT \(connector\): Assistant task/);
 		// after the run, B is still B
-		expect((await x.call('ui_state', {}, 'edit', 'g_1')).error.message).toMatch(/Claude must be asked first/);
+		expect((await x.call('scene_stats', {}, 'edit', 'g_1')).error.message).toMatch(/Claude must be asked first/);
 	});
 	it('the hand-over question is owned by the asking connection (1.88.1 owners): status lists it for that app only', async () => {
 		const x = tab({ runChat: model(['ok']) });

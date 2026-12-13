@@ -193,10 +193,6 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Take a path-traced photo of the view",
 		"destructive": false
 	},
-	"ui_state": {
-		"title": "Read what the person's screen shows",
-		"read": true
-	},
 	"scene_stats": {
 		"title": "Read the Statistics and Profiler numbers",
 		"destructive": false
@@ -745,7 +741,6 @@ export const ACTION_BRIEF = freeze({
 	"set_look_preset": "A pro look in one step: preset product, cinematic or stylised sets sky, light, exposure and post effects together. Replaces the scene's post effects.",
 	"bake_light": "Bake light (Pro look): AO and bounced light for objects that do not move. do: bake, status, cancel, clear, strength.",
 	"take_photo": "A PHOTO of the person's current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot.",
-	"ui_state": "What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels, their Edit Mesh pick and the permissions they granted you.",
 	"scene_stats": "The person's Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target.",
 	"flow_debug": "The person's node Debugger (their tab, Play only).",
 	"play_mode": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays.",

@@ -291,9 +291,10 @@ describe('permissions: one first-use question for every kind', () => {
 describe('ui_state + scene_stats: schemas and read scope', () => {
 	/** @param {string} n */
 	const tool = (n) => PERSON_AI_TOOLS.find((t) => t.function.name === n)?.function;
-	it('ui_state takes nothing and only reads', () => {
-		expect(tool('ui_state')?.parameters.properties).toEqual({});
-		expect(personToolReads('ui_state', {})).toBe(true);
+	it('ui_state is no tool any more: show panels answers the screen and only reads (2.0)', () => {
+		expect(tool('ui_state')).toBeUndefined();
+		expect(personToolReads('show', { action: 'panels' })).toBe(true);
+		expect(tool('show')?.description).toMatch(/screen = what their screen shows now, read-only/);
 	});
 	it('scene_stats reads unless it switches the Statistics target', () => {
 		expect(tool('scene_stats')?.parameters.properties.action.enum).toEqual([

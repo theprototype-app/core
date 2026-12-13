@@ -66,7 +66,6 @@ export async function runPersonTool(name, args, opts) {
 		return sceneTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
 	// 107-ui-state
-	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'perf_recording') return (await import('./uiStateTool.js')).perfRecording(args, { by: byOf(opts), owner: opts?.owner }); // 107b R1 (rides the ui-state chunk)
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts), owner: opts?.owner }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)

@@ -74,14 +74,6 @@ export default {
 				}
 			}
 		},
-		ui: {
-			full: 'ui_state',
-			title: 'Read what the person\'s screen shows',
-			marks: { read: true },
-			actionBrief: 'What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels, their Edit Mesh pick and the permissions they granted you.',
-			description: 'What the person sees in THEIR OWN tab, read-only: the selection, the object the Inspector shows, which graph the Flow editor shows (the Scene flow or an object\'s), the Shader editor\'s target, the Timeline\'s open sequence, their camera pose (and a camera they look through), their device (phone, desktop or Quest; in a headset or not), Quality (preset, level and what it lowered by itself), the first-use permissions they granted you (permissions), their panels, and editing: the mesh they have open in Edit Mesh, its mode (faces, edges, vertices), the armed tool, and THEIR OWN pick as data (count, bounds, area or length, the loops it holds, numbered as edit_mesh numbers them). Nothing changes; use show to change what they see, scene_stats for the numbers.',
-			parameters: { type: 'object', properties: {} }
-		},
 		stats: {
 			full: 'scene_stats',
 			title: 'Read the Statistics and Profiler numbers',

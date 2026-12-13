@@ -130,8 +130,8 @@ h.run(async () => {
 	h.check(!!r1?.changed?.counts && r1.session?.counts?.faces === r1.changed.counts.after.faces, '1. its counts are the mesh as it is now (session.counts.faces = changed.counts.after.faces = ' + r1?.changed?.counts?.after?.faces + ')');
 	const after1 = await tab(page);
 	h.check(after1.face === canId, '1. Edit Mesh stays open in the tab after the call (keep)');
-	const ui1 = await call('ui_state', {});
-	h.check(ui1?.editing?.object?.uuid === canId && ui1.editing.mode === 'edges', '1. ui_state.editing reads the same session back: ' + short(ui1?.editing && { mode: ui1.editing.mode, count: ui1.editing.picked?.count }));
+	const ui1 = (await call('show', { action: 'panels' }))?.screen;
+	h.check(ui1?.editing?.object?.uuid === canId && ui1.editing.mode === 'edges', '1. show panels.editing reads the same session back: ' + short(ui1?.editing && { mode: ui1.editing.mode, count: ui1.editing.picked?.count }));
 
 	console.log('\n=== 2. the person\'s own pick ===');
 	// the person leaves the cylinder (Done) and picks the box's top face in THEIR tab

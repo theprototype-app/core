@@ -1,7 +1,7 @@
-// 107 (lane 107-ui-state) — ui_state, scene_stats and the combined first-use prompt through a real connector tab,
+// 107 (lane 107-ui-state) — show panels, scene_stats and the combined first-use prompt through a real connector tab,
 // against the fake relay.
-//   1. the tab advertises ui_state + scene_stats; a read-scoped grant may call both (scene_stats target excepted)
-//   2. ui_state: the selection, the Inspector's object, the Flow editor's graph (an object's, then the Scene flow), the
+//   1. the tab advertises show panels + scene_stats; a read-scoped grant may call both (scene_stats target excepted)
+//   2. show panels: the selection, the Inspector's object, the Flow editor's graph (an object's, then the Scene flow), the
 //      Timeline's open sequence, the camera pose = the editor camera, the device, Quality (preset + what it lowered)
 //      — and nothing on screen changed (no toast, the selection and the camera are where they were)
 //   3. scene_stats read: the Budget rows by the panel's names, the Profiler frame figures, Quality; compare = three rows
@@ -9,13 +9,13 @@
 //   5. target: refused under a read grant; with edit it switches Statistics ▸ Budget to Phone, the person gets a line
 //      with Back, Back puts it back (counterfactual: the store really moved)
 //   6. permissions: the first show call asks ONE question naming panels, view and code; This time grants all three for
-//      this page (a camera move then runs without asking); ui_state lists them; Settings ▸ Privacy shows each with
+//      this page (a camera move then runs without asking); show panels lists them; Settings ▸ Privacy shows each with
 //      Revoke; Revoke takes camera back, and the next camera move asks again
 //   7. permissions are kept per app: Always for Claude (stored as Claude's), then a call from ChatGPT shows the question;
 //      an older build's per-kind Always reads as Claude's only
 //   8. (107-int, claude:9) no tool call in any app answers or pre-answers the question (a made-up confirmId, the app's
 //      own answer args, another app with the same confirmId); Revoke all then a call = asked again; the question and
-//      Settings > Privacy name the same kinds in the same words. Section 2 also reads ui_state.panels from the registry.
+//      Settings > Privacy name the same kinds in the same words. Section 2 also reads show panels.panels from the registry.
 // Run: APP_URL='https://theprototype.app:7255/' npm run e2e -- connector-ui-state
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -58,8 +58,8 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	h.check(
-		['ui_state', 'scene_stats'].every((n) => hello?.tools?.includes(n)),
-		'the connector tab advertises ui_state and scene_stats'
+		['show', 'scene_stats'].every((n) => hello?.tools?.includes(n)) && !hello?.tools?.includes('ui_state'),
+		'the connector tab advertises show and scene_stats, and no ui_state (2.0: show panels answers the screen)'
 	);
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
@@ -81,9 +81,9 @@ h.run(async () => {
 		window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))();
 		return c.position.toArray().map((n) => +n.toFixed(2));
 	});
-	const ui = await call('ui_state', {}, 'read');
-	const u = ui?.result ?? {};
-	h.check(ui?.type === 'result', `ui_state answers under a read grant (${short(ui)})`);
+	const ui = await call('show', { action: 'panels' }, 'read');
+	const u = ui?.result?.screen ?? {};
+	h.check(ui?.type === 'result', `show panels answers under a read grant (${short(ui)})`);
 	h.check(
 		u.selection?.count === 1 &&
 			u.selection.objects?.[0]?.uuid === boxId &&
@@ -111,29 +111,31 @@ h.run(async () => {
 			typeof u.quality.say === 'string',
 		`quality: preset, level, what it lowered (${short(u.quality)})`
 	);
-	// 107-int (claude:9 row 5): ui_state.panels comes from 107-panels' registry (readPanels)
-	h.check(Array.isArray(u.panels?.open) && Array.isArray(u.panels.closed) && u.panels.dock && 'open' in u.panels.dock && /show \{action: "panels"\}/.test(u.panels.more ?? ''), `panels from the registry: open / closed / dock (${short(u.panels)})`);
-	h.check(u.panels.open.every((p) => typeof p.title === 'string' && typeof p.where === 'string' && 'visible' in p && 'front' in p), 'each open panel says where it is, visible and front');
+	// 2.0 AGEN-16: the panels are show panels' own full list (107-panels' registry, readPanels); screen carries no second copy
+	const pl = ui?.result ?? {};
+	h.check(Array.isArray(pl.panels) && pl.panels.length > 5 && pl.dock && 'open' in pl.dock && !('panels' in u), `panels from the registry beside screen, no copy inside it: ${pl.panels?.length} panels, dock ${short(pl.dock)}`);
+	h.check(pl.panels.filter((p) => p.open).every((p) => typeof p.title === 'string' && typeof p.where === 'string' && 'visible' in p && 'front' in p), 'each open panel says where it is, visible and front');
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.explorerClose.set(true); });
 	await page.waitForTimeout(600);
-	const pClosed = (await call('ui_state', {}, 'read'))?.result?.panels;
+	const pClosed = (await call('show', { action: 'panels' }, 'read'))?.result;
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.explorerClose.set(false); s.bottomDock?.bottomDockActive?.set?.('explorer'); });
 	await page.waitForTimeout(800);
-	const pOpen = (await call('ui_state', {}, 'read'))?.result?.panels;
-	h.check(pClosed?.closed?.includes('Explorer') && pOpen?.open?.some((p) => p.id === 'explorer'), `the Explorer moves from closed to open with the store (counterfactual) (${short(pOpen?.open)})`);
+	const pOpen = (await call('show', { action: 'panels' }, 'read'))?.result;
+	const explorerOf = (r) => (r?.panels ?? []).find((p) => p.id === 'explorer');
+	h.check(explorerOf(pClosed)?.open === false && explorerOf(pOpen)?.open === true, `the Explorer moves from closed to open with the store (counterfactual) (${short(explorerOf(pOpen))})`);
 	h.check(
 		['quest', 'phone', 'desktop'].includes(u.statisticsJudgesFor?.target),
 		`which device Statistics judges for (${short(u.statisticsJudgesFor)})`
 	);
 	h.check(
 		(await toasts()).length === toastsBefore,
-		'ui_state left no line on the screen (it changed nothing)'
+		'show panels left no line on the screen (it changed nothing)'
 	);
 	await page.evaluate(() => window.__tp.test.v1.activeGraphId.set('scene'));
-	const ui2 = await call('ui_state', {}, 'read');
+	const ui2 = await call('show', { action: 'panels' }, 'read');
 	h.check(
-		ui2?.result?.flow?.graph === 'scene' && ui2.result.flow.name === 'Scene flow',
-		`flow: the Scene flow (${short(ui2?.result?.flow)})`
+		ui2?.result?.screen?.flow?.graph === 'scene' && ui2.result.screen.flow.name === 'Scene flow',
+		`flow: the Scene flow (${short(ui2?.result?.screen?.flow)})`
 	);
 
 	// ---- 2b (110-mesh-words): the mesh open in Edit Mesh and the person's OWN pick, as data ---------------------
@@ -144,7 +146,7 @@ h.run(async () => {
 		s.faceEdit.toggleFaceMulti(); // ON
 		s.faceEdit.toggleFaceSelection(0); // the person picks the quad triangle 0 belongs to
 	}, boxId);
-	const ed = (await call('ui_state', {}, 'read'))?.result?.editing;
+	const ed = (await call('show', { action: 'panels' }, 'read'))?.result?.screen?.editing;
 	h.check(ed?.object?.uuid === boxId && ed.object.name === 'Lamp post' && ed.mode === 'faces' && typeof ed.tool === 'string', `editing: the open mesh, its mode and the armed tool (${short(ed && { object: ed.object, mode: ed.mode, tool: ed.tool })})`);
 	// (the app's default box is 2 m: a side is 4 m2 and an edge 2 m)
 	h.check(ed?.picked?.count === 1 && ed.picked.items?.length === 1 && ed.picked.area === 4 && ed.picked.loops?.[0]?.closed === true && ed.picked.loops[0].edges === 4 && ed.picked.loops[0].length === 8, `editing.picked: their one face as data, 4 m2, its rim one closed loop of 4 edges, 8 m (${short(ed?.picked?.summary)})`);
@@ -158,7 +160,7 @@ h.run(async () => {
 		s.faceEdit.setFaceSubmode('edges');
 		s.faceEdit.selectAllEdges();
 	});
-	const edE = (await call('ui_state', {}, 'read'))?.result?.editing;
+	const edE = (await call('show', { action: 'panels' }, 'read'))?.result?.screen?.editing;
 	h.check(edE?.mode === 'edges' && edE.tool === undefined && edE.picked?.count === 12 && edE.picked.length === 24, `editing in edges mode: all 12 edges picked, 24 m (${short(edE?.picked?.summary)})`);
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
@@ -166,7 +168,7 @@ h.run(async () => {
 		s.faceEdit.toggleFaceMulti(); // OFF again
 		s.faceEdit.exitFaceEdit();
 	});
-	const edGone = (await call('ui_state', {}, 'read'))?.result;
+	const edGone = (await call('show', { action: 'panels' }, 'read'))?.result?.screen;
 	h.check(!!edGone && edGone.editing === undefined, 'editing: gone again once they leave Edit Mesh (counterfactual)');
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
@@ -321,11 +323,11 @@ h.run(async () => {
 	await page.waitForTimeout(2100);
 	const cam = await call('show', { action: 'camera', camera: { position: [6, 4, 6], target: [0, 0, 0] } });
 	h.check(cam?.result?.moved === true, `a camera move now runs without asking (${short(cam)})`);
-	const ui3 = await call('ui_state', {}, 'read');
-	const perms = (ui3?.result?.permissions ?? []).map((g) => g.kind + ':' + g.answer);
+	const ui3 = await call('show', { action: 'panels' }, 'read');
+	const perms = (ui3?.result?.screen?.permissions ?? []).map((g) => g.kind + ':' + g.answer);
 	h.check(
 		['panel:this time', 'camera:this time', 'code:this time'].every((x) => perms.includes(x)),
-		`ui_state lists the grants (${perms})`
+		`show panels lists the grants (${perms})`
 	);
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
@@ -352,12 +354,12 @@ h.run(async () => {
 		5000
 	);
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
-	const perms2 = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).map(
+	const perms2 = ((await call('show', { action: 'panels' }, 'read'))?.result?.screen?.permissions ?? []).map(
 		(g) => g.kind + ':' + g.answer
 	);
 	h.check(
 		!perms2.includes('camera:this time') && perms2.includes('panel:this time'),
-		`ui_state agrees (${perms2})`
+		`show panels agrees (${perms2})`
 	);
 	await page.waitForTimeout(2100);
 	const cam2 = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
@@ -422,7 +424,7 @@ h.run(async () => {
 		s.showTool.showToolResetForTest();
 		s.safeStorage.setItem('show:allow:panel', 'always');
 	});
-	const permsOld = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).map(
+	const permsOld = ((await call('show', { action: 'panels' }, 'read'))?.result?.screen?.permissions ?? []).map(
 		(g) => g.app + ':' + g.kind + ':' + g.answer
 	);
 	h.check(
@@ -463,7 +465,7 @@ h.run(async () => {
 	const otherApp = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] }, confirmId: id8, wait: 1 }, 'edit', 60000, 'g_2');
 	h.check(otherApp?.result?.moved !== true, `8.1 another app with the same confirmId does not answer it (${short(otherApp)})`);
 	const st8 = await call('status', {}, 'read');
-	h.check((await noGrants()) === null && !((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).length, `8.1 nothing granted while only tools have spoken (status ${short(st8?.result?.role)})`);
+	h.check((await noGrants()) === null && !((await call('show', { action: 'panels' }, 'read'))?.result?.screen?.permissions ?? []).length, `8.1 nothing granted while only tools have spoken (status ${short(st8?.result?.role)})`);
 	// the newest question (an earlier section's camera question can still be on screen above it)
 	const ask8 = (await toasts()).filter((x) => /^Let Claude /.test(x)).find((x) => /panels/.test(x) && /code/.test(x)) ?? '';
 	h.check(/move your view/.test(ask8), `8.1 the question is still on the person's screen (${ask8.slice(0, 120)})`);

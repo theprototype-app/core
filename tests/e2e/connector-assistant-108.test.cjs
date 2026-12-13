@@ -317,7 +317,7 @@ h.run(async () => {
 	h.check(!!playCard && (await locked()) !== true, `ChatGPT's run is ASKED for Play although Claude holds Always for it, and Play did not start (${short(playCard)})`);
 	h.check(/ChatGPT/.test(playToast) && !/Claude/.test(playToast), `the play question names ChatGPT (${short(playToast)})`);
 	// app B (Claude) during app A's (ChatGPT's) run: its read runs as itself, its edit waits for the run
-	const bRead = await callAs('g_1', 'ui_state', {});
+	const bRead = await callAs('g_1', 'show', { action: 'panels' });
 	h.check(!bRead?.error && !!bRead?.result, `Claude's read runs during ChatGPT's run (${short(bRead?.error ?? 'ok')})`);
 	const bEdit = await callAs('g_1', 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'ClaudeBox' }] });
 	h.check(bEdit?.error?.code === 'busy' && !(await names()).includes('ClaudeBox'), `Claude's edit during ChatGPT's run is refused busy (${short(bEdit?.error)})`);

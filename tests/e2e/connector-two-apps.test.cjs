@@ -140,7 +140,7 @@ h.run(async () => {
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 5. a question belongs to the app that asked it ===');
-	const camAt = async () => (await call('ui_state', {}, 'g_1'))?.result?.camera?.position ?? null;
+	const camAt = async () => (await call('show', { action: 'panels' }, 'g_1'))?.result?.screen?.camera?.position ?? null;
 	const near = (p) => Array.isArray(p) && Math.abs(p[0] - 4) < 0.2 && Math.abs(p[1] - 4) < 0.2 && Math.abs(p[2] - 4) < 0.2;
 	const cam = { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] } };
 	const q5 = await call('show', cam, 'g_1');

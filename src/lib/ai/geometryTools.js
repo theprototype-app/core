@@ -1513,7 +1513,7 @@ function personPick(fe) {
  * @param {any} sel @param {ReturnType<typeof personPick>} pick @param {string} uuid @param {string} where */
 function theirPick(sel, pick, uuid, where) {
 	if (!sel || typeof sel !== 'object' || sel.picked === undefined) return sel;
-	if (sel.picked !== true) return { error: where + 'select.picked: true (what the person has picked in Edit Mesh; ui_state.editing shows it)' };
+	if (sel.picked !== true) return { error: where + 'select.picked: true (what the person has picked in Edit Mesh; show {action: "panels"} answers it as screen.editing)' };
 	if (!pick || pick.uuid !== uuid) return { error: where + 'select.picked: the person has no Edit Mesh open on this object' + (pick ? ' (it is open on ' + nameOfObject(pick.uuid) + ')' : '') + '; ui_state.editing says what they have open' };
 	if (sel.mode !== undefined && sel.mode !== pick.mode) return { error: where + 'select.picked: their pick is ' + pick.mode + ', not ' + sel.mode };
 	if (!pick.picked.length) return { error: where + 'select.picked: the person has nothing picked (' + pick.mode + ' mode)' };

@@ -1104,7 +1104,10 @@ async function showToolInner(a, ctx, by) {
 	// 107-panels: the panel list only reads — no question, no pacing
 	if (raw === 'panels') {
 		const { readPanels } = await import('./panels.js');
-		return readPanels();
+		// 2.0 AGEN-16: the one read of the person's screen. `screen` is what ui_state answered (selection, Inspector, Flow
+		// editor, Edit Mesh pick, camera, device, Quality, permissions, open dialogs); the panels are this answer's own list
+		const [panels, screen] = await Promise.all([readPanels(), import('./uiStateTool.js').then((m) => m.uiState({ panels: false })).catch(() => null)]);
+		return screen ? { ...panels, screen } : panels;
 	}
 	// 107b L1: the saved layouts only read too
 	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();

@@ -136,8 +136,8 @@ h.run(async () => {
 	h.check(res(close1).blocked === 'unsaved' && JSON.stringify(res(close1).files ?? []).includes('notes.md'), `Code close: blocked "unsaved" with notes.md, not closed (${short(close1)})`);
 	await h.eventually(() => page.locator('[data-ai-dialog="unsaved"]').count(), (n) => n >= 1, 'the "Save changes?" question is on screen', 8000);
 	h.check((await where('code')) !== null, 'Code is still open');
-	const ui1 = await call('run', { action: 'ui' });
-	const dl = res(ui1).dialogs ?? [];
+	const ui1 = await call('show', { action: 'panels' });
+	const dl = res(ui1).screen?.dialogs ?? [];
 	const unsaved = dl.find((d) => d.kind === 'unsaved');
 	h.check(!!unsaved && unsaved.file === 'notes.md' && !!unsaved.title && Array.isArray(unsaved.buttons) && unsaved.buttons.length >= 2, `run {action: "ui"} lists it: title, text, buttons (${short(unsaved)})`);
 	await page.evaluate(() => {
@@ -149,8 +149,8 @@ h.run(async () => {
 		d.innerHTML = '<h2>Sign in</h2><p>SECRET-E2E-TEXT</p><button>Allow</button>';
 		document.body.appendChild(d);
 	});
-	const ui2 = await call('run', { action: 'ui' });
-	const priv = (res(ui2).dialogs ?? []).find((d) => d.kind === 'private');
+	const ui2 = await call('show', { action: 'panels' });
+	const priv = (res(ui2).screen?.dialogs ?? []).find((d) => d.kind === 'private');
 	h.check(priv?.title === 'a question only you can answer' && !JSON.stringify(ui2).includes('SECRET-E2E-TEXT') && !priv.buttons && !priv.text, `a sign-in dialog: only "a question only you can answer", no text, no buttons (${short(priv)})`);
 	await page.evaluate(() => document.getElementById('e2e-private')?.remove());
 	const c1 = await asked('show', { action: 'dialog', dialog: { choice: 'cancel' } }, 'This time', "answer the app's Save changes questions for you (Save or Cancel)");

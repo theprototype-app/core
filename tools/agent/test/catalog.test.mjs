@@ -653,7 +653,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const say = resolveFamilyCall(fams, 'run', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
 	check('113-consent row 5: run {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
 	check('113-consent row 5: flattened run {action: "say", to, text} too', resolveFamilyCall(fams, 'run', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
-	check('113-consent row 3: run {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool === 'ui_state');
+	check('2.0 AGEN-16: run has no ui action and no tool is ui_state (the open dialogs ride show panels\' screen)', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool !== 'ui_state' && !committed.tools.some((/** @type {any} */ t) => t.name === 'ui_state') && /screen = what their screen shows now/.test(committed.tools.find((/** @type {any} */ t) => t.name === 'show')?.description ?? ''));
 	const sp = tools.show?.inputSchema?.properties ?? {};
 	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.dialog?.properties?.choice?.enum) === '["save","cancel","discard"]' && sp.code?.properties?.state?.enum?.includes('close_tab'));
 	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));

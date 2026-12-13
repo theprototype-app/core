@@ -119,7 +119,6 @@ export default [
 	'files',
 	'show',
 	'scene',
-	'ui_state',
 	'scene_stats',
 	'show_timeline',
 	'flow_debug',

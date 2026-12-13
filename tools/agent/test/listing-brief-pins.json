@@ -12,7 +12,7 @@
 		"brief": "dece1494e42b"
 	},
 	"edit_mesh": {
-		"description": "bb6db8ec6553",
+		"description": "a68708049921",
 		"brief": "57badf153d9d"
 	},
 	"create_sequence": {
@@ -80,8 +80,8 @@
 		"brief": "0076dab1a553"
 	},
 	"show": {
-		"description": "5e27f74fba69",
-		"brief": "50ca86133795"
+		"description": "0f0b42185a3e",
+		"brief": "146fcdabc2b6"
 	},
 	"create_lathe": {
 		"description": "a19469480583",
@@ -250,10 +250,6 @@
 	"take_photo": {
 		"description": "a4c02fc2f4fd",
 		"brief": "9c8b0cc37078"
-	},
-	"ui_state": {
-		"description": "08a69452802f",
-		"brief": "1086c14d0554"
 	},
 	"scene_stats": {
 		"description": "c4be7584ee76",

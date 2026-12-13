@@ -181,7 +181,7 @@ h.run(async () => {
 				name: 'LOD test',
 				version: '1.0.0',
 				description: 'api.lod + api.quality',
-				register(api) {
+				sdk: 2, register(api) {
 					const THREE = api.THREE;
 					const group = new THREE.Group();
 					group.name = 'lodtest-content';

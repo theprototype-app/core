@@ -159,7 +159,7 @@ h.run(async () => {
 				name: 'Editor modes test',
 				version: '1.0.0',
 				description: 'click handlers with and without {modes}',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerClickHandler((o) => {
 						if (o?.name === 'Target') window.__emCalls.edit++;
 						return false;

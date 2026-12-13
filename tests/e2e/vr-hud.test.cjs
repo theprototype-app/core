@@ -31,7 +31,7 @@ h.run(async () => {
 				name: 'HUD test',
 				version: '1.0.0',
 				description: 'the 36 B12 VR HUD',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__api = api;
 					api.registerHudElement('clock', { label: 'Clock', mount() {}, vrText: () => 'CLOCK 1:23' });
 					api.registerHudElement('blank', { label: 'Blank', mount() {} });

@@ -48,7 +48,7 @@ h.run(async () => {
 				name: 'Test shader backend',
 				version: '1.0.0',
 				description: 'proves the SH6 seam',
-				register(api) {
+				sdk: 2, register(api) {
 					// the seam RETURNS its promise (a dynamic import runs inside), so a module can
 					// await registration — and a test must, or it reads the registry too early
 					window.__seam = api.registerShaderBackend(

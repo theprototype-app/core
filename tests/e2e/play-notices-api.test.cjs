@@ -134,7 +134,7 @@ h.run(async () => {
 				s.objectsGroup.subscribe((v) => (g = v))();
 				const uuid = g.children[g.children.length - 1].uuid;
 				window.__ntPressed = 0;
-				s.moduleSDK.initModules([{ id: 'notice-test', name: mod, version: '1.0.0', description: 'tries to look like the app in Play', register(api) { window.__ntApi = api; } }]);
+				s.moduleSDK.initModules([{ id: 'notice-test', name: mod, version: '1.0.0', description: 'tries to look like the app in Play', sdk: 2, register(api) { window.__ntApi = api; } }]);
 				s.levels.currentLevel.set({ name: scene });
 				return uuid;
 			},

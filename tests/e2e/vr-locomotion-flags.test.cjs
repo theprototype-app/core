@@ -128,7 +128,7 @@ h.run(async () => {
 	const probe = await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		let api;
-		await s.moduleSDK.initModules([{ id: 'loco31', name: 'Loco', version: '1.0.0', description: '31 K1', register(a) { api = a; } }]);
+		await s.moduleSDK.initModules([{ id: 'loco31', name: 'Loco', version: '1.0.0', description: '31 K1', sdk: 2, register(a) { api = a; } }]);
 		const g = new api.THREE.Group();
 		g.name = 'loco31-root';
 		g.userData.play = { locomotion: { worldGrab: true } };

@@ -29,7 +29,7 @@ h.run(async () => {
 		"  name: 'Gizmo Module',",
 		"  version: '2.1.0',",
 		"  description: 'mocked gallery module',",
-		'  register(api) {',
+		'  sdk: 2, register(api) {',
 		"    api.registerNodeGroup({ group: 'Gizmo', items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }] });",
 		"    api.registerEffect('gizmoknob', () => {});",
 		'  }',
@@ -86,7 +86,7 @@ h.run(async () => {
 				id: 'gizmomod',
 				name: 'Gizmo Module',
 				version: '2.1.0',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerNodeGroup({
 						group: 'Gizmo',
 						items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }]

@@ -1,9 +1,8 @@
-// Module SDK — api.storage (per-module, capped) and api.lod.
+// Module SDK: api.storage (per-module, capped).
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
 import { showToast } from '../../stores/appStore';
 import { makeModuleStorage } from '../gameStorage';
-import { lodObject } from '../lod';
 
 /** modules already told they hit the storage cap this session (ONE toast each, never
  * one per write — a game saving every frame would otherwise bury the screen) */
@@ -37,27 +36,6 @@ export function sdkStorage(ctx) {
 				showToast(`"${moduleName}" hit its 256 KB storage limit on this device. That value was not saved.`, undefined, { play: 'triangle-alert' });
 			}
 		}),
-		/**
-		 * 31-perf K4: LEVELS OF DETAIL for the module's own geometry (auto LOD already covers
-		 * dense meshes in objectsGroup and under the module world root). Every mesh under
-		 * `object` with at least 300 triangles gets meshoptimizer-simplified levels, built ONCE
-		 * per asset in a worker and drawn by distance — a RENDER-TIME swap, so the mesh keeps
-		 * its geometry for everything else (picking, physics, your own code). `opts`:
-		 * `{ratios?: number[], distances?: number[], minTriangles?: number}` — ratios are the
-		 * share of triangles each level keeps (default [0.5, 0.25, 0.1]), distances are in
-		 * world RADII of the mesh where each level takes over (default [8, 20, 50]); the quality
-		 * level pulls the distances in on a struggling device. Returns `{meshes, ready, remove}`;
-		 * LOCAL, never replicated, and released when the module is disabled. Skinned meshes and
-		 * morph targets are skipped (the simplifier cannot carry weights). Set
-		 * `mesh.userData.lod = false` on a mesh to keep it out of auto LOD.
-		 * @param {any} object @param {{ratios?: number[], distances?: number[], minTriangles?: number}} [opts]
-		 */
-		lod(object, opts = {}) {
-			const handle = lodObject(object, opts, moduleId);
-			// the handle's own remove() also drops the journal entry
-			const remove = ctx.owned('lod', () => handle.remove());
-			return { ...handle, remove };
-		}
 	};
 }
 
@@ -71,5 +49,4 @@ sdkStorage.surface = {
 	'storage.keys': 'read',
 	'storage.clear': 'action',
 	'storage.bytes': 'read',
-	lod: 'registers'
 };

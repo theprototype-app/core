@@ -15,7 +15,7 @@ h.run(async () => {
 export default {
 	id: 'gallerymod', name: 'Gallery Mod', version: '${version}',
 	description: 'installed from the Browse tab',
-	register(api) {
+	sdk: 2, register(api) {
 		window.__gallerymodVersion = '${version}';
 		api.registerMenu('Gallerymod ping', () => api.toast('gallerymod alive'));
 	}

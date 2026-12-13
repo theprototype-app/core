@@ -33,7 +33,7 @@ h.run(async () => {
 				name: 'Test press',
 				version: '1.0.0',
 				description: 'counts rising edges on a press input',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerEffect(
 						'testpress',
 						(object, base, data, time, ctx) => {

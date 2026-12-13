@@ -59,7 +59,7 @@ const installSeamsModule = (peer) =>
 				name: 'Seams test',
 				version: '1.0.0',
 				description: 'proves the R3a seams',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__seams.api = api;
 					// the collectible shape: an EFFECT node that hides its target while its
 					// own trigger-log entry reads collected (ctx.trigger, round-aware)

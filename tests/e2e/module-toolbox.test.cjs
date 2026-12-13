@@ -28,7 +28,7 @@ h.run(async () => {
 					name: 'Test toolbox',
 					version: '1.0.0',
 					description: 'proves the A5 seam',
-					register(api) {
+					sdk: 2, register(api) {
 						window.__tbxId = api.registerToolbox({
 							id: 'panel',
 							title: 'Test Panel',
@@ -320,7 +320,7 @@ h.run(async () => {
 				name: 'Play toolbox',
 				version: '1.0.0',
 				description: 'playMode opt-in',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerToolbox({
 						id: 'hostsettings',
 						title: 'Host settings',
@@ -359,7 +359,7 @@ h.run(async () => {
 				name: 'Quiet toolbox',
 				version: '1.0.0',
 				description: 'sidebar opt-out + the open API',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__quiet.id = api.registerToolbox({
 						id: 'panel',
 						title: 'Quiet Panel',
@@ -443,7 +443,7 @@ h.run(async () => {
 				name: 'Quiet 2',
 				version: '1.0.0',
 				description: 'close + toggle',
-				register(a) {
+				sdk: 2, register(a) {
 					api = a;
 					window.__quiet.id2 = a.registerToolbox({
 						id: 'p',

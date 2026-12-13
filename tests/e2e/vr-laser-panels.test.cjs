@@ -164,7 +164,7 @@ h.run(async () => {
 				name: 'Laser test',
 				version: '1.0.0',
 				description: '31 G5',
-				register(api) {
+				sdk: 2, register(api) {
 					const THREE = api.THREE;
 					const g = new THREE.Group();
 					g.name = 'laser31-board';

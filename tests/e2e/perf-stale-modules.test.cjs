@@ -16,7 +16,7 @@ const expected = require('../../src/lib/moduleVersions.json').modules;
 /** a self-contained user module as a zip @param {string} id @param {string} version */
 function moduleZip(id, version) {
 	const manifest = { id, name: id === 'waves' ? 'Waves' : id, version, entry: 'module.js' };
-	const code = `export default { id: ${JSON.stringify(id)}, name: ${JSON.stringify(manifest.name)}, version: ${JSON.stringify(version)}, register(api) {} };\n`;
+	const code = `export default { id: ${JSON.stringify(id)}, name: ${JSON.stringify(manifest.name)}, version: ${JSON.stringify(version)}, sdk: 2, register(api) {} };\n`;
 	return { manifest, code, zip: zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'module.js': strToU8(code) }) };
 }
 

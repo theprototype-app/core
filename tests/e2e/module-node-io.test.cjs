@@ -27,7 +27,7 @@ h.run(async () => {
 					name: 'Test module I/O',
 					version: '1.0.0',
 					description: 'proves the A1 seams',
-					register(api) {
+					sdk: 2, register(api) {
 						// DEVX #9a — a VALUE node. Pure of (data, time); `mult` is a declared
 						// input so a core Number can drive it.
 						api.registerValueNode(

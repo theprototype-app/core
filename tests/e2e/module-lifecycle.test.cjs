@@ -42,7 +42,7 @@ export default {
 	id: ${JSON.stringify(id)},
 	name: 'Lifecycle probe',
 	version: '1.0.0',
-	register(api) {
+	sdk: 2, register(api) {
 		setInterval(() => bump(${JSON.stringify(counter)}), 20);
 		probe.registeredAt = Date.now();
 		setTimeout(() => (probe.late = true), 4000);
@@ -60,7 +60,7 @@ export default {
 /** a module that declares a timer name itself (the prologue cannot bind it) */
 const SHADOWING = `
 function setTimeout(fn) { return 0; }
-export default { id: 'lc-shadow', name: 'Shadow', version: '1.0.0', register(api) { window.__lcShadow = setTimeout(() => 1) === 0; } };
+export default { id: 'lc-shadow', name: 'Shadow', version: '1.0.0', sdk: 2, register(api) { window.__lcShadow = setTimeout(() => 1) === 0; } };
 `;
 
 async function installZip(page, name, buffer) {

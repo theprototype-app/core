@@ -68,7 +68,7 @@ h.run(async () => {
 				name: 'Pointer seam test',
 				version: '1.0.0',
 				description: 'proves the 37 seams',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__ptr.api = api;
 					api.registerPointerHandler(
 						{

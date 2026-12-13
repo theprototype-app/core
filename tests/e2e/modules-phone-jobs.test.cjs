@@ -26,7 +26,7 @@ h.run(async () => {
 	const moduleSource = (id) => `
 export default {
 	id: '${id}', name: '${id}', version: '9.0.0', description: 'e2e',
-	register(api) { (window.__jobsLoaded ??= []).push('${id}'); api.registerMenu('${id} action', () => {}); }
+	sdk: 2, register(api) { (window.__jobsLoaded ??= []).push('${id}'); api.registerMenu('${id} action', () => {}); }
 };`;
 	await p.route('**/gh/theprototype-app/modules@format-1/**', (route) => {
 		const url = route.request().url();

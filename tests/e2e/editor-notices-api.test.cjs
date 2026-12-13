@@ -172,7 +172,7 @@ h.run(async () => {
 						name: mod,
 						version: '1.0.0',
 						description: 'raises editor notices',
-						register(api) {
+						sdk: 2, register(api) {
 							window.__ntApi = api;
 						}
 					}

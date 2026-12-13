@@ -31,7 +31,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'panel30b', name: 'Panel test', version: '1.0.0', description: 'the 30b VR panel', register(api) { window.__api = api; } }
+			{ id: 'panel30b', name: 'Panel test', version: '1.0.0', description: 'the 30b VR panel', sdk: 2, register(api) { window.__api = api; } }
 		]);
 		localStorage.removeItem('vr:gameStrip');
 		s.gameKit.vrHudPrefs.setVrHudPlacement('head');

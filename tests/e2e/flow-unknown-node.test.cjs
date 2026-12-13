@@ -122,7 +122,7 @@ h.run(async () => {
 				id: 'latemod',
 				name: 'Late module',
 				version: '1.0.0',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerNodeGroup({
 						group: 'Late module',
 						items: [{ type: 'lateknob', label: 'Late knob', params: [] }]
@@ -181,7 +181,7 @@ h.run(async () => {
 				id: 'shadowmod',
 				name: 'Shadow module',
 				version: '1.0.0',
-				register(api) {
+				sdk: 2, register(api) {
 					api.registerNodeGroup({
 						group: 'Shadow module',
 						items: [{ type: 'counter', label: 'Not the real counter', params: [] }]

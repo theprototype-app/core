@@ -278,7 +278,7 @@ h.run(async () => {
 					name: 'Hit feed test',
 					version: '1.0.0',
 					description: 'proves api.onHit / api.hitLog',
-					register(api) {
+					sdk: 2, register(api) {
 						window.__feed.api = api;
 						window.__feed.off = api.onHit((hit) => window.__feed.hits.push(hit));
 					}

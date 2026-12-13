@@ -1,7 +1,7 @@
 // Module SDK — haptics and the knock feed (onHit / hitLog).
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
-import { vrControlsRef, knockRef, knockReady } from './refs.js';
+import { vrControlsRef, knockReady } from './refs.js';
 import { gameFeelActive } from '../gameFeel';
 import { hapticLevel } from '../gameSettings';
 import { hapticSchedule, xrHaptics, hapticDeviceEnv, hapticOutputLayer } from '../hapticPatterns';
@@ -123,16 +123,6 @@ export function sdkFeel(ctx) {
 				off = null;
 			});
 		},
-		/**
-		 * 24-A A2: the knock log as a COPY — `last` = the most recent hit per live body
-		 * (keyed by uuid), `recent` = the last 32 hits in order. Runtime state: a late
-		 * joiner's log starts empty (a module that needs history keeps its own through
-		 * registerStateSync).
-		 * @returns {{last: Record<string, any>, recent: any[]}}
-		 */
-		hitLog() {
-			return knockRef?.hitLogSnapshot?.() ?? { last: {}, recent: [] };
-		}
 	};
 }
 
@@ -146,5 +136,4 @@ sdkFeel.surface = {
 	'feel.stop': 'action',
 	'feel.outputs': 'read',
 	onHit: 'registers',
-	hitLog: 'read'
 };

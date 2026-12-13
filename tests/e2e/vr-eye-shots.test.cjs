@@ -43,7 +43,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		s.viewMode.set('shaded');
-		await s.moduleSDK.initModules([{ id: 'eyes34', name: 'Eyes', version: '1.0.0', description: '34 B4', register(api) { window.__api = api; } }]);
+		await s.moduleSDK.initModules([{ id: 'eyes34', name: 'Eyes', version: '1.0.0', description: '34 B4', sdk: 2, register(api) { window.__api = api; } }]);
 	});
 	await xr.install(page);
 	// controllers far off, aiming up: their rays must not cross the pictures

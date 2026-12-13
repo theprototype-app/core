@@ -1,7 +1,6 @@
 // Module SDK — key bindings, the input snapshot, key events and input-scope claims.
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
-import { keyOf, letterOf } from '../keyOf';
 import { inputRuntimeRef, inputApi } from './refs.js';
 import { declareTouchActions } from '../touchActions';
 
@@ -53,20 +52,6 @@ export function sdkInput(ctx) {
 			);
 		},
 		input,
-		/**
-		 * 24-A1: the key token the EDITOR's shortcuts resolve by — `event.key` when it is
-		 * an ASCII letter/digit, else the physical `event.code` position — so a module
-		 * reading the keyboard itself works on a Cyrillic/Greek/Hebrew layout too.
-		 * `'G'`, `'7'`, `'Escape'`; `letterOf` gives the lowercase form (`'g'`).
-		 * @param {KeyboardEvent} event
-		 */
-		keyOf(event) {
-			return keyOf(event);
-		},
-		/** @param {KeyboardEvent} event */
-		letterOf(event) {
-			return letterOf(event);
-		},
 		/** Key down/up events; returns an unsubscribe. @param {(kind: 'down'|'up', code: string) => void} fn */
 		onInput(fn) {
 			// DEVX #8: subscribe SYNCHRONOUSLY through the primed ref (it resolves
@@ -132,8 +117,6 @@ sdkInput.surface = {
 	registerBindings: 'registers',
 	input: 'read',
 	'input.actions': 'registers',
-	keyOf: 'read',
-	letterOf: 'read',
 	onInput: 'registers',
 	claimInput: 'registers',
 	releaseInput: 'action'

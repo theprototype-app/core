@@ -112,7 +112,7 @@ h.run(async () => {
 			name: 'Post test',
 			version: '1.0.0',
 			description: 'registers a post effect and a post backend',
-			register(api) {
+			sdk: 2, register(api) {
 				return Promise.all([
 					api.registerPostEffect('tint', {
 						label: 'Test tint',

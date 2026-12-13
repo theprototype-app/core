@@ -13,7 +13,7 @@ export default {
 	name: 'Test Mod',
 	version: '2.0.0',
 	description: 'installed from a zip in the e2e suite',
-	register(api) {
+	sdk: 2, register(api) {
 		api.registerMenu('Testmod ping', () => api.toast('testmod alive'));
 		window.__testmodLoaded = (window.__testmodLoaded ?? 0) + 1;
 	}
@@ -178,7 +178,7 @@ h.run(async () => {
 export default {
 	id: 'devmod', name: 'Dev Mod', version: '${servedVersion}.0.0',
 	description: 'dev reload test',
-	register(api) {
+	sdk: 2, register(api) {
 		window.__devmodVersion = ${servedVersion};
 		api.registerMenu('Devmod v${servedVersion}', () => api.toast('devmod v${servedVersion}'));
 		api.registerEffect('devmod-effect-v${servedVersion}', () => {});

@@ -171,10 +171,12 @@ describe('battery-tiers: the next release gate', () => {
 });
 
 // TEST-11: tier 1 is picked by tests/e2e/coverage-map.json, and every battery suite the map does not know falls into
-// tier 1 whatever changed. The map was made at v1.44.0; 535 of 985 suites are unmapped at v1.97.0. This is a RATCHET
-// until the map is regenerated from a full coverage battery: the share may not grow. The commit that regenerates the
-// map lowers UNMAPPED_MAX to 0.10, and from then on a red here means "regenerate the map" (battery-desk.cjs map build).
-const UNMAPPED_MAX = 0.56;
+// tier 1 whatever changed. The map was regenerated at v1.99.1 from a full coverage battery (939 suites mapped). A red
+// here means "regenerate the map" (battery-desk.cjs map build over a full E2E_COVERAGE=1 battery, no --merge).
+// Unmapped at v1.99.1: 55 of 994 (5.5 %): the suites a dev battery does not run (export, built, compat, safari), 19 that
+// hand in no app files (map build names them), shader-compile (writes no record) and the two that end with the browser
+// closed under JS coverage (dock-on-demand, test-players-devices).
+const UNMAPPED_MAX = 0.1;
 describe('battery-tiers: the committed coverage map knows the battery (TEST-11)', () => {
 	const map = require('../../tests/e2e/coverage-map.json');
 	const suites = Object.keys(battery.suites);

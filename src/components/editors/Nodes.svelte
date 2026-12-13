@@ -98,6 +98,8 @@
 	type CardKey = (typeof CARD_KEYS)[number];
 	import { flowNodes as flowNodesStore, flowEdges as flowEdgesStore, customNodeDefs, nodeDesignerOpen, flowGraphs, activeGraphId, SCENE_GRAPH, setActiveGraph, updateGraph } from '../../stores/flowStore';
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
+	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
+	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary } from '$lib/nodes/library/libraryEdit.js'; // LIB-03
 	import { deselectObject, applySelectionSet } from '$lib/objectActions';
 	import { flowMouseBindings } from '$lib/flowPrefs';
 	import Breadcrumbs from '../ui/Breadcrumbs.svelte'; // 41 G15
@@ -861,10 +863,42 @@
 		if (type === 'dialogue') void import('$lib/dialogue/hint.js').then((h) => h.dialogueHintOnce({ show: showToastById }));
 	}
 
+	// LIB-03: the standard library in the palette. It ships with the app (so it lists offline); a
+	// module is embedded in the scene when a node first uses it, and the node pins that text.
+	let libraryItems: any[] = $state([]);
+	let libraryUpdateRows: any[] = $state([]);
+	let libraryRead = 0;
+	async function readLibrary() {
+		const turn = ++libraryRead;
+		const [items, rows] = await Promise.all([shippedLibrary(), libraryUpdatesNow()]);
+		if (turn !== libraryRead) return;
+		if (items !== libraryItems) libraryItems = items;
+		if (JSON.stringify(rows) !== JSON.stringify(libraryUpdateRows)) libraryUpdateRows = rows;
+	}
+	$effect(() => {
+		void $nodeLibraryRev;
+		void $flowGraphs;
+		void readLibrary();
+	});
+	async function addLibraryNode(id: string, position: { x: number; y: number }) {
+		const made = await importLibraryNode(id);
+		if (!made.ok) return showToast(made.error);
+		commitCreate([{ id: crypto.randomUUID(), type: 'script', position, data: made.data, class: 'w-[150px]' }]);
+		shareLibrary(); // after the node exists here: the snapshot carries the modules in use
+	}
+	/** the palette's Update: every instance of one module moves to the newest version, as ONE undo step */
+	async function runLibraryUpdate(lib: string) {
+		const r = await updateLibrary({ lib });
+		const m = r.moved[0];
+		if (m) showToast(`${m.name} ${m.to} on ${r.updated} node${r.updated === 1 ? '' : 's'}. Undo brings ${m.from} back.` + (r.wiresRemoved ? ` ${r.wiresRemoved} wire${r.wiresRemoved === 1 ? '' : 's'} removed: the new version has no such socket.` : ''));
+		if (r.held) showToast(`${r.held} node${r.held === 1 ? '' : 's'} not updated: another person is editing that flow`);
+	}
+
 	// Touch has no HTML5 drag-and-drop, so a palette TAP adds the node at the flow
 	// pane's centre (the node can then be dragged on the canvas, which touch supports).
 	function addNodeAtCenter(type: string) {
 		const position = screenToFlowPosition(paneCentre());
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
 			if (def) addNode('customnode', def.name, position, defDefaults(def));
@@ -877,6 +911,7 @@
 	// screen point; place the node there (mirrors onDrop, which touch can't trigger).
 	function addNodeAtScreen(type: string, clientX: number, clientY: number) {
 		const position = screenToFlowPosition({ x: clientX, y: clientY });
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
 			if (def) addNode('customnode', def.name, position, defDefaults(def));
@@ -908,6 +943,7 @@
 
 		const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
 		// custom node defs are dragged as 'customnode:<defId>'
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
 			if (def) addNode('customnode', def.name, position, defDefaults(def));
@@ -1966,6 +2002,7 @@
 					action: () => addNode(item.type, item.label, flowPos)
 				}))
 			})),
+			...(libraryItems.length ? [{ label: 'Library', children: libraryItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
 			{
 				label: 'Custom',
 				children: [
@@ -2172,7 +2209,7 @@
 				paneHeight={paletteColH}
 			/>
 			<div class="min-h-0 flex-1 overflow-y-auto" use:minimalScroll>
-				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} />
+				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} />
 			</div>
 		</div>
 	{/if}

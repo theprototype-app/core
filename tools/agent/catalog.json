@@ -8816,6 +8816,21 @@
 						"type": "boolean",
 						"description": "true = lay the graph out in the order its wires flow, nothing overlapping (the editor's Tidy)"
 					},
+					"library_update": {
+						"type": "object",
+						"description": "move library nodes to the newest version this app has, as one undo step: {} = every library node in the scene, { lib: \"std/math\" } = one module, { ids: [...] } = these nodes. Never happens on its own; describe_node_types { search } shows \"1.0.0 here, 1.1.0 available\"",
+						"properties": {
+							"lib": {
+								"type": "string"
+							},
+							"ids": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						}
+					},
 					"group": {
 						"type": "object",
 						"description": "group these nodes into one card: {ids, label}",
@@ -8856,7 +8871,7 @@
 		{
 			"name": "describe_node_types",
 			"title": "Look up flow node types",
-			"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees). Changes nothing.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+			"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees); search = the best matches by name, description, family or socket over the built-in types AND the library nodes (std/…). Changes nothing.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8870,6 +8885,10 @@
 					"group": {
 						"type": "string",
 						"description": "a palette group, e.g. \"Logic\" or \"Triggers\""
+					},
+					"search": {
+						"type": "string",
+						"description": "words to find a node by, e.g. \"clamp\" or \"random number\"; library results carry `library` and are created by their type"
 					},
 					"recipe": {
 						"type": "string",
@@ -15058,7 +15077,7 @@
 			{
 				"name": "create_flow_nodes",
 				"title": "Add and wire flow nodes",
-				"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"description": "Add flow nodes to a node graph and WIRE them — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a motion or effect node placed in an OBJECT's graph with no edges automatically drives that object — most motions are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) are LOGIC: code, in create_behaviour. Worked builds: describe_node_types {recipe: \"\"}. A library node is placed by its id as the type (\"std/math\"): describe_node_types {search} finds them. More: what_can_you_do {\"tool\": \"create_flow_nodes\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15117,7 +15136,7 @@
 			{
 				"name": "update_flow_nodes",
 				"title": "Change or remove flow nodes",
-				"description": "Tune or remove flow nodes in one graph (ids and data: the scene summary's \"flow\", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor's hand actions too: disconnect wires (\"a.out -> b.in\"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type \"note\". One undo step. More: what_can_you_do {\"tool\": \"update_flow_nodes\"}.",
+				"description": "Tune or remove flow nodes in one graph (ids and data: the scene summary's \"flow\", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor's hand actions too: disconnect wires (\"a.out -> b.in\"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type \"note\". One undo step. library_update moves library nodes to the newest version (asked for, never automatic). More: what_can_you_do {\"tool\": \"update_flow_nodes\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15184,6 +15203,15 @@
 						"tidy": {
 							"description": "true = lay the graph out in the order its wires flow, nothing overlapping (the editor's Tidy)"
 						},
+						"library_update": {
+							"description": "move library nodes to the newest version this app has, as one undo step…",
+							"properties": {
+								"lib": {},
+								"ids": {
+									"type": "array"
+								}
+							}
+						},
 						"group": {
 							"description": "group these nodes into one card: {ids, label}",
 							"properties": {
@@ -15215,7 +15243,7 @@
 			{
 				"name": "describe_node_types",
 				"title": "Look up flow node types",
-				"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. No arguments = every type name by group (+ the recipe names); group = that group with one-line docs; types = full details (up to 12); recipe = a worked build (pause on a key, a shared toggle, a pickup, once per round, zone damage + respawn, state a late joiner sees). Changes nothing. More: what_can_you_do {\"tool\": \"describe_node_types\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
+				"description": "Look up flow node types before wiring them: per type its inputs (toHandle names + socket types), its output type and named outputs (fromHandle), its params with types and defaults, and one line on what it does. … More: what_can_you_do {\"tool\": \"describe_node_types\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15225,6 +15253,9 @@
 						},
 						"group": {
 							"description": "a palette group, e.g. \"Logic\" or \"Triggers\""
+						},
+						"search": {
+							"description": "words to find a node by, e.g. \"clamp\" or \"random number\"…"
 						},
 						"recipe": {
 							"description": "a recipe name (\"pause-key\", \"shared-toggle\", \"pickup\", \"once-per-round\", \"zone-damage\"…"

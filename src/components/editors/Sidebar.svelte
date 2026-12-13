@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { nodeCatalog } from '$lib/nodeCatalog';
 	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs'; // 36 B7: the node manager
-	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual: a short loading line first
+	import { nodeDocOrLoading, nodeDocIfLoaded, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual: a short loading line first
+	import { searchPalette } from '$lib/nodes/library/paletteSearch.js'; // LIB-03: one ranked search over built-in + library
 	// the ready flag is an argument so the title re-reads when the manual arrives (a comma expression here breaks svelte-check)
-	const nodeDocTitle = (_ready: unknown, type: string) => nodeDocOrLoading(type);
+	const nodeDocTitle = (_ready: unknown, node: any) => (node.lib ? node.title : nodeDocOrLoading(node.type));
 	import { moduleNodeGroups } from '$lib/moduleSDK';
 	import { customNodeDefs } from '../../stores/flowStore';
 
@@ -13,6 +14,35 @@
 	// touch drag-to-place: place the node at a screen point when a touch drag drops
 	// onto the flow pane (desktop keeps using native HTML5 drag -> onDrop).
 	export let onPlaceAt: (type: string, clientX: number, clientY: number) => void = () => {};
+	// LIB-03: the standard library (it ships with the app, so it lists offline): each module is one
+	// more entry of the same list, dragged or tapped like a built-in ('library:<id>'); adding it
+	// embeds the module in the scene and pins it. `updates` = embedded modules the app has a newer
+	// version of; Update is the person's own click, never automatic.
+	export let library: any[] = [];
+	export let updates: { use: string; lib: string; name: string; here: string; available: string; count: number }[] = [];
+	export let onUpdate: (lib: string) => void = () => {};
+
+	const socketNames = (list: any[]) => list.map((s: any) => s.name);
+	const libraryEntry = (m: any) => ({
+		type: 'library:' + m.lib,
+		label: m.name,
+		lib: m.use,
+		doc: m.doc,
+		sockets: [...socketNames(m.inputs), ...socketNames(m.outputs)],
+		title: [m.doc, m.inputs.length ? 'In: ' + socketNames(m.inputs).join(', ') : '', m.outputs.length ? 'Out: ' + socketNames(m.outputs).join(', ') : '', 'Library node ' + m.use]
+			.filter(Boolean)
+			.join('\n')
+	});
+	/** the library's entries join the group of their family, or make it */
+	function withLibrary(groups: any[], list: any[]) {
+		const out = groups.map((g) => ({ ...g, items: [...g.items] }));
+		for (const m of list) {
+			let g = out.find((x) => x.group.toLowerCase() === String(m.family).toLowerCase());
+			if (!g) out.push((g = { group: m.family, items: [] }));
+			g.items.push(libraryEntry(m));
+		}
+		return out;
+	}
 
 	const onDragStart = (event: DragEvent, nodeType: string) => {
 		if (!event.dataTransfer) {
@@ -81,28 +111,28 @@
 
 	let filter = '';
 
-	$: catalog = [
-		...enabledCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes),
-		...($customNodeDefs.length > 0
-			? [
-					{
-						group: 'Custom',
-						items: $customNodeDefs.map((def) => ({ type: 'customnode:' + def.id, label: def.name }))
-					}
-				]
-			: [])
-	]
-		.map((group) => ({
-			...group,
-			items: group.items.filter(
-				(item: any) =>
-					!filter.trim() ||
-					(item.label + ' ' + item.type + ' ' + group.group)
-						.toLowerCase()
-						.includes(filter.trim().toLowerCase())
+	$: groups = withLibrary(
+		[
+			...enabledCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes),
+			...($customNodeDefs.length > 0
+				? [
+						{
+							group: 'Custom',
+							items: $customNodeDefs.map((def) => ({ type: 'customnode:' + def.id, label: def.name }))
+						}
+					]
+				: [])
+		],
+		library
+	);
+	// a query makes ONE ranked list: the name first, then the type or library id, the family, a socket, the description
+	$: found = filter.trim()
+		? searchPalette(
+				groups.flatMap((g) => g.items.map((item: any) => ({ ...item, group: g.group, doc: item.lib ? item.doc : $nodeDocsReady ? nodeDocIfLoaded(item.type) : '' }))),
+				filter
 			)
-		}))
-		.filter((group) => group.items.length > 0);
+		: null;
+	$: catalog = found ? (found.length ? [{ group: '', items: found }] : []) : groups;
 </script>
 
 <aside class="flex flex-col gap-2 p-2">
@@ -113,15 +143,31 @@
 		aria-label="Filter nodes"
 		bind:value={filter}
 	/>
+	{#each updates as u (u.use)}
+		<div class="library-update flex flex-col gap-1 rounded-lg border border-border bg-surface-2 p-2 text-xs text-text-2" data-lib={u.lib}>
+			<span><span class="font-semibold">{u.name}</span>: {u.here} here, {u.available} available</span>
+			<button
+				class="rounded-sm bg-accent-fill px-2 py-0.5 text-on-accent hover:brightness-110"
+				title="Move {u.count} node{u.count === 1 ? '' : 's'} in this scene to {u.name} {u.available}. Undo brings {u.here} back."
+				on:click={() => onUpdate(u.lib)}
+			>
+				Update
+			</button>
+		</div>
+	{/each}
 	<p class="text-center text-xs italic text-text-muted">Drag a node to the canvas, or tap to add it</p>
+	{#if found && !found.length}
+		<p class="palette-empty text-center text-xs text-text-muted">No node matches</p>
+	{/if}
 	{#each catalog as group}
-		<p class="mt-1 text-xs font-semibold uppercase text-text-muted">{group.group}</p>
+		{#if group.group}<p class="mt-1 text-xs font-semibold uppercase text-text-muted">{group.group}</p>{/if}
 		{#each group.items as node}
 			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
 			<div
 				class="touch-pan-y cursor-grab rounded-2xl border border-solid border-border bg-surface-2 hover:border-border-strong"
 				role="listitem"
-				title={nodeDocTitle($nodeDocsReady, node.type)}
+				title={nodeDocTitle($nodeDocsReady, node)}
+				data-palette={node.type}
 				on:dragstart={(event) => onDragStart(event, node.type)}
 				on:pointerdown={(event) => onItemPointerDown(event, node.type, node.label)}
 				on:pointermove={onItemPointerMove}
@@ -133,6 +179,7 @@
 					class="family-mono rounded-2xl px-3 py-2 text-center font-mono text-xs font-semibold text-text-2"
 				>
 					{node.label}
+					{#if node.lib}<span class="block truncate text-[10px] font-normal text-text-muted">{node.lib}</span>{/if}
 				</div>
 			</div>
 		{/each}

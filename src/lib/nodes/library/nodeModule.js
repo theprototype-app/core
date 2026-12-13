@@ -94,10 +94,31 @@ export { looksLikeNodeModule } from '../../scriptIO.js';
 
 /**
  * @typedef {{ name: string, id: string, type: string, value?: any }} ModuleSocket
- * @typedef {{ ok: true, kind: 'value' | 'effect', lib?: string, version?: string, name?: string, doc?: string,
+ * @typedef {{ ok: true, kind: 'value' | 'effect', lib?: string, version?: string, name?: string, doc?: string, family?: string,
+ *   upgrade?: Record<string, { rename?: Record<string, string>, drop?: string[], set?: Record<string, any> }>,
  *   inputs: ModuleSocket[], outputs: ModuleSocket[], params: Record<string, any>, problems: string[],
  *   args: string[], declStart: number, declEnd: number, fnStart: number, fnEnd: number }} ParsedModule
  */
+
+/**
+ * LIB-03: what is wrong with a module's `upgrade` ('' = fine). A step is data, not code:
+ *   upgrade: { '1.0.0': { rename: { gain: 'factor' }, drop: ['old'], set: { mode: 'linear' } } }
+ * all three about PARAMS (stored by name); a socket is stored by id and an id is for ever.
+ * @param {any} v
+ */
+function upgradeProblem(v) {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return '`upgrade` must be an object of steps by version';
+	for (const [from, step] of Object.entries(v)) {
+		if (!VERSION.test(from)) return '`upgrade` keys must look like `1.0.0`';
+		if (!step || typeof step !== 'object' || Array.isArray(step)) return `upgrade ${from}: a step is { rename, drop, set }`;
+		for (const [k, x] of Object.entries(step)) {
+			if (k === 'drop' ? !Array.isArray(x) || x.some((n) => typeof n !== 'string') : (k !== 'rename' && k !== 'set') || !x || typeof x !== 'object' || Array.isArray(x))
+				return `upgrade ${from}: \`${k}\` is not a step field (rename: { old: 'new' }, drop: ['name'], set: { name: value })`;
+			if (k === 'rename' && Object.values(x).some((n) => typeof n !== 'string' || !n)) return `upgrade ${from}: rename maps an old param name to a new one`;
+		}
+	}
+	return '';
+}
 
 /**
  * Parse a node({...}) module statically (nothing runs). `ok: false` = not a module at all;
@@ -150,9 +171,14 @@ export function parseNodeModule(code) {
 		} else if (k === 'params') {
 			if (!v || typeof v !== 'object' || Array.isArray(v)) out.problems.push('`params` must be an object');
 			else out.params = v;
-		} else if (k === 'lib' || k === 'version' || k === 'name' || k === 'doc') {
+		} else if (k === 'lib' || k === 'version' || k === 'name' || k === 'doc' || k === 'family') {
 			if (typeof v !== 'string') out.problems.push(`\`${k}\` must be a string`);
 			else out[k] = v;
+		} else if (k === 'upgrade') {
+			// LIB-03: literal steps, keyed by the version each one upgrades FROM (nothing runs)
+			const bad = upgradeProblem(v);
+			if (bad) out.problems.push(bad);
+			else out.upgrade = v;
 		}
 		// any other literal key is kept out of the shape and ignored (room for later keys)
 	}

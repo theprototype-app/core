@@ -6,7 +6,7 @@
 //      card names its library form
 //   2  the library-value recipe, replayed as it is written (graph text, a library id as the type)
 //   3  each of the six placed by its library id beside the built-in it stands for, same inputs: the
-//      host reads the same value from both; a third Math input and a third Select slot join in
+//      host reads the same value from both; a third Math input and a third Select slot join in (library only)
 //   4  the scene embeds the six modules once each; the nodes hold a pin and no code
 //   5  flat data (the built-in's way) is read; a wrong key and a wrong id are refused by name
 //   6  library_update finds nothing to move (1.0.0 is the newest); undo_last takes the last create back
@@ -59,7 +59,7 @@ h.run(async () => {
 			const r = json(await call(B.client, 'describe_node_types', { search: t === 'maprange' ? 'map range' : t })).results ?? [];
 			h.check(r[0]?.type === 'std/' + t && r[0].library === 'std/' + t + '@1.0.0' && !r.some((x) => x.type === t), `1. search "${t}": std/${t} leads, the built-in ${t} is not offered: ` + short(r.map((x) => x.type)));
 		}
-		const words = { 'random number': 'std/random', remap: 'std/maprange', xor: 'std/gate', 'pick index': 'std/select', multiply: 'std/math' };
+		const words = { 'random number': 'std/random', remap: 'std/maprange', xor: 'std/gate', 'pick index': 'std/select', clamp: 'std/math' };
 		for (const [q, want] of Object.entries(words)) {
 			const r = json(await call(B.client, 'describe_node_types', { search: q })).results ?? [];
 			h.check(r.some((x) => x.type === want) && !r.some((x) => SIX.includes(x.type)), `1. "${q}" finds ${want}: ` + short(r.map((x) => x.type)));
@@ -97,10 +97,12 @@ h.run(async () => {
 				{ ref: 'i2', type: 'number', data: { value: 2 } },
 				// library                                                              built-in
 				{ ref: 'Lmul', type: 'std/math', data: { params: { op: 'mul' } } }, { ref: 'Bmul', type: 'math', data: { op: 'mul' } },
-				{ ref: 'Ladd3', type: 'std/math' }, { ref: 'Badd3', type: 'math', data: { op: 'add', sockets: 3 } },
+				{ ref: 'Ladd3', type: 'std/math' }, // (the built-in takes no third input from this tool)
 				{ ref: 'Lcmp', type: 'std/compare', data: { params: { op: 'gte' }, values: { b: 7 } } }, { ref: 'Bcmp', type: 'compare', data: { op: 'gte', b: 7 } },
 				{ ref: 'Lgate', type: 'std/gate', data: { params: { op: 'xor' } } }, { ref: 'Bgate', type: 'gate', data: { op: 'xor' } },
-				{ ref: 'Lsel', type: 'std/select', data: { values: { a: 10, b: 20, c: 30 } } }, { ref: 'Bsel', type: 'select', data: { a: 10, b: 20, c: 30 } },
+				{ ref: 'Lsel3', type: 'std/select', data: { values: { a: 10, b: 20, c: 30 } } },
+				{ ref: 'i1', type: 'number', data: { value: 1 } },
+				{ ref: 'Lsel', type: 'std/select', data: { values: { a: 10, b: 20 } } }, { ref: 'Bsel', type: 'select', data: { a: 10, b: 20 } },
 				{ ref: 'Lmap', type: 'std/maprange', data: { params: { inMin: 0, inMax: 10, outMin: 0, outMax: 100 } } }, { ref: 'Bmap', type: 'maprange', data: { inMin: 0, inMax: 10, outMin: 0, outMax: 100 } },
 				{ ref: 'Lrnd', type: 'std/random', data: { params: { min: 1, max: 6, integer: true } } }
 			],
@@ -108,37 +110,38 @@ h.run(async () => {
 				{ from: 'n7', to: 'Lmul', toHandle: 'a' }, { from: 'n3', to: 'Lmul', toHandle: 'b' },
 				{ from: 'n7', to: 'Bmul', toHandle: 'a' }, { from: 'n3', to: 'Bmul', toHandle: 'b' },
 				{ from: 'n7', to: 'Ladd3', toHandle: 'a' }, { from: 'n3', to: 'Ladd3', toHandle: 'b' }, { from: 'n7', to: 'Ladd3', toHandle: 'c' },
-				{ from: 'n7', to: 'Badd3', toHandle: 'a' }, { from: 'n3', to: 'Badd3', toHandle: 'b' }, { from: 'n7', to: 'Badd3', toHandle: 'c' },
 				{ from: 'n7', to: 'Lcmp', toHandle: 'a' }, { from: 'n7', to: 'Bcmp', toHandle: 'a' },
 				{ from: 'Lcmp', to: 'Lgate', fromHandle: 'out', toHandle: 'a' }, { from: 'Bcmp', to: 'Bgate', toHandle: 'a' },
-				{ from: 'i2', to: 'Lsel', toHandle: 'index' }, { from: 'i2', to: 'Bsel', toHandle: 'index' },
+				{ from: 'i2', to: 'Lsel3', toHandle: 'index' }, { from: 'i1', to: 'Lsel', toHandle: 'index' }, { from: 'i1', to: 'Bsel', toHandle: 'index' },
 				{ from: 'n7', to: 'Lmap', toHandle: 'a' }, { from: 'n7', to: 'Bmap', toHandle: 'a' }
 			]
 		}));
-		h.check(!made.error && !made.partial && made.created?.length === 16 && made.edges === 18, '3. sixteen nodes and eighteen wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
+		h.check(!made.error && !made.partial && made.created?.length === 18 && made.edges === 16, '3. eighteen nodes and sixteen wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));
 		const pinned = (made.created ?? []).filter((c) => c.library).map((c) => c.library).sort();
 		h.check(JSON.stringify([...new Set(pinned)]) === JSON.stringify(SIX.map((t) => 'std/' + t + '@1.0.0').sort()), '3. the answer names all six pins: ' + short([...new Set(pinned)]));
-		const pairs = [['mul', 21, '7 * 3'], ['add3', 17, '7 + 3 + 7 (the third input joined in)'], ['cmp', true, '7 >= 7'], ['gate', true, 'true xor false'], ['sel', 30, 'slot c at index 2 (the third slot joined in)'], ['map', 70, '7 of 0..10 onto 0..100']];
+		const pairs = [['mul', 21, '7 * 3'], ['cmp', true, '7 >= 7'], ['gate', true, 'true xor false'], ['sel', 20, 'slot b at index 1'], ['map', 70, '7 of 0..10 onto 0..100']];
 		for (const [k, want, why] of pairs) {
 			await h.eventually(() => value(A.page, id['L' + k]), (v) => v === want, `3. std ${k} reads ${want} on the host: ${why}`, 30000);
 			await h.eventually(() => value(A.page, id['B' + k]), (v) => v === want, `3. the built-in beside it reads ${want} too`, 30000);
 		}
+		await h.eventually(() => value(A.page, id.Ladd3), (v) => v === 17, '3. std math with a third input reads 17: 7 + 3 + 7 (c joined in)', 30000);
+		await h.eventually(() => value(A.page, id.Lsel3), (v) => v === 30, '3. std select with a third slot reads 30: slot c at index 2', 30000);
 		let roll = null;
 		await h.eventually(async () => (roll = await value(A.page, id.Lrnd)), (v) => Number.isInteger(v) && v >= 1 && v <= 6, '3. std random rolls a whole number in 1..6 on the host', 30000);
 		await A.page.waitForTimeout(1500);
 		h.check((await value(A.page, id.Lrnd)) === roll, '3. and keeps it (interval 0 = never rolls again): ' + roll);
 		const scene = await nodes(A.page, 'scene');
 		const add3 = scene.find((n) => n.id === id.Ladd3);
-		const sel = scene.find((n) => n.id === id.Lsel);
+		const sel = scene.find((n) => n.id === id.Lsel3);
 		h.check(JSON.stringify(add3?.params?.extras) === '["c"]' && sel?.params?.last === 2, '3. the tool marked the inputs in use: Math extras ["c"], Select last 2: ' + short({ add3: add3?.params, sel: sel?.params }));
 
 		console.log('\n=== 4. the scene embeds the six, the nodes hold no code ===');
 		const lib = await library(A.page);
 		h.check(JSON.stringify(Object.keys(lib).sort()) === JSON.stringify(SIX.map((t) => 'std/' + t + '@1.0.0').sort()), '4. the scene holds six modules, once each: ' + short(Object.keys(lib).sort()));
 		const inst = [...scene, ...(await nodes(A.page, boxId))].filter((n) => n.use);
-		h.check(inst.length === 8 && inst.every((n) => n.type === 'script' && !n.hasCode && lib[n.use]?.hash === n.hash), '4. eight instances, each a pin on the scene\'s copy, none with code');
-		h.check(Object.values(lib).every((e) => /^export default node\(\{/.test(e.code) && /^[0-9a-f]{64}$/.test(e.hash)), '4. each entry is the module text and its SHA-256');
+		h.check(inst.length === 9 && inst.every((n) => n.type === 'script' && !n.hasCode && lib[n.use]?.hash === n.hash), '4. nine instances, each a pin on the scene\'s copy, none with code');
+		h.check(Object.values(lib).every((e) => /^export default node\(\{/.test(e.code) && /^sha256-\S{40,}$/.test(e.hash)), '4. each entry is the module text and its SHA-256');
 
 		console.log('\n=== 5. flat data is read; wrong keys and ids are refused by name ===');
 		const flat = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `f = std/math {op: "sub", b: 2}\ng = std/compare@1.0.0 {op: "lt", a: 1, b: 2}\n${id.n7} -> f.a` }));

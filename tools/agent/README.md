@@ -424,14 +424,6 @@ A page that describes the tools (docs, a skill, a README) takes its tables from 
 
 ```md
 <!-- catalog:fields edit_shape.pivot -->
-| field | type | what it is |
-|---|---|---|
-| `updates` (needed) | list of object |  |
-| `updates[].uuid` (needed) | string |  |
-| `updates[].at` | list of number | [x,y,z] world metres |
-| `updates[].local` | list of number | [x,y,z] in the object's own space |
-| `updates[].preset` | `"bottom"` / `"center"` / `"median"` / `"world"` / `"children"` | bottom = on its footprint, center = its box, median = its vertices, world = the scene origin, children = the middle of a group |
-| `updates[].reset` | boolean | true = back to the object's own centre |
 <!-- /catalog -->
 ```
 

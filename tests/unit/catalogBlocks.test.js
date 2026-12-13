@@ -48,6 +48,12 @@ describe('marked blocks', () => {
 		expect(r.errors.length).toBe(1);
 		expect(r.text).toBe(open);
 	});
+	it('a marker inside a code fence is an example and stays as written', () => {
+		const page = 'x\n```md\n<!-- catalog:tools -->\n<!-- /catalog -->\n```\n<!-- catalog:names -->\n<!-- /catalog -->\n';
+		const r = rewriteBlocks(page, catalog);
+		expect(r.blocks).toBe(1);
+		expect(r.text).toContain('```md\n<!-- catalog:tools -->\n<!-- /catalog -->\n```');
+	});
 	it('the renamed table comes from the catalog\'s renamed pairs', () => {
 		expect(rewriteBlocks('<!-- catalog:renamed -->\n<!-- /catalog -->', { ...catalog, renamed: undefined }).text).toContain('No tool name has changed.');
 		const r = rewriteBlocks('<!-- catalog:renamed -->\n<!-- /catalog -->', { ...catalog, renamed: { take_photo: 'snap' } });

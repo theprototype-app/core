@@ -112,7 +112,8 @@ const OPEN = /<!-- catalog:([a-z]+)(?: ([^\s>]+))? -->/g;
 const CLOSE = '<!-- /catalog -->';
 
 /**
- * Rewrite every marked block of one page from the catalog. A page with no block comes back unchanged.
+ * Rewrite every marked block of one page from the catalog. A page with no block comes back unchanged; a marker
+ * inside a code fence is left as written.
  * @param {string} text @param {Catalog} catalog
  * @returns {{text: string, blocks: number, errors: string[]}}
  */
@@ -122,7 +123,12 @@ export function rewriteBlocks(text, catalog) {
 	let at = 0;
 	let blocks = 0;
 	OPEN.lastIndex = 0;
+	// a marker inside a code fence is an example, not a block
+	/** @type {[number, number][]} */ const fences = [];
+	for (const f of text.matchAll(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm)) fences.push([f.index, f.index + f[0].length]);
 	for (let m; (m = OPEN.exec(text)); ) {
+		const here = m.index;
+		if (fences.some(([a, b]) => here > a && here < b)) continue;
 		const start = m.index + m[0].length;
 		const end = text.indexOf(CLOSE, start);
 		const next = text.slice(start).search(/<!-- catalog:/);

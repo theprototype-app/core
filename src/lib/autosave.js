@@ -11,6 +11,7 @@ import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../store
 import { captureGraphs, captureSceneFields, sceneView } from './sceneCapture.js';
 import { writeSceneFields } from './format/sceneFields.js';
 import { customNodeDefsRestore } from './customNodes'; // 2.0-n3c
+import { mergeNodeLibrary, preloadCodeNodesFor, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { restoreSessionSeed } from './sessionSeedSync.js';
 import { parkAnimatedAtBase } from './flowRuntime';
 import { shaderGraphsRestore } from './shaderGraph';
@@ -764,6 +765,8 @@ async function applyRestore(snapshot, offer = null) {
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(sideFields.nodeDefs, true);
 		restoreSessionSeed(sideFields, true); // LIB-01 (c): a restored draft rolls what it rolled
+		mergeNodeLibrary(sideFields.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
+		preloadCodeNodesFor(sideFields);
 		if (sideFields.graphs && typeof sideFields.graphs === 'object') {
 			restoreGraphs(sideFields.graphs, { views: sideFields.flowViews }); // H1 format: every graph document
 		} else if (sideFields.nodes?.length || sideFields.edges?.length) {
@@ -882,6 +885,7 @@ export function startAutosave() {
 	objectsGroup.subscribe(() => markDirty());
 	flowGraphs.subscribe(() => markDirty()); // H1: any graph document change
 	customNodeDefs.subscribe(() => markDirty()); // 2.0-n3c: a definition is saved now
+	nodeLibrary.subscribe(() => markDirty()); // LIB-01
 	// authored animation is its own uuid-keyed store, so building a movement
 	// without touching an object afterwards left nothing to trigger a save (the
 	// H12 annotations bug). This module already imports animationPreview for the

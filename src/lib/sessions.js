@@ -15,6 +15,7 @@ import { writeSceneFields } from './format/sceneFields.js';
 import { captureSceneFields } from './sceneCapture.js';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
 import { restoreSessionSeed } from './sessionSeedSync.js';
+import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor } from './nodes/library/libraryState.js'; // LIB-01
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c: per-node `v`
 import { serializeNode, serializeEdge, replyNodes } from './nodesHandler';
 import { parkAnimatedAtBase } from './flowRuntime';
@@ -387,6 +388,7 @@ export function buildSelectionPayload(name, uuids) {
 			))),
 			// 2.0-n3c: the custom node definitions THESE graphs use (a prefab carries its own nodes)
 			...usedNodeDefs(selGraphs),
+			...usedNodeLibrary(selGraphs),
 			nodes: [],
 			edges: [],
 			shaderGraphs: shaderGraphsSnapshot({ pruneMissing: missing }),
@@ -1731,6 +1733,10 @@ async function applySessionNow(payload, opts, job) {
 	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
 	customNodeDefsRestore(payload.nodeDefs, replicate);
 	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
+	// LIB-01: the scene's library map BEFORE its instances (the save is the authority; additive,
+	// so an import into a live scene keeps what the scene already pins), and the parser half with it
+	mergeNodeLibrary(payload.nodeLibrary, { theirsWins: true });
+	await preloadCodeNodesFor(graphsPayload ? { graphs: graphsPayload } : null)?.catch(() => {});
 	if (graphsPayload) {
 		restoreGraphs(graphsPayload, { views: payload.flowViews });
 		if (replicate && peer) {

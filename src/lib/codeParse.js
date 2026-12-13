@@ -8,6 +8,7 @@
 // workspace's save path and the problems pane load it on use (codeWorkspace.saveCodeTab awaits it).
 
 import { parse } from 'acorn';
+import { looksLikeNodeModule } from './scriptIO.js';
 
 /** @typedef {import('./codeTabs').CodeError} CodeError */
 
@@ -38,11 +39,13 @@ export function parseCheck(code, kind) {
 			return jsonError(src, e);
 		}
 	}
+	// LIB-01: a Script node's code may be one node({...}) module instead of a function body
+	const asModule = kind === 'behaviour' || looksLikeNodeModule(src);
 	try {
 		parse(src, {
 			ecmaVersion: 'latest',
-			sourceType: kind === 'behaviour' ? 'module' : 'script',
-			allowReturnOutsideFunction: kind === 'script',
+			sourceType: asModule ? 'module' : 'script',
+			allowReturnOutsideFunction: kind === 'script' && !asModule,
 			locations: true
 		});
 		return null;

@@ -45,6 +45,7 @@ older app opens keeps the keys the older app does not know.
 | `graphs` | always |  | Every node graph, by owner: `scene` for the scene graph, an object id for an object graph. Each is `{nodes, edges}`. | the same |
 | `nodeDefs` | when set | minor 3 | The custom node definitions the graphs use. | the same |
 | `seed` | when set | minor 7 | The number that random() in scene code rolls from, so every device and a reloaded save roll the same. Saved only when a node holds code. | the same |
+| `nodeLibrary` | when set | minor 7 | The library node modules the graphs use, by name and version: each holds its code and the hash its nodes pin. Saved only when a node uses one. | the same |
 | `nodes` | always |  | A copy of the scene graph nodes for apps from before `graphs`. Read only when `graphs` is absent. | the same |
 | `edges` | always |  | A copy of the scene graph edges, as `nodes`. | the same |
 | `shaderGraphs` | always |  | The shader graphs, by object id. | the same |

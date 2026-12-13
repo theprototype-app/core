@@ -56,8 +56,8 @@ import {
 	startScriptAssets
 } from './scriptAssets';
 import { itemByHash, itemById, itemBlob, explorerItems, explorerFolders, loadExplorer } from './explorer';
-import { scriptInputs, scriptOutputs, RESERVED } from './scriptIO';
-import { setScriptSockets } from './scriptSockets';
+import { scriptInputs, scriptOutputs, isCodeModule, RESERVED } from './scriptIO';
+import { setScriptSockets, pruneScriptEdges } from './scriptSockets';
 import { followCode } from './scriptDerive';
 import { codeOfNode, isBuiltinCodeType, BUILTIN_CODE } from './builtinCode.js';
 import { nodeHasCode, openCodeRequestFor } from './graphContract.js';
@@ -622,6 +622,11 @@ async function saveTextFile(id, tab, code) {
 function followSockets(targets, code) {
 	for (const { node, graphId } of targets) {
 		if (node.type !== 'script') continue;
+		// LIB-01: a node({...}) module declares its own sockets; a wire into one the save removed goes
+		if (isCodeModule({ ...node.data, code })) {
+			pruneScriptEdges(node.id, graphId, { ...node.data, code });
+			continue;
+		}
 		const ins = scriptInputs(node.data);
 		const outs = scriptOutputs(node.data);
 		if (!ins && !outs.length) continue; // v1: a, b, c — nothing to grow

@@ -34,7 +34,9 @@ import { bodyTuningPatch, jointKindOf } from '$lib/physicsTuning.js'; // 102b
 import { scriptNodeWarnings } from './scriptNotes.js';
 import { isGroupId, normalizeCollidesWith } from '$lib/collisionGroups'; // 36 X5
 import { parseGraphText, unescapeLineBreaks } from '$lib/graphText';
-import { scriptInputs, scriptOutputs } from '$lib/scriptIO';
+import { scriptInputs, scriptOutputs, codeNode, looksLikeNodeModule } from '$lib/scriptIO';
+import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js'; // LIB-01
+import { pruneScriptEdges } from '$lib/scriptSockets';
 import { edgeHandleProblems, edgeTypeProblem, knownInputs, knownMapOutputs } from './edgeHandles.js';
 import { lockSkip } from './lockNote.js';
 import { activeAiConfig } from './providers.js';
@@ -203,6 +205,21 @@ function withDirectTarget(t, spec) {
 	};
 }
 
+/** LIB-01: why a node({...}) module in `code` cannot be read ('' = fine, or not a module at all)
+ * @param {any} code */
+function codeModuleProblem(code) {
+	if (!looksLikeNodeModule(code)) return '';
+	const cn = codeNode({ code });
+	return cn && !cn.ok && !cn.pending ? cn.reason : '';
+}
+
+/** LIB-01: the parser half is in before a call that carries a node({...}) module is answered
+ * @param {any} args create_flow_nodes / update_flow_nodes arguments */
+export async function codeModulesReady(args) {
+	const list = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...(Array.isArray(args?.updates) ? args.updates : [])];
+	if (list.some((x) => looksLikeNodeModule(x?.data?.code))) await ensureCodeNodes().catch(() => {});
+}
+
 /**
  * Node data exactly like the editor builds it (Nodes.svelte addNode): label +
  * type + spec defaults, overlaid with the model's data for KNOWN keys only
@@ -227,6 +244,14 @@ function buildNodeData(type, spec, raw, errors) {
 		}
 		if (key === 'code' && type === 'script') {
 			if (typeof value === 'string' && value) data.code = value;
+			const problem = codeModuleProblem(value);
+			if (problem) errors.push('script code: ' + problem + ' (the node will not run until its code is fixed)');
+			continue;
+		}
+		// LIB-01: a node({...}) module's own settings: params by name, input values by socket id
+		if ((key === 'params' || key === 'values') && type === 'script') {
+			if (value && typeof value === 'object' && !Array.isArray(value)) data[key] = { ...value };
+			else errors.push('script ' + key + ': an object');
 			continue;
 		}
 		// 34 D3: a script's declared sockets (normalized: bad names/types dropped)
@@ -580,6 +605,23 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 		const raw = u?.data && typeof u.data === 'object' ? u.data : {};
 		for (const [key, value] of Object.entries(raw)) {
 			if (key === 'type') continue;
+			// LIB-01: a node({...}) module's params (by name) and input values (by socket id)
+			if ((key === 'params' || key === 'values') && node.type === 'script') {
+				if (!value || typeof value !== 'object' || Array.isArray(value)) {
+					errors.push('script ' + key + ': an object');
+					continue;
+				}
+				before[key] = node.data[key];
+				patch[key] = { ...value };
+				continue;
+			}
+			if (key === 'code' && node.type === 'script') {
+				const problem = codeModuleProblem(value);
+				if (problem) {
+					errors.push('script code: ' + problem + ' (not changed)');
+					continue;
+				}
+			}
 			if (key === 'points' && node.type === 'pathpatrol') {
 				const points = validatePoints(value);
 				if (!points) {
@@ -630,6 +672,11 @@ function updateFlowNodes(args, convertNode, graphLayout) {
 		setNodeData(node.id, patch, graphId);
 		items.push({ id: node.id, before, after: patch });
 		updated.push({ id: node.id, keys: Object.keys(patch) });
+		// LIB-01: a node({...}) module saved without a socket drops the wires that hung on it (a renamed KEY keeps its id, so its wire)
+		if (node.type === 'script' && 'code' in patch && looksLikeNodeModule(patch.code)) {
+			const cut = pruneScriptEdges(node.id, graphId, { ...node.data, ...patch });
+			if (cut.length) scriptNotes.push(cut.length + ' wire' + (cut.length === 1 ? '' : 's') + ' removed: the new code has no socket with that id (to rename a socket change its key and keep its id).');
+		}
 		if (node.type === 'script' && 'code' in patch)
 			scriptNotes.push(...scriptNodeWarnings({ ...node.data, ...patch }, { unwired: graphId === SCENE_GRAPH && !graph.edges.some((/** @type {any} */ e) => e.source === node.id) }));
 	}

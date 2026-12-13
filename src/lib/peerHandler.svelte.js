@@ -2645,7 +2645,7 @@ export class PeerConnection {
 		// V3: app version rides the modules handshake — old peers ignore the extras,
 		// old senders omit them (checkPeerAppVersion is silent on absence)
 		// 101 F1: `proto` + `caps` are additive too (the same two the dial metadata carries)
-		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, libraryDigest: myLibraryDigest(), caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
+		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, ...(hostsPrivate ? {} : { libraryDigest: myLibraryDigest() }), caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
 		// 37 R15: the chat so far. Chat is MESH-WIDE (not a room's content), so this goes out
 		// whatever the connect decision / privacy hold below decides about the scene.
 		conn.send({type: 'getchat', sender: this.peer.id})

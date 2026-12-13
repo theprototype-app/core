@@ -36,7 +36,7 @@ import { resolveTargets, judgeCost } from '../../src/lib/budgetMeterCore.js';
 import { defaults, targets } from '../../perf/budgets.json';
 import { safeStorage } from '../../src/lib/safeStorage';
 
-// 107 (lane 107-ui-state): ui_state / scene_stats (the connector's run {ui, stats}) and the combined first-use prompt.
+// 107 (lane 107-ui-state): ui_state / scene_stats (the connector's inspect {ui, stats}) and the combined first-use prompt.
 
 const TARGETS = resolveTargets({ defaults, targets });
 

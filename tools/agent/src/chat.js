@@ -17,11 +17,12 @@ export const CHAT_TOOL_NAMES = ['wait_for_message', 'reply', 'ask', 'get_thread'
 /** wait_for_message: default and longest wait (seconds) */
 export const WAIT_DEFAULT_S = 240;
 export const WAIT_MAX_S = 600;
-/** import_model: the largest local GLB the bridge reads (the app's own import cap) */
-export const IMPORT_MAX_BYTES = 25 * 1024 * 1024;
-/** import_file (roadmap 66 S4b): the app's caps by kind, checked here so a wrong file never crosses the wire */
-export const IMPORT_FILE_CAPS = { image: 16 * 1024 * 1024, json: 2 * 1024 * 1024, clip: 25 * 1024 * 1024 };
-/** import_file: base64 characters per exec call (a multiple of 4, so every part but the last is whole quads) */
+/** import_asset: the app's caps by kind, checked here so a wrong file never crosses the wire (the page owns the rules:
+ * JSON that is not a .gltf model is held to 2 MB there) */
+export const IMPORT_FILE_CAPS = { image: 16 * 1024 * 1024, glb: 25 * 1024 * 1024, json: 25 * 1024 * 1024, model: 25 * 1024 * 1024, font: 25 * 1024 * 1024 };
+/** import_asset: the largest spec file (`spec_path`) */
+export const IMPORT_SPEC_MAX_BYTES = 2 * 1024 * 1024;
+/** import_asset: base64 characters per exec call (a multiple of 4, so every part but the last is whole quads) */
 export const IMPORT_CHUNK_CHARS = 4 * 1024 * 1024;
 
 /** The chat tools (browser engine only: the wire peer has no inbox). */
@@ -95,7 +96,7 @@ export function chatTools() {
 }
 
 /**
- * Which local files the bridge may read for `import_file` / `import_model` / `spec_path`. A path counts only
+ * Which local files the bridge may read for `import_asset` (`path` / `spec_path`). A path counts only
  * when its real location (symlinks resolved) is inside one of the roots: the working directory (not when it
  * is the home folder or a filesystem root), the chat-image spool, and every `--allow-dir`. Below a root no
  * part of the path may start with a dot, and a root that is the home folder also refuses its config folders.
@@ -258,63 +259,29 @@ export function messageContent(msg, spool) {
 	return [{ type: 'text', text: JSON.stringify(out) }, ...blocks];
 }
 
-/** the host's `import_model` schema plus the bridge's `path` (a local file) @param {any} tool */
-export function withImportPath(tool) {
-	if (!tool || tool.name !== 'import_model') return tool;
-	const schema = tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : { type: 'object' };
-	const properties = { ...(schema.properties ?? {}) };
-	if (properties.path) return tool;
-	properties.path = {
-		type: 'string',
-		description: 'a self-contained .glb on the machine running this bridge (≤ 25 MB); the bridge reads it and sends the bytes — use instead of data/url'
-	};
-	return {
-		...tool,
-		description: tool.description + (tool.description ? ' ' : '') + 'Local files: pass `path` (the bridge reads it).',
-		inputSchema: { ...schema, properties }
-	};
-}
-
 /**
- * `import_model` with a `path`: read the local file (≤ 25 MB, glTF binary magic), hand the page `data`.
- * The path never reaches the page. Throws a readable error.
- * @param {any} args @param {{read?: (p: string) => Buffer, size?: (p: string) => number, maxBytes?: number, policy?: {resolve: (p: string, tool: string) => string}}} [io]
- */
-export function importModelArgs(args, io = {}) {
-	if (!args || typeof args.path !== 'string' || !args.path) return args;
-	const { path: asked, ...rest } = args;
-	if (rest.data || rest.url) throw new Error('import_model: pass one of path, data or url');
-	const path = policyOf(io).resolve(asked, 'import_model');
-	const max = io.maxBytes ?? IMPORT_MAX_BYTES;
-	let size;
-	try {
-		size = (io.size ?? ((p) => statSync(p).size))(path);
-	} catch (e) {
-		throw new Error('import_model: cannot read ' + path + ' (' + String(/** @type {any} */ (e).code || /** @type {any} */ (e).message) + ')');
-	}
-	if (size > max) throw new Error('import_model: ' + basename(path) + ' is ' + (size / 1048576).toFixed(1) + ' MB; the limit is ' + max / 1048576 + ' MB');
-	const buf = (io.read ?? ((p) => readFileSync(p)))(path);
-	if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'glTF')
-		throw new Error('import_model: ' + basename(path) + ' is not a binary glTF (.glb) — export a self-contained GLB (no external files)');
-	return { ...rest, data: buf.toString('base64'), name: rest.name ?? basename(path).replace(/\.glb$/i, '') };
-}
-
-/**
- * What a local file for `import_file` is, by its first bytes (the page sniffs again and owns the rules;
- * this is the early refusal so 16 MB of the wrong thing never crosses the wire).
- * @param {Buffer} b @returns {'image' | 'json' | 'clip' | null}
+ * What a local file for `import_asset` is, by its first bytes (the page sniffs again and owns the rules; this is the
+ * early refusal so 16 MB of the wrong thing never crosses the wire). `glb` is a model or a .tpanim clip: the page tells.
+ * @param {Buffer} b @returns {'image' | 'glb' | 'json' | 'model' | 'font' | null}
  */
 export function sniffImportKind(b) {
 	if (b.length >= 8 && b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'image';
 	if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image';
-	if (b.length >= 12 && b.toString('latin1', 0, 4) === 'glTF') return 'clip';
-	const head = b.toString('utf8', 0, Math.min(b.length, 64)).replace(/^\uFEFF/, '').trimStart();
+	if (b.length >= 12 && b.toString('latin1', 0, 4) === 'glTF') return 'glb';
+	const magic = b.length >= 4 ? b.toString('latin1', 0, 4) : '';
+	if (magic === 'OTTO' || magic === 'wOFF' || magic === 'wOF2' || magic === 'true' || magic === '\x00\x01\x00\x00') return 'font';
+	if (b.subarray(0, 4096).includes(0)) return null;
+	const head = b.toString('utf8', 0, Math.min(b.length, 64)).replace(/^﻿/, '').trimStart();
 	if (head[0] === '{' || head[0] === '[') return 'json';
+	const text = b.toString('utf8');
+	if (/^\s*v\s+[-+.\d]/m.test(text) && /^\s*f\s+\S/m.test(text)) return 'model';
 	return null;
 }
 
+const KIND_WORDS = { image: 'an image', glb: 'a GLB', json: 'a JSON or .gltf file', model: 'a model', font: 'a font' };
+
 /**
- * `import_file` with a `path` (and/or `spec_path`): read the local files, check kind and size, and return
+ * `import_asset` with a `path` (and/or `spec_path`): read the local files, check kind and size, and return
  * the exec calls to make — ONE call, or the base64 split into `chunk: {id, index, total}` parts with every
  * other argument riding the last one (the page imports when the last part lands). Paths never reach the
  * page. Throws a readable error. Without a path the args pass through as the only call.
@@ -322,13 +289,13 @@ export function sniffImportKind(b) {
  * @param {{read?: (p: string) => Buffer, size?: (p: string) => number, chunkChars?: number, id?: string, policy?: {resolve: (p: string, tool: string) => string}}} [io]
  * @returns {any[]}
  */
-export function importFileCalls(args, io = {}) {
+export function importAssetCalls(args, io = {}) {
 	if (!args || typeof args !== 'object') return [args];
 	const { path: askedPath, spec_path: askedSpec, ...rest } = args;
 	const policy = policyOf(io);
-	const specPath = typeof askedSpec === 'string' && askedSpec ? policy.resolve(askedSpec, 'import_file') : askedSpec;
-	if (typeof askedPath === 'string' && askedPath && (rest.data || rest.chunk)) throw new Error('import_file: pass one of path or data');
-	const path = typeof askedPath === 'string' && askedPath ? policy.resolve(askedPath, 'import_file') : askedPath;
+	const specPath = typeof askedSpec === 'string' && askedSpec ? policy.resolve(askedSpec, 'import') : askedSpec;
+	if (typeof askedPath === 'string' && askedPath && (rest.data || rest.chunk || rest.url)) throw new Error('import: pass one of path, data or url');
+	const path = typeof askedPath === 'string' && askedPath ? policy.resolve(askedPath, 'import') : askedPath;
 	const size = io.size ?? ((/** @type {string} */ p) => statSync(p).size);
 	const read = io.read ?? ((/** @type {string} */ p) => readFileSync(p));
 	/** @param {string} p @param {number} max @param {string} what */
@@ -337,28 +304,27 @@ export function importFileCalls(args, io = {}) {
 		try {
 			n = size(p);
 		} catch (e) {
-			throw new Error('import_file: cannot read ' + p + ' (' + String(/** @type {any} */ (e).code || /** @type {any} */ (e).message) + ')');
+			throw new Error('import: cannot read ' + p + ' (' + String(/** @type {any} */ (e).code || /** @type {any} */ (e).message) + ')');
 		}
-		if (n > max) throw new Error('import_file: ' + basename(p) + ' is ' + (n / 1048576).toFixed(1) + ' MB; the limit for ' + what + ' is ' + max / 1048576 + ' MB');
+		if (n > max) throw new Error('import: ' + basename(p) + ' is ' + (n / 1048576).toFixed(1) + ' MB; the limit for ' + what + ' is ' + max / 1048576 + ' MB');
 		return read(p);
 	};
 	if (typeof specPath === 'string' && specPath) {
-		if (rest.spec != null) throw new Error('import_file: pass one of spec or spec_path');
-		const text = load(specPath, IMPORT_FILE_CAPS.json, 'a spec').toString('utf8').replace(/^\uFEFF/, '');
+		if (rest.spec != null) throw new Error('import: pass one of spec or spec_path');
+		const text = load(specPath, IMPORT_SPEC_MAX_BYTES, 'a spec').toString('utf8').replace(/^﻿/, '');
 		try {
 			rest.spec = JSON.parse(text);
 		} catch (e) {
-			throw new Error('import_file: ' + basename(specPath) + ' is not JSON (' + String(/** @type {any} */ (e).message).slice(0, 80) + ')');
+			throw new Error('import: ' + basename(specPath) + ' is not JSON (' + String(/** @type {any} */ (e).message).slice(0, 80) + ')');
 		}
 	}
 	if (typeof path !== 'string' || !path) return [rest];
-	if (rest.data || rest.chunk) throw new Error('import_file: pass one of path or data');
 	const max = Math.max(...Object.values(IMPORT_FILE_CAPS));
 	const buf = load(path, max, 'any file');
 	const kind = sniffImportKind(buf);
-	if (!kind) throw new Error('import_file: ' + basename(path) + ' is not a PNG, WebP, JSON or .tpanim file (read from its bytes)');
+	if (!kind) throw new Error('import: ' + basename(path) + ' is not a model (.glb, .gltf, .obj), a PNG or WebP image, JSON, a .tpanim clip or a font (read from its bytes)');
 	if (buf.length > IMPORT_FILE_CAPS[kind])
-		throw new Error('import_file: ' + basename(path) + ' is ' + (buf.length / 1048576).toFixed(1) + ' MB; the limit for ' + (kind === 'image' ? 'an image' : kind === 'json' ? 'a JSON file' : 'a clip') + ' is ' + IMPORT_FILE_CAPS[kind] / 1048576 + ' MB');
+		throw new Error('import: ' + basename(path) + ' is ' + (buf.length / 1048576).toFixed(1) + ' MB; the limit for ' + KIND_WORDS[kind] + ' is ' + IMPORT_FILE_CAPS[kind] / 1048576 + ' MB');
 	if (rest.name == null) rest.name = basename(path).replace(/\.[^.]+$/, '');
 	const data = buf.toString('base64');
 	const step = Math.max(4, Math.floor((io.chunkChars ?? IMPORT_CHUNK_CHARS) / 4) * 4);
@@ -375,16 +341,15 @@ export function importFileCalls(args, io = {}) {
 }
 
 /**
- * One scene-tool call through the engine, with the bridge's local-file arguments resolved: `import_model`
- * reads its `path`; `import_file` reads `path`/`spec_path` and may take several exec calls (chunks) — the
- * first error stops it, else the last result is the answer.
+ * One scene-tool call through the engine, with the bridge's local-file arguments resolved: `import_asset` reads
+ * `path` / `spec_path` and may take several exec calls (chunks) — the first error stops it, else the last result is
+ * the answer.
  * @param {{exec: (name: string, args: any) => Promise<any>}} engine @param {string} name @param {any} args
  * @param {{resolve: (p: string, tool: string) => string}} [policy] which local files may be read (default: the working directory)
  */
 export async function execBridged(engine, name, args, policy) {
-	if (name === 'import_model') return engine.exec(name, importModelArgs(args, { policy }));
-	if (name !== 'import_file') return engine.exec(name, args);
-	const calls = importFileCalls(args, { policy });
+	if (name !== 'import_asset') return engine.exec(name, args);
+	const calls = importAssetCalls(args, { policy });
 	let r;
 	for (const c of calls) {
 		r = await engine.exec(name, c);

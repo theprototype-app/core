@@ -699,7 +699,7 @@
 			<p class="code-muted p-4">No open sources. Pick one in Project ({keyText('Ctrl+B')}), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
 		{/if}
 		{#if confirmClose}
-			<!-- 113-consent: data-ai-dialog marks the app's own unsaved-changes question (run ui lists it, show dialog answers it) -->
+			<!-- 113-consent: data-ai-dialog marks the app's own unsaved-changes question (inspect ui lists it, show dialog answers it) -->
 			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim" role="alertdialog" aria-modal="true" aria-labelledby="code-ws-confirm-title" data-ai-dialog="unsaved" data-file={tabById(confirmClose)?.title}>
 				<div class="ui-panel w-80 rounded-lg p-4 text-sm shadow-2xl">
 					<p id="code-ws-confirm-title" class="mb-3 font-semibold">Save changes to {tabById(confirmClose)?.title}?</p>

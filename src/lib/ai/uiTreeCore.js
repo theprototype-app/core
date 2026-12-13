@@ -7,7 +7,7 @@
 //   2 the refused set never appears: not as a node, a name or a value                                     refusedText()
 //   3 a field that holds a secret gives its role and name and value "(hidden)"                            isSecret()
 //   4 text other people wrote (chat, notes, object and file names) comes back marked as data              DATA_ROLES, data
-//   5 nothing is sent and nothing on screen changes (point_at draws a ring in this tab only)              uiTree.js
+//   5 nothing is sent and nothing on screen changes (show {point} draws a ring in this tab only)              uiTree.js
 //
 // A node: {id, role, name, state?, value?, data?}. `id` is stable across a re-render: the element's own app id when it
 // has one, else a short hash of (panel, role, name, the n-th such node in the panel).
@@ -16,7 +16,7 @@ import { blockedOf, normalName } from './panelsCore.js';
 
 /** claude:9 ruling 29 Nov (RULING-108-grants.md): the first-use kind every ui_tree read is asked under, "See the names and
  * values of controls in your open panels". The card, its store, the Privacy row and the Allow-everything exclusion are
- * the Deck lane 108-grants-read's; this lane gates on the constant only. point_at asks nothing (a picture that takes no
+ * the Deck lane 108-grants-read's; this lane gates on the constant only. show {point} asks nothing (a picture that takes no
  * clicks, behind `read` by construction: only a read gives out ids) and refuses when the app's Guide marks switch is off. */
 export const READ_KIND = 'read';
 
@@ -29,7 +29,7 @@ export const NAME_MAX = 80;
 export const VALUE_MAX = 120;
 /** how many earlier reads a `since` token can name (older tokens answer a full read) */
 export const TOKENS_KEPT = 8;
-/** how long point_at's ring stays, ms */
+/** how long the show {point} ring stays, ms */
 export const RING_MS = 2000;
 /** what a secret field's value reads as */
 export const HIDDEN = '(hidden)';
@@ -408,7 +408,7 @@ export class TreeTokens {
 	}
 }
 
-// ---------------------------------------------------------------- point_at
+// ---------------------------------------------------------------- show {point}
 
 /**
  * The ring around a control's box, inside the window: `pad` px around it, never off screen. null = nothing visible.

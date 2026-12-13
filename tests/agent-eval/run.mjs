@@ -94,7 +94,7 @@ const matches = (want, c, before) =>
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 // 107b H1, 2.0 AGEN-25: history {action: "list"} / {preview} only read
-// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads; 107b-perf: run {record} status / list / read / compare
+// 107b P1: play {play, do: status} only reads; 107b-layout: show layout {state: list} only reads; 107b-perf: inspect {record} status / list / read / compare
 const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state, ...(c.tool === 'show' && c.action ? { [c.action]: { state: c.state } } : {}) }) || (c.tool === 'history' && (c.action === 'list' || (c.keys ?? []).includes('preview'))) || (c.fine === 'play_mode' && c.do === 'status') || (c.fine === 'perf_recording' && personToolReads('perf_recording', { do: c.do }));
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */

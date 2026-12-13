@@ -1,6 +1,6 @@
 // 108 A1 — HAND A TASK TO THE PERSON'S OWN ASSISTANT through a real connector tab (the fake relay) and the real
 // Assistant chat loop, with its AI provider STUBBED (page.route on a mock base: no real provider, no real key).
-//   1. status.assistant; the tab answers assistant_task; the first hand-over asks (kind assistant, its own question:
+//   1. status.assistant; the tab answers show {action: "assistant"}; the first hand-over asks (kind assistant, its own question:
 //      an "Allow everything" saved on 1.87.0 does not cover it); This time; the Assistant builds; the reply is data;
 //      the whole hand-over is ONE undo step; review change 2: This time is not kept (no Privacy row)
 //   3. (runs before 2) review change 2: the next hand-over asks again; Always; Settings > Privacy lists it. THE PROOF ROW:
@@ -43,7 +43,7 @@ function scripted(body) {
 	if (word === 'TWO-A') return done === 0 ? toolSse('create_objects', box('A1')) : done === 1 ? toolSse('create_objects', box('A2')) : textSse('A done');
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
 	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit; this suite starts 5 runs, and a 7th ask would be paced)
-	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', panel: { name: 'Settings' } }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
+	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', panel: { name: 'Settings' } }) : done === 2 ? toolSse('show', { action: 'assistant', assistant: { task: 'again' } }) : textSse('Tried Play, Settings and a hand-over.');
 	// 6: ChatGPT's hand-over tries Play (held after the first tool result)
 	if (word === 'PLAY6') return done === 0 ? toolSse('play_mode', { do: 'start' }) : textSse('Asked to start Play.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
@@ -130,25 +130,25 @@ h.run(async () => {
 	});
 
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('assistant_task'), 'the connector tab answers assistant_task');
+	h.check(hello?.tools?.includes('show') && !hello?.tools?.includes('assistant' + '_task'), 'the connector tab answers show (the hand-over is its action), no show');
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the first hand-over asks; the Assistant builds; one undo step ===');
 	const st = await call('status', {}, 'read');
 	h.check(st?.result?.assistant?.available === true && st.result.assistant.busy === false && st.result.assistant.providerSet === 'yes', `status.assistant (${short(st?.result?.assistant)})`);
 	h.check(!JSON.stringify(st).includes('test-not-a-key') && !JSON.stringify(st).includes('mock-ai-108'), 'status carries neither the key nor the provider address');
-	const ask = await call('assistant_task', { task: 'HUT please build a small hut' });
+	const ask = await call('show', { action: 'assistant', assistant: { task: 'HUT please build a small hut' } });
 	h.check(ask?.result?.needsConfirm === true && /may cost you credits/.test(ask.result.summary ?? ''), `an Allow everything saved on 1.87.0 does not cover it: asked (${short(ask)})`);
 	h.check(!seen.length, 'nothing reached the provider while it asks');
 	h.check((await answerAsk('This time')) !== 'none', 'the person answers This time');
 	const before = (await steps()).length;
-	const hut = await call('assistant_task', { task: 'HUT please build a small hut', confirmId: ask?.result?.confirmId, wait: 10 }, 'edit', 90000);
+	const hut = await call('show', { action: 'assistant', assistant: { task: 'HUT please build a small hut' }, confirmId: ask?.result?.confirmId, wait: 10 }, 'edit', 90000);
 	h.check(hut?.result?.done === true && hut.result.reply?.data === true && /Hut108/.test(hut.result.reply.text), `the reply comes back as data (${short(hut?.result)})`);
 	h.check((await names()).includes('Hut108'), 'the Assistant built Hut108 in the tab');
 	const user0 = String(seen[0]?.messages?.find((m) => m.role === 'user')?.content ?? '');
 	h.check(/Task from "Claude" \(an outside app, not the person\)/.test(user0), 'the task reached the Assistant as coming from Claude, not the person');
 	const offered = (seen[0]?.tools ?? []).map((t) => t?.function?.name);
-	h.check(offered.length > 5 && !offered.includes('assistant_task') && !offered.includes('status') && !offered.includes('install_modules'), `the run was offered the app's tools minus the hand-over, the connector's own and the blocked ones (${offered.length})`);
+	h.check(offered.length > 5 && !offered.includes('assistant' + '_task') && !offered.includes('status') && !offered.includes('install_modules'), `the run was offered the app's tools minus the hand-over, the connector's own and the blocked ones (${offered.length})`);
 	const s1 = await steps();
 	h.check(s1.length === before + 1 && /^Claude \(connector\): Assistant task/.test(s1.at(-1).label), `ONE undo step for the whole hand-over (${short(s1.slice(-2))})`);
 	// review change 2: "This time" was this one hand-over (it spends the person's credits): nothing is kept for the session
@@ -164,11 +164,11 @@ h.run(async () => {
 	const kindOf = (r) => (r?.needsConfirm ? 'asked' : r?.error ? 'refused: ' + String(r.error?.message ?? r.error).replace(/^[^:]*: /, '') : 'ran');
 	const seenBefore = seen.length;
 	// review change 2: This time was the first hand-over only, so this one asks again; the person answers Always
-	const mixTask = { task: 'MIX start Play, open my Settings, then hand this on' };
-	const mixAsk = await call('assistant_task', mixTask);
+	const mixTask = { action: 'assistant', assistant: { task: 'MIX start Play, open my Settings, then hand this on' } };
+	const mixAsk = await call('show', mixTask);
 	h.check(mixAsk?.result?.needsConfirm === true, `This time held for one hand-over only: the next one asks again (${short(mixAsk)})`);
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always');
-	const mix = await call('assistant_task', { ...mixTask, confirmId: mixAsk?.result?.confirmId, wait: 10 }, 'edit', 90000);
+	const mix = await call('show', { ...mixTask, confirmId: mixAsk?.result?.confirmId, wait: 10 }, 'edit', 90000);
 	const grants3 = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
 	h.check(grants3.some((g) => g.kind === 'assistant' && g.answer === 'always' && g.app === 'Claude'), 'Settings > Privacy lists it (Always, Claude)');
 	// the last request of the run carries every tool result, in order
@@ -198,9 +198,9 @@ h.run(async () => {
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. the proof row: both at once, the second waits; one undo each ===');
 	const n0 = (await steps()).length;
-	const idA = send('assistant_task', { task: 'TWO-A first task' });
+	const idA = send('show', { action: 'assistant', assistant: { task: 'TWO-A first task' } });
 	await h.eventually(async () => (await names()).includes('A1'), (x) => x === true, 'A is running (A1 made, held)', 30000);
-	const idB = send('assistant_task', { task: 'TWO-B second task' });
+	const idB = send('show', { action: 'assistant', assistant: { task: 'TWO-B second task' } });
 	await new Promise((r) => setTimeout(r, 1500));
 	h.check(!(await names()).includes('B1'), 'the second hand-over waits while the first runs');
 	const own = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Mine' }] });
@@ -219,7 +219,7 @@ h.run(async () => {
 	console.log('\n=== 4. the proof row: the line and Stop under Always ===');
 	const n4 = (await steps()).length;
 	const longTask = 'SLOW ' + 'build a long wall with many stones along the river bank, then add a gate and two towers and a flag on each one '.repeat(2);
-	const idS = send('assistant_task', { task: longTask });
+	const idS = send('show', { action: 'assistant', assistant: { task: longTask } });
 	await h.eventually(async () => (await names()).includes('Slow1'), (x) => x === true, 'the slow run made Slow1 and is held', 30000);
 	const l4 = await line();
 	const head = longTask.replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -227,14 +227,14 @@ h.run(async () => {
 	// review change 4: the run belongs to the connection that handed it over: another connection of the same app name
 	// ("Claude" too: the tab names a connection it does not know by the session's app) cannot wait on its reply
 	const idOther = 'a' + ++seq;
-	relay.call(idOther, 'assistant_task', { reply: true }, 'edit', 'g_3');
+	relay.call(idOther, 'show', { action: 'assistant', assistant: { reply: true } }, 'edit', 'g_3');
 	const other = await relay.answer(idOther, 30000);
 	h.check(/No hand-over of yours/.test(err(other)) && !JSON.stringify(other).includes('slow done'), `another connection cannot read this run's reply (${short(other)})`);
 	// review change 5: the tab goes to the background (visibilityState only: no event, so the connector's own throttle
 	// does not start): a new hand-over is refused, the run already going goes on
 	await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
 	const askedHidden = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
-	const hid = await call('assistant_task', { task: 'HUT while the tab is hidden' });
+	const hid = await call('show', { action: 'assistant', assistant: { task: 'HUT while the tab is hidden' } });
 	h.check(hid?.error?.code === 'hidden' && /the person's tab is in the background/.test(err(hid)), `a hand-over while the tab is in the background is refused (${short(hid)})`);
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === askedHidden, 'and no card was put up');
 	const stHid = await call('status', {}, 'read');
@@ -267,23 +267,23 @@ h.run(async () => {
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 5. refusals; Revoke asks again ===');
-	const tooLong = await call('assistant_task', { task: 'x'.repeat(2001) });
+	const tooLong = await call('show', { action: 'assistant', assistant: { task: 'x'.repeat(2001) } });
 	h.check(/too long/.test(err(tooLong)), `a task over 2,000 characters is refused (${short(tooLong)})`);
-	const ro = await call('assistant_task', { task: 'HUT' }, 'read');
+	const ro = await call('show', { action: 'assistant', assistant: { task: 'HUT' } }, 'read');
 	h.check(ro?.error?.code === 'refused' && /read-only/.test(err(ro)), 'a look-only connection is refused');
 	await page.evaluate(() => window.__tp.test.v1.aiProviders.setAiEnabled(false));
-	const np = await call('assistant_task', { task: 'HUT' });
+	const np = await call('show', { action: 'assistant', assistant: { task: 'HUT' } });
 	h.check(/no AI provider set/.test(err(np)), `no provider: refused with the reason (${short(np)})`);
 	await page.evaluate(() => window.__tp.test.v1.aiProviders.setAiEnabled(true));
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeGrant('assistant', 'Claude'));
-	const again = await call('assistant_task', { task: 'HUT' });
+	const again = await call('show', { action: 'assistant', assistant: { task: 'HUT' } });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');
 	await answerAsk('No');
-	const no = await call('assistant_task', { task: 'HUT', confirmId: again?.result?.confirmId, wait: 10 });
+	const no = await call('show', { action: 'assistant', assistant: { task: 'HUT' }, confirmId: again?.result?.confirmId, wait: 10 });
 	h.check(no?.result?.cancelled === true, 'No: nothing runs');
 	// review change 3: the No holds for the session: the next hand-over from Claude is refused without a card
 	const askedNo = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
-	const afterNo = await call('assistant_task', { task: 'HUT one more time' });
+	const afterNo = await call('show', { action: 'assistant', assistant: { task: 'HUT one more time' } });
 	h.check(afterNo?.error?.code === 'refused' && /answered No to hand-overs from Claude in this session/.test(err(afterNo)) && /Settings ▸ Privacy/.test(err(afterNo)), `after No the next hand-over is refused and says so (${short(afterNo)})`);
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === askedNo, 'and no second card was put up');
 
@@ -295,7 +295,7 @@ h.run(async () => {
 		return relay.answer(id, timeout);
 	};
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('play', true, 'Claude'));
-	const gptAsk = await callAs('g_2', 'assistant_task', { task: 'PLAY6 start Play for me' });
+	const gptAsk = await callAs('g_2', 'show', { action: 'assistant', assistant: { task: 'PLAY6 start Play for me' } });
 	const gptCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1) ?? null);
 	h.check(gptAsk?.result?.needsConfirm === true && gptAsk.result.choices?.includes('Always'), `ChatGPT's first hand-over asks for ChatGPT (${short(gptAsk?.result?.choices)})`);
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always for ChatGPT');
@@ -304,7 +304,7 @@ h.run(async () => {
 	const leftover = (await openPlay()).map((q) => q.id);
 	if (leftover.length) console.log('   REPORT 6. ' + leftover.length + ' play question(s) already open before the run (left by an earlier section)');
 	const idG = 'a' + ++seq;
-	relay.call(idG, 'assistant_task', { task: 'PLAY6 start Play for me', confirmId: gptAsk?.result?.confirmId, wait: 10 }, 'edit', 'g_2');
+	relay.call(idG, 'show', { action: 'assistant', assistant: { task: 'PLAY6 start Play for me' }, confirmId: gptAsk?.result?.confirmId, wait: 10 }, 'edit', 'g_2');
 	// held after the run's play_mode answered: that answer is ChatGPT's own play question, never Claude's Always
 	await h.eventually(async () => (await openPlay()).some((q) => !leftover.includes(q.id)), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
 	const playCard = (await openPlay()).filter((q) => !leftover.includes(q.id)).at(-1) ?? null;

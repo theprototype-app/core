@@ -23,6 +23,8 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_ROOTS = ['tests', 'tools/agent/test', 'tools/agent/eval'];
 const SKIP = new Set(['node_modules', 'fixtures', 'test-results']);
+// its own test holds old names on purpose (fixtures of this script)
+const SKIP_FILES = new Set(['tests/unit/catalogBlocks.test.js']);
 const EXT = /\.(js|mjs|cjs|ts|json|md|txt|py)$/;
 
 const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,7 +64,7 @@ function files(roots) {
 		const st = fs.statSync(p);
 		if (st.isDirectory()) {
 			for (const n of fs.readdirSync(p).sort()) if (!SKIP.has(n) && !n.startsWith('.')) walk(path.join(p, n));
-		} else if (EXT.test(p)) out.push(p);
+		} else if (EXT.test(p) && !SKIP_FILES.has(path.relative(ROOT, p).split(path.sep).join('/'))) out.push(p);
 	};
 	for (const r of roots) if (fs.existsSync(r)) walk(r);
 	return out;

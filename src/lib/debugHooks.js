@@ -548,9 +548,9 @@ export const DEBUG_HOOKS = [
 	// 56 C8: the composer's picture pipeline (prepareImage, lastPrepare, composerPending) + its pure half
 	['chatAttach', () => import('./chat/attachments.js')],
 	['chatAttachCore', () => import('./chat/attachCore.js')],
-	// 56 C9: the import_model tool (importModelTool, inspectGlb)
-	['importModel', () => import('./ai/importModel.js')],
-	// 66 S4b: the import_file tool + its pure half + the scene cards
+	// 2.0 AGEN-17: the one import tool (importAssetTool; the model path importShapeTool)
+	['importShape', () => import('./ai/importShape.js')],
+	// 66 S4b: the file importer + its pure half + the scene cards
 	['importFile', () => import('./ai/importFile.js')],
 	['importFileCore', () => import('./ai/importFileCore.js')],
 	['imageCards', () => import('./ai/imageCards.js')],

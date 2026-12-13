@@ -1,7 +1,7 @@
 // Roadmap 108 U1 (lane 108-tree) — THE INTERFACE AS A READ-ONLY TREE, the live half. It rides the uiStateTool chunk
 // (uiStateTool.js re-exports it: no lazy file of its own, the export manifest stays where it is). The rules are in
 // uiTreeCore.js (pure); this module only finds the allowed panels' roots in the page, collects each element's facts
-// and draws point_at's ring.
+// and draws the show {point} ring.
 //
 //   readTree({panel?, since?})  panel = one panel in full (capped, `more: n`); none = every open panel in outline.
 //                               since = a token from an earlier read of the same scope: only what changed.
@@ -206,7 +206,7 @@ function factsOf(el, inList) {
 }
 
 /**
- * Walk one panel's root: every node in document order, the elements behind them (for point_at), capped.
+ * Walk one panel's root: every node in document order, the elements behind them (for show {point}), capped.
  * @param {string} panel @param {Element} root
  * @returns {{nodes: TreeNode[], els: Map<string, Element>, cut: boolean}}
  */
@@ -297,7 +297,7 @@ async function modelOf(panel) {
 }
 
 /**
- * One panel's nodes, read now, and the ids issued for point_at.
+ * One panel's nodes, read now, and the ids issued for show {point}.
  * @param {string} panel @returns {Promise<{nodes: TreeNode[], cut: boolean} | null>} null = not on this page
  */
 async function readPanelNodes(panel) {
@@ -522,7 +522,7 @@ async function readNow(args) {
 	};
 }
 
-// ---------------------------------------------------------------- point_at
+// ---------------------------------------------------------------- show {point}
 
 /** @type {{el: HTMLElement, timer: any, raf: number} | null} */
 let ring = null;
@@ -628,7 +628,7 @@ export async function pointAt(args, ctx = {}) {
 	if (!state?.open)
 		return fail(title + ' is not open any more: nothing to point at', { open: false });
 	if (state.where === 'window')
-		return fail(title + ' is in its own pop-out window: point_at rings only in the main window', {
+		return fail(title + ' is in its own pop-out window: show {point} rings only in the main window', {
 			where: 'window'
 		});
 	// a modal (Settings, a dialog) covers the page: no ring under it
@@ -687,7 +687,7 @@ export async function pointAt(args, ctx = {}) {
  * 108-grants-read: how a guide mark anchors on a control (108-marks' setControlResolver). The ONLY way a mark resolves a
  * control: an id a read on THIS page issued, whose element is still in its panel's root and still one the tree may name
  * (not under a dialog, toast or hidden subtree, not part of the refused set). A made-up id is refused. check runs every
- * frame a mark is up, so it is a lookup plus the same two element tests point_at makes.
+ * frame a mark is up, so it is a lookup plus the same two element tests show {point} makes.
  * @type {{element: (id: string) => Element | null, check: (id: string) => true | string}}
  */
 export const controlResolver = {

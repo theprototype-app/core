@@ -79,8 +79,8 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 	});
 	it("the actions are the connector's create_shape family", () => {
 		// 64-text: `text` (create_text) is a family action made one per call, not a batch entry
-		// diorama2: import is one model file per call (base64, chunks or a fetch), never a batch entry
-		const { shapes: _batch, text: _text, import: imp, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
+		// 2.0 AGEN-17: the model import left this family (assets {action: "import"})
+		const { shapes: _batch, text: _text, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
 		// 110 row 3: `from_image` is create_vector's trace, one shape per call, not a batch entry
 		expect(_fromImage).toBe('create_vector');
 		// 108 M3: `loft` (create_loft) is one sweep or loft per call, not a batch entry
@@ -90,7 +90,7 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 		// 78 F4: `path` (create_path) is one Path object per call, not a batch entry
 		expect(_path).toBe('create_path');
 		expect(_text).toBe('create_text');
-		expect(imp).toBe('import_shape');
+		expect(CONNECTOR_FAMILIES.assets.actions.import).toBe('import_asset');
 		expect(actions).toEqual(SHAPE_ACTIONS);
 	});
 });

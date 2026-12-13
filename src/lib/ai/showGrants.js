@@ -19,7 +19,7 @@ export { ALLOW_ALL_WORDS } from './showCore.js';
  * `undo` (history {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then
  * 107b P1's `play` (start and stop Play for you) and `press` (press game buttons for you), each its own question too;
  * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too), then
- * 108 A1's `assistant` (give tasks to your Assistant: the connector's run {assistant}; its own question, never covered by
+ * 108 A1's `assistant` (give tasks to your Assistant: the connector's show {assistant}; its own question, never covered by
  * an older or a newer "Allow everything"), then 110's `prefs` (this device's own preferences: show {preference} and
  * set_quality ask it, ONE question of its own; the list of rows is prefsCore.PREFS and nothing else), then 113-consent's
  * `dialog` (show {action: "dialog"}: Save / Cancel on the app's own unsaved-changes questions), `chat` (post in the session's
@@ -249,8 +249,8 @@ export function revokeAllGrants() {
 }
 
 // ---------------------------------------------------------------- 108: the Guide marks switch, per app
-// claude:9 ruling (29 Nov): guide marks and point_at's ring ask NO question (a picture in the person's own tab that takes
-// no clicks), but each app has a switch, "Guide marks", ON by default: off = marks and point_at refuse and say so. An
+// claude:9 ruling (29 Nov): guide marks and the show {point} ring ask NO question (a picture in the person's own tab that takes
+// no clicks), but each app has a switch, "Guide marks", ON by default: off = marks and show {point} refuse and say so. An
 // app's first marks (or ring) on this device show a one-time toast naming the switch. NOT a grant: kept apart from
 // GRANTS_KEY, so no answer, "Allow everything" or "Revoke all" touches it; only the person's own switch writes it.
 
@@ -283,7 +283,7 @@ function writeMarks(rows) {
 	} catch {}
 }
 
-/** may this app draw guide marks and point_at rings here (the switch; on unless the person turned it off) @param {string} app */
+/** may this app draw guide marks and show {point} rings here (the switch; on unless the person turned it off) @param {string} app */
 export function marksEnabled(app) {
 	const k = appKey(app);
 	return !!k && !readMarks()[k]?.off;

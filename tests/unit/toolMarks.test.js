@@ -10,8 +10,8 @@ const tools = new Map(catalogJson.tools.map((t) => [t.name, t]));
 const takesConfirm = (/** @type {string} */ name) => JSON.stringify(tools.get(name)?.inputSchema ?? {}).includes('"confirmId"');
 
 describe('toolMarks: audience (AGEN-42)', () => {
-	it('the tab refuses exactly the twelve it always did', () => {
-		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'connect', 'import_file', 'import_model', 'install_modules', 'leave', 'panels', 'pending_offers', 'playtest']);
+	it('the tab refuses the ten it always did (2.0 AGEN-17: the one import is also the connector tool, for models)', () => {
+		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'connect', 'install_modules', 'leave', 'panels', 'pending_offers', 'playtest']);
 		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(tabRefuses().sort());
 		expect(catalogJson.connectorExcluded).toEqual([...CONNECTOR_BLOCKED_TOOLS].sort());
 	});
@@ -81,7 +81,7 @@ describe('toolMarks: permission (AGEN-49)', () => {
 		expect(catalogPermission(catalogJson, 'set_look', 'post')).toBe('prepare only');
 		expect(catalogPermission(catalogJson, 'set_look', 'material')).toBe('free');
 		expect(catalogPermission(catalogJson, 'set_look', 'shader')).toBe('free');
-		expect(catalogPermission(catalogJson, 'run', 'play')).toBe('ask once');
+		expect(catalogPermission(catalogJson, 'play', 'play')).toBe('ask once');
 		expect(catalogPermission(catalogJson, 'timeline', 'open')).toBe('free');
 		expect(catalogPermission(catalogJson, 'show', 'publish')).toBe('prepare only');
 		expect(catalogPermission({}, 'clear_scene')).toBe('free');

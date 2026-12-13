@@ -1,4 +1,4 @@
-// Roadmap 66 S4b — IMAGE CARDS: what `import_file` places in the scene, seen from every peer.
+// Roadmap 66 S4b — IMAGE CARDS: what the file import places in the scene, seen from every peer.
 //
 // A card is an ordinary replicated mesh (a plane with the image as its map) carrying
 // `userData.imageCard = {hash, name, specHash?, specName?, facing?, filter, frame?}`. Two things need

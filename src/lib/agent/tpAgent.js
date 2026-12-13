@@ -10,10 +10,8 @@ import { loadBehaviours, behavioursLoading } from '../behaviours/load.js'; // 10
 import { get } from 'svelte/store';
 import { createAgentCore, missingModulesFrom } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
-import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
-import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
+import { IMPORT_ASSET_TOOL } from '$lib/ai/importShape.js'; // 2.0 AGEN-17
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
-import { IMPORT_FILE_TOOL } from '$lib/ai/importFile.js'; // 66 S4b
 import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
@@ -406,10 +404,8 @@ function hostMeshReady() {
 function agentTools(opts) {
 	const list = getAiTools(opts);
 	if (!meshGenReady() && hostMeshReady() && !list.some((t) => t?.function?.name === 'generate_mesh')) list.push(MESH_TOOL);
-	list.push(IMPORT_MODEL_TOOL); // 56 C9: a GLB built outside the app (the bridge maps a local `path` to `data`)
-	list.push(IMPORT_FILE_TOOL); // 66 S4b: a sheet + spec / JSON / .tpanim from a local tool (same `path` mapping)
+	list.push(IMPORT_ASSET_TOOL); // 2.0 AGEN-17: a model, or a local tool's sheet + spec / JSON / .tpanim / font (the bridge maps a local `path` to `data`)
 	list.push(UPLOAD_ASSET_TOOL); // diorama2 items 16 + 24: a sound or an HDR sky as bytes (the connector's assets upload)
-	list.push(IMPORT_SHAPE_TOOL); // diorama2 item 9: glTF / GLB / OBJ by data, chunks or https url (the connector's create_shape import)
 	return list;
 }
 
@@ -727,7 +723,8 @@ export function createTpAgent(extra = {}) {
 						: whatCanYouDo({
 						status: core.agent.status(),
 						// 108 A1: the dispatcher's own hand-over, so the answer says when to hand over and when to act directly
-						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['status:users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
+						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['status:users'] : [])],
+						handOver: !!extra.handOver
 					})
 			},
 			// 56 C12, 2.0 AGEN-14: keep this scene (the person's Library; a guest's goes to the host's). At a person's tab it is
@@ -765,7 +762,7 @@ export const CONNECTOR_LABEL = 'Claude (connector)';
 /** 89: `label` names the app on the other end per call ("ChatGPT (connector)"); it defaults to the fixed words.
  * `who` is the bare name ("ChatGPT") the person's own lines use (104 files / show / scene, the scene panel's edit mark).
  * 108 A1: `opts.holdsBatch` = a hand-over run holds ONE history batch for its whole run, so while it is true a call opens
- * no batch of its own (beginHistoryBatch would flush the run's); `opts.handOver` = this tab answers run {assistant}.
+ * no batch of its own (beginHistoryBatch would flush the run's); `opts.handOver` = this tab answers show {assistant}.
  * @param {() => string} [label] @param {() => string} [who] @param {{holdsBatch?: () => boolean, handOver?: boolean}} [opts] */
 export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 'Claude', opts = {}) {
 	const held = () => !!opts.holdsBatch?.();

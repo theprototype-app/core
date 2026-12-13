@@ -2,14 +2,14 @@
 // connector tab (the fake relay; Claude g_1, Claude Code g_2), with a second person B in the session. Owner, 3 Dec: "Closing
 // the Code panel returned closed, but on screen the app showed 'Save changes to notes.md?' and the panel stayed open."
 //   0. the listing reaches every row with no new tool name
-//   1. Code close over an unsaved notes.md: blocked "unsaved", not closed; run {action: "ui"} lists the "Save changes?"
+//   1. Code close over an unsaved notes.md: blocked "unsaved", not closed; inspect {action: "ui"} lists the "Save changes?"
 //      dialog (title, text, buttons); a sign-in dialog is only "a question only you can answer" (no text); show {action:
 //      "dialog", choice: "cancel"} asks (kind dialog: This time), then presses Cancel; Discard asks each time
 //   2. close_tab: a tab with unsaved changes is never closed (blocked "unsaved" + the file); saved, it closes (code kind,
 //      the widened words)
 //   3. Tour: show {pace: "tour"} asks ON SCREEN (10 minutes / No, no Always, not a toast); the chip; tourUntil in the next
 //      answers; Stop ends it; after No that app cannot ask again; one ask per 10 min
-//   4. Chat: run {action: "say", to: "chat"} asks (kind chat); B gets the line marked as from the agent; the 7th in a
+//   4. Chat: show {action: "say", say: {text}} asks (kind chat); B gets the line marked as from the agent; the 7th in a
 //      minute is refused
 //   5. locks: update_objects {lock: true} asks (kind lock); B sees the lock held by Claude (agent); lock: false lets go
 //   6. Undo <agent>'s steps (the person's button in Agent activity): Claude's steps go, Claude Code's stay
@@ -105,9 +105,8 @@ h.run(async () => {
 	const sp = tool('show')?.inputSchema?.properties ?? {};
 	h.check(sp.action?.enum?.includes('dialog') && !!sp.dialog?.properties?.choice && JSON.stringify(sp).includes('close_tab') && JSON.stringify(sp.pace ?? {}).includes('tour'), 'show lists action dialog + choice, state close_tab, pace tour');
 	h.check(!!tool('update_objects')?.inputSchema?.properties?.lock, 'update_objects lists lock');
-	const sayR = resolveFamilyCall(catalog.connector.families, 'run', { action: 'say', to: 'chat', text: 'x' });
-	h.check(sayR?.tool === 'chat_say', `run {action: "say"} reaches chat_say (${short(sayR)})`);
-	h.check(!['chat_say', 'dialog', 'lock'].some((n) => catalog.connector.tools.some((t) => t.name === n)), 'no new tool name in the listing');
+	h.check(!('say' in catalog.connector.families.inspect) && sp.action?.enum?.includes('say') && sp.say?.type === 'object', 'say is an action of show, with its own object (2.0)');
+	h.check(!['chat' + '_say', 'dialog', 'lock'].some((n) => catalog.connector.tools.some((t) => t.name === n)), 'no new tool name in the listing');
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the owner\'s case: Code close over an unsaved notes.md ===');
@@ -139,7 +138,7 @@ h.run(async () => {
 	const ui1 = await call('show', { action: 'panels' });
 	const dl = res(ui1).screen?.dialogs ?? [];
 	const unsaved = dl.find((d) => d.kind === 'unsaved');
-	h.check(!!unsaved && unsaved.file === 'notes.md' && !!unsaved.title && Array.isArray(unsaved.buttons) && unsaved.buttons.length >= 2, `run {action: "ui"} lists it: title, text, buttons (${short(unsaved)})`);
+	h.check(!!unsaved && unsaved.file === 'notes.md' && !!unsaved.title && Array.isArray(unsaved.buttons) && unsaved.buttons.length >= 2, `inspect {action: "ui"} lists it: title, text, buttons (${short(unsaved)})`);
 	await page.evaluate(() => {
 		const d = document.createElement('div');
 		d.id = 'e2e-private';
@@ -225,13 +224,13 @@ h.run(async () => {
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. the session Chat ===');
-	const say1 = await asked('run', { action: 'say', to: 'chat', text: 'Hello from Claude' }, 'This time', "post in this session's Chat");
+	const say1 = await asked('show', { action: 'say', say: { text: 'Hello from Claude' } }, 'This time', "post in this session's Chat");
 	h.check(res(say1.first).needsConfirm === true && say1.shown === true, `say asks first (kind chat) (${short(say1.first)})`);
 	h.check(res(say1.final).said === true, `This time: posted (${short(say1.final)})`);
 	const line = await until(() => B.page.evaluate(() => { let m = []; window.__tp.test.v1.messages.subscribe((v) => (m = v))(); return m.find((x) => /Hello from Claude/.test(JSON.stringify(x))) ?? null; }), (m) => !!m, 15000);
 	h.check(!!line && /Claude/.test(String(line.agent ?? '')), `B's line is marked as from the agent (${short(line)})`);
 	let last = null;
-	for (let i = 2; i <= 7; i++) last = await call('run', { action: 'say', to: 'chat', text: 'line ' + i });
+	for (let i = 2; i <= 7; i++) last = await call('show', { action: 'say', say: { text: 'line ' + i } });
 	h.check(/at most 6/.test(err(last)), `the 7th in a minute is refused (${short(last)})`);
 
 	// ---- 4b (owner Q6b, 6 Dec): the host's "Mute AI lines" hides a person's AI lines in the Chat, display only ----------

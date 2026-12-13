@@ -1,6 +1,6 @@
-// Roadmap 66 S4b — the `import_file` agent tool: a file made OUTSIDE the app by a tool on the agent's own
+// Roadmap 66 S4b — the file importer behind assets {action: "import"}: a file made OUTSIDE the app by a tool on the agent's own
 // machine (a Pixling sprite sheet and its spec, an ImageMagick render, a .tpanim clip) lands in the
-// session. 56's `import_model` does this for GLB models; this is the same door for everything else the
+// session. importShape.js does this for models; this is the same door for everything else the
 // app can hold as a file. The rules (type by bytes, caps, metadata strip, roles) are importFileCore.js.
 //
 // WHERE IT LANDS
@@ -52,7 +52,6 @@ import {
 	CARD_TEXTURE_BYTES,
 	MAX_FILE_BYTES
 } from './importFileCore.js';
-import { aiTool } from '../agent/catalog/index.js';
 
 /** unfinished chunked uploads, by id (addChunk owns the rules) @type {Map<string, any>} */
 const uploads = new Map();
@@ -137,7 +136,7 @@ async function shareAll(items) {
 	}
 }
 
-/** import_file's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
+/** the import's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
  * add_image's answer stays plain): an agent page shares what the agent imports only when the person running the
  * bridge started it with --share-imports (1.92.2); an older agent package has no sharing rule of its own.
  * @param {any} res an importFileTool answer @returns {any} */
@@ -147,7 +146,7 @@ export function withAgentUpdateHint(res) {
 }
 
 /**
- * mcp-diorama2 (create_shape import): one file into the library the way import_file files it — the folder
+ * mcp-diorama2 (create_shape import): one file into the library the way the file importer files it — the folder
  * chain made, deduped by hash, shared as the person's rule says, and a `libraryfile` entry in the caller's history batch
  * so the same undo that removes the placed model bins a file this call created.
  * `sharing` says in one sentence whether peers see the file (the person's own rule decides, never this call).
@@ -294,7 +293,7 @@ export async function importFileTool(args = {}) {
 		data = got.data;
 	}
 	if (!data) return { error: 'pass the file as `data` (base64), in `chunk`s, or (through the bridge) a local `path`' };
-	if (data.length > ((MAX_FILE_BYTES + 3) / 3) * 4 + 128) return { error: 'the file is over the largest import_file takes (' + MAX_FILE_BYTES / 1048576 + ' MB)' };
+	if (data.length > ((MAX_FILE_BYTES + 3) / 3) * 4 + 128) return { error: 'the file is over the largest import takes (' + MAX_FILE_BYTES / 1048576 + ' MB)' };
 	/** @type {Uint8Array} */
 	let raw;
 	try {
@@ -325,7 +324,7 @@ export async function importFileTool(args = {}) {
 	const name = fileName(args.name, type.ext);
 	const who = importer();
 	const provenance = {
-		tool: 'import_file',
+		tool: 'import_asset',
 		model: String(args.model ?? (who.name || 'agent')).slice(0, 120),
 		version: String(APP_VERSION),
 		licence: String(args.licence ?? '').slice(0, 120),
@@ -416,5 +415,3 @@ function cardSizeRound(mesh, key) {
 	return Number(mesh.geometry?.parameters?.[key] ?? 0).toFixed(3);
 }
 
-/** the OpenAI-format schema (agents only: tpAgent offers it; a small local model is not handed base64) */
-export const IMPORT_FILE_TOOL = aiTool('import_file');

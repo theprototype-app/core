@@ -1,14 +1,14 @@
 // 108 (lane 108-grants-read, claude:9 ruling 29 Nov) — CONSENT FOR THE INTERFACE TREE AND THE GUIDE MARKS, through a
 // real connector tab (the fake relay). One page: nothing here is sent to anyone (108-tree's suite holds the two-tab
 // wire row), and nothing asserts a frame, so the page stops drawing (the 206b94a5 pattern).
-//   1. the tab answers ui_tree and point_at
+//   1. the tab answers ui_tree and show {point}
 //   2. THE PROOF ROW: a grant saved on 1.87.0 (Allow everything: panel, camera, code, plus undo) does NOT cover `read`:
 //      the first ui_tree asks on its own card, in its own words, and reads nothing until answered; No refuses after
 //   3. Always: the tree answers, Settings > Privacy shows "See the controls in my open panels" switched on, the grant
 //      list names it; secret fields read "(hidden)" whatever is granted; a look-only connection may read
-//   4. point_at asks nothing: a made-up id is refused; a tree id rings; the app's first ring shows the one-time toast,
+//   4. show {point} asks nothing: a made-up id is refused; a tree id rings; the app's first ring shows the one-time toast,
 //      the second does not; a look-only connection may not ring
-//   5. Settings > Privacy > Guide marks from Claude OFF: point_at refuses and says so, no ring; ON again: it rings;
+//   5. Settings > Privacy > Guide marks from Claude OFF: show {point} refuses and says so, no ring; ON again: it rings;
 //      Revoke all leaves the switch alone; the read switch off asks again
 //   6. 107b-int-3 (claude:9's #697 rows): with only the play grant, the tree ASKS; guide marks on screen HIDE while the
 //      read card itself is open, and are back once it is answered
@@ -72,7 +72,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the tab answers the two tools ===');
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('ui_tree') && hello?.tools?.includes('point_at'), 'the connector tab answers ui_tree and point_at');
+	h.check(hello?.tools?.includes('ui_tree') && hello?.tools?.includes('show') && !hello?.tools?.includes('point' + '_at'), 'the connector tab answers ui_tree and show (the ring is its action)');
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. a 1.87.0 grant does not cover read ===');
@@ -126,24 +126,24 @@ h.run(async () => {
 	h.check(Array.isArray(res(look).nodes), `a look-only connection may read the tree (${short(look).slice(0, 120)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
-	console.log('\n=== 4. point_at: no question, one toast ===');
+	console.log('\n=== 4. show {point}: no question, one toast ===');
 	const asksBefore = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
 	const tm = (await toasts()).length;
-	const madeUp = await call('point_at', { id: 'inspector#made-up-108' });
+	const madeUp = await call('show', { action: 'point', point: { id: 'inspector#made-up-108' } });
 	h.check(/no control/.test(err(madeUp)) && !(await ringUp()), `a made-up id is refused, no ring (${short(madeUp)})`);
 	h.check((await toasts()).slice(tm).filter((t) => MARKS_TOAST.test(t)).length === 0, 'a refused point spends no toast');
 	const target = nodes.find((n) => n.role === 'button') ?? nodes[0];
 	const t0 = (await toasts()).length;
-	const ring = await call('point_at', { id: target.id });
+	const ring = await call('show', { action: 'point', point: { id: target.id } });
 	h.check(res(ring).ringed === true || res(ring).scrolledOut === true, `a tree id rings (${short(ring)})`);
 	const first = (await toasts()).slice(t0).filter((t) => MARKS_TOAST.test(t));
 	h.check(first.length === 1, `the app's first ring shows the one-time toast (${short((await toasts()).slice(t0))})`);
 	await page.waitForTimeout(2300);
 	const t1 = (await toasts()).length;
-	await call('point_at', { id: target.id });
+	await call('show', { action: 'point', point: { id: target.id } });
 	h.check((await toasts()).slice(t1).filter((t) => MARKS_TOAST.test(t)).length === 0, 'the second ring shows no toast');
-	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asksBefore, 'point_at asked no question');
-	const lookRing = await call('point_at', { id: target.id }, 'read');
+	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asksBefore, 'show {point} asked no question');
+	const lookRing = await call('show', { action: 'point', point: { id: target.id } }, 'read');
 	h.check(!!lookRing?.error, `a look-only connection may not ring (${short(lookRing)})`);
 	// 2.0 (AGEN-15): screenshot's photo mode keeps take_photo's tier, checked per mode: a look-only connection is refused
 	// a photo that saves and a film with the same sentence as before; the plain picture stays a read
@@ -178,8 +178,8 @@ h.run(async () => {
 	h.check((await page.locator('#row-grants-none').count()) === 0, 'with an Always granted, "Nothing yet" is not shown');
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await page.waitForTimeout(400);
-	const off = await call('point_at', { id: target.id });
-	h.check(/turned Guide marks off for Claude/.test(err(off)) && !(await ringUp()), `off: point_at refuses and says so, no ring (${short(off)})`);
+	const off = await call('show', { action: 'point', point: { id: target.id } });
+	h.check(/turned Guide marks off for Claude/.test(err(off)) && !(await ringUp()), `off: show {point} refuses and says so, no ring (${short(off)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeAllGrants());
 	h.check((await page.evaluate(() => window.__tp.test.v1.showGrants.marksEnabled('Claude'))) === false, 'Revoke all leaves the Guide marks switch alone');
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
@@ -191,7 +191,7 @@ h.run(async () => {
 	const afterRevoke = await call('ui_tree', { panel: 'inspector' });
 	h.check(res(afterRevoke).needsConfirm === true, 'after Revoke all the read asks again');
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setMarksEnabled('Claude', true));
-	const back = await call('point_at', { id: target.id });
+	const back = await call('show', { action: 'point', point: { id: target.id } });
 	h.check(res(back).ringed === true || res(back).scrolledOut === true, `on again: it rings (${short(back)})`);
 	h.check((await toasts()).filter((t) => MARKS_TOAST.test(t)).length <= 1, 'still no second toast');
 

@@ -1,5 +1,5 @@
 // Roadmap 85 R1-R4 + R8 (85b, lane 85-runtime) — SEE WHAT THE GAME DOES. The connector groups them as
-// `run {inspect, validate, logs, playtest}`; local agents keep the fine names.
+// `inspect {inspect, validate, logs, playtest}`; local agents keep the fine names.
 //
 //   inspect_runtime  the sanctioned, read-only, agent-scoped version of the debugStores hook: FIXED read
 //                    projections (the trigger log, the game shell, the kit's document + authority, behaviour

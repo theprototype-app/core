@@ -1,4 +1,4 @@
-// 56 C9 — import_model's gate: only a complete, SELF-CONTAINED binary glTF 2.0 gets in.
+// 56 C9 — the model import's gate: only a complete, SELF-CONTAINED binary glTF 2.0 gets in.
 // Counterfactuals: the same fixture with a buffer / image pointing outside the file, a .gltf (JSON),
 // a truncated file and a glTF 1 header are each refused with a reason.
 import { describe, it, expect } from 'vitest';

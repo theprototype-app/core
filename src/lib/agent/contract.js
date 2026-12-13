@@ -12,7 +12,7 @@
 
 /** The contract version (`tpAgent.version`). */
 // 1.8.0 (mcp-diorama2): screenshot {postEffects} + its {postEffects, reason, detail, how} answer, status sceneBudget
-// {top, vsync}; new tools duplicate, import_shape, set_quality (all additive: optional fields, new tools)
+// {top, vsync}; new tools duplicate, the model import (2.0: assets import), set_quality (all additive: optional fields, new tools)
 // 1.9.0 (98-finish): set_look {action: 'preset'} (set_look_preset: product / cinematic / stylised); set_post kinds
 // lensflare, godrays, volumetricfog (additive: a new tool behind an existing family, new effect kinds)
 // 1.10.0 (2.0 N2): behind the codeView flag, list_scene {flow} answers carry `code` (the graph as read-only code) and
@@ -26,7 +26,7 @@
 // set_physics float / density / buoyancy / waterDrag + the water answer (waterline) (104-world, additive: one new tool name)
 // 1.13.0 (64-vector): a new tool create_vector (the connector's create_shape {action: 'vector'}: rect / ellipse / star /
 // polygon / path / svg); set_geometry params reach a vector shape's record (additive: a new tool behind an existing family)
-// 1.14.0 (107 connector round 3): new tools ui_state and scene_stats (the connector's run {action: 'ui' | 'stats'}); show
+// 1.14.0 (107 connector round 3): new tools ui_state and scene_stats (the connector's inspect {action: 'ui' | 'stats'}); show
 // actions panels / layout, panel states (focus, toggle, move, maximize / restore, collapse / expand) and reveal / select /
 // flow; show code highlights without focus; files rename / move every kind; set_uv shared + per-slot answers; edit_shader
 // confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
@@ -36,18 +36,18 @@
 // timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; history {action, preview, person,
 // to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
 // optional arguments and answer fields, nothing renamed)
-// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (run {debug}, hud {select}) and play_mode /
-// press_game (run {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
+// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (inspect {debug}, hud {select}) and play_mode /
+// press_game (play {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
 // ungroup, list_scene {flow, positions}, edit_shader disconnect / move / tidy, get_material {positions}, edit_hud
 // duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
 // tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
-// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
+// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's inspect {tree, point}), in the
 // person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
 // 1.19.0: agents answer only the offers meant for them; other questions stay with a person. An offer row gains the
 // optional `answerable`, `kind` and `note`; a question for a person is listed with `actions: []` and `answerable: false`
 // and `accept` refuses it (additive: three optional answer fields, the four old ones keep their meaning)
-// 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
+// 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (inspect {inspect,
 // motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
 // additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
 // 1.21.0 (67-panels, revived): agent panels on the agent page: panels {action: open | update | close | list} (2.0; four tools before), panel

@@ -78,10 +78,10 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 // 85a TB: the connector's families (owner tool budget 2026-11-01)
 {
 	const fine = (name, extra = {}) => annotate({ name, description: 'about ' + name + ', see set_pivot', inputSchema: { type: 'object', properties: { x: { type: 'number' } } }, ...extra });
-	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('history'), fine('import_file')];
-	const v = connectorView(plain, ['import_file']);
+	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('history'), fine('playtest')];
+	const v = connectorView(plain, ['playtest']);
 	const names = v.tools.map((t) => t.name);
-	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,history,import_file');
+	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,history,playtest');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
 	// 2.0 connector-trim: every set_look action lists no fields (ASKED_FIRST); a described action (lathe) and a kept one (pivot) carry the tool's own
@@ -102,7 +102,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
 	try {
-		connectorView([...plain, fine('brand_new_tool')], ['import_file']);
+		connectorView([...plain, fine('brand_new_tool')], ['playtest']);
 	} catch (e) {
 		stray = String(e.message);
 	}
@@ -120,7 +120,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB resolve: not a family = null', resolveFamilyCall(fam, 'list_scene', {}) === null);
 	// mcp-shapes: create_shape {shapes: [...]} = the batch tool, no action
 	{
-		const withBatch = connectorView([...plain, fine('create_mesh'), fine('create_shapes', { inputSchema: { type: 'object', properties: { shapes: { type: 'array', maxItems: 50 } }, required: ['shapes'] } })], ['import_file']);
+		const withBatch = connectorView([...plain, fine('create_mesh'), fine('create_shapes', { inputSchema: { type: 'object', properties: { shapes: { type: 'array', maxItems: 50 } }, required: ['shapes'] } })], ['playtest']);
 		const shape = withBatch.tools.find((t) => t.name === 'create_shape');
 		check('batch: the family map carries the batch key, create_shapes is not listed on its own', JSON.stringify(withBatch.families.create_shape) === '{"lathe":"create_lathe","mesh":"create_mesh","shapes":"create_shapes"}' && !withBatch.tools.some((t) => t.name === 'create_shapes'));
 		check('batch: shapes is a top-level list, not an action, and action is then optional', shape.inputSchema.properties.shapes.type === 'array' && shape.inputSchema.properties.shapes.maxItems === 50 && !shape.inputSchema.properties.action.enum.includes('shapes') && shape.inputSchema.required === undefined && /Many at once/.test(shape.description));
@@ -147,7 +147,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: sayFamilyNames leaves other words alone', sayFamilyNames('use set_material, not set_materials or list_scene') === "use set_look {action: 'material'}, not set_materials or list_scene");
 	// mcp-diorama2 item 4: the 1.60 rewrite replaced English words that are also tool names and JSON keys
 	check('diorama2: a one-word tool name in prose stays a word', sayFamilyNames('Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab') === 'Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab');
-	check('diorama2: a one-word tool name written as code is rewritten', sayFamilyNames('read `logs` for the error') === "read `run {action: 'logs'}` for the error");
+	check('diorama2: a one-word tool name written as code is rewritten', sayFamilyNames('read `logs` for the error') === "read `inspect {action: 'logs'}` for the error");
 	check('diorama2: a JSON key and a JSON value that IS the name are data', sayFamilyNames('{"logs":[],"tool":"create_mesh","note":"use set_geometry"}') === '{"logs":[],"tool":"create_mesh","note":"use edit_shape {action: \'params\'}"}');
 	check('diorama2: the longest name wins (create_shapes, not create_shape + s)', sayToolNames('create_shapes', new Map([['create_shape', 'A'], ['create_shapes', 'B']])) === 'B');
 }
@@ -189,11 +189,12 @@ check('catalog.json: 85-scene adds hud + game_setup and set_look {sky, light, en
 })());
 
 // 85b (1.60): `run` joins; playtest stays agent-page only (B4b) — out of the family, left out by the Worker.
-// 107b P1 (roadmap 107 Q5, owner 29 Nov): run {play} = play_mode, the person's OWN Play (a person tool, its own first-use
-// question, never VR / AR), and run {press} = press_game; never playtest, which drives the page it runs in
-check('catalog.json: the run family = inspect / validate / logs + play / press on the person\'s own Play, playtest left out of the connector', (() => {
-	const run = committed.connector.families.run ?? {};
-	return run.inspect === 'inspect_runtime' && run.validate === 'validate_scene' && run.logs === 'logs' && run.play === 'play_mode' && run.press === 'press_game' && !Object.values(run).includes('playtest') && (committed.connectorExcluded ?? []).includes('playtest');
+// 107b P1 (roadmap 107 Q5, owner 29 Nov): play {play} = play_mode, the person's OWN Play (a person tool, its own first-use
+// question, never VR / AR), and play {press} = press_game; never playtest, which drives the page it runs in
+check('catalog.json: the inspect and play families (2.0, were run) = inspect / validate / logs + play / press on the person\'s own Play, playtest left out of the connector', (() => {
+	const inspect = committed.connector.families.inspect ?? {};
+	const play = committed.connector.families.play ?? {};
+	return inspect.inspect === 'inspect_runtime' && inspect.validate === 'validate_scene' && inspect.logs === 'logs' && play.play === 'play_mode' && play.press === 'press_game' && !Object.values(play).includes('playtest') && committed.connector.families.run === undefined && (committed.connectorExcluded ?? []).includes('playtest');
 })());
 
 // 2.0 arg-coerce (TEST-21): an action's fields or a batch list written as JSON text resolve as the object / list would.
@@ -322,7 +323,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const tiersOf = (/** @type {any} */ row) => (typeof row === 'string' ? [row] : [row.default, ...Object.values(row.cases ?? {})]);
 		check('AGEN-49: the catalog has a permission table; every row is a tool that exists, with the three tiers only', Object.keys(perm).length > 20 && Object.entries(perm).every(([name, row]) => fineBy.has(name) && tiersOf(row).every((x) => TIERS.includes(x))));
 		check('AGEN-49: a tool with no row is free; clear_scene only prepares; this device\'s quality asks once', permissionOf(committed, 'create_objects') === 'free' && permissionOf(committed, 'clear_scene') === 'prepare only' && permissionOf(committed, 'set_quality') === 'ask once');
-		check('AGEN-49: a family is asked with its action (set_look quality / post / material)', permissionOf(committed, 'set_look', 'quality') === 'ask once' && permissionOf(committed, 'set_look', 'post') === 'prepare only' && permissionOf(committed, 'set_look', 'material') === 'free' && permissionOf(committed, 'run', 'play') === 'ask once');
+		check('AGEN-49: a family is asked with its action (set_look quality / post / material)', permissionOf(committed, 'set_look', 'quality') === 'ask once' && permissionOf(committed, 'set_look', 'post') === 'prepare only' && permissionOf(committed, 'set_look', 'material') === 'free' && permissionOf(committed, 'play', 'play') === 'ask once');
 		check('AGEN-49: a tool whose calls differ answers its default, or the case asked for', permissionOf(committed, 'delete_objects') === 'free' && permissionOf(committed, 'delete_objects', 'more than 10') === 'prepare only' && permissionOf(committed, 'show') === 'ask once' && permissionOf(committed, 'show', 'publish') === 'prepare only' && permissionOf(committed, 'show', 'nothing like it') === 'ask once');
 		const asking = committed.tools.filter((/** @type {any} */ t) => JSON.stringify(t.inputSchema).includes('"confirmId"')).map((/** @type {any} */ t) => t.name);
 		check('AGEN-49: every tool that takes a confirmId has a row', asking.length > 20 && asking.every((/** @type {string} */ n) => n in perm));
@@ -659,14 +660,13 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const fams = cat.connector.families;
 	const tools = Object.fromEntries(cat.connector.tools.map((t) => [t.name, t]));
-	const say = resolveFamilyCall(fams, 'run', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
-	check('113-consent row 5: run {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
-	check('113-consent row 5: flattened run {action: "say", to, text} too', resolveFamilyCall(fams, 'run', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
-	check('2.0 AGEN-16: run has no ui action and no tool is ui_state (the open dialogs ride show panels\' screen)', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool !== 'ui_state' && !committed.tools.some((/** @type {any} */ t) => t.name === 'ui_state') && /screen = what their screen shows now/.test(committed.tools.find((/** @type {any} */ t) => t.name === 'show')?.description ?? ''));
+	check('2.0 AGEN-21: say, point and assistant left the inspect family', ['say', 'point', 'assistant'].every((a) => !(a in fams.inspect)));
+	check('2.0 AGEN-16: inspect has no ui action and no tool is ui_state (the open dialogs ride show panels\' screen)', resolveFamilyCall(fams, 'inspect', { action: 'ui' })?.tool !== 'ui_state' && !committed.tools.some((/** @type {any} */ t) => t.name === 'ui_state') && /screen = what their screen shows now/.test(committed.tools.find((/** @type {any} */ t) => t.name === 'show')?.description ?? ''));
 	const sp = tools.show?.inputSchema?.properties ?? {};
+	check('2.0 AGEN-21: show lists say, point and assistant, each with its own object', ['say', 'point', 'assistant'].every((a) => sp.action?.enum?.includes(a) && sp[a]?.type === 'object') && /say \{text\}.*point \{id\}.*assistant \{task\}/.test(tools.show?.description ?? ''));
 	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.dialog?.properties?.choice?.enum) === '["save","cancel","discard"]' && sp.code?.properties?.state?.enum?.includes('close_tab'));
 	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));
-	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat_say'].some((n) => n in tools));
+	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat' + '_say', 'point' + '_at', 'assistant' + '_task'].some((n) => n in tools));
 }
 
 // local-tool-compact (Q22): list_scene lists no default values; the fine text keeps them (what_can_you_do)
@@ -690,6 +690,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['create_objects: name in objects', 'top = the copies\' name (with from); in objects = each new object\'s'],
 		['create_objects: name in groups', 'top = the copies\' name (with from); in groups = a new group\'s (build-one-call)'],
 		['create_objects: clip in clip', 'top = the build\'s parts clip; in clip = that clip\'s name (animate_parts\' own field)'],
+		['show: id in point', 'top = a Library file\'s id (reveal, preview, code); in point = a control id from inspect {action: "tree"}'],
 		['edit_mesh: select in ops', 'top = the starting selection; in ops = that op\'s own'],
 		['set_pivot: at in updates', 'top = the pivot GROUP\'s point (group: true; also "center" / "bottom" / "top" of the objects together); in updates = that one object\'s own point'],
 		['set_pivot: local in updates', 'top = the group\'s point in the space of the objects\' parent; in updates = in that object\'s own space'],

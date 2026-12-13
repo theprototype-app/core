@@ -23,7 +23,7 @@ export default {
 			full: 'place_asset',
 			title: 'Place an asset',
 			marks: { destructive: false, openWorld: true },
-			description: 'Place a model or prefab found with search_assets, the way dragging it from the Asset Browser does (replicated, one undo step). count + spacing make a row; yaw turns it. Returns the new uuids. A model by URL goes through import_model instead.',
+			description: 'Place a model or prefab found with search_assets, the way dragging it from the Asset Browser does (replicated, one undo step). count + spacing make a row; yaw turns it. Returns the new uuids. A model file of your own goes through action import instead.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -36,6 +36,54 @@ export default {
 					name: { type: 'string' }
 				},
 				required: ['asset']
+			}
+		},
+		import: {
+			full: 'import_asset',
+			was: ['import_model', 'import_file', 'import_shape'],
+			wasAction: ['create_shape.import'],
+			title: 'Import a file',
+			marks: { destructive: false, openWorld: true },
+			bridgeOnlyFields: ['path', 'spec_path'],
+			actionBrief: 'Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.',
+			description: 'Bring a file into the session. What it is is read from its bytes, never from its name. A 3D MODEL: glTF 2.0 (.glb, or .gltf JSON with everything embedded) or Wavefront .obj, as data (base64; for a big file send chunk: {id, index, total} parts, each a multiple of 4 base64 characters) or an https url (public addresses only, ≤ 25 MB). The file is copied into the library first (folder "Imported models"), then placed through the app\'s own import path (optimise, budget check). Named sub-meshes become named children, returned in parts with uuids, so animate_parts can move them (a lid, a wheel, a door). position / rotation (radians) / scale as create_objects; with parentUuid they are the parent\'s own space. castShadow / receiveShadow apply to every mesh in it. A model is data: nothing in it runs, and a file that points at outside files is refused. OTHER FILES, from a local agent only (the connector sends an image with action image, a sound or a sky with action upload): PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2: it becomes a Library font for 3D text). They land in the Explorer (folder "Generated" unless `folder`), shared as the person\'s setting allows. Pass the generator\'s input as `spec` and it is saved beside the file as <name>.<generator>.json so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: "nearest"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: "camera-y"` turns it to face each viewer. One undo step; everyone sees it; editors and admins only.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'a local file on the agent\'s machine (the bridge reads it and sends the bytes)' },
+					data: { type: 'string', description: 'the file as base64 (or this chunk\'s part of it)' },
+					chunk: {
+						type: 'object',
+						description: '{id, index (from 0), total}: one part of a big file; the import runs when the last part lands',
+						properties: { id: { type: 'string' }, index: { type: 'integer' }, total: { type: 'integer' } }
+					},
+					url: { type: 'string', description: 'a model: an https address of a .glb / .gltf / .obj (the server must allow cross-origin reads)' },
+					name: { type: 'string', description: 'the object\'s or the file\'s name (the extension comes from the bytes)' },
+					folder: { type: 'string', description: 'Explorer folder, "A/B" for nested (default "Imported models", or "Generated" for other files)' },
+					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x,y,z] metres' },
+					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'radians, XYZ' },
+					scale: { description: 'a model: a number or [x,y,z]' },
+					parentUuid: { type: 'string', description: 'a model: a group (or any object) to put it in' },
+					castShadow: { type: 'boolean' },
+					receiveShadow: { type: 'boolean' },
+					spec: { description: 'the generator input (JSON object or string), saved beside the file' },
+					spec_path: { type: 'string', description: 'the spec as a local .json file (the bridge reads it)' },
+					generator: { type: 'string', description: 'names the spec file, default "pixling"' },
+					place: { type: 'boolean', description: 'an image: place a card in the scene (default true)' },
+					height: { type: 'number', description: 'card height in metres (default 1; width follows the aspect)' },
+					width: { type: 'number', description: 'card width in metres (instead of height)' },
+					frame: {
+						type: 'object',
+						description: 'show one frame of a sheet: w/h in pixels, col/row from 0 (row 0 = top)',
+						properties: { w: { type: 'number' }, h: { type: 'number' }, col: { type: 'number' }, row: { type: 'number' } }
+					},
+					filter: { type: 'string', enum: ['auto', 'nearest', 'linear'], description: 'card texture filtering (auto = nearest for pixel art)' },
+					facing: { type: 'string', enum: ['none', 'camera', 'camera-y'], description: 'card billboard: face each viewer (camera-y = turn about Y only)' },
+					lit: { type: 'boolean', description: 'shade the card with the scene lights (default unlit, like a sprite)' },
+					source: { type: 'string', description: 'where it came from (kept with it)' },
+					licence: { type: 'string', description: 'its licence, e.g. CC0, "own work"' },
+					prompt: { type: 'string', description: 'the request it was made for' }
+				}
 			}
 		},
 		prefab: {

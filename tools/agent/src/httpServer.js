@@ -10,7 +10,7 @@ import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createBridgeServer, nameFromClient, listArg } from './mcpServer.js';
 import { redactText } from './link.js';
 
-/** import_model / import_file carry a 25 MB file as base64 */
+/** import_asset carries a 25 MB file as base64 */
 const MAX_BODY = 40 * 1024 * 1024;
 const LOOPBACK = /^(127\.0\.0\.1|localhost)(:\d+)?$/i;
 

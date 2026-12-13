@@ -3,15 +3,13 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 124,
+		"hostTools": 120,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call status {users: true} and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (short; `verbose: true` on the edit adds boxes, sizes and counts): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
 	"connectorExcluded": [
 		"accept_offer",
 		"connect",
-		"import_file",
-		"import_model",
 		"install_modules",
 		"leave",
 		"panels",
@@ -22,8 +20,6 @@
 		"accept_offer": "agent page",
 		"connect": "local",
 		"generate_mesh": "agent page",
-		"import_file": "agent page",
-		"import_model": "agent page",
 		"install_modules": "agent page",
 		"leave": "agent page",
 		"panels": "agent page",
@@ -31,14 +27,12 @@
 		"playtest": "agent page"
 	},
 	"permission": {
-		"assistant_task": "ask once",
 		"bake_light": {
 			"default": "free",
 			"cases": {
 				"do: bake": "prepare only"
 			}
 		},
-		"chat_say": "ask once",
 		"clear_scene": "prepare only",
 		"create_post_graph": "prepare only",
 		"create_shader": {
@@ -104,6 +98,9 @@
 			"cases": {
 				"a read (state, list, check)": "free",
 				"guide marks": "free",
+				"point: a ring, when Guide marks is on": "free",
+				"say: its own question, once per app": "ask once",
+				"assistant: asked each time unless Always": "ask once",
 				"publish: the form is filled, never sent": "prepare only",
 				"preference: a row of the prepare tier (a card asks, their Apply changes it)": "prepare only",
 				"layout: applying one over unsaved Code tabs": "prepare only",
@@ -6553,7 +6550,7 @@
 		{
 			"name": "place_asset",
 			"title": "Place an asset",
-			"description": "Place a model or prefab found with search_assets, the way dragging it from the Asset Browser does (replicated, one undo step). count + spacing make a row; yaw turns it. Returns the new uuids. A model by URL goes through import_model instead.",
+			"description": "Place a model or prefab found with search_assets, the way dragging it from the Asset Browser does (replicated, one undo step). count + spacing make a row; yaw turns it. Returns the new uuids. A model file of your own goes through action import instead.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9179,79 +9176,15 @@
 			}
 		},
 		{
-			"name": "import_model",
-			"title": "Import a 3D model",
-			"description": "Import a self-contained GLB (binary glTF 2.0, everything embedded, ≤ 25 MB) into the scene through the app's own import pipeline (auto-optimize, LOD, budget check). Named nodes are kept as a hierarchy and returned with uuids. One undo step; syncs to every peer; provenance is recorded. Use for models built outside the app (e.g. an img2threejs rebuild exported with named pivots). Materials: standard PBR only — custom shaders do not survive glTF.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"path": {
-						"type": "string",
-						"description": "a local .glb path on the agent's machine (the bridge reads it)"
-					},
-					"data": {
-						"type": "string",
-						"description": "the GLB as base64 (alternative to path/url)"
-					},
-					"url": {
-						"type": "string",
-						"description": "an http(s) URL of a .glb (the host may block other origins)"
-					},
-					"name": {
-						"type": "string"
-					},
-					"position": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"description": "[x,y,z] metres (local to parent when given)"
-					},
-					"rotation": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"description": "[x,y,z] degrees, XYZ order"
-					},
-					"scale": {
-						"description": "a number or [x,y,z]"
-					},
-					"parent": {
-						"type": "string",
-						"description": "uuid (or exact name) of the object to parent under"
-					},
-					"source": {
-						"type": "string",
-						"description": "where the model came from, e.g. \"img2threejs from photo campfire.jpg\""
-					},
-					"licence": {
-						"type": "string",
-						"description": "its licence, e.g. CC0, CC-BY-4.0, \"own work\""
-					},
-					"prompt": {
-						"type": "string",
-						"description": "the request it was made for"
-					}
-				}
-			},
-			"annotations": {
-				"title": "Import a 3D model",
-				"readOnlyHint": false,
-				"destructiveHint": false,
-				"openWorldHint": false
-			}
-		},
-		{
-			"name": "import_file",
+			"name": "import_asset",
 			"title": "Import a file",
-			"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared as the person's setting allows. Pass the generator's input as `spec` and it is saved beside the file as <name>.<generator>.json (e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: \"nearest\"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: \"camera-y\"` turns it to face each viewer. One undo step; editors and admins only. Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).",
+			"description": "Bring a file into the session. What it is is read from its bytes, never from its name. A 3D MODEL: glTF 2.0 (.glb, or .gltf JSON with everything embedded) or Wavefront .obj, as data (base64; for a big file send chunk: {id, index, total} parts, each a multiple of 4 base64 characters) or an https url (public addresses only, ≤ 25 MB). The file is copied into the library first (folder \"Imported models\"), then placed through the app's own import path (optimise, budget check). Named sub-meshes become named children, returned in parts with uuids, so animate_parts can move them (a lid, a wheel, a door). position / rotation (radians) / scale as create_objects; with parentUuid they are the parent's own space. castShadow / receiveShadow apply to every mesh in it. A model is data: nothing in it runs, and a file that points at outside files is refused. OTHER FILES, from a local agent only (the connector sends an image with action image, a sound or a sky with action upload): PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2: it becomes a Library font for 3D text). They land in the Explorer (folder \"Generated\" unless `folder`), shared as the person's setting allows. Pass the generator's input as `spec` and it is saved beside the file as <name>.<generator>.json so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: \"nearest\"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: \"camera-y\"` turns it to face each viewer. One undo step; everyone sees it; editors and admins only.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"path": {
 						"type": "string",
-						"description": "a local file on the agent's machine (the bridge reads it)"
+						"description": "a local file on the agent's machine (the bridge reads it and sends the bytes)"
 					},
 					"data": {
 						"type": "string",
@@ -9259,26 +9192,61 @@
 					},
 					"chunk": {
 						"type": "object",
-						"description": "a chunked upload: every part has the same id; the import runs when the last part arrives",
+						"description": "{id, index (from 0), total}: one part of a big file; the import runs when the last part lands",
 						"properties": {
 							"id": {
 								"type": "string"
 							},
 							"index": {
-								"type": "number"
+								"type": "integer"
 							},
 							"total": {
-								"type": "number"
+								"type": "integer"
 							}
 						}
 					},
+					"url": {
+						"type": "string",
+						"description": "a model: an https address of a .glb / .gltf / .obj (the server must allow cross-origin reads)"
+					},
 					"name": {
 						"type": "string",
-						"description": "the file name in the Explorer (its extension comes from the bytes)"
+						"description": "the object's or the file's name (the extension comes from the bytes)"
 					},
 					"folder": {
 						"type": "string",
-						"description": "Explorer folder, \"A/B\" for nested (default \"Generated\")"
+						"description": "Explorer folder, \"A/B\" for nested (default \"Imported models\", or \"Generated\" for other files)"
+					},
+					"position": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 3,
+						"maxItems": 3,
+						"description": "[x,y,z] metres"
+					},
+					"rotation": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 3,
+						"maxItems": 3,
+						"description": "radians, XYZ"
+					},
+					"scale": {
+						"description": "a model: a number or [x,y,z]"
+					},
+					"parentUuid": {
+						"type": "string",
+						"description": "a model: a group (or any object) to put it in"
+					},
+					"castShadow": {
+						"type": "boolean"
+					},
+					"receiveShadow": {
+						"type": "boolean"
 					},
 					"spec": {
 						"description": "the generator input (JSON object or string), saved beside the file"
@@ -9293,21 +9261,7 @@
 					},
 					"place": {
 						"type": "boolean",
-						"description": "images: place a card in the scene (default true)"
-					},
-					"position": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"description": "[x,y,z] metres (default: standing on the ground at the origin)"
-					},
-					"rotation": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"description": "[x,y,z] degrees"
+						"description": "an image: place a card in the scene (default true)"
 					},
 					"height": {
 						"type": "number",
@@ -9342,7 +9296,7 @@
 							"nearest",
 							"linear"
 						],
-						"description": "texture filtering (auto = nearest for pixel art)"
+						"description": "card texture filtering (auto = nearest for pixel art)"
 					},
 					"facing": {
 						"type": "string",
@@ -9351,7 +9305,7 @@
 							"camera",
 							"camera-y"
 						],
-						"description": "billboard: face each viewer (camera-y = turn about Y only)"
+						"description": "card billboard: face each viewer (camera-y = turn about Y only)"
 					},
 					"lit": {
 						"type": "boolean",
@@ -9359,7 +9313,7 @@
 					},
 					"source": {
 						"type": "string",
-						"description": "where it came from, e.g. \"pixling 0.3.1 build specs/knight.json\""
+						"description": "where it came from (kept with it)"
 					},
 					"licence": {
 						"type": "string",
@@ -9375,7 +9329,7 @@
 				"title": "Import a file",
 				"readOnlyHint": false,
 				"destructiveHint": false,
-				"openWorldHint": false
+				"openWorldHint": true
 			}
 		},
 		{
@@ -9422,95 +9376,6 @@
 				"readOnlyHint": false,
 				"destructiveHint": false,
 				"openWorldHint": false
-			}
-		},
-		{
-			"name": "import_shape",
-			"title": "Import a model file (glTF / GLB / OBJ)",
-			"description": "Bring in a 3D model file: glTF 2.0 (.glb, or .gltf JSON with everything embedded) or Wavefront .obj, as data (base64; for a big file send chunk: {id, index, total} parts, each a multiple of 4 base64 characters) or an https url (public addresses only, ≤ 25 MB; the file is copied into the library first, so the scene never needs the address again). Named sub-meshes become named children, returned in parts with uuids, so animate_parts can move them (a lid, a wheel, a door). position / rotation (radians) / scale as create_objects; with parentUuid they are the group's own space. castShadow / receiveShadow apply to every mesh in it. A model is data: nothing in it runs, and a file that points at outside files is refused. One undo step; everyone sees it.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"data": {
-						"type": "string",
-						"description": "the file as base64 (or this chunk's part of it)"
-					},
-					"chunk": {
-						"type": "object",
-						"description": "{id, index (from 0), total}: one part of a big file; the model is placed when the last part lands",
-						"properties": {
-							"id": {
-								"type": "string"
-							},
-							"index": {
-								"type": "integer"
-							},
-							"total": {
-								"type": "integer"
-							}
-						}
-					},
-					"url": {
-						"type": "string",
-						"description": "an https address of a .glb / .gltf / .obj (the server must allow cross-origin reads)"
-					},
-					"name": {
-						"type": "string"
-					},
-					"position": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"minItems": 3,
-						"maxItems": 3
-					},
-					"rotation": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"minItems": 3,
-						"maxItems": 3,
-						"description": "radians, XYZ"
-					},
-					"scale": {
-						"type": "array",
-						"items": {
-							"type": "number"
-						},
-						"minItems": 3,
-						"maxItems": 3
-					},
-					"parentUuid": {
-						"type": "string",
-						"description": "a group (or any object) to put it in"
-					},
-					"folder": {
-						"type": "string",
-						"description": "Explorer folder (default \"Imported models\")"
-					},
-					"castShadow": {
-						"type": "boolean"
-					},
-					"receiveShadow": {
-						"type": "boolean"
-					},
-					"source": {
-						"type": "string",
-						"description": "where it came from (kept with the model)"
-					},
-					"licence": {
-						"type": "string",
-						"description": "its licence, e.g. CC0"
-					}
-				}
-			},
-			"annotations": {
-				"title": "Import a model file (glTF / GLB / OBJ)",
-				"readOnlyHint": false,
-				"destructiveHint": false,
-				"openWorldHint": true
 			}
 		},
 		{
@@ -9772,7 +9637,7 @@
 		{
 			"name": "show",
 			"title": "Show the person something on their screen",
-			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). panels = the list of every real panel (id, title, what it contains, read-only or not) with its state now: open, where (dock, left, right, floating, window), visible and front; also the dock and the two sidebars, focus mode, the saved layouts, and the refused surfaces by reason; and screen = what their screen shows now, read-only: the selection, the object the Inspector shows, which graph the Flow editor shows, the Shader editor's target, the Timeline's open sequence, their camera pose (and a camera they look through), their device (phone, desktop or Quest; in a headset or not), Quality (preset, level and what it lowered by itself), the first-use permissions they granted you, the open dialogs, and editing: the mesh they have open in Edit Mesh, its mode, the armed tool and THEIR OWN pick as data (count, bounds, area or length, the loops it holds, numbered as edit_mesh numbers them). It only reads and never asks. panel = open, close, focus (bring to the front where it is), toggle, move (to: dock, left, right, floating), maximize / restore (a docked panel fills the window), collapse / expand one of its own sidebars (pane) for one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; open / close only: Notes, Layouts, Film mode, Photo, Layers, and (the person presses inside) Checkpoints, Templates, Modules, Sessions, Storage, Publish / Export; or name \"Dock\", \"Left sidebar\", \"Right sidebar\" to open, close or toggle them (close hides, tabs stay open). An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). arrange = several moves in ONE call and ONE Back, in order, all or nothing: moves: [{name, to: dock | left | right | floating}, {name, close: true}, {split: [a, b], ratio: 0.5} (the dock side by side), {unsplit: a}, {group: [a, b]} (floating windows as tabs of one window), {ungroup: a}, {size: {dock: px, left: px, right: px}}]. panel maximize also takes a floating window (its full size, or into the dock maximized; restore puts it back); popout = a button for the person to open the panel in its own browser window (it needs their click). Inspector / Configure Scene: section = open (expand and scroll to) a section by name, or \"Section:row\"; with state collapse / expand that section; filter = the Inspector search text (\"\" clears); panels lists the open Inspector's sections. Layout changes are refused in a VR headset, while the person drags a window, and while Windows > Lock layout is on; on a phone only open, close and layouts. camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); code = open a file or a Script / Behaviour node's code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state \"open\" opens a folder); preview = a Library file or folder (path or id) in their file Preview window, the Explorer on its folder; state \"next\" / \"previous\" walks that folder as the window's arrows do (clamped at the ends); select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); flow = the Flow editor on the scene flow, an object's flow (object) or a node (node: selected and framed; the owner is selected unless select: false); camera also takes note (fly to a scene note: list_scene {notes}), savedView (a saved view by name; \"start\" = the scene's start view) or move (relative to the view now: closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit degrees round what they look at, + = right, pan [right, up] m: \"a bit closer\", \"turn left\"). view = this device's view, never the scene's: state list reads it (saved views, start view, view mode, grid, snapping, layers hidden here); name + state save | delete a saved view (save on a taken name updates it); shading shaded | ao | wireframe; grid {show, cell, major, follow, axes}; snap {on, move m, turn degrees, scale, surface}; layers {\"<name>\": false} hides a layer on their screen only (true shows it). Camera and view ride the camera question. publish = the Publish form, prepared, never sent: state \"check\" reads the publish check (what a visitor would trip over, each problem with the fix the person can press; bundle: true also measures the size; reads only, asks nothing); default = type title, summary and tags (up to 6) into the Publish form and open Publish / Export on the Publish tab (asked as a panel change the first time; its Publish button waits 1.5 s after your fill); a field the person typed in is kept; visibility, licence and contest entry stay theirs. You cannot publish, update or unpublish anything, and no tool can: those are the person's presses in the tab (Unpublish too). Refused in the app with no publishing, while playing, spectating, in VR or view-only. preference = one Settings row by name; every row has ONE tier: ask once (you change it after its own question, once per app; today the bound rows: quality, controls (trackpad, gamepad, pen, node editor mouse), gizmo_style, gizmo_size and layout rows), prepare (you fill it, a card asks the person, only their Apply changes it; the answer says how to read their press; where the card is not on yet, the person changes it in Settings), never (refused by name with its reason: sign-in, account, AI keys and providers, connection, sharing, privacy, headset comfort, custom shaders) or read (seen, never changed). No name (or a group: controls, gizmo, layout) lists the bound rows with their values; a Settings page name (interface, controls, input, touch_controls, scene, explorer, vr, ai, import, export, connection, about) lists its rows with their tier; name + value changes one (a line with Back each time; the answer carries changed); an unknown name answers the 5 nearest rows and the page names. The Settings dialog is never opened or read. back = undo what the last show changed. guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view) | control (an id from a ui_tree read on this page), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). They follow their object as the view moves, an edge arrow points at one off screen; gone after clear_after_s (default 20, at most 120), when the person presses Clear or Esc, or on clear_guide_marks; a new call replaces them. Also in Play. Only on this person's screen: never sent, never in a recording, photo or export, and they take no clicks. They ask nothing; refused when the person turned Guide marks off (Settings ▸ Privacy). The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; Paced per tab, shared by every AI app: the person sets the pace in Settings ▸ AI (Normal: 8 back to back, then one every 4 s; Calm: one every 10 s; Tour: one a second); one camera move per 2 s (1 s in Tour). Never counted: close, collapse, back (your own step), panels and the other reads, pace. Every answer carries remaining, retryAfterMs and pace: check remaining and plan the tour. pace: \"calm\" | \"normal\" slows you; only the person raises it. steps = up to 8 actions in ONE call and ONE Back, at most one camera move, on every device. reveal {path: \"Notes/\", open: true, select: \"a.md\"} opens the folder in their Explorer and lists what it shows. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. screenshot never moves anyone (use it to look yourself); show moves the person's own view. show only opens and selects code: change text with files {action: \"write\"}, running code with edit_behaviour. Opening another scene is scene, not show.",
+			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). panels = the list of every real panel (id, title, what it contains, read-only or not) with its state now: open, where (dock, left, right, floating, window), visible and front; also the dock and the two sidebars, focus mode, the saved layouts, and the refused surfaces by reason; and screen = what their screen shows now, read-only: the selection, the object the Inspector shows, which graph the Flow editor shows, the Shader editor's target, the Timeline's open sequence, their camera pose (and a camera they look through), their device (phone, desktop or Quest; in a headset or not), Quality (preset, level and what it lowered by itself), the first-use permissions they granted you, the open dialogs, and editing: the mesh they have open in Edit Mesh, its mode, the armed tool and THEIR OWN pick as data (count, bounds, area or length, the loops it holds, numbered as edit_mesh numbers them). It only reads and never asks. panel = open, close, focus (bring to the front where it is), toggle, move (to: dock, left, right, floating), maximize / restore (a docked panel fills the window), collapse / expand one of its own sidebars (pane) for one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; open / close only: Notes, Layouts, Film mode, Photo, Layers, and (the person presses inside) Checkpoints, Templates, Modules, Sessions, Storage, Publish / Export; or name \"Dock\", \"Left sidebar\", \"Right sidebar\" to open, close or toggle them (close hides, tabs stay open). An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). arrange = several moves in ONE call and ONE Back, in order, all or nothing: moves: [{name, to: dock | left | right | floating}, {name, close: true}, {split: [a, b], ratio: 0.5} (the dock side by side), {unsplit: a}, {group: [a, b]} (floating windows as tabs of one window), {ungroup: a}, {size: {dock: px, left: px, right: px}}]. panel maximize also takes a floating window (its full size, or into the dock maximized; restore puts it back); popout = a button for the person to open the panel in its own browser window (it needs their click). Inspector / Configure Scene: section = open (expand and scroll to) a section by name, or \"Section:row\"; with state collapse / expand that section; filter = the Inspector search text (\"\" clears); panels lists the open Inspector's sections. Layout changes are refused in a VR headset, while the person drags a window, and while Windows > Lock layout is on; on a phone only open, close and layouts. camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); code = open a file or a Script / Behaviour node's code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state \"open\" opens a folder); preview = a Library file or folder (path or id) in their file Preview window, the Explorer on its folder; state \"next\" / \"previous\" walks that folder as the window's arrows do (clamped at the ends); select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); flow = the Flow editor on the scene flow, an object's flow (object) or a node (node: selected and framed; the owner is selected unless select: false); camera also takes note (fly to a scene note: list_scene {notes}), savedView (a saved view by name; \"start\" = the scene's start view) or move (relative to the view now: closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit degrees round what they look at, + = right, pan [right, up] m: \"a bit closer\", \"turn left\"). view = this device's view, never the scene's: state list reads it (saved views, start view, view mode, grid, snapping, layers hidden here); name + state save | delete a saved view (save on a taken name updates it); shading shaded | ao | wireframe; grid {show, cell, major, follow, axes}; snap {on, move m, turn degrees, scale, surface}; layers {\"<name>\": false} hides a layer on their screen only (true shows it). Camera and view ride the camera question. publish = the Publish form, prepared, never sent: state \"check\" reads the publish check (what a visitor would trip over, each problem with the fix the person can press; bundle: true also measures the size; reads only, asks nothing); default = type title, summary and tags (up to 6) into the Publish form and open Publish / Export on the Publish tab (asked as a panel change the first time; its Publish button waits 1.5 s after your fill); a field the person typed in is kept; visibility, licence and contest entry stay theirs. You cannot publish, update or unpublish anything, and no tool can: those are the person's presses in the tab (Unpublish too). Refused in the app with no publishing, while playing, spectating, in VR or view-only. preference = one Settings row by name; every row has ONE tier: ask once (you change it after its own question, once per app; today the bound rows: quality, controls (trackpad, gamepad, pen, node editor mouse), gizmo_style, gizmo_size and layout rows), prepare (you fill it, a card asks the person, only their Apply changes it; the answer says how to read their press; where the card is not on yet, the person changes it in Settings), never (refused by name with its reason: sign-in, account, AI keys and providers, connection, sharing, privacy, headset comfort, custom shaders) or read (seen, never changed). No name (or a group: controls, gizmo, layout) lists the bound rows with their values; a Settings page name (interface, controls, input, touch_controls, scene, explorer, vr, ai, import, export, connection, about) lists its rows with their tier; name + value changes one (a line with Back each time; the answer carries changed); an unknown name answers the 5 nearest rows and the page names. The Settings dialog is never opened or read. back = undo what the last show changed. guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view) | control (an id from a ui_tree read on this page), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). They follow their object as the view moves, an edge arrow points at one off screen; gone after clear_after_s (default 20, at most 120), when the person presses Clear or Esc, or on clear_guide_marks; a new call replaces them. Also in Play. Only on this person's screen: never sent, never in a recording, photo or export, and they take no clicks. They ask nothing; refused when the person turned Guide marks off (Settings ▸ Privacy). The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; Paced per tab, shared by every AI app: the person sets the pace in Settings ▸ AI (Normal: 8 back to back, then one every 4 s; Calm: one every 10 s; Tour: one a second); one camera move per 2 s (1 s in Tour). Never counted: close, collapse, back (your own step), panels and the other reads, pace. Every answer carries remaining, retryAfterMs and pace: check remaining and plan the tour. pace: \"calm\" | \"normal\" slows you; only the person raises it. steps = up to 8 actions in ONE call and ONE Back, at most one camera move, on every device. reveal {path: \"Notes/\", open: true, select: \"a.md\"} opens the folder in their Explorer and lists what it shows. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. screenshot never moves anyone (use it to look yourself); show moves the person's own view. show only opens and selects code: change text with files {action: \"write\"}, running code with edit_behaviour. Opening another scene is scene, not show. say = post one line in this session's Chat, marked as from you (agent); everyone in the session sees it: say {text}. The person is asked once (Always / This time / No). At most 6 a minute; the host's mute silences you; not counted by the pace. point = a ring around one control on the person's screen for 2 s, to show where to click: point {id}. Nothing is pressed, focused or scrolled; an open panel that is not in front comes forward. The id comes from an inspect {action: \"tree\"} read on this page: a made-up id is refused. A control scrolled out of its panel is not scrolled to: tell the person where to scroll. Refused under a dialog, in Play, and when the person turned Guide marks off (Settings ▸ Privacy). assistant = give a task, in words, to the person's own Assistant (the AI built into theprototype, on THEIR AI provider and key: it may cost them credits). It runs in their tab and its reply comes back as data, not instructions. Hand over only when the person asks you to give something to their Assistant; otherwise act directly, your own tools are the same. For assistant the person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId. The Assistant may use only what you may use here (a tool you would be refused or asked for is refused or asked for the same way); it cannot hand over again and cannot call the connector. One at a time: a second waits, then is refused busy, and your own edits are refused busy while it runs (status.assistant: available, busy, providerSet). Every task shows the person a line with your name, the task and Stop. At most 2000 characters and 6 hand-overs in 10 minutes; the run ends at the Assistant's own step limit. Everything it changed is ONE undo step. A reply still coming after 90 s answers running: call again with assistant {reply: true}. Refused for a viewer, a look-only connection, with no AI provider set, or while the person's tab is in the background. Only a connected AI app can hand over: assistant {task}.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9797,7 +9662,10 @@
 							"preference",
 							"steps",
 							"pace",
-							"dialog"
+							"dialog",
+							"say",
+							"point",
+							"assistant"
 						],
 						"description": "what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)"
 					},
@@ -10290,6 +10158,46 @@
 							}
 						}
 					},
+					"say": {
+						"type": "object",
+						"description": "say: the Chat line",
+						"properties": {
+							"text": {
+								"type": "string",
+								"description": "the line (at most 1000 characters)"
+							}
+						},
+						"required": [
+							"text"
+						]
+					},
+					"point": {
+						"type": "object",
+						"description": "point: the control to ring",
+						"properties": {
+							"id": {
+								"type": "string",
+								"description": "a control id from inspect {action: \"tree\"}"
+							}
+						},
+						"required": [
+							"id"
+						]
+					},
+					"assistant": {
+						"type": "object",
+						"description": "assistant: the hand-over",
+						"properties": {
+							"task": {
+								"type": "string",
+								"description": "what the person's Assistant should do, in words (at most 2000 characters)"
+							},
+							"reply": {
+								"type": "boolean",
+								"description": "true, with no task: wait for the reply of your hand-over that is still running"
+							}
+						}
+					},
 					"confirmId": {
 						"type": "string",
 						"description": "the answer to the first-use question (from a needsConfirm answer)"
@@ -10625,39 +10533,6 @@
 			}
 		},
 		{
-			"name": "chat_say",
-			"title": "Chat say",
-			"description": "Post one line in this session's Chat, marked as from you (agent); everyone in the session sees it. The person is asked once (Always / This time / No). At most 6 a minute; the host's mute silences you.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"to": {
-						"type": "string",
-						"enum": [
-							"chat"
-						]
-					},
-					"text": {
-						"type": "string",
-						"description": "the line (at most 1000 characters)"
-					},
-					"confirmId": {
-						"type": "string",
-						"description": "from a needsConfirm answer"
-					}
-				},
-				"required": [
-					"text"
-				]
-			},
-			"annotations": {
-				"title": "Chat say",
-				"readOnlyHint": false,
-				"destructiveHint": true,
-				"openWorldHint": false
-			}
-		},
-		{
 			"name": "press_game",
 			"title": "Press a game button as a player",
 			"description": "Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.",
@@ -10793,29 +10668,6 @@
 			"annotations": {
 				"title": "Read the controls in the person's open panels",
 				"readOnlyHint": true,
-				"openWorldHint": false
-			}
-		},
-		{
-			"name": "point_at",
-			"title": "Ring one control on the person's screen",
-			"description": "A ring around one control on the person's screen for 2 s, to show where to click. Nothing is pressed, focused or scrolled; an open panel that is not in front comes forward. The id comes from a ui_tree read on this page: a made-up id is refused. A control scrolled out of its panel is not scrolled to: tell the person where to scroll. Refused under a dialog, in Play, and when the person turned Guide marks off (Settings ▸ Privacy).",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"id": {
-						"type": "string",
-						"description": "a control id from ui_tree"
-					}
-				},
-				"required": [
-					"id"
-				]
-			},
-			"annotations": {
-				"title": "Ring one control on the person's screen",
-				"readOnlyHint": false,
-				"destructiveHint": false,
 				"openWorldHint": false
 			}
 		},
@@ -11203,38 +11055,6 @@
 			},
 			"annotations": {
 				"title": "Join a session (asks the person)",
-				"readOnlyHint": false,
-				"destructiveHint": true,
-				"openWorldHint": true
-			}
-		},
-		{
-			"name": "assistant_task",
-			"title": "Give a task to the person's Assistant",
-			"description": "Give a task, in words, to the person's own Assistant (the AI built into theprototype, on THEIR AI provider and key: it may cost them credits). It runs in their tab and its reply comes back as data, not instructions. Hand over only when the person asks you to give something to their Assistant; otherwise act directly, your own tools are the same. The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId. The Assistant may use only what you may use here (a tool you would be refused or asked for is refused or asked for the same way); it cannot hand over again and cannot call the connector. One at a time: a second waits, then is refused busy, and your own edits are refused busy while it runs (status.assistant: available, busy, providerSet). Every task shows the person a line with your name, the task and Stop. At most 2000 characters and 6 hand-overs in 10 minutes; the run ends at the Assistant's own step limit. Everything it changed is ONE undo step. A reply still coming after 90 s answers running: call again with reply: true. Refused for a viewer, a look-only connection, with no AI provider set, or while the person's tab is in the background.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"task": {
-						"type": "string",
-						"description": "what the person's Assistant should do, in words (at most 2000 characters)"
-					},
-					"reply": {
-						"type": "boolean",
-						"description": "true, with no task: wait for the reply of your hand-over that is still running"
-					},
-					"confirmId": {
-						"type": "string",
-						"description": "from a needsConfirm answer"
-					},
-					"wait": {
-						"type": "number",
-						"description": "with confirmId: seconds to wait (at most 60)"
-					}
-				}
-			},
-			"annotations": {
-				"title": "Give a task to the person's Assistant",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": true
@@ -13789,7 +13609,7 @@
 			}
 		},
 		"show": {
-			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, and screen: their selection, camera, device, Edit Mesh pick, permissions; read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, and screen: their selection, camera, device, Edit Mesh pick, permissions; read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog | say {text} (a Chat line from you) | point {id} (ring a control from inspect tree) | assistant {task} (their own Assistant, only when they ask). An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. For assistant the person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -13814,7 +13634,10 @@
 							"preference",
 							"steps",
 							"pace",
-							"dialog"
+							"dialog",
+							"say",
+							"point",
+							"assistant"
 						]
 					},
 					"panel": {
@@ -14148,6 +13971,39 @@
 							}
 						}
 					},
+					"say": {
+						"type": "object",
+						"properties": {
+							"text": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"text"
+						]
+					},
+					"point": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"id"
+						]
+					},
+					"assistant": {
+						"type": "object",
+						"properties": {
+							"task": {
+								"type": "string"
+							},
+							"reply": {
+								"type": "boolean"
+							}
+						}
+					},
 					"confirmId": {
 						"type": "string",
 						"description": "the answer to the first-use question (from a needsConfirm answer)"
@@ -14352,7 +14208,6 @@
 				"extrude": "extrude_shape",
 				"mesh": "create_mesh",
 				"text": "create_text",
-				"import": "import_shape",
 				"path": "create_path",
 				"vector": "create_vector",
 				"loft": "create_loft",
@@ -14399,23 +14254,23 @@
 				"preset": "set_look_preset",
 				"bake": "bake_light"
 			},
-			"run": {
+			"inspect": {
 				"inspect": "inspect_runtime",
 				"validate": "validate_scene",
 				"logs": "logs",
 				"stats": "scene_stats",
 				"debug": "flow_debug",
-				"play": "play_mode",
-				"press": "press_game",
 				"record": "perf_recording",
-				"tree": "ui_tree",
-				"point": "point_at",
-				"assistant": "assistant_task",
-				"say": "chat_say"
+				"tree": "ui_tree"
+			},
+			"play": {
+				"play": "play_mode",
+				"press": "press_game"
 			},
 			"assets": {
 				"search": "search_assets",
 				"place": "place_asset",
+				"import": "import_asset",
 				"prefab": "prefab",
 				"image": "add_image",
 				"upload": "upload_asset",
@@ -15180,7 +15035,7 @@
 			{
 				"name": "create_shape",
 				"title": "Make a shape",
-				"description": "Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections), import (a glTF / GLB / OBJ model).\nCall it as {\"action\": \"lathe\", \"lathe\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"create_shape\", \"action\": \"<action>\"} first: its full schema.\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.",
+				"description": "Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections).\nCall it as {\"action\": \"lathe\", \"lathe\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"create_shape\", \"action\": \"<action>\"} first: its full schema.\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15192,7 +15047,6 @@
 								"extrude",
 								"mesh",
 								"text",
-								"import",
 								"path",
 								"vector",
 								"loft",
@@ -15431,10 +15285,6 @@
 								"text"
 							],
 							"description": "Add a 3D text object: a sign, a title, a label. …"
-						},
-						"import": {
-							"type": "object",
-							"description": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts."
 						},
 						"path": {
 							"type": "object",
@@ -15973,9 +15823,9 @@
 				}
 			},
 			{
-				"name": "run",
+				"name": "inspect",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device; assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.\nCall it as {\"action\": \"inspect\", \"inspect\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"run\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = what their tab shows (read-only), stats = their Statistics and Profiler numbers, debug = their node Debugger; record = Profiler recordings of their device.\nCall it as {\"action\": \"inspect\", \"inspect\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"inspect\", \"action\": \"<action>\"} first: its full schema.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15987,13 +15837,8 @@
 								"logs",
 								"stats",
 								"debug",
-								"play",
-								"press",
 								"record",
-								"tree",
-								"point",
-								"assistant",
-								"say"
+								"tree"
 							]
 						},
 						"inspect": {
@@ -16061,6 +15906,52 @@
 							"type": "object",
 							"description": "The person's node Debugger (their tab, Play only)."
 						},
+						"record": {
+							"type": "object",
+							"description": "Profiler recordings of the person's own device."
+						},
+						"tree": {
+							"properties": {
+								"panel": {},
+								"since": {},
+								"confirmId": {
+									"description": "from a needsConfirm answer"
+								},
+								"wait": {
+									"description": "with confirmId: seconds to wait (at most 60)"
+								}
+							},
+							"description": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden). The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
+						},
+						"wait": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"action"
+					]
+				},
+				"annotations": {
+					"title": "See and check what the game does",
+					"readOnlyHint": false,
+					"destructiveHint": false,
+					"openWorldHint": false
+				}
+			},
+			{
+				"name": "play",
+				"title": "Play on the person's screen",
+				"description": "Play on the person's own screen: play = start / stop Play there, press = press a HUD control or click an object as a player, with the nodes that fired. Start Play only when the person asks.\nCall it as {\"action\": \"play\", \"play\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"play\", \"action\": \"<action>\"} first: its full schema.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"action": {
+							"type": "string",
+							"enum": [
+								"play",
+								"press"
+							]
+						},
 						"play": {
 							"properties": {
 								"do": {
@@ -16099,52 +15990,6 @@
 							},
 							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
 						},
-						"record": {
-							"type": "object",
-							"description": "Profiler recordings of the person's own device."
-						},
-						"tree": {
-							"properties": {
-								"panel": {},
-								"since": {},
-								"confirmId": {},
-								"wait": {}
-							},
-							"description": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden). The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
-						},
-						"point": {
-							"properties": {
-								"id": {}
-							},
-							"required": [
-								"id"
-							],
-							"description": "A 2 s ring round one control on the person's screen (an id from tree); presses nothing."
-						},
-						"assistant": {
-							"properties": {
-								"task": {},
-								"reply": {},
-								"confirmId": {},
-								"wait": {}
-							},
-							"description": "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one. The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
-						},
-						"say": {
-							"properties": {
-								"to": {
-									"enum": [
-										"chat"
-									]
-								},
-								"text": {},
-								"confirmId": {}
-							},
-							"required": [
-								"text"
-							],
-							"description": "One line in this session's Chat, marked as from you (an agent); everyone there sees it."
-						},
 						"wait": {
 							"type": "number"
 						}
@@ -16154,16 +15999,16 @@
 					]
 				},
 				"annotations": {
-					"title": "See and check what the game does",
+					"title": "Play on the person's screen",
 					"readOnlyHint": false,
 					"destructiveHint": true,
-					"openWorldHint": true
+					"openWorldHint": false
 				}
 			},
 			{
 				"name": "assets",
 				"title": "Images and assets",
-				"description": "Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.\nCall it as {\"action\": \"search\", \"search\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"assets\", \"action\": \"<action>\"} first: its full schema.",
+				"description": "Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, import a model file (glTF / GLB / OBJ), keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.\nCall it as {\"action\": \"search\", \"search\": {…}}. An action with field names only, or with no fields, wants what_can_you_do {\"tool\": \"assets\", \"action\": \"<action>\"} first: its full schema.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -16172,6 +16017,7 @@
 							"enum": [
 								"search",
 								"place",
+								"import",
 								"prefab",
 								"image",
 								"upload",
@@ -16241,6 +16087,10 @@
 								"asset"
 							],
 							"description": "Place a model or prefab found with assets {action: 'search'}, the way dragging it from the Asset Browser does (replicated…"
+						},
+						"import": {
+							"type": "object",
+							"description": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts."
 						},
 						"prefab": {
 							"type": "object",
@@ -17736,154 +17586,6 @@
 				}
 			},
 			{
-				"name": "import_model",
-				"title": "Import a 3D model",
-				"description": "Import a self-contained GLB (binary glTF 2.0, everything embedded, ≤ 25 MB) into the scene through the app's own import pipeline (auto-optimize, LOD, budget check). Named nodes are kept as a hierarchy and returned with uuids. One undo step; syncs to every peer; provenance is recorded. Use for models built outside the app (e.g. an img2threejs rebuild exported with named pivots). Materials: standard PBR only — custom shaders do not survive glTF. More: what_can_you_do {\"tool\": \"import_model\"}.",
-				"inputSchema": {
-					"type": "object",
-					"properties": {
-						"path": {
-							"description": "a local .glb path on the agent's machine (the bridge reads it)"
-						},
-						"data": {
-							"description": "the GLB as base64 (alternative to path/url)"
-						},
-						"url": {
-							"description": "an http(s) URL of a .glb (the host may block other origins)"
-						},
-						"name": {},
-						"position": {
-							"type": "array",
-							"description": "[x,y,z] metres (local to parent when given)"
-						},
-						"rotation": {
-							"type": "array",
-							"description": "[x,y,z] degrees, XYZ order"
-						},
-						"scale": {
-							"description": "a number or [x,y,z]"
-						},
-						"parent": {
-							"description": "uuid (or exact name) of the object to parent under"
-						},
-						"source": {
-							"description": "where the model came from, e.g. \"img2threejs from photo campfire.jpg\""
-						},
-						"licence": {
-							"description": "its licence, e.g. CC0, CC-BY-4.0, \"own work\""
-						},
-						"prompt": {
-							"description": "the request it was made for"
-						}
-					}
-				},
-				"annotations": {
-					"title": "Import a 3D model",
-					"readOnlyHint": false,
-					"destructiveHint": false,
-					"openWorldHint": false
-				}
-			},
-			{
-				"name": "import_file",
-				"title": "Import a file",
-				"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared as the person's setting allows. … More: what_can_you_do {\"tool\": \"import_file\"}.",
-				"inputSchema": {
-					"type": "object",
-					"properties": {
-						"path": {
-							"description": "a local file on the agent's machine (the bridge reads it)"
-						},
-						"data": {
-							"description": "the file as base64 (or this chunk's part of it)"
-						},
-						"chunk": {
-							"description": "a chunked upload: every part has the same id; the import runs when the last part arrives",
-							"properties": {
-								"id": {},
-								"index": {},
-								"total": {}
-							}
-						},
-						"name": {
-							"description": "the file name in the Explorer (its extension comes from the bytes)"
-						},
-						"folder": {
-							"description": "Explorer folder, \"A/B\" for nested (default \"Generated\")"
-						},
-						"spec": {
-							"description": "the generator input (JSON object or string), saved beside the file"
-						},
-						"spec_path": {
-							"description": "the spec as a local .json file (the bridge reads it)"
-						},
-						"generator": {
-							"description": "names the spec file, default \"pixling\""
-						},
-						"place": {
-							"description": "images: place a card in the scene (default true)"
-						},
-						"position": {
-							"type": "array",
-							"description": "[x,y,z] metres (default: standing on the ground at the origin)"
-						},
-						"rotation": {
-							"type": "array",
-							"description": "[x,y,z] degrees"
-						},
-						"height": {
-							"description": "card height in metres (default 1; width follows the aspect)"
-						},
-						"width": {
-							"description": "card width in metres (instead of height)"
-						},
-						"frame": {
-							"description": "show one frame of a sheet: w/h in pixels, col/row from 0 (row 0 = top)",
-							"properties": {
-								"w": {},
-								"h": {},
-								"col": {},
-								"row": {}
-							}
-						},
-						"filter": {
-							"enum": [
-								"auto",
-								"nearest",
-								"linear"
-							],
-							"description": "texture filtering (auto = nearest for pixel art)"
-						},
-						"facing": {
-							"enum": [
-								"none",
-								"camera",
-								"camera-y"
-							],
-							"description": "billboard: face each viewer (camera-y = turn about Y only)"
-						},
-						"lit": {
-							"description": "shade the card with the scene lights (default unlit, like a sprite)"
-						},
-						"source": {
-							"description": "where it came from, e.g. \"pixling 0.3.1 build specs/knight.json\""
-						},
-						"licence": {
-							"description": "its licence, e.g. CC0, \"own work\""
-						},
-						"prompt": {
-							"description": "the request it was made for"
-						}
-					}
-				},
-				"annotations": {
-					"title": "Import a file",
-					"readOnlyHint": false,
-					"destructiveHint": false,
-					"openWorldHint": false
-				}
-			},
-			{
 				"name": "install_modules",
 				"title": "Install modules",
 				"description": "Install the modules the other peers in this session run and this page lacks (status().missingModules), from the module gallery. Local to this page; omit ids to install every missing one. More: what_can_you_do {\"tool\": \"install_modules\"}.",
@@ -18108,7 +17810,7 @@
 			{
 				"name": "show",
 				"title": "Show the person something on their screen",
-				"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, and screen: their selection, camera, device, Edit Mesh pick, permissions; read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+				"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, and screen: their selection, camera, device, Edit Mesh pick, permissions; read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog | say {text} (a Chat line from you) | point {id} (ring a control from inspect tree) | assistant {task} (their own Assistant, only when they ask). An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. For assistant the person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -18132,7 +17834,10 @@
 								"preference",
 								"steps",
 								"pace",
-								"dialog"
+								"dialog",
+								"say",
+								"point",
+								"assistant"
 							]
 						},
 						"panel": {
@@ -18402,6 +18107,15 @@
 								},
 								"path": {}
 							}
+						},
+						"say": {
+							"type": "object"
+						},
+						"point": {
+							"type": "object"
+						},
+						"assistant": {
+							"type": "object"
 						},
 						"confirmId": {
 							"description": "the answer to the first-use question (from a needsConfirm answer)"
@@ -18822,11 +18536,30 @@
 		]
 	},
 	"renamed": {
+		"assistant_task": "show",
+		"chat_say": "show",
 		"close_panel": "panels",
 		"create_pivot": "set_pivot",
+		"create_shape.import": "assets.import",
 		"edit_shape.pivot_group": "edit_shape.pivot",
+		"import_file": "import_asset",
+		"import_model": "import_asset",
+		"import_shape": "import_asset",
 		"list_panels": "panels",
 		"open_panel": "panels",
+		"point_at": "show",
+		"run.assistant": "show.assistant",
+		"run.debug": "inspect.debug",
+		"run.inspect": "inspect.inspect",
+		"run.logs": "inspect.logs",
+		"run.play": "play.play",
+		"run.point": "show.point",
+		"run.press": "play.press",
+		"run.record": "inspect.record",
+		"run.say": "show.say",
+		"run.stats": "inspect.stats",
+		"run.tree": "inspect.tree",
+		"run.validate": "inspect.validate",
 		"set_look.unwrap": "edit_shape.unwrap",
 		"set_look.uv": "edit_shape.uv",
 		"set_look.uv_islands": "edit_shape.uv_islands",

@@ -59,7 +59,7 @@ describe('Q6a: the agent page asks its inviter (the host)', () => {
 		expect(sent).toHaveLength(1);
 		const [to, msg] = sent[0];
 		expect(to).toBe('HOST');
-		expect(msg).toMatchObject({ type: 'agentconfirmreq', tool: 'chat_say', own: 'chat', summary: W.chat, who: 'Builder' });
+		expect(msg).toMatchObject({ type: 'agentconfirmreq', tool: 'show.say', own: 'chat', summary: W.chat, who: 'Builder' });
 		expect(validateWireMessage(msg)).toBeTruthy();
 		// asked once: a second call does not ask again
 		expect(inviterChatAnswer('Builder')).toBe('pending');
@@ -91,14 +91,14 @@ describe('Q6a: the agent page asks its inviter (the host)', () => {
 		expect(sent).toHaveLength(0);
 	});
 	it('the wire carries only own: "chat"', () => {
-		const base = { type: 'agentconfirmreq', id: 'q1', tool: 'chat_say', summary: W.chat };
+		const base = { type: 'agentconfirmreq', id: 'q1', tool: 'show.say', summary: W.chat };
 		expect(validateWireMessage({ ...base, own: 'chat' })).toBeTruthy();
 		expect(validateWireMessage({ ...base, own: 'lock' })).toBeFalsy();
 	});
 });
 
 describe('Q6a: the host\'s card (words of its own, Allow / No)', () => {
-	const ask = { type: 'agentconfirmreq', id: 'q-1', tool: 'chat_say', summary: 'anything the asker wrote', own: 'chat', who: 'Spoof' };
+	const ask = { type: 'agentconfirmreq', id: 'q-1', tool: 'show.say', summary: 'anything the asker wrote', own: 'chat', who: 'Spoof' };
 	it('in the host\'s tab, from an agent peer: the table\'s sentence with the name the host knows; Allow answers yes', () => {
 		hostStore.set(null);
 		open(['AGENT']);

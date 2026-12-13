@@ -24,20 +24,17 @@
 	"set_look.preset": [
 		"Changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
 	],
-	"run": [
-		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
-	],
-	"run.play": [
-		"The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
-	],
-	"run.press": [
-		"The first time the person is asked (Always / This time / No): call again with the confirmId."
-	],
-	"run.tree": [
+	"inspect.tree": [
 		"The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
 	],
-	"run.assistant": [
-		"The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
+	"play": [
+		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
+	],
+	"play.play": [
+		"The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+	],
+	"play.press": [
+		"The first time the person is asked (Always / This time / No): call again with the confirmId."
 	],
 	"hud.select": [
 		"It rides show's panel answer (the same first-use question; asked: call again with the confirmId)."
@@ -54,7 +51,8 @@
 	],
 	"show": [
 		"Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action).",
-		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
+		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+		"For assistant the person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
 	],
 	"scene": [
 		"When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId.",

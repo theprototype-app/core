@@ -472,7 +472,7 @@ class sec_MiniEngine extends EventEmitter {
 		return true;
 	}
 	async tools() {
-		return [{ name: 'boom', inputSchema: { type: 'object' } }, { name: 'import_file', inputSchema: { type: 'object', properties: { data: { type: 'string' } } } }];
+		return [{ name: 'boom', inputSchema: { type: 'object' } }, { name: 'import_asset', inputSchema: { type: 'object', properties: { data: { type: 'string' } } } }];
 	}
 	async exec(/** @type {string} */ n, /** @type {any} */ a) {
 		if (n === 'boom') throw new Error('page.goto: net::ERR_CERT at https://theprototype.app/#a1&agent&invite=SECRETTOKEN');
@@ -515,15 +515,15 @@ await sec1.call('connect', { link: 'https://theprototype.app/#a1&invite=SECRETTO
 await sec1.b.refreshTools();
 const sec_boom = await sec1.call('boom', {});
 check('A3 an engine error that names the link comes back without the token', sec_boom.isError === true && /invite=…/.test(sec_boom.content[0].text) && !sec_boom.content[0].text.includes('SECRETTOKEN'));
-const sec_outside = await sec1.call('import_file', { path: join(secDir, 'secret.json') });
-check('A1 import_file through the server: a file outside the working directory is refused, nothing sent', sec_outside.isError === true && /outside the folders/.test(sec_outside.content[0].text) && sec1.made[0].sent.length === 0);
+const sec_outside = await sec1.call('import_asset', { path: join(secDir, 'secret.json') });
+check('A1 import_asset through the server: a file outside the working directory is refused, nothing sent', sec_outside.isError === true && /outside the folders/.test(sec_outside.content[0].text) && sec1.made[0].sent.length === 0);
 await sec1.b.shutdown();
 const sec2 = await sec_miniBridge({ allowOrigins: ['https://example.org'], allowDirs: [secDir] });
 await sec2.call('connect', { link: 'https://example.org/#a1' });
 check('A2 connect: --allow-origin opens that origin', sec2.made.length === 1);
 await sec2.b.refreshTools();
-const sec_inside = await sec2.call('import_file', { path: join(secDir, 'secret.json') });
-check('A1 import_file through the server: --allow-dir lets that folder in', !sec_inside.isError && sec2.made[0].sent.length === 1 && typeof sec2.made[0].sent[0][1].data === 'string');
+const sec_inside = await sec2.call('import_asset', { path: join(secDir, 'secret.json') });
+check('A1 import_asset through the server: --allow-dir lets that folder in', !sec_inside.isError && sec2.made[0].sent.length === 1 && typeof sec2.made[0].sent[0][1].data === 'string');
 await sec2.b.shutdown();
 rmSync(secDir, { recursive: true, force: true });
 check('A2 BrowserEngine refuses another origin at construction', (() => { try { new BrowserEngine({ link: 'https://example.org/#a1' }); return false; } catch (e) { return /--allow-origin/.test(String(/** @type {any} */ (e).message)); } })());
@@ -559,7 +559,8 @@ check('A3 BrowserEngine: a failed start keeps the token out of the error and sta
 	check('compact: a family member is not listed on its own (' + member + ')', !cpt.names.includes(member));
 	check('full: the fine member is listed and the family is not (counterfactual)', full.names.includes(member) && !full.names.includes(family));
 	check('compact: the bridge tools stay whole and first', cpt.names.slice(0, 4).join() === 'connect,status,screenshot,wait_for_edit' && cpt.list[1].description === full.list[1].description);
-	check('compact: a tool the connector leaves out stays listed (import_model)', cpt.names.includes('import_model') === full.names.includes('import_model'));
+	check('compact: a tool the connector leaves out stays listed (playtest)', cpt.names.includes('playtest') === full.names.includes('playtest'));
+	check("2.0 AGEN-17 compact: the one import is the assets family's action, with the bridge's local path", !cpt.names.includes("import_asset") && !!cpt.list.find((t) => t.name === "assets")?.inputSchema?.properties?.action?.enum?.includes("import") && !!full.list.find((t) => t.name === "import_asset")?.inputSchema?.properties?.path);
 	check('compact: no name listed twice', new Set(cpt.names).size === cpt.names.length);
 	// the bridge listing-size row: compact is the connector's size (catalog.test's LISTING_BUDGET) plus the bridge's own tools
 	console.log('listing bytes: full ' + full.bytes + ' (' + full.names.length + ' tools), compact ' + cpt.bytes + ' (' + cpt.names.length + ' tools)');

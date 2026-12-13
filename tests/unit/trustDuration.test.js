@@ -32,7 +32,7 @@ function world() {
 describe('trust book: default and fail closed', () => {
 	it('no record = ask, for every tool', () => {
 		const { book } = world();
-		for (const tool of [...TRUST_ALL_TOOLS, 'history', 'chat_say']) expect(book.allows('a1', tool)).toBe(null);
+		for (const tool of [...TRUST_ALL_TOOLS, 'history', 'show']) expect(book.allows('a1', tool)).toBe(null);
 	});
 	it('unknown level, duration, kind, scope, subject: nothing is granted', () => {
 		const { book } = world();
@@ -59,7 +59,7 @@ describe('trust book: default and fail closed', () => {
 	it('a tool outside the tables is never covered, at any level', () => {
 		const { book } = world();
 		book.grant('agent', 'a1', { level: 'all', duration: 'session' });
-		for (const tool of ['history', 'chat_say', 'delete_objects', 'clear_scene', 'set_camera_view', '', 'constructor', '__proto__', 'toString']) expect(book.allows('a1', tool)).toBe(null);
+		for (const tool of ['history', 'show', 'delete_objects', 'clear_scene', 'set_camera_view', '', 'constructor', '__proto__', 'toString']) expect(book.allows('a1', tool)).toBe(null);
 		expect(book.allows('a1', /** @type {any} */ (null))).toBe(null);
 		expect(book.allows('a1', /** @type {any} */ ({ toString: () => 'set_sky' }))).toBe(null);
 		expect(TRUST_ALL_TOOLS).not.toContain('history');

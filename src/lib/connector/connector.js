@@ -129,7 +129,7 @@ export function youOf(st) {
 
 function setup() {
 	if (client) return client;
-	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
+	// 108 A1: the hand-over (show {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
 	// dispatcher hands that frame's connection into exec with every inner call of the run (claude:9 review, change 1)
 	handOver = createHandOver({
 		appOf: (connection) => appOf(connection || null).who,

@@ -129,7 +129,7 @@ describe('created and deleted', () => {
 
 	it('a new group is ONE row with its parts inside its box', () => {
 		const r = call(
-			'import_model',
+			'import_asset',
 			{},
 			() => {
 				const g = new THREE.Group();

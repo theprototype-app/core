@@ -104,10 +104,8 @@ export default [
 	'set_physics',
 	'create_joints',
 	'control_simulation',
-	'import_model',
-	'import_file',
+	'import_asset',
 	'upload_asset',
-	'import_shape',
 	'install_modules',
 	'pending_offers',
 	'panels',
@@ -121,11 +119,9 @@ export default [
 	'flow_debug',
 	'select_hud',
 	'play_mode',
-	'chat_say',
 	'press_game',
 	'perf_recording',
 	'ui_tree',
-	'point_at',
 	'generate_mesh'
 
 ];

@@ -29,15 +29,15 @@ describe('193-int: #857 x #865 hand-merged hunks', () => {
 	});
 	it('showTool gateOwnKind: an unnamed app\'s This time is its own connection\'s (#857), not another unnamed app\'s', async () => {
 		setTogether3ForTest(true);
-		const r = await gateOwnKind('chat', 'chat_say', {}, 'An AI app', ok, { owner: 'conn-a' });
+		const r = await gateOwnKind('chat', 'show.say', {}, 'An AI app', ok, { owner: 'conn-a' });
 		expect(r.needsConfirm).toBe(true);
 		expect(r.choices).toEqual(['This time', 'No']); // no Always for an unnamed app
 		answerNewestAsk('This time');
-		expect(await gateOwnKind('chat', 'chat_say', { confirmId: r.confirmId }, 'An AI app', ok, { owner: 'conn-a' })).toMatchObject({ ok: true });
-		expect(await gateOwnKind('chat', 'chat_say', {}, 'An AI app', ok, { owner: 'conn-a' })).toEqual({ ok: true });
+		expect(await gateOwnKind('chat', 'show.say', { confirmId: r.confirmId }, 'An AI app', ok, { owner: 'conn-a' })).toMatchObject({ ok: true });
+		expect(await gateOwnKind('chat', 'show.say', {}, 'An AI app', ok, { owner: 'conn-a' })).toEqual({ ok: true });
 		expect(ownKindAllowed('chat', 'An AI app', 'conn-a')).toBe(true);
 		expect(ownKindAllowed('chat', 'An AI app', 'conn-b')).toBe(false);
-		expect((await gateOwnKind('chat', 'chat_say', {}, 'An AI app', ok, { owner: 'conn-b' })).needsConfirm).toBe(true);
+		expect((await gateOwnKind('chat', 'show.say', {}, 'An AI app', ok, { owner: 'conn-b' })).needsConfirm).toBe(true);
 	});
 	it('showTool gateOwnKind: a No from one unnamed connection does not refuse another; a named app\'s answer is per name', async () => {
 		setTogether3ForTest(true);

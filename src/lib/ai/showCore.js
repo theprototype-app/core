@@ -152,12 +152,12 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	},
 	// 107b H1: not a show kind (history {press} asks it, on its own question); here so the Privacy list names it the same way
 	undo: 'press your Undo and Redo',
-	// 107b P1: run {play} / run {press} ask these, each on its own question
+	// 107b P1: play {play} / play {press} ask these, each on its own question
 	play: 'start and stop Play for you',
 	press: 'press game buttons for you',
 	// 108 (108-grants-read): ui_tree asks it, on its own question
 	read: 'see the names and values of controls in your open panels',
-	// 108 A1: run {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
+	// 108 A1: show {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
 	assistant: 'give tasks to your Assistant',
 	// 110 (110-settings-ask): show {preference} and set_quality ask it, on ONE question of its own (showTool.gatePrefsKind)
 	prefs: 'change this device\'s preferences (quality, controls, gizmo and layout)',

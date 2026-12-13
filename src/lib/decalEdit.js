@@ -239,7 +239,7 @@ export function createDecalFromSpec(spec) {
 		const items = /** @type {any[]} */ (get(explorerItems) ?? []);
 		const want = image.toLowerCase();
 		const hit = items.find((it) => String(it?.name ?? '').toLowerCase() === want) ?? items.find((it) => String(it?.name ?? '').toLowerCase().replace(/\.[a-z0-9]+$/, '') === want);
-		if (!hit?.hash) return { error: 'image: no library image named "' + spec.image + '" (pass a hash, or upload one with import_file)' };
+		if (!hit?.hash) return { error: 'image: no library image named "' + spec.image + '" (pass a hash, or upload one with assets {action: "image"})' };
 		image = hit.hash;
 	}
 	const raw = spec.size;

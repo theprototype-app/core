@@ -106,11 +106,12 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `group_objects` | Group objects |  |
 | `clear_scene` | Clear the scene |  |
 | `animate_parts` | Animate parts |  |
-| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image` |
+| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `path`, `vector`, `loft`, `from_image` |
 | `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form`, `unwrap`, `uv`, `uv_islands`, `uv_transform` |
 | `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
-| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
-| `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
+| `inspect` | See and check what the game does | `inspect`, `validate`, `logs`, `stats`, `debug`, `record`, `tree` |
+| `play` | Play on the person's screen | `play`, `press` |
+| `assets` | Images and assets | `search`, `place`, `import`, `prefab`, `image`, `upload`, `fonts`, `reference` |
 | `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
 | `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
 | `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
@@ -127,8 +128,6 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `set_physics` | Set physics |  |
 | `create_joints` | Add physics joints |  |
 | `control_simulation` | Run or stop the simulation |  |
-| `import_model` | Import a 3D model |  |
-| `import_file` | Import a file |  |
 | `install_modules` | Install modules |  |
 | `pending_offers` | List questions the app is asking |  |
 | `panels` | Panels |  |
@@ -189,10 +188,9 @@ second window onto the same conversation: what you type there shows in the app "
 - **Chats.** Every message carries its `chatId`. The first message in a chat the agent has not seen
   this session carries `history` (its newest 20 messages) and a `summary`; `get_thread` pages back.
   A host or admin can mute the agent (nothing is delivered) or remove it from **Users**.
-- **`import_model`** (when the app offers it): pass `path` for a local `.glb` (≤ 25 MB, a
-  self-contained binary glTF); the bridge reads it and sends the bytes.
-- **`import_file`** (when the app offers it): pass `path` for a local PNG / WebP (≤ 16 MB), JSON
-  (≤ 2 MB) or `.tpanim` clip, and optionally `spec_path` for the generator's input (a Pixling spec).
+- **`assets {action: "import"}`** (the tool `import_asset`): pass `path` for a local model (`.glb`, `.gltf`,
+  `.obj`, ≤ 25 MB), PNG / WebP (≤ 16 MB), JSON
+  (≤ 2 MB), font or `.tpanim` clip, and optionally `spec_path` for the generator's input (a Pixling spec).
   The bridge reads both, checks the type from the bytes and the size before sending anything, and
   splits a big file into `chunk` calls itself. The file lands in Explorer ▸ Generated for everyone
   (`knight_walk.png` + `knight_walk.pixling.json`); an image is also placed as a card in the scene
@@ -313,7 +311,7 @@ with a line saying so, and typing `continue` goes on from there.
 | `--headed` | show the browser window |
 | `--insecure` | accept any TLS certificate (automatic for `localhost` / `127.0.0.1`, and for a theprototype.app dev server port this machine's hosts file points at itself) |
 | `--link-file <file>` | read the session link from a file only you can read (`chmod 600`); or set `TP_AGENT_LINK` |
-| `--allow-dir <folder>` | a folder `import_file` / `import_model` may read besides the start folder (repeatable) |
+| `--allow-dir <folder>` | a folder `assets {action: "import"}` may read besides the start folder (repeatable) |
 | `--allow-origin <origin>` | open a session on a server other than theprototype.app or this machine (repeatable) |
 | `--share-imports` | share the files the agent imports with the session (default: they stay on this device) |
 | `--no-install` | never download a browser; `TP_AGENT_BROWSER=/path/to/chrome` picks one |
@@ -339,7 +337,7 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
   (`tools`, `exec`, `status`, `systemPrompt`, `waitForEdit`, `screenshot`, `leave`).
 - `mcpServer.js` + `mcpTools.js`: the MCP server: host tools mapped one to one, the four bridge
   tools, list refresh, the not-yet-in-the-session gate, graceful shutdown.
-- `chat.js`: the chat tools, the image temp files, `import_model`'s / `import_file`'s local paths (chunking).
+- `chat.js`: the chat tools, the image temp files, the import's local paths (chunking).
 - `repl.js` + `llmClient.js`: the REPL driver (terminal + app messages, one transcript, SSE).
 
 ## What a call needs from the person
@@ -358,9 +356,7 @@ The `permission` rows today (made from the catalog):
 <!-- catalog:permission -->
 | tool | needs |
 |---|---|
-| `assistant_task` | ask once |
 | `bake_light` | free; do: bake = prepare only |
-| `chat_say` | ask once |
 | `clear_scene` | prepare only |
 | `create_post_graph` | prepare only |
 | `create_shader` | free; scene: true, the default for every object = prepare only |
@@ -380,7 +376,7 @@ The `permission` rows today (made from the catalog):
 | `set_quality` | ask once |
 | `set_sky` | prepare only |
 | `shader_code` | free; scene: true, the default for every object = prepare only |
-| `show` | ask once; a read (state, list, check) = free; guide marks = free; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
+| `show` | ask once; a read (state, list, check) = free; guide marks = free; point: a ring, when Guide marks is on = free; say: its own question, once per app = ask once; assistant: asked each time unless Always = ask once; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
 | `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
 | `ui_tree` | ask once |
 | `update_objects` | free; uuid "scene": the session's Physics and Play settings, for everyone = prepare only; taking more than 10 objects out of view (hidden, scale 0, moved over 100 m) = prepare only |
@@ -486,18 +482,22 @@ narrowed on a big scene: `brief` (uuids and names only), `name` (a glob such as 
 `near {position, radius}` (world metres); a narrowed read says how many objects `matched`. Positions are LOCAL to the
 parent: an object created or moved with `parentUuid` takes its position inside that group, as `list_scene` reports it.
 
-### Bringing models in: `import_model`
+### Bringing models and files in: `assets {action: "import"}`
 
-`import_model({path | data | url, name, position, rotation (degrees), scale, parent, source, licence})` imports a
-self-contained binary glTF (≤ 25 MB, no external URIs, nothing executed) through the app's own import pipeline: named
-nodes stay a hierarchy (returned with uuids), ONE undo step, synced to every peer, provenance recorded. Editors and
-admins only. Recipe: "Better models with img2threejs" (docs site).
+One action (the tool `import_asset`) brings in a file made outside the app. What the file is is read from its bytes.
 
-### Bringing files in: `import_file`
+A MODEL: `assets {action: "import", path | data | url, name, position, rotation (radians), scale, parentUuid, folder,
+source, licence, prompt}` imports a glTF 2.0 file (`.glb`, or `.gltf` with everything embedded) or an `.obj`
+(≤ 25 MB, no external URIs, nothing executed). It is copied into the library, then placed through the app's own
+import pipeline: named nodes stay a hierarchy (returned in `parts` with uuids), ONE undo step, synced to every peer,
+provenance recorded. Editors and admins only. Recipe: "Better models with img2threejs" (docs site).
+
+OTHER FILES (a local agent only; the claude.ai connector imports models here and sends pictures with
+`assets {action: "image"}`):
 
 An agent can make things with tools on its OWN machine — a sprite sheet, a render, a data file, an
-animation clip — and bring them into the session. `import_file` takes a PNG or WebP image
-(≤ 16 MB), a JSON file (≤ 2 MB) or a `.tpanim` clip. The TYPE is read from the bytes, never from
+animation clip — and bring them into the session. The import takes a PNG or WebP image
+(≤ 16 MB), a JSON file (≤ 2 MB), a font or a `.tpanim` clip. The TYPE is read from the bytes, never from
 the name, and image metadata (EXIF, XMP, text chunks) is stripped before anything is stored.
 
 - Through the bridge, pass `path` (a local file) and optionally `spec_path` (the generator's input,
@@ -513,13 +513,12 @@ the name, and image metadata (EXIF, XMP, text chunks) is stripped before anythin
   pixel art crisp (the default when a spec is given or the image is ≤ 512 px), `frame: {w, h,
   col, row}` shows one frame of a sheet (row 0 = top), `facing: "camera-y"` turns it toward each
   viewer about Y (a standing sprite; `"camera"` faces fully), `height`/`width` size it in metres,
-  `position`/`rotation` place it. The card is an ordinary object: `update_objects` moves it.
+  `position`/`rotation` (radians) place it. The card is an ordinary object: `update_objects` moves it.
 - `source`, `licence` and `prompt` are kept as the file's provenance.
 - ONE undo step: the card and the files it created go together (the files to the Deleted bin, so
   Restore works). One line in the AI assistant window, with Undo.
 - Editors and admins only: a viewer's agent gets `{error: "view-only: …", refused: true}` and
   nothing is filed anywhere.
-- A GLB MODEL is not a file for this tool — use `import_model` (also takes a local `path`).
 
 ### Recipe: generate pixel art with Pixling and Claude Code
 
@@ -538,8 +537,8 @@ pixling review out/knight        # a zoomed review grid — look at it before im
 Then one tool call brings the sheet AND its spec into the session:
 
 ```json
-{ "name": "import_file", "arguments": {
-    "path": "out/knight/knight_walk.png", "spec_path": "specs/knight.json",
+{ "name": "assets", "arguments": {
+    "action": "import", "path": "out/knight/knight_walk.png", "spec_path": "specs/knight.json",
     "frame": { "w": 64, "h": 48, "col": 0, "row": 0 }, "facing": "camera-y",
     "source": "pixling 0.3.1 build specs/knight.json --clips walk --dirs S,E,N,W", "licence": "own work" } }
 ```
@@ -608,7 +607,7 @@ A Pixling panel:
 
 then the loop: `wait_for_message` → `{kind: "panel", event: "change", control: "scale", value: 3}` →
 render on your machine → `panels {action: "update", panelId, controls: {preview: {src: "data:image/png;base64,…"}}}`
-→ `wait_for_message` → `{event: "press", control: "render", values}` → `import_file {path,
+→ `wait_for_message` → `{event: "press", control: "render", values}` → `assets {action: "import", path,
 spec_path}` → `panels {action: "update", panelId, controls: {status: {text: "Rendered", tone: "ok"}}}`.
 
 **Who sees it.** A panel belongs to its OWNER. The header says whose it is ("Panel by Claude on

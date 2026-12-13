@@ -75,6 +75,10 @@ const NEWEST_SHAPE = [
 			const nodes = Object.values(p.graphs ?? {}).flatMap((g) => g?.nodes ?? []);
 			return !nodes.some((n) => LIBRARY_TYPES.includes(n?.type)) && nodes.every((n) => !n?.data?.use || p.nodeLibrary?.[n.data.use]?.hash === n.data.hash);
 		}
+	],
+	[
+		'U09: no saved definitions are left, and no custom node that had one',
+		(p) => !('nodeDefs' in p)
 	]
 ];
 
@@ -99,9 +103,9 @@ describe('the save corpus', () => {
 
 		for (const [rule, holds] of NEWEST_SHAPE) expect(holds(opened), name + ': ' + rule).toBe(true);
 
-		// nothing is lost: every top-level key the file had is still there (the shared table is the one
-		// key the door spends), every object row, every graph node
-		for (const k of Object.keys(raw)) if (k !== 'sharedGeometries') expect(k in opened, name + ': key ' + k).toBe(true);
+		// nothing is lost: every top-level key the file had is still there (the shared table and, since U09, the saved
+		// custom node definitions are the keys the door spends), every object row, every graph node
+		for (const k of Object.keys(raw)) if (k !== 'sharedGeometries' && k !== 'nodeDefs') expect(k in opened, name + ': key ' + k).toBe(true);
 		expect(opened.objects.length).toBe(raw.objects.length);
 		const added = mainLinks(opened).filter((id) => !mainLinks(raw).includes(id));
 		const rawNodes = raw.graphs && typeof raw.graphs === 'object' ? graphNodes(raw) : (raw.nodes?.length ?? 0);

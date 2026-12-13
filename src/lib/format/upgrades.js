@@ -68,9 +68,17 @@ export function hasLibraryTypes(payload) {
 /** @type {((payload: any) => any) | null} the converter (nodes/library/convertStep.js). It rides the library
  * chunk with the module texts it embeds, so this file stays a leaf and the texts stay off the boot. */
 let libraryConvert = null;
-/** @param {((payload: any) => any) | null} fn */
-export function setLibraryConvert(fn) {
+/** @type {((payload: any) => any) | null} NODE-06: the custom node converter, from the same chunk */
+let customConvert = null;
+/** @param {((payload: any) => any) | null} fn @param {((payload: any) => any) | null} [custom] */
+export function setLibraryConvert(fn, custom = null) {
 	libraryConvert = fn;
+	customConvert = custom;
+}
+
+/** NODE-06: does the payload hold a custom node that has its definition, or definitions at all? (an apply loads the chunk first when so) @param {any} payload */
+export function hasCustomNodes(payload) {
+	return Array.isArray(payload?.nodeDefs) && payload.nodeDefs.length > 0;
 }
 
 /**
@@ -112,6 +120,19 @@ export const UPGRADE_STEPS = Object.freeze([
 		/** @param {any} payload */
 		upgrade(payload) {
 			return libraryConvert && hasLibraryTypes(payload) ? libraryConvert(payload) : payload;
+		}
+	}),
+	Object.freeze({
+		id: 'U09-custom-nodes',
+		// by shape: a file with no saved definitions passes through
+		minor: SHAPE,
+		since: '2.0.0',
+		// when the scene is opened, as U08: the module text is written with the parser half
+		when: 'apply',
+		what: 'A custom node becomes its own code node: same id, same wires, its definition written as the node({...}) text it runs, each control a socket or a param; the saved definitions (nodeDefs) go (nodes/library/convertStep.js).',
+		/** @param {any} payload */
+		upgrade(payload) {
+			return customConvert && hasCustomNodes(payload) ? customConvert(payload) : payload;
 		}
 	})
 ]);

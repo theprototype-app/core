@@ -9,12 +9,13 @@ import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
 import { nativeEvalFor } from './nativeTable.js';
 export { registerNative, nativeEntries, forgetNative } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
 export { STD_VERSION, STD_TYPES, stdLibrary, stdUseOf, stdEntry, stdInstance } from './std.js'; // LIB-02: the standard library rides this chunk and fills the native table as it loads
-export { convertPayload, convertGraph, convertNode } from './convertStep.js'; // CONV-01: the convert step rides this chunk too
-import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED, guestPlain } from '../../scriptIO.js';
+export { convertPayload, convertGraph, convertNode, convertCustomPayload, convertCustomNode, customModuleText, customModuleParts } from './convertStep.js'; // CONV-01: the convert step rides this chunk too
+import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, guestPlain } from '../../scriptIO.js';
+import { SOCKET_IDS_TAKEN } from './convertStep.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 /** an id is a key on the node's data while an effect runs, so it may not be one the instance itself uses */
-const TAKEN = new Set([...RESERVED, 'use', 'hash', 'values', 'sockets', 'inputs', 'outputs']);
+const TAKEN = SOCKET_IDS_TAKEN;
 
 /** @typedef {import('../../scriptIO.js').CodeNode} CodeNode */
 
@@ -102,6 +103,7 @@ function resolve(data) {
 		// native function is handed exactly what the same text gets in the sandbox
 		params: guestPlain(shape.params) ?? {},
 		body: m.body,
+		...(m.parsed.controls ? { controls: m.parsed.controls } : {}), // NODE-06: the Node designer's own notes
 		// (b): only an exact pinned hash the app knows is evaluated natively; everything else is the guest's
 		native: hash && m.parsed.kind === 'value' ? nativeEvalFor(hash) : null
 	};

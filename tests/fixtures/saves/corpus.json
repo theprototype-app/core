@@ -432,6 +432,16 @@
 			"ran": [],
 			"added": []
 		},
+		"fixtures/saves/custom-node-shape.tpscene": {
+			"app": "1.99.0",
+			"minor": 4,
+			"objects": 0,
+			"nodes": 3,
+			"ran": [
+				"U09-custom-nodes"
+			],
+			"added": []
+		},
 		"fixtures/scenes-1.22/aquarium.tpscene": {
 			"app": "1.20.0",
 			"minor": 0,

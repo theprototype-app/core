@@ -3,7 +3,7 @@
 import { writable } from 'svelte/store';
 import { sha256HexSync } from '../../inviteCore.js';
 import { setCodeNodeResolver, setCodeNodeLoader, isCodeModule } from '../../scriptIO.js';
-import { setLibraryConvert, hasLibraryTypes } from '../../format/upgrades.js';
+import { setLibraryConvert, hasLibraryTypes, hasCustomNodes } from '../../format/upgrades.js';
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** @param {string} hex */
@@ -149,7 +149,7 @@ let loading = null;
 export function ensureCodeNodes() {
 	loading ??= import('./codeNodes.js').then((m) => {
 		setCodeNodeResolver(m.resolveCodeNode);
-		setLibraryConvert(m.convertPayload); // CONV-01: the door's U08 step is live from here on
+		setLibraryConvert(m.convertPayload, m.convertCustomPayload); // CONV-01 + NODE-06: the door's U08 and U09 steps are live from here on
 		bump();
 		return m;
 	});
@@ -164,7 +164,7 @@ export function preloadCodeNodesFor(payload) {
 	try {
 		const lists = [payload?.nodes, ...Object.values(payload?.graphs ?? {}).map((g) => /** @type {any} */ (g)?.nodes)];
 		for (const list of lists) if (Array.isArray(list) && list.some((n) => isCodeModule(n?.data))) return ensureCodeNodes();
-		if (hasLibraryTypes(payload)) return ensureCodeNodes(); // CONV-01: the convert step needs the library
+		if (hasLibraryTypes(payload) || hasCustomNodes(payload)) return ensureCodeNodes(); // CONV-01, NODE-06: the convert steps need the library chunk
 	} catch {
 		/* a malformed payload is the loader's to report */
 	}
@@ -175,9 +175,10 @@ export function preloadCodeNodesFor(payload) {
  * that have a library form become instances, as step U08 does. Never throws; the same object when
  * there is nothing to convert or the library cannot load. @param {any} payload @returns {Promise<any>} */
 export async function convertToLibrary(payload) {
-	if (!hasLibraryTypes(payload)) return payload;
+	if (!hasLibraryTypes(payload) && !hasCustomNodes(payload)) return payload;
 	try {
-		return (await ensureCodeNodes()).convertPayload(payload);
+		const m = await ensureCodeNodes();
+		return m.convertCustomPayload(m.convertPayload(payload));
 	} catch {
 		return payload;
 	}

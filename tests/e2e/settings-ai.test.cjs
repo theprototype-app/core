@@ -215,7 +215,7 @@ h.run(async () => {
 	h.check(/ChatGPT \(connector\)/.test(whoN), `ChatGPT's line is "ChatGPT (connector)" (${whoN})`);
 	// 104-int: the person's own tools (104 files / show / scene) name the app too ("ChatGPT opened Explorer · Back")
 	await S('S.showGrants.setAlways("panel", true, "ChatGPT"); S.explorerClose?.set?.(true);');
-	gpt.call('n2', 'show', { action: 'panel', name: 'Explorer' }, 'edit', 'g_2');
+	gpt.call('n2', 'show', { action: 'panel', panel: { name: 'Explorer' } }, 'edit', 'g_2');
 	const r2 = await gpt.answer('n2');
 	h.check(r2?.type === 'result' && r2.result?.panel === 'Explorer', `show from ChatGPT answered (${JSON.stringify(r2?.result ?? r2).slice(0, 120)})`);
 	const toastLines = () => S('let t = []; S.toastStore.subscribe((v) => (t = v))(); return t.map((e) => (typeof e === "string" ? e : e.text)).join(" | ");');

@@ -96,7 +96,7 @@ h.run(async () => {
 	await A.page.evaluate(async (o) => (await window.__tp.test.v1.embedSettings).prepareOrigins([o]), SHOP);
 	st = await embedState(A.page);
 	h.check(st.origins.join() === ORIGIN + ',' + LOCAL && st.pending.join() === SHOP, '4. premise: a local page is live, one page waits: ' + short(st));
-	const chk = await call('show', { action: 'publish', state: 'check' });
+	const chk = await call('show', { action: 'publish', publish: { state: 'check' } });
 	const probs = chk?.check?.problems ?? [];
 	const pLocal = probs.find((p) => p.id === 'scene-embed-local');
 	const pWait = probs.find((p) => p.id === 'scene-embed-waiting');

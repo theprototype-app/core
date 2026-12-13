@@ -459,7 +459,7 @@ h.run(async () => {
 		await h.eventually(() => page.$$eval('#ai-target option', (o) => o.map((x) => x.value)), (v) => v.includes('a:' + agentId), 'premise: the agent is in the Talk to list', 30000);
 		await page.selectOption('#ai-target', 'a:' + agentId);
 		// the stdio agent has no `show` tool at all (the person-tab tools are the connector's: part C)
-		const p1 = text(await call(B.client, 'show', { action: 'preference', name: 'hands_free', value: true }).catch((e) => ({ content: [{ type: 'text', text: 'ERROR ' + e.message }] })));
+		const p1 = text(await call(B.client, 'show', { action: 'preference', preference: { name: 'hands_free', value: true } }).catch((e) => ({ content: [{ type: 'text', text: 'ERROR ' + e.message }] })));
 		h.check(/unknown tool/i.test(p1) && (await hfState(page)).state === 'off' && (await liveTrack(page)) === null, 'the stdio agent has no preference tool: nothing of its own can open hands-free (' + p1.slice(0, 80) + ')');
 		const tools = (await B.client.listTools()).tools;
 		h.check(tools.length > 5 && !tools.some((t) => /hands.?free|headphones/i.test(t.name + ' ' + (t.description ?? '') + ' ' + JSON.stringify(t.inputSchema ?? {}))), `none of its ${tools.length} tools names hands-free or headphones`);
@@ -542,11 +542,11 @@ h.run(async () => {
 		const listed = flat(await viaListing('show', { action: 'preference' }));
 		h.check(/speak_replies/.test(listed) && !/hands.?free|headphones/i.test(listed), 'the preference rows have speak_replies and no hands-free or headphones row');
 		for (const name of ['hands_free', 'headphones']) {
-			const r = await viaListing('show', { action: 'preference', name, value: true });
+			const r = await viaListing('show', { action: 'preference', preference: { name, value: true } });
 			const now = await hfNow();
 			h.check(!r?.result?.changed && !r?.result?.needsConfirm && /unknown|no preference|not a |not one|no such|never|refus/i.test(flat(r)) && now.state === 'off' && !now.live && now.stored.headphones !== true, `show preference "${name}" is refused as unknown; nothing opened, nothing stored: ${flat(r).slice(0, 150)}`);
 		}
-		const first = await viaListing('show', { action: 'preference', name: 'speak_replies', value: true });
+		const first = await viaListing('show', { action: 'preference', preference: { name: 'speak_replies', value: true } });
 		h.check(first?.result?.needsConfirm === true && (await page.evaluate(() => localStorage.getItem('aiSpeak'))) !== '1', 'premise: speak_replies asks the person first');
 		const answered = (await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('This time')).catch(() => false)) ? 'hook' : 'none';
 		const second = await viaListing('show', { action: 'preference', confirmId: first?.result?.confirmId, wait: 10 });

@@ -5,6 +5,5 @@ import { aiTool } from '../agent/catalog/index.js';
 
 /** @type {any[]} OpenAI function shape */
 export const UI_STATE_AI_TOOLS = [
-	aiTool('ui_state'),
 	aiTool('scene_stats')
 ];

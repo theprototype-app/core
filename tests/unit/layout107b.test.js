@@ -87,8 +87,10 @@ describe('107b L1 the listing', () => {
 	it('show lists arrange, the new states and fields; the brief names them', () => {
 		const s = PERSON_AI_TOOLS.find((t) => t.function.name === 'show')?.function;
 		expect(s.parameters.properties.action.enum).toContain('arrange');
-		for (const st of ['popout', 'list', 'delete', 'fullscreen']) expect(s.parameters.properties.state.enum).toContain(st);
-		for (const f of ['moves', 'section', 'filter']) expect(s.parameters.properties[f]).toBeTruthy();
+		expect(s.parameters.properties.panel.properties.state.enum).toContain('popout');
+		for (const st of ['list', 'delete', 'fullscreen']) expect(s.parameters.properties.layout.properties.state.enum).toContain(st);
+		expect(s.parameters.properties.arrange.properties.moves).toBeTruthy();
+		for (const f of ['section', 'filter']) expect(s.parameters.properties.panel.properties[f]).toBeTruthy();
 		expect(s.description).toMatch(/all or nothing/);
 		expect(s.description).toMatch(/Lock layout/);
 		// 2.0 AGEN-03: the listed text names the action and the call that answers its rules; the rules are the full text's

@@ -9,7 +9,7 @@ import { get } from 'svelte/store';
 import { refProblem } from './objectRefScene.js';
 import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile: a hint names a tool as the caller's list has it
 const wordList = () => sayTool('list_scene');
-const wordPhoto = () => sayTool('take_photo');
+const wordPhoto = () => sayTool('screenshot');
 const wordDeform = () => sayCall('deform_shape', ' {object}');
 const wordKey = (/** @type {string} */ nm) => sayCall('key_object', ' {keys: [{t, form: "' + nm + '"}]}');
 import { objectsGroup } from '../../stores/sceneStore';

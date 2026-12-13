@@ -53,7 +53,7 @@ h.run(async () => {
 		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
-	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
+	const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });
 	const kept = (key) => page.evaluate((k) => localStorage.getItem(k), key);
 
 	await page.evaluate(() => {
@@ -70,7 +70,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the list: the table\'s final names, each with its default ===');
 	const listed = catalog.connector.tools.find((t) => t.name === 'show');
-	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.value, 'the connector listing: show has the action preference and the field value (no new tool)');
+	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.preference?.properties?.value, 'the connector listing: show has the action preference and its object\'s field value (no new tool)');
 	const list = await call('show', pref());
 	const items = res(list).items ?? [];
 	h.check(ASK.length === 26 && PREPARE.length === 9, `the table: 26 ask rows, 9 prepare rows (${ASK.length}, ${PREPARE.length})`);

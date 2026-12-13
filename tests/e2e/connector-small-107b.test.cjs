@@ -168,11 +168,11 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.showTool.showToolResetForTest());
 	const v0 = await viewOn(A);
 	const b0 = await viewOn(B);
-	const mv = await call('show', { action: 'camera', move: { closer: 0.5 } });
+	const mv = await call('show', { action: 'camera', camera: { move: { closer: 0.5 } } });
 	h.check(mv?.moved === true, `camera move closer (${short(mv)})`);
 	await h.eventually(() => viewOn(A), (v) => Math.abs(v.dist - v0.dist / 2) < 0.05, 'A: the view is half as far from its target', 5000);
 	await new Promise((r) => setTimeout(r, 2100)); // one camera move per 2 s
-	const sv = await call('show', { action: 'view', name: 'Close up', state: 'save' });
+	const sv = await call('show', { action: 'view', view: { name: 'Close up', state: 'save' } });
 	h.check(sv?.views?.some((v) => v.name === 'Close up'), `saved this view as "Close up" (${short(sv)})`);
 	const st = await call('set_play_camera', { openingView: 'here' });
 	h.check(!!st?.openingView, `the start view from here (${short(st)})`);
@@ -182,12 +182,12 @@ h.run(async () => {
 		'B: the scene opens on that view (saved with the scene)',
 		15000
 	);
-	const tl = await call('show', { action: 'camera', move: { turn: 30 } });
+	const tl = await call('show', { action: 'camera', camera: { move: { turn: 30 } } });
 	h.check(tl?.moved === true, `turn left (${short(tl)})`);
 	await new Promise((r) => setTimeout(r, 2100));
-	const go = await call('show', { action: 'camera', savedView: 'Close up' });
+	const go = await call('show', { action: 'camera', camera: { savedView: 'Close up' } });
 	h.check(go?.moved === true, `back to the saved view (${short(go)})`);
-	const vw = await call('show', { action: 'view', shading: 'wireframe', grid: { show: false }, snap: { on: true, move: 0.25 } });
+	const vw = await call('show', { action: 'view', view: { shading: 'wireframe', grid: { show: false }, snap: { on: true, move: 0.25 } } });
 	h.check(vw?.done?.length === 3, `wireframe, no grid, snapping 0.25 m in one call (${short(vw)})`);
 	const v1 = await viewOn(A);
 	h.check(v1.mode === 'wireframe' && v1.grid === false && v1.snap === true && v1.step === 0.25, `A: the view settings changed (${short(v1)})`);
@@ -197,7 +197,7 @@ h.run(async () => {
 	h.check(bk?.back === true, `Back (${short(bk)})`);
 	const v2 = await viewOn(A);
 	h.check(v2.mode === v0.mode && v2.grid === v0.grid && v2.snap === v0.snap, `A: ONE Back put view mode, grid and snapping back (${short(v2)})`);
-	const rl = await call('show', { action: 'view', state: 'list' }, 'read');
+	const rl = await call('show', { action: 'view', view: { state: 'list' } }, 'read');
 	h.check(Array.isArray(rl?.views) && rl.start && 'snap' in rl, `view {state: list} reads with a look-only scope (${short(rl)})`);
 
 	await h.finish(browser);

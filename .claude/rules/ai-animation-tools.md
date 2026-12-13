@@ -36,7 +36,7 @@ Scope: the timeline, clip, rig and character tools an AI calls, and the clip and
 - **Take a style off by writing `style: null`.** `setSequence` merges patches, so leaving the key out keeps the old style.
 - **`edit_sequence {shots}` replaces only the `story: true` tracks.** The camera is `doc.story.camera`. Guard: e2e `agent-style-story`. (`storyCore.js`)
 - **Build `show_timeline` from `show` calls only.** Show's consent, pacing and Back then hold unchanged; its preview asks the camera kind through `showTool.gateShowKind` only when it looks through shots. (`timelineShow.js`)
-- **Filming asks first in the person's tab.** `take_photo {video}` films directly only on an agent page. Guard: e2e `agent-tour-110`. (`runtimeTools.js`: `takeVideoTool`)
+- **Filming asks first in the person's tab.** `screenshot {mode: "photo", video}` films directly only on an agent page. Guard: e2e `agent-tour-110`. (`runtimeTools.js`: `takeVideoTool`)
 
 ## Rig
 - **Write constraints only through `setConstraintsFor`, once per owner, in one history batch.** One undo step, no new message. Guards: `rigTools`, e2e `agent-rig`. (`rig/constraintEdit.js`, `rigToolsRun.js`)

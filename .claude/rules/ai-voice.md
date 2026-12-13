@@ -22,7 +22,7 @@ Spoken replies (text to speech) and the hands-free mode of the AI window.
 - **Do not add an in-browser voice model.** Decided: engines are the Browser voice or a speech server; Custom and lab engines have no address baked in.
 - **Keep `replySpeech.stop()` bumping its counter.** Text fed before a stop must never be spoken after it. `stopSpeaking()` runs on Esc, the mic, a new message, Stop, the switch going off and a hidden tab. (`ttsPlayback.js`)
 - **An agent's second `reply({text})` adds a paragraph to the same streamed reply.** It does not replace it, so the cutter must not restart or respeak the first part. (`speakableCore.js`: `createReplyCutter`; e2e `ai-speak`)
-- **The AI reaches only the Speak replies switch.** `show {action: "preference", name: "speak_replies"}` at the ask-once tier. The engine, the address, the key and the microphone are never AI-reachable.
+- **The AI reaches only the Speak replies switch.** `show {action: "preference", preference: {name: "speak_replies"}}` at the ask-once tier. The engine, the address, the key and the microphone are never AI-reachable.
 
 ## Hands-free
 - **Never make the mode or the headphones switch AI-reachable.** Both open or widen the microphone, which is a permission answer, never a tier: no tool, action or preference row. The mode is never stored and never started by an app.

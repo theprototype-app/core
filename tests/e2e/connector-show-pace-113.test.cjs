@@ -65,9 +65,9 @@ h.run(async () => {
 	const debug = () => page.evaluate(() => window.__tp.test.v1.showTool.showToolDebug());
 	const reset = () => page.evaluate(() => window.__tp.test.v1.showTool.showToolResetForTest());
 	const setPace = (p) => page.evaluate((v) => (v ? window.__tp.test.v1.safeStorage.setItem('tp:ai:show-pace', v) : window.__tp.test.v1.safeStorage.removeItem('tp:ai:show-pace')), p);
-	const OPEN = { action: 'panel', name: 'Objects', state: 'open' };
+	const OPEN = { action: 'panel', panel: { name: 'Objects', state: 'open' } };
 	/** a counted show call that waits on no frame */
-	const CLEAR = { action: 'select', mode: 'clear' };
+	const CLEAR = { action: 'select', select: { mode: 'clear' } };
 
 	// Always for the panel kind, for both apps (the questions are connector-show-scene's)
 	await page.evaluate(() => {
@@ -81,7 +81,7 @@ h.run(async () => {
 	console.log('\n=== 1. the agent package lists it ===');
 	const listed = catalog.connector.tools.find((t) => t.name === 'show');
 	const props = listed?.inputSchema?.properties ?? {};
-	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && !!props.open, 'the listing: show has the actions steps / pace and the fields steps / pace / open');
+	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && /"open"/.test(JSON.stringify(props)), 'the listing: show has the actions steps / pace, the fields steps / pace, and open inside an action\'s object');
 	h.check(/pace is set by the person in Settings ▸ AI; check remaining/.test(listed?.description ?? ''), 'the description: the pace is the person\'s (Settings ▸ AI), check remaining');
 	h.check(/close, collapse, back,\s*reads and pace are never counted/.test(listed?.description ?? ''), 'the description says what is free');
 	h.check(resolveFamilyCall(catalog.connector.families, 'show', { action: 'steps', steps: [] }) === null, 'show is a tool of its own: the call goes as it is');
@@ -101,14 +101,14 @@ h.run(async () => {
 		const T = Date.now();
 		st.showToolClockForTest(T);
 		const out = [];
-		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
-		const other = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude Code' });
-		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
+		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude' }));
+		const other = await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude Code' });
+		const close = await st.showTool({ action: 'panel', panel: { name: 'Objects', state: 'close' } }, { by: 'Claude' });
 		const read = await st.showTool({ action: 'panels' }, { by: 'Claude' });
-		const after = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
+		const after = await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude' });
 		st.showToolClockForTest(T + 4000);
-		const refill1 = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
-		const refill2 = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
+		const refill1 = await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude' });
+		const refill2 = await st.showTool({ action: 'select', select: { mode: 'clear' } }, { by: 'Claude' });
 		st.showToolClockForTest(null);
 		const pick = (r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace });
 		return { out: out.map(pick), other: pick(other), close: { error: close.error ?? null, state: close.state, remaining: close.remaining }, read: { error: read.error ?? null, panels: Array.isArray(read.panels) }, after: pick(after), refill1: pick(refill1), refill2: pick(refill2) };
@@ -148,7 +148,7 @@ h.run(async () => {
 	const up2 = await show({ action: 'pace', pace: 'tour' }, CODE);
 	h.check(/only the person raises it|asked for less than 10 minutes ago/.test(err(up2)), `Claude Code cannot raise it either (${short(up2)})`);
 	if (upAsked) await page.evaluate(() => window.__tp.test.v1.personAsk?.answerNewestAsk?.('No')).catch(() => null);
-	const pref = await show({ action: 'preference', name: 'pace', value: 'tour' });
+	const pref = await show({ action: 'preference', preference: { name: 'pace', value: 'tour' } });
 	h.check(!!err(pref) || res(pref).changed !== true, `the Pace row is not a preference an app can change (${short(pref)})`);
 	const stored = await page.evaluate(() => window.__tp.test.v1.safeStorage.getItem('tp:ai:show-pace'));
 	h.check(stored === null || stored === 'normal', `the person's pace is unchanged (${stored})`);
@@ -172,7 +172,7 @@ h.run(async () => {
 	await call('files', { action: 'create', path: 'Notes/plan.txt', text: 'the tour' });
 	await call('files', { action: 'create', path: 'Notes/ideas.txt', text: 'more' });
 	await page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
-	if ((await where('explorer')) !== null) await show({ action: 'panel', name: 'Explorer', state: 'close' });
+	if ((await where('explorer')) !== null) await show({ action: 'panel', panel: { name: 'Explorer', state: 'close' } });
 	await h.eventually(() => where('explorer'), (w) => w === null, 'Explorer closed to start', 5000);
 	await reset();
 	const explorerBefore = await where('explorer');
@@ -181,9 +181,9 @@ h.run(async () => {
 	const steps = await show({
 		action: 'steps',
 		steps: [
-			{ action: 'panel', name: 'Explorer', state: 'open' },
-			{ action: 'reveal', path: 'Notes/', open: true, select: 'plan.txt' },
-			{ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'details' }
+			{ action: 'panel', panel: { name: 'Explorer', state: 'open' } },
+			{ action: 'reveal', reveal: { path: 'Notes/', open: true, select: 'plan.txt' } },
+			{ action: 'panel', panel: { name: 'Explorer', state: 'collapse', pane: 'details' } }
 		]
 	});
 	h.check(res(steps).done === 3 && /one Back/.test(String(res(steps).back)), `three steps ran in one call (${short(steps)})`);
@@ -197,17 +197,17 @@ h.run(async () => {
 	await show({ action: 'pace', pace: 'normal' });
 	const d1 = await debug();
 	h.check(d1.stack.length === 1 && d1.stackBy[0] === 'Claude', `one Back entry, Claude's (${short(d1.stack)})`);
-	const tooMany = await show({ action: 'steps', steps: Array.from({ length: 9 }, () => ({ action: 'panel', name: 'Objects', state: 'open' })) });
-	h.check(/at most 8 steps/.test(err(tooMany)) && /Nothing changed/.test(err(tooMany)), `9 steps are refused by rule (${short(tooMany)})`);
-	const twoCams = await show({ action: 'steps', steps: [{ action: 'camera', position: [0, 5, 10], target: [0, 0, 0] }, { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] }] });
+	const tooMany = await show({ action: 'steps', steps: Array.from({ length: 9 }, () => ({ action: 'panel', panel: { name: 'Objects', state: 'open' } })) });
+	h.check(/steps: at most 8/.test(err(tooMany)) && /nothing ran/.test(err(tooMany)), `9 steps are refused by rule (${short(tooMany)})`);
+	const twoCams = await show({ action: 'steps', steps: [{ action: 'camera', camera: { position: [0, 5, 10], target: [0, 0, 0] } }, { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } }] });
 	h.check(/at most one camera move per batch/.test(err(twoCams)), `two camera moves in one batch are refused by rule (${short(twoCams)})`);
 	h.check((await debug()).stack.length === 1, 'the refused batches changed nothing');
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. Back per app; the line names the app ===');
 	const objBefore = await where('objects');
-	if (objBefore !== null) await show({ action: 'panel', name: 'Objects', state: 'close' }, CODE);
-	const codeOpen = await show({ action: 'panel', name: 'Objects', state: 'open' }, CODE);
+	if (objBefore !== null) await show({ action: 'panel', panel: { name: 'Objects', state: 'close' } }, CODE);
+	const codeOpen = await show({ action: 'panel', panel: { name: 'Objects', state: 'open' } }, CODE);
 	h.check(!err(codeOpen), `Claude Code opens Objects (${short(codeOpen)})`);
 	await h.eventually(toasts, (t) => t.some((x) => /^Claude Code opened Objects/.test(x.text) && x.actions.includes('Back')), 'the line names Claude Code, with Back', 5000);
 	const cb = await show({ action: 'back' });
@@ -222,7 +222,7 @@ h.run(async () => {
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. panels lists each panel\'s panes ===');
-	await show({ action: 'panel', name: 'Explorer', state: 'open' });
+	await show({ action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	const pl = await show({ action: 'panels' });
 	const rows = res(pl).panels ?? [];
 	const ex = (Array.isArray(rows) ? rows : []).find((p) => p.id === 'explorer' || p.name === 'Explorer');
@@ -247,10 +247,10 @@ h.run(async () => {
 		const list = r.panels ?? [];
 		return (Array.isArray(list) ? list : []).find((p) => p.id === id)?.visible ?? null;
 	};
-	const pe = await phoneShow({ action: 'panel', name: 'Explorer', state: 'open' });
+	const pe = await phoneShow({ action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	h.check(!pe.error && pe.visible === true, `phone: open Explorer = in front, visible (${short(pe)})`);
 	h.check((await visibleOf('explorer')) === true, 'phone: panels reads the Explorer visible');
-	const po = await phoneShow({ action: 'panel', name: 'Objects', state: 'open' });
+	const po = await phoneShow({ action: 'panel', panel: { name: 'Objects', state: 'open' } });
 	h.check(!po.error && po.visible === true, `phone: a second panel comes to the front too (${short(po)})`);
 	await phone.evaluate(() => { window.__tp.test.v1.showTool.showToolResetForTest(); window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'); });
 	// h.finish: a FAIL line makes the exit code non-zero

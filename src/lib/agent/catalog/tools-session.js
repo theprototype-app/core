@@ -115,45 +115,23 @@ export default [
 		parameters: { type: 'object', properties: {} }
 	},
 	{
-		name: 'open_panel',
-		description: 'Open a floating tool panel in the app for the person you are working for (sliders, selects, buttons, an image preview…). Their changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); answer with update_panel (new preview, progress, status) and your normal tool calls. The panel never acts by itself. spec = {title, icon?, toolId?, size?: {w}, controls: [...]} (or sections: [{title, controls}] / tabs: [{title, sections}]). A control is {type, id, label, …}: slider {min, max, step, value, unit?} · number {min?, max?, step?, value} · select {options: [string|{value,label}], value} · toggle {value} · colour {value: "#rrggbb"} · text {value, placeholder?} · textarea {value, rows?} · button {label, variant?: "primary"} · image {src: "data:image/png;base64,…", alt, pixelated?, frames?: {cols, rows, fps}} · files {items: [{name}]} · progress {value 0..1 or null, text?} · status {text, tone?: info|ok|warn|error} · table {columns, rows}. Labels are plain text; no password / key / card fields; at most 60 controls, 4 images.',
+		name: 'panels',
+		was: ['open_panel', 'update_panel', 'close_panel', 'list_panels'],
+		description: 'Your own tool panels in the app, for the person you are working for (sliders, selects, buttons, an image preview…). action = open (a new panel from a spec) | update (change an open one: a new preview image, progress, a status line, a value; every copy redraws) | close (for everyone who has a copy) | list (your open panels: id, title, owner, shared, current values, control ids). The person\'s changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); answer with panels {action: "update"} and your normal tool calls. The panel never acts by itself. spec = {title, icon?, toolId?, size?: {w}, controls: [...]} (or sections: [{title, controls}] / tabs: [{title, sections}]). A control is {type, id, label, …}: slider {min, max, step, value, unit?} · number {min?, max?, step?, value} · select {options: [string|{value,label}], value} · toggle {value} · colour {value: "#rrggbb"} · text {value, placeholder?} · textarea {value, rows?} · button {label, variant?: "primary"} · image {src: "data:image/png;base64,…", alt, pixelated?, frames?: {cols, rows, fps}} · files {items: [{name}]} · progress {value 0..1 or null, text?} · status {text, tone?: info|ok|warn|error} · table {columns, rows}. Labels are plain text; no password / key / card fields; at most 60 controls, 4 images.',
 		audience: 'agent page',
 		parameters: {
 			type: 'object',
 			properties: {
-				spec: { type: 'object', description: 'the panel spec (see the tool description)' },
-				owner: { type: 'string', description: 'peer id of the person it is for (default: whoever you are working for, else the host)' },
-				values: { type: 'object', description: 'starting values by control id (optional)' }
+				action: { type: 'string', enum: ['open', 'update', 'close', 'list'] },
+				spec: { type: 'object', description: 'open: the panel spec (see the tool description)' },
+				owner: { type: 'string', description: 'open: peer id of the person it is for (default: whoever you are working for, else the host)' },
+				panelId: { type: 'string', description: 'update / close: the panel (from open or list)' },
+				values: { type: 'object', description: 'open: starting values by control id (optional); update: values to set, {id: value}' },
+				controls: { type: 'object', description: 'update: control id -> the fields to change ({label?, src?, options?, text?, value?, disabled?, …})' },
+				title: { type: 'string', description: 'update: a new title' }
 			},
-			required: ['spec']
+			required: ['action']
 		}
-	},
-	{
-		name: 'update_panel',
-		description: 'Change an open panel: values {id: value}, controls {id: {label?, src?, options?, text?, value?, disabled?, …}}, title. Use it to show a new preview image, progress, a status line, or to set a value. Every copy redraws.',
-		audience: 'agent page',
-		parameters: {
-			type: 'object',
-			properties: {
-				panelId: { type: 'string' },
-				values: { type: 'object' },
-				controls: { type: 'object', description: 'control id -> the fields to change' },
-				title: { type: 'string' }
-			},
-			required: ['panelId']
-		}
-	},
-	{
-		name: 'close_panel',
-		description: 'Close one of your panels (for everyone who has a copy).',
-		audience: 'agent page',
-		parameters: { type: 'object', properties: { panelId: { type: 'string' } }, required: ['panelId'] }
-	},
-	{
-		name: 'list_panels',
-		description: 'Your open panels: id, title, owner, shared, current values, control ids.',
-		audience: 'agent page',
-		parameters: { type: 'object', properties: {} }
 	},
 	{
 		name: 'accept_offer',

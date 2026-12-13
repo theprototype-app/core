@@ -18,7 +18,9 @@ import { connectorState, CONNECTOR_IDLE } from '../../src/lib/connector/connecto
 import { gizmoStyle } from '../../src/lib/gizmo/gizmoPrefs';
 import { panEnabled, pinchZoomEnabled, reversePan } from '../../src/lib/trackpadNav';
 
-const pref = (args, by = 'Claude') => showTool({ action: 'preference', ...args }, { by });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (args, by = 'Claude') => showTool(shaped('preference', args), { by });
 const askAll = (by = 'Claude', extra = {}) => pref({ name: 'all', ...extra }, by);
 /** ask "all", press, read the answer */
 const allowAll = async (label, by = 'Claude') => {
@@ -62,7 +64,7 @@ describe('114: the flag', () => {
 		setAllowAllFlag(true);
 		const on = await pref({});
 		expect(on.note).toMatch(/^Change one: /);
-		expect(on.note).toMatch(/One question for the ask-once rows plus panels, the view and code: show \{"action": "preference", "name": "all"\}\.$/);
+		expect(on.note).toMatch(/One question for the ask-once rows plus panels, the view and code: show \{"action": "preference", "preference": \{"name": "all"\}\}\.$/);
 		// a group list says it too; a refused name does not change
 		expect((await pref({ name: 'gizmo' })).note).toMatch(/"name": "all"/);
 	});

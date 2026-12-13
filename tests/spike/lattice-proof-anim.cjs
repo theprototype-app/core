@@ -169,7 +169,7 @@ h.run(async () => {
 		await shot(page, 'anim-ai-t' + String(t).replace('.', '_'));
 	}
 	// the AI checks itself: a photo
-	// (the photo the AI checks itself with is taken in the agent-package run: take_photo is answered by the agent
+	// (the photo the AI checks itself with is taken in the agent-package run: screenshot mode photo is answered by the agent
 	// dispatcher, not by this in-page executor)
 	void fs;
 	void path;

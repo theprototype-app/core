@@ -495,6 +495,8 @@ export class BrowserEngine extends EventEmitter {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
 			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
 		}
+		// 2.0: a photo (or a film) is the app's own render or nothing: never a picture of the page instead
+		if (opts?.mode === 'photo' || opts?.video !== undefined) return { error: viaApi?.error ?? 'mode photo: this app build cannot take a photo' };
 		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
 		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
 		// 110 row 1: a reference image's picture is handed over by the app's own gate or not at all: never the live canvas instead

@@ -241,7 +241,7 @@ function dispatch(/** @type {any} */ over = {}) {
 		},
 		status: () => ({ role: 'editor', notices: ['secret toast text'] }),
 		waitForEdit: () => new Promise(() => {}),
-		screenshot: async (/** @type {any} */ o) => (over.shots?.push(o), 'data:image/png;base64,AAAA'),
+		screenshot: async (/** @type {any} */ o) => (over.shots?.push(o), 'shotUrl' in over ? over.shotUrl : 'data:image/png;base64,AAAA'),
 		...(over.lastShot ? { lastShot: over.lastShot } : {})
 	};
 	const d = createDispatcher({
@@ -391,6 +391,48 @@ describe('dispatcher', () => {
 		await flush();
 		await flush();
 		expect(y.sent[0].result).toEqual({ image: { mimeType: 'image/jpeg', data: 'BBBB' }, width: 768, height: 432 });
+	});
+
+	it('2.0 AGEN-15: screenshot mode photo keeps take_photo\'s tier: a look-only connection is refused per mode', async () => {
+		/** @type {any[]} */
+		const shots = [];
+		const x = dispatch({ shots });
+		x.d.handle(/** @type {any} */ (call('p', 'screenshot', { mode: 'photo' }, 'read')));
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { mode: 'photo', save: true }, 'read')));
+		x.d.handle(/** @type {any} */ (call('v', 'screenshot', { mode: 'photo', video: { sequence: 'Tour' } }, 'read')));
+		x.d.handle(/** @type {any} */ (call('w', 'screenshot', { video: { sequence: 'Tour' } }, 'read')));
+		x.d.handle(/** @type {any} */ (call('f', 'screenshot', { mode: 'frame', view: 'iso' }, 'read')));
+		await flush();
+		await flush();
+		const by = Object.fromEntries(x.sent.map((m) => [m.id, m]));
+		for (const id of ['p', 's', 'v', 'w']) expect(by[id].error, id).toEqual({ code: 'refused', message: 'This connection has read-only access (session:read), so screenshot {mode: "photo"} was not run.' });
+		// nothing reached the page for the refused ones; the plain frame is still a read
+		expect(shots.map((o) => o.view)).toEqual(['iso']);
+		expect(by.f.result.image.data).toBe('BBBB');
+	});
+
+	it('2.0 AGEN-15: an edit connection\'s photo answers the picture with its facts; a film or a question answers as it is', async () => {
+		/** @type {any[]} */
+		const shots = [];
+		const facts = { say: 'Took a photo of your view, path-traced here, 64 samples.', place: 'here', samples: 64 };
+		const x = dispatch({ shots, lastShot: () => ({ at: Date.now() + 1000, photo: facts }) });
+		x.hide(); // a photo may be rendered by a PC in the session: a hidden tab is not refused here
+		x.d.handle(/** @type {any} */ (call('p', 'screenshot', { mode: 'photo', samples: 64, save: true, view: 'iso', size: 5000 })));
+		await flush();
+		await flush();
+		expect(shots[0]).toEqual({ mode: 'photo', samples: 64, seconds: undefined, denoise: undefined, save: true });
+		expect(x.sent[0].result).toEqual({ image: { mimeType: 'image/jpeg', data: 'BBBB' }, width: 768, height: 432, ...facts });
+		const film = { say: 'Filmed "Tour"', video: { frames: 18 } };
+		const y = dispatch({ shotUrl: null, lastShot: () => ({ at: Date.now() + 1000, answer: film }) });
+		y.d.handle(/** @type {any} */ (call('v', 'screenshot', { mode: 'photo', video: { sequence: 'Tour' } })));
+		await flush();
+		await flush();
+		expect(y.sent[0].result).toEqual(film);
+		const z = dispatch({ shotUrl: null, lastShot: () => ({ at: Date.now() + 1000, error: 'No photo was made.' }) });
+		z.d.handle(/** @type {any} */ (call('e', 'screenshot', { mode: 'photo' })));
+		await flush();
+		await flush();
+		expect(z.sent[0].error).toEqual({ code: 'failed', message: 'No photo was made.' });
 	});
 
 	it('96 R4: screenshot passes bones / weights to the tab and answers its rig report', async () => {

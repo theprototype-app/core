@@ -287,7 +287,7 @@ h.run(async () => {
 					const s = window.__tp.test.v1;
 					s.showTool.showToolResetForTest();
 					s.showGrants.revokeAllGrants();
-					void s.showTool.showTool({ action: 'panel', name: 'UV editor' }, { by: 'Claude' });
+					void s.showTool.showTool({ action: 'panel', panel: { name: 'UV editor' } }, { by: 'Claude' });
 				}),
 			'.toasts-stack, .tp-toast',
 			() => page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('No'))

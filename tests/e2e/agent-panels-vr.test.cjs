@@ -6,7 +6,7 @@
 //   1  B opens the panel for A (A hosts); A enters VR: the board mounts, shows the panel, follows the head
 //   2  aim at Render, pull the trigger → B's inbox gets the press (kind panel)
 //   3  aim along the slider's track (a VR slider is set where the laser points) → a change event; the board redraws
-//   4  B's update_panel (a new status) redraws the board; close_panel takes it down
+//   4  B's panels update (a new status) redraws the board; panels close takes it down
 //
 // Run: APP_URL='https://theprototype.app:5498/' npm run e2e -- agent-panels-vr
 const h = require('./helpers.cjs');
@@ -77,7 +77,7 @@ h.run(async () => {
 	await h.eventually(() => B.page.evaluate(() => Promise.resolve(window.tpAgent.status()).then((s) => s.joined)), (j) => j === true, 'B joined A', 20000);
 
 	// ---- 1. the panel, then the headset -------------------------------------------------------------
-	const opened = await B.page.evaluate((spec) => window.tpAgent.exec('open_panel', { spec }), SPEC);
+	const opened = await B.page.evaluate((spec) => window.tpAgent.exec('panels', { action: 'open', spec }), SPEC);
 	h.check(opened?.ok === true && opened.owner === A.id.toLowerCase(), `B opened the panel for A, the host (${JSON.stringify(opened).slice(0, 120)})`);
 	await h.eventually(
 		() => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.agentPanels.agentPanels.subscribe((l) => r(l.length))())),
@@ -116,11 +116,11 @@ h.run(async () => {
 
 	// ---- 4. the agent updates, then closes -------------------------------------------------------
 	const d1 = (await vr(A.page)).draws;
-	const up = await B.page.evaluate((id) => window.tpAgent.exec('update_panel', { panelId: id, controls: { status: { text: 'Rendered', tone: 'ok' } } }), opened.panelId);
-	h.check(up?.ok === true, 'update_panel');
+	const up = await B.page.evaluate((id) => window.tpAgent.exec('panels', { action: 'update', panelId: id, controls: { status: { text: 'Rendered', tone: 'ok' } } }), opened.panelId);
+	h.check(up?.ok === true, 'panels update');
 	await h.eventually(() => vr(A.page), (s) => s.draws > d1, 'the board redrew with the agent\'s update', 10000);
-	await B.page.evaluate((id) => window.tpAgent.exec('close_panel', { panelId: id }), opened.panelId);
-	await h.eventually(() => vr(A.page), (s) => !s.visible, 'close_panel took the board down', 10000);
+	await B.page.evaluate((id) => window.tpAgent.exec('panels', { action: 'close', panelId: id }), opened.panelId);
+	await h.eventually(() => vr(A.page), (s) => !s.visible, 'panels close took the board down', 10000);
 
 	await iwer.exit(A.page);
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0, `no page errors (${JSON.stringify([...h.pageErrors(A), ...h.pageErrors(B)])})`);

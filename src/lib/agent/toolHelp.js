@@ -97,10 +97,17 @@ export function toolHelp(tools, args, families = FAMILY_ACTIONS, whole = []) {
 		};
 	}
 	const got = one(tool);
+	// 2.0 AGEN-04: a tool that keeps each action's fields in an object of that name (show) answers that object and the
+	// fields beside action only, not every other action's
+	const ownFields = (/** @type {any} */ f, /** @type {string} */ a) => {
+		const p = f?.properties;
+		if (!p?.action?.enum?.includes(a) || !Object.keys(p).some((k) => k !== a && p.action.enum.includes(k))) return f;
+		return { ...f, properties: Object.fromEntries(Object.entries(p).filter(([k]) => k === a || !p.action.enum.includes(k))) };
+	};
 	// 114: one action of a single tool whose text is written as "<action> = …" clauses (show): that action's part
 	if (got && action) {
 		const part = actionPart(got.help, action);
-		if (part) return { tool, action, help: part, fields: got.fields };
+		if (part) return { tool, action, help: part, fields: ownFields(got.fields, action) };
 	}
 	if (got) return { tool, ...got };
 	if (whole.includes(tool)) return { tool, note: 'The tool list already carries all of ' + tool + ': its description and fields there are complete.' };

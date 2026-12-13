@@ -1,5 +1,5 @@
-// Agent panels on the bridge side (roadmap 67). The page owns panels: open_panel / update_panel / close_panel /
-// list_panels are tools the app lists (tpAgent 1.21.0), and a person's changes and button presses arrive through
+// Agent panels on the bridge side (roadmap 67). The page owns panels: panels {action: open | update | close | list}
+// is a tool the app lists (tpAgent 1.21.0), and a person's changes and button presses arrive through
 // the same inbox as chat messages (kind "panel"). What the bridge adds:
 //   · the MACHINE the agent runs on, for the panel header ("Panel by Claude on <machine>"): `--machine <name>`,
 //     else TP_AGENT_MACHINE, else the host name; `--machine ''` leaves it out;
@@ -89,7 +89,7 @@ export async function announcePanels(engine, setup, log = () => {}) {
 /** the note an MCP agent reads beside a panel event */
 export const PANEL_EVENT_NOTE =
 	'A person used one of your panels (not a chat message): event change / press / reopened / opened / shared / closed, the control, its value, and `values` = every value now. ' +
-	'Act on it with your tools (e.g. re-render and update_panel the preview, or import_file on Render), then wait_for_message again. No reply is needed.';
+	'Act on it with your tools (e.g. re-render and update the preview with panels, or import_file on Render), then wait_for_message again. No reply is needed.';
 
 /**
  * A panel event as one line of user text (the REPL's turn).
@@ -105,6 +105,6 @@ export function panelEventText(msg) {
 	else what = String(msg.event || 'used');
 	return (
 		'[' + who + ' in the app, ' + where + ']: ' + what + '. All values: ' + JSON.stringify(msg.values ?? {}) +
-		'. Answer with tool calls (update_panel for the panel itself); no chat reply is needed.'
+		'. Answer with tool calls (panels {action: "update"} for the panel itself); no chat reply is needed.'
 	);
 }

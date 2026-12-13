@@ -1,7 +1,7 @@
 # Agent eval set (roadmap 85)
 
 Fifty spoken requests (twenty-one at first; 107 T0 added ten from the owner's connector report of 27 Nov 2026: panels by
-name, rename a file, reveal, select without the camera, per-slot tiling, a chained mesh edit, a ui_state question, a
+name, rename a file, reveal, select without the camera, per-slot tiling, a chained mesh edit, a screen-state question, a
 Profiler figure, a HUD screen, a scene-wide shader edit) against one fixed room (`scene.json`), each run as a fresh `claude -p` against a stand-in for
 the claude.ai connector (`mock-connector.mjs`). The mock lists a Worker catalog through the Worker's **own** policy
 module (cloud `worker-mcp/src/catalog.js`, so tool families resolve exactly as in production), answers from the fixed

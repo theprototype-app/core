@@ -57,18 +57,18 @@ h.run(async () => {
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	await reset();
-	await show({ action: 'panel', name: 'Explorer', to: 'dock' });
+	await show({ action: 'panel', panel: { name: 'Explorer', to: 'dock' } });
 	await reset();
 	const fp0 = await fingerprint();
 	const arr = await show({
 		action: 'arrange',
-		moves: [
+		arrange: { moves: [
 			{ name: 'Explorer', to: 'left' },
 			{ name: 'Flow editor', to: 'dock' },
 			{ name: 'Code', to: 'dock' },
 			{ split: ['Flow editor', 'Code'], ratio: 0.6 },
 			{ size: { dock: 380, left: 320 } }
-		]
+		] }
 	});
 	h.check(arr?.result?.arranged?.length === 5, `arrange: five moves in one call (${short(arr)})`);
 	// the lazy Code window lands in the dock a moment after the answer (measured 0.1-0.9 s on 1.92.1 and 1.92.2 alike):
@@ -93,19 +93,19 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const bad = await show({ action: 'arrange', moves: [{ name: 'Explorer', to: 'right' }, { name: 'Animations window', to: 'left' }] });
+	const bad = await show({ action: 'arrange', arrange: { moves: [{ name: 'Explorer', to: 'right' }, { name: 'Animations window', to: 'left' }] } });
 	h.check(/move 2: no panel "Animations window"/.test(errOf(bad)) && /Nothing changed/.test(errOf(bad)), `a bad name in step 2: refused before anything moves (${errOf(bad).slice(0, 120)})`);
 	h.check((await where('explorer')) === 'dock' && (await fingerprint()) === fp0, 'and nothing moved');
-	const late = await show({ action: 'arrange', moves: [{ name: 'Explorer', to: 'right' }, { split: ['Inspector', 'Code'] }] });
+	const late = await show({ action: 'arrange', arrange: { moves: [{ name: 'Explorer', to: 'right' }, { split: ['Inspector', 'Code'] }] } });
 	h.check(/move 2: .*cannot be a dock tab/.test(errOf(late)) && /put back/.test(errOf(late)), `a run-time refusal in step 2 puts step 1 back (${errOf(late).slice(0, 160)})`);
 	await page.waitForTimeout(400);
 	h.check((await where('explorer')) === 'dock', 'the Explorer is in the dock again (all or nothing)');
-	const refused = await show({ action: 'arrange', moves: [{ name: 'Settings', to: 'left' }] });
+	const refused = await show({ action: 'arrange', arrange: { moves: [{ name: 'Settings', to: 'left' }] } });
 	h.check(/not something show opens \(settings\)/.test(errOf(refused)), `a refused surface is refused in arrange too (${errOf(refused).slice(0, 100)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const grp = await show({ action: 'arrange', moves: [{ group: ['Statistics', 'Objects'] }] });
+	const grp = await show({ action: 'arrange', arrange: { moves: [{ group: ['Statistics', 'Objects'] }] } });
 	h.check(/grouped Statistics \+ Objects/.test(grp?.result?.arranged?.[0] ?? ''), `group two floating windows (${short(grp)})`);
 	const members = await read(() => window.__tp.test.v1.windowTabs.groupOfKey('stats')?.members ?? []);
 	h.check(members.includes('stats') && members.includes('objects'), `one window, two tabs (${short(members)})`);
@@ -113,20 +113,20 @@ h.run(async () => {
 	await page.waitForTimeout(600);
 	const membersAfter = await read(() => window.__tp.test.v1.windowTabs.groupOfKey('stats')?.members ?? []);
 	h.check(!membersAfter.includes('objects'), `Back ungroups them (${short(membersAfter)})`);
-	const noTabs = await show({ action: 'arrange', moves: [{ group: ['Statistics', 'Free assets'] }] });
+	const noTabs = await show({ action: 'arrange', arrange: { moves: [{ group: ['Statistics', 'Free assets'] }] } });
 	h.check(/Free assets has no floating window to group/.test(errOf(noTabs)), `a window that does not take tabs says so (${errOf(noTabs).slice(0, 100)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	await reset();
-	await show({ action: 'layout', name: 'E2E L1', state: 'save' });
+	await show({ action: 'layout', layout: { name: 'E2E L1', state: 'save' } });
 	await page.evaluate(() => window.__tp.test.v1.windowPrefs.layoutLocked.set(true));
-	const lockedA = await show({ action: 'arrange', moves: [{ name: 'Explorer', to: 'left' }] });
-	const lockedL = await show({ action: 'layout', name: 'E2E L1' });
+	const lockedA = await show({ action: 'arrange', arrange: { moves: [{ name: 'Explorer', to: 'left' }] } });
+	const lockedL = await show({ action: 'layout', layout: { name: 'E2E L1' } });
 	await page.evaluate(() => window.__tp.test.v1.windowPrefs.layoutLocked.set(false));
 	h.check(/locked the layout/.test(errOf(lockedA)) && /locked the layout/.test(errOf(lockedL)), `Lock layout refuses arrange and apply (${errOf(lockedA).slice(0, 80)})`);
 	h.check((await where('explorer')) === 'dock', 'and nothing moved under the lock');
 	await page.evaluate(() => window.__tp.test.v1.isVRMode.set(true));
-	const vr = await show({ action: 'arrange', moves: [{ name: 'Explorer', to: 'left' }] });
+	const vr = await show({ action: 'arrange', arrange: { moves: [{ name: 'Explorer', to: 'left' }] } });
 	await page.evaluate(() => window.__tp.test.v1.isVRMode.set(false));
 	h.check(/VR headset/.test(errOf(vr)), `a headset refuses arrange (${errOf(vr).slice(0, 80)})`);
 
@@ -134,11 +134,11 @@ h.run(async () => {
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.safeStorage.removeItem('show:allow:panel'));
 	await page.evaluate(() => { const v = window.__tp.test.v1; v.showGrants.revokeAllGrants?.(); v.showGrants.sessionAnswers?.clear?.(); });
-	const ls = await show({ action: 'layout', state: 'list' });
+	const ls = await show({ action: 'layout', layout: { state: 'list' } });
 	h.check(!ls?.result?.needsConfirm && ls?.result?.layouts?.some((l) => l.name === 'E2E L1'), `list reads with no question (${short(ls)})`);
 	await page.evaluate(() => window.__tp.test.v1.safeStorage.setItem('show:allow:panel', 'always'));
 	const idBefore = await read(() => { let l; window.__tp.test.v1.uiLayouts.uiLayouts.subscribe((v) => (l = v))(); return l.find((x) => x.name === 'E2E L1')?.id; });
-	const del = await show({ action: 'layout', name: 'e2e l1', state: 'delete' });
+	const del = await show({ action: 'layout', layout: { name: 'e2e l1', state: 'delete' } });
 	h.check(del?.result?.deleted === true && !del.result.layouts.includes('E2E L1'), `delete by name, any case (${short(del)})`);
 	await show({ action: 'back' });
 	const idAfter = await read(() => { let l; window.__tp.test.v1.uiLayouts.uiLayouts.subscribe((v) => (l = v))(); return l.find((x) => x.name === 'E2E L1')?.id; });
@@ -155,18 +155,18 @@ h.run(async () => {
 	});
 	await h.eventually(() => where('code'), (w) => w !== null, 'Code is open', 8000);
 	await page.evaluate(([id, code]) => window.__tp.test.v1.codeWorkspace.setTabCode(id, code), [tabId, EDIT]);
-	await show({ action: 'panel', name: 'Explorer', state: 'close' });
+	await show({ action: 'panel', panel: { name: 'Explorer', state: 'close' } });
 	await reset();
-	const q1 = await show({ action: 'layout', name: 'E2E L1' });
+	const q1 = await show({ action: 'layout', layout: { name: 'E2E L1' } });
 	h.check(q1?.result?.needsConfirm === true && /unsaved Code tab/.test(q1.result.summary ?? ''), `apply over an unsaved Code tab asks first (${short(q1)})`);
 	h.check((await where('explorer')) === null, 'nothing applied while asking');
 	h.check((await press('Cancel')) !== 'none', 'the person presses Cancel');
-	const c1 = await show({ action: 'layout', name: 'E2E L1', confirmId: q1?.result?.confirmId, wait: 10 });
+	const c1 = await show({ action: 'layout', layout: { name: 'E2E L1' }, confirmId: q1?.result?.confirmId, wait: 10 });
 	h.check(c1?.result?.cancelled === true && (await where('explorer')) === null, `Cancel: nothing changed (${short(c1)})`);
-	const q2 = await show({ action: 'layout', name: 'E2E L1' });
+	const q2 = await show({ action: 'layout', layout: { name: 'E2E L1' } });
 	h.check(q2?.result?.needsConfirm === true, 'asked again');
 	h.check((await press('Apply')) !== 'none', 'the person presses Apply');
-	const c2 = await show({ action: 'layout', name: 'E2E L1', confirmId: q2?.result?.confirmId, wait: 10 });
+	const c2 = await show({ action: 'layout', layout: { name: 'E2E L1' }, confirmId: q2?.result?.confirmId, wait: 10 });
 	h.check(c2?.result?.applied === true, `Apply: the layout is applied (${short(c2)})`);
 	await h.eventually(() => where('explorer'), (w) => w !== null, 'the layout brought the Explorer back', 8000);
 	const kept = await read(() => window.__tp.test.v1.codeWorkspace.dirtyTabs().map((t) => t.code));
@@ -175,54 +175,54 @@ h.run(async () => {
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	await reset();
-	await show({ action: 'panel', name: 'Statistics', to: 'floating' });
+	await show({ action: 'panel', panel: { name: 'Statistics', to: 'floating' } });
 	await h.eventually(() => where('stats'), (w) => w === 'floating', 'Statistics floats', 5000);
 	const rectOf = (sel) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; }, sel);
 	const statsSel = await read(() => { const n = window.__tp.test.v1.windowTabs.nodeOf('stats'); return n?.id ? '#' + n.id : null; });
 	const r0 = statsSel ? await rectOf(statsSel) : null;
-	const mxS = await show({ action: 'panel', name: 'Statistics', state: 'maximize' });
+	const mxS = await show({ action: 'panel', panel: { name: 'Statistics', state: 'maximize' } });
 	h.check(mxS?.result?.maximized === true && /Size > Full/.test(mxS.result.note ?? ''), `maximize a floating window with sizes: its full size (${short(mxS)})`);
 	await page.waitForTimeout(400);
 	const r1 = statsSel ? await rectOf(statsSel) : null;
 	h.check(!!r0 && !!r1 && r1.w * r1.h > r0.w * r0.h, `it grew (${short(r0)} -> ${short(r1)})`);
-	const rsS = await show({ action: 'panel', name: 'Statistics', state: 'restore' });
+	const rsS = await show({ action: 'panel', panel: { name: 'Statistics', state: 'restore' } });
 	h.check(rsS?.result?.maximized === false, `restore (${short(rsS)})`);
 	await page.waitForTimeout(600);
 	await reset();
-	await show({ action: 'panel', name: 'Flow editor', to: 'floating' });
+	await show({ action: 'panel', panel: { name: 'Flow editor', to: 'floating' } });
 	await h.eventually(() => where('flow'), (w) => w === 'floating', 'the Flow editor floats', 5000);
-	const mxF = await show({ action: 'panel', name: 'Flow editor', state: 'maximize' });
+	const mxF = await show({ action: 'panel', panel: { name: 'Flow editor', state: 'maximize' } });
 	h.check(mxF?.result?.maximized === true && mxF.result.where === 'dock' && /dock/.test(mxF.result.note ?? ''), `a floating editor with no sizes: into the dock, maximized (${short(mxF)})`);
 	h.check((await read(() => { let f; window.__tp.test.v1.focusMode.focusMode.subscribe((v) => (f = v))(); return f; })) === 'dock', 'focus mode is the dock');
-	await show({ action: 'panel', name: 'Flow editor', state: 'restore' });
+	await show({ action: 'panel', panel: { name: 'Flow editor', state: 'restore' } });
 	await h.eventually(() => where('flow'), (w) => w === 'floating', 'restore floats it again', 8000);
 
 	// ---- 8 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const po = await show({ action: 'panel', name: 'Flow editor', state: 'popout' });
+	const po = await show({ action: 'panel', panel: { name: 'Flow editor', state: 'popout' } });
 	h.check(po?.result?.asked === true && po.result.changed === false, `popout asks for the person's click (${short(po)})`);
 	h.check(await page.locator('button', { hasText: /^\s*Pop out Flow editor\s*$/ }).last().isVisible().catch(() => false), 'a "Pop out Flow editor" button is on their screen');
 	h.check((await where('flow')) === 'floating', 'nothing popped out by itself');
-	const fs = await show({ action: 'layout', state: 'fullscreen' });
+	const fs = await show({ action: 'layout', layout: { state: 'fullscreen' } });
 	h.check(fs?.result?.asked === true && !(await read(() => !!document.fullscreenElement)), `fullscreen asks for the person's click (${short(fs)})`);
 
 	// ---- 9 ----------------------------------------------------------------------------------------------------
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.inspectorFilter.set(''));
-	const sec = await show({ action: 'panel', name: 'Configure Scene', section: 'Physics' });
+	const sec = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Physics' } });
 	h.check(sec?.result?.section === 'Physics' && sec.result.sectionOpen === true, `Configure Scene opens at Physics, expanded (${short(sec)})`);
 	h.check((sec?.result?.sections ?? []).some((s) => s.name === 'Environment'), 'the answer lists its sections');
-	const fogAlias = await show({ action: 'panel', name: 'Configure Scene', section: 'Fog' });
+	const fogAlias = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Fog' } });
 	h.check(fogAlias?.result?.section === 'Environment', `an alias lands on its section (${short(fogAlias?.result?.section)})`);
-	const colS = await show({ action: 'panel', name: 'Configure Scene', section: 'Physics', state: 'collapse' });
+	const colS = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Physics', state: 'collapse' } });
 	h.check(colS?.result?.sectionOpen === false, `collapse Physics (${short(colS?.result)})`);
 	const stored = await read(() => localStorage.getItem('inspector:sec:Physics'));
 	h.check(stored === 'closed', `the person's own stored collapse key says closed (${stored})`);
-	const flt = await show({ action: 'panel', name: 'Configure Scene', filter: 'fog' });
+	const flt = await show({ action: 'panel', panel: { name: 'Configure Scene', filter: 'fog' } });
 	h.check(flt?.result?.filter === 'fog' && (await read(() => { let f; window.__tp.test.v1.inspectorFilter.subscribe((v) => (f = v))(); return f; })) === 'fog', `filter sets the search box (${short(flt?.result?.filter)})`);
 	await show({ action: 'back' });
 	h.check((await read(() => { let f; window.__tp.test.v1.inspectorFilter.subscribe((v) => (f = v))(); return f; })) === '', 'Back clears the filter again');
-	const unkS = await show({ action: 'panel', name: 'Configure Scene', section: 'Nope section' });
+	const unkS = await show({ action: 'panel', panel: { name: 'Configure Scene', section: 'Nope section' } });
 	h.check(/no section "Nope section"/.test(errOf(unkS)) && /Physics/.test(errOf(unkS)), `an unknown section lists the real ones (${errOf(unkS).slice(0, 160)})`);
 	const pl = await call('show', { action: 'panels' });
 	h.check((pl?.result?.panels?.find((p) => p.id === 'scene')?.sections ?? []).some((s) => s.name === 'Physics'), 'panels lists the open Configure Scene\'s sections');

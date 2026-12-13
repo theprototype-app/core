@@ -621,7 +621,7 @@ cP.setNotificationHandler(LoggingMessageNotificationSchema, (n) => notes.push(n.
 await pb.server.connect(stP);
 await cP.connect(ctP);
 check('server advertises logging (the nudge channel)', !!cP.getServerCapabilities()?.logging);
-check('instructions mention open_panel', /open_panel/.test(cP.getInstructions() || ''));
+check('instructions mention panels open', /panels \{action: "open"\}/.test(cP.getInstructions() || ''));
 await cP.callTool({ name: 'connect', arguments: { link: 'F0FD3' } });
 await tick(40);
 check('connect announces the machine, then declares each tool', pe.announced[0]?.[0] === 'panelIdentity' && pe.announced[0][1].machine === 'deck' && pe.announced.some((a) => a[0] === 'declareTool' && a[1].id === 'pixling'));

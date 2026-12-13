@@ -7,7 +7,7 @@
 // 107b-play: play_mode + press_game (the connector's run {play, press})
 // 107b-perf: perf_recording (the connector's run {action: "record"})
 // 108 U1: ui_tree + point_at (the connector's run {tree, point})
-export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at', 'chat_say']);
+export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at', 'chat_say']);
 
 /** 107b-int-3 (claude:9): one call per read branch of personToolReads, so the read-scope id scan (connector-read-ids-107b)
  * reaches every one without a list of its own; unit personToolReadCalls fails when a branch is added without one
@@ -20,9 +20,8 @@ export const PERSON_READ_CALLS = [
 	['scene', { action: 'versions' }],
 	['scene', { action: 'templates' }],
 	['show', { action: 'panels' }],
-	['show', { action: 'layout', state: 'list' }],
-	['show', { action: 'view', state: 'list' }],
-	['ui_state', {}],
+	['show', { action: 'layout', layout: { state: 'list' } }],
+	['show', { action: 'view', view: { state: 'list' } }],
 	['scene_stats', {}],
 	['rig', { action: 'list' }],
 	['animate_parts', { action: 'joints' }],
@@ -45,8 +44,11 @@ export function personToolReads(name, args) {
 	// 107b L1: the saved layouts' names (panels already lists them)
 	// 107b-small: the view settings and saved views
 	// 102b-publish: the publish check only reads
-	if (name === 'show') return action === 'panels' || (action === 'publish' && String(args?.state ?? '') === 'check') || ((action === 'layout' || action === 'view') && String(args?.state ?? '') === 'list');
-	if (name === 'ui_state') return true; // 107-ui-state
+	if (name === 'show') {
+		// 2.0 AGEN-04: an action's fields sit in its own object
+		const st = String(args?.[action]?.state ?? '');
+		return action === 'panels' || (action === 'publish' && st === 'check') || ((action === 'layout' || action === 'view') && st === 'list');
+	}
 	if (name === 'scene_stats') return action !== 'target'; // 107-ui-state: target changes the person's Statistics view
 	if (name === 'rig') return action === 'list'; // 107b K1: reading the constraints changes nothing
 	if (name === 'animate_parts') return action === 'joints' || action === 'clip'; // 108 C1: a character's joints and rest pose; 108 clip-keys: a clip's tracks

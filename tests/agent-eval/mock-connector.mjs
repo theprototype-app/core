@@ -84,8 +84,6 @@ function answer(tool, args) {
 			// 107 T0: {tool, action} = that tool's full text, from the catalog's own fine tools (the tab's answer)
 			if (typeof args?.tool === 'string' && args.tool.trim()) return toolHelp([...catalog.members.values(), ...catalog.tools].map((/** @type {any} */ t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })), args);
 			return { say: 'I can build in your open theprototype tab.' };
-		case 'ui_state':
-			return { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] };
 		// 108 U1: the controls in the open panels (the person allowed `read` already) and a ring round one
 		case 'ui_tree': {
 			const scene = [
@@ -178,15 +176,15 @@ function answer(tool, args) {
 				return { opened: openScene, ...(saved ? { saved: 'Workshop' } : {}), note: 'The scene changed: call list_scene before editing.' };
 			}
 		case 'show':
-			if (args?.action === 'panels') return { panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
+			if (args?.action === 'panels') return { screen: { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] }, panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
 			// 108-marks (U1b): marks as the tab answers them
 			if (args?.action === 'guide_marks')
-				return Array.isArray(args.marks) && args.marks.length
-					? { shown: args.marks.length, life_s: 20, marks: args.marks.map((m, i) => ({ i, kind: m.kind, where: 'on screen' })), seen: "Only on this person's screen, nobody else's; they take no clicks. A chip with Clear is up while they are; Esc clears. A new call replaces them." }
+				return Array.isArray(args.guide_marks?.marks) && args.guide_marks.marks.length
+					? { shown: args.guide_marks.marks.length, life_s: 20, marks: args.guide_marks.marks.map((m, i) => ({ i, kind: m.kind, where: 'on screen' })), seen: "Only on this person's screen, nobody else's; they take no clicks. A chip with Clear is up while they are; Esc clears. A new call replaces them." }
 					: { error: 'marks: a list of 1 to 12 marks' };
 			if (args?.action === 'clear_guide_marks') return { cleared: true };
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
-			return { opened: 'door.js', line: Number(args?.line) || 1 };
+			return { opened: 'door.js', line: Number(args?.code?.line) || 1 };
 		case 'undo_last':
 			// 107b H1: the list in words, a preview, the person's own Undo (asked once on their screen)
 			if (args?.history === true)
@@ -304,7 +302,9 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
 	// 65 walk: rig {constraints: [{mode}]} carries `mode` one level in, like update_objects' updates
 	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'update_objects' && Array.isArray(call.args?.updates) ? { inner: [...Object.keys(call.args), ...new Set(call.args.updates.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'rig' && Array.isArray(call.args?.constraints) ? { inner: [...Object.keys(call.args), ...new Set(call.args.constraints.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}), ...(name === 'screenshot' && typeof args.view === 'string' ? { view: args.view } : {}) };
+	// 2.0: show's fields sit in the action's own object ({action: "panel", panel: {state}}); `state` and `inner` read there
+	const showOwn = name === 'show' && typeof args.action === 'string' && args[args.action] && typeof args[args.action] === 'object' && !Array.isArray(args[args.action]) ? args[args.action] : {};
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'update_objects' && Array.isArray(call.args?.updates) ? { inner: [...Object.keys(call.args), ...new Set(call.args.updates.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'rig' && Array.isArray(call.args?.constraints) ? { inner: [...Object.keys(call.args), ...new Set(call.args.constraints.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof showOwn.state === 'string' ? { state: showOwn.state } : {}), ...(name === 'show' ? { inner: Object.keys(showOwn) } : {}), ...(name === 'screenshot' && typeof args.view === 'string' ? { view: args.view } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

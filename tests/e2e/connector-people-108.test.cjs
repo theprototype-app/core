@@ -122,7 +122,12 @@ h.run(async () => {
 	const look = await where('read');
 	const text = JSON.stringify(look);
 	h.check(look?.users?.length === 1 && look.users[0].you === true && look.users[0].kind === 'person', `a look-only grant reads only the person (${look?.users?.length} row)`);
-	h.check(![ids.A, ids.C, ids.D, 'AI agent', 'Ben'].some((s) => s && text.includes(s)) && !text.includes(crate), 'and nothing of A, C, D or what they hold');
+	// 2.0 AGEN-13: the people ride status, whose scene budget names the heaviest objects (the Crate, as an object of the
+	// scene, which a look-only grant may list anyway). No id or name of another person anywhere in the answer, and the
+	// Crate in no people row (nobody's holding)
+	const peopleText = JSON.stringify({ users: look?.users, pings: look?.pings });
+	const leaked = [...[ids.A, ids.C, ids.D, 'AI agent', 'Ben'].filter((s) => s && text.includes(s)), ...(peopleText.includes(crate) ? [crate] : [])];
+	h.check(leaked.length === 0, 'and nothing of A, C, D or what they hold' + (leaked.length ? ': ' + leaked.map((s) => s + ' at ' + JSON.stringify(text.slice(Math.max(0, text.indexOf(s) - 60), text.indexOf(s) + 40))).join(' | ') : ''));
 
 	// ---- 3  nothing new on the wire ----------------------------------------------------------------------------
 	// a sandwich: 7 s of B's own background traffic (clock resync every 5 s, the volume index a role change re-sends),

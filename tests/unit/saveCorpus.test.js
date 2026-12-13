@@ -9,13 +9,17 @@
 // No browser, a few seconds. This is the gate for every later format step: a new step adds its
 // invariant to NEWEST_SHAPE and re-records the table (UPDATE_SAVE_CORPUS=1 npx vitest run
 // tests/unit/saveCorpus.test.js), and the diff of corpus.json shows exactly which files it touched.
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, beforeAll } from 'vitest';
 import { readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
 import { openPayload, isSessionPayload } from '../../src/lib/format/open.js';
-import { upgradePayload, payloadMinor, UPGRADE_STEPS, SESSION_FORMAT, SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
+import { upgradePayload, payloadMinor, UPGRADE_STEPS, LIBRARY_TYPES, SESSION_FORMAT, SESSION_FORMAT_MINOR } from '../../src/lib/format/upgrades.js';
+import { ensureCodeNodes } from '../../src/lib/nodes/library/libraryState.js';
+
+// CONV-01: step U08 converts once the library chunk is in, as an apply in the app waits for it
+beforeAll(() => ensureCodeNodes());
 
 const TESTS = fileURLToPath(new URL('..', import.meta.url));
 const TABLE = join(TESTS, 'fixtures', 'saves', 'corpus.json');
@@ -63,6 +67,13 @@ const NEWEST_SHAPE = [
 				(objectGraphs.every((k) => main.some((n) => n?.type === 'objectflow' && n?.data?.flowUuid === k)) &&
 					p.modules.every((m) => main.some((n) => n?.type === 'coderef' && n?.data?.module === (typeof m === 'string' ? m : m?.id))))
 			);
+		}
+	],
+	[
+		'U08: no graph node of the six library types is left, and each instance has its module in nodeLibrary',
+		(p) => {
+			const nodes = Object.values(p.graphs ?? {}).flatMap((g) => g?.nodes ?? []);
+			return !nodes.some((n) => LIBRARY_TYPES.includes(n?.type)) && nodes.every((n) => !n?.data?.use || p.nodeLibrary?.[n.data.use]?.hash === n.data.hash);
 		}
 	]
 ];

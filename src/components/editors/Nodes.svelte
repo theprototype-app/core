@@ -2453,7 +2453,7 @@
 							><Icon name={sheetConv === 'convert' ? 'file-code' : 'undo-2'} size={16} class="shrink-0" />{sheetConv === 'convert' ? 'Convert to code' : 'Convert back'}</button
 						>
 					{/if}
-					{#if selectedNode.type === 'script' && selectedNode.data?.convertedFrom && (handheld() || $isVRMode)}
+					{#if selectedNode.type === 'script' && selectedNode.data?.convertedFrom && !selectedNode.data.use && (handheld() || $isVRMode)}
 						<p class="ui-section-label">Code · read-only on this device</p>
 						<pre id="flow-node-code-ro" use:minimalScroll class="max-h-64 overflow-auto whitespace-pre-wrap rounded-sm bg-surface-2 p-1 font-mono text-[length:var(--fs-badge)] text-text-2">{selectedNode.data.code}</pre>
 					{/if}

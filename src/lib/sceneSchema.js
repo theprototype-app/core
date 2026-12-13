@@ -766,7 +766,7 @@ export function materialSetVerdict(payload) {
 export const SCENE_FIELD_RULES = Object.freeze({
 	nodeDefs: 'payload: an array (<= MAX_NODE_DEFS) of custom node definitions {id, name, params[], code}; a broken entry is dropped',
 	'node.v': 'graph node: an integer 1..1e6, the version of its type\'s definition it was saved with; absent = 1',
-	'node.data.convertedFrom': 'Script node: {type, v, data, code, wired?, target?} written by Convert to code; a broken one is dropped (the node stays a Script)'
+	'node.data.convertedFrom': 'Script node: {type, v, data, code, wired?, target?} written by Convert to code, or {type, v} on a library instance the convert step made; a broken one is dropped (the node stays a Script)'
 });
 
 export const MAX_NODE_DEFS = 200;
@@ -790,11 +790,14 @@ function plainJson(v) {
 	}
 }
 
-/** a Convert to code marker @param {any} cf */
-export function convertedFromOk(cf) {
+/** a Convert to code marker, or (CONV-01) the convert step's mark on a library instance
+ * @param {any} cf @param {boolean} [instance] the node is a library instance (`data.use`) */
+export function convertedFromOk(cf, instance = false) {
 	if (!cf || typeof cf !== 'object' || Array.isArray(cf)) return false;
 	if (typeof cf.type !== 'string' || !/^[a-z0-9]{1,40}$/.test(cf.type)) return false;
 	if (cf.v !== undefined && !nodeVersionOk(cf.v)) return false;
+	// CONV-01: the mark the convert step leaves on a library instance is `{ type, v }` alone (one way: no code to return to)
+	if (instance && cf.code === undefined && cf.data === undefined) return Object.keys(cf).every((k) => k === 'type' || k === 'v');
 	if (typeof cf.code !== 'string' || cf.code.length > MAX_NODE_DEF_CODE) return false;
 	if (!cf.data || typeof cf.data !== 'object' || Array.isArray(cf.data) || !plainJson(cf.data)) return false;
 	if (cf.wired !== undefined && !(Array.isArray(cf.wired) && cf.wired.length <= 16 && cf.wired.every((/** @type {any} */ h) => typeof h === 'string' && h.length <= 40))) return false;

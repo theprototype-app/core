@@ -1647,6 +1647,9 @@ async function applySessionNow(payload, opts, job) {
 	const { backup = true, replicate = true, game = true, workspace = true, quiet = false, backedUp = false } = opts;
 	// 2.0: every apply sees the newest shape: the steps `openPayload` ran are no-ops here, a payload built in
 	// memory (a level, a template) is upgraded now, and the steps kept for an apply (the Main graph links) run.
+	// CONV-01: a scene with a node that has a library form waits for the library first, so step U08 can
+	// turn it into an instance (the chunk is in the offline cache; if it cannot load the node stays as it is)
+	await preloadCodeNodesFor(payload)?.catch(() => {});
 	payload = upgradePayload(payload, { apply: true });
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)

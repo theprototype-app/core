@@ -129,7 +129,8 @@
 			"objects": 52,
 			"nodes": 69,
 			"ran": [
-				"U02-main-graph"
+				"U02-main-graph",
+				"U08-library-instances"
 			],
 			"added": [
 				"main-mod-music-fx",
@@ -177,7 +178,9 @@
 			"minor": 0,
 			"objects": 49,
 			"nodes": 367,
-			"ran": [],
+			"ran": [
+				"U08-library-instances"
+			],
 			"added": []
 		},
 		"fixtures/builtin-1.96/games/starter-dash/scene.tpscene": {

@@ -10,7 +10,7 @@ import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
 import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../stores/flowStore';
 import { serializeGraphs } from './flowGraphs';
 import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
-import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
+import { usedNodeLibrary, mergeNodeLibrary, preloadCodeNodesFor, convertToLibrary, nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
 import { seedForSave, loadSessionSeed } from './sessionSeed.js';
 import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c
 import { flowViewsSnapshot } from './flowView';
@@ -825,6 +825,10 @@ async function applyRestore(snapshot, offer = null) {
 		animationsRestore(snapshot.animations ?? {});
 		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
 		customNodeDefsRestore(snapshot.nodeDefs, true);
+		// CONV-01: a draft kept by an older app holds graph nodes that have a library form now: the same
+		// step a scene file gets (the door's U08), before its library map and its graphs go in
+		snapshot = await convertToLibrary(snapshot);
+		if (!isLive(job)) return null;
 		mergeNodeLibrary(snapshot.nodeLibrary, { theirsWins: true }); // LIB-01: before its instances
 		preloadCodeNodesFor(snapshot);
 		loadSessionSeed(snapshot.seed); // LIB-01 (c): a restored draft rolls what it rolled

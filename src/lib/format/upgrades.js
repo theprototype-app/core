@@ -56,6 +56,23 @@ export const SHAPE = 'shape';
 /** the scene graph's key in a payload's `graphs` map (flowStore.SCENE_GRAPH; a unit test holds them equal) */
 const SCENE_KEY = 'scene';
 
+/** CONV-01: the graph node types that have a standard-library form (std.js STD_TYPES; a unit test holds them equal) */
+export const LIBRARY_TYPES = Object.freeze(['math', 'compare', 'gate', 'select', 'maprange', 'random']);
+
+/** does some graph node of this payload have a library form? (an apply loads the library chunk first when so) @param {any} payload */
+export function hasLibraryTypes(payload) {
+	const lists = [payload?.nodes, ...Object.values(payload?.graphs && typeof payload.graphs === 'object' ? payload.graphs : {}).map((g) => /** @type {any} */ (g)?.nodes)];
+	return lists.some((list) => Array.isArray(list) && list.some((n) => LIBRARY_TYPES.includes(n?.type)));
+}
+
+/** @type {((payload: any) => any) | null} the converter (nodes/library/convertStep.js). It rides the library
+ * chunk with the module texts it embeds, so this file stays a leaf and the texts stay off the boot. */
+let libraryConvert = null;
+/** @param {((payload: any) => any) | null} fn */
+export function setLibraryConvert(fn) {
+	libraryConvert = fn;
+}
+
 /**
  * @typedef {{ id: string, minor: number | 'shape', since: string, what: string, when?: 'apply', upgrade: (payload: any) => any }} UpgradeStep
  */
@@ -81,6 +98,20 @@ export const UPGRADE_STEPS = Object.freeze([
 						: null;
 			const { graphs, added } = ensureMainGraph(loaded, { modules: payload.modules, sceneKey: SCENE_KEY });
 			return added.length ? { ...payload, graphs } : payload;
+		}
+	}),
+	Object.freeze({
+		id: 'U08-library-instances',
+		// by shape: the step looks at every file and a file without such a node passes through
+		minor: SHAPE,
+		since: '2.0.0',
+		// when the scene is opened: the instance needs its module text in the scene, and the texts load
+		// with the library chunk (the apply waits for it; a file that is only read is left as it is)
+		when: 'apply',
+		what: 'A Math, Compare, Gate, Select, Map Range or Random node becomes an instance of its standard-library node: same id, same wires, the module text embedded once in nodeLibrary (nodes/library/convertStep.js).',
+		/** @param {any} payload */
+		upgrade(payload) {
+			return libraryConvert && hasLibraryTypes(payload) ? libraryConvert(payload) : payload;
 		}
 	})
 ]);

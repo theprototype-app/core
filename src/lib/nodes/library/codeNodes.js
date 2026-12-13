@@ -9,6 +9,7 @@ import { getNodeLibrary, nodeLibraryVersion } from './libraryState.js';
 import { nativeEvalFor } from './nativeTable.js';
 export { registerNative, nativeEntries, forgetNative } from './nativeTable.js'; // the debug hook reads the table through this file (no chunk of its own)
 export { STD_VERSION, STD_TYPES, stdLibrary, stdUseOf, stdEntry, stdInstance } from './std.js'; // LIB-02: the standard library rides this chunk and fills the native table as it loads
+export { convertPayload, convertGraph, convertNode } from './convertStep.js'; // CONV-01: the convert step rides this chunk too
 import { SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES, RESERVED, guestPlain } from '../../scriptIO.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;

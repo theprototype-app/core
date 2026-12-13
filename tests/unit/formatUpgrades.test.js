@@ -60,7 +60,10 @@ describe('the registry list', () => {
 	});
 	test('append-only: the shipped steps keep their place and their text', () => {
 		// a shipped step is never edited or moved; a fix is a NEW step at the end. Add a row per step.
-		const shipped = [['U02-main-graph', SHAPE, '1.23.0', 'apply']];
+		const shipped = [
+			['U02-main-graph', SHAPE, '1.23.0', 'apply'],
+			['U08-library-instances', SHAPE, '2.0.0', 'apply']
+		];
 		expect(UPGRADE_STEPS.slice(0, shipped.length).map((s) => [s.id, s.minor, s.since, s.when ?? 'door'])).toEqual(shipped);
 		expect(UPGRADE_STEPS.length).toBe(shipped.length);
 	});

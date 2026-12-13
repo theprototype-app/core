@@ -280,10 +280,11 @@ export async function join(page, waitS = 600) {
 	await sleep(6000);
 }
 
-/** a tool call made in the joined page, in the answer shape the relay gives @param {any} page */
+/** a tool call made in the joined page, in the answer shape the relay gives; like the connector's own calls it may
+ * use the physics tools whatever this page's provider setting says @param {any} page */
 export const pageCall = (page) => async (/** @type {string} */ tool, /** @type {any} */ args) => {
 	const result = await page
-		.evaluate(([t, a]) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeAiTool(t, a).catch((/** @type {any} */ e) => ({ error: String(e) })), [tool, args ?? {}])
+		.evaluate(([t, a]) => /** @type {any} */ (window).__tp.test.v1.aiTools.executeAiTool(t, a, { physics: true }).catch((/** @type {any} */ e) => ({ error: String(e) })), [tool, args ?? {}])
 		.catch((/** @type {any} */ e) => ({ error: String(e?.message ?? e) }));
 	return { type: 'result', result };
 };

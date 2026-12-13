@@ -20,7 +20,7 @@ import { lintScript } from '../../src/lib/scriptLint.js';
 const PINNED = {
 	'std/timer@1.0.0': 'sha256-7VS6hM8YQW8YC0kVQ1_m1H_Lk_7p2q8usi2v925J1Zo',
 	'std/pickup@1.0.0': 'sha256-3NJTzUg2hWvC31bWzDEKZ05HWPZdtBVbEKNn7y2a5kU',
-	'std/tally@1.0.0': 'sha256-8eExItF4UGezPhZgM9ihGorLzKlBNTIrxSPBd_5BIKY'
+	'std/tally@1.0.0': 'sha256-C30rkeBTsWVkl4HxZ82q_GKRNrWagP5gQV8YsvrICBU'
 };
 
 let seq = 0;
@@ -155,14 +155,14 @@ describe('TEMP-24: what the three say, native == the pinned text in the guest', 
 
 	test('std/tally: counts the true inputs among the wired ones; unwired ones are not in the total', () => {
 		const t = (wired, params) => pull('std/tally', { wired, params });
-		expect(t({})).toEqual({ count: 0, score: 0, left: 0, all: false });
-		expect(t({ a: true, b: false, c: true })).toEqual({ count: 2, score: 2, left: 1, all: false });
-		expect(t({ a: true, b: true })).toEqual({ count: 2, score: 2, left: 0, all: true });
-		expect(t({ a: true, b: true, c: true, d: true, e: true, f: true, g: true, h: true })).toEqual({ count: 8, score: 8, left: 0, all: true });
-		expect(t({ a: false })).toEqual({ count: 0, score: 0, left: 1, all: false });
+		expect(t({})).toEqual({ count: 0, score: 0, left: 0, all: false, done: false });
+		expect(t({ a: true, b: false, c: true })).toEqual({ count: 2, score: 2, left: 1, all: false, done: false });
+		expect(t({ a: true, b: true })).toEqual({ count: 2, score: 2, left: 0, all: true, done: true });
+		expect(t({ a: true, b: true, c: true, d: true, e: true, f: true, g: true, h: true })).toEqual({ count: 8, score: 8, left: 0, all: true, done: true });
+		expect(t({ a: false })).toEqual({ count: 0, score: 0, left: 1, all: false, done: false });
 		// numbers count when above zero (a counter, another tally's count); text and lists do not
-		expect(t({ a: 1, b: 0, c: -2, d: 0.5, e: 'yes', f: [1] })).toEqual({ count: 2, score: 2, left: 4, all: false });
-		expect(t({ a: NaN, b: true })).toEqual({ count: 1, score: 1, left: 0, all: true }); // NaN crosses as null = not wired
+		expect(t({ a: 1, b: 0, c: -2, d: 0.5, e: 'yes', f: [1] })).toEqual({ count: 2, score: 2, left: 4, all: false, done: false });
+		expect(t({ a: NaN, b: true })).toEqual({ count: 1, score: 1, left: 0, all: true, done: true }); // NaN crosses as null = not wired
 	});
 
 	test('std/tally: points per input and the carried `add`', () => {

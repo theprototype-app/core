@@ -100,13 +100,14 @@ export const GAME_MODULES = [
 	{
 		lib: 'std/tally',
 		name: 'Tally',
-		doc: 'Counts how many of its inputs are true: pickups taken, targets hit, switches on. Gives the count, the score (count times points, plus what add carries in), how many are left, and all when every wired input is true.',
+		doc: 'Counts how many of its inputs are true: pickups taken, targets hit, switches on. Gives the count, the score (count times points, plus what add carries in), how many are left, all when every wired input is true, and a done pulse at the moment the last one turns true.',
 		inputs: [...LETTERS.map((name) => ({ name, type: 'any' })), { name: 'add', type: 'number', value: 0 }],
 		outputs: [
 			{ name: 'count', type: 'number' },
 			{ name: 'score', type: 'number' },
 			{ name: 'left', type: 'number' },
-			{ name: 'all', type: 'boolean' }
+			{ name: 'all', type: 'boolean' },
+			{ name: 'done', type: 'event' }
 		],
 		params: { points: 1 },
 		ctx: [],
@@ -116,7 +117,8 @@ export const GAME_MODULES = [
 			'const count = wired.filter((v) => v === true || (typeof v === \'number\' && v > 0)).length;',
 			'const points = Number(params.points);',
 			'const add = Number(inputs.add) || 0;',
-			'return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all: wired.length > 0 && count === wired.length };'
+			'const all = wired.length > 0 && count === wired.length;',
+			'return { count, score: count * (Number.isFinite(points) ? points : 1) + add, left: wired.length - count, all, done: all };'
 		].join('\n')
 	}
 ];

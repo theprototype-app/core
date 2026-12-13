@@ -1418,7 +1418,7 @@ async function startSimulation(opts = {}) {
 	// the world from the page it left; a person's own Play keeps the epoch, so a race of two presses is the lower-id rule
 	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
 	resumeHoldUntil = 0;
-	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}), ...(get(simPaused) ? { paused: true } : {}) });
+	if (peer) peer.send({ type: 'simulate', running: true, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}), ...(get(simPaused) ? { paused: true } : {}) });
 	lastStep = performance.now();
 	lastStepEnd = 0;
 	accumulator = 0;
@@ -1429,7 +1429,7 @@ async function startSimulation(opts = {}) {
 	// had not landed when our start did) adopts us from this second start
 	if (opts.handoff && peer)
 		setTimeout(() => {
-			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch, handoff: true });
+			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true });
 		}, 1000);
 }
 
@@ -2625,7 +2625,7 @@ export function pauseSimulation(paused) {
 	simPaused.set(next);
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'simulate', running: true, paused: next, peerId: peer.peer.id, epoch: myEpoch });
+	if (peer) peer.send({ type: 'simulate', running: true, paused: next, epoch: myEpoch });
 }
 
 /** @param {{reset?: boolean, reason?: string, yielded?: boolean, handoff?: boolean}=} opts reset restores the
@@ -2709,7 +2709,7 @@ export function stopSimulation(opts = {}) {
 	scatterRetry = null;
 	simulating.set(false);
 	simPaused.set(false);
-	if (peer) peer.send({ type: 'simulate', running: false, peerId: peer.peer.id, epoch: myEpoch });
+	if (peer) peer.send({ type: 'simulate', running: false, epoch: myEpoch });
 	if (items.length > 0) showToast('Simulation stopped. Ctrl+Z restores the initial layout');
 	pokeScene();
 }
@@ -2854,7 +2854,7 @@ export function applySimulate(data) {
 		// on arrival — because nothing else will ever tell it, and it would step a second
 		// world forever. At most ONE of these per race (only the keeper sends, and the
 		// loser answers with a stop we `ignore`), so it cannot storm.
-		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch });
+		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch });
 		return;
 	}
 	// paused-handoff-edges (frozen case): an older build's leave path starts a PAUSED run we hold running, and the
@@ -2941,7 +2941,7 @@ function paceRound() {
 		// not, so the timer alone proves nothing). A paused run steps nothing and beats anyway, so a paused page that froze
 		// goes quiet like a running one (host-away-cards).
 		if (get(simulating) && peer && mine && (get(simPaused) || (lastStepEnd && performance.now() - lastStepEnd < BEAT_STEP_MS)))
-			peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: mine, epoch: myEpoch, handoff: true, beat: true });
+			peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true, beat: true });
 		return;
 	}
 	if (get(remoteSimulating)) {
@@ -3374,7 +3374,7 @@ function takeOver(s) {
 				setTimeout(() => {
 					/** @type {any} */
 					const peer = get(peers);
-					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: myEpoch, handoff: true });
+					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true });
 				}, ms);
 		})
 		.catch((error) => console.warn('taking the game over failed', error));

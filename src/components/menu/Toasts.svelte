@@ -89,8 +89,8 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
             $globalCamera.updateProjectionMatrix()
         }
         //specating has ended send camera position once to appear for peers
-        $peers.send({ type: 'camera', peerId: $peers.peer.id, position: $globalCamera.position.toArray(), rotation: $globalCamera.rotation.toArray() });
-        $peers.send({ type: 'spectator', peerId: $peers.peer.id, watching: 'false' });
+        $peers.send({ type: 'camera', position: $globalCamera.position.toArray(), rotation: $globalCamera.rotation.toArray() });
+        $peers.send({ type: 'spectator', watching: 'false' });
         // bring back the panels hidden when spectating started
         restorePanels();
     }

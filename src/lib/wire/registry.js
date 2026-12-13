@@ -10,7 +10,7 @@
 // Columns (absent = no / none):
 //   layer        'link' = read before the dispatcher and never dispatched; 'gone' = no applier in this build
 //   ask          a request: the answer goes to the asker, so `sender` is read as the connection it came on
-//   sender       the field naming the speaker, overwritten with the connection's peer id (rosterTrust.js)
+//   sender       the field handlers read the speaker from: not sent under protocol 2, filled with the connection's peer id on receive (rosterTrust.js)
 //   room         scene content: not sent to, and not applied from, a peer standing in another scene (peerScenes.js)
 //   heldPrivate  mesh-wide, but not sent while editing privately (peerScenes.js)
 //   lock         the field naming the object an edit touches, checked against locks (lockTrust.js)
@@ -55,7 +55,7 @@ export const WIRE = Object.freeze({
 	move: { room: true, lock: 'uuid', pose: true, presence: 'uuid', floor: 'playing' },
 	throw: { room: true, floor: 'playing' },
 	hit: { room: true },
-	simulate: { room: true, floor: 'playing' },
+	simulate: { sender: 'peerId', room: true, floor: 'playing' },
 	simvote: { room: true },
 	simhandoff: { room: true },
 	jointcreate: { room: true, rate: 'edit' },
@@ -122,13 +122,13 @@ export const WIRE = Object.freeze({
 	bhv: { room: true },
 	kitentity: { room: true },
 	getkitentities: { ask: true, room: true, agentAnswers: false },
-	envpresets: {},
-	matpresets: {},
+	envpresets: { sender: 'from' },
+	matpresets: { sender: 'from' },
 	getmatpreset: { ask: true },
-	matpresetpart: {},
+	matpresetpart: { sender: 'from' },
 	geometry: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
-	sessionproposal: { room: true },
-	sessionanswer: { room: true },
+	sessionproposal: { sender: 'from', room: true },
+	sessionanswer: { sender: 'from', room: true },
 	drawlive: { room: true },
 	drawend: { room: true },
 	lockrequest: { room: true },
@@ -157,7 +157,7 @@ export const WIRE = Object.freeze({
 	disconnected: { budgetExempt: true },
 	getnodes: { ask: true, agentAnswers: false },
 	nodes: { room: true },
-	nodesync: { room: true },
+	nodesync: { sender: 'peerId', room: true },
 	graphcreate: { room: true, lock: 'uuid', presence: 'uuid' },
 	graphdelete: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
 	nodecreate: { room: true, lock: 'graphId', rate: 'edit', presence: 'flow' },

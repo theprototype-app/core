@@ -80,7 +80,7 @@ function broadcast(state) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer?.peer?.id) return;
-	peer.send({ type: 'lookstate', peerId: peer.peer.id, ...state });
+	peer.send({ type: 'lookstate', ...state });
 }
 
 /** Publish our state when it CHANGES. @param {boolean} [force] send even if unchanged */

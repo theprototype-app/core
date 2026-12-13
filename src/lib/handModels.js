@@ -37,14 +37,14 @@ export function setMyHandModel(hash) {
 	if (hash) sendAsset(hash); // push the bytes so peers can render immediately
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'handmodel', peerId: peer.peer.id, hash: hash ?? '' });
+	if (peer) peer.send({ type: 'handmodel', hash: hash ?? '' });
 }
 
 /** Handshake payload (our current choice). */
 export function handModelState() {
 	/** @type {any} */
 	const peer = get(peers);
-	return { type: 'handmodel', peerId: peer?.peer?.id, hash: get(myHandModel) };
+	return { type: 'handmodel', hash: get(myHandModel) };
 }
 
 /** Receive a peer's choice; start pulling/parsing the bytes. @param {any} data */

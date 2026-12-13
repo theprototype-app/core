@@ -299,7 +299,7 @@ export function applySelectionSet(uuids, openProperties = false) {
 			const drop = editLocksToDrop(clean);
 			if (drop.length) {
 				dropMyLocks(drop);
-				for (const uuid of drop) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+				for (const uuid of drop) peer.send({ type: 'unlock', uuid });
 			}
 		} else peer.send(lockMessage(clean, peer.peer.id));
 	}
@@ -433,7 +433,7 @@ export function broadcastSelectionRelease(uuids) {
 	if (!uuids.length) return;
 	dropMyLocks(uuids);
 	if (!peer?.peer?.id) return;
-	for (const uuid of uuids) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+	for (const uuid of uuids) peer.send({ type: 'unlock', uuid });
 }
 
 export function deselectObject() {

@@ -157,7 +157,8 @@ describe('the wire', () => {
 		peers.set({ send: () => {}, peer: { id: 'zz-me' }, connections: { host: { open: true, send: (m) => sent.push(m) } } });
 		N.noteNodesSnapshot('host');
 		N.applyNodeSync({ type: 'nodesync', peerId: 'host', hash: 123, count: 5 });
-		expect(last()).toMatchObject({ type: 'getnodes', sender: 'zz-me' });
+		expect(last()).toMatchObject({ type: 'getnodes' });
+		expect(last().sender).toBeUndefined(); // protocol 2: the link says who asks
 		expect(N.nodesAsksOpen('host')).toEqual([last().ask]);
 		expect(validateWireMessage(last())).toBe(true);
 	});

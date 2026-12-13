@@ -869,7 +869,7 @@ export function envPresetsState() {
 	let presets = get(envPresets);
 	while (presets.length && JSON.stringify(presets).length > PRESETS_BROADCAST_CAP)
 		presets = presets.slice(0, presets.length - 1);
-	return { type: 'envpresets', from: peer?.peer?.id, presets };
+	return { type: 'envpresets', presets };
 }
 
 export function broadcastEnvPresets() {

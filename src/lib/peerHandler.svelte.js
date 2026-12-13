@@ -2720,7 +2720,7 @@ export class PeerConnection {
 		// scene privately it answers `{scene:'', hash:'', private:true}`, so the very first
 		// message of a handshake is where the name stops. Reading `myScene()` here (which is
 		// the SCREEN's answer, name and all) would leak it to every peer that ever connects.
-		conn.send({ type: 'atscene', peerId: this.peer.id, ...mySceneWire(), at: sessionNow() });
+		conn.send({ type: 'atscene', ...mySceneWire(), at: sessionNow() });
 	}
 
 	/**
@@ -2764,27 +2764,27 @@ export class PeerConnection {
 	 */
 	requestFullState(conn, opts = {}) {
 		this.sendMyScene(conn)
-		conn.send({type: 'getobjects', sender: this.peer.id, count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {})})
+		conn.send({type: 'getobjects', count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {})})
 		noteSnapshotAsked(conn.peer)
-		conn.send({type: 'gettriggers', sender: this.peer.id})
+		conn.send({type: 'gettriggers'})
 		// a reply never reverts a data write we make after this ask; `ask` = the id the reply echoes (ggp-reply-mark)
-		conn.send({type: 'getnodes', sender: this.peer.id, ask: noteNodesAsked(conn.peer)})
+		conn.send({type: 'getnodes', ask: noteNodesAsked(conn.peer)})
 		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
-		conn.send({type: 'getannotations', sender: this.peer.id})
-		conn.send({type: 'getjoints', sender: this.peer.id})
-		conn.send({type: 'getanim', sender: this.peer.id})
-		conn.send({type: 'getscenepost', sender: this.peer.id})
-		conn.send({type: 'getscenebake', sender: this.peer.id}) // 98 P1
+		conn.send({type: 'getannotations'})
+		conn.send({type: 'getjoints'})
+		conn.send({type: 'getanim'})
+		conn.send({type: 'getscenepost'})
+		conn.send({type: 'getscenebake'}) // 98 P1
 		// CO1: a REQUEST rather than a push, because a scene that never colocated must
 		// send nothing at all — `sendRoomAnchor` returns early on a null anchor, so the
 		// handshake of a non-colocated session is byte-identical to what it always was.
-		conn.send({type: 'getroomanchor', sender: this.peer.id})
-		conn.send({type: 'getshadergraphs', sender: this.peer.id})
-		conn.send({type: 'gethuds', sender: this.peer.id})
-		conn.send({type: 'gethudvalues', sender: this.peer.id})
-		conn.send({type: 'getseqs', sender: this.peer.id}) // 48 S2
-		conn.send({type: 'gettpchats', sender: this.peer.id}) // 56 C10
-		conn.send({type: 'getunderlays', sender: this.peer.id}) // 60 Q5
+		conn.send({type: 'getroomanchor'})
+		conn.send({type: 'getshadergraphs'})
+		conn.send({type: 'gethuds'})
+		conn.send({type: 'gethudvalues'})
+		conn.send({type: 'getseqs'}) // 48 S2
+		conn.send({type: 'gettpchats'}) // 56 C10
+		conn.send({type: 'getunderlays'}) // 60 Q5
 	}
 
 	// Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).
@@ -2860,7 +2860,7 @@ export class PeerConnection {
 		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, ...(hostsPrivate ? {} : { libraryDigest: myLibraryDigest() }), features: myFeatures({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
 		// 37 R15: the chat so far. Chat is MESH-WIDE (not a room's content), so this goes out
 		// whatever the connect decision / privacy hold below decides about the scene.
-		conn.send({type: 'getchat', sender: this.peer.id})
+		conn.send({type: 'getchat'})
 		// R22 round 33 — NOTHING MOVES UNTIL THE DECISION, INCLUDING WHAT WE ASK FOR.
 		//
 		// When this handshake is the one that will put the connect decision on screen (we
@@ -2940,13 +2940,13 @@ export class PeerConnection {
 		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
 		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
 		if (!holdContent && get(simulating))
-			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id, epoch: simEpoch() })
+			conn.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: simEpoch() })
 		// module state is the one PER-PEER payload in the get* family (each peer
 		// answers with its OWN states — e.g. campreview presence), so it can't be
 		// deduped down to the host like the shared-scene requests above (B5)
-		conn.send({type: 'getmodulestate', sender: this.peer.id})
+		conn.send({type: 'getmodulestate'})
 		// 21-G2: the project manifest (scene histories + asset list) for late joiners
-		conn.send({type: 'getproject', sender: this.peer.id})
+		conn.send({type: 'getproject'})
 		// join them into the voice mesh if our mic is live
 		voicePeerConnected(peerId);
 		// scatter-sync: what we said while this approved joiner's conn was still opening, in
@@ -3924,7 +3924,7 @@ export class PeerConnection {
 			const agent = typeof mark?.agent === 'string' && mark.agent ? mark.agent.slice(0, 64) : undefined;
 			addMessage({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
 			// on the wire a chat line is `chat` (`info` stays `info`)
-			this.broadcast({message: message, type: type === 'sent' ? 'chat' : type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
+			this.broadcast({message: message, type: type === 'sent' ? 'chat' : type, id, at, ...(agent ? { agent } : {})});
 		}
 	}
 
@@ -4250,7 +4250,7 @@ function pushWorldState(peerId) {
 	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
 	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
 	if (get(simulating) && peer.peer?.id)
-		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, epoch: simEpoch() });
+		conn.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: simEpoch() });
 }
 registerWorldStatePush(pushWorldState);
 // 2.0 TEMP-19: a game module that loads after the handshake (a game opened while peers are in) is announced again, in

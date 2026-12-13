@@ -866,7 +866,7 @@
 			
 			$globalCamera.updateProjectionMatrix()
 			//send to peers that you are spectating
-			$peers.send({ type: 'spectator', peerId: $peers.peer.id, watching: user });
+			$peers.send({ type: 'spectator', watching: user });
 
 		}
 	 }

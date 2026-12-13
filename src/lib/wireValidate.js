@@ -557,7 +557,7 @@ export const VALIDATORS = {
 				isFiniteArray(d.q, 4) &&
 				(d.fov === undefined || (typeof d.fov === 'number' && Number.isFinite(d.fov))) &&
 				(d.roll === undefined || (typeof d.roll === 'number' && Number.isFinite(d.roll))))),
-	lookstate: (d) => typeof d.peerId === 'string' && (d.overrides === undefined || typeof d.overrides === 'object'),
+	lookstate: (d) => optStr(d.peerId, PEER_ID_MAX) && (d.overrides === undefined || typeof d.overrides === 'object'),
 	simulate: (d) => typeof d.running === 'boolean' || typeof d.paused === 'boolean',
 	// 78 F25: a spectator's frame time, and the initiator handing the world over
 	simvote: (d) => typeof d.frameMs === 'number' && Number.isFinite(d.frameMs) && d.frameMs > 0,
@@ -620,14 +620,14 @@ export const VALIDATORS = {
 	assetfile: (d) => typeof d.hash === 'string',
 	manifest: (d) => !!d.manifest && typeof d.manifest === 'object',
 	// 37 R5: a person's material-preset library; every entry is re-normalised on arrival
-	matpresets: (d) => typeof d.from === 'string' && isArray(d.presets) && d.presets.length <= 200,
+	matpresets: (d) => optStr(d.from, PEER_ID_MAX) && isArray(d.presets) && d.presets.length <= 200,
 	// 48 F2: a pull of one referenced preset, and one part of the answer (re-checked by hash on reassembly)
 	getmatpreset: (d) => typeof d.ref === 'string' && d.ref.length <= 32,
-	matpresetpart: (d) => typeof d.from === 'string' && typeof d.ref === 'string' && Number.isInteger(d.i) && Number.isInteger(d.n) && d.n >= 1 && d.n <= 256 && d.i >= 0 && d.i < d.n && typeof d.data === 'string' && d.data.length <= 300_000,
+	matpresetpart: (d) => optStr(d.from, PEER_ID_MAX) && typeof d.ref === 'string' && Number.isInteger(d.i) && Number.isInteger(d.n) && d.n >= 1 && d.n <= 256 && d.i >= 0 && d.i < d.n && typeof d.data === 'string' && d.data.length <= 300_000,
 	environment: (d) => !!d && typeof d === 'object',
 	// 98 P1: the scene's bake record (null = cleared) on a latest-wins stamp; the record itself is normalized by sceneBake
 	scenebake: (d) => Number.isFinite(Number(d.changedAt)) && (d.record === null || (!!d.record && typeof d.record === 'object' && !Array.isArray(d.record))),
-	atscene: (d) => typeof d.peerId === 'string',
+	atscene: (d) => optStr(d.peerId, PEER_ID_MAX),
 	// 55 A6: the agent mesh relay (agent/hostRelay.js) — the host re-checks everything that matters
 	meshgenask: () => true,
 	meshgenstate: (d) => typeof d.ready === 'boolean',
@@ -682,8 +682,8 @@ export const VALIDATORS = {
 	annotations: (d) => isArray(d.annotations),
 	joints: (d) => isArray(d.joints),
 	triggers: (d) => !!d.triggers && typeof d.triggers === 'object',
-	peervars: (d) => typeof d.peerId === 'string',
-	playmode: (d) => typeof d.peerId === 'string',
+	peervars: (d) => optStr(d.peerId, PEER_ID_MAX),
+	playmode: (d) => optStr(d.peerId, PEER_ID_MAX),
 	// 77 C3: live subtitles — a consent row, or one caption line (≤ 300 chars are shown)
 	livecap: (d) => d.op === 'state' || (d.op === 'line' && typeof d.speaker === 'string' && d.speaker.length <= 64 && typeof d.text === 'string' && d.text.length <= 2000),
 	// 33 P2: a functional pack item was triggered (a door opened). The state is evaluated
@@ -814,7 +814,7 @@ export const VALIDATORS = {
 		}
 	},
 	camera: (d) =>
-		typeof d.peerId === 'string' &&
+		optStr(d.peerId, PEER_ID_MAX) &&
 		isVec3(d.position) &&
 		isFiniteArray(d.rotation, 3) &&
 		(d.feet === undefined || Number.isFinite(d.feet)) &&

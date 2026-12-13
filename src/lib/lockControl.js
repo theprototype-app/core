@@ -35,7 +35,7 @@ export function requestControl(uuid) {
 	if (!peer) return;
 	pendingRequest = uuid;
 	controlAsked.set(uuid);
-	peer.send({ type: 'lockrequest', uuid: uuid, from: peer.peer.id, name: nameOf(peer.peer.id) });
+	peer.send({ type: 'lockrequest', uuid: uuid, name: nameOf(peer.peer.id) });
 	showToast('Asked to take control…');
 }
 
@@ -112,7 +112,7 @@ export function releaseLock(uuid) {
 	}
 	lockedObjects.update((locks) => locks.filter((l) => !(l[0] === peer.peer.id && l[1] === uuid)));
 	dropMyLocks([uuid]);
-	peer.send({ type: 'unlock', peerId: peer.peer.id, uuid: uuid });
+	peer.send({ type: 'unlock', uuid: uuid });
 }
 
 /** 113-consent row 6: send this tab's whole lock set (an agent took some) */
@@ -137,7 +137,7 @@ export function releaseAgentLocks(uuids, by) {
 	const peer = get(peers);
 	const drop = freed.filter((u) => !keep.has(u) && get(myLocks).has(u));
 	dropMyLocks(drop);
-	if (peer?.peer?.id) for (const uuid of drop) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+	if (peer?.peer?.id) for (const uuid of drop) peer.send({ type: 'unlock', uuid });
 	return freed;
 }
 
@@ -237,7 +237,7 @@ function announceLostClaims(lost, selection) {
 	if (!self) return;
 	for (const uuid of lostClaimsToAnnounce(lost, selection)) {
 		lockedObjects.update((locks) => (locks.some((l) => l[0] === self && l[1] === uuid) ? locks.filter((l) => !(l[0] === self && l[1] === uuid)) : locks));
-		peer.send({ type: 'unlock', peerId: self, uuid });
+		peer.send({ type: 'unlock', uuid });
 	}
 }
 
@@ -499,7 +499,7 @@ export function releaseEditLock(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
 	dropMyLocks([uuid]);
-	if (peer?.peer?.id) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+	if (peer?.peer?.id) peer.send({ type: 'unlock', uuid });
 }
 
 /**

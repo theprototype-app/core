@@ -118,7 +118,6 @@ function broadcast(where) {
 	if (!peer?.peer?.id) return;
 	peer.send({
 		type: 'atscene',
-		peerId: peer.peer.id,
 		// R22 round 35: `mySceneWire` is the ONE builder — spread it rather than picking
 		// fields off it, so the `private` flag cannot be dropped by this hand-list (the
 		// `scenePostState` lesson: a field that hand-lists what it sends drops the next one)

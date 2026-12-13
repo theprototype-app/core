@@ -416,7 +416,7 @@ export function applyNodeSync(data) {
 	if (!conn?.open) return;
 	lastResyncRequest = now;
 	console.log('Node graph differs from ' + data.peerId + ' -- requesting a snapshot');
-	conn.send({ type: 'getnodes', sender: peer.peer.id, ask: noteNodesAsked(data.peerId) });
+	conn.send({ type: 'getnodes', ask: noteNodesAsked(data.peerId) });
 }
 
 /** @type {any} */
@@ -432,7 +432,7 @@ export function startNodeSync() {
 		const count = graphTotals();
 		if (count === 0) return;
 		const lib = myLibraryDigest(); // LIB-01: additive, absent when the scene has no library node
-		peer.send({ type: 'nodesync', peerId: peer.peer.id, hash: graphHash(), count: count, ...(lib ? { lib } : {}) });
+		peer.send({ type: 'nodesync', hash: graphHash(), count: count, ...(lib ? { lib } : {}) });
 	}, 10000);
 }
 
@@ -529,7 +529,7 @@ export function healLibraryFrom(peerId) {
 	const now = Date.now();
 	if (!conn?.open || now - lastLibraryPull < 10000) return false;
 	lastLibraryPull = now;
-	conn.send({ type: 'getnodes', sender: peer.peer.id, ask: noteNodesAsked(peerId) });
+	conn.send({ type: 'getnodes', ask: noteNodesAsked(peerId) });
 	return true;
 }
 

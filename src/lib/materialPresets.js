@@ -471,7 +471,7 @@ export function materialPresetsState() {
 	const peer = get(peers);
 	const plan = planBroadcast(get(materialPresets).map((p) => wirePayload(p.payload)), { stringify: stringifyPreset, keyOf: keyOfPreset });
 	outgoing = plan.json;
-	return { type: 'matpresets', from: peer?.peer?.id, presets: plan.presets };
+	return { type: 'matpresets', presets: plan.presets };
 }
 
 export function broadcastMaterialPresets() {
@@ -542,15 +542,13 @@ export async function answerMaterialPresetRequest(data, peerId) {
 	if (!outgoing.has(ref)) materialPresetsState(); // a save since the last plan: re-plan before refusing
 	const json = outgoing.get(ref);
 	if (!json) return;
-	/** @type {any} */
-	const me = get(peers)?.peer?.id;
 	const parts = splitParts(json);
 	for (let i = 0; i < parts.length; i++) {
 		/** @type {any} */
 		const conn = get(peers)?.connections?.[peerId];
 		if (!conn?.open) return;
 		await pace(conn);
-		conn.send({ type: 'matpresetpart', from: me, ref, i, n: parts.length, data: parts[i] });
+		conn.send({ type: 'matpresetpart', ref, i, n: parts.length, data: parts[i] });
 	}
 }
 

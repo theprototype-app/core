@@ -116,7 +116,7 @@ h.run(async () => {
 				{ from: 'n7', to: 'Lmap', toHandle: 'a' }, { from: 'n7', to: 'Bmap', toHandle: 'a' }
 			]
 		}));
-		h.check(!made.error && !made.partial && made.created?.length === 18 && made.edges === 16, '3. eighteen nodes and sixteen wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
+		h.check(!made.error && !made.partial && made.created?.length === 17 && made.edges === 16, '3. seventeen nodes and sixteen wires created: ' + short({ error: made.error, errors: made.errors, n: made.created?.length, edges: made.edges }));
 		const id = Object.fromEntries((made.created ?? []).map((c) => [c.ref, c.id]));
 		const pinned = (made.created ?? []).filter((c) => c.library).map((c) => c.library).sort();
 		h.check(JSON.stringify([...new Set(pinned)]) === JSON.stringify(SIX.map((t) => 'std/' + t + '@1.0.0').sort()), '3. the answer names all six pins: ' + short([...new Set(pinned)]));

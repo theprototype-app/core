@@ -277,16 +277,16 @@ h.run(async () => {
 					id: 'hitfeed',
 					name: 'Hit feed test',
 					version: '1.0.0',
-					description: 'proves api.onHit / api.hitLog',
+					description: 'proves api.onHit',
 					sdk: 2, register(api) {
 						window.__feed.api = api;
 						window.__feed.off = api.onHit((hit) => window.__feed.hits.push(hit));
 					}
 				}
 			]);
-			return typeof window.__feed.api.onHit === 'function' && typeof window.__feed.api.hitLog === 'function';
+			return typeof window.__feed.api.onHit === 'function';
 		});
-	h.check((await installFeed(A)) && (await installFeed(B)), '4.1 api.onHit and api.hitLog exist');
+	h.check((await installFeed(A)) && (await installFeed(B)), '4.1 api.onHit exists');
 	await park(A.page, ball);
 	await settle(A.page, 300);
 	const s4 = await sweep(A.page, 'p', { speed: 3 });
@@ -298,8 +298,6 @@ h.run(async () => {
 	h.check(fb && fb.uuid === ball && fb.local === false && fb.by === A.id && fb.at === fa.at, '4.5 B\'s payload: local:false, by = A, the SAME `at` (' + fb?.at + ')');
 	const stampA = await trig(A.page, 'hitAny');
 	h.check(!!stampA && Math.abs(stampA.lastT - ((fa.at % 86400000) / 1000)) < 1e-6, '4.6 the node\'s stamp is that `at` folded the way the tick clock folds Date.now: the module and the graph saw ONE hit');
-	const logA = await A.page.evaluate((uuid) => window.__feed.api.hitLog(), ball);
-	h.check(logA.last[ball]?.by === A.id && logA.recent.length >= 3, '4.7 api.hitLog(): last-per-body names A, the ring holds the session\'s hits (' + logA.recent.length + ')');
 	await A.page.evaluate(() => window.__feed.off());
 	await park(A.page, ball);
 	await settle(A.page, 300);

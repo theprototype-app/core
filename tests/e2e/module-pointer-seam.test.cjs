@@ -1,13 +1,12 @@
-// 37-slipped (roadmap 36 B4 remainder, modules DEVX #29 / #31 / #11): the module seams.
-//   1. api.registerPointerHandler: in Interact a REAL mouse press-drag-release reaches
-//      down/move/up, the hit names the box under the press, and a claimed drag does NOT orbit
-//      the camera — the counterfactual (the same drag, handler not claiming) DOES orbit
+// The pointer seam (core modulePointer.js; the vector tools ride it).
+// 2.0 removed the module api members for it (registerPointerHandler, onClickMiss, onPlayMode,
+// inGame: no module called them), so this drives the core registry through the test hooks.
+//   1. in Interact a REAL mouse press-drag-release reaches down/move/up, the hit names the
+//      box under the press, and a claimed drag does NOT orbit the camera; the counterfactual
+//      (the same drag, handler not claiming) DOES orbit
 //   2. in Play the press reaches the handler with mode 'play' (no carry, no tap)
-//   3. api.onClickMiss: an Edit click on empty space reaches it
-//   4. api.onPlayMode fires true entering Play and false leaving; api.inGame agrees
-//   5. api.camera() is the camera the user looks through
-//   6. unloading the module removes all of it: the drag orbits again, a miss counts nothing
-// The REAL api path: moduleSDK.initModules with an inline module (the sdk-game-seams precedent).
+//   5. api.camera() (still on the module api) is the camera the user looks through
+//   6. the disposer removes the handler: the drag orbits again
 const h = require('./helpers.cjs');
 
 const camPos = (page) =>
@@ -17,29 +16,6 @@ const camPos = (page) =>
 		return c.position.toArray();
 	});
 const moved = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-/** a canvas pixel whose ray hits NOTHING in the scene (the camera moves during the suite, so
- * look for it at the moment it is needed) @returns {Promise<{x: number, y: number} | null>} */
-const emptyPixel = (page) =>
-	page.evaluate(() => {
-		const s = window.__tp?.test.v1;
-		let cam, group, renderer;
-		s.globalCamera.subscribe((v) => (cam = v))();
-		s.objectsGroup.subscribe((v) => (group = v))();
-		s.globalRenderer.subscribe((v) => (renderer = v))();
-		const rect = renderer.domElement.getBoundingClientRect();
-		const ray = new s.THREE.Raycaster();
-		for (const ny of [0.8, 0.6, 0.4, -0.8, -0.6]) {
-			for (const nx of [-0.6, -0.3, 0, 0.3, 0.6]) {
-				ray.setFromCamera(new s.THREE.Vector2(nx, ny), cam);
-				if (ray.intersectObject(group, true).some((h) => h.object.visible)) continue;
-				const x = rect.left + ((nx + 1) / 2) * rect.width;
-				const y = rect.top + ((1 - ny) / 2) * rect.height;
-				if (document.elementFromPoint(x, y) !== renderer.domElement) continue;
-				return { x, y };
-			}
-		}
-		return null;
-	});
 const seam = (page) => page.evaluate(() => ({ ...window.__ptr, api: undefined }));
 
 h.run(async () => {
@@ -61,35 +37,33 @@ h.run(async () => {
 		return box.uuid;
 	});
 	await page.evaluate(async () => {
-		window.__ptr = { downs: [], moves: 0, ups: 0, claim: true, misses: 0, play: [] };
+		window.__ptr = { downs: [], moves: 0, ups: 0, claim: true };
+		window.__ptrOff = window.__tp.test.v1.modulePointer.registerModulePointer(
+			{
+				down: (hit, ctx) => {
+					window.__ptr.downs.push({ uuid: hit?.uuid ?? null, mode: ctx.mode, ray: !!ctx.ray?.ray });
+					return window.__ptr.claim;
+				},
+				move: () => window.__ptr.moves++,
+				up: () => window.__ptr.ups++
+			},
+			{ modes: ['interact', 'play'] }
+		);
 		await window.__tp.test.v1.moduleSDK.initModules([
 			{
 				id: 'ptrseam',
 				name: 'Pointer seam test',
 				version: '1.0.0',
-				description: 'proves the 37 seams',
-				sdk: 2, register(api) {
+				description: 'holds the api for the camera row',
+				sdk: 2,
+				register(api) {
 					window.__ptr.api = api;
-					api.registerPointerHandler(
-						{
-							down: (hit, ctx) => {
-								window.__ptr.downs.push({ uuid: hit?.uuid ?? null, mode: ctx.mode, ray: !!ctx.ray?.ray });
-								return window.__ptr.claim;
-							},
-							move: () => window.__ptr.moves++,
-							up: () => window.__ptr.ups++
-						},
-						{ modes: ['interact', 'play'] }
-					);
-					api.onClickMiss(() => window.__ptr.misses++);
-					api.onPlayMode((p) => window.__ptr.play.push(p));
 				}
 			}
 		]);
 	});
 	await page.waitForTimeout(400);
 	let st = await seam(page);
-	h.check(st.play.length === 1 && st.play[0] === false, `onPlayMode answers at once: not playing (${st.play})`);
 
 	console.log('\n=== 1. Interact: a claimed press-drag-release ===');
 	await page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
@@ -119,24 +93,13 @@ h.run(async () => {
 	h.check(freeOrbit > 0.2, `COUNTERFACTUAL: the same drag unclaimed orbits the camera (moved ${freeOrbit.toFixed(2)})`);
 	h.check(st.moves === movesBefore && st.ups === 1, `...and an unclaimed gesture sends no move/up (moves ${movesBefore} -> ${st.moves}, ups ${st.ups})`);
 
-	console.log('\n=== 3. onClickMiss: an Edit click on nothing ===');
-	await page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('edit'));
-	await page.waitForTimeout(300);
-	const sky = await emptyPixel(page);
-	h.check(!!sky, `premise: a canvas pixel that hits nothing (${JSON.stringify(sky)})`);
-	const misses0 = (await seam(page)).misses;
-	await page.mouse.click(sky.x, sky.y);
-	await page.waitForTimeout(400);
-	h.check((await seam(page)).misses === misses0 + 1, `a click on empty space reached onClickMiss (${misses0} -> ${(await seam(page)).misses})`);
-
 	console.log('\n=== 5. camera() ===');
 	h.check(await page.evaluate(() => { let c; window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))(); return window.__ptr.api.camera() === c; }), 'api.camera() is the camera the user looks through');
 
-	console.log('\n=== 2 + 4. Play: onPlayMode, inGame, and the press ===');
+	console.log('\n=== 2. Play: the press ===');
 	await page.evaluate(() => (window.__ptr.claim = true));
 	await page.locator('#play-button').click();
-	await h.eventually(() => seam(page).then((s) => s.play), (p) => p[p.length - 1] === true, 'entering Play: onPlayMode(true)', 6000);
-	h.check(await page.evaluate(() => window.__ptr.api.inGame()), 'api.inGame() reads true in Play');
+	await h.eventually(() => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))())), (v) => v === true, 'premise: Play is entered', 6000);
 	const downs0 = (await seam(page)).downs.length;
 	await page.evaluate(() => {
 		const c = document.querySelector('canvas');
@@ -151,21 +114,15 @@ h.run(async () => {
 	h.check(st.downs.length === downs0 + 1 && st.downs[st.downs.length - 1].mode === 'play', `a Play press reaches the handler with mode 'play' (${JSON.stringify(st.downs[st.downs.length - 1])})`);
 	h.check(await page.evaluate(() => window.__tp.test.v1.playInteract.playInteractDebug?.().lastUp ?? 'module') === 'module', 'the claimed Play release is the module\'s (no tap, no carry)');
 	await h.leavePlay(A);
-	await h.eventually(() => seam(page).then((s) => s.play), (p) => p[p.length - 1] === false, 'leaving Play: onPlayMode(false)', 6000);
+	await h.eventually(() => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))())), (v) => v === false, 'premise: Play is left', 6000);
 
-	console.log('\n=== 6. unloading the module takes it all down ===');
-	await page.evaluate(() => window.__tp.test.v1.moduleSDK.deactivateModule('ptrseam'));
+	console.log('\n=== 6. the disposer takes the handler down ===');
+	await page.evaluate(() => window.__ptrOff());
 	await page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
 	await page.waitForTimeout(300);
 	const d0 = (await seam(page)).downs.length;
 	const after = await drag(onBox.x, onBox.y);
 	h.check((await seam(page)).downs.length === d0 && after > 0.2, `no handler hears the press and the drag orbits again (moved ${after.toFixed(2)})`);
-	await page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('edit'));
-	const m0 = (await seam(page)).misses;
-	const sky2 = (await emptyPixel(page)) ?? sky;
-	await page.mouse.click(sky2.x, sky2.y);
-	await page.waitForTimeout(300);
-	h.check((await seam(page)).misses === m0, 'onClickMiss is gone');
 	const seamDbg = await page.evaluate(() => window.__tp.test.v1.modulePointer?.modulePointerDebug?.() ?? null);
 	if (seamDbg) h.check(seamDbg.handlers === 0, `the pointer registry is empty (${JSON.stringify(seamDbg)})`);
 	await h.finish(browser);

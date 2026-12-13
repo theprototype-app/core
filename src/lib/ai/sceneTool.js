@@ -75,6 +75,57 @@ function switchRefusal() {
 	return null;
 }
 
+/** one save at a time, at most one every few seconds, whoever calls @type {number} */
+let lastAiSaveAt = 0;
+const SAVE_GAP_MS = 5000;
+
+/**
+ * 56 C12, 2.0 AGEN-14 (was the tool save_scene): save the scene on screen, on this machine when it hosts (or is alone),
+ * else on the host through the session volume. A person tool skips agentCore's role check, so a viewer is refused
+ * here; a guest's request is checked again by the host.
+ * @param {any} args @param {string} by the fixed name a toast shows
+ */
+async function saveAction(args, by) {
+	if (isViewer()) return fail('View-only: the host gave view access here, so the scene cannot be saved from this tab. Ask the host for edit access (Users, then role)', { refused: true, role: 'viewer' });
+	const now = Date.now();
+	if (now - lastAiSaveAt < SAVE_GAP_MS) return fail('a save just ran: wait a few seconds before saving again');
+	lastAiSaveAt = now;
+	// the gap counts from the END of a save: a big scene's own save can take longer than the gap
+	const hold = setInterval(() => (lastAiSaveAt = Date.now()), 1000);
+	try {
+		const r = await runSave(args, by);
+		// 63-publish: the publish check rides a successful save as data (the same rows as the Publish
+		// tab), so an agent can tell the person what a visitor would hit; it never publishes itself
+		if (r?.saved) {
+			try {
+				const { publishCheckData } = await import('../export/publishCheckData.js');
+				return { ...r, publishCheck: await publishCheckData() };
+			} catch {
+				/* a check that cannot run leaves the save's answer as it was */
+			}
+		}
+		return r;
+	} finally {
+		clearInterval(hold);
+		lastAiSaveAt = Date.now();
+	}
+}
+
+/** @param {any} args @param {string} by @returns {Promise<any>} */
+async function runSave(args, by) {
+	const host = get(sessionHost);
+	if (!host) {
+		const { saveSceneOnHost } = await import('../hostSave');
+		const r = await saveSceneOnHost({ name: args?.name, folder: args?.folder }, { by, agent: true });
+		return r.ok ? { saved: true, name: r.name, file: r.file, onHost: false } : { error: r.error ?? 'the save failed' };
+	}
+	const { saveOnHost, sessionVolumes } = await import('../sessionVolumes');
+	const volume = /** @type {any[]} */ (get(sessionVolumes) ?? []).find((v) => v.peerId === host);
+	if (!volume) return { error: 'the host does not offer saving on it yet: the session is still connecting, or the host runs an older app' };
+	const r = await saveOnHost(volume.id, { quiet: true });
+	return r.ok ? { saved: true, name: r.name, onHost: true } : { error: r.error ?? 'the save failed on the host' };
+}
+
 /** 104-int: a recording, Film on the phone or a sequence shot would be cut by a scene switch */
 async function viewBusy() {
 	const { busyCamera } = await import('./showTool.js');
@@ -242,7 +293,7 @@ const VERSIONS_SHOWN = 30;
 async function versionScene(args) {
 	const now = await current();
 	const asked = String(args.name ?? '').trim().replace(/\.tpscene$/i, '');
-	if (!asked) return now.name && !now.looseFile ? { name: String(now.name), open: true } : { error: 'the scene on screen is not a saved project scene yet (save_scene {name} saves it): or name a scene from scene {action: "list"}' };
+	if (!asked) return now.name && !now.looseFile ? { name: String(now.name), open: true } : { error: 'the scene on screen is not a saved project scene yet (scene {action: "save", name} saves it): or name a scene from scene {action: "list"}' };
 	const t = await resolveTarget({ name: asked });
 	if ('error' in t) return t;
 	return { name: t.name, open: !!t.open };
@@ -305,7 +356,7 @@ async function labelAction(args, by) {
 		if (!label) return fail('label: the name for the new version (or version: an id to name an existing one)');
 		const now = await current();
 		if (args.name && String(args.name).trim().toLowerCase() !== String(now.name ?? '').toLowerCase()) return fail('a new version is a save of the scene on screen: open "' + args.name + '" first (scene {action: "open"}), or name an existing version with version');
-		if (!now.name || now.looseFile) return fail('the scene on screen is not a saved project scene yet: save_scene {name} saves it first');
+		if (!now.name || now.looseFile) return fail('the scene on screen is not a saved project scene yet: scene {action: "save", name} saves it first');
 		const { saveSceneVersion } = await import('../levels');
 		const item = /** @type {any} */ (await saveSceneVersion(String(now.name), label));
 		if (!item) return fail('the save did not go through (the scene on screen is as it was)');
@@ -355,7 +406,7 @@ async function restoreAction(args, by, owner) {
 	if (v.kind === 'saved') {
 		if (v.current && v.open && !now.unsaved) return { restored: false, note: 'That is the version open now, with no changes since.' };
 		// a saved-version restore keeps the scene on screen as a version first, which needs it to be a named project scene
-		if (now.unsaved && (!now.name || now.looseFile || now.private)) return fail('the scene on screen has unsaved changes a restore would not keep: save it first (save_scene), or ask the person', { refused: true });
+		if (now.unsaved && (!now.name || now.looseFile || now.private)) return fail('the scene on screen has unsaved changes a restore would not keep: save it first (scene {action: "save"}), or ask the person', { refused: true });
 	}
 	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
@@ -693,7 +744,8 @@ export async function sceneTool(args, ctx = {}) {
 	if (action === 'restore') return restoreAction(a, by, ctx.owner);
 	if (action === 'rename') return renameAction(a, by);
 	if (action === 'duplicate') return duplicateAction(a, by);
-	return fail('action: list, templates, open, new, versions, label, pin, restore, rename or duplicate');
+	if (action === 'save') return saveAction(a, by);
+	return fail('action: list, templates, open, new, save, versions, label, pin, restore, rename or duplicate');
 }
 
 /** unit / e2e */

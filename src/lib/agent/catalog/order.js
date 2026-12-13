@@ -117,7 +117,6 @@ export default [
 	'list_panels',
 	'accept_offer',
 	'what_can_you_do',
-	'save_scene',
 	'files',
 	'show',
 	'scene',

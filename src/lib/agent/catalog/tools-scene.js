@@ -688,20 +688,5 @@ export default [
 			},
 			required: ['action']
 		}
-	},
-	{
-		name: 'save_scene',
-		title: 'Save the scene',
-		marks: { destructive: false },
-		description: 'Save the open scene as a new version in the person\'s Library, the same save as Ctrl+S; Version history can restore older ones. In someone else\'s session it saves on the host. Viewers cannot save, and a private scene cannot be saved this way.',
-		standalone: true,
-		basic: true,
-		parameters: {
-			type: 'object',
-			properties: {
-				name: { type: 'string', description: 'scene name; omit to keep the open scene\'s name. Ignored when saving on a host.' },
-				folder: { type: 'string', description: 'Library folder name or id; omit for the Library root. Ignored when saving on a host.' }
-			}
-		}
 	}
 ];

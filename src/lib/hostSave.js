@@ -2,7 +2,7 @@
 //
 // A guest's edits live in the session's scene, which is the HOST's scene: saving it from the guest's
 // own page would land the file in the guest's library (or, for an agent, in a headless browser nobody
-// can reach). So "Save on host" (the session volume, C13) and the agent's `save_scene` (C12) both
+// can reach). So "Save on host" (the session volume, C13) and the agent's `scene {action: "save"}` (C12) both
 // ask the host, and the host runs THIS function: a deliberate save of the open scene into the host's
 // Explorer (`saveSceneAsLevel` — the same versioned save Ctrl+S makes, so Version history restores
 // it). Editors only; a viewer is refused here, on the host, whatever the asker's UI showed.

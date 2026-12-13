@@ -6,7 +6,7 @@
 //   9. a script's pose restarts from the base: the warning, the documented form. 10. a Spin stays inside a turn; list_scene
 //   and update_objects work on the authored pose.
 //   7. a particle node in world space on a turned object: world axes, and pixels that go up. 8. script reach + warnings.
-//   s. save_scene saves the open scene.
+//   s. scene {action: "save"} saves the open scene (2.0 AGEN-14: was the tool save_scene).
 // Run: APP_URL='https://theprototype.app:5491/' npm run e2e -- connector-fixes
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -51,7 +51,7 @@ h.run(async () => {
 
 	// ---- 1 + 2 ------------------------------------------------------------------------------------------------
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('what_can_you_do') && hello.tools.includes('save_scene'), `the tab advertises what_can_you_do and save_scene (${hello?.tools?.length} tools)`);
+	h.check(hello?.tools?.includes('what_can_you_do') && hello.tools.includes('scene') && !hello.tools.includes('save_scene'), `the tab advertises what_can_you_do and scene, and no save_scene (${hello?.tools?.length} tools)`);
 	h.check(!hello?.tools?.includes('import_model') && !hello?.tools?.includes('import_file'), 'the tab does not advertise the import tools');
 	const help = await call('what_can_you_do', {}, 'read');
 	h.check(help?.type === 'result' && /build/.test(help.result?.say ?? ''), `what_can_you_do answers in a real tab (${JSON.stringify(help).slice(0, 220)})`);
@@ -122,25 +122,25 @@ h.run(async () => {
 	h.check(st1?.lastJoinResult?.state === 'failed' && st1.lastJoinResult.session === 'ZZZ99', `status.lastJoinResult says so (${JSON.stringify(st1?.lastJoinResult)})`);
 	h.check(st1?.joined === true && st1?.waiting === false, `the tab is back in its own session, not waiting (${st1?.joined}, ${st1?.waiting})`);
 
-	// ---- s: save_scene ----------------------------------------------------------------------------------------
+	// ---- s: scene save ----------------------------------------------------------------------------------------
 	const toSave = await mk('SaveMe', 'Box', [0, 1, 6]);
 	h.check(!!toSave, 'something to save');
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'x', myRole: 'viewer', amAdmin: false, order: [], roleOf: () => 'viewer', setRole() {}, synced: () => true }));
-	const asViewer = await call('save_scene', { name: 'connector-fixes-viewer' });
+	const asViewer = await call('scene', { action: 'save', name: 'connector-fixes-viewer' });
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
 	h.check(asViewer?.type === 'error' && asViewer.error?.code === 'refused' && /View-only/i.test(asViewer.error.message ?? ''), `a viewer's save is refused with the reason (${JSON.stringify(asViewer).slice(0, 160)})`);
-	const saved = await call('save_scene', { name: 'connector-fixes-save' });
-	h.check(saved?.type === 'result' && saved.result?.saved === true && saved.result?.name === 'connector-fixes-save', `save_scene saves (${JSON.stringify(saved).slice(0, 200)})`);
-	const again = await call('save_scene', {});
+	const saved = await call('scene', { action: 'save', name: 'connector-fixes-save' });
+	h.check(saved?.type === 'result' && saved.result?.saved === true && saved.result?.name === 'connector-fixes-save', `scene save saves (${JSON.stringify(saved).slice(0, 200)})`);
+	const again = await call('scene', { action: 'save' });
 	h.check(again?.type === 'error' && /wait a few seconds/.test(again.error?.message ?? ''), `saves are paced (${JSON.stringify(again).slice(0, 160)})`);
-	const lookOnly = await call('save_scene', {}, 'read');
+	const lookOnly = await call('scene', { action: 'save' }, 'read');
 	h.check(lookOnly?.type === 'error' && lookOnly.error?.code === 'refused', 'a look-only grant cannot save');
 	// an AI's save may not write over another scene: its newest version would become this one, for everyone
 	await wait(5500);
-	const second = await call('save_scene', { name: 'connector-fixes-other' });
+	const second = await call('scene', { action: 'save', name: 'connector-fixes-other' });
 	h.check(second?.result?.saved === true, 'a new name saves');
 	await wait(5500);
-	const over = await call('save_scene', { name: 'Connector-Fixes-Save' });
+	const over = await call('scene', { action: 'save', name: 'Connector-Fixes-Save' });
 	h.check(over?.type === 'error' && /different scene is already called/.test(over.error?.message ?? ''), `a save cannot take another scene's name (${JSON.stringify(over).slice(0, 160)})`);
 	await del([toSave]);
 

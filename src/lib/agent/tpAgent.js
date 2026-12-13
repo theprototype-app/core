@@ -8,7 +8,7 @@
 
 import { loadBehaviours, behavioursLoading } from '../behaviours/load.js'; // 102-boot-diet (a leaf)
 import { get } from 'svelte/store';
-import { createAgentCore, missingModulesFrom, viewerRefusal } from './agentCore.js';
+import { createAgentCore, missingModulesFrom } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
 import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
 import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
@@ -332,67 +332,21 @@ function startHostWatch(core) {
 	setInterval(settle, 2000);
 }
 
-/** C12: the schema of save_scene (an agent-only tool: the assistant in the app has its own Save) */
-const SAVE_SCENE_SCHEMA = {
+/** 2.0 AGEN-14: an agent page has ONE action of the person's `scene` tool, the save (the rest opens and lists the
+ * Library of a person at a tab, which a headless page has not). Listed with its own short schema. */
+const AGENT_PAGE_SCENE_SCHEMA = {
 	description:
-		'Save the open scene as a new version in the person\'s Library, the same save as Ctrl+S; Version history can restore older ones. In someone else\'s session it saves on the host. Viewers cannot save, and a private scene cannot be saved this way.',
+		'Save the open scene as a new version in the Library, the same save as Ctrl+S: scene {action: "save"}. In someone else\'s session it saves on the host. Viewers cannot save, and a private scene cannot be saved this way. An agent page has no other scene action: listing and opening scenes needs the person\'s own tab.',
 	parameters: {
 		type: 'object',
 		properties: {
+			action: { type: 'string', enum: ['save'], description: 'what to do' },
 			name: { type: 'string', description: 'scene name; omit to keep the open scene\'s name. Ignored when saving on a host.' },
 			folder: { type: 'string', description: 'Library folder name or id; omit for the Library root. Ignored when saving on a host.' }
-		}
+		},
+		required: ['action']
 	}
 };
-/** one save at a time, at most one every few seconds, whoever calls @type {number} */
-let lastAgentSaveAt = 0;
-const SAVE_SCENE_GAP_MS = 5000;
-
-/**
- * save_scene: on this machine when it hosts (or is alone), else on the host through the session volume. Extra tools
- * skip agentCore's role check, so a viewer is refused here; a guest's request is checked again by the host.
- * @param {any} args @param {string|null} role @param {string} by the fixed name a toast shows
- */
-async function saveSceneTool(args, role, by) {
-	if (role === 'viewer') return { error: viewerRefusal(myPeerId()), refused: true, role: 'viewer' };
-	const now = Date.now();
-	if (now - lastAgentSaveAt < SAVE_SCENE_GAP_MS) return { error: 'a save just ran: wait a few seconds before saving again' };
-	lastAgentSaveAt = now;
-	// the gap counts from the END of a save: a big scene's own save can take longer than the gap
-	const hold = setInterval(() => (lastAgentSaveAt = Date.now()), 1000);
-	try {
-		const r = await runSaveScene(args, by);
-		// 63-publish: the publish check rides a successful save as data (the same rows as the Publish
-		// tab), so an agent can tell the person what a visitor would hit; it never publishes itself
-		if (r?.saved) {
-			try {
-				const { publishCheckData } = await import('../export/publishCheckData.js');
-				return { ...r, publishCheck: await publishCheckData() };
-			} catch {
-				/* a check that cannot run leaves the save's answer as it was */
-			}
-		}
-		return r;
-	} finally {
-		clearInterval(hold);
-		lastAgentSaveAt = Date.now();
-	}
-}
-
-/** @param {any} args @param {string} by */
-async function runSaveScene(args, by) {
-	const host = get(sessionHost);
-	if (!host) {
-		const { saveSceneOnHost } = await import('../hostSave');
-		const r = await saveSceneOnHost({ name: args?.name, folder: args?.folder }, { by, agent: true });
-		return r.ok ? { saved: true, name: r.name, file: r.file, onHost: false } : { error: r.error ?? 'the save failed' };
-	}
-	const { saveOnHost, sessionVolumes } = await import('../sessionVolumes');
-	const volume = /** @type {any[]} */ (get(sessionVolumes) ?? []).find((v) => v.peerId === host);
-	if (!volume) return { error: 'the host does not offer saving on it yet: the session is still connecting, or the host runs an older app' };
-	const r = await saveOnHost(volume.id, { quiet: true });
-	return r.ok ? { saved: true, name: r.name, onHost: true } : { error: r.error ?? 'the save failed on the host' };
-}
 
 /** 67: the panel host, loaded on first use (a page that never opens a panel never loads it) */
 const panels = () => import('../agentPanels.js'); // one lazy chunk for both sides (build file ceiling)
@@ -787,11 +741,19 @@ export function createTpAgent(extra = {}) {
 						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
 					})
 			},
-			// 56 C12: keep this scene (the person's Library; a guest's goes to the host's)
-			save_scene: {
-				schema: SAVE_SCENE_SCHEMA,
-				run: (args, call) => saveSceneTool(args, /** @type {any} */ (core.agent.status()).role, labelOf(call) ?? 'An agent')
-			}
+			// 56 C12, 2.0 AGEN-14: keep this scene (the person's Library; a guest's goes to the host's). At a person's tab it is
+			// the scene tool's own save action (personTools above); an agent page lists only that action
+			...(extra.connector
+				? {}
+				: {
+						scene: {
+							schema: AGENT_PAGE_SCENE_SCHEMA,
+							run: (/** @type {any} */ args, /** @type {any} */ call) =>
+								args?.action === 'save'
+									? runPersonTool('scene', args, { by: labelOf(call) ?? 'An agent' })
+									: { error: 'action: save. Listing and opening scenes needs the person\'s own tab', refused: true }
+						}
+					})
 		},
 		...(extra.deps ?? {})
 	});

@@ -67,7 +67,7 @@
 Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
 
 <!-- catalog:names -->
-`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `save_scene`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `run`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `undo_last`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `import_model`, `import_file`, `install_modules`, `pending_offers`, `open_panel`, `update_panel`, `close_panel`, `list_panels`, `accept_offer`, `what_can_you_do`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`, `where_are_users`
 <!-- /catalog -->
 
 ## Key concepts
@@ -186,7 +186,7 @@ folder it may read files from with `--allow-dir` (see *Local files* below).
 
 A small local model does better with a short list: `--tools basic` lists 16 tools (create, update, delete,
 group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, undo_last,
-save_scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
+scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
 thing that changes: every other tool still runs when called, with the same checks, and a failed call to one answers
 with its fields. A made-up tool name answers with the real one to use.
 
@@ -246,10 +246,9 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `list_panels` | List panels |  |
 | `accept_offer` | Answer a question the app asks |  |
 | `what_can_you_do` | What can you do here |  |
-| `save_scene` | Save the scene |  |
 | `files` | Work with the person's files |  |
 | `show` | Show the person something on their screen |  |
-| `scene` | Open the person's scenes |  |
+| `scene` | Save and open the person's scenes |  |
 | `generate_mesh` | Generate a 3D model |  |
 | `connect` | Join a session |  |
 | `status` | Session status |  |

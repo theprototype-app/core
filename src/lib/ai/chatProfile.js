@@ -48,7 +48,9 @@ const ALSO_LISTED = Object.freeze(['generate_mesh']);
 
 /** basic tools a first request rarely needs (they check work, they do not make it): named under "More tools" and
  * looked up like the rest, which keeps a first turn under ~7k tokens with room for a scene */
-const LOOKED_UP = Object.freeze(['probe', 'check_shapes']);
+// 2.0 AGEN-14: `scene` is basic for its save action (an agent page's list); the app's own chat has the person's Save,
+// so here it stays a looked-up tool as before
+const LOOKED_UP = Object.freeze(['probe', 'check_shapes', 'scene']);
 
 /** @param {any} t @returns {string} */
 const nameOf = (t) => String(t?.function?.name ?? '');

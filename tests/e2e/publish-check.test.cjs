@@ -9,7 +9,7 @@
 //   3 fixes: Start players here (spawn = the view's centre, the row goes), Shrink to 2048 px
 //     (the texture is 2048 and ONE undo puts it back), Ask connected people (the row stays —
 //     nobody is connected — and says so); a select item selects the object and closes the modal
-//   4 the data door: cloudApi publishCheck() and save_scene's publishCheck carry the same rows
+//   4 the data door: cloudApi publishCheck() and scene {action: "save"}'s publishCheck carry the same rows
 //   1 also (63-int): the first-use hint shows once, links the guide, covers no button, retires on close
 //   5 the N6 folded width (344 px): the list fits, nothing scrolls sideways, fix buttons >= 44 px
 // Run: APP_URL=https://localhost:5996/ npm run e2e -- publish-check

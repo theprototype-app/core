@@ -108,7 +108,7 @@ function core() {
 			changesSince: (/** @type {number} */ _since, /** @type {any} */ call) => (log.push(['since', call?.label]), []),
 			screenshot: async () => null,
 			leave: async () => {},
-			extraTools: { save_scene: { schema: { parameters: { type: 'object', properties: {} } }, run: (/** @type {any} */ _a, /** @type {any} */ call) => (log.push(['extra', call?.label]), {}) } }
+			extraTools: { scene: { schema: { parameters: { type: 'object', properties: {} } }, run: (/** @type {any} */ _a, /** @type {any} */ call) => (log.push(['extra', call?.label]), {}) } }
 		})
 	);
 	return { agent, log };
@@ -120,7 +120,7 @@ describe('the agent core hands each call its own context', () => {
 		await Promise.all([
 			agent.exec('create_objects', {}, { who: 'ChatGPT', label: 'ChatGPT (connector)' }),
 			agent.exec('create_objects', {}, { who: 'Claude', label: 'Claude (connector)' }),
-			agent.exec('save_scene', {}, { who: 'ChatGPT', label: 'ChatGPT (connector)' })
+			agent.exec('scene', {}, { who: 'ChatGPT', label: 'ChatGPT (connector)' })
 		]);
 		expect(log).toEqual([
 			['run', 'create_objects', 'ChatGPT'],

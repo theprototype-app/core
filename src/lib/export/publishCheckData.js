@@ -1,5 +1,5 @@
 // 63-publish — THE PUBLISH CHECK AS DATA, for the two callers that are not the Publish tab: the
-// agent's save_scene result and the cloudApi `publishCheck` seam (the cloud plugin, its
+// agent's scene {action: "save"} result and the cloudApi `publishCheck` seam (the cloud plugin, its
 // connector). Same rules, same rows as the tab. An agent reads it and tells the person; it never
 // presses a fix or Publish itself — both stay a person's press in the tab (the in-tab confirm).
 // Lazy: only those two callers import it.

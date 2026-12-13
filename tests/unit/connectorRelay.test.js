@@ -598,9 +598,11 @@ describe('mcp-fix: the tab and the catalog agree', () => {
 	it('a listed tool no tab answers fails (what_can_you_do in 1.52)', () => {
 		expect(connectorToolGaps({ ...facts, tabTools: ['create_objects'] })[0]).toMatch(/what_can_you_do: in the catalog, but no connector tab answers it/);
 	});
-	it('the committed catalog names what the connector leaves out, and lists generate_mesh + save_scene', () => {
+	it('the committed catalog names what the connector leaves out, and lists generate_mesh + scene (its save action)', () => {
 		expect(catalogJson.connectorExcluded).toEqual([...CONNECTOR_BLOCKED_TOOLS].sort());
 		const names = catalogJson.tools.map((/** @type {any} */ t) => t.name);
-		for (const n of ['generate_mesh', 'save_scene', 'what_can_you_do']) expect(names).toContain(n);
+		for (const n of ['generate_mesh', 'scene', 'what_can_you_do']) expect(names).toContain(n);
+		expect(names).not.toContain('save_scene');
+		expect(catalogJson.tools.find((/** @type {any} */ t) => t.name === 'scene').inputSchema.properties.action.enum).toContain('save');
 	});
 });

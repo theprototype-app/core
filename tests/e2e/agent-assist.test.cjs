@@ -89,6 +89,13 @@ h.run(async () => {
 			return JSON.stringify((t.function || t).parameters);
 		});
 		h.check(JSON.stringify(tools.find((t) => t.name === 'add_image')?.inputSchema) === hostSchema, '1. add_image schema = the host registry, verbatim');
+		// 2.0 AGEN-14: save_scene is scene {action: "save"}; an agent page lists that one action and refuses the rest
+		const sceneTool = tools.find((t) => t.name === 'scene');
+		h.check(JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum) === '["save"]' && !tools.some((t) => t.name === 'save_scene'), '1. scene is listed with the save action alone, and no save_scene: ' + JSON.stringify(sceneTool?.inputSchema?.properties?.action?.enum));
+		const sceneList = json(await call(B.client, 'scene', { action: 'list' }));
+		h.check(/own tab/.test(sceneList.error ?? '') && !sceneList.scenes, '1. scene {action: "list"} is refused on an agent page: ' + short(sceneList));
+		const sceneSave = json(await call(B.client, 'scene', { action: 'save' }));
+		h.check(sceneSave.saved === true && sceneSave.onHost === true, '1. scene {action: "save"} saves on the host: ' + short(sceneSave));
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await call(B.client, 'status'));

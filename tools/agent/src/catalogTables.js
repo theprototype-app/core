@@ -387,10 +387,6 @@ export const TOOL_ANNOTATIONS = freeze({
 		"title": "Rig parts: aim, follow, limit and IK",
 		"destructive": true
 	},
-	"save_scene": {
-		"title": "Save the scene",
-		"destructive": false
-	},
 	"playtest": {
 		"title": "Play the game as a test player",
 		"destructive": false
@@ -466,7 +462,7 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false
 	},
 	"scene": {
-		"title": "Open the person's scenes",
+		"title": "Save and open the person's scenes",
 		"destructive": true
 	},
 	"connect": {
@@ -604,7 +600,6 @@ export const CONNECTOR_STANDALONE = freeze([
 	"undo_last",
 	"probe",
 	"rig",
-	"save_scene",
 	"what_can_you_do",
 	"generate_mesh",
 	"create_flow_nodes",
@@ -756,8 +751,8 @@ export const BASIC_TOOLS = freeze([
 	"group_objects",
 	"undo_last",
 	"probe",
-	"save_scene",
-	"what_can_you_do"
+	"what_can_you_do",
+	"scene"
 ]);
 /** @type {readonly string[]} */
 export const BASIC_BRIDGE = freeze([

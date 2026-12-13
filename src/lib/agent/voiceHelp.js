@@ -17,9 +17,11 @@ const CAN = /** @type {[string, string][]} */ ([
 	['set_play_camera', 'choose the opening view players start the game with'],
 	['where_are_users', 'build right where you are standing or looking'],
 	['attach_to_user', 'hand you props, like a flashlight'],
-	['save_scene', 'save this scene to your library'],
+	// 2.0 AGEN-14: saving is scene {action: "save"}; an agent page has `scene` for the save alone, a person's tab (it
+	// has `files` too) for their other scenes as well
+	['scene', 'save this scene to your library'],
 	['files', 'read and write the text files in your Explorer'],
-	['scene', 'open your other scenes, start a new one or start from a built-in template'],
+	['scene&files', 'open your other scenes, start a new one or start from a built-in template'],
 	['show', 'show you things on your screen: open a panel, frame an object, open code at a line or point at something with arrows and numbers'],
 	['undo_last', 'show you my plan before a big change, and undo what I just did when you say so'],
 	['screenshot', 'look at the scene to check my work']
@@ -45,7 +47,7 @@ export function whatCanYouDo(facts) {
 	const names = new Set(facts.tools ?? []);
 	const status = facts.status ?? {};
 	const viewer = status.role === 'viewer' || status.canEdit === false;
-	const can = CAN.filter(([tool]) => names.has(tool)).map(([, phrase]) => phrase);
+	const can = CAN.filter(([tool]) => tool.split('&').every((t) => names.has(t))).map(([, phrase]) => phrase);
 	const look = can.filter((p) => p.startsWith('look'));
 	/** @type {string[]} */
 	const tryAsking = ['Build a campfire with logs and a warm light'];
@@ -57,7 +59,7 @@ export function whatCanYouDo(facts) {
 	const say = viewer
 		? 'You are a viewer in this session, so I can look at the scene and describe it, but I cannot build here. Ask the host for edit access and I can add, move and animate things for you.'
 		: 'I can build in your open theprototype tab: ' + (can.length > 1 ? can.slice(0, 3).join(', ') + ', and more' : can[0] ?? 'look at the scene') + '. Everything I change shows for everyone here, and you can undo it.';
-	if (names.has('scene')) tryAsking.push('Open my other scene');
+	if (names.has('scene') && names.has('files')) tryAsking.push('Open my other scene');
 	// 108 A1: when to hand a task to the person's own Assistant, and when to act directly
 	const handOver = names.has('assistant_task') && !viewer ? { handOver: HAND_OVER } : {};
 	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + (names.has('files') ? CANNOT_WITH_FILES : CANNOT), tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor'), ...handOver };

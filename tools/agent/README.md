@@ -81,7 +81,7 @@ folder it may read files from with `--allow-dir` (see *Local files* below).
 
 A small local model does better with a short list: `--tools basic` lists 16 tools (create, update, delete,
 group, duplicate, align, list_scene, probe, check_shapes, set_geometry / material / light / sky, undo_last,
-save_scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
+scene, what_can_you_do) plus connect and status, and names the rest in what_can_you_do. The list is the only
 thing that changes: every other tool still runs when called, with the same checks, and a failed call to one answers
 with its fields. A made-up tool name answers with the real one to use.
 
@@ -141,10 +141,9 @@ the tool catalog by `npm run catalog`, never edited by hand:
 | `list_panels` | List panels |  |
 | `accept_offer` | Answer a question the app asks |  |
 | `what_can_you_do` | What can you do here |  |
-| `save_scene` | Save the scene |  |
 | `files` | Work with the person's files |  |
 | `show` | Show the person something on their screen |  |
-| `scene` | Open the person's scenes |  |
+| `scene` | Save and open the person's scenes |  |
 | `generate_mesh` | Generate a 3D model |  |
 | `connect` | Join a session |  |
 | `status` | Session status |  |

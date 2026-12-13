@@ -84,12 +84,12 @@ h.run(async () => {
 	const ref = await values(R.page);
 	h.check(agree(ref, ref), '1. the built-ins read: ' + show(ref));
 	const oldSave = await R.page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('convert-step', { thumbnail: false }));
-	h.check(sixLeft(oldSave.graphs).length === 10 && oldSave.nodeLibrary === undefined, '1. the old-shape save: 10 graph nodes of the six types, no nodeLibrary');
+	h.check(sixLeft(oldSave.graphs).length === 9 && oldSave.nodeLibrary === undefined, '1. the old-shape save: 9 graph nodes of the six types, no nodeLibrary');
 
 	console.log('\n=== 2. opened as the scene: instances, same ids, same wires, same values ===');
 	const A = await h.setupPage(browser, 'A');
 	await A.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), oldSave);
-	await h.eventually(() => graphs(A.page), (g) => (g.scene?.nodes?.length ?? 0) >= 12 && sixLeft(g).length === 0, '2. no graph node of the six types is left', 30000);
+	await h.eventually(() => graphs(A.page), (g) => (g.scene?.nodes?.length ?? 0) >= 11 && sixLeft(g).length === 0, '2. no graph node of the six types is left', 30000);
 	const gA = await graphs(A.page);
 	const byId = (g, id) => g.scene.nodes.find((n) => n.id === id);
 	h.check(IDS.every((id) => byId(gA, id)?.type === 'script' && byId(gA, id).data.use === 'std/' + byId(oldSave.graphs, id).type + '@1.0.0' && byId(gA, id).data.code === undefined), '2. each is a library instance of std/<its old type>@1.0.0, without code');
@@ -101,7 +101,7 @@ h.run(async () => {
 	await h.eventually(() => values(A.page), (v) => agree(v, ref), '2. every instance reads what its built-in read (the consumer too, and the same random number)', 30000);
 	h.check(agree(await values(A.page), ref), '2. read: ' + show(await values(A.page)));
 	const iA = await instances(A.page);
-	h.check(iA.ids.length === 10 && JSON.stringify(iA.native) === JSON.stringify(iA.ids) && iA.refused.length === 0, '2. all ten are evaluated natively');
+	h.check(iA.ids.length === 9 && JSON.stringify(iA.native) === JSON.stringify(iA.ids) && iA.refused.length === 0, '2. all nine are evaluated natively');
 	const eA = await scriptErrors(A.page);
 	h.check(IDS.every((id) => !eA[id]), '2. no node error: ' + JSON.stringify(eA).slice(0, 200));
 	const libA = await A.page.evaluate(() => window.__tp.test.v1.nodeLibrary.getNodeLibrary());

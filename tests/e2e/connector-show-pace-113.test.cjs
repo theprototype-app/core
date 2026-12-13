@@ -81,7 +81,7 @@ h.run(async () => {
 	console.log('\n=== 1. the agent package lists it ===');
 	const listed = catalog.connector.tools.find((t) => t.name === 'show');
 	const props = listed?.inputSchema?.properties ?? {};
-	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && !!props.open, 'the listing: show has the actions steps / pace and the fields steps / pace / open');
+	h.check(['steps', 'pace'].every((a) => props.action?.enum?.includes(a)) && !!props.steps && !!props.pace && /"open"/.test(JSON.stringify(props)), 'the listing: show has the actions steps / pace, the fields steps / pace, and open inside an action\'s object');
 	h.check(/pace is set by the person in Settings ▸ AI; check remaining/.test(listed?.description ?? ''), 'the description: the pace is the person\'s (Settings ▸ AI), check remaining');
 	h.check(/close, collapse, back,\s*reads and pace are never counted/.test(listed?.description ?? ''), 'the description says what is free');
 	h.check(resolveFamilyCall(catalog.connector.families, 'show', { action: 'steps', steps: [] }) === null, 'show is a tool of its own: the call goes as it is');
@@ -198,7 +198,7 @@ h.run(async () => {
 	const d1 = await debug();
 	h.check(d1.stack.length === 1 && d1.stackBy[0] === 'Claude', `one Back entry, Claude's (${short(d1.stack)})`);
 	const tooMany = await show({ action: 'steps', steps: Array.from({ length: 9 }, () => ({ action: 'panel', panel: { name: 'Objects', state: 'open' } })) });
-	h.check(/at most 8 steps/.test(err(tooMany)) && /Nothing changed/.test(err(tooMany)), `9 steps are refused by rule (${short(tooMany)})`);
+	h.check(/steps: at most 8/.test(err(tooMany)) && /nothing ran/.test(err(tooMany)), `9 steps are refused by rule (${short(tooMany)})`);
 	const twoCams = await show({ action: 'steps', steps: [{ action: 'camera', camera: { position: [0, 5, 10], target: [0, 0, 0] } }, { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } }] });
 	h.check(/at most one camera move per batch/.test(err(twoCams)), `two camera moves in one batch are refused by rule (${short(twoCams)})`);
 	h.check((await debug()).stack.length === 1, 'the refused batches changed nothing');

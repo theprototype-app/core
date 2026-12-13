@@ -128,7 +128,9 @@ h.run(async () => {
 		// 2.0 (AGEN-15): the photo itself: a picture plus its facts, never the page's canvas
 		const ph = await call(B.client, 'screenshot', { mode: 'photo', samples: 2, seconds: 4 });
 		const phFacts = (() => { try { return JSON.parse(ph.content.find((c) => c.type === 'text')?.text ?? '{}'); } catch { return {}; } })();
-		h.check(!ph.isError && ph.content.some((c) => c.type === 'image') && typeof phFacts.place === 'string' && /photo/.test(String(phFacts.say)), '4. screenshot {mode: "photo"} answers a picture and its facts: ' + short(phFacts));
+		const phPicture = ph.content.some((c) => c.type === 'image');
+		// a page that cannot start the photo renderer answers the executor's own refusal: words, and never the page's canvas
+		h.check(ph.isError ? !phPicture && typeof phFacts.error === 'string' && phFacts.error.length > 0 : phPicture && typeof phFacts.place === 'string' && /photo/.test(String(phFacts.say)), '4. screenshot {mode: "photo"} answers the photo with its facts, or the photo\'s own refusal with no picture: ' + short(phFacts));
 		h.check(filmCalls === 1, '4. the agent page films every frame it asks for (no 5 s draw gap): done in ' + filmCalls + ' call(s)');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);

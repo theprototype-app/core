@@ -103,7 +103,7 @@ h.run(async () => {
 	console.log('\n=== 0. the agent package lists every row, no new tool name ===');
 	const tool = (n) => catalog.connector.tools.find((t) => t.name === n);
 	const sp = tool('show')?.inputSchema?.properties ?? {};
-	h.check(sp.action?.enum?.includes('dialog') && !!sp.choice && JSON.stringify(sp).includes('close_tab') && JSON.stringify(sp.pace ?? {}).includes('tour'), 'show lists action dialog + choice, state close_tab, pace tour');
+	h.check(sp.action?.enum?.includes('dialog') && !!sp.dialog?.properties?.choice && JSON.stringify(sp).includes('close_tab') && JSON.stringify(sp.pace ?? {}).includes('tour'), 'show lists action dialog + choice, state close_tab, pace tour');
 	h.check(!!tool('update_objects')?.inputSchema?.properties?.lock, 'update_objects lists lock');
 	const sayR = resolveFamilyCall(catalog.connector.families, 'run', { action: 'say', to: 'chat', text: 'x' });
 	h.check(sayR?.tool === 'chat_say', `run {action: "say"} reaches chat_say (${short(sayR)})`);

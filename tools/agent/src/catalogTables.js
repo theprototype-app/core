@@ -651,6 +651,13 @@ export const LEAN_FIELDS = freeze({
 		"onError"
 	],
 	"show": [
+		"action",
+		"panel.section",
+		"layout.state",
+		"select.mode",
+		"flow.object",
+		"reveal.path",
+		"code.line",
 		"publish.title",
 		"publish.summary",
 		"publish.tags",
@@ -660,7 +667,31 @@ export const LEAN_FIELDS = freeze({
 		"arrange.moves",
 		"panel.filter",
 		"guide_marks.marks",
-		"guide_marks.clear_after_s"
+		"guide_marks.clear_after_s",
+		"guide_marks.current",
+		"code.id",
+		"code.to",
+		"code.select",
+		"code.node",
+		"code.focus",
+		"reveal.id",
+		"reveal.open",
+		"reveal.select",
+		"preview.id",
+		"preview.state",
+		"flow.select",
+		"flow.node",
+		"panel.to",
+		"panel.pane",
+		"layout.name",
+		"view.name",
+		"view.state",
+		"camera.select",
+		"camera.target",
+		"camera.note",
+		"dialog.path",
+		"dialog.choice",
+		"publish.state"
 	]
 });
 /** @type {Record<string, string>} */

@@ -20,7 +20,9 @@ import { vertexHandleScale } from '../../src/lib/meshEdit';
 import { meshEditTriWire } from '../../src/lib/faceEditState';
 
 const textOf = (t) => (typeof t === 'string' ? t : t?.text ?? '');
-const pref = (args, by = 'Claude', owner) => showTool({ action: 'preference', ...args }, { by, ...(owner ? { owner } : {}) });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (args, by = 'Claude', owner) => showTool(shaped('preference', args), { by, ...(owner ? { owner } : {}) });
 /** ask, press, read the answer */
 const through = async (args, label, by = 'Claude') => {
 	const ask = await pref(args, by);
@@ -116,7 +118,7 @@ describe('110: show {preference}', () => {
 	it('the schema lists the action and the value field; no new tool', () => {
 		const show = PERSON_AI_TOOLS.find((t) => t.function.name === 'show').function;
 		expect(show.parameters.properties.action.enum).toContain('preference');
-		expect(show.parameters.properties.value).toBeTruthy();
+		expect(show.parameters.properties.preference.properties.value).toBeTruthy();
 		expect(PERSON_AI_TOOLS.some((t) => /pref|setting/i.test(t.function.name))).toBe(false);
 	});
 	it('reads never ask and show no value before the answer', async () => {
@@ -157,10 +159,10 @@ describe('110: show {preference}', () => {
 	});
 	it('its own question: show\'s combined answer never covers it, and its Always covers nothing of show\'s', async () => {
 		for (const k of ['panel', 'camera', 'code']) expect(combinedKinds(k, 'Claude')).not.toContain('prefs');
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		expect(ask.summary).not.toMatch(/preference/);
 		expect(answerNewestAsk('Always')).toBe(true);
-		await showTool({ action: 'panel', name: 'Explorer', confirmId: ask.confirmId, wait: 1 }, { by: 'Claude' });
+		await showTool({ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId, wait: 1 }, { by: 'Claude' });
 		expect(alwaysAllowed('camera', 'Claude')).toBe(true);
 		expect(alwaysAllowed('prefs', 'Claude')).toBe(false);
 		const p = await pref({ name: 'gizmo_style', value: 'box' });

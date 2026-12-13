@@ -132,7 +132,7 @@ h.run(async () => {
 		if (await dirtyNow()) break;
 	}
 	h.check(await dirtyNow(), 'premise: notes.md is unsaved');
-	const close1 = await show({ action: 'panel', name: 'Code', state: 'close' });
+	const close1 = await show({ action: 'panel', panel: { name: 'Code', state: 'close' } });
 	h.check(res(close1).blocked === 'unsaved' && JSON.stringify(res(close1).files ?? []).includes('notes.md'), `Code close: blocked "unsaved" with notes.md, not closed (${short(close1)})`);
 	await h.eventually(() => page.locator('[data-ai-dialog="unsaved"]').count(), (n) => n >= 1, 'the "Save changes?" question is on screen', 8000);
 	h.check((await where('code')) !== null, 'Code is still open');
@@ -153,7 +153,7 @@ h.run(async () => {
 	const priv = (res(ui2).dialogs ?? []).find((d) => d.kind === 'private');
 	h.check(priv?.title === 'a question only you can answer' && !JSON.stringify(ui2).includes('SECRET-E2E-TEXT') && !priv.buttons && !priv.text, `a sign-in dialog: only "a question only you can answer", no text, no buttons (${short(priv)})`);
 	await page.evaluate(() => document.getElementById('e2e-private')?.remove());
-	const c1 = await asked('show', { action: 'dialog', choice: 'cancel' }, 'This time', "answer the app's Save changes questions for you (Save or Cancel)");
+	const c1 = await asked('show', { action: 'dialog', dialog: { choice: 'cancel' } }, 'This time', "answer the app's Save changes questions for you (Save or Cancel)");
 	h.check(res(c1.first).needsConfirm === true && c1.shown === true, `dialog asks first, the kind's words on screen (${short(c1.first)})`);
 	h.check(res(c1.final).pressed === true && res(c1.final).choice === 'cancel', `This time: Cancel pressed (${short(c1.final)})`);
 	await h.eventually(() => page.locator('[data-ai-dialog="unsaved"]').count(), (n) => n === 0, 'the question is closed', 8000);
@@ -161,16 +161,16 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. close_tab: unsaved is never closed; Discard asks each time; saved, it closes ===');
-	const ct1 = await show({ action: 'code', state: 'close_tab', path: 'notes.md' });
+	const ct1 = await show({ action: 'code', code: { state: 'close_tab', path: 'notes.md' } });
 	const blk = ct1?.result?.blocked ?? ct1?.error?.blocked ?? ct1?.error?.data?.blocked;
 	h.check((blk === 'unsaved' || /unsaved/.test(err(ct1))) && /notes\.md/.test(short(ct1)), `close_tab over unsaved notes.md: blocked "unsaved" + the file (${short(ct1)})`);
 	h.check(await page.evaluate((id) => !!window.__tp.test.v1.codeWorkspace.tabById(id), tabId), 'the tab is still there');
-	await show({ action: 'panel', name: 'Code', state: 'close' });
+	await show({ action: 'panel', panel: { name: 'Code', state: 'close' } });
 	await h.eventually(() => page.locator('[data-ai-dialog="unsaved"]').count(), (n) => n >= 1, 'the question is up again', 8000);
-	const d1 = await asked('show', { action: 'dialog', choice: 'discard' }, 'No', 'Let Claude discard your changes to notes.md? They cannot be got back.');
+	const d1 = await asked('show', { action: 'dialog', dialog: { choice: 'discard' } }, 'No', 'Let Claude discard your changes to notes.md? They cannot be got back.');
 	h.check(res(d1.first).needsConfirm === true && d1.shown === true && d1.always === 0, `Discard asks each time, its own words, no Always (${short(d1.first)})`);
 	h.check(res(d1.final).cancelled === true && (await page.locator('[data-ai-dialog="unsaved"]').count()) >= 1, `No: nothing pressed, the question stays (${short(d1.final)})`);
-	const s1 = await show({ action: 'dialog', choice: 'save' });
+	const s1 = await show({ action: 'dialog', dialog: { choice: 'save' } });
 	h.check(res(s1).pressed === true && res(s1).choice === 'save' && !res(s1).needsConfirm, `Save rides This time from before: pressed, not asked again (${short(s1)})`);
 	await h.eventually(() => page.evaluate((id) => { const v = window.__tp.test.v1.codeWorkspace; return v.dirtyTabs().some((t) => t.id === id); }, tabId), (d) => d === false, 'notes.md is saved', 8000);
 	// Save all closes the window (the person's own "Save all"); open notes.md again, saved, and close only its tab
@@ -191,7 +191,7 @@ h.run(async () => {
 		return false;
 	};
 	h.check(await clean(), 'premise: the reopened notes.md reads saved');
-	const ct2 = await asked('show', { action: 'code', state: 'close_tab', path: 'notes.md' }, 'This time', 'open and close code tabs for you');
+	const ct2 = await asked('show', { action: 'code', code: { state: 'close_tab', path: 'notes.md' } }, 'This time', 'open and close code tabs for you');
 	h.check(res(ct2.first).needsConfirm !== true || ct2.shown === true, `the code kind asks with the widened words (${short(ct2.first)})`);
 	h.check(!err(ct2.final), `saved, close_tab closes it (${short(ct2.final)})`);
 	h.check(!((await until(titles, (t) => Array.isArray(t) && !t.includes('notes.md'))) ?? ['notes.md']).includes('notes.md'), 'the tab is gone');
@@ -214,11 +214,11 @@ h.run(async () => {
 	h.check(res(t1.final).pace === 'tour' && until1 > Date.now() + 8 * 60_000 && until1 <= Date.now() + 10 * 60_000 + 5000, `10 minutes: Tour on, tourUntil about 10 min out (${short(t1.final)})`);
 	const chip = await until(() => page.locator('#tour-chip').textContent(), (t) => /Tour mode · (9|10) min ·\s*Stop/.test(t ?? ''));
 	h.check(/Tour mode · (9|10) min ·\s*Stop/.test(chip ?? ''), `the chip "Tour mode · N min · Stop" (${chip})`);
-	const n1 = await show({ action: 'select', mode: 'clear' });
+	const n1 = await show({ action: 'select', select: { mode: 'clear' } });
 	h.check(res(n1).tourUntil === until1, `tourUntil rides the next answer (${short(n1)})`);
 	await page.locator('#tour-chip-stop').click();
 	h.check((await until(() => page.locator('#tour-chip').count(), (n) => n === 0, 5000)) === 0, 'Stop: the chip is gone');
-	const n2 = await show({ action: 'select', mode: 'clear' });
+	const n2 = await show({ action: 'select', select: { mode: 'clear' } });
 	h.check(!res(n2).tourUntil && res(n2).pace !== 'tour', `after Stop no tourUntil (${short(n2)})`);
 	const again = await show({ action: 'pace', pace: 'tour' });
 	h.check(/less than 10 minutes ago/.test(err(again)) && !res(again).needsConfirm, `at most one ask per 10 min (${short(again)})`);

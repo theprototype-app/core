@@ -25,7 +25,9 @@ vi.mock('../../src/lib/sharedLibrary', async () => {
 import { autosaveEnabled } from '../../src/lib/autosave';
 import { autoCheckpointMinutes } from '../../src/lib/checkpoints';
 
-const pref = (/** @type {any} */ args) => showTool({ action: 'preference', ...args }, { by: 'Claude' });
+/** the listed show shape: the action's fields in its own object, confirmId and wait beside it */
+const shaped = (/** @type {string} */ action, /** @type {any} */ { confirmId, wait, ...fields } = {}) => ({ action, [action]: fields, confirmId, wait });
+const pref = (/** @type {any} */ args) => showTool(shaped('preference', args), { by: 'Claude' });
 const card = () => /** @type {any} */ (get(preparedCard));
 
 beforeEach(() => {
@@ -115,9 +117,9 @@ describe('114 row 4: flag on', () => {
 		expect(card().id).toBe(r.confirmId);
 	});
 	it('a connector call reads its own card; another app\'s call with that id is refused where calls come in', async () => {
-		const r = await showTool({ action: 'preference', name: 'autosave', value: false }, { by: 'Claude', owner: 'conn-a' });
+		const r = await showTool({ action: 'preference', preference: { name: 'autosave', value: false } }, { by: 'Claude', owner: 'conn-a' });
 		expect(r.waitingFor).toBe('the person');
-		const read = { action: 'preference', name: 'autosave', confirmId: r.confirmId };
+		const read = { action: 'preference', preference: { name: 'autosave' }, confirmId: r.confirmId };
 		expect(await foreignConfirm('show', read, { owner: 'conn-a', by: 'Claude' })).toBeNull();
 		expect((await foreignConfirm('show', read, { owner: 'conn-b', by: 'ChatGPT' }))?.error).toMatch(/no question/);
 		expect((await showTool(read, { by: 'ChatGPT', owner: 'conn-b' })).error).toMatch(/no prepared change/);

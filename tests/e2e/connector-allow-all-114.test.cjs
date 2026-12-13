@@ -79,7 +79,7 @@ h.run(async () => {
 			return { style: of(s.gizmoPrefs.gizmoStyle), pan: of(s.trackpadNav.panEnabled) };
 		});
 	const asked = () => page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
-	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
+	const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });
 	const Q1 = /^Let Claude change your preferences without asking each time\? It covers: .+, and opening your panels, moving your view and opening code\. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you\. An app shown only as "an AI app" \(no name\) is never offered Always, and an earlier Always does not count for it\.$/;
 
 	await page.evaluate(() => {
@@ -134,7 +134,7 @@ h.run(async () => {
 	h.check((await toastTexts()).some((t) => /Claude set Gizmo style to box on this device/.test(t)), 'the change leaves its line');
 	const p = await call('show', pref('two_finger_pan', false));
 	h.check(res(p).needsConfirm === undefined && (await stored()).pan === false, `two-finger pan off, no question (${short(p)})`);
-	const ex = await call('show', { action: 'panel', name: 'Explorer', state: 'open' });
+	const ex = await call('show', { action: 'panel', panel: { name: 'Explorer', state: 'open' } });
 	h.check(res(ex).needsConfirm === undefined && !err(ex), `the Explorer opens, no question (${short(ex)})`);
 	h.check((await asked()) - asked0 === 1, `done in one try: one question in all (${(await asked()) - asked0})`);
 	if (hasDrawerOnly) await page.evaluate(() => window.__tp.test.v1.toastsInDrawerOnly.set(false));

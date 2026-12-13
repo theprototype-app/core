@@ -53,6 +53,7 @@
 		"delete moves it to the Explorer's Deleted bin, exactly as the person's own delete (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back)."
 	],
 	"show": [
+		"Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action).",
 		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
 	],
 	"scene": [

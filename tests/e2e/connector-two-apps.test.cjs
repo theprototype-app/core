@@ -142,7 +142,7 @@ h.run(async () => {
 	console.log('\n=== 5. a question belongs to the app that asked it ===');
 	const camAt = async () => (await call('ui_state', {}, 'g_1'))?.result?.camera?.position ?? null;
 	const near = (p) => Array.isArray(p) && Math.abs(p[0] - 4) < 0.2 && Math.abs(p[1] - 4) < 0.2 && Math.abs(p[2] - 4) < 0.2;
-	const cam = { action: 'camera', position: [4, 4, 4], target: [0, 0, 0] };
+	const cam = { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] } };
 	const q5 = await call('show', cam, 'g_1');
 	const id5 = q5?.result?.confirmId;
 	h.check(q5?.result?.needsConfirm === true && typeof id5 === 'string', '5. Claude\'s camera move asks: ' + short(q5));
@@ -227,7 +227,7 @@ h.run(async () => {
 		s.showGrants.setAlways('camera', true, 'Claude');
 	});
 	await page.waitForTimeout(2100);
-	const cam8 = { action: 'camera', position: [5, 4, 5], target: [0, 0, 0] };
+	const cam8 = { action: 'camera', camera: { position: [5, 4, 5], target: [0, 0, 0] } };
 	const near8 = (p) => Array.isArray(p) && Math.abs(p[0] - 5) < 0.2 && Math.abs(p[1] - 4) < 0.2 && Math.abs(p[2] - 5) < 0.2;
 	const q8 = await call('show', cam8, 'g_2');
 	const id8 = q8?.result?.confirmId;
@@ -242,7 +242,7 @@ h.run(async () => {
 	const open8 = ((await call('status', {}, 'g_2'))?.result?.openQuestions ?? []).map((x) => x.confirmId);
 	h.check(open8.includes(id8), '8. ChatGPT\'s question is still its own and open: ' + short(open8));
 	await page.waitForTimeout(1200);
-	const own8 = await call('show', { action: 'camera', position: [3, 4, 3], target: [0, 0, 0] }, 'g_1');
+	const own8 = await call('show', { action: 'camera', camera: { position: [3, 4, 3], target: [0, 0, 0] } }, 'g_1');
 	h.check(own8?.result?.moved === true, '8. Claude\'s own Always still works without an id: ' + short(own8));
 
 	await h.finish(browser);

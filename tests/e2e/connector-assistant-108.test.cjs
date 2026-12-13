@@ -43,7 +43,7 @@ function scripted(body) {
 	if (word === 'TWO-A') return done === 0 ? toolSse('create_objects', box('A1')) : done === 1 ? toolSse('create_objects', box('A2')) : textSse('A done');
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
 	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit; this suite starts 5 runs, and a 7th ask would be paced)
-	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', name: 'Settings' }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
+	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', panel: { name: 'Settings' } }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
 	// 6: ChatGPT's hand-over tries Play (held after the first tool result)
 	if (word === 'PLAY6') return done === 0 ? toolSse('play_mode', { do: 'start' }) : textSse('Asked to start Play.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
@@ -190,7 +190,7 @@ h.run(async () => {
 	h.check(kindOf(innerPlay) !== 'ran' && kindOf(innerPlay).split(':')[0] === directKind.split(':')[0], `start Play: the Assistant is answered the way the app is: ${kindOf(innerPlay)} / ${directKind}`);
 	h.check(!innerPlay?.needsConfirm || askedTool === 'play_mode', `a question it raised is the app's own play question (${askedTool})`);
 	h.check((await locked()) !== true, 'Play did not start');
-	const directSet = await call('show', { action: 'panel', name: 'Settings' });
+	const directSet = await call('show', { action: 'panel', panel: { name: 'Settings' } });
 	h.check(/not something show opens/.test(String(innerSettings?.error ?? '')) && /not something show opens/.test(err(directSet) || JSON.stringify(directSet)), `a refused surface is refused there, as for the app (${short(innerSettings)})`);
 	h.check(/cannot start a hand-over/.test(String(innerLoop?.error ?? '')), `a hand-over cannot start a hand-over (${short(innerLoop)})`);
 	h.check(seen.slice(seenBefore).every((b) => !/not the person\):\nagain/.test(String(b?.messages?.find((m) => m.role === 'user')?.content ?? ''))), 'no second run was started');

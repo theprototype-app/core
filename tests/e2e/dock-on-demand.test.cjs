@@ -449,7 +449,7 @@ h.run(async () => {
 			// Claude's), so grant Claude and ask as Claude: an ungranted call only asks the person and opens nothing
 			await A.page.evaluate(async (name) => {
 				window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude');
-				return window.__tp.test.v1.showTool.showTool({ action: 'panel', name, state: 'open' }, { by: 'Claude' });
+				return window.__tp.test.v1.showTool.showTool({ action: 'panel', panel: { name, state: 'open' } }, { by: 'Claude' });
 			}, w.show);
 		}
 	};

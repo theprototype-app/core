@@ -55,14 +55,14 @@ h.run(async () => {
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.animationClose?.set?.(true); s.timelineClose?.set?.(true); });
 	await h.eventually(() => where('timeline'), (w) => w === null, 'the Timeline is closed to start', 5000);
 	await reset();
-	const anim = await show({ action: 'panel', name: 'Animation' });
+	const anim = await show({ action: 'panel', panel: { name: 'Animation' } });
 	h.check(anim?.result?.panel === 'Animation' && anim.result.changed === true, `"Animation" opens the Animation editor (${short(anim)})`);
 	await h.eventually(() => where('animation'), (w) => w !== null, 'the Animation editor is open', 5000);
 	h.check((await where('timeline')) === null, 'and the Timeline stays closed (the substitution is gone)');
 	h.check(anim?.result?.visible === true && anim.result.front === true, `the answer says visible + front (${short(anim?.result)})`);
 	for (const [name, id] of [['UV Editor', 'uv'], ['Shader Editor', 'shader'], ['HUD Editor', 'hud'], ['Statistics', 'stats'], ['Profiler', 'profiler']]) {
 		await reset();
-		const r = await show({ action: 'panel', name });
+		const r = await show({ action: 'panel', panel: { name } });
 		h.check(r?.result?.id === id && r.result.state === 'open', `"${name}" opens (${short(r)})`);
 		if (id === 'profiler' || id === 'stats') h.check(r?.result?.readOnly === true, `${name} answers readOnly: true`);
 	}
@@ -70,27 +70,27 @@ h.run(async () => {
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	await reset();
 	const openBefore = (await panels()).panels.filter((p) => p.open).map((p) => p.id).join();
-	const unk = await show({ action: 'panel', name: 'Animations timeline' });
+	const unk = await show({ action: 'panel', panel: { name: 'Animations timeline' } });
 	h.check(/no panel "Animations timeline": nothing was opened/.test(errOf(unk)) && /Animation, Timeline/.test(errOf(unk)) && /settings \(Settings/.test(errOf(unk)), `an unknown name errors with the valid names and the block list (${errOf(unk).slice(0, 200)})`);
 	h.check((await panels()).panels.filter((p) => p.open).map((p) => p.id).join() === openBefore, 'and nothing opened');
 	for (const [name, reason] of [['Settings', 'settings'], ['Profile', 'sign-in and account'], ['Generate 3D', 'connected apps']]) {
-		const r = await show({ action: 'panel', name });
+		const r = await show({ action: 'panel', panel: { name } });
 		h.check(new RegExp('not something show opens \\(' + reason + '\\)').test(errOf(r)), `"${name}" is refused: ${reason} (${errOf(r).slice(0, 120)})`);
 	}
 	// 2.0 EDIT-07: Publish / Export is a prepare-only window now. This app has no Publish tab, so the one prepared
 	// Publish path says so and opens nothing (with a tab: connector-publish-102b and connector-windows-20)
 	for (const name of ['Publish', 'Export']) {
-		const r = await show({ action: 'panel', name });
+		const r = await show({ action: 'panel', panel: { name } });
 		h.check(/this app has no publishing/.test(errOf(r)) && (await P('publish'))?.open !== true, `"${name}" without a Publish tab: said so, nothing opened (${errOf(r).slice(0, 120)})`);
 	}
-	const notSub = await show({ action: 'panel', name: 'Explorer settings' });
+	const notSub = await show({ action: 'panel', panel: { name: 'Explorer settings' } });
 	h.check(/^no panel "Explorer settings"/.test(errOf(notSub)), `no substring block: "Explorer settings" is unknown, not refused (${errOf(notSub).slice(0, 80)})`);
 	await reset();
-	const sceneSet = await show({ action: 'panel', name: 'Scene settings' });
+	const sceneSet = await show({ action: 'panel', panel: { name: 'Scene settings' } });
 	h.check(sceneSet?.result?.id === 'scene' && sceneSet.result.state === 'open', `"Scene settings" opens Configure Scene (scene content, not app settings) (${short(sceneSet)})`);
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-	const inPlay = await show({ action: 'panel', name: 'Timeline' });
-	const inPlayDock = await show({ action: 'panel', name: 'Dock', state: 'open' });
+	const inPlay = await show({ action: 'panel', panel: { name: 'Timeline' } });
+	const inPlayDock = await show({ action: 'panel', panel: { name: 'Dock', state: 'open' } });
 	const readInPlay = await panels();
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	h.check(/panels belong to Edit/.test(errOf(inPlay)) && inPlay?.error?.data?.playing !== false, `in Play a panel call is an error, never a success (${errOf(inPlay).slice(0, 100)})`);
@@ -99,88 +99,88 @@ h.run(async () => {
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	await reset();
-	await show({ action: 'panel', name: 'Explorer', to: 'dock' });
-	await show({ action: 'panel', name: 'Timeline', to: 'dock' });
+	await show({ action: 'panel', panel: { name: 'Explorer', to: 'dock' } });
+	await show({ action: 'panel', panel: { name: 'Timeline', to: 'dock' } });
 	await reset();
-	const tl = await show({ action: 'panel', name: 'Timeline', state: 'focus' });
+	const tl = await show({ action: 'panel', panel: { name: 'Timeline', state: 'focus' } });
 	h.check(tl?.result?.front === true && tl.result.where === 'dock', `the Timeline is the dock's front tab (${short(tl?.result)})`);
 	const exBefore = await P('explorer');
 	h.check(exBefore?.open === true && exBefore.where === 'dock' && exBefore.front === false, `the Explorer is open in the dock but covered (${short(exBefore)})`);
-	const f1 = await show({ action: 'panel', name: 'Explorer', state: 'focus' });
+	const f1 = await show({ action: 'panel', panel: { name: 'Explorer', state: 'focus' } });
 	h.check(f1?.result?.changed === true && f1.result.front === true && f1.result.visible === true, `focus on a covered tab: changed:true, front:true (${short(f1?.result)})`);
-	const f2 = await show({ action: 'panel', name: 'Explorer', state: 'focus' });
+	const f2 = await show({ action: 'panel', panel: { name: 'Explorer', state: 'focus' } });
 	h.check(f2?.result?.changed === false && f2.result.front === true, `focus again: changed:false, still front (${short(f2?.result)})`);
 	await reset();
-	const dc = await show({ action: 'panel', name: 'Dock', state: 'close' });
+	const dc = await show({ action: 'panel', panel: { name: 'Dock', state: 'close' } });
 	h.check(dc?.result?.target === 'Dock' && dc.result.state === 'closed' && dc.result.changed === true, `Dock close hides the dock (${short(dc?.result)})`);
 	const exMin = await P('explorer');
 	h.check(exMin?.open === true && exMin.visible === false, `a minimized dock: the Explorer is open but not visible (${short(exMin)})`);
-	const f3 = await show({ action: 'panel', name: 'Explorer', state: 'focus' });
+	const f3 = await show({ action: 'panel', panel: { name: 'Explorer', state: 'focus' } });
 	h.check(f3?.result?.changed === true && f3.result.visible === true, `focus brings the minimized dock back (${short(f3?.result)})`);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const d2 = await show({ action: 'panel', name: 'bottom dock', state: 'close' });
+	const d2 = await show({ action: 'panel', panel: { name: 'bottom dock', state: 'close' } });
 	h.check(d2?.result?.changed === true && d2.result.tabs?.includes('Explorer'), `close again: hidden, its tabs listed (${short(d2?.result)})`);
 	const bk = await show({ action: 'back' });
 	h.check(bk?.result?.back === true, `back (${short(bk)})`);
 	h.check((await panels()).dock.open === true, 'Back reopens the dock');
-	const ls = await show({ action: 'panel', name: 'Left sidebar', state: 'toggle' });
+	const ls = await show({ action: 'panel', panel: { name: 'Left sidebar', state: 'toggle' } });
 	h.check(ls?.result?.target === 'Left sidebar' && typeof ls.result.open === 'boolean', `Left sidebar toggles (${short(ls?.result)})`);
 	await show({ action: 'back' });
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const mv = await show({ action: 'panel', name: 'Explorer', state: 'move', to: 'right' });
+	const mv = await show({ action: 'panel', panel: { name: 'Explorer', state: 'move', to: 'right' } });
 	h.check(mv?.result?.where === 'right' && mv.result.changed === true, `move to the right sidebar (${short(mv?.result)})`);
 	await h.eventually(() => where('explorer'), (w) => w === 'right', 'the Explorer is in the right sidebar', 5000);
 	await show({ action: 'back' });
 	await h.eventually(() => where('explorer'), (w) => w === 'dock', 'Back puts it in the dock again', 5000);
-	const mx = await show({ action: 'panel', name: 'Explorer', state: 'maximize' });
+	const mx = await show({ action: 'panel', panel: { name: 'Explorer', state: 'maximize' } });
 	h.check(mx?.result?.maximized === true, `maximize a docked panel (${short(mx?.result)})`);
 	h.check((await panels()).focusMode === 'dock', 'focus mode is the dock');
-	const rs = await show({ action: 'panel', name: 'Explorer', state: 'restore' });
+	const rs = await show({ action: 'panel', panel: { name: 'Explorer', state: 'restore' } });
 	h.check(rs?.result?.maximized === false && (await panels()).focusMode === null, `restore (${short(rs?.result)})`);
 	await reset();
-	const mxf = await show({ action: 'panel', name: 'Statistics', state: 'maximize' });
+	const mxf = await show({ action: 'panel', panel: { name: 'Statistics', state: 'maximize' } });
 	h.check(/DOCKED panel/.test(errOf(mxf)) || mxf?.result?.maximized === true, `maximize on a non-docked panel says to dock it first (${errOf(mxf).slice(0, 120) || short(mxf?.result)})`);
 	// 107b L1 (1.88): a floating window maximizes too (it fills the free screen) — put it back, or the Explorer under it
 	// is not on screen for the collapse below
-	if (mxf?.result?.maximized === true) await show({ action: 'panel', name: 'Statistics', state: 'restore' });
+	if (mxf?.result?.maximized === true) await show({ action: 'panel', panel: { name: 'Statistics', state: 'restore' } });
 	// 107b-int-2: the Explorer's panes register in an $effect after the dock's maximize/restore; on a loaded Deck slot
 	// that lands after the next call (red on v1.87.0 Deck slots too, green on the Mac): wait for it, pacing reset between
 	let col;
 	for (let i = 0; i < 10; i++) {
-		col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
+		col = await show({ action: 'panel', panel: { name: 'Explorer', state: 'collapse', pane: 'tree' } });
 		if (!/not on screen/.test(errOf(col))) break;
 		await reset();
 		await page.waitForTimeout(300);
 	}
 	h.check(col?.result?.pane === 'tree' && col.result.paneState === 'closed', `collapse the Explorer's folder tree (${short(col)})`);
 	h.check((await P('explorer'))?.panes?.tree === false, 'panels reads the tree closed');
-	const exp = await show({ action: 'panel', name: 'Explorer', state: 'expand', pane: 'left' });
+	const exp = await show({ action: 'panel', panel: { name: 'Explorer', state: 'expand', pane: 'left' } });
 	h.check(exp?.result?.paneState === 'open' && (await P('explorer'))?.panes?.tree === true, `expand it again by side (${short(exp?.result)})`);
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	await reset();
-	const sv = await show({ action: 'layout', name: 'E2E panels', state: 'save' });
+	const sv = await show({ action: 'layout', layout: { name: 'E2E panels', state: 'save' } });
 	h.check(sv?.result?.saved === true && sv.result.layouts.includes('E2E panels'), `save a layout (${short(sv)})`);
-	const dup = await show({ action: 'layout', name: 'e2e panels', state: 'save' });
+	const dup = await show({ action: 'layout', layout: { name: 'e2e panels', state: 'save' } });
 	h.check(/show never overwrites one/.test(errOf(dup)), `an existing name is refused (${errOf(dup).slice(0, 100)})`);
-	await show({ action: 'panel', name: 'Explorer', state: 'close' });
-	const ap = await show({ action: 'layout', name: 'E2E panels' });
+	await show({ action: 'panel', panel: { name: 'Explorer', state: 'close' } });
+	const ap = await show({ action: 'layout', layout: { name: 'E2E panels' } });
 	h.check(ap?.result?.applied === true, `apply it (${short(ap)})`);
 	await h.eventually(() => where('explorer'), (w) => w !== null, 'the layout brought the Explorer back', 8000);
-	const nl = await show({ action: 'layout', name: 'No such layout' });
+	const nl = await show({ action: 'layout', layout: { name: 'No such layout' } });
 	h.check(/no layout "No such layout": nothing changed/.test(errOf(nl)), 'an unknown layout changes nothing');
 
 	// ---- 8 (107-int, claude:9 row; scout defect named-layout-closes-code-unasked) ------------------------------
 	// a named layout WITHOUT Code applied while a Code tab holds unsaved text: the text is kept, the tab is still
 	// dirty, and reopening Code shows the ● marker (closing the panel never discards a buffer)
 	await reset();
-	await show({ action: 'panel', name: 'Code', state: 'close' });
+	await show({ action: 'panel', panel: { name: 'Code', state: 'close' } });
 	await h.eventually(() => where('code'), (w) => w === null, 'Code is closed before saving the layout', 5000);
-	const sv2 = await show({ action: 'layout', name: 'E2E no code', state: 'save' });
+	const sv2 = await show({ action: 'layout', layout: { name: 'E2E no code', state: 'save' } });
 	h.check(sv2?.result?.saved === true, `save a layout with Code closed (${short(sv2)})`);
 	const EDIT = '// unsaved 107-int\nreturn { out: 7 };\n';
 	const tabId = await page.evaluate(async () => {
@@ -197,16 +197,16 @@ h.run(async () => {
 	h.check((await dirtyOf())?.dirty === true, 'the tab is dirty before the layout');
 	await reset();
 	// 107b L1 (proof row): an apply over unsaved Code tabs asks the person first; their Apply applies it
-	const ask2 = await show({ action: 'layout', name: 'E2E no code' });
+	const ask2 = await show({ action: 'layout', layout: { name: 'E2E no code' } });
 	h.check(ask2?.result?.needsConfirm === true, `the apply asks first over the unsaved tab (${short(ask2)})`);
 	await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Apply'));
-	const ap2 = await show({ action: 'layout', name: 'E2E no code', confirmId: ask2?.result?.confirmId, wait: 10 });
+	const ap2 = await show({ action: 'layout', layout: { name: 'E2E no code' }, confirmId: ask2?.result?.confirmId, wait: 10 });
 	h.check(ap2?.result?.applied === true, `apply the layout without Code (${short(ap2)})`);
 	await page.waitForTimeout(800);
 	const after = await dirtyOf();
 	h.check(after?.code === EDIT && after.dirty === true, `the unsaved text is kept and the tab is still dirty (${short(after)})`);
 	await reset();
-	await show({ action: 'panel', name: 'Code' });
+	await show({ action: 'panel', panel: { name: 'Code' } });
 	await h.eventually(() => page.locator('.code-tab[data-dirty="true"]').count(), (n) => n >= 1, 'reopened Code shows the tab with the unsaved marker', 15000);
 	h.check((await dirtyOf())?.code === EDIT, 'and the reopened tab holds the unsaved text');
 
@@ -237,26 +237,26 @@ h.run(async () => {
 	await h.eventually(() => page.locator('[data-agent-panel]').count(), (n) => n === 1, 'the tool panel window is drawn (the one lazy chunk)', 15000);
 	const row = (await panels())?.custom?.[0];
 	h.check(row?.title === 'Sprite tool' && row.by === 'E2E tool' && row.usable === true && row.controls?.map((c) => c.id).join() === 'scale,render', `the read lists it under custom with its controls (${short(row)})`);
-	const f9 = await show({ action: 'panel', name: 'sprite TOOL', state: 'focus' });
+	const f9 = await show({ action: 'panel', panel: { name: 'sprite TOOL', state: 'focus' } });
 	h.check(f9?.result?.custom === true && f9.result.front === true, `show panel by its title (any case) focuses it (${short(f9)})`);
-	const s9 = await show({ action: 'panel', name: 'Sprite tool', set: { scale: 5 } });
+	const s9 = await show({ action: 'panel', panel: { name: 'Sprite tool', set: { scale: 5 } } });
 	h.check(s9?.result?.values?.scale === 5, `set moves the slider as the person would (${short(s9)})`);
 	await h.eventually(() => page.locator('[data-agent-panel] [data-control="scale"] input[type=range]').inputValue(), (v) => v === '5', 'the slider on screen reads 5', 5000);
-	const bad9 = await show({ action: 'panel', name: 'Sprite tool', set: { nope: 1 } });
+	const bad9 = await show({ action: 'panel', panel: { name: 'Sprite tool', set: { nope: 1 } } });
 	h.check(/no control "nope"/.test(errOf(bad9)) && /scale slider/.test(errOf(bad9)), `an unknown control is refused with the list (${short(bad9)})`);
 	await reset(); // show is paced at 6 a minute
-	const p9 = await show({ action: 'panel', name: 'Sprite tool', press: 'render' });
+	const p9 = await show({ action: 'panel', panel: { name: 'Sprite tool', press: 'render' } });
 	h.check(/did not reach E2E tool/.test(errOf(p9)), `a press with no link to the tool says so, not success (${short(p9)})`);
-	const m9 = await show({ action: 'panel', name: 'Sprite tool', state: 'move', to: 'dock' });
+	const m9 = await show({ action: 'panel', panel: { name: 'Sprite tool', state: 'move', to: 'dock' } });
 	h.check(/floating window/.test(errOf(m9)), `a move is refused: a tool panel is a floating window (${short(m9)})`);
 	await reset(); // show is paced at 6 a minute
-	const anim9 = await show({ action: 'panel', name: 'Animation' });
+	const anim9 = await show({ action: 'panel', panel: { name: 'Animation' } });
 	h.check(anim9?.result?.panel === 'Animation', 'the app\'s own panel names still resolve to the registry');
 	await reset(); // show is paced at 6 a minute
-	const c9 = await show({ action: 'panel', name: 'Sprite tool', state: 'close' });
+	const c9 = await show({ action: 'panel', panel: { name: 'Sprite tool', state: 'close' } });
 	h.check(c9?.result?.state === 'closed', `close closes it (${short(c9)})`);
 	await h.eventually(() => page.locator('[data-agent-panel]').count(), (n) => n === 0, 'the window is gone', 5000);
-	const gone9 = await show({ action: 'panel', name: 'Sprite tool' });
+	const gone9 = await show({ action: 'panel', panel: { name: 'Sprite tool' } });
 	h.check(/no panel "Sprite tool"/.test(errOf(gone9)), `once closed the title is unknown again (${short(gone9)})`);
 
 	await h.finish(browser);

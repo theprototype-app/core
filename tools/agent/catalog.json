@@ -9939,10 +9939,6 @@
 						],
 						"description": "what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)"
 					},
-					"panels": {
-						"type": "object",
-						"description": "the list of every panel and its state (reads only; no fields)"
-					},
 					"panel": {
 						"type": "object",
 						"description": "one panel by its name",
@@ -10347,14 +10343,6 @@
 						"required": [
 							"marks"
 						]
-					},
-					"clear_guide_marks": {
-						"type": "object",
-						"description": "take the marks away (no fields)"
-					},
-					"back": {
-						"type": "object",
-						"description": "undo what your last show changed (no fields)"
 					},
 					"view": {
 						"type": "object",
@@ -13928,7 +13916,7 @@
 			}
 		},
 		"show": {
-			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, read only) | panel (open, close, focus, toggle, move, maximize, collapse one panel by its name) | layout | arrange | camera (frame objects, a position + target, a scene camera, a saved view) | code | reveal | select (their selection, the camera stays) | flow | preview | view (this device's view: shading, grid, snap, layers) | preference (a Settings row by name; name + value changes it if its tier allows) | publish (the Publish form prepared, never sent) | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+			"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -13955,9 +13943,6 @@
 							"pace",
 							"dialog"
 						]
-					},
-					"panels": {
-						"type": "object"
 					},
 					"panel": {
 						"type": "object",
@@ -14217,12 +14202,6 @@
 						"required": [
 							"marks"
 						]
-					},
-					"clear_guide_marks": {
-						"type": "object"
-					},
-					"back": {
-						"type": "object"
 					},
 					"view": {
 						"type": "object",
@@ -18332,7 +18311,7 @@
 			{
 				"name": "show",
 				"title": "Show the person something on their screen",
-				"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, read only) | panel (open, close, focus, toggle, move, maximize, collapse one panel by its name) | layout | arrange | camera (frame objects, a position + target, a scene camera, a saved view) | code | reveal | select (their selection, the camera stays) | flow | preview | view (this device's view: shading, grid, snap, layers) | preference (a Settings row by name; name + value changes it if its tier allows) | publish (the Publish form prepared, never sent) | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
+				"description": "Show the person something on THEIR OWN screen (never anyone else's). Call it as {\"action\": \"camera\", \"camera\": {…}}: an action's fields go in its own object (steps = the list itself, pace = the word itself; confirmId and wait stay beside action). action = panels (every panel's state, read only) | panel | layout | arrange | camera | code | reveal | select | flow | preview | view | preference (a Settings row by name; name + value changes it if its tier allows) | publish | guide_marks (arrows, rings, labels on their screen instead of a screenshot) | back (undo what the last show changed) | steps (up to 8 actions, ONE call, ONE Back) | pace | dialog. An unknown panel name opens nothing and the error lists the valid names: never guess another panel. Publish, update and Unpublish are the person's presses: no tool can. Not while they play, drag or type, and not in a VR headset. Paced per tab (pace is set by the person in Settings ▸ AI; check remaining): close, collapse, back, reads and pace are never counted; every answer has remaining, retryAfterMs, pace. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason). show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. One action's fields and rules: what_can_you_do {\"tool\": \"show\", \"action\": \"camera\"}. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -18357,12 +18336,7 @@
 								"steps",
 								"pace",
 								"dialog"
-							],
-							"description": "what to show (panels = the list, reads only; publish = the Publish form prepared…"
-						},
-						"panels": {
-							"type": "object",
-							"description": "the list of every panel and its state (reads only; no fields)"
+							]
 						},
 						"panel": {
 							"description": "one panel by its name",
@@ -18391,15 +18365,10 @@
 										"left",
 										"right",
 										"floating"
-									],
-									"description": "where to move it"
+									]
 								},
-								"pane": {
-									"description": "collapse / expand: one of the panel's own sidebars…"
-								},
-								"section": {
-									"description": "Inspector / Configure Scene: a section name (\"Fog\"…"
-								},
+								"pane": {},
+								"section": {},
 								"filter": {},
 								"set": {
 									"type": "object"
@@ -18413,9 +18382,7 @@
 						"layout": {
 							"description": "the saved layouts",
 							"properties": {
-								"name": {
-									"description": "the layout name"
-								},
+								"name": {},
 								"state": {
 									"enum": [
 										"apply",
@@ -18423,8 +18390,7 @@
 										"list",
 										"delete",
 										"fullscreen"
-									],
-									"description": "apply (default), save, list, delete, fullscreen"
+									]
 								}
 							}
 						},
@@ -18446,23 +18412,18 @@
 									"type": "array",
 									"description": "object uuids to frame together"
 								},
-								"select": {
-									"description": "true = also select the framed objects"
-								},
+								"select": {},
 								"position": {
 									"type": "array",
 									"description": "where the view goes [x, y, z] (with target)"
 								},
 								"target": {
-									"type": "array",
-									"description": "the point it looks at [x, y, z]"
+									"type": "array"
 								},
 								"through": {
 									"description": "a scene camera's uuid to look through"
 								},
-								"note": {
-									"description": "a note id or pin number"
-								},
+								"note": {},
 								"savedView": {
 									"description": "a saved view, or \"start\""
 								},
@@ -18478,41 +18439,20 @@
 								"path": {
 									"description": "an Explorer text file, \"Scripts/door.js\""
 								},
-								"id": {
-									"description": "an Explorer file id (instead of path)"
-								},
-								"node": {
-									"description": "a Script or Behaviour node id"
-								},
+								"id": {},
+								"node": {},
 								"object": {
 									"description": "an object uuid: its first Script or Behaviour node"
 								},
-								"line": {
-									"description": "the line to go to (from 1)"
-								},
-								"to": {
-									"description": "with line, the last line to select"
-								},
+								"line": {},
+								"to": {},
 								"find": {
 									"description": "highlight the first match of this text (from line, when given)"
 								},
 								"select": {
-									"description": "a range to highlight, {from: [line, col], to: [line, col]}…",
-									"properties": {
-										"from": {
-											"type": "array"
-										},
-										"to": {
-											"type": "array"
-										}
-									},
-									"required": [
-										"from"
-									]
+									"type": "object"
 								},
-								"focus": {
-									"description": "true = focus their editor with the caret on it (default…"
-								},
+								"focus": {},
 								"state": {
 									"enum": [
 										"close_tab"
@@ -18524,18 +18464,10 @@
 						"reveal": {
 							"description": "a Library file or folder in their Explorer",
 							"properties": {
-								"path": {
-									"description": "any file, or a folder \"Sounds/\""
-								},
-								"id": {
-									"description": "an Explorer file or folder id (instead of path)"
-								},
-								"open": {
-									"description": "true = into the folder"
-								},
-								"select": {
-									"description": "with open: a file in the folder to select"
-								}
+								"path": {},
+								"id": {},
+								"open": {},
+								"select": {}
 							}
 						},
 						"select": {
@@ -18550,36 +18482,30 @@
 										"add",
 										"remove",
 										"clear"
-									],
-									"description": "default set"
+									]
 								}
 							}
 						},
 						"flow": {
 							"description": "the Flow editor",
 							"properties": {
-								"object": {
-									"description": "whose flow (\"scene\" or none = the scene flow)"
-								},
-								"node": {
-									"description": "a node id: selected and framed"
-								},
-								"select": {
-									"description": "false = keep the selection"
-								}
+								"object": {},
+								"node": {},
+								"select": {}
 							}
 						},
 						"preview": {
 							"description": "a Library file in their Preview window",
 							"properties": {
-								"path": {},
+								"path": {
+									"description": "any file, or a folder \"Sounds/\""
+								},
 								"id": {},
 								"state": {
 									"enum": [
 										"next",
 										"previous"
-									],
-									"description": "walk the folder as the window's arrows do"
+									]
 								}
 							}
 						},
@@ -18590,8 +18516,7 @@
 									"enum": [
 										"check",
 										"open"
-									],
-									"description": "check (reads only) or open (default: fill and open the form)"
+									]
 								},
 								"title": {},
 								"summary": {},
@@ -18607,22 +18532,12 @@
 								"marks": {
 									"type": "array"
 								},
-								"current": {
-									"description": "the n drawn stronger"
-								},
+								"current": {},
 								"clear_after_s": {}
 							},
 							"required": [
 								"marks"
 							]
-						},
-						"clear_guide_marks": {
-							"type": "object",
-							"description": "take the marks away (no fields)"
-						},
-						"back": {
-							"type": "object",
-							"description": "undo what your last show changed (no fields)"
 						},
 						"view": {
 							"description": "this device's view settings and saved views",
@@ -18632,12 +18547,9 @@
 										"list",
 										"save",
 										"delete"
-									],
-									"description": "list reads; save / delete a saved view by name"
+									]
 								},
-								"name": {
-									"description": "a saved view's name"
-								},
+								"name": {},
 								"shading": {
 									"enum": [
 										"shaded",
@@ -18689,12 +18601,9 @@
 										"save",
 										"cancel",
 										"discard"
-									],
-									"description": "the button to press"
+									]
 								},
-								"path": {
-									"description": "its file"
-								}
+								"path": {}
 							}
 						},
 						"confirmId": {

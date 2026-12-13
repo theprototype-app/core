@@ -206,7 +206,7 @@ describe('permissions: one first-use question for every kind', () => {
 		const r = await showTool({ action: 'back' }, { by: 'Claude' }); // back never asks
 		expect(r.needsConfirm).toBeUndefined();
 		expect(combinedKinds('camera', 'Claude')).toEqual(['camera', 'panel', 'code']);
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		expect(ask.needsConfirm).toBe(true);
 		expect(ask.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
 		expect(ask.choices).toEqual(['Always', 'This time', 'Only this', 'No']);
@@ -214,12 +214,12 @@ describe('permissions: one first-use question for every kind', () => {
 		expect(open?.summary).toBe(ask.summary);
 		// no tool can answer: a made-up confirmId is refused, and calling again only reads
 		const fake = await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: 'p-made-up' },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: 'p-made-up' },
 			{ by: 'Claude' }
 		);
 		expect(fake.error).toMatch(/no question/);
 		const again = await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(again.needsConfirm).toBe(true);
@@ -227,7 +227,7 @@ describe('permissions: one first-use question for every kind', () => {
 		// the person's press (the debug hook stands in for their finger)
 		expect(answerNewestAsk('Always')).toBe(true);
 		await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		// show's combined question grants show's three kinds, never the person's Undo (107b H1: its own question)
@@ -240,17 +240,17 @@ describe('permissions: one first-use question for every kind', () => {
 		for (const k of GRANT_KINDS) setAlways(k, true, 'Claude');
 		const claude = await showTool({ action: 'back' }, { by: 'Claude' });
 		expect(claude.needsConfirm).toBeUndefined();
-		const gpt = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'ChatGPT' });
+		const gpt = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'ChatGPT' });
 		expect(gpt.needsConfirm).toBe(true);
 		expect(gpt.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
-		const mine = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'The assistant' });
+		const mine = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'The assistant' });
 		expect(mine.needsConfirm).toBe(true);
 	});
 	it('Only this grants the asked kind for this page; No refuses every kind it named', async () => {
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		answerNewestAsk('Only this');
 		await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(showGrants()).toEqual([
@@ -258,13 +258,13 @@ describe('permissions: one first-use question for every kind', () => {
 		]);
 		expect(combinedKinds('camera', 'Claude')).toEqual(['camera', 'code']);
 		const cam = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0] },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] } },
 			{ by: 'Claude' }
 		);
 		expect(cam.summary).toBe('move your view and open and close code tabs for you');
 		answerNewestAsk('No');
 		const no = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0], confirmId: cam.confirmId },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] }, confirmId: cam.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(no.cancelled).toBe(true);
@@ -273,14 +273,14 @@ describe('permissions: one first-use question for every kind', () => {
 			'camera:no',
 			'code:no'
 		]);
-		const refused = await showTool({ action: 'code', path: 'a.js' }, { by: 'Claude' });
+		const refused = await showTool({ action: 'code', code: { path: 'a.js' } }, { by: 'Claude' });
 		expect(refused.denied).toBe(true);
 	});
 	it('a single remaining kind asks the old way (no "Only this")', async () => {
 		setAlways('panel', true, 'Claude');
 		setAlways('code', true, 'Claude');
 		const ask = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0] },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] } },
 			{ by: 'Claude' }
 		);
 		expect(ask.choices).toEqual(['Always', 'This time', 'No']);

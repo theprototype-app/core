@@ -37,7 +37,7 @@ beforeEach(() => {
 describe('1.92.1 (3): a close the window refused is not reported as closed', () => {
 	it('unsaved tabs: blocked "unsaved" + the files, the window still open, nothing to undo', async () => {
 		codeTabs.set([tab('a', 'game.js', 'let a = 2', 'let a = 1'), tab('b', 'hud.js', 'x', 'x'), tab('c', 'npc.js', 'y()', '')]);
-		const r = await showTool({ action: 'panel', name: 'Code', state: 'close' }, by);
+		const r = await showTool({ action: 'panel', panel: { name: 'Code', state: 'close' } }, by);
 		expect(asked).toBe(1);
 		expect(get(codeWorkspaceClose)).toBe(false);
 		expect(r.state).not.toBe('closed');
@@ -52,7 +52,7 @@ describe('1.92.1 (3): a close the window refused is not reported as closed', () 
 
 	it('arrange {name: "Code", close: true}: the same refusal fails the step with blocked + files', async () => {
 		codeTabs.set([tab('a', 'game.js', 'let a = 2', 'let a = 1')]);
-		const r = await showTool({ action: 'arrange', moves: [{ name: 'Code', close: true }] }, by);
+		const r = await showTool({ action: 'arrange', arrange: { moves: [{ name: 'Code', close: true }] } }, by);
 		expect(get(codeWorkspaceClose)).toBe(false);
 		expect('arranged' in r).toBe(false);
 		expect(r.blocked).toBe('unsaved');
@@ -62,7 +62,7 @@ describe('1.92.1 (3): a close the window refused is not reported as closed', () 
 
 	it('COUNTERFACTUAL: with every tab saved the same call closes and says so', async () => {
 		codeTabs.set([tab('b', 'hud.js', 'x', 'x')]);
-		const r = await showTool({ action: 'panel', name: 'Code', state: 'close' }, by);
+		const r = await showTool({ action: 'panel', panel: { name: 'Code', state: 'close' } }, by);
 		expect(get(codeWorkspaceClose)).toBe(true);
 		expect(r).toMatchObject({ state: 'closed', changed: true });
 		expect('blocked' in r).toBe(false);

@@ -146,12 +146,12 @@ h.run(async () => {
 
 	console.log('\n=== A3. a close blocked by "Save changes?" (connector) ===');
 	const tabA = await dirtyCode(page, 'fix1921a.js');
-	let c3 = await call('show', { action: 'panel', name: 'Code', state: 'close' });
+	let c3 = await call('show', { action: 'panel', panel: { name: 'Code', state: 'close' } });
 	// the first show of a connection asks the person (Always / This time / Only this / No): they answer Always
 	if (c3?.needsConfirm) {
 		const how = await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Always'));
 		h.check(!!how, 'A3. premise: the person allows show (Always): ' + short(how));
-		c3 = await call('show', { action: 'panel', name: 'Code', state: 'close', confirmId: c3.confirmId, wait: 10 });
+		c3 = await call('show', { action: 'panel', panel: { name: 'Code', state: 'close' }, confirmId: c3.confirmId, wait: 10 });
 	}
 	h.check(c3?.state === 'open' && c3.changed === false, 'A3. the answer says Code is still open, nothing changed (it said closed): ' + short(c3));
 	h.check(c3?.blocked === 'unsaved' && Array.isArray(c3.files) && c3.files.some((f) => /fix1921a/.test(f)), 'A3. blocked "unsaved" with the file: ' + short(c3 && { blocked: c3.blocked, files: c3.files, error: c3.error }));
@@ -159,7 +159,7 @@ h.run(async () => {
 	h.check((await page.evaluate(() => window.__tp.test.v1.dockMenu.windowWhere('code'))) !== null, 'A3. Code is open in the tab');
 	await cancelSave(page);
 	await cleanCode(page, tabA);
-	const c3b = await call('show', { action: 'panel', name: 'Code', state: 'close' });
+	const c3b = await call('show', { action: 'panel', panel: { name: 'Code', state: 'close' } });
 	h.check(c3b?.state === 'closed' && !c3b.blocked, 'A3. saved, the same close closes: ' + short(c3b));
 
 	console.log('\n=== A4. a question waits for the person (connector) ===');

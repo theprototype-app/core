@@ -53,7 +53,7 @@ h.run(async () => {
 		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
-	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
+	const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });
 	const kept = (key) => page.evaluate((k) => localStorage.getItem(k), key);
 
 	await page.evaluate(() => {

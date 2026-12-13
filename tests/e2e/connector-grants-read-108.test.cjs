@@ -221,7 +221,7 @@ h.run(async () => {
 	h.check(open6.els.length === 0 && !open6.modalStore, `premise: no dialog is open before the marks (${short(open6.els)})`);
 	const box = await page.evaluate(() => /** @type {any} */ (window).__grBox);
 	await page.evaluate(() => window.__tp.test.v1.showTool.marksPaceResetForTest());
-	const drew = await call('show', { action: 'guide_marks', marks: [{ kind: 'ring', object: box }], clear_after_s: 60 });
+	const drew = await call('show', { action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: box }], clear_after_s: 60 } });
 	await h.eventually(marksUp, (v) => v, `premise: a guide mark is on screen (${short(drew).slice(0, 160)})`, 5000);
 	const askPlay = await call('ui_tree', { panel: 'inspector' });
 	h.check(res(askPlay).needsConfirm === true && !res(askPlay).nodes, `with only the play grant the tree asks, and reads nothing (${short(askPlay)})`);

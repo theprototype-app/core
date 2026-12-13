@@ -37,10 +37,10 @@ h.run(async () => {
 	const made = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Seed', position: [0, 0.5, 0] }] });
 	const seed = made?.result?.created?.[0]?.uuid;
 	h.check(!!seed, `premise: a box to work on (${short(made)})`);
-	await grant('show', { action: 'select', uuids: [seed] });
-	await grant('show', { action: 'panel', name: 'Explorer' });
-	await grant('show', { action: 'panel', name: 'Explorer', state: 'close' });
-	await grant('show', { action: 'camera', position: [6, 4, 6], target: [0, 0, 0] });
+	await grant('show', { action: 'select', select: { uuids: [seed] } });
+	await grant('show', { action: 'panel', panel: { name: 'Explorer' } });
+	await grant('show', { action: 'panel', panel: { name: 'Explorer', state: 'close' } });
+	await grant('show', { action: 'camera', camera: { position: [6, 4, 6], target: [0, 0, 0] } });
 	await page.evaluate(() => window.__tp.test.v1.selectedObjects?.set?.([]));
 	await page.waitForTimeout(2200); // the camera's one-move-per-2-s pace
 
@@ -111,10 +111,10 @@ h.run(async () => {
 
 	await step('create objects', () => call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Ball', position: [2, 0.5, 0] }, { kind: 'primitive', primitive: 'Cone', name: 'Hat', position: [-2, 0.5, 0] }] }), 'three');
 	await step('move objects', () => call('update_objects', { objects: [{ uuid: seed, position: [1, 2, -1] }] }), 'red');
-	await step('change the selection', () => call('show', { action: 'select', uuids: [seed] }), 'boxes');
-	await step('clear the selection', () => call('show', { action: 'select', mode: 'clear' }), 'please');
-	await step('move the camera', () => call('show', { action: 'camera', position: [8, 5, 8], target: [0, 0, 0] }), 'near');
-	await step('open a panel', () => call('show', { action: 'panel', name: 'Explorer' }), 'the');
+	await step('change the selection', () => call('show', { action: 'select', select: { uuids: [seed] } }), 'boxes');
+	await step('clear the selection', () => call('show', { action: 'select', select: { mode: 'clear' } }), 'please');
+	await step('move the camera', () => call('show', { action: 'camera', camera: { position: [8, 5, 8], target: [0, 0, 0] } }), 'near');
+	await step('open a panel', () => call('show', { action: 'panel', panel: { name: 'Explorer' } }), 'the');
 	await step('delete objects', () => call('delete_objects', { uuids: [seed] }), 'door');
 
 	let log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);

@@ -94,12 +94,12 @@ h.run(async () => {
 	// ---- 1 no question: the marks, and the app's one-time toast ----------------------------------------------------
 	const asked0 = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
 	const t0 = (await toasts()).length;
-	const drawn = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] });
+	const drawn = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] } });
 	h.check(drawn?.shown === 1 && !drawn.needsConfirm && drawn.life_s === 20 && drawn.marks?.[0]?.where === 'on screen', `no question: the first call draws one ring, 20 s, on screen (${short(drawn)})`);
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asked0, 'nothing was asked');
 	h.check((await toasts()).slice(t0).filter((t) => MARKS_TOAST.test(t)).length === 1, `the app's first marks show the one-time toast (${short((await toasts()).slice(t0))})`);
 	await page.evaluate(() => window.__tp.test.v1.toastStore.set([]));
-	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] });
+	await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] } });
 	h.check((await toasts()).filter((t) => MARKS_TOAST.test(t)).length === 0, 'the second call shows no toast');
 	h.check(/never in a recording/.test(drawn?.seen ?? '') && /Esc clears/.test(drawn?.seen ?? ''), 'the answer says where they are seen and how they go');
 	await h.eventually(() => marksUp(page), (v) => v === true, 'the marks layer is up', 5000);
@@ -148,7 +148,7 @@ h.run(async () => {
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2, sx: (r.left + r.width / 2 - c.left) / c.width, sy: (r.top + r.height / 2 - c.top) / c.height, id: b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20) };
 	});
 	if (ctl) {
-		const r = await show({ action: 'guide_marks', marks: [{ kind: 'ring', screen: [ctl.sx, ctl.sy] }, { kind: 'label', screen: [ctl.sx, ctl.sy], text: 'here' }] });
+		const r = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', screen: [ctl.sx, ctl.sy] }, { kind: 'label', screen: [ctl.sx, ctl.sy], text: 'here' }] } });
 		h.check(r?.shown === 2, `two marks on a control's point (${short(r)})`);
 		await nap(200);
 		const hit = await page.evaluate((c) => { const e = document.elementFromPoint(c.x, c.y); const b = e?.closest('button'); return { tag: e?.tagName, inLayer: !!e?.closest('[data-guide-marks]'), id: b ? b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20) : null }; }, ctl);
@@ -156,7 +156,7 @@ h.run(async () => {
 	}
 
 	// ---- 3 they follow the view; off screen = an edge arrow ------------------------------------------------------
-	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube }, { kind: 'arrow', at: [0, 0.5, 0], text: 'look' }] });
+	await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube }, { kind: 'arrow', at: [0, 0.5, 0], text: 'look' }] } });
 	await nap(200);
 	const before = (await items(page))[0];
 	await turn([3, 2, 5], [-2, 0.5, 0]);
@@ -168,12 +168,12 @@ h.run(async () => {
 	await nap(250);
 	const behind = await items(page);
 	h.check(behind.length === 2 && behind.every((it) => it.edge), `the cube behind the camera: both marks are edge arrows (${short(behind)})`);
-	const placed = (await show({ action: 'guide_marks', marks: [{ kind: 'number', object: cube }] }))?.marks?.[0]?.where;
+	const placed = (await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'number', object: cube }] } }))?.marks?.[0]?.where;
 	h.check(/off screen/.test(placed ?? ''), `the answer says it is off screen (${placed})`);
 	await turn([0, 2, 6], [0, 0.5, 0]);
 
 	// ---- 4 hidden under questions, approvals and dialogs ---------------------------------------------------------
-	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube }], clear_after_s: 60 });
+	await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube }], clear_after_s: 60 } });
 	await h.eventually(() => marksUp(page), (v) => v, 'marks up', 3000);
 	// a real question card on the person's screen (personAsk, the same card every first-use question uses)
 	await page.evaluate(() => { window.__q = window.__tp.test.v1.personAsk.askPerson('files', {}, { summary: 'e2e', prompt: 'Let e2e do a thing?', choices: [{ label: 'Allow', value: 'yes' }, { label: 'Deny', value: 'no', cancel: true }], apply: () => ({ ok: true }) }); });
@@ -198,36 +198,36 @@ h.run(async () => {
 	// ---- 5 the ways they go; numbered steps -----------------------------------------------------------------------
 	await page.keyboard.press('Escape');
 	await h.eventually(() => marksUp(page), (v) => v === false, 'Esc clears', 3000);
-	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube }] });
+	await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube }] } });
 	await h.eventually(() => marksUp(page), (v) => v, 'up again', 3000);
 	await page.locator('#guide-marks-clear').click();
 	await h.eventually(() => marksUp(page), (v) => v === false, 'Clear on the chip clears', 3000);
-	const short2 = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube }], clear_after_s: 2 });
+	const short2 = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube }], clear_after_s: 2 } });
 	h.check(short2?.life_s === 2, 'clear_after_s 2');
 	await h.eventually(() => marksUp(page), (v) => v === false, 'gone by themselves after 2 s', 5000);
-	const capped = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube }], clear_after_s: 900 });
+	const capped = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube }], clear_after_s: 900 } });
 	h.check(capped?.life_s === 120 && /at most 120/.test(capped?.note ?? ''), `900 s is held to 120 s and said so (${short(capped)})`);
 	const steps = await show({
 		action: 'guide_marks',
-		current: 2,
+		guide_marks: { current: 2,
 		marks: [
 			{ kind: 'number', screen: [0.2, 0.3], n: 1, text: 'open Look' },
 			{ kind: 'number', screen: [0.5, 0.3], n: 2, text: 'press Bake' },
 			{ kind: 'number', screen: [0.8, 0.3], n: 3, text: 'wait' }
-		]
+		] }
 	});
 	await nap(200);
 	const st = await items(page);
 	h.check(steps?.shown === 3 && steps.current === 2 && st.length === 3, `a new call replaces the set: three steps (${short(steps)})`);
 	h.check(st[1]?.strong && !st[1]?.dim && st[0]?.dim && st[2]?.dim, `step 2 is drawn stronger, 1 and 3 fainter (${short(st)})`);
-	h.check(/current/.test((await show({ action: 'guide_marks', current: 5, marks: [{ kind: 'number', screen: [0.5, 0.5], n: 1 }] }))?.error ?? ''), 'current must be one of the steps');
+	h.check(/current/.test((await show({ action: 'guide_marks', guide_marks: { current: 5, marks: [{ kind: 'number', screen: [0.5, 0.5], n: 1 }] } }))?.error ?? ''), 'current must be one of the steps');
 	const cl = await show({ action: 'clear_guide_marks' });
 	h.check(cl?.cleared === true && !(await marksUp(page)), 'clear_guide_marks clears');
 	h.check((await show({ action: 'clear_guide_marks' }))?.cleared === false, 'and says so when nothing was up');
 
 	// ---- 6 refusals: nothing drawn ---------------------------------------------------------------------------------
 	const refuse = async (marks, re, label) => {
-		const r = await show({ action: 'guide_marks', marks });
+		const r = await show({ action: 'guide_marks', guide_marks: { marks } });
 		h.check(re.test(r?.error ?? '') && !(await marksUp(page)), `${label} (${short(r)})`);
 	};
 	await refuse(Array.from({ length: 13 }, () => ({ kind: 'number', screen: [0.5, 0.5] })), /at most 12 (marks|items)/, '13 marks are refused (the schema check, before the tab)');
@@ -242,11 +242,11 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.showTool.marksPaceResetForTest());
 	const paced = [];
 	for (let i = 0; i < 13; i++) {
-		const r = await call('show', { action: 'guide_marks', marks: [{ kind: 'number', screen: [0.5, 0.5], n: i + 1 }] });
+		const r = await call('show', { action: 'guide_marks', guide_marks: { marks: [{ kind: 'number', screen: [0.5, 0.5], n: i + 1 }] } });
 		paced.push(r?.type === 'error' ? r.error?.message ?? 'error' : r?.result?.error ?? 'ok');
 	}
 	h.check(paced.slice(0, 12).every((x) => x === 'ok') && /marks are paced \(12 a minute\)/.test(paced[12]), `12 a minute, then paced (${short(paced.slice(10))})`);
-	const panelsStill = await call('show', { action: 'panel', name: 'Objects' });
+	const panelsStill = await call('show', { action: 'panel', panel: { name: 'Objects' } });
 	h.check(panelsStill?.type === 'result' && !/paced/.test(JSON.stringify(panelsStill)), `show's own pacing was not spent by the marks (${short(panelsStill)})`);
 	await show({ action: 'clear_guide_marks' });
 
@@ -286,7 +286,7 @@ h.run(async () => {
 	h.check(!!c1 && !!c2, `two visible Inspector controls from a ui_tree read (${c1}, ${c2}; ${treeIds.length} ids)`);
 	const elOf = (id) => '[data-e2e-ctl="' + id + '"]';
 	const boxOf = (id) => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, elOf(id));
-	const ui = await show({ action: 'guide_marks', current: 1, marks: [{ kind: 'ring', control: c1, n: 1, text: 'open this' }, { kind: 'arrow', control: c2, n: 2, text: 'then this' }], clear_after_s: 60 });
+	const ui = await show({ action: 'guide_marks', guide_marks: { current: 1, marks: [{ kind: 'ring', control: c1, n: 1, text: 'open this' }, { kind: 'arrow', control: c2, n: 2, text: 'then this' }], clear_after_s: 60 } });
 	h.check(ui?.shown === 2 && ui.marks.every((m) => m.where === 'on screen'), `two marks on controls, both on screen (${short(ui)})`);
 	await nap(200);
 	const uiLayer = await page.evaluate(() => { const l = document.querySelector('[data-guide-marks="ui"]'); return l ? { z: getComputedStyle(l).zIndex, pe: getComputedStyle(l).pointerEvents, n: l.querySelectorAll('[data-mark]').length } : null; });
@@ -360,7 +360,7 @@ h.run(async () => {
 		const st = p.sendTo.bind(p);
 		p.sendTo = (id, c, d) => (note(d), st(id, c, d));
 	});
-	const two = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'here' }, { kind: 'arrow', at: [1, 0.5, 0] }] });
+	const two = await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube, n: 1, text: 'here' }, { kind: 'arrow', at: [1, 0.5, 0] }] } });
 	h.check(two?.shown === 2 && (await marksUp(page)), 'A: marks up with B in the session');
 	await nap(1500);
 	await page.keyboard.press('Escape');
@@ -372,7 +372,7 @@ h.run(async () => {
 
 	// ---- 8 a recording of A holds no mark ---------------------------------------------------------------------------
 
-	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }, { kind: 'arrow', object: cube }, { kind: 'label', screen: [0.5, 0.2], text: 'over here' }], clear_after_s: 60 });
+	await show({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }, { kind: 'arrow', object: cube }, { kind: 'label', screen: [0.5, 0.2], text: 'over here' }], clear_after_s: 60 } });
 	await nap(400);
 	// the counterfactual: the person's own screen does show the mark colour
 	const accentShare = async (png) =>
@@ -437,7 +437,7 @@ h.run(async () => {
 		await pg.evaluate(async () => {
 			const s = window.__tp.test.v1;
 			s.showGrants.allowForSession('panel', 'Claude');
-			await s.showTool.showTool({ action: 'guide_marks', marks: [{ kind: 'ring', screen: [0.5, 0.5], n: 1, text: 'here' }, { kind: 'label', screen: [0.1, 0.1], text: 'top left' }], clear_after_s: 60 }, { by: 'Claude' });
+			await s.showTool.showTool({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', screen: [0.5, 0.5], n: 1, text: 'here' }, { kind: 'label', screen: [0.1, 0.1], text: 'top left' }], clear_after_s: 60 } }, { by: 'Claude' });
 			// the forced toast (parked-toast's auto-quality card)
 			s.showToastById('auto-quality', 'Lowered particles to keep it smooth', [{ label: 'Keep full quality', action: () => {} }]);
 		});

@@ -281,7 +281,7 @@ h.run(async () => {
 		for (const k of ['panel', 'camera', 'code']) s.safeStorage.removeItem('show:allow:' + k);
 		s.safeStorage.removeItem('show:grants');
 	});
-	const p1 = await call('show', { action: 'panel', name: 'Objects' });
+	const p1 = await call('show', { action: 'panel', panel: { name: 'Objects' } });
 	h.check(
 		p1?.result?.needsConfirm === true &&
 			p1.result.summary === 'open and close your panels and select things in them, move your view and open and close code tabs for you',
@@ -306,7 +306,7 @@ h.run(async () => {
 		.click();
 	const p1b = await call('show', {
 		action: 'panel',
-		name: 'Objects',
+		panel: { name: 'Objects' },
 		confirmId: p1?.result?.confirmId,
 		wait: 10
 	});
@@ -319,7 +319,7 @@ h.run(async () => {
 		'This time is not stored on the device'
 	);
 	await page.waitForTimeout(2100);
-	const cam = await call('show', { action: 'camera', position: [6, 4, 6], target: [0, 0, 0] });
+	const cam = await call('show', { action: 'camera', camera: { position: [6, 4, 6], target: [0, 0, 0] } });
 	h.check(cam?.result?.moved === true, `a camera move now runs without asking (${short(cam)})`);
 	const ui3 = await call('ui_state', {}, 'read');
 	const perms = (ui3?.result?.permissions ?? []).map((g) => g.kind + ':' + g.answer);
@@ -360,7 +360,7 @@ h.run(async () => {
 		`ui_state agrees (${perms2})`
 	);
 	await page.waitForTimeout(2100);
-	const cam2 = await call('show', { action: 'camera', position: [5, 5, 5], target: [0, 0, 0] });
+	const cam2 = await call('show', { action: 'camera', camera: { position: [5, 5, 5], target: [0, 0, 0] } });
 	h.check(
 		cam2?.result?.needsConfirm === true && cam2.result.summary === 'move your view',
 		`after Revoke the next camera move asks again (${short(cam2)})`
@@ -374,7 +374,7 @@ h.run(async () => {
 		s.showTool.showToolResetForTest();
 	});
 	await page.waitForTimeout(2100);
-	const a1 = await call('show', { action: 'camera', position: [4, 3, 4], target: [0, 0, 0] });
+	const a1 = await call('show', { action: 'camera', camera: { position: [4, 3, 4], target: [0, 0, 0] } });
 	h.check(a1?.result?.needsConfirm === true, `Claude is asked (${short(a1)})`);
 	await page
 		.locator('button', { hasText: /^\s*Always\s*$/ })
@@ -382,8 +382,8 @@ h.run(async () => {
 		.click();
 	const a1b = await call('show', {
 		action: 'camera',
-		position: [4, 3, 4],
-		target: [0, 0, 0],
+		camera: { position: [4, 3, 4],
+		target: [0, 0, 0] },
 		confirmId: a1?.result?.confirmId,
 		wait: 10
 	});
@@ -394,12 +394,12 @@ h.run(async () => {
 		`Always is stored for Claude only (${stored})`
 	);
 	await page.waitForTimeout(2100);
-	const a2 = await call('show', { action: 'camera', position: [3, 3, 3], target: [0, 0, 0] });
+	const a2 = await call('show', { action: 'camera', camera: { position: [3, 3, 3], target: [0, 0, 0] } });
 	h.check(a2?.result?.moved === true, `Claude again: no question (${short(a2)})`);
 	await page.waitForTimeout(2100);
 	const b1 = await call(
 		'show',
-		{ action: 'camera', position: [2, 3, 2], target: [0, 0, 0] },
+		{ action: 'camera', camera: { position: [2, 3, 2], target: [0, 0, 0] } },
 		'edit',
 		60000,
 		'g_2'
@@ -429,7 +429,7 @@ h.run(async () => {
 		JSON.stringify(permsOld) === JSON.stringify(['Claude:panel:always']),
 		`an older Always reads as Claude's (${permsOld})`
 	);
-	const b2 = await call('show', { action: 'panel', name: 'Explorer' }, 'edit', 60000, 'g_2');
+	const b2 = await call('show', { action: 'panel', panel: { name: 'Explorer' } }, 'edit', 60000, 'g_2');
 	h.check(b2?.result?.needsConfirm === true, `…and ChatGPT is still asked (${short(b2)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeAllGrants());
 
@@ -443,24 +443,24 @@ h.run(async () => {
 		s.showTool.showToolResetForTest();
 	});
 	await page.waitForTimeout(2100);
-	const madeUp = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: 'p-made-up-1', wait: 1 });
+	const madeUp = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] }, confirmId: 'p-made-up-1', wait: 1 });
 	h.check(/no question "p-made-up-1" is open/.test(madeUp?.error?.message ?? '') && madeUp?.result?.moved !== true, `8.1 a made-up confirmId answers nothing (${short(madeUp)})`);
 	h.check((await noGrants()) === null, '8.1 and grants nothing');
 	await page.waitForTimeout(2100);
-	const q8 = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0] });
+	const q8 = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] } });
 	h.check(q8?.result?.needsConfirm === true, `8.1 the real question is shown (${short(q8)})`);
 	const id8 = q8?.result?.confirmId;
 	// `choice` is now a real show argument (113-consent: save / cancel / discard for the app's Save changes question), so a
 	// forged choice: 'Always' is refused by the argument check before anything runs; the other made-up answer args are
 	// ignored and the question keeps waiting. Both are asked for: neither may answer the question.
-	const forgedChoice = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, answer: 'Always', value: 'always', choice: 'Always', wait: 1 });
+	const forgedChoice = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0], answer: 'Always', value: 'always', choice: 'Always' }, confirmId: id8, wait: 1 });
 	h.check(
 		forgedChoice?.result?.moved !== true && (forgedChoice?.result?.needsConfirm === true || (forgedChoice?.error?.code === 'invalid_args' && /nothing ran/.test(forgedChoice.error.message ?? ''))),
 		`8.1 a forged choice: "Always" does not answer it: refused or still waiting (${short(forgedChoice)})`
 	);
-	const forged = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, answer: 'Always', value: 'always', wait: 1 });
+	const forged = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0], answer: 'Always', value: 'always' }, confirmId: id8, wait: 1 });
 	h.check(forged?.result?.needsConfirm === true && forged.result.moved !== true, `8.1 the app's own "answer" args do not answer it: still waiting (${short(forged)})`);
-	const otherApp = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, wait: 1 }, 'edit', 60000, 'g_2');
+	const otherApp = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] }, confirmId: id8, wait: 1 }, 'edit', 60000, 'g_2');
 	h.check(otherApp?.result?.moved !== true, `8.1 another app with the same confirmId does not answer it (${short(otherApp)})`);
 	const st8 = await call('status', {}, 'read');
 	h.check((await noGrants()) === null && !((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).length, `8.1 nothing granted while only tools have spoken (status ${short(st8?.result?.role)})`);
@@ -469,7 +469,7 @@ h.run(async () => {
 	h.check(/move your view/.test(ask8), `8.1 the question is still on the person's screen (${ask8.slice(0, 120)})`);
 	// the person answers: This time for every kind it named
 	await page.locator('button', { hasText: /^\s*This time\s*$/ }).last().click();
-	const ok8 = await call('show', { action: 'camera', position: [4, 4, 4], target: [0, 0, 0], confirmId: id8, wait: 10 });
+	const ok8 = await call('show', { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] }, confirmId: id8, wait: 10 });
 	h.check(ok8?.result?.moved === true, `8.1 only the person's press answers it (${short(ok8)})`);
 	// (3) the same kinds, the same words: the question named them, Privacy lists them
 	await page.evaluate(() => {
@@ -488,7 +488,7 @@ h.run(async () => {
 	await h.eventually(() => page.locator('[id^="row-show-grant-"]').count(), (n) => n === 0, '8.2 Revoke all empties the list', 5000);
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await page.waitForTimeout(2100);
-	const again = await call('show', { action: 'camera', position: [3, 4, 3], target: [0, 0, 0] });
+	const again = await call('show', { action: 'camera', camera: { position: [3, 4, 3], target: [0, 0, 0] } });
 	h.check(again?.result?.needsConfirm === true && /move your view/.test(again.result.summary ?? '') && /panels/.test(again.result.summary ?? '') && /code/.test(again.result.summary ?? ''), `8.2 after Revoke all the next call asks again, for every kind (${short(again)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeAllGrants());
 

@@ -135,10 +135,10 @@ h.run(async () => {
 	const er = L3.folders.find((f) => f.name === 'Er')?.id;
 	const xt = L3.items.find((i) => i.name === 'x.txt');
 	await page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
-	const rv1 = await call('show', { action: 'reveal', path: 'Deep/Er/x.txt' });
+	const rv1 = await call('show', { action: 'reveal', reveal: { path: 'Deep/Er/x.txt' } });
 	h.check(rv1?.result?.needsConfirm === true, `reveal asks the panel kind's question first (${short(rv1)})`);
 	await press('This time');
-	const rv = await call('show', { action: 'reveal', path: 'Deep/Er/x.txt', confirmId: rv1?.result?.confirmId, wait: 10 });
+	const rv = await call('show', { action: 'reveal', reveal: { path: 'Deep/Er/x.txt' }, confirmId: rv1?.result?.confirmId, wait: 10 });
 	h.check(rv?.result?.revealed === 'file' && rv.result.path === 'Deep/Er/x.txt' && rv.result.inFolder === 'Deep/Er/' && rv.result.selected === true, `a file deep in folders: its folder on screen, its card selected (${short(rv)})`);
 	h.check((await store('activeFolder', 'explorer')) === er, 'the Explorer shows the folder that holds it');
 	const exp = await page.evaluate(() => JSON.parse(window.__tp.test.v1.safeStorage.getItem('explorerExpanded') ?? '[]'));
@@ -146,12 +146,12 @@ h.run(async () => {
 	h.check(await page.locator(`[data-tree-folder="${er}"]`).isVisible().catch(() => false), 'the tree row of its folder is visible');
 	h.check(await page.locator(`[data-card-id="${xt?.id}"]`).isVisible().catch(() => false), 'its card is visible');
 	h.check((await toasts()).some((t) => /^Claude showed you "x\.txt" in the Explorer\./.test(t)), 'the person sees "Claude showed you "x.txt" in the Explorer." with Back');
-	const rf = await call('show', { action: 'reveal', path: 'Deep/Er/' });
+	const rf = await call('show', { action: 'reveal', reveal: { path: 'Deep/Er/' } });
 	h.check(rf?.result?.revealed === 'folder' && rf.result.inFolder === 'Deep/' && rf.result.selected === true, `a folder: selected in its parent (${short(rf)})`);
 	h.check((await store('activeFolder', 'explorer')) === deep, 'the Explorer shows its parent');
-	const ro = await call('show', { action: 'reveal', path: 'Deep/Er/', state: 'open' });
+	const ro = await call('show', { action: 'reveal', reveal: { path: 'Deep/Er/', state: 'open' } });
 	h.check(ro?.result?.opened === true && (await store('activeFolder', 'explorer')) === er, `state open walks into the folder (${short(ro)})`);
-	const rmiss = await call('show', { action: 'reveal', path: 'Nope/none.txt' });
+	const rmiss = await call('show', { action: 'reveal', reveal: { path: 'Nope/none.txt' } });
 	h.check(rmiss?.type === 'error' && /no folder "Nope"/.test(rmiss.error?.message ?? ''), `a path that names nothing is refused (${short(rmiss)})`);
 	const rb = await call('show', { action: 'back' });
 	h.check(rb?.result?.back === true && (await store('activeFolder', 'explorer')) === deep, `back returns to where it was (${short(rb)})`);
@@ -163,24 +163,24 @@ h.run(async () => {
 	const a = await mk('Sel A', [6, 0, 6]);
 	const b = await mk('Sel B', [-6, 0, -6]);
 	await page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
-	await call('show', { action: 'panel', name: 'Inspector' });
+	await call('show', { action: 'panel', panel: { name: 'Inspector' } });
 	await new Promise((r) => setTimeout(r, 700));
 	const cam0 = await camPos();
-	const s1 = await call('show', { action: 'select', uuids: [a] });
+	const s1 = await call('show', { action: 'select', select: { uuids: [a] } });
 	h.check(JSON.stringify(s1?.result?.selected) === JSON.stringify([a]) && s1.result.camera === 'unchanged', `select set (${short(s1)})`);
-	const s2 = await call('show', { action: 'select', uuids: [b], mode: 'add' });
+	const s2 = await call('show', { action: 'select', select: { uuids: [b], mode: 'add' } });
 	h.check(JSON.stringify(s2?.result?.selected) === JSON.stringify([a, b]), `select add (${short(s2)})`);
-	const s3 = await call('show', { action: 'select', uuids: [a], mode: 'remove' });
+	const s3 = await call('show', { action: 'select', select: { uuids: [a], mode: 'remove' } });
 	h.check(JSON.stringify(s3?.result?.selected) === JSON.stringify([b]), `select remove (${short(s3)})`);
 	await new Promise((r) => setTimeout(r, 900));
 	h.check((await camPos()) === cam0, `the camera never moved (${cam0})`);
-	const s4 = await call('show', { action: 'select', mode: 'clear' });
+	const s4 = await call('show', { action: 'select', select: { mode: 'clear' } });
 	h.check(s4?.result?.count === 0 && s4.result.inspector === 'scene' && s4.result.flow === 'scene', `clear: the Inspector shows the scene, the Flow editor the scene flow (${short(s4)})`);
 	h.check((await store('selectedObjects')).length === 0 && (await store('inspectorKind')) === 'scene', 'nothing selected, the Inspector on the scene');
 	h.check((await toasts()).some((t) => /^Claude cleared your selection\./.test(t)), 'the person sees "Claude cleared your selection." with Back');
 	const s5 = await call('show', { action: 'back' });
 	h.check(s5?.result?.back === true && JSON.stringify(await store('selectedObjects')) === JSON.stringify([b]), `back restores the selection (${short(s5)})`);
-	const s6 = await call('show', { action: 'select', uuids: ['not-a-uuid'] });
+	const s6 = await call('show', { action: 'select', select: { uuids: ['not-a-uuid'] } });
 	h.check(s6?.type === 'error' && /not in the scene/.test(s6.error?.message ?? ''), `an unknown uuid is refused (${short(s6)})`);
 	h.check((await camPos()) === cam0, 'and still no camera move');
 
@@ -190,7 +190,7 @@ h.run(async () => {
 	const spinId = fn?.result?.created?.[0]?.id ?? fn?.result?.nodes?.[0]?.id ?? (await page.evaluate((u) => { let g; window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))(); return g[u]?.nodes?.[0]?.id; }, a));
 	h.check(!!spinId, `a spin node on Sel A (${short(fn)})`);
 	await page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
-	const f1 = await call('show', { action: 'flow', object: a });
+	const f1 = await call('show', { action: 'flow', flow: { object: a } });
 	h.check(f1?.result?.flow === a && f1.result.nodes >= 1 && f1.result.panel === 'Flow editor', `an object's flow (${short(f1)})`);
 	h.check((await store('activeGraphId')) === a && JSON.stringify(await store('selectedObjects')) === JSON.stringify([a]), 'the Flow editor shows it, its owner selected');
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.dockMenu.windowWhere('flow')), (w) => w !== null, 'the Flow editor is open', 5000);
@@ -198,11 +198,11 @@ h.run(async () => {
 	h.check(f2?.result?.flow === 'scene' && (await store('activeGraphId')) === 'scene', `the scene flow (${short(f2)})`);
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet([u], false), b);
 	await new Promise((r) => setTimeout(r, 300));
-	const f3 = await call('show', { action: 'flow', node: spinId, select: false });
+	const f3 = await call('show', { action: 'flow', flow: { node: spinId, select: false } });
 	h.check(f3?.result?.flow === a && f3.result.node === spinId && /unchanged/.test(f3.result.selection ?? ''), `a node with select: false (${short(f3)})`);
 	h.check((await store('activeGraphId')) === a && JSON.stringify(await store('selectedObjects')) === JSON.stringify([b]), 'the scope moved to its flow, the selection stayed');
 	await h.eventually(() => page.evaluate((id) => !!document.querySelector(`.svelte-flow__node[data-id="${id}"].selected`), spinId), (v) => v === true, 'the node is selected in the Flow editor', 8000);
-	const fx = await call('show', { action: 'flow', node: 'nope' });
+	const fx = await call('show', { action: 'flow', flow: { node: 'nope' } });
 	h.check(fx?.type === 'error' && /no flow node/.test(fx.error?.message ?? ''), `an unknown node is refused (${short(fx)})`);
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
@@ -210,22 +210,22 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.safeStorage.setItem('show:allow:code', 'always'));
 	await call('files', { action: 'create', path: 'Scripts/hl.js', text: 'let a = 1;\nfunction open() {\n  door.open();\n}' });
 	await page.evaluate(() => document.activeElement?.blur?.());
-	const c1 = await call('show', { action: 'code', path: 'Scripts/hl.js', line: 2, to: 3 });
+	const c1 = await call('show', { action: 'code', code: { path: 'Scripts/hl.js', line: 2, to: 3 } });
 	h.check(c1?.result?.highlighted === true && c1.result.focused === false && JSON.stringify(c1.result.selected) === JSON.stringify({ from: [2, 0], to: [3, 14] }), `code highlights lines 2..3 (${short(c1)})`);
 	// CodeMirror loads lazily: wait until the editor has drawn the range, THEN judge the focus
 	const edState = () => page.evaluate(() => ({ inEditor: !!document.activeElement?.closest?.('.cm-editor'), sel: document.querySelectorAll('.cm-selectionBackground').length }));
 	await h.eventually(edState, (s) => s.sel > 0, 'the range is drawn in the editor', 15000);
 	const foc1 = await edState();
 	h.check(!foc1.inEditor, `the editor is NOT focused: no caret, no on-screen keyboard (${JSON.stringify(foc1)})`);
-	const c2 = await call('show', { action: 'code', path: 'hl.js', find: 'door.open' });
+	const c2 = await call('show', { action: 'code', code: { path: 'hl.js', find: 'door.open' } });
 	h.check(c2?.result?.highlighted === true && JSON.stringify(c2.result.selected) === JSON.stringify({ from: [3, 2], to: [3, 11] }), `find highlights the match (${short(c2)})`);
-	const c3 = await call('show', { action: 'code', path: 'hl.js', line: 1 });
+	const c3 = await call('show', { action: 'code', code: { path: 'hl.js', line: 1 } });
 	h.check(JSON.stringify(c3?.result?.selected) === JSON.stringify({ from: [1, 0], to: [1, 10] }), `a bare line is highlighted whole (${short(c3)})`);
 	await new Promise((r) => setTimeout(r, 500));
 	h.check(!(await edState()).inEditor, 'still not focused');
-	const c0 = await call('show', { action: 'code', path: 'hl.js' });
+	const c0 = await call('show', { action: 'code', code: { path: 'hl.js' } });
 	h.check(c0?.type === 'result' && c0.result.line === undefined && c0.result.selected === undefined, `a bare open moves nothing: no line, no range (${short(c0)})`);
-	const c4 = await call('show', { action: 'code', path: 'hl.js', line: 2, focus: true });
+	const c4 = await call('show', { action: 'code', code: { path: 'hl.js', line: 2, focus: true } });
 	h.check(c4?.result?.focused === true && !c4.result.highlighted, `focus: true puts the caret there (${short(c4)})`);
 	await h.eventually(edState, (s) => s.inEditor, 'the counterfactual: focus: true focuses the editor (the check above can see a focus)', 8000);
 
@@ -241,7 +241,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.safeStorage.setItem('show:allow:panel', 'always'); });
 	await resetShow();
-	await call('show', { action: 'reveal', path: 't2.txt' });
+	await call('show', { action: 'reveal', reveal: { path: 't2.txt' } });
 	// the assistant chat (opened at the start) can cover the Explorer: the person's own right-click needs the card
 	await page.evaluate(() => window.__tp.test.v1.chatHidden.set('hidden'));
 	await page.waitForTimeout(300);

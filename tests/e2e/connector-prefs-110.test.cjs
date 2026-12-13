@@ -79,7 +79,7 @@ h.run(async () => {
 	const grantsOf = (kind) => page.evaluate((k) => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.kind === k), kind);
 	const isOn = (sel) => page.evaluate((s) => document.querySelector(s)?.getAttribute('aria-pressed') ?? '', sel);
 	const SHOW = 'show';
-	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
+	const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });
 
 	// a clean device with known rows
 	await page.evaluate(() => {
@@ -148,10 +148,10 @@ h.run(async () => {
 	h.check(gr.length === 1 && gr[0].answer === 'always' && gr[0].app === 'Claude' && /change this device's preferences/.test(gr[0].what), `the grants list names it (${short(gr)})`);
 	const others = await page.evaluate(() => ['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));
 	h.check(others.every((x) => x === false), `Always for preferences covers no other kind (${short(others)})`);
-	const panelAsk = await call(SHOW, { action: 'panel', name: 'Profiler', state: 'open' });
+	const panelAsk = await call(SHOW, { action: 'panel', panel: { name: 'Profiler', state: 'open' } });
 	h.check(res(panelAsk).needsConfirm === true, 'show {panel} still asks its own question');
 	await answerAsk('No');
-	await call(SHOW, { action: 'panel', name: 'Profiler', state: 'open', confirmId: res(panelAsk).confirmId, wait: 10 });
+	await call(SHOW, { action: 'panel', panel: { name: 'Profiler', state: 'open' }, confirmId: res(panelAsk).confirmId, wait: 10 });
 	const one = await call(SHOW, pref('two_finger_pan'));
 	h.check(res(one).preference?.value === false && /Settings > Controls/.test(String(res(one).where)), `one row reads its value and where the person finds it (${short(one)})`);
 

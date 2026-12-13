@@ -72,8 +72,8 @@ describe('show + scene: schemas', () => {
 		expect(s.description).toMatch(/preference = one Settings row by name; every row has ONE tier/); // 110 + 114: the tier table, never the Settings dialog
 		expect(s.description).toMatch(/Settings dialog is never opened or read/);
 		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything
-		expect(s.parameters.properties.marks.maxItems).toBe(12);
-		expect(s.parameters.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label']);
+		expect(s.parameters.properties.guide_marks.properties.marks.maxItems).toBe(12);
+		expect(s.parameters.properties.guide_marks.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label']);
 		expect(s.description).toMatch(/never sent, never in a recording, photo or export, and they take no clicks/);
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);

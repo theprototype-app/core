@@ -38,7 +38,7 @@
   beside it, an image placed as a card (`filter: "nearest"`, `frame`, `facing`).
   Recipe: generate pixel art with Pixling and Claude Code (in the agent guide).
 - A person's tool panels in their own tab: `show {action: "panels"}` lists open
-  ones under `custom`; `show {action: "panel", name: "<title>"}` focuses or
+  ones under `custom`; `show {action: "panel", panel: {name: "<title>"}}` focuses or
   closes one, with `set: {controlId: value}` / `press: "<button id>"`.
 - Agent panels (contract 1.21): `open_panel {spec}` puts a small tool window in
   front of the person you work for — spec `{v: 1, title, controls | sections |
@@ -764,7 +764,7 @@ panels per person: a page shows 6 and refuses a 7th (you hear `closed` with `rea
 
 **The person's own AI sees them too.** In the person's tab (the connector, the in-app assistant) an open
 tool panel is a row of `show {action: "panels"}` under `custom` (title, who made it, whether this person can use
-it, its controls and values). `show {action: "panel", name: "<its title>"}` brings it forward or closes it, and
+it, its controls and values). `show {action: "panel", panel: {name: "<its title>"}}` brings it forward or closes it, and
 `set: {controlId: value}` / `press: "<button id>"` do what the person's hand does: the agent hears a change or a
 press from that person. The app's own panel names win a clash; a tool panel does not dock, move or collapse.
 The four tools above are the agent page's own: the connector does not list them.

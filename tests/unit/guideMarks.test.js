@@ -219,7 +219,7 @@ describe('guide marks: the Guide marks switch, no question', async () => {
 		setMarksEnabled('Claude', false);
 		expect(MARKS_ENABLED('Claude')).toBe(false);
 		const asked = personAskDebug().asked;
-		const r = await showTool({ action: 'guide_marks', marks: [{ kind: 'ring', screen: [0.5, 0.5] }] }, { by: 'Claude' });
+		const r = await showTool({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', screen: [0.5, 0.5] }] } }, { by: 'Claude' });
 		expect(r.refused).toBe(true);
 		expect(r.marksOff).toBe(true);
 		expect(r.error).toMatch(/turned Guide marks off for Claude in Settings ▸ Privacy/);
@@ -231,7 +231,7 @@ describe('guide marks: the Guide marks switch, no question', async () => {
 	it('a control anchor that no ui_tree read issued is refused, and spends no toast', async () => {
 		showToolResetForTest();
 		toastStore.set([]);
-		const r = await showTool({ action: 'guide_marks', marks: [{ kind: 'ring', control: 'inspector#made-up' }] }, { by: 'Claude' });
+		const r = await showTool({ action: 'guide_marks', guide_marks: { marks: [{ kind: 'ring', control: 'inspector#made-up' }] } }, { by: 'Claude' });
 		expect(r.error).toMatch(/no control/);
 		expect(r.needsConfirm).toBeUndefined();
 		expect(get(toastStore)).toEqual([]);

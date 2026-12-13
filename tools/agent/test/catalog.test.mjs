@@ -554,8 +554,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	for (const [label, tools] of [['app', committed.tools], ['connector', committed.connector.tools]]) {
 		const show = tools.find((t) => t.name === 'show');
 		const props = show?.inputSchema?.properties ?? {};
-		check('102b ' + label + ': show offers publish as an action', (props.action?.enum ?? []).includes('publish') && (props.state?.enum ?? []).includes('check'));
-		check('102b ' + label + ': show publish fills text only (no visibility, licence, contest, publish or unpublish field)', !['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish', 'confirmPublish'].some((k) => k in props) && ['title', 'summary', 'tags'].every((k) => k in props));
+		check('102b ' + label + ': show offers publish as an action', (props.action?.enum ?? []).includes('publish') && (props.publish?.properties?.state?.enum ?? []).includes('check'));
+		check('102b ' + label + ': show publish fills text only (no visibility, licence, contest, publish or unpublish field)', !['visibility', 'license', 'licence', 'contest', 'unpublish', 'confirmPublish'].some((k) => k in props) && !['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish', 'confirmPublish'].some((k) => k in (props.publish?.properties ?? {})) && ['title', 'summary', 'tags'].every((k) => k in (props.publish?.properties ?? {})));
 		check('102b ' + label + ': the wording says the person presses Publish and Unpublish', /cannot publish, update or unpublish|Publish, update and Unpublish are the person/i.test(show?.description ?? ''));
 	}
 	check('102b: the short text the app lists says it too', /Unpublish are the person/i.test(committed.listed?.show?.description ?? ''));
@@ -627,7 +627,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const listedShow = committed.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
 	check('114: the listing says preference in one short clause, without the row examples', /preference \(a Settings row by name; name \+ value changes it if its tier allows\)/.test(listedShow.description) && !/quality, controls, gizmo, layout rows/.test(listedShow.description));
 	const help = toolHelp(committed.tools, { tool: 'show', action: 'preference' });
-	check('114: what_can_you_do {tool: "show", action: "preference"} answers the tiers and nothing of show\'s other actions', help.action === 'preference' && /^preference = one Settings row by name; every row has ONE tier: ask once/.test(help.help) && /prepare \(you fill it, a card asks the person, only their Apply changes it/.test(help.help) && /never \(refused by name with its reason/.test(help.help) && /5 nearest rows/.test(help.help) && !/back = |guide_marks = /.test(help.help) && !!help.fields?.properties?.value);
+	check('114: what_can_you_do {tool: "show", action: "preference"} answers the tiers and nothing of show\'s other actions', help.action === 'preference' && /^preference = one Settings row by name; every row has ONE tier: ask once/.test(help.help) && /prepare \(you fill it, a card asks the person, only their Apply changes it/.test(help.help) && /never \(refused by name with its reason/.test(help.help) && /5 nearest rows/.test(help.help) && !/back = |guide_marks = /.test(help.help) && !!help.fields?.properties?.preference?.properties?.value && !help.fields.properties.camera && !!help.fields.properties.confirmId);
 	const whole = toolHelp(committed.tools, { tool: 'show' });
 	check('114: what_can_you_do {tool: "show"} still answers the whole text', /panels = /.test(whole.help) && /preference = /.test(whole.help) && /back = /.test(whole.help));
 	check('114: an action with no part of its own answers the whole text', /back = /.test(toolHelp(committed.tools, { tool: 'show', action: 'nope' }).help));
@@ -640,8 +640,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
 	const show = cat.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
 	check('114: show\'s listing does not name the flagged "all" (the preference clause ends at the single change)', /changes it if its tier allows\) \| publish /.test(show?.description ?? '') && !/name all|"all"/.test(show?.description ?? ''));
-	check('114: show still has the preference action and the name field, and no new tool name', show.inputSchema.properties.action.enum.includes('preference') && !!show.inputSchema.properties.name && !cat.connector.tools.some((/** @type {any} */ t) => /allow/i.test(t.name)));
-	const r = resolveFamilyCall(cat.connector.families, 'show', { action: 'preference', name: 'all' });
+	check('114: show still has the preference action and the name field, and no new tool name', show.inputSchema.properties.action.enum.includes('preference') && !!show.inputSchema.properties.preference?.properties?.name && !cat.connector.tools.some((/** @type {any} */ t) => /allow/i.test(t.name)));
+	const r = resolveFamilyCall(cat.connector.families, 'show', { action: 'preference', preference: { name: 'all' } });
 	check('114: the agent package sends show {preference, name: "all"} as it is', r === null || (r.tool === 'show' && r.args.name === 'all' && r.args.action === 'preference'));
 }
 
@@ -655,7 +655,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113-consent row 5: flattened run {action: "say", to, text} too', resolveFamilyCall(fams, 'run', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
 	check('113-consent row 3: run {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool === 'ui_state');
 	const sp = tools.show?.inputSchema?.properties ?? {};
-	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.choice?.enum) === '["save","cancel","discard"]' && sp.state?.enum?.includes('close_tab'));
+	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.dialog?.properties?.choice?.enum) === '["save","cancel","discard"]' && sp.code?.properties?.state?.enum?.includes('close_tab'));
 	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));
 	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat_say'].some((n) => n in tools));
 }
@@ -703,8 +703,10 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		['inspect_runtime: object in motion', 'whose nodes vs whose motion'],
 		['rig: object in constraints', 'list/remove target vs what a constraint moves'],
 		['rig: part in constraints', 'list/remove target vs a constraint\'s part'],
-		['show: to in select', 'panel place / code line vs a selection range'],
-		['show: object in marks', 'whose code or flow vs a mark\'s anchor']
+		['show: select in camera', 'top = the select action\'s own object; in camera = true selects the framed objects'],
+		['show: select in code', 'top = the select action\'s own object; in code = a range to highlight'],
+		['show: select in reveal', 'top = the select action\'s own object; in reveal = a file in the opened folder'],
+		['show: select in flow', 'top = the select action\'s own object; in flow = false keeps the selection']
 	]);
 	/** @type {string[]} */
 	const found = [];

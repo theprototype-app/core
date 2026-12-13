@@ -1007,7 +1007,7 @@ export function installTpAgent(extra) {
 		// 1.21.0 (roadmap 67): the bridge names its machine for the panel header, and declares local tools (P6)
 		panelIdentity: (/** @type {any} */ o) => panels().then((m) => m.setPanelIdentity(o)),
 		declareTool: (/** @type {any} */ manifest) => panels().then((m) => m.panelHost().declareTool(manifest)),
-		// 1.22.0 (result-hints-profile): the agent package's listed names (--tools basic / compact), once at connect
+		// 1.22.0 (result-hints-profile): the agent package's listed names (--tools compact, its default), once at connect
 		setListing: (/** @type {any} */ l) => setCallerListing(l),
 		status: () => ({ ...core.agent.status(), chat: inbox.state() })
 	});

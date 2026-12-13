@@ -17,7 +17,7 @@
 //   connectorBrief  the short text the connector's list carries for a tool it lists on its own
 //   actionBrief  the one line a family's description carries for this action
 //   standalone   the connector lists it on its own, outside the families
-//   basic        in the short list for small local models
+//   everyday     in the in-app assistant's short list (chatProfile.js)
 //   helped       its full text sits behind what_can_you_do in the bridge's list too
 //   lean         fields the lean list leaves out; bridgeOnlyFields: fields only the local bridge takes
 // guidance.js holds the lines about several tools at once.
@@ -39,7 +39,7 @@ import bridge from './tools-bridge.js';
 import order from './order.js';
 import guidance from './guidance.js';
 
-/** @typedef {{name: string, family?: string, action?: string, title?: string, marks?: any, connectorBrief?: string, actionBrief?: string, standalone?: boolean, basic?: boolean, helped?: boolean, lean?: string[], bridgeOnlyFields?: string[], brief?: string, description?: string, parameters?: any, audience?: string, permission?: any, when?: string, was?: string[], defined?: string}} CatalogEntry */
+/** @typedef {{name: string, family?: string, action?: string, title?: string, marks?: any, connectorBrief?: string, actionBrief?: string, standalone?: boolean, everyday?: boolean, helped?: boolean, lean?: string[], bridgeOnlyFields?: string[], brief?: string, description?: string, parameters?: any, audience?: string, permission?: any, when?: string, was?: string[], defined?: string}} CatalogEntry */
 
 const freeze = (/** @type {any} */ o) => {
 	if (o && typeof o === 'object' && !Object.isFrozen(o)) {
@@ -122,6 +122,14 @@ export const RENAMED = freeze(
 	)
 );
 
+/**
+ * 2.0 AGEN-01: the views a tool list has, and the ONE default every host lists (the agent package's `--tools`, the
+ * connector). compact = each family as one tool ({action, <action>: {…}}), full text one what_can_you_do call away;
+ * full = every tool on its own with its whole text. Every tool runs in both.
+ */
+export const LIST_VIEWS = freeze(['compact', 'full']);
+export const DEFAULT_LIST_VIEW = 'compact';
+
 /** the lines about several tools at once (see guidance.js) */
 export const GUIDANCE = freeze(guidance);
 
@@ -151,7 +159,8 @@ export function packageTables() {
 		LEAN_FIELDS: pairs((e) => e.lean),
 		CONNECTOR_BRIEF: pairs((e) => e.connectorBrief),
 		ACTION_BRIEF: actionBrief,
-		BASIC_TOOLS: names((e) => e.basic && !e.defined),
-		BASIC_BRIDGE: names((e) => e.basic && e.defined)
+		EVERYDAY_TOOLS: names((e) => e.everyday),
+		LIST_VIEWS,
+		DEFAULT_LIST_VIEW
 	});
 }

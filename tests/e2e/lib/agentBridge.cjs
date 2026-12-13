@@ -22,8 +22,12 @@ const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@model
  * Start the agent CLI as an MCP stdio server and connect a client to it.
  * @param {string[]} args the CLI arguments after `mcp` (the session link first)
  * @param {() => void} [onChanged] called on every tools/list_changed notification
+ * @param {{ownList?: boolean}} [opts] 2.0 AGEN-01: the CLI's default list is the compact (family) view. The suites here
+ *   test the tools one by one, so the bridge is started with `--tools full` unless the arguments name a view or
+ *   ownList is set (the suites about the default list itself: agent-tools-compact, agent-result-hints-list)
  */
-async function startBridge(args, onChanged) {
+async function startBridge(args, onChanged, opts = {}) {
+	if (!opts.ownList && !args.includes('--tools')) args = [...args, '--tools', 'full'];
 	const { Client } = await sdk('client/index.js');
 	const { StdioClientTransport } = await sdk('client/stdio.js');
 	const { ToolListChangedNotificationSchema } = await sdk('types.js');

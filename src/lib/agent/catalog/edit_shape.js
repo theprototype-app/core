@@ -10,7 +10,7 @@ export default {
 			marks: { destructive: true },
 			actionBrief: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
 			description: 'Reshape existing objects in place (they keep uuid, transform, material and flows): change a primitive\'s params (the keys list_scene shows under geometry, e.g. {width, height, depth} for a Box (plus {radius, radiusSegments} to round its edges and corners: a rounded box, saved as two numbers), {radiusTop, radiusBottom, height, radialSegments} for a Cylinder, {segments, phiLength} for a Lathe, {depth, bevel} for an extrusion), or its TYPE (box → Cylinder) with params on top of the new type\'s defaults. A tube (create_tube) takes path, radius / radii, closed. A 3D text (create_text) takes its text fields as params (text, font, size, depth, bevel, align, maxWidth, anchor, color …). An object whose vertices were hand-edited refuses unless force: true (the rebuild replaces those edits). Up to 100 objects per call, one undo step.',
-			basic: true,
+			everyday: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -283,7 +283,7 @@ export default {
 			marks: { destructive: false },
 			actionBrief: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',
 			description: 'Copy an object you built (its children, materials, behaviour and physics come along; nothing is resent): count copies stepping by offset [x, y, z] metres in its parent\'s space (default: a row to the side), or mirror "x"|"y"|"z" = the mirror image across that plane through the PARENT\'s centre (in a group: its centre line — a left arm or ear becomes the right one; at the scene root: the world\'s), its triangles re-wound so normals stay right (Box and even-segment round shapes keep their params). parentUuid nests the copies (they keep their place in the world). One undo step; everyone sees it. For tens to hundreds of copies spread over a terrain or mesh, use scatter with source: <uuid>.',
-			basic: true,
+			everyday: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -377,7 +377,7 @@ export default {
 			full: 'align_objects',
 			actionBrief: 'Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.',
 			description: 'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall\'s uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall\'s own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.',
-			basic: true,
+			everyday: true,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -429,7 +429,7 @@ export default {
 			marks: { read: true },
 			actionBrief: 'A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
 			description: 'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.',
-			basic: true,
+			everyday: true,
 			parameters: {
 				type: 'object',
 				properties: {

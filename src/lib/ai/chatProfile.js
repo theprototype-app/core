@@ -1,6 +1,6 @@
 // 197 chat-compact — the in-app assistant's tool list, per provider. The full list is 112 tools, ~279 KB, ~77.5k
 // prompt tokens on EVERY turn: no free chat tier accepts it (a tokens-per-minute limit of ~8k refuses the first
-// request). The compact profile lists the everyday tools short (the agent package's basic list, toolProfile.js) and
+// request). The compact profile lists the everyday tools short (the catalog's everyday marks, read through toolProfile.js) and
 // one help tool; every other tool is named in one line of the instructions and stays usable:
 //   what_can_you_do {"tool": "<name>"}  answers that tool's text and fields, and puts it in the list for the turns
 //                                         that follow, so a provider that refuses a call to an unlisted tool takes it
@@ -9,7 +9,7 @@
 // The profile shortens the LIST only, never what may run or what asks the person first.
 // Pure: no stores, no DOM (unit-tested; scripts/chat-turn-size.cjs measures the turn).
 import {
-	BASIC_TOOLS,
+	EVERYDAY_TOOLS,
 	namesLine,
 	nearestTool,
 	fieldsOf
@@ -42,11 +42,11 @@ const BARE_FIELDS = /** @type {Record<string, string[]>} */ (
 	})
 );
 
-/** listed on top of the basic list when the assistant has them: the tools the core prompt itself tells the model to
+/** listed on top of the everyday list when the assistant has them: the tools the core prompt itself tells the model to
  * call (generate_mesh exists only while a mesh provider is set up; its line of the prompt names it) */
 const ALSO_LISTED = Object.freeze(['generate_mesh']);
 
-/** basic tools a first request rarely needs (they check work, they do not make it): named under "More tools" and
+/** everyday tools a first request rarely needs (they check work, they do not make it): named under "More tools" and
  * looked up like the rest, which keeps a first turn under ~7k tokens with room for a scene */
 const LOOKED_UP = Object.freeze(['probe', 'check_shapes']);
 
@@ -59,7 +59,7 @@ export function compactNames(all) {
 		.map(nameOf)
 		.filter(
 			(n) =>
-				(BASIC_TOOLS.includes(n) || ALSO_LISTED.includes(n)) &&
+				(EVERYDAY_TOOLS.includes(n) || ALSO_LISTED.includes(n)) &&
 				!LOOKED_UP.includes(n) &&
 				n !== HELP_TOOL
 		);

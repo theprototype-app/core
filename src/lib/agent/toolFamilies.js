@@ -18,18 +18,18 @@ export { FAMILY_ACTIONS };
 export { FAMILY_BATCH } from './catalog/index.js';
 
 // result-hints-profile (7 Dec 2026): THE CALLER'S TOOL LIST, for the hints a tool's ANSWER carries. The agent package
-// lists a short profile (`--tools basic`, `--tools compact`) and tells its page once at connect which names it listed
+// lists a short view (`--tools compact`, its default) and tells its page once at connect which names it listed
 // (tpAgent.setListing, an agent page only: a person's tab never has one, so every answer there is byte-unchanged). A hint
 // that names a tool is built with sayCall / sayTool where it is written (the name is DATA, never found by scanning the
 // finished text): a listed name stays; in compact a family member is said the listing's way (`set_look {action:
 // 'material'}`); else the listed alternative, else "a tool that is not in this profile" and the call's answer gains
-// `notInProfile` (agentCore). A COPY of tools/agent/src/toolProfile.js ALTERNATIVE / NOT_IN_PROFILE (toolSay.test).
+// `notInProfile` (agentCore).
 /** the listed tool that answers where an unlisted one would be named */
 export const ALTERNATIVE = Object.freeze({ where_are_users: 'status (its peers: name, selection, latest ping)' });
 export const NOT_IN_PROFILE = 'not in this profile: ask the person to connect with --tools full';
 export const UNLISTED_WORDS = 'a tool that is not in this profile';
 
-/** @type {{profile: 'basic' | 'compact', tools: Set<string>} | null} null = the full list (nothing is rewritten) */
+/** @type {{profile: 'compact', tools: Set<string>} | null} null = the full list (nothing is rewritten) */
 let listing = null;
 let gaps = 0;
 
@@ -39,7 +39,7 @@ let gaps = 0;
  */
 export function setCallerListing(l) {
 	const profile = l && typeof l === 'object' ? String(l.profile ?? '') : '';
-	if ((profile !== 'basic' && profile !== 'compact') || !Array.isArray(l.tools)) {
+	if (profile !== 'compact' || !Array.isArray(l.tools)) {
 		listing = null;
 		return { profile: 'full' };
 	}
@@ -89,7 +89,7 @@ function sayFor(l, tool, rest, onGap) {
  * relay-listing-percall: ONE relayed call's own listing, passed through the call (no swap of the page's listing, so two
  * relayed calls in flight at once each word their hints for their own caller). `l` as cleanListing reads it (or null =
  * the full list). Resolves {sayTool, sayCall, gap()}; gap() = a hint said "not in this profile".
- * @param {{profile: 'basic' | 'compact', tools: string[]} | null} l
+ * @param {{profile: 'compact', tools: string[]} | null} l
  */
 export function callListing(l) {
 	const own = l ? { profile: l.profile, tools: new Set(l.tools) } : null;

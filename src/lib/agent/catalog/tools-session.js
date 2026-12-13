@@ -169,7 +169,7 @@ export default [
 		marks: { read: true },
 		description: 'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.',
 		standalone: true,
-		basic: true,
+		everyday: true,
 		parameters: {
 			type: 'object',
 			properties: {

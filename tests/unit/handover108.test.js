@@ -168,7 +168,7 @@ describe('handoverCore (pure)', () => {
 	});
 	it('2.0: the hand-over is show\'s action, not a tool of its own', () => {
 		expect(CONNECTOR_SCHEMAS['assistant' + '_task']).toBeUndefined();
-		expect(connectorOnlyTools().map((t) => t.name)).toEqual(['join_session', 'where_are_users']);
+		expect(connectorOnlyTools().map((t) => t.name)).toEqual(['join_session']);
 		expect(core.innerRefusal('show', { action: 'panels' })).toBeNull();
 	});
 });

@@ -160,7 +160,7 @@ class EyedEngine extends FakeEngine {
 		return this.answer;
 	}
 }
-const mcpShot = bridgeTools('browser').find((t) => t.name === 'screenshot');
+const mcpShot = bridgeTools().find((t) => t.name === 'screenshot');
 const cfgEye = { ...cfg, model: 'eye-1' };
 
 const vEye = await modelTakesImages(cfgEye);

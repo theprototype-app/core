@@ -171,20 +171,6 @@ export function bridgeTools() {
 					since: { type: 'number', description: "a time (ms, an answer's `at`)" },
 					// 113 row 4: answered by a person's tab (the connector); an agent page has no Library of theirs
 					path: { type: 'string', description: 'a Library file: wait for it to change (answers path, version, by)' }
-					}
-				}
-			}
-		},
-		{
-			name: 'wait_for_edit',
-			description: 'Wait until someone in the session changes the scene or PINGS a spot, or the timeout passes. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.',
-			inputSchema: {
-				type: 'object',
-				properties: {
-					timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
-					since: { type: 'number', description: "a time (ms, an answer's `at`)" },
-					// 113 row 4: answered by a person's tab (the connector); an agent page has no Library of theirs
-					path: { type: 'string', description: 'a Library file: wait for it to change (answers path, version, by)' }
 				}
 			}
 		}

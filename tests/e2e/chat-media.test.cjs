@@ -33,7 +33,7 @@ async function waitFor(fn, pred, timeout = 10000) {
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
-	for (const name of ['tpchats', 'chatAttach', 'chatAttachCore', 'importModel', 'fflate'])
+	for (const name of ['tpchats', 'chatAttach', 'chatAttachCore', 'importShape', 'fflate'])
 		await A.page.waitForFunction((n) => !!window.__tp?.test.v1?.[n], name, { timeout: 30000 });
 
 	// ---- 1. the composer: downscale + EXIF/GPS strip on the sender --------------------------------

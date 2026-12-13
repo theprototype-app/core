@@ -1,6 +1,5 @@
-// REPL mode (roadmap 10 B4 → 55 A3 → 56 C3/C4): your own OpenAI-compatible model drives the scene. Either
-// engine: the browser engine hands the model the host app's own tools and system prompt; the wire engine its
-// fixed object catalog. Slash commands: /status /tools /raw <tool> <json> /quit.
+// REPL mode (roadmap 10 B4 → 55 A3 → 56 C3/C4): your own OpenAI-compatible model drives the scene. The browser
+// engine hands the model the host app's own tools and system prompt. Slash commands: /status /tools /raw <tool> <json> /quit.
 //
 // 56: the bridge owns the model loop here, so a message typed in the app's AI assistant window goes STRAIGHT
 // IN as a user turn — no terminal needed after launch. Terminal lines and app messages share ONE transcript,
@@ -45,7 +44,7 @@ export function parseMaxSteps(v) {
  * @returns {Promise<{on: boolean, why: string}>}
  */
 export async function decideEyes(engine, cfg, vision, io) {
-	if (engine.kind !== 'browser' || typeof engine.screenshot !== 'function') return { on: false, why: 'the ' + engine.kind + ' engine has no eyes (use --engine browser)' };
+	if (typeof engine.screenshot !== 'function') return { on: false, why: 'this engine has no eyes' };
 	const v = String(vision ?? 'auto').toLowerCase();
 	if (v === 'off' || v === 'no' || v === 'false') return { on: false, why: '--vision off' };
 	if (v === 'on' || v === 'yes' || v === 'true') return { on: true, why: '--vision on' };
@@ -77,7 +76,7 @@ export function createReplSession(o) {
 	let eyes = !!o.eyes?.on;
 	if (o.eyes) log((eyes ? 'screenshot offered: ' : 'screenshot not offered: ') + o.eyes.why);
 	/** does this page take app messages? (browser engine on tpAgent 1.1.0) */
-	let chatOn = engine.kind === 'browser' && typeof engine.chat === 'function';
+	let chatOn = typeof engine.chat === 'function';
 	/** @type {any[]} */
 	const history = [];
 	/** @type {Promise<any>} */
@@ -332,7 +331,7 @@ export async function runRepl(args, link, makeEngine) {
 	};
 	process.on('SIGINT', () => quit(0));
 	process.on('SIGTERM', () => quit(0));
-	console.error('[agent] joining ' + redactLink(link) + ' (' + engine.kind + ' engine)…');
+	console.error('[agent] joining ' + redactLink(link) + '…');
 	await engine.start();
 	console.error('[agent] waiting for the host to let us in (Approve, or an invite link)…');
 	const t0 = Date.now();
@@ -344,8 +343,7 @@ export async function runRepl(args, link, makeEngine) {
 		await new Promise((r) => setTimeout(r, 500));
 	}
 	// 67: the machine for the panel header, and the declared tools (P6)
-	if (engine.kind === 'browser')
-		await announcePanels(engine, { machine: machineName(args), tools: readToolManifests(args['tools-dir'] || process.env.TP_AGENT_TOOLS, { log: (m) => console.error('[agent] ' + m) }) }).catch(() => {});
+	await announcePanels(engine, { machine: machineName(args), tools: readToolManifests(args['tools-dir'] || process.env.TP_AGENT_TOOLS, { log: (m) => console.error('[agent] ' + m) }) }).catch(() => {});
 	session = createReplSession({ engine, cfg, maxSteps, eyes: await decideEyes(engine, cfg, args.vision ?? process.env.AGENT_VISION), allowDirs: listArg(args['allow-dir']) });
 	const s = session;
 	console.error(

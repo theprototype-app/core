@@ -1,8 +1,7 @@
 // The browser engine (roadmap 55 A3, the default): a headless Chromium opens the session link
 // and drives the app's own agent API, `window.tpAgent` (55 A2). The agent IS the app, so it
 // reads the whole scene, builds flows / behaviours / physics, and always speaks the live app's
-// version — the wire engine's hardcoded catalogs are gone. Signaling, TURN and the app's
-// replication rules all come with the page (test flight 2 T3/T4).
+// version. Signaling, TURN and the app's replication rules all come with the page.
 //
 // The contract this codes against (55-page's tpAgent, semver'd by `version`):
 //   tools() → [{name, description, parameters}] (or OpenAI {type:'function', function:{…}})
@@ -12,9 +11,6 @@
 //   leave()? (optional: a graceful goodbye before the page closes)
 // Every call is feature-detected, so a newer or older page degrades to a clear message.
 //
-// `compat` runs against an app WITHOUT tpAgent (1.40-1.47): it turns the debug hook on and
-// builds the same object over `__stores.aiTools` — the test-flight recipe — so the bridge can
-// be tested before 55-page lands and still reaches an older self-hosted build.
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -26,69 +22,8 @@ import { parseLink, pageUrl, redactLink, redactText, isLocalOrigin, isLoopbackHo
 
 const BOOT_TIMEOUT = 90000;
 
-/** Runs IN THE PAGE (addInitScript): `window.tpAgent` over the debug hook, for apps < 1.48. */
-function compatShim() {
-	const w = /** @type {any} */ (window);
-	const read = (/** @type {any} */ s) => {
-		let v;
-		s.subscribe((/** @type {any} */ x) => (v = x))();
-		return v;
-	};
-	let appVersion = null;
-	fetch('/version.json', { cache: 'no-store' })
-		.then((r) => r.json())
-		.then((j) => (appVersion = j.version || null))
-		.catch(() => {});
-	const install = () => {
-		const S = w.__stores;
-		if (w.tpAgent) return true;
-		if (!S || !S.aiTools || !S.peers || typeof S.aiTools.executeAiTool !== 'function') return false;
-		const T = S.aiTools;
-		const sig = () => {
-			try {
-				return JSON.stringify(T.summarizeScene());
-			} catch {
-				return '';
-			}
-		};
-		w.tpAgent = {
-			version: '0.0.0-compat',
-			compat: true,
-			tools: () => T.getAiTools(),
-			systemPrompt: () => T.buildSystemPrompt(),
-			exec: (/** @type {string} */ n, /** @type {any} */ a) => T.executeAiTool(n, a),
-			snapshot: () => T.summarizeScene(),
-			status: () => {
-				const p = read(S.peers);
-				return {
-					peerId: p?.peer?.id ?? null,
-					peers: p?.openedPeers ? [...p.openedPeers] : [],
-					role: null,
-					appVersion,
-					compat: true
-				};
-			},
-			waitForEdit: (ms = 30000) =>
-				new Promise((res) => {
-					const a = sig();
-					const t0 = Date.now();
-					const tick = () => {
-						if (sig() !== a) return res({ changed: true });
-						if (Date.now() - t0 >= ms) return res({ changed: false, timedOut: true });
-						setTimeout(tick, 400);
-					};
-					setTimeout(tick, 400);
-				})
-		};
-		return true;
-	};
-	const iv = setInterval(() => {
-		if (install()) clearInterval(iv);
-	}, 250);
-}
-
 /** Runs IN THE PAGE: prefs a fresh agent profile needs before the app boots. */
-export function agentStorage(/** @type {{name: string, compat: boolean, shareImports?: boolean}} */ o) {
+export function agentStorage(/** @type {{name: string, shareImports?: boolean}} */ o) {
 	const set = (/** @type {string} */ k, /** @type {string} */ v) => {
 		try {
 			localStorage.setItem(k, v);
@@ -109,7 +44,6 @@ export function agentStorage(/** @type {{name: string, compat: boolean, shareImp
 		set('username', o.name);
 		set('usernameCustom', '1');
 	}
-	if (o.compat) set('debugStores', 'true');
 }
 
 /** Runs IN THE PAGE: whether this profile is one the package made, and its files setting. */
@@ -309,7 +243,6 @@ export class BrowserEngine extends EventEmitter {
 	 * @param {Object} opts
 	 * @param {string} opts.link a session link or a bare peer id
 	 * @param {string} [opts.name] display name in the session
-	 * @param {boolean} [opts.compat] drive `__stores.aiTools` (apps without tpAgent)
 	 * @param {boolean} [opts.headless] default true
 	 * @param {boolean} [opts.insecure] accept any TLS certificate (auto for local dev origins)
 	 * @param {boolean} [opts.install] download a browser when none is found (default true)
@@ -326,7 +259,6 @@ export class BrowserEngine extends EventEmitter {
 		checkOrigin(this.link, opts.allowOrigins);
 		this.shareImports = opts.shareImports === true;
 		this.name = opts.name || 'Claude';
-		this.compat = !!opts.compat;
 		this.headless = opts.headless !== false;
 		/** @type {boolean | undefined} undefined = decided at start (localServer) */
 		this.insecure = opts.insecure ?? (isLocalOrigin(this.link.origin) ? true : undefined);
@@ -366,8 +298,7 @@ export class BrowserEngine extends EventEmitter {
 			if (this.insecure === undefined) this.insecure = await localServer(this.link.origin);
 			this.browser = await this._launch({ headless: this.headless, install: this.install, log: (m) => console.error('[agent] ' + m) });
 			const ctx = await this.browser.newContext({ ignoreHTTPSErrors: this.insecure, viewport: { width: 1280, height: 720 } });
-			await ctx.addInitScript(agentStorage, { name: this.name, compat: this.compat, shareImports: this.shareImports });
-			if (this.compat) await ctx.addInitScript(compatShim);
+			await ctx.addInitScript(agentStorage, { name: this.name, shareImports: this.shareImports });
 			// a diagnostic / test seam: one more init script in the agent page (the e2e gives it roles this way)
 			if (process.env.TP_AGENT_INIT_SCRIPT) await ctx.addInitScript({ path: process.env.TP_AGENT_INIT_SCRIPT });
 			this.page = await ctx.newPage();
@@ -381,7 +312,7 @@ export class BrowserEngine extends EventEmitter {
 				}
 			});
 			this.state = 'loading';
-			const url = pageUrl(this.link, { compat: this.compat });
+			const url = pageUrl(this.link);
 			this.log('opening ' + redactLink(url));
 			await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
 			try {
@@ -390,11 +321,7 @@ export class BrowserEngine extends EventEmitter {
 					return !!(a && typeof a.exec === 'function' && typeof a.tools === 'function');
 				}, null, { timeout: this.bootTimeout });
 			} catch {
-				throw new Error(
-					this.compat
-						? 'the app never exposed its AI tools (is this a theprototype.app session link?)'
-						: 'this app build has no agent API (window.tpAgent needs theprototype 1.48+); for an older build retry with --compat'
-				);
+				throw new Error('this app build has no agent API (window.tpAgent): is this a theprototype.app session link?');
 			}
 			this.apiVersion = await this.page.evaluate(() => String(/** @type {any} */ (window).tpAgent.version ?? ''));
 			this.contractNote = contractNote(this.apiVersion);
@@ -625,7 +552,6 @@ export class BrowserEngine extends EventEmitter {
 			state: this.state,
 			apiVersion: this.apiVersion,
 			contractNote: this.contractNote || undefined,
-			compat: this.compat || undefined,
 			error: this.error || undefined
 		};
 	}

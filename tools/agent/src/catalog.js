@@ -306,7 +306,7 @@ export function buildCatalog(hostTools, opts = {}) {
 	if (opts.listedTools && opts.listedTools.length !== hostTools.length) throw new Error('listedTools and the host tools differ in number');
 	const mapped = mapHostTools(hostTools);
 	// the bridge tools a page answers itself; `connect` is the agent CLI's (the Worker drops it, serve keeps it)
-	const own = bridgeTools('browser');
+	const own = bridgeTools();
 	const plain = [...mapped.tools, ...own, ...connectorOnlyTools()].map(annotate);
 	const tools = withGuidance(plain);
 	// 2.0 AGEN-03: `tools` stays each tool's FULL text and fields (what a call is checked against, and what

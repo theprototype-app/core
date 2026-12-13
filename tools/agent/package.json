@@ -39,9 +39,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"test": "node test/eval.test.mjs && node test/chat.test.mjs && node test/panels.test.mjs && node test/messages.test.mjs && node test/bridge.test.mjs && node test/link.test.mjs && node test/mcp.test.mjs && node test/profile.test.mjs && node test/repl.test.mjs && node test/wire.test.mjs && node test/catalog.test.mjs && node test/tally.test.mjs && node test/http.test.mjs && node test/watch.test.mjs && node test/pwcli.test.mjs && node test/deadline.test.mjs",
+		"test": "node test/eval.test.mjs && node test/chat.test.mjs && node test/panels.test.mjs && node test/link.test.mjs && node test/mcp.test.mjs && node test/profile.test.mjs && node test/repl.test.mjs && node test/catalog.test.mjs && node test/tally.test.mjs && node test/http.test.mjs && node test/watch.test.mjs && node test/pwcli.test.mjs && node test/deadline.test.mjs",
 		"test:install": "node test/install-shell.mjs",
-		"spike": "node src/spike.js",
 		"smoke": "node src/cli.js smoke",
 		"repl": "node src/cli.js repl",
 		"mcp": "node src/cli.js mcp",
@@ -53,11 +52,6 @@
 	},
 	"dependencies": {
 		"@modelcontextprotocol/sdk": "^1.32.1",
-		"peerjs": "^1.5.4",
-		"playwright-core": "1.65.2",
-		"ws": "^8.23.1"
-	},
-	"optionalDependencies": {
-		"@roamhq/wrtc": "^0.10.0"
+		"playwright-core": "1.65.2"
 	}
 }

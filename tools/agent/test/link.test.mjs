@@ -1,6 +1,6 @@
 // Session links → page URL / signaling / TURN (roadmap 55 A3, test flight 2 T3/T4).
 // Pure: no network. Run: node test/link.test.mjs
-import { parseLink, pageUrl, redactLink, endpointsFor, isLocalOrigin, PRODUCTION, checkOrigin, redactText, readLinkFile } from '../src/link.js';
+import { parseLink, pageUrl, redactLink, isLocalOrigin, PRODUCTION, checkOrigin, redactText, readLinkFile } from '../src/link.js';
 import { localServer, sandboxRefused } from '../src/browserEngine.js';
 
 let pass = 0;
@@ -66,8 +66,6 @@ check('non-http scheme refused', throws(() => parseLink('ftp://theprototype.app/
 check('page url carries &agent', pageUrl(full) === 'https://theprototype.app/#f0fd3&agent');
 check('page url carries the invite', pageUrl(inv) === 'https://theprototype.app/#f0fd3&agent&invite=tok_SECRET123');
 check('page url keeps ~srv last', pageUrl(both) === 'https://theprototype.app/#f0fd3&agent&invite=abc~srv=public');
-check('compat page url is the bare id (an old app reads id&agent as the id)', pageUrl(inv, { compat: true }) === 'https://theprototype.app/#f0fd3');
-check('compat page url keeps ~srv', pageUrl(both, { compat: true }) === 'https://theprototype.app/#f0fd3~srv=public');
 check('extra keys travel', pageUrl(extra) === 'https://theprototype.app/#f0fd3&agent&safe');
 
 // --- the token never prints ---
@@ -82,25 +80,6 @@ check('a refusal message does not echo a token', (() => {
 	}
 	return false;
 })());
-
-// --- signaling + ICE from the link (T3/T4) ---
-const ep = endpointsFor(full);
-check('production link → peerjs.theprototype.app', ep.server && ep.server.host === 'peerjs.theprototype.app' && ep.server.path === '/peerjs');
-check('production link → STUN on the box', ep.stun[0] === 'stun:peerjs.theprototype.app:3478');
-check('production link → TURN from PocketBase', ep.turnApi === 'https://pb.theprototype.app/api/tp/turn');
-check('production link is not a guess', ep.guessed === false && ep.source === 'origin');
-check('bare id never lands on the public cloud', endpointsFor(bare).server !== null);
-check('preview deployment → production signaling', endpointsFor(parseLink('https://abc.theprototype.pages.dev/#X1Y2Z')).server.host === 'peerjs.theprototype.app');
-const unknown = endpointsFor(parseLink('https://my-fork.example/#ab12'));
-check('unknown origin → production signaling, flagged as a guess', unknown.server.host === 'peerjs.theprototype.app' && unknown.guessed === true);
-check('~srv=public → the public cloud (asked for)', endpointsFor(both).server === null && endpointsFor(both).source === 'link:public');
-const custom = endpointsFor(srv);
-check('~srv=host:port/path decoded', custom.server.host === 'peer.example.org' && custom.server.port === 9000 && custom.server.path === '/sig');
-check('a foreign ~srv gets no production TURN', custom.turnApi === null);
-check('--peer-server wins over the link', endpointsFor(full, { override: { host: 'h', port: 1, path: '/p' } }).server.host === 'h');
-check('--peer-server public', endpointsFor(full, { override: 'public' }).server === null);
-check('--no-turn', endpointsFor(full, { turnUrl: false }).turnApi === null);
-check('--turn-url', endpointsFor(full, { turnUrl: 'https://t.example/turn' }).turnApi === 'https://t.example/turn');
 
 // --- local dev cert detection ---
 // A5: a port alone no longer makes a server "local" (the certificate check stays on)

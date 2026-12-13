@@ -166,7 +166,7 @@ h.run(async () => {
 			const two = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'crease', amount: 1, select: { mode: 'edges', normal: 'top' } }, { op: 'subdivision', levels: 3, uv: 'smooth' }] }));
 			h.check(!two.error && two.updated?.[0]?.subdivision?.levels === 3, '5. crease + subdivision {levels: 3, uv: smooth} in one call: ' + short(two.updated?.[0]?.ops ?? two));
 			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 3 && x.subdiv.uv === 'smooth' && x.creased === 4, '5. the host has level 3, smooth UVs and 4 creased edges', 20000);
-			const undone = json(await call(B.client, 'history'));
+			const undone = json(await call(B.client, 'history', { action: 'undo' }));
 			h.check(!undone.error, '5. history runs: ' + short(undone));
 			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 2 && x.subdiv.uv === 'linear' && x.creased === 0, '5. ONE undo takes the crease and the level back together (level 2, linear, 0 creased)', 20000);
 			// refusals: a bad level is refused before anything runs; a call that fails later takes the property back
@@ -186,7 +186,7 @@ h.run(async () => {
 			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv === null && x.tris === 192, '5. the host has the applied mesh (192 triangles, property off)', 20000);
 			const again = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', apply: true }] }));
 			h.check(!!again.error && /nothing to apply/.test(again.error), '5. apply with no subdivision is refused with the words: ' + short(again));
-			const un2 = json(await call(B.client, 'history'));
+			const un2 = json(await call(B.client, 'history', { action: 'undo' }));
 			h.check(!un2.error, '5. history after apply runs: ' + short(un2));
 			await h.eventually(() => onHost(A.page, soft), (x) => x?.subdiv?.levels === 2 && x.tris === 12, '5. ONE undo takes the apply back (12-triangle cage, level 2)', 20000);
 			const off = json(await call(B.client, 'edit_mesh', { object: soft, ops: [{ op: 'subdivision', levels: 0 }] }));

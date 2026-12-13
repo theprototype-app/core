@@ -144,7 +144,7 @@ h.run(async () => {
 		h.check(again.library_update?.updated === 0 && /newest/.test(again.library_update.note ?? ''), '5. a second ask finds nothing to do: ' + short(again));
 
 		console.log('\n=== 6. history ===');
-		const undone = json(await call(B.client, 'history'));
+		const undone = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(!undone.error, '6. history is accepted: ' + short(undone));
 		await h.eventually(() => node(A.page, id.s), (x) => x.use === 'std/scale@1.0.0' && x.params.gain === 4, '6. the node pins 1.0.0 with gain 4 again', 20000);
 		await h.eventually(() => value(A.page, id.s), (v) => v === 20, '6. and reads 20', 20000);

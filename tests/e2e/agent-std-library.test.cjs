@@ -163,7 +163,7 @@ h.run(async () => {
 		const before = (await nodes(A.page, 'scene')).length;
 		const one = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'u', type: 'std/gate' }] }));
 		await h.eventually(async () => (await nodes(A.page, 'scene')).length, (n) => n === before + 1, '6. premise: one more library node on the host', 20000);
-		const undone = json(await call(B.client, 'history'));
+		const undone = json(await call(B.client, 'history', { action: 'undo' }));
 		h.check(!undone.error, '6. history is accepted: ' + short(undone));
 		await h.eventually(async () => (await nodes(A.page, 'scene')).some((n) => n.id === one.created?.[0]?.id), (there) => !there, '6. the node is gone on the host', 20000);
 		await h.eventually(() => value(A.page, id.Lmul), (v) => v === 21, '6. the nodes placed before still run', 20000);

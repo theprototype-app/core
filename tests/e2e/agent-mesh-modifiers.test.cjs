@@ -96,7 +96,7 @@ h.run(async () => {
 			const s2 = r2.updated?.[0]?.ops?.[1]?.stack;
 			h.check(s2?.length === 3 && s2[1].type === 'solidify' && s2[1].thickness === 0.1 && s2[1].offset === 1 && s2[2].type === 'mirror' && s2[2].axis === 'z' && s2[2].clip === true, '2. two more types append in order: ' + short(s2 ?? r2));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 3, '2. the host stores three entries', 20000);
-			const undone = json(await call(B.client, 'history'));
+			const undone = json(await call(B.client, 'history', { action: 'undo' }));
 			h.check(!undone.error, '3. history runs: ' + short(undone));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.stack?.length === 1, '3. ONE undo takes both entries of the call back', 20000);
 			await edit([{ op: 'modifier', type: 'solidify', distance: 0.1, amount: 1 }, { op: 'modifier', type: 'mirror', axis: 'z', clip: true }]);

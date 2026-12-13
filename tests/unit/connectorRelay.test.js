@@ -613,6 +613,7 @@ describe('mcp-fix: the tab and the catalog agree', () => {
 		const names = catalogJson.tools.map((/** @type {any} */ t) => t.name);
 		for (const n of ['generate_mesh', 'scene', 'what_can_you_do']) expect(names).toContain(n);
 		expect(names).not.toContain('save_scene');
-		expect(catalogJson.tools.find((/** @type {any} */ t) => t.name === 'scene').inputSchema.properties.action.enum).toContain('save');
+		const sceneTool = /** @type {any} */ (catalogJson.tools).find((/** @type {any} */ t) => t.name === 'scene');
+		expect(sceneTool.inputSchema.properties.action.enum).toContain('save');
 	});
 });

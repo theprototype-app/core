@@ -370,7 +370,7 @@ function withoutRepeats(list) {
  * list (the ones the connector leaves out, a newer host's tool) is listed on its own, shortened like any standalone.
  * Calls to a family go back to the fine tool through resolveFamilyCall, as in the Worker.
  * @param {{name: string, description: string, inputSchema: any}[]} fine the host tools, mapped
- * @returns {{tools: any[], families: Record<string, Record<string, string>>}}
+ * @returns {{tools: any[], families: Record<string, Record<string, string>>, batch: Record<string, string>}}
  */
 export function compactView(fine) {
 	const plain = fine.map(annotate);

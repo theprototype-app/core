@@ -247,7 +247,7 @@ async function runSetting(browser, pref) {
 			g.fillRect(1, 1, 2, 2);
 			return c.toDataURL('image/png').split(',')[1];
 		});
-		const got = await C.page.evaluate((png) => window.tpAgent.exec('import_file', { data: png, name: 'agent-brought', place: false }), own);
+		const got = await C.page.evaluate((png) => window.tpAgent.exec('import_asset', { data: png, name: 'agent-brought', place: false }), own);
 		h.check(!got?.error && !!got?.file?.hash, `premise: the agent page filed its import (${short(got)})`);
 		h.check(/peers do not see it/i.test(String(got?.sharing)) && /agent package needs an update/i.test(String(got?.sharing)) && /--share-imports/.test(String(got?.sharing)), `agent page, no setting of its own: the answer says peers will not see the file, names --share-imports and that an older package needs an update (${short(got?.sharing)})`);
 		const cSetting = await C.page.evaluate(() => ({ store: window.__t.val(window.__t.S.sharedLibrary.shareNewFiles), kept: localStorage.getItem('shared:shareNewFiles') }));

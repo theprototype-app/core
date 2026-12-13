@@ -1,5 +1,5 @@
 // 57 M12 — ANIMATE IMPORTED PARTS: a clip keyed on a model's NAMED NODES (a rotor, a door, a
-// lid — what 56 C9's import_model keeps from an img2threejs GLB), written as a node-name `.tpanim`
+// lid — what the model import keeps from an img2threejs GLB), written as a node-name `.tpanim`
 // (the skeleton-clip shape: the parts' rest nodes + one animation) and assigned to the model in ONE
 // undo step. The core of the agent tool `animate_parts` and of anything else that keys parts by
 // name — so Claude can make a rotor spin or a door open through the same replicated, undoable path

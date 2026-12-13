@@ -138,19 +138,19 @@ h.run(async () => {
 
 		console.log('\n=== build: the AI imports three models and animates their parts ===');
 		const turn = [{ t: 0, rotation: [0, 0, 0] }, { t: 1, rotation: [0, 0, 90] }];
-		const crate = json(await call(B.client, 'import_shape', { data: b64(animatedGltf('Crate')), name: 'Crate', position: [0, 0, -4] }));
+		const crate = json(await call(B.client, 'import_asset', { data: b64(animatedGltf('Crate')), name: 'Crate', position: [0, 0, -4] }));
 		const crateLid = (crate.parts ?? []).find((p) => p.name === 'Lid');
 		h.check(!!crateLid?.uuid, 'premise: the animated model is in with a part named Lid: ' + short(crate.error ?? crate.parts));
 		const k1 = json(await call(B.client, 'key_object', { object: crateLid?.uuid, keys: turn, play: false }));
 		h.check(!k1.error, 'premise: key_object keys the Lid of the animated model: ' + short(k1.error ?? k1.changed));
 
-		const chest = json(await call(B.client, 'import_shape', { data: b64(OBJ), name: 'Chest', position: [2, 0, -4] }));
+		const chest = json(await call(B.client, 'import_asset', { data: b64(OBJ), name: 'Chest', position: [2, 0, -4] }));
 		const chestLid = (chest.parts ?? []).find((p) => p.name === 'Lid');
 		h.check(!!chestLid?.uuid, 'premise: the static model is in with a part named Lid: ' + short(chest.error ?? chest.parts));
 		const k2 = json(await call(B.client, 'key_object', { object: chestLid?.uuid, keys: turn, play: false }));
 		h.check(!k2.error, 'premise: key_object keys the Lid of the static model: ' + short(k2.error ?? k2.changed));
 
-		const box = json(await call(B.client, 'import_shape', { data: b64(OBJ), name: 'Trunk', position: [4, 0, -4] }));
+		const box = json(await call(B.client, 'import_asset', { data: b64(OBJ), name: 'Trunk', position: [4, 0, -4] }));
 		const grouped = json(await call(B.client, 'group_objects', { name: 'Shelf', memberUuids: [box.uuid] }));
 		h.check(!grouped.error, 'premise: the third model stands inside a group: ' + short(grouped));
 		const ap = json(await call(B.client, 'animate_parts', { object: box.uuid, clip: 'Open', tracks: [{ part: 'Lid', keys: [{ t: 0, rot: [0, 0, 0] }, { t: 1, rot: [0, 0, 90] }] }], play: false }));

@@ -4,7 +4,7 @@
 // set_geometry, which hands a text object's params to `setTextOne` here.
 //
 // A font is a bundled one (id, name or style: "serif", "Noto Serif", "mono" …), a Library font
-// `{asset: <hash>}` (an upload through import_file, or one listed by list_fonts), or ANY other
+// `{asset: <hash>}` (an upload through assets import, or one listed by list_fonts), or ANY other
 // name, which is taken as a Google Fonts family: fetched ONCE now and kept in the Library (never
 // a run-time call). Every write goes through textPathEdit (replicated, one undo step, the device's
 // character cap and the "solid text cannot follow a path" refusal both apply).
@@ -41,7 +41,7 @@ async function fontPatch(font, face) {
 	if (typeof font === 'object' && typeof font.asset === 'string') {
 		const tf = await import('../textFonts.js');
 		const info = await tf.fontAssetInfo(font.asset);
-		if (!info) return { error: 'font.asset: no font with that hash in the Library (list them with assets {action: "fonts"}, or upload one with import_file)' };
+		if (!info) return { error: 'font.asset: no font with that hash in the Library (list them with assets {action: "fonts"}, or upload one with assets {action: "import"})' };
 		tf.shareFontAsset(font.asset);
 		return { patch: { fontAsset: font.asset, fontName: info.family, fontMeta: { licence: info.licence, url: info.url, noEmbed: info.noEmbed } } };
 	}
@@ -166,7 +166,7 @@ async function listFontsTool() {
 			bundled: scene.bundled.map((b) => ({ font: b.id, texts: b.texts })),
 			library: scene.assets.map((a) => ({ font: { asset: a.hash }, name: a.family, texts: a.texts }))
 		},
-		hint: 'Any other name is fetched once from Google Fonts by family name (e.g. "Lobster"). Upload a TTF / OTF / WOFF / WOFF2 with import_file; it becomes a Library font.',
+		hint: 'Any other name is fetched once from Google Fonts by family name (e.g. "Lobster"). Upload a TTF / OTF / WOFF / WOFF2 with assets {action: "import"}; it becomes a Library font.',
 		caps: { flat: textCharCap('flat', 'desktop'), solid: textCharCap('extruded', 'desktop'), phoneOrHeadset: { flat: textCharCap('flat', 'low'), solid: textCharCap('extruded', 'low') } }
 	};
 }

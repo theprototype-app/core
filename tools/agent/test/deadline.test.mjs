@@ -115,16 +115,16 @@ await check('engine.exec: the page answering before the limit is passed through 
 	assert.deepEqual(await e.exec('t', {}), { ok: true, id: 'x' });
 });
 
-await check('execBridged import_file: a stuck import call ends with the timed-out answer', async () => {
+await check('execBridged import_asset: a stuck import call ends with the timed-out answer', async () => {
 	let n = 0;
 	const e = engineWith(() => (++n, new Promise(() => {})), 40);
 	const origWarn = console.warn;
 	console.warn = () => {};
 	try {
 		const big = 'A'.repeat(200);
-		const r = await execBridged(e, 'import_file', { data: big, format: 'glb' }, undefined);
+		const r = await execBridged(e, 'import_asset', { data: big, format: 'glb' }, undefined);
 		assert.equal(r.timedOut, true);
-		assert.match(r.error, /^import_file: /);
+		assert.match(r.error, /^import_asset: /);
 	} finally {
 		console.warn = origWarn;
 	}

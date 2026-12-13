@@ -1,5 +1,5 @@
 // 77 K1 — THE ONE WAY A CLIP ENTERS THE CUT. The Timeline's "Import clip…", a file dropped on a
-// video lane and — once roadmap 56 ships it — the agent's `import_file` tool for video / audio
+// video lane and — once roadmap 56 ships it — the agent's import tool for video / audio
 // (the HyperFrames / Manim / FFmpeg skills render MP4 / WebM for this track) all call
 // `importClip`, so the size rule, the kind rule and the probe cannot drift between them.
 //

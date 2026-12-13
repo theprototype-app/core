@@ -10,8 +10,8 @@ const tools = new Map(catalogJson.tools.map((t) => [t.name, t]));
 const takesConfirm = (/** @type {string} */ name) => JSON.stringify(tools.get(name)?.inputSchema ?? {}).includes('"confirmId"');
 
 describe('toolMarks: audience (AGEN-42)', () => {
-	it('the tab refuses exactly the twelve it always did', () => {
-		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'close_panel', 'connect', 'import_file', 'import_model', 'install_modules', 'leave', 'list_panels', 'open_panel', 'pending_offers', 'playtest', 'update_panel']);
+	it('the tab refuses the ten it always did (2.0 AGEN-17: the one import is also the connector tool, for models)', () => {
+		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(['accept_offer', 'close_panel', 'connect', 'install_modules', 'leave', 'list_panels', 'open_panel', 'pending_offers', 'playtest', 'update_panel']);
 		expect([...CONNECTOR_BLOCKED_TOOLS].sort()).toEqual(tabRefuses().sort());
 		expect(catalogJson.connectorExcluded).toEqual([...CONNECTOR_BLOCKED_TOOLS].sort());
 	});

@@ -1,4 +1,4 @@
-// Roadmap 56 C9 — import_model's pure half (imports nothing): is this a GLB the app may import?
+// Roadmap 56 C9 — the model import's pure half (imports nothing): is this a GLB the app may import?
 // Binary glTF 2.0, complete, and SELF-CONTAINED — no buffer or image pointing outside the file.
 
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;

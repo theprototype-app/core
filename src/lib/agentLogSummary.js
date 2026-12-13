@@ -36,7 +36,7 @@ export function touchedUuids(tool, args, result) {
 	for (const k of ['created', 'groups']) if (result?.[k] && typeof result[k] === 'object' && !Array.isArray(result[k])) for (const u of Object.values(result[k])) add(u);
 	for (const r of arr(result?.updated)) add(r?.uuid);
 	add(result?.groupUuid);
-	if (tool === 'import_file') add(result?.uuid); // 66 S4b: the placed card
+	if (tool === 'import_asset') add(result?.uuid); // 66 S4b: the placed card (a model answers created too)
 	if (tool === 'create_bones') add(result?.uuid); // 96 R1: the object that got the skeleton
 	for (const u of arr(result?.members)) add(u);
 	if (tool === 'add_image') add(result?.uuid); // a placed card
@@ -61,7 +61,7 @@ export function touchedUuids(tool, args, result) {
  */
 export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 	if (READ_ONLY.has(tool)) return null;
-	if (tool === 'import_file' && result?.partial) return null; // 66 S4b: a chunk of an upload is not an action
+	if (tool === 'import_asset' && result?.partial) return null; // 66 S4b: a chunk of an upload is not an action
 	// 102b: the plan, the person's answer, and a whole turn taken back each get a line (plan, answer, result)
 	const planAnswer = result?.status === 'ok' || result?.status === 'change' || (result?.cancelled === true && result?.answer === 'No');
 	if (tool === 'undo_last' && (args?.plan !== undefined || planAnswer) && result && typeof result === 'object') {
@@ -132,7 +132,8 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			return String(args?.action ?? '') === 'start' ? 'started the simulation' : String(args?.action ?? 'changed') + ' the simulation';
 		case 'generate_mesh':
 			return 'started generating “' + String(args?.prompt ?? '').slice(0, 50) + '”';
-		case 'import_file': {
+		case 'import_asset': {
+			if (result?.format) return 'imported the model ' + String(result?.created?.[0]?.name ?? result?.file?.name ?? '');
 			// 66 S4b: one line per import — the file, its spec, and the card when one was placed
 			const file = String(result?.file?.name ?? 'a file');
 			return 'imported ' + file + (result?.spec ? ' + its spec' : '') + (result?.uuid ? ' and placed it in the scene' : ' into the Explorer');

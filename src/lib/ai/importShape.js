@@ -1,8 +1,12 @@
-// mcp-diorama2 (item 9) — `import_shape`, the connector's create_shape {action: "import"}: a glTF / GLB / OBJ model
-// from base64 (`data`, or `chunk` parts like assets.image), or an https `url`, into the scene through the app's own
-// import path (fileHandler.importFile — the path a dropped model takes: optimise, budget verdict, the replicated
-// add and its undo entry). Named parts (glTF nodes, OBJ `o` / `g` groups) come back as named children with uuids,
-// so animate_parts and update_objects can move them.
+// 2.0 AGEN-17 — `import_asset`, assets {action: "import"}: ONE door for a file made outside the app. importAssetTool
+// reads what the bytes are (importFileCore.importRoute) and hands a model to importShapeTool below and any other
+// file (an image, JSON, a .tpanim clip, a font) to importFile.js. It replaces the three 1.x import tools and
+// create_shape {action: "import"}.
+//
+// THE MODEL PATH (mcp-diorama2 item 9): a glTF / GLB / OBJ model from base64 (`data`, or `chunk` parts), or an https
+// `url`, into the scene through the app's own import path (fileHandler.importFile — the path a dropped model takes:
+// optimise, budget verdict, the replicated add and its undo entry). Named parts (glTF nodes, OBJ `o` / `g` groups)
+// come back as named children with uuids, so animate_parts and update_objects can move them.
 //
 // THE URL RULES are the ones every agent URL fetch keeps (B4a, readHttpsBytes): https only, no user / password, no
 // local or private address (checked again where a redirect LANDED), no credentials or referrer sent, a size cap
@@ -10,15 +14,16 @@
 // runs; a uri pointing outside the file is refused. The file is COPIED INTO THE LIBRARY first (folder
 // "Imported models", shared), so the scene never depends on the address again.
 //
-// Unlike import_model (56 C9, local agents only: it reads a path on the agent's machine), this takes no path, so the
-// claude.ai connector may offer it.
+// THE CONNECTOR takes models only here (it has assets image and upload for pictures, sounds and skies): the other
+// kinds stay a local agent's, as before 2.0 (protocol.js). A local `path` is the bridge's: it never reaches here.
 
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
+import { peers, userdata } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
 import { APP_VERSION } from '$lib/version.js';
-import { addChunk } from './importFileCore.js';
+import { addChunk, importRoute, MAX_FILE_BYTES } from './importFileCore.js';
 import { checkTextureUrl } from './lookToolsCore.js';
 import { FETCH_TIMEOUT_MS } from './imageToolCore.js';
 import { parentTarget } from './parentTarget.js';
@@ -91,9 +96,10 @@ async function bytesOf(args) {
 
 /**
  * The tool. Never throws. `{created: [{uuid, name}], uuid, format, parts: [{name, uuid, type, path}], file}` or `{error}`.
- * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale?, parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?}`
+ * @param {any} args `{data?, chunk?, url?, name?, position?, rotation? (radians), scale? (a number or [x, y, z]), parentUuid?, folder?, castShadow?, receiveShadow?, source?, licence?, prompt?}`
  */
 export async function importShapeTool(args = {}) {
+	if (typeof args.scale === 'number') args = { ...args, scale: [args.scale, args.scale, args.scale] };
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	if (roles?.myRole === 'viewer') return { error: 'view-only: this session made you a viewer, and viewers cannot import models' };
@@ -122,12 +128,16 @@ export async function importShapeTool(args = {}) {
 	const s = new THREE.Vector3();
 	world.decompose(p, q, s);
 
+	const who = importer();
 	const provenance = {
-		tool: 'import_shape',
+		tool: 'import_asset',
+		model: String(args.model ?? (who.name || 'agent')).slice(0, 120),
 		version: String(APP_VERSION),
 		licence: String(args.licence ?? '').slice(0, 120),
+		...(args.prompt ? { prompt: String(args.prompt).slice(0, 500) } : {}),
 		date: new Date().toISOString(),
 		source: String(args.source ?? got.source).slice(0, 300),
+		by: who,
 		generator: String(kind.generator ?? '').slice(0, 120),
 		bytes: got.bytes.length
 	};
@@ -183,5 +193,50 @@ export async function importShapeTool(args = {}) {
 	};
 }
 
+/** who is importing: this page's peer, as the roster names it */
+function importer() {
+	/** @type {any} */
+	const p = get(peers);
+	const id = p?.peer?.id ?? '';
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((u) => Array.isArray(u) && u[0] === id);
+	return { peerId: id, name: row?.[1] ? String(row[1]) : '' };
+}
+
+/** unfinished chunked imports, by id: the route is only known when the whole file is here @type {Map<string, any>} */
+const assetUploads = new Map();
+
+/**
+ * 2.0 AGEN-17, assets {action: "import"}: one file, routed by its bytes. Never throws.
+ * @param {any} args the catalog's import_asset fields
+ * @param {{personTab?: boolean}} [opts] personTab = a connector call (models only)
+ */
+export async function importAssetTool(args = {}, opts) {
+	if (args.path || args.spec_path) return { error: 'path: a local file is read by the agent bridge on its own machine; here send data (base64, chunk for parts) or, for a model, an https url' };
+	if (typeof args.url === 'string' && args.url) return importShapeTool(args);
+	if (typeof args.data !== 'string' || !args.data) return { error: 'give the file as data (base64; chunk: {id, index, total} for parts) or, for a model, an https url' };
+	let data = args.data;
+	if (args.chunk) {
+		const got = addChunk(assetUploads, args.chunk, data, Date.now());
+		if ('error' in got) return { error: got.error };
+		if (!got.done) return { received: got.received, of: got.total, partial: true, note: 'part kept; send the rest with the same chunk.id' };
+		data = got.data;
+	}
+	if (data.length > ((Math.max(MAX_FILE_BYTES, MAX_IMPORT_BYTES) + 3) / 3) * 4 + 128) return { error: 'the file is over the largest import takes (' + Math.max(MAX_FILE_BYTES, MAX_IMPORT_BYTES) / 1048576 + ' MB)' };
+	/** @type {Uint8Array} */
+	let bytes;
+	try {
+		bytes = decodeBase64(data);
+	} catch {
+		return { error: 'data is not valid base64' };
+	}
+	const { chunk: _part, ...whole } = { ...args, data };
+	if (importRoute(bytes) === 'model') return importShapeTool(whole);
+	if (opts?.personTab) return { error: 'import takes a model file here (.glb, .gltf or .obj). Send an image with assets {action: "image"}, a sound or an HDR sky with assets {action: "upload"}.' };
+	// the card's rotation is radians here like every other tool; the file importer keeps degrees inside
+	const rotation = Array.isArray(args.rotation) ? args.rotation.map((/** @type {any} */ r) => (typeof r === 'number' ? (r * 180) / Math.PI : r)) : args.rotation;
+	const m = await import('./importFile.js');
+	return m.withAgentUpdateHint(await m.importFileTool({ ...whole, ...(rotation === undefined ? {} : { rotation }) }));
+}
+
 /** the shared registry schema */
-export const IMPORT_SHAPE_TOOL = aiTool('import_shape');
+export const IMPORT_ASSET_TOOL = aiTool('import_asset');

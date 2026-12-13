@@ -230,10 +230,10 @@ writeFileSync(join(fdir, 'notes.json'), '{"a":1}');
 const e12 = new FakeEngine();
 const s12 = createReplSession({ engine: e12, cfg, out: () => {}, log: () => {}, flushMs: 5, allowDirs: [fdir] });
 await s12.appTurn({ id: 'f1', chatId: 'c6', from: 'peer9', name: 'Sam', role: 'editor', text: 'import-file ' + join(fdir, 'notes.json'), at: 1 });
-check('A1 app turn: import_file with a local path is refused (it was read and sent before)', !e12.calls.some((c) => c[0] === 'import_file'));
+check('A1 app turn: import_asset with a local path is refused (it was read and sent before)', !e12.calls.some((c) => c[0] === 'import_asset'));
 check('A1 app turn: the model is told the request is from a session member', s12.history.some((m) => m.role === 'user' && /not your user/.test(String(m.content))) && s12.history.some((m) => m.role === 'tool' && /cannot read local files/.test(String(m.content))));
 await s12.terminal('import-file ' + join(fdir, 'notes.json'));
-check('A1 terminal turn: the same file in an --allow-dir folder is read and sent', e12.calls.some((c) => c[0] === 'import_file' && typeof c[1].data === 'string'));
+check('A1 terminal turn: the same file in an --allow-dir folder is read and sent', e12.calls.some((c) => c[0] === 'import_asset' && typeof c[1].data === 'string'));
 rmSync(fdir, { recursive: true, force: true });
 // A8: stdin closing ends the REPL even with app chat on (it used to keep answering the app)
 const fakeRl = new EventEmitter();

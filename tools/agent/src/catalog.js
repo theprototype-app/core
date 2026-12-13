@@ -181,7 +181,7 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections), import (a glTF / GLB / OBJ model).'
+			'Make shapes the basic objects cannot: lathe (round, turned from a profile: a vase), tube (a round pipe through 3D points), extrude (a solid from a 2D outline), mesh (your own raw vertices and faces), text (3D), path (a route to patrol, not a shape), vector (flat 2D or SVG), loft (a profile swept along a path, or a surface through sections).'
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',
@@ -210,7 +210,7 @@ const FAMILY_TEXT = /** @type {Readonly<Record<string, {title: string, summary: 
 	assets: {
 		title: 'Images and assets',
 		summary:
-			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
+			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, import a model file (glTF / GLB / OBJ), keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
 		// 110 reference-trace: reference = edit_reference (a reference image's place, scale and level; no new tool name)
 	},
 	// 85b (1.60, the tool budget's effects row)

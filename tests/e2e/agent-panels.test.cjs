@@ -5,7 +5,7 @@
 //   1  the bridge declares Pixling (P6): A and E hear it, V does not; the panel tools are listed
 //   2  open_panel for A ("Panel by … on e2e-deck"); E and V have no copy; a password field is refused
 //   3  A moves the slider → a change event → the agent renders a PNG (node zlib) → update_panel preview
-//   4  A presses Render → a press event → import_file (the Pixling fixture) → the card on every page;
+//   4  A presses Render → a press event → import_asset (the Pixling fixture) → the card on every page;
 //      the AI window's Undo removes it on every page
 //   5  Share with editors: E gets a copy, V never does; E's change reaches the agent and A's copy; V's
 //      forged event and tool request are dropped by the agent page
@@ -252,7 +252,7 @@ h.run(async () => {
 		h.check(/^1\.([2-9]|\d{2,})\./.test(st?.session?.version ?? ''), 'tpAgent 1.2+ (agent panels): ' + st?.session?.version);
 		// the page's tools reach the bridge's list once it joined (tools.listChanged)
 		const listed = await poll(async () => (await B.client.listTools()).tools.map((t) => t.name), (l) => l.includes('open_panel'), 30000);
-		h.check(['open_panel', 'update_panel', 'close_panel', 'list_panels', 'import_file'].every((n) => listed.includes(n)), `the panel tools are listed by the bridge (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
+		h.check(['open_panel', 'update_panel', 'close_panel', 'list_panels', 'import_asset'].every((n) => listed.includes(n)), `the panel tools are listed by the bridge (${listed.filter((n) => /panel/.test(n)).join(', ')})`);
 		// E and V hear the agent over their own connections: wait for the mesh before reading what they heard
 		for (const [who, P] of [['E', E], ['V', V]])
 			await h.eventually(() => inPage(P, `return [...(pc?.openedPeers ?? [])].map((x) => String(x).toLowerCase());`), (l) => l.includes(agentId), 'the agent is in the mesh with ' + who, 60000);
@@ -322,14 +322,14 @@ h.run(async () => {
 		h.check(shown?.w === img.w, `A draws the re-rendered preview (${img.w} px wide: ${JSON.stringify(shown)})`);
 		h.check(/Preview at 3x/.test((await win.textContent()) ?? ''), 'and the status line');
 
-		// ---- 4. Render → import_file → the card everywhere; Undo on every page ----------------------
+		// ---- 4. Render → import_asset → the card everywhere; Undo on every page ----------------------
 		await press(A.page.locator(`[data-agent-panel="${pA.key}"] [data-control="render"] button`));
 		const pressed = await nextPanel((m) => m.event === 'press' && m.control === 'render');
 		h.check(pressed?.values?.scale === 3, `Render arrived as a press, with the values (${JSON.stringify(pressed?.values)})`);
 		await call(B.client, 'update_panel', { panelId, controls: { status: { text: 'Rendering…' } } });
-		const imp = await call(B.client, 'import_file', { path: path.join(PIX, 'knight_walk.png'), spec_path: path.join(PIX, 'knight.pixling.json'), frame: { w: 64, h: 48, col: 0, row: 0 }, position: [4, 0.5, 0] });
+		const imp = await call(B.client, 'import_asset', { path: path.join(PIX, 'knight_walk.png'), spec_path: path.join(PIX, 'knight.pixling.json'), frame: { w: 64, h: 48, col: 0, row: 0 }, position: [4, 0.5, 0] });
 		const impJ = json(imp);
-		h.check(!imp.isError && !!impJ.uuid, `import_file placed the sheet (${text(imp).slice(0, 120)})`);
+		h.check(!imp.isError && !!impJ.uuid, `import_asset placed the sheet (${text(imp).slice(0, 120)})`);
 		await call(B.client, 'update_panel', { panelId, controls: { status: { text: 'Rendered knight_walk.png', tone: 'ok' } } });
 		for (const [who, P] of [['A', A], ['E', E], ['V', V]]) await h.eventually(() => sceneNames(P), (n) => n.includes('knight_walk'), 'the card reached ' + who, 20000);
 		await inPage(A, "s.aiAssistantHidden.set('')");

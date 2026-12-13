@@ -70,9 +70,10 @@ export const BRIDGE_TOOLS = /** @type {const} */ (['status', 'screenshot', 'wait
 /**
  * 86 B5 / QUESTIONS Q3: agent-PAGE tools a remote caller may NOT reach in a person's tab — they load
  * code into it (install_modules), press the person's own buttons (an approval, a role offer), or end
- * their session. The person keeps those. mcp-fix: `import_model` / `import_file` too: they carry a local
- * tool's file (the bridge maps a path to bytes), a remote caller has no such file and a call frame tops out at
- * 256 KB, and letting a remote AI push arbitrary bytes into this tab's parsers gains nothing for that risk.
+ * their session. The person keeps those. mcp-fix, kept by 2.0 AGEN-17: the one import (assets import) is offered
+ * to a remote caller for MODEL files only, as create_shape import was; the other kinds (JSON, clips, fonts, cards)
+ * are a local tool's files (the bridge maps a path to bytes): a remote caller has no such file, and letting a remote
+ * AI push arbitrary bytes into this tab's parsers gains nothing for that risk (importShape.js importAssetTool).
  *
  * Core is the source of this list: `npm run catalog:agent` writes it into the catalog, the Worker's
  * EXCLUDED_TOOLS is checked against it, and the generator fails on any tool that is in neither list.

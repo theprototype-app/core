@@ -188,7 +188,7 @@ function usage() {
 			'  <link>  https://theprototype.app/#F0FD3 (an &invite=… link joins without an Approve) or the bare id.',
 			'          Keep an invite link off the command line: TP_AGENT_LINK=<link>, or --link-file <file> (chmod 600)',
 			'',
-			'  --allow-dir <folder>    a folder (besides the working directory) import_file / import_model may read; repeatable',
+			'  --allow-dir <folder>    a folder (besides the working directory) assets import may read; repeatable',
 			'  --allow-origin <origin> open a session on a server other than theprototype.app or this machine; repeatable',
 			'  --share-imports         share the files the agent imports with the session (default: they stay on this device)',
 			'  --engine browser|wire   browser (default): the real app in headless Chromium — scene, flows, physics, mesh gen;',

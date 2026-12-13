@@ -99,10 +99,6 @@
 		"description": "e7b01b000066",
 		"brief": "2c8448bef60c"
 	},
-	"import_shape": {
-		"description": "457e1c87a4be",
-		"brief": "7ad954623338"
-	},
 	"create_path": {
 		"description": "8df056627ad6",
 		"brief": "d1fdbe80e37c"
@@ -278,6 +274,10 @@
 	"press_game": {
 		"description": "cf21bf9e845b",
 		"brief": "e85a0f4a8a18"
+	},
+	"import_asset": {
+		"description": "15a94fec3c30",
+		"brief": "7ad954623338"
 	},
 	"edit_reference": {
 		"description": "2eac658e07f4",

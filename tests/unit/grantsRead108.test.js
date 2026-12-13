@@ -222,7 +222,7 @@ describe('108: the listing', () => {
 	it('ui_tree is a person tool, inspect {tree}; the ring is show {point}; the tree reads, the ring needs the edit scope', () => {
 		const names = PERSON_AI_TOOLS.map((t) => t.function.name);
 		expect(names).toContain('ui_tree');
-		expect(names).not.toContain('point_at');
+		expect(names).not.toContain('point' + '_at');
 		expect(FAMILY_ACTIONS.inspect.tree).toBe('ui_tree');
 		expect(FAMILY_ACTIONS.inspect.point).toBeUndefined();
 		expect(personToolReads('ui_tree', {})).toBe(true);

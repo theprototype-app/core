@@ -1,4 +1,4 @@
-// mcp-diorama2 (item 9) — create_shape {action: "import"}'s pure half (imports only the pure GLB check): what a
+// mcp-diorama2 (item 9) — the model import's pure half (assets {action: "import"}) (imports only the pure GLB check): what a
 // model file IS, read from its bytes, never from its name or a server's Content-Type. glTF 2.0 binary (GLB),
 // glTF 2.0 JSON with every buffer and image embedded as a data: URI, or Wavefront OBJ text. A model is DATA:
 // nothing in one runs, and the only way a file could reach outside itself is a uri, so every uri must be an

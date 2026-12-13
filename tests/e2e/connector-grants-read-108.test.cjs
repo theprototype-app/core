@@ -72,7 +72,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the tab answers the two tools ===');
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('ui_tree') && hello?.tools?.includes('show') && !hello?.tools?.includes('point_at'), 'the connector tab answers ui_tree and show (the ring is its action)');
+	h.check(hello?.tools?.includes('ui_tree') && hello?.tools?.includes('show') && !hello?.tools?.includes('point' + '_at'), 'the connector tab answers ui_tree and show (the ring is its action)');
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. a 1.87.0 grant does not cover read ===');

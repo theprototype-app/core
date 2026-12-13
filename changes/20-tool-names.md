@@ -4,6 +4,10 @@
 |---|---|
 | `assistant_task` | `show` |
 | `chat_say` | `show` |
+| `create_shape.import` | `assets.import` |
+| `import_file` | `import_asset` |
+| `import_model` | `import_asset` |
+| `import_shape` | `import_asset` |
 | `point_at` | `show` |
 | `run.assistant` | `show.assistant` |
 | `run.debug` | `inspect.debug` |

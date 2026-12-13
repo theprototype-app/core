@@ -179,7 +179,7 @@ export function createReplSession(o) {
 				cfg,
 				messages: history,
 				tools,
-				// local `path`s for import_model / import_file: a terminal request only (A1); a request typed in the
+				// local `path`s for import_asset: a terminal request only (A1); a request typed in the
 				// app comes from a session member, and the bridge reads no local file for it
 				maxIterations: maxSteps,
 				onCap: (n) => (capped = n),

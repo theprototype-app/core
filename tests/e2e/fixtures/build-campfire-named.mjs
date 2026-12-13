@@ -1,6 +1,6 @@
 // 56 C9: builds tests/e2e/fixtures/campfire-named.glb — the shape an img2threejs rebuild exports: a
 // root with NAMED pivots and sockets (Logs > Log_1..3, Flame_Pivot > Flame, Socket_Pot as an empty
-// node), standard PBR materials only (no custom shaders: they do not survive glTF). The import_model
+// node), standard PBR materials only (no custom shaders: they do not survive glTF). The model import
 // suite asserts the peer sees this exact hierarchy.
 //   node tests/e2e/fixtures/build-campfire-named.mjs   (uses this checkout's @gltf-transform/core)
 import { writeFileSync } from 'node:fs';

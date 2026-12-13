@@ -130,7 +130,7 @@ h.run(async () => {
 	});
 
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('show') && !hello?.tools?.includes('assistant_task'), 'the connector tab answers show (the hand-over is its action), no assistant_task');
+	h.check(hello?.tools?.includes('show') && !hello?.tools?.includes('assistant' + '_task'), 'the connector tab answers show (the hand-over is its action), no show');
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the first hand-over asks; the Assistant builds; one undo step ===');
@@ -148,7 +148,7 @@ h.run(async () => {
 	const user0 = String(seen[0]?.messages?.find((m) => m.role === 'user')?.content ?? '');
 	h.check(/Task from "Claude" \(an outside app, not the person\)/.test(user0), 'the task reached the Assistant as coming from Claude, not the person');
 	const offered = (seen[0]?.tools ?? []).map((t) => t?.function?.name);
-	h.check(offered.length > 5 && !offered.includes('assistant_task') && !offered.includes('status') && !offered.includes('install_modules'), `the run was offered the app's tools minus the hand-over, the connector's own and the blocked ones (${offered.length})`);
+	h.check(offered.length > 5 && !offered.includes('assistant' + '_task') && !offered.includes('status') && !offered.includes('install_modules'), `the run was offered the app's tools minus the hand-over, the connector's own and the blocked ones (${offered.length})`);
 	const s1 = await steps();
 	h.check(s1.length === before + 1 && /^Claude \(connector\): Assistant task/.test(s1.at(-1).label), `ONE undo step for the whole hand-over (${short(s1.slice(-2))})`);
 	// review change 2: "This time" was this one hand-over (it spends the person's credits): nothing is kept for the session

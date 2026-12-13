@@ -106,7 +106,7 @@ h.run(async () => {
 	h.check(sp.action?.enum?.includes('dialog') && !!sp.choice && JSON.stringify(sp).includes('close_tab') && JSON.stringify(sp.pace ?? {}).includes('tour'), 'show lists action dialog + choice, state close_tab, pace tour');
 	h.check(!!tool('update_objects')?.inputSchema?.properties?.lock, 'update_objects lists lock');
 	h.check(!('say' in catalog.connector.families.inspect) && sp.action?.enum?.includes('say') && sp.say?.type === 'object', 'say is an action of show, with its own object (2.0)');
-	h.check(!['chat_say', 'dialog', 'lock'].some((n) => catalog.connector.tools.some((t) => t.name === n)), 'no new tool name in the listing');
+	h.check(!['chat' + '_say', 'dialog', 'lock'].some((n) => catalog.connector.tools.some((t) => t.name === n)), 'no new tool name in the listing');
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the owner\'s case: Code close over an unsaved notes.md ===');

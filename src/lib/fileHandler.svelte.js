@@ -947,7 +947,7 @@ function optimizeCheckNeeded(parsed, opts) {
  * @param {any[]=} extras - companion files picked/dropped alongside (.mtl + its textures)
  * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
  *   `provenance` (57 M7): a {tool, model, source, licence} step recorded on the placed root
- *   56 C9 (import_model): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
+ *   56 C9 (the model import): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
  *   BEFORE the add like `quaternion`; `admit: 'load'` skips the budget ASK and hands `onVerdict` the verdict.
  *   `quaternion` (39): the placed root's rotation — a drag-to-place drop turned with R / the wheel
  *   or aligned to a surface. Set BEFORE the add, so the create entry and the wire carry it.
@@ -986,7 +986,7 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 	// budget the verdict names, or an explicit plan). Phase 3 routes the dialog's own
 	// Reduce answer here. An animated rig is never reduced — it replicates as its original
 	// BYTES, and decimating the tree would leave peers reparsing the unreduced file.
-	// 56 C9: `admit: 'load'` = a caller with nobody at a dialog (an agent's import_model) — the
+	// 56 C9: `admit: 'load'` = a caller with nobody at a dialog (an agent's import) — the
 	// budget verdict goes back to it as a WARNING instead of an ask
 	if (opts.admit === 'load') {
 		try {

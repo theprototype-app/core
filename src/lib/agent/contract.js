@@ -12,7 +12,7 @@
 
 /** The contract version (`tpAgent.version`). */
 // 1.8.0 (mcp-diorama2): screenshot {postEffects} + its {postEffects, reason, detail, how} answer, status sceneBudget
-// {top, vsync}; new tools duplicate, import_shape, set_quality (all additive: optional fields, new tools)
+// {top, vsync}; new tools duplicate, the model import (2.0: assets import), set_quality (all additive: optional fields, new tools)
 // 1.9.0 (98-finish): set_look {action: 'preset'} (set_look_preset: product / cinematic / stylised); set_post kinds
 // lensflare, godrays, volumetricfog (additive: a new tool behind an existing family, new effect kinds)
 // 1.10.0 (2.0 N2): behind the codeView flag, list_scene {flow} answers carry `code` (the graph as read-only code) and

@@ -52,7 +52,7 @@ h.run(async () => {
 	// ---- 1 + 2 ------------------------------------------------------------------------------------------------
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	h.check(hello?.tools?.includes('what_can_you_do') && hello.tools.includes('save_scene'), `the tab advertises what_can_you_do and save_scene (${hello?.tools?.length} tools)`);
-	h.check(!hello?.tools?.includes('import_model') && !hello?.tools?.includes('import_file'), 'the tab does not advertise the import tools');
+	h.check(!hello?.tools?.includes('import_asset') && !hello?.tools?.includes('import_asset'), 'the tab does not advertise the import tools');
 	const help = await call('what_can_you_do', {}, 'read');
 	h.check(help?.type === 'result' && /build/.test(help.result?.say ?? ''), `what_can_you_do answers in a real tab (${JSON.stringify(help).slice(0, 220)})`);
 	h.check(help?.result?.can?.includes('save this scene to your library') && !/save/.test(help?.result?.cannot ?? ''), 'it knows about saving');
@@ -67,10 +67,10 @@ h.run(async () => {
 	h.check(/callsBySource/.test(helpStatus?.result?.help ?? ''), 'a tool the dispatcher answers itself (status) has its long text too');
 	const helpFine = await call('what_can_you_do', { tool: 'create_behaviour' }, 'read');
 	h.check(/EXAMPLE \(passes the lint/.test(helpFine?.result?.help ?? '') && /kit\.pickups\.register/.test(helpFine.result.help), 'create_behaviour: the whole API and the worked example are one call away');
-	const helpNone = await call('what_can_you_do', { tool: 'import_model' }, 'read');
+	const helpNone = await call('what_can_you_do', { tool: 'import_asset' }, 'read');
 	// an unknown name is an ERROR answer (the tab's {error} travels as a failed call), listing what can be asked
 	const noneText = String(helpNone?.error?.message ?? '');
-	h.check(/No tool "import_model" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_model,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
+	h.check(/No tool "import_asset" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_asset,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
 	const badArgs = await call('set_material', { objects: 'not-a-list' });
 	h.check(badArgs?.error?.code === 'invalid_args' && badArgs.error.message.includes('what_can_you_do {"tool": "set_material"}'), `an argument refusal names the help call (${badArgs?.error?.message?.slice(0, 160)})`);
 	// 2.0 arg-coerce (TEST-21): a list written as the JSON text that spells it is read as the list; other text is refused as before
@@ -86,8 +86,8 @@ h.run(async () => {
 	h.check(!(await call('list_scene', { name: 'CutText20' }, 'read'))?.result?.objects?.length, 'and neither made anything');
 	const stillSay = await call('what_can_you_do', { tool: '  ' }, 'read');
 	h.check(/build/.test(stillSay?.result?.say ?? ''), 'an empty tool name is the spoken summary, as before');
-	const imp = await call('import_model', { data: 'AAAA' });
-	h.check(imp?.type === 'error' && imp.error?.code === 'unknown_tool', `import_model is refused (${JSON.stringify(imp).slice(0, 160)})`);
+	const imp = await call('import_asset', { data: 'AAAA' });
+	h.check(imp?.type === 'error' && imp.error?.code === 'unknown_tool', `import_asset is refused (${JSON.stringify(imp).slice(0, 160)})`);
 	const mesh = await call('generate_mesh', { prompt: 'a chair' });
 	h.check(mesh?.type === 'error' && mesh.error?.code === 'refused' && /no mesh-generation provider/.test(mesh.error?.message ?? ''), `generate_mesh with no provider says why (${JSON.stringify(mesh).slice(0, 220)})`);
 

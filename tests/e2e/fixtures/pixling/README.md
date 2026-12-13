@@ -8,7 +8,7 @@ recipe in docs "Generate pixel art with Pixling and Claude Code":
     pixling build specs/knight.json --clips walk --dirs S,E,N,W
 
 - `knight_walk.png` — `out/knight/knight_walk.png`: 1024×192, 16 frames × 4 directions of 64×48 px (rows S, E, N, W)
-- `knight.pixling.json` — the input spec (`specs/knight.json`), what `import_file` stores beside the sheet
+- `knight.pixling.json` — the input spec (`specs/knight.json`), what the import stores beside the sheet
 - `knight_walk.sheet.json` — Pixling's frame data for the sheet (`out/knight/knight.json`)
 
 Re-running the build gives a byte-identical PNG (asserted in the lane evidence, pixling-determinism.txt).

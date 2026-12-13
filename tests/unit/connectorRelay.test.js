@@ -285,11 +285,12 @@ describe('dispatcher', () => {
 		await vi.waitFor(() => expect(x.sent.some((/** @type {any} */ f) => f.id === 'w2')).toBe(true));
 		expect((await statusNow('s3')).some((/** @type {any} */ m) => m.name === 'where_are_users')).toBe(false);
 	});
-	it('mcp-fix: the import tools are not reachable through the connector, and are not advertised', async () => {
+	it('mcp-fix: an agent-page tool is not reachable through the connector, and is not advertised', async () => {
+		// 2.0 AGEN-17: the import tools were the example here; the one import is now the connector's too (models only)
 		const x = dispatch();
-		expect(x.d.toolNames()).not.toContain('import_model');
-		expect(x.d.toolNames()).not.toContain('import_file');
-		x.d.handle(/** @type {any} */ (call('i1', 'import_model', { data: 'AAAA' })));
+		expect(x.d.toolNames()).not.toContain('playtest');
+		expect(x.d.toolNames()).not.toContain('install_modules');
+		x.d.handle(/** @type {any} */ (call('i1', 'playtest', { steps: [] })));
 		await flush();
 		expect(x.sent.at(-1).error.code).toBe('unknown_tool');
 		expect(x.ran).toEqual([]);
@@ -590,7 +591,7 @@ describe('parseJoinLink keeps only what a session link means', () => {
 });
 
 describe('mcp-fix: the tab and the catalog agree', () => {
-	const facts = { tabTools: ['create_objects', 'import_model', 'what_can_you_do'], own: ['status', 'join_session'], conditional: ['generate_mesh'], catalogTools: ['create_objects', 'import_model', 'what_can_you_do', 'status', 'join_session', 'generate_mesh', 'connect'], excluded: ['import_model', 'connect'] };
+	const facts = { tabTools: ['create_objects', 'playtest', 'what_can_you_do'], own: ['status', 'join_session'], conditional: ['generate_mesh'], catalogTools: ['create_objects', 'playtest', 'what_can_you_do', 'status', 'join_session', 'generate_mesh', 'connect'], excluded: ['playtest', 'connect'] };
 	it('agreement is clean', () => expect(connectorToolGaps(facts)).toEqual([]));
 	it('a tool the tab answers that is neither listed nor excluded fails', () => {
 		expect(connectorToolGaps({ ...facts, tabTools: [...facts.tabTools, 'new_tool'] })[0]).toMatch(/new_tool: a connector tab answers it/);

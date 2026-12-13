@@ -31,11 +31,6 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false,
 		"openWorld": true
 	},
-	"import_shape": {
-		"title": "Import a model file (glTF / GLB / OBJ)",
-		"destructive": false,
-		"openWorld": true
-	},
 	"create_path": {
 		"title": "Add a path to walk along",
 		"destructive": false
@@ -231,6 +226,11 @@ export const TOOL_ANNOTATIONS = freeze({
 		"destructive": false,
 		"openWorld": true
 	},
+	"import_asset": {
+		"title": "Import a file",
+		"destructive": false,
+		"openWorld": true
+	},
 	"prefab": {
 		"title": "Save or place a prefab",
 		"destructive": false
@@ -388,14 +388,6 @@ export const TOOL_ANNOTATIONS = freeze({
 	},
 	"playtest": {
 		"title": "Play the game as a test player",
-		"destructive": false
-	},
-	"import_model": {
-		"title": "Import a 3D model",
-		"destructive": false
-	},
-	"import_file": {
-		"title": "Import a file",
 		"destructive": false
 	},
 	"install_modules": {
@@ -627,6 +619,10 @@ export const HELPED = freeze([
 ]);
 /** @type {Record<string, string[]>} */
 export const BRIDGE_ONLY_FIELDS = freeze({
+	"import_asset": [
+		"path",
+		"spec_path"
+	],
 	"status": [
 		"name",
 		"task",
@@ -674,7 +670,6 @@ export const ACTION_BRIEF = freeze({
 	"create_tube": "A ROUND pipe through 3D points (a pipe, a cable, a handrail): path = [[x, y, z], …], radius or radii per point; ring = a closed ring. Your own profile along a path is loft.",
 	"extrude_shape": "A SOLID from a 2D outline with depth (a thick sign, a letter, a gear, a floor plan): points = [[x, y], …], holes, bevel. Flat 2D or an SVG is vector.",
 	"create_mesh": "A mesh from RAW vertices and faces, for a shape nothing else here makes: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each.",
-	"import_shape": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.",
 	"create_path": "A Path object, a ROUTE and not a visible shape: guards patrol it, animals wander it, a camera rides it; points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.",
 	"create_vector": "A FLAT 2D vector shape standing in the scene (a star, a logo; a solid with depth is extrude): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.",
 	"create_loft": "mode sweep = a profile (a circle, a square, any vector shape) carried along a path (a rail, a moulding, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.",
@@ -720,6 +715,7 @@ export const ACTION_BRIEF = freeze({
 	"ui_tree": "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden).",
 	"play_mode": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays.",
 	"press_game": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.",
+	"import_asset": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.",
 	"edit_reference": "Place, scale (calibrate) or level a reference image; add one from a Library picture.",
 	"terrain": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.",
 	"scatter": "Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.",

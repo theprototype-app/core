@@ -1,4 +1,4 @@
-// Roadmap 66 S4b — import_file's pure half (imports only the two pure 56 cores; the unit layer covers it).
+// Roadmap 66 S4b — the pure half of the file importer (assets import) (imports only the two pure 56 cores; the unit layer covers it).
 //
 // An agent on the user's own machine renders something with a local tool (Pixling, ImageMagick, a
 // Blender --background script) and hands the FILE to the session. What may come in, decided from the
@@ -8,7 +8,7 @@
 //
 // THE RULES, each one testable here:
 //   · TYPE BY SNIFFING — a `.png` that is a JPEG is a JPEG (refused); a JSON is UTF-8 text that parses
-//     to an object or array; a plain GLB is a model (import_model), not a clip
+//     to an object or array; a plain GLB is a model, not a clip
 //   · CAPS — 16 MB per image, 2 MB per JSON (the spec rides beside the sheet), 25 MB per clip (the
 //     Explorer's own import cap); a chunked upload is capped by the same numbers BEFORE it is assembled
 //   · METADATA STRIPPED — images go through 56's `stripMetadata` (EXIF / XMP / text chunks), the
@@ -58,16 +58,39 @@ export function sniffFile(b) {
 	const image = sniffType(b);
 	if (image === 'image/png') return { kind: 'png', ...KINDS.png };
 	if (image === 'image/webp') return { kind: 'webp', ...KINDS.webp };
-	if (image) return { error: 'the file is ' + image.replace('image/', '').toUpperCase() + ' — import_file takes ' + ACCEPTS + ' (convert the image to PNG first)' };
+	if (image) return { error: 'the file is ' + image.replace('image/', '').toUpperCase() + ' — import takes ' + ACCEPTS + ' (convert the image to PNG first)' };
 	if (b.length >= 12 && b[0] === 0x67 && b[1] === 0x6c && b[2] === 0x54 && b[3] === 0x46) {
 		const glb = inspectGlb(b);
 		if (!glb.ok) return { error: String(glb.error) };
 		if (isClipJson(glb.json)) return { kind: 'tpanim', ...KINDS.tpanim };
-		return { error: 'the file is a GLB model, not a .tpanim clip — use import_model for models' };
+		return { error: 'the file is a GLB model, not a .tpanim clip' };
 	}
 	const json = parseJsonBytes(b);
 	if (json.ok) return { kind: 'json', ...KINDS.json, json: json.value };
-	return { error: 'not a file import_file takes (' + ACCEPTS + ')' + (json.reason ? ': ' + json.reason : '') };
+	return { error: 'not a file import takes (' + ACCEPTS + ')' + (json.reason ? ': ' + json.reason : '') };
+}
+
+/**
+ * 2.0 AGEN-17: which importer a file's bytes go to. PURE. A model (GLB that is not a clip, glTF JSON, an .obj with
+ * v and f lines) goes to the model importer, which owns its refusals; everything else to the file importer.
+ * @param {Uint8Array} b @returns {'model' | 'file'}
+ */
+export function importRoute(b) {
+	if (!b || !b.length) return 'file';
+	if (b.length >= 4 && b[0] === 0x67 && b[1] === 0x6c && b[2] === 0x54 && b[3] === 0x46) {
+		const glb = inspectGlb(b);
+		return glb.ok && isClipJson(glb.json) ? 'file' : 'model';
+	}
+	if (sniffType(b) || b.subarray(0, 4096).includes(0)) return 'file';
+	const text = new TextDecoder('utf-8', { fatal: false }).decode(b).replace(/^\uFEFF/, '').trimStart();
+	if (text.startsWith('{')) {
+		try {
+			return JSON.parse(text)?.asset?.version !== undefined ? 'model' : 'file';
+		} catch {
+			return 'file';
+		}
+	}
+	return /^\s*v\s+[-+.\d]/m.test(text) && /^\s*f\s+\S/m.test(text) ? 'model' : 'file';
 }
 
 /** a glTF JSON chunk that is a clip: our `.tpanim` extras, or a VRM Animation @param {any} json */
@@ -319,7 +342,7 @@ export function addChunk(store, chunk, data, now) {
 	up.at = now;
 	if (up.bytes > MAX_FILE_BYTES) {
 		store.delete(id);
-		return { error: 'the upload passed ' + mb(MAX_FILE_BYTES) + ' — the largest file import_file takes' };
+		return { error: 'the upload passed ' + mb(MAX_FILE_BYTES) + ' — the largest file import takes' };
 	}
 	const received = up.parts.filter((/** @type {string | null} */ p) => p != null).length;
 	if (received < total) return { done: false, received, total };

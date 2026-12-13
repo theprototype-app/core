@@ -89,7 +89,7 @@ export async function announcePanels(engine, setup, log = () => {}) {
 /** the note an MCP agent reads beside a panel event */
 export const PANEL_EVENT_NOTE =
 	'A person used one of your panels (not a chat message): event change / press / reopened / opened / shared / closed, the control, its value, and `values` = every value now. ' +
-	'Act on it with your tools (e.g. re-render and update_panel the preview, or import_file on Render), then wait_for_message again. No reply is needed.';
+	'Act on it with your tools (e.g. re-render and update_panel the preview, or assets {action: "import"} on Render), then wait_for_message again. No reply is needed.';
 
 /**
  * A panel event as one line of user text (the REPL's turn).

@@ -225,35 +225,6 @@ export default {
 				required: ['text']
 			}
 		},
-		import: {
-			full: 'import_shape',
-			title: 'Import a model file (glTF / GLB / OBJ)',
-			marks: { destructive: false, openWorld: true },
-			actionBrief: 'Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.',
-			description: 'Bring in a 3D model file: glTF 2.0 (.glb, or .gltf JSON with everything embedded) or Wavefront .obj, as data (base64; for a big file send chunk: {id, index, total} parts, each a multiple of 4 base64 characters) or an https url (public addresses only, ≤ 25 MB; the file is copied into the library first, so the scene never needs the address again). Named sub-meshes become named children, returned in parts with uuids, so animate_parts can move them (a lid, a wheel, a door). position / rotation (radians) / scale as create_objects; with parentUuid they are the group\'s own space. castShadow / receiveShadow apply to every mesh in it. A model is data: nothing in it runs, and a file that points at outside files is refused. One undo step; everyone sees it.',
-			parameters: {
-				type: 'object',
-				properties: {
-					data: { type: 'string', description: 'the file as base64 (or this chunk\'s part of it)' },
-					chunk: {
-						type: 'object',
-						description: '{id, index (from 0), total}: one part of a big file; the model is placed when the last part lands',
-						properties: { id: { type: 'string' }, index: { type: 'integer' }, total: { type: 'integer' } }
-					},
-					url: { type: 'string', description: 'an https address of a .glb / .gltf / .obj (the server must allow cross-origin reads)' },
-					name: { type: 'string' },
-					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-					rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'radians, XYZ' },
-					scale: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-					parentUuid: { type: 'string', description: 'a group (or any object) to put it in' },
-					folder: { type: 'string', description: 'Explorer folder (default "Imported models")' },
-					castShadow: { type: 'boolean' },
-					receiveShadow: { type: 'boolean' },
-					source: { type: 'string', description: 'where it came from (kept with the model)' },
-					licence: { type: 'string', description: 'its licence, e.g. CC0' }
-				}
-			}
-		},
 		path: {
 			full: 'create_path',
 			title: 'Add a path to walk along',

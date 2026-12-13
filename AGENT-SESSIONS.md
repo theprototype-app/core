@@ -9,7 +9,7 @@ This page moved. The one agent start page is the README of the `@theprototype/ag
 | Set up Claude Code, Claude Desktop or another MCP client | "Set up (Claude Code)", "Flags" |
 | Approval, invites and the view-only role | "How it joins" |
 | Chat with the agent from the app | "Talk to it from the app" |
-| `window.tpAgent`, `import_model`, `import_file`, agent panels, the builder's rules, versions | "Reference: the in-page API, imports, panels, rules, versions" |
+| `window.tpAgent`, the import tool (`import_asset`), agent panels, the builder's rules, versions | "Reference: the in-page API, imports, panels, rules, versions" |
 | What a code node is | [`NODES.md`, "Code nodes"](NODES.md#code-nodes) |
 | The same for people, with pictures | [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/) |
 

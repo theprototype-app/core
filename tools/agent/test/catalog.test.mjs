@@ -77,10 +77,10 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 // 85a TB: the connector's families (owner tool budget 2026-11-01)
 {
 	const fine = (name, extra = {}) => annotate({ name, description: 'about ' + name + ', see set_pivot', inputSchema: { type: 'object', properties: { x: { type: 'number' } } }, ...extra });
-	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('undo_last'), fine('import_file')];
-	const v = connectorView(plain, ['import_file']);
+	const plain = [fine('list_scene'), fine('create_lathe'), fine('set_pivot'), fine('get_material'), fine('set_material'), fine('undo_last'), fine('playtest')];
+	const v = connectorView(plain, ['playtest']);
 	const names = v.tools.map((t) => t.name);
-	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,import_file');
+	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,playtest');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
 	// 2.0 connector-trim: every set_look action lists no fields (ASKED_FIRST); a described action (lathe) and a kept one (pivot) carry the tool's own
@@ -97,7 +97,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
 	try {
-		connectorView([...plain, fine('brand_new_tool')], ['import_file']);
+		connectorView([...plain, fine('brand_new_tool')], ['playtest']);
 	} catch (e) {
 		stray = String(e.message);
 	}
@@ -115,7 +115,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB resolve: not a family = null', resolveFamilyCall(fam, 'list_scene', {}) === null);
 	// mcp-shapes: create_shape {shapes: [...]} = the batch tool, no action
 	{
-		const withBatch = connectorView([...plain, fine('create_mesh'), fine('create_shapes', { inputSchema: { type: 'object', properties: { shapes: { type: 'array', maxItems: 50 } }, required: ['shapes'] } })], ['import_file']);
+		const withBatch = connectorView([...plain, fine('create_mesh'), fine('create_shapes', { inputSchema: { type: 'object', properties: { shapes: { type: 'array', maxItems: 50 } }, required: ['shapes'] } })], ['playtest']);
 		const shape = withBatch.tools.find((t) => t.name === 'create_shape');
 		check('batch: the family map carries the batch key, create_shapes is not listed on its own', JSON.stringify(withBatch.families.create_shape) === '{"lathe":"create_lathe","mesh":"create_mesh","shapes":"create_shapes"}' && !withBatch.tools.some((t) => t.name === 'create_shapes'));
 		check('batch: shapes is a top-level list, not an action, and action is then optional', shape.inputSchema.properties.shapes.type === 'array' && shape.inputSchema.properties.shapes.maxItems === 50 && !shape.inputSchema.properties.action.enum.includes('shapes') && shape.inputSchema.required === undefined && /Many at once/.test(shape.description));

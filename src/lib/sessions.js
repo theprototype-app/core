@@ -1732,11 +1732,11 @@ async function applySessionNow(payload, opts, job) {
 	const graphsPayload = loadedGraphs;
 	// 2.0-n3c (formatMinor 3): the definitions BEFORE their instances, so no instance renders unknown
 	customNodeDefsRestore(payload.nodeDefs, replicate);
-	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
 	// LIB-01: the scene's library map BEFORE its instances (the save is the authority; additive,
 	// so an import into a live scene keeps what the scene already pins), and the parser half with it
 	mergeNodeLibrary(payload.nodeLibrary, { theirsWins: true });
 	await preloadCodeNodesFor(graphsPayload ? { graphs: graphsPayload } : null)?.catch(() => {});
+	restoreSessionSeed(payload, replicate); // LIB-01 (c): before the graphs, so the first code node rolls from it
 	if (graphsPayload) {
 		restoreGraphs(graphsPayload, { views: payload.flowViews });
 		if (replicate && peer) {

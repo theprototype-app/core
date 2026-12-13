@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { helpCall, sayToolNames, withAnswerFields, resolveFamilyCall, audienceOf, permissionOf } from './connectorCalls.js';
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, withoutDefaults, askFirstSchema, bareRepeats, brief, consentSentences, dietSchema, impliedObjects, leanSchema, shareFields, slimSchema } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, ASKED_FIRST, WHOLE_FIELDS, NO_DEFAULTS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 // 2.0 AGEN-41: the call resolver and the name rewrite live in connectorCalls.js (import-free, so another runtime can
@@ -206,7 +206,7 @@ export const GUIDANCE = [
 	},
 	{
 		line: 'This may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words ("Added three trees by the fire"). Never read out uuids, lists of numbers or JSON.',
-		on: ['status', 'what_can_you_do', 'create_objects'],
+		on: ['status', 'what_can_you_do'],
 		standing: true
 	},
 	{
@@ -222,10 +222,10 @@ export const GUIDANCE = [
 		when: 'join_session',
 		standing: true
 	},
-	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'create_objects', 'update_objects'] },
+	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'update_objects'] },
 	{
 		line: 'For "in front of me", call where_are_users and build at the spots it gives, facing the person (face_user: true). For "here" or "this", build at the person\'s latest ping: at: {ping: "latest"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.',
-		on: ['where_are_users', 'create_objects']
+		on: ['where_are_users']
 	},
 	{ line: 'For "give me a flashlight" or another prop, make the object, then attach_to_user to the person who asked.', on: ['attach_to_user'] },
 	{
@@ -628,7 +628,11 @@ function withoutBridgeFields(t) {
 /** build-one-call: fields a standalone tool LISTS as their bare kind only (an array, an object, an enum); the item shapes
  * are other tools' listed shapes (rig set's constraints, animate_parts' fields) and the brief says so; the full schema
  * is what_can_you_do {tool} */
-export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({ create_objects: ['groups', 'rig', 'clip', 'onError'] });
+export const LEAN_FIELDS = /** @type {Record<string, string[]>} */ ({
+	create_objects: ['groups', 'rig', 'clip', 'onError'],
+	// 2.0 connector-trim: the fields of show's rarer actions (publish, preference, layout, code, guide_marks) by name and type
+	show: ['title', 'summary', 'tags', 'bundle', 'set', 'press', 'moves', 'filter', 'marks', 'clear_after_s']
+});
 
 /** @param {string} name @param {any} schema */
 function leanFields(name, schema) {
@@ -723,6 +727,7 @@ export function listedTool(t, appText) {
 export function actionDetailLevel(t) {
 	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
 	if (FIELDS_KEPT.has(t.name)) return 2;
+	if (ASKED_FIRST.has(t.name)) return 3;
 	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
 	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
 }

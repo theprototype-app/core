@@ -8,7 +8,7 @@
 //   rig {action: "remove", object, ids? | part? | all?}    take constraints off
 //
 // No new wire message, no new history kind: every write is rig/constraintEdit.js `setConstraintsFor` (the Inspector's
-// own path: one `objectParameters` 'constraints' message, a `props` undo entry; the call's batch makes the call one
+// own path: one `objectparams` 'constraints' message, a `props` undo entry; the call's batch makes the call one
 // step). Every peer solves the stack itself each frame from the replicated record. This file is the BOOT-LIGHT half
 // (names, schema, help text); the work is rigToolsRun.js, imported on the first call (the solver stays a lazy chunk).
 

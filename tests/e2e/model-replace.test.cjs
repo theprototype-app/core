@@ -94,7 +94,7 @@ h.run(async () => {
 		s.peers.subscribe((p) => (peer = p))();
 		peer.send({ type: 'move', uuid: id, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
 		o.userData.physics = { mode: 'dynamic', mass: 2 };
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: id, physics: o.userData.physics });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: id, physics: o.userData.physics });
 		s.flowGraphsCtl.createObjectGraph(id);
 		s.nodesHandler.createFlowNode({ id: 'k-click', type: 'onclick', position: { x: 0, y: 0 }, data: { type: 'onclick', pulse: 0.3 } }, id);
 		s.nodesHandler.createFlowNode(

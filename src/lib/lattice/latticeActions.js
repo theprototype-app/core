@@ -1,6 +1,6 @@
 // 111 DEFORM — THE WRITE PATHS of `userData.lattice` (the setFluidFor / setLodGroup shape).
 //
-// One block per object, written whole: ONE `props` undo entry, the existing `objectParameters` message with
+// One block per object, written whole: ONE `props` undo entry, the existing `objectparams` message with
 // `parameter: 'lattice'`, a poke. A peer needs nothing but that block to draw the same shape (its own GPU deforms its
 // own copy of the mesh). Three small additive parameters ride beside it, none of them stored:
 //   latticePt    {i, v}                 one control point while a gizmo drags it (a stream; the release sends the block)
@@ -89,7 +89,7 @@ export function setLattice(uuid, next, opts = {}) {
 	else delete object.userData.lattice;
 	if (opts.record !== false && JSON.stringify(before ?? null) !== JSON.stringify(lat ?? null))
 		recordEntry({ kind: 'props', uuid, before: { lattice: before ?? null }, after: { lattice: clone(lat) } });
-	if (opts.send !== false) send({ type: 'objectParameters', parameter: 'lattice', uuid, lattice: lat });
+	if (opts.send !== false) send({ type: 'objectparams', parameter: 'lattice', uuid, lattice: lat });
 	markLatticesDirty();
 	pokeScene();
 	return lat;
@@ -179,7 +179,7 @@ export function setLatticePoints(uuid, points, opts = {}) {
 /** A drag's stream: one point, to peers only (the local pose is already previewed). @param {string} uuid @param {number} index @param {number[]} v */
 export function streamLatticePoint(uuid, index, v) {
 	const r = (/** @type {number} */ x) => Math.round(x * 1e4) / 1e4;
-	send({ type: 'objectParameters', parameter: 'latticePt', uuid, i: index, v: [r(v[0]), r(v[1]), r(v[2])] });
+	send({ type: 'objectparams', parameter: 'latticePt', uuid, i: index, v: [r(v[0]), r(v[1]), r(v[2])] });
 }
 
 /** A preset shape (squash, stretch, bend, twist, taper, skew) as the object's control points. @param {string} uuid
@@ -273,7 +273,7 @@ export function applyLatticeForm(uuid, name, seconds = 0.4, ease = 'inout', opts
 	markLatticesDirty();
 	if (!opts.remote) {
 		if (opts.record !== false) recordEntry({ kind: 'props', uuid, before: { lattice: before }, after: { lattice: clone(object.userData.lattice) } });
-		send({ type: 'objectParameters', parameter: 'latticeForm', uuid, name: key, seconds, ease });
+		send({ type: 'objectparams', parameter: 'latticeForm', uuid, name: key, seconds, ease });
 	}
 	pokeScene();
 	return true;
@@ -398,7 +398,7 @@ export async function applyLattice(uuid, opts = {}) {
 				for (const job of jobs) {
 					if (job.smooth) {
 						job.mesh.userData.shading = 'smooth';
-						send({ type: 'objectParameters', parameter: 'shading', uuid: job.mesh.uuid, shading: 'smooth' });
+						send({ type: 'objectparams', parameter: 'shading', uuid: job.mesh.uuid, shading: 'smooth' });
 					}
 					if (!fe.commitMesh({ uuid: job.mesh.uuid, apply: 'object', before: job.before, after: job.after, carryColors: true, record: 'entry', cap: 'edit' })) return false;
 					done++;

@@ -965,39 +965,39 @@ registerHistoryKind('props', (entry, state) => {
 		setBaseVisible(entry.uuid, state.visible); // a flow-driven object keeps the undone value too
 		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
+			peer.send({ type: 'objectparams', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
 	}
 	if ('physics' in state) {
 		// P-A: Inspector physics edits are undoable through the same kind
 		if (state.physics) object.userData.physics = state.physics;
 		else delete object.userData.physics;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'physics', uuid: entry.uuid, physics: state.physics });
+			peer.send({ type: 'objectparams', parameter: 'physics', uuid: entry.uuid, physics: state.physics });
 	}
 	if ('particles' in state) {
 		// PFX-A: particle emitter add/remove/edits replay the same way
 		if (state.particles) object.userData.particles = state.particles;
 		else delete object.userData.particles;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'particles', uuid: entry.uuid, particles: state.particles });
+			peer.send({ type: 'objectparams', parameter: 'particles', uuid: entry.uuid, particles: state.particles });
 	}
 	if ('water' in state) {
 		// 36-water: the water volume blob (W1) and a standalone bubble emitter ride the
 		// same kind; the water renderer re-reads both on the poke below
 		if (state.water) object.userData.water = state.water;
 		else delete object.userData.water;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'water', uuid: entry.uuid, water: state.water ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'water', uuid: entry.uuid, water: state.water ?? null });
 	}
 	if ('bubbles' in state) {
 		if (state.bubbles) object.userData.bubbles = state.bubbles;
 		else delete object.userData.bubbles;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
 	}
 	if ('pour' in state) {
 		// 36-fb-water F17: a pour emitter (userData.pour) on any object
 		if (state.pour) object.userData.pour = state.pour;
 		else delete object.userData.pour;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'pour', uuid: entry.uuid, pour: state.pour ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'pour', uuid: entry.uuid, pour: state.pour ?? null });
 	}
 	if ('camera' in state) {
 		// 16-P5: camera-object settings ride the same kind (viz + any live preview
@@ -1005,7 +1005,7 @@ registerHistoryKind('props', (entry, state) => {
 		if (state.camera) object.userData.camera = state.camera;
 		else delete object.userData.camera;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'camera', uuid: entry.uuid, camera: state.camera });
+			peer.send({ type: 'objectparams', parameter: 'camera', uuid: entry.uuid, camera: state.camera });
 	}
 	if ('device' in state) {
 		// 23-A3: a device's document rides the same kind; the audioDevices reconcile
@@ -1013,65 +1013,65 @@ registerHistoryKind('props', (entry, state) => {
 		if (state.device) object.userData.device = state.device;
 		else delete object.userData.device;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'device', uuid: entry.uuid, device: state.device });
+			peer.send({ type: 'objectparams', parameter: 'device', uuid: entry.uuid, device: state.device });
 	}
 	if ('pick' in state) {
 		// 30 P2: click-through in the viewport ("the next opaque thing behind me")
 		if (state.pick) object.userData.pick = state.pick;
 		else delete object.userData.pick;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'pick', uuid: entry.uuid, pick: state.pick ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'pick', uuid: entry.uuid, pick: state.pick ?? null });
 	}
 	if ('lod' in state) {
 		// 33: the object's LOD GROUP block (lodGroupActions.setLodGroup is the write path)
 		if (state.lod) object.userData.lod = state.lod;
 		else delete object.userData.lod;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'lod', uuid: entry.uuid, lod: state.lod ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'lod', uuid: entry.uuid, lod: state.lod ?? null });
 	}
 	if ('constraints' in state) {
 		// 102 M7: an object's constraint stack (rig/constraintEdit.js is the write path)
 		if (Array.isArray(state.constraints) && state.constraints.length) object.userData.constraints = state.constraints;
 		else delete object.userData.constraints;
 		markConstraintsDirty();
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'constraints', uuid: entry.uuid, constraints: state.constraints ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'constraints', uuid: entry.uuid, constraints: state.constraints ?? null });
 	}
 	if ('lattice' in state) {
 		// 111 deform: the lattice block (lattice/latticeActions.setLattice is the write path)
 		if (state.lattice) object.userData.lattice = JSON.parse(JSON.stringify(state.lattice));
 		else delete object.userData.lattice;
 		markLatticesDirty();
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'lattice', uuid: entry.uuid, lattice: state.lattice ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'lattice', uuid: entry.uuid, lattice: state.lattice ?? null });
 	}
 	if ('fluid' in state) {
 		// 36-sim U2b: a fluid tank's settings (fluidActions.setFluidFor is the write path)
 		if (state.fluid) object.userData.fluid = state.fluid;
 		else delete object.userData.fluid;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
 	for (const key of ['sprite', 'layer2d']) {
 		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path)
 		if (!(key in state)) continue;
 		if (state[key]) object.userData[key] = state[key];
 		else delete object.userData[key];
-		if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
 	}
 	if ('fluidEmitter' in state) {
 		// 36-fb F23: a Fluid emitter's settings (fluidEmitterActions.setFluidEmitterFor is the write path)
 		if (state.fluidEmitter) object.userData.fluidEmitter = state.fluidEmitter;
 		else delete object.userData.fluidEmitter;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluidEmitter', uuid: entry.uuid, fluidEmitter: state.fluidEmitter ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluidEmitter', uuid: entry.uuid, fluidEmitter: state.fluidEmitter ?? null });
 	}
 	for (const key of ['portal', 'checkpoint']) {
 		if (!(key in state)) continue;
 		// 93 LP1 / LP3: a portal's / checkpoint's record (gameLevels/objectEdit.js is the write path)
 		if (state[key]) object.userData[key] = state[key];
 		else delete object.userData[key];
-		if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
 	}
 	if ('flowPath' in state) {
 		// 36-fb F24: a flow path's record — the geometry is rebuilt from it (applyFlowPathTo)
 		if (state.flowPath) applyFlowPathTo(object, state.flowPath);
 		else delete object.userData.flowPath;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'flowPath', uuid: entry.uuid, flowPath: state.flowPath ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'flowPath', uuid: entry.uuid, flowPath: state.flowPath ?? null });
 	}
 	if ('textPath' in state) {
 		// 64 D2: text on a path — the record only; every peer lays the letters out from it
@@ -1082,14 +1082,14 @@ registerHistoryKind('props', (entry, state) => {
 		else if (state.bake && object.userData.textPath) void import('./textPathEdit.js').then((m) => m.applyRemoteBake(object, turn));
 		else delete object.userData.textPath;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'textPath', uuid: entry.uuid, textPath: state.textPath ?? null, ...(state.bake ? { bake: true } : {}) });
+			peer.send({ type: 'objectparams', parameter: 'textPath', uuid: entry.uuid, textPath: state.textPath ?? null, ...(state.bake ? { bake: true } : {}) });
 	}
 	if ('decal' in state) {
 		// 102 M3: a decal's record — every peer rebuilds the surface from it
 		// the record was normalized when it was written, so undo can apply it as it is (no decal module in the boot)
 		if (state.decal && object.userData?.decal) {
 			object.userData.decal = state.decal;
-			if (peer) peer.send({ type: 'objectParameters', parameter: 'decal', uuid: entry.uuid, decal: state.decal });
+			if (peer) peer.send({ type: 'objectparams', parameter: 'decal', uuid: entry.uuid, decal: state.decal });
 		}
 	}
 	if ('splat' in state) {
@@ -1097,25 +1097,25 @@ registerHistoryKind('props', (entry, state) => {
 		// the record only: the splat runtime normalizes it and rebuilds the proxy box next frame (off the boot path)
 		if (state.splat) object.userData.splat = { ...state.splat };
 		else delete object.userData.splat;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'splat', uuid: entry.uuid, splat: state.splat ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'splat', uuid: entry.uuid, splat: state.splat ?? null });
 	}
 	if ('layer' in state) {
 		// 102b-arrange: the object's layer id (tidyActions.setObjectsLayer is the write path)
 		if (state.layer) object.userData.layer = state.layer;
 		else delete object.userData.layer;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'layer', uuid: entry.uuid, layer: state.layer ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'layer', uuid: entry.uuid, layer: state.layer ?? null });
 	}
 	if ('array' in state) {
 		// 102b-arrange: the array record (arrayActions.setArray is the write path)
 		if (state.array) object.userData.array = state.array;
 		else delete object.userData.array;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'array', uuid: entry.uuid, array: state.array ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'array', uuid: entry.uuid, array: state.array ?? null });
 	}
 	if ('fluidInteraction' in state) {
 		// 36-fb F23: how a mesh meets particle fluid (none / collide / float; absent = auto)
 		if (state.fluidInteraction) object.userData.fluidInteraction = state.fluidInteraction;
 		else delete object.userData.fluidInteraction;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluidInteraction', uuid: entry.uuid, fluidInteraction: state.fluidInteraction ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluidInteraction', uuid: entry.uuid, fluidInteraction: state.fluidInteraction ?? null });
 	}
 	if ('origin' in state) {
 		// 17-D: the per-object transform origin (pivot offset) is scene data, so
@@ -1123,13 +1123,13 @@ registerHistoryKind('props', (entry, state) => {
 		if (state.origin) object.userData.origin = state.origin;
 		else delete object.userData.origin;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'origin', uuid: entry.uuid, origin: state.origin });
+			peer.send({ type: 'objectparams', parameter: 'origin', uuid: entry.uuid, origin: state.origin });
 	}
 	if ('renderOrder' in state) {
 		// 37 R26: the Inspector's Render order field (it recorded nothing before)
 		object.renderOrder = state.renderOrder;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'renderOrder', uuid: entry.uuid, renderOrder: state.renderOrder });
+			peer.send({ type: 'objectparams', parameter: 'renderOrder', uuid: entry.uuid, renderOrder: state.renderOrder });
 	}
 	if ('light' in state && state.light) {
 		// 37 R26: a light's own numbers (intensity, distance, angle…) — replicated the way the
@@ -1169,7 +1169,7 @@ registerHistoryKind('group', (entry, state) => {
 /**
  * 30 P2: mark an object CLICK-THROUGH in the viewport — an editor click passes it to the
  * next opaque thing behind (a game's walls, a glass case, a ceiling). Scene data like
- * `userData.physics`: one `props` undo entry, the existing `objectParameters` message,
+ * `userData.physics`: one `props` undo entry, the existing `objectparams` message,
  * and it rides toJSON / GLTF extras into every save. Absent is the default, so an object
  * never flagged serialises byte-identically.
  * @param {string} uuid @param {boolean} on @returns {boolean} whether anything changed
@@ -1185,7 +1185,7 @@ export function setPickThrough(uuid, on) {
 	recordEntry({ kind: 'props', uuid, before: { pick: before }, after: { pick: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'pick', uuid, pick: next });
+	peer?.send({ type: 'objectparams', parameter: 'pick', uuid, pick: next });
 	pokeScene();
 	return true;
 }
@@ -1207,7 +1207,7 @@ export function toggleObjectVisibility(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer)
-		peer.send({ type: 'objectParameters', parameter: 'visible', uuid: uuid, visible: object.visible });
+		peer.send({ type: 'objectparams', parameter: 'visible', uuid: uuid, visible: object.visible });
 }
 
 /** Rename an object and replicate @param {string} uuid @param {string} name */

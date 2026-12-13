@@ -1,5 +1,5 @@
 // 93 LP1 / LP3 — the write path for a portal's / checkpoint's record: merge, normalize, ONE `props` undo entry,
-// ONE `objectParameters` message (the setFlowPathFor precedent). Reaches history: load it dynamically.
+// ONE `objectparams` message (the setFlowPathFor precedent). Reaches history: load it dynamically.
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
@@ -19,7 +19,7 @@ export function setLevelObjectRecord(uuid, key, patch) {
 	recordEntry({ kind: 'props', uuid, before: { [key]: before }, after: { [key]: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: key, uuid, [key]: next });
+	peer?.send({ type: 'objectparams', parameter: key, uuid, [key]: next });
 	pokeScene();
 	return next;
 }

@@ -43,7 +43,7 @@ export const ACTIVITY_VERBS = /** @type {Record<string, string>} */ ({
 	color: 'recoloured',
 	map: 'textured',
 	materials: 'changed the materials of',
-	objectParameters: 'changed',
+	objectparams: 'changed',
 	geometry: 'reshaped',
 	meshgeo: 'edited the mesh of',
 	verts: 'edited the mesh of',

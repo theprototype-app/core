@@ -402,7 +402,7 @@ h.run(async () => {
 			window.__sent = [];
 			const send = pc.send.bind(pc);
 			pc.send = (m) => {
-				if (m?.type === 'objectParameters') window.__sent.push(JSON.parse(JSON.stringify(m)));
+				if (m?.type === 'objectparams') window.__sent.push(JSON.parse(JSON.stringify(m)));
 				return send(m);
 			};
 			// the drawn top, frame by frame, from the frame the blend starts

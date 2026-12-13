@@ -1,7 +1,7 @@
 // modifier-stack (1.96): MIRROR / BEVEL / SOLIDIFY AS A STORED STACK, end to end.
 //
 //   PROPERTY — a Bevel on a box: the geometry stays the 12-triangle mesh, the view draws the 44-triangle result.
-//   PEERS    — B gets the stack (one objectParameters message) and derives the same points itself.
+//   PEERS    — B gets the stack (one objectparams message) and derives the same points itself.
 //   UNDO     — one undo clears it on both; redo brings it back.
 //   STACK    — Solidify alone, Mirror (clip) alone, and Mirror + Solidify + Bevel in order; an entry switched off.
 //   SUBDIV   — a Subdivision over the stack is built from the stack's result (96 quads at level 1).

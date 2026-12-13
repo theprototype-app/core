@@ -23,7 +23,7 @@ h.run(async () => {
 			return orig(m);
 		};
 	});
-	const lodMsgs = () => page.evaluate(() => window.__sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'lod').length);
+	const lodMsgs = () => page.evaluate(() => window.__sent.filter((m) => m.type === 'objectparams' && m.parameter === 'lod').length);
 	const block = (uuid) => page.evaluate((u) => JSON.parse(JSON.stringify(window.__lg.byUuid(u)?.userData?.lod ?? null)), uuid);
 	const undoDepth = () => page.evaluate(() => window.__lg.read(window.__tp.test.v1.history.undoStack).length);
 
@@ -75,7 +75,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.history.redo());
 	await page.waitForTimeout(200);
 	h.check((await block(uuid))?.forced === 1, '3.5 redo: forced LOD1 again');
-	const sentUndo = await page.evaluate(() => window.__sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'lod').map((m) => m.lod?.mode));
+	const sentUndo = await page.evaluate(() => window.__sent.filter((m) => m.type === 'objectparams' && m.parameter === 'lod').map((m) => m.lod?.mode));
 	h.check(JSON.stringify(sentUndo) === '["forced","auto","forced"]', '3.6 undo and redo REPLICATE (' + JSON.stringify(sentUndo) + ')');
 	await page.locator('#lod-force').click();
 	await page.locator('.ts-list [role="option"]', { hasText: 'Auto' }).click();
@@ -239,11 +239,11 @@ h.run(async () => {
 	const wire = await page.evaluate((u) => {
 		const v = window.__tp.test.v1.wireValidate.validateWireMessage;
 		return {
-			ok: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: { levels: [] } }),
-			nul: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: null }),
-			bad: v({ type: 'objectParameters', parameter: 'lod', uuid: u, lod: { levels: 'x' } }),
-			other: v({ type: 'objectParameters', parameter: 'visible', uuid: u, visible: true }),
-			noId: v({ type: 'objectParameters', parameter: 'visible', visible: true })
+			ok: v({ type: 'objectparams', parameter: 'lod', uuid: u, lod: { levels: [] } }),
+			nul: v({ type: 'objectparams', parameter: 'lod', uuid: u, lod: null }),
+			bad: v({ type: 'objectparams', parameter: 'lod', uuid: u, lod: { levels: 'x' } }),
+			other: v({ type: 'objectparams', parameter: 'visible', uuid: u, visible: true }),
+			noId: v({ type: 'objectparams', parameter: 'visible', visible: true })
 		};
 	}, uuid);
 	h.check(wire.ok && wire.nul && !wire.bad && wire.other, '10.1 wireValidate: a lod block or null passes, a malformed one is refused, other parameters untouched');

@@ -412,7 +412,7 @@ describe('set_pivot', () => {
 		history.endHistoryBatch('Agent: set_pivot');
 		expect(r.updated[0]).toMatchObject({ ok: true, pivot: [0, 1.5, 0], local: [0, -0.5, 0] });
 		expect(m.position.toArray()).toEqual([0, 2, 0]);
-		expect(sent.find((s) => s.type === 'objectParameters')).toMatchObject({ parameter: 'origin', uuid: m.uuid, origin: [0, -0.5, 0] });
+		expect(sent.find((s) => s.type === 'objectparams')).toMatchObject({ parameter: 'origin', uuid: m.uuid, origin: [0, -0.5, 0] });
 		expect(shapeChanged).toHaveBeenCalledWith(m.uuid);
 		expect(get(history.undoStack).length).toBe(1);
 		history.undo();

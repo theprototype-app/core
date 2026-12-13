@@ -84,7 +84,7 @@ describe('stamped rows on the wire', () => {
 describe('gatedUuid', () => {
 	it('names the object an edit touches', () => {
 		expect(gatedUuid({ type: 'move', uuid: 'u' })).toBe('u');
-		expect(gatedUuid({ type: 'objectParameters', uuid: 'u', parameter: 'x' })).toBe('u');
+		expect(gatedUuid({ type: 'objectparams', uuid: 'u', parameter: 'x' })).toBe('u');
 		expect(gatedUuid({ type: 'nodedata', id: 'n', graphId: 'u' })).toBe('u');
 		expect(gatedUuid({ type: 'shadergraph', key: 'u' })).toBe('u');
 	});
@@ -97,7 +97,7 @@ describe('gatedUuid', () => {
 		expect(gatedUuid(null)).toBe(null);
 	});
 	it('covers the object edits', () => {
-		for (const t of ['move', 'name', 'delete', 'color', 'objectParameters', 'geometry', 'verts', 'meshgeo', 'splineedit', 'animdata', 'graphcreate', 'graphdelete', 'nodecreate', 'nodemove', 'nodedata', 'nodedelete', 'edgecreate', 'edgedelete'])
+		for (const t of ['move', 'name', 'delete', 'color', 'objectparams', 'geometry', 'verts', 'meshgeo', 'splineedit', 'animdata', 'graphcreate', 'graphdelete', 'nodecreate', 'nodemove', 'nodedata', 'nodedelete', 'edgecreate', 'edgedelete'])
 			expect(Object.prototype.hasOwnProperty.call(LOCK_GATED, t)).toBe(true);
 	});
 });

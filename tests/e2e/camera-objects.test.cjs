@@ -2,7 +2,7 @@
 // A camera is a replicated marker MESH carrying `userData.camera` (the
 // userData.physics trick), so create/replicate/undo/sessions come for free.
 // Checks: creation + defaults, replication to a peer, Inspector writes (props
-// history + objectParameters), frustum proxies at the SCENE root, PREVIEW as a
+// history + objectparams), frustum proxies at the SCENE root, PREVIEW as a
 // true camera swap (an ortho camera really renders orthographic), Control
 // writing the pose back with ONE undo entry, Capture, and peers seeing the
 // preview state.

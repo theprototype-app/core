@@ -414,7 +414,7 @@ h.run(async () => {
 	h.check(mats.every((m) => m.map === null) && mats[1].rough === 0.3, `nothing bad was written, the good key was (${JSON.stringify(mats)})`);
 	const rendered = await A.page.evaluate(() => window.__tp.test.v1.globalRenderer && true);
 	h.check(rendered && (await h.pageErrors(A)).length === 0, 'the host keeps rendering, no page errors');
-	const forged = await B.page.evaluate((id) => { let pc; window.__tp.test.v1.peers.subscribe((v) => (pc = v))(); pc.send({ type: 'objectParameters', parameter: 'materialParam', uuid: id, key: 'map', value: 'https://example.com/x.png' }); return true; }, uuids[0]);
+	const forged = await B.page.evaluate((id) => { let pc; window.__tp.test.v1.peers.subscribe((v) => (pc = v))(); pc.send({ type: 'objectparams', parameter: 'materialParam', uuid: id, key: 'map', value: 'https://example.com/x.png' }); return true; }, uuids[0]);
 	await A.page.waitForTimeout(800);
 	const afterForged = await A.page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return typeof g.getObjectByProperty('uuid', id)?.material?.map; }, uuids[0]);
 	h.check(forged && afterForged === 'object', `a bad material message from a peer is dropped on receive (map is ${afterForged})`);

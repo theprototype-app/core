@@ -235,7 +235,7 @@ h.run(async () => {
 	await A.page.evaluate(({ u, block }) => {
 		const s = window.__tp.test.v1;
 		window.__lx.obj(u).userData.lattice = JSON.parse(JSON.stringify(block));
-		window.__lx.read(s.peers).send({ type: 'objectParameters', parameter: 'lattice', uuid: u, lattice: block });
+		window.__lx.read(s.peers).send({ type: 'objectparams', parameter: 'lattice', uuid: u, lattice: block });
 	}, { u: box, block: NEWER_BLOCK });
 	await h.eventually(() => B.page.evaluate((u) => window.__lx.block(u), box), (b) => JSON.stringify(b) === JSON.stringify(NEWER_BLOCK), '4.1 B stores the block as it came (unknown mode, unknown field)', 20000);
 	await frames(B.page, 10);

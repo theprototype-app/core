@@ -267,7 +267,7 @@ h.run(async () => {
 	await h.eventually(() => simulating(A), (s) => s === true, 'simulation is running', 30000);
 
 	const sent = await A.page.evaluate(() => window.__sent);
-	for (const type of ['create', 'group', 'graphcreate', 'nodecreate', 'edgecreate', 'nodedata', 'objectParameters', 'jointcreate', 'simulate']) {
+	for (const type of ['create', 'group', 'graphcreate', 'nodecreate', 'edgecreate', 'nodedata', 'objectparams', 'jointcreate', 'simulate']) {
 		h.check(sent.includes(type), 'broadcast captured: ' + type);
 	}
 
@@ -317,7 +317,7 @@ h.run(async () => {
 		'set_physics returned the disabled error'
 	);
 	const sentGated = await A.page.evaluate(() => window.__sent);
-	h.check(!sentGated.includes('objectParameters'), 'no physics broadcast while gated');
+	h.check(!sentGated.includes('objectparams'), 'no physics broadcast while gated');
 	const sceneGraph = (await graphsSnapshot(A)).scene;
 	h.check(!(sceneGraph?.nodes ?? []).some((n) => n.type === 'mass'), 'mass node rejected while gated');
 	h.check((sceneGraph?.nodes ?? []).some((n) => n.type === 'spin'), 'non-physics node in the same call still created');

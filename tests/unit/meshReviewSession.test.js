@@ -225,7 +225,7 @@ describe('bugs', () => {
 		const m = smoothBox();
 		fe.enterFaceEdit(m.uuid);
 		fe.setShadingSmooth(true);
-		const peer = peerReplica(m); // the peer already applied the objectParameters 'shading' flag
+		const peer = peerReplica(m); // the peer already applied the objectparams 'shading' flag
 		faceEditSelectedTris.set(topTris(m.geometry));
 		expect(fe.commitFaceOp('extrude', 0.3)).toBe(true);
 		receive(peer.group, lastMeshGeo());

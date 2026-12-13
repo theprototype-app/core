@@ -6,7 +6,7 @@ import { setObjectsTexture } from '../materialsHandler';
 import { compactSprite, compactLayer2d, normalizeSprite } from './spriteCore.js';
 
 // 64-2d (D4 wave 1): THE WRITE SIDE of sprites and 2D layers — the setFluidFor shape: merge,
-// one `props` undo entry, the existing `objectParameters` message (parameter 'sprite' /
+// one `props` undo entry, the existing `objectparams` message (parameter 'sprite' /
 // 'layer2d'), a poke. The documents are STORED COMPACT (compactSprite / compactLayer2d), so a
 // plain sprite is a tiny block and a field added later never rewrites an old scene. The image
 // rides the material map (setSpriteImage), so a clip edit never re-sends the pixels.
@@ -26,7 +26,7 @@ function commit(uuid, key, before, next) {
 	recordEntry({ kind: 'props', uuid, before: { [key]: before ?? null }, after: { [key]: next ?? null } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: key, uuid, [key]: next ?? null });
+	peer?.send({ type: 'objectparams', parameter: key, uuid, [key]: next ?? null });
 	pokeScene();
 }
 

@@ -2006,7 +2006,7 @@ function setShading(fe, object, smooth) {
 	object.geometry.attributes.normal.needsUpdate = true;
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
 	pokeScene();
 }
 
@@ -2367,7 +2367,7 @@ async function convertToMeshTool(args) {
 /**
  * 110-arrange: `duplicate {array}` = a LIVE array on the object, the Inspector's Array section: drawn copies whose
  * count, spacing and shape stay editable (update_objects {array} / {makeReal: true} edit it and turn it into objects).
- * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectParameters message.
+ * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectparams message.
  * @param {any} source @param {any} args
  */
 async function liveArrayTool(source, args) {

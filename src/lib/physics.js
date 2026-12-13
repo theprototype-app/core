@@ -757,7 +757,7 @@ function rebuildFixedColliders(uuid, p) {
 }
 
 /**
- * CL-A A2: an Inspector setPhysics / remote objectParameters 'physics' write
+ * CL-A A2: an Inspector setPhysics / remote objectparams 'physics' write
  * changed an object's collider-relevant params — rebuild live if a sim runs.
  * (userData.physics has no flowGraphs subscription, so callers poke this
  * directly; no-op unless simulating with a live body.) @param {string} uuid
@@ -819,7 +819,7 @@ export function listPhysicsObjects() {
  * Set/merge physics body params on ONE object's userData.physics — the shared
  * write path for the Inspector, quick actions and the AI set_physics tool.
  * Rides the existing 'props' history kind (undo/redo replays + re-broadcasts
- * free) and replicates via objectParameters. Returns the new params, or null
+ * free) and replicates via objectparams. Returns the new params, or null
  * when the object doesn't exist.
  * @param {string} uuid
  * @param {{mode?: 'auto'|'static'|'dynamic', mass?: number, restitution?: number,
@@ -849,7 +849,7 @@ export function setPhysicsFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { physics: before }, after: { physics: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'physics', uuid, physics: next });
+	peer?.send({ type: 'objectparams', parameter: 'physics', uuid, physics: next });
 	pokeScene(); // collider viz re-syncs from the poke
 	physicsShapeChanged(uuid); // CL-A A2: live mid-sim collider rebuild
 	return next;
@@ -858,7 +858,7 @@ export function setPhysicsFor(uuid, patch) {
 /**
  * C1 quick action: make the current selection dynamic (userData.physics mode
  * 'dynamic', mass 1 unless already set) — replicates via the existing
- * objectParameters message and records a props undo entry per object.
+ * objectparams message and records a props undo entry per object.
  * @returns {number} objects updated
  */
 export function enablePhysicsOnSelection() {

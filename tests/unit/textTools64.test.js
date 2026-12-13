@@ -2,7 +2,7 @@
 // 64-text TX7: the agent's text tools on a real objectsGroup, the real history and a recording
 // peer — create_text (create_shape {action: 'text'}), set_geometry params on a text (edit_shape
 // {action: 'params'}), list_fonts (assets {action: 'fonts'}). What each call writes and sends (the
-// record over `objectParameters`, never a mesh), the refusals, and ONE undo per call.
+// record over `objectparams`, never a mesh), the refusals, and ONE undo per call.
 // Mocked: spawnAtPoint (it reaches geometries.svelte.js — runes need the svelte compiler) with the
 // real stamp, and textFonts (IndexedDB + network): a Google font "added" by name.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -76,7 +76,7 @@ describe('TX7 create_text', () => {
 		expect(r.created).toMatchObject({ mode: 'solid', font: 'serif' });
 		expect(o.position.toArray()).toEqual([1, 2, 3]);
 		// the record travels, never a mesh
-		const msg = sent.find((m) => m.type === 'objectParameters' && m.parameter === 'textPath');
+		const msg = sent.find((m) => m.type === 'objectparams' && m.parameter === 'textPath');
 		expect(msg.textPath.mode).toBe('extruded');
 		expect(JSON.stringify(sent).length).toBeLessThan(4000);
 		expect(history.undoStack && (await import('svelte/store')).get(history.undoStack).length).toBe(1);

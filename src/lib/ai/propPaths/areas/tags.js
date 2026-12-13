@@ -1,6 +1,6 @@
 // 107b-props (I1): area `tags` — the Inspector's Tags chips: the whole list (read and replace), and one word
 // added or taken off (tags.add / tags.remove), which update_objects' replace-only `tags` could not do blind.
-// setObjectTags: one `tags` undo entry, objectParameters 'tags'.
+// setObjectTags: one `tags` undo entry, objectparams 'tags'.
 import { registerArea } from '../core.js';
 import { setObjectTags } from '$lib/objectTags.js';
 import { tagsOf, normalizeTag, MAX_TAGS, MAX_TAG_LEN } from '$lib/selectorCore.js';

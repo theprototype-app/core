@@ -427,7 +427,7 @@
 		if (camera.current.fov !== fov) {
 			// console.log('fov changed')
 			fov = camera.current.fov;
-			$peers.send({ type: 'cameraSettings', peerId: $peers.peer.id, fov: fov });
+			$peers.send({ type: 'camerasettings', peerId: $peers.peer.id, fov: fov });
 			// console.log(camera.current.rotation)
 		}
 		if (resetSettings == true) {

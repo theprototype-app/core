@@ -202,7 +202,7 @@ export function cleanAgentMark(v) {
 }
 
 /**
- * A received 'sent' line: who it is from and its mark. A marked line is from the peer whose connection carried it.
+ * A received `chat` line: who it is from and its mark. A marked line is from the peer whose connection carried it.
  * @param {string} from the connection's peer id @param {any} data @returns {{sender: any, agent?: string}}
  */
 export function receivedChatAuthor(from, data) {

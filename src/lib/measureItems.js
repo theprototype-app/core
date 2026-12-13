@@ -21,7 +21,7 @@ import { normalizeMeasure, chainStats, formatLength } from './measureCore';
 // Everything rides EXISTING channels: creation is an `object` message (toJSON; sendObject routes
 // a measurement through toJSON too, never the GLTF exporter) and a `create` undo entry; delete,
 // rename, hide, move, save/load and the late-joiner sync are the object pipeline's. An EDIT of
-// the points is the record only — `objectParameters` parameter `measure` + one `measure` history
+// the points is the record only — `objectparams` parameter `measure` + one `measure` history
 // entry per edit — and every peer rebuilds the picture from it (golden rule 8).
 
 /** @param {any} o */
@@ -119,7 +119,7 @@ export function applyMeasureEdit(uuid, record) {
 function broadcastMeasure(uuid, record) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'measure', uuid, measure: normalizeMeasure(record) });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'measure', uuid, measure: normalizeMeasure(record) });
 }
 
 /**

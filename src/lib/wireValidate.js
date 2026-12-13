@@ -275,7 +275,7 @@ export function cleanListing(l) {
 
 // ── 2.0 NET-11: one shape test per object parameter ────────────────────────────────────────────
 // The kinds are the rows of OBJECT_PARAMS (wire/registry.js), in the same order. The tests are the
-// branches of the former `objectParameters` test, unchanged. A kind that had none (it "predates the
+// branches of the former `objectparams` test, unchanged. A kind that had none (it "predates the
 // entry") now gets the shallow one every kind already had in common: `uuid` is an id string. A kind this
 // build does not know (a newer peer's) is still allowed.
 const hasUuid = (/** @type {any} */ d) => isUuid(d.uuid);
@@ -439,7 +439,7 @@ const PARAM_SHAPES = {
 export const shapedObjectParams = () => Object.keys(PARAM_SHAPES);
 
 /**
- * Why an `objectParameters` message is refused: null = it is fine, else the kind and the fields to look at,
+ * Why an `objectparams` message is refused: null = it is fine, else the kind and the fields to look at,
  * for the log line and for a sender that asks. A kind this build does not know (a newer peer's) is allowed.
  * 105-slots: `slot`, where a message carries one, is a small index (whatever the kind, known or not).
  * @param {any} d @returns {{parameter: string, fields: string[]} | null}
@@ -461,7 +461,7 @@ export function objectParameterRefusal(d) {
 
 /** the sentence for the wire log: which kind, which fields @param {any} d @returns {string | undefined} */
 export function objectParameterRefusalText(d) {
-	const r = d?.type === 'objectParameters' ? objectParameterRefusal(d) : null;
+	const r = d?.type === 'objectparams' ? objectParameterRefusal(d) : null;
 	return r ? 'parameter ' + r.parameter + ': check ' + (r.fields.join(', ') || 'uuid') : undefined;
 }
 
@@ -490,7 +490,7 @@ export const VALIDATORS = {
 	// 37 R15: a chat history reply — a bounded list (each entry is checked again on merge)
 	chathistory: (d) => isArray(d.messages) && d.messages.length <= 500,
 	// a chat line: text, at most the saved history's own cap (anything else is dropped and counted)
-	sent: (d) =>
+	chat: (d) =>
 		typeof d.message === 'string' &&
 		d.message.length <= CHAT_TEXT_MAX &&
 		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
@@ -854,7 +854,7 @@ export const VALIDATORS = {
 		return true;
 	},
 	// one property of one object: the shape test of its kind (PARAM_SHAPES above; NET-11)
-	objectParameters: (d) => objectParameterRefusal(d) === null,
+	objectparams: (d) => objectParameterRefusal(d) === null,
 
 	// ── 2.0 NET-02: every dispatched type carries a shape test ─────────────────────────────────
 	// The 90 below had none. Each is SHALLOW on purpose: it refuses only a field whose TYPE the
@@ -904,8 +904,8 @@ export const VALIDATORS = {
 	handmodel: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.hash, 256),
 	campreview: (d) => optStr(d.peerId, PEER_ID_MAX) && optKey(d.uuid),
 	colocated: (d) => optStr(d.peerId, PEER_ID_MAX),
-	specator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
-	cameraSettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
+	spectator: (d) => optStr(d.peerId, PEER_ID_MAX) && optStr(d.watching, PEER_ID_MAX),
+	camerasettings: (d) => optStr(d.peerId, PEER_ID_MAX) && optNum(d.fov),
 	vrhands: (d) => optStr(d.peerId, PEER_ID_MAX) && optObject(d.left) && optObject(d.right),
 	envpresets: (d) => optStr(d.from, PEER_ID_MAX) && (d.presets === undefined || d.presets === null || isArray(d.presets)),
 	lockrequest: (d) => optKey(d.uuid) && optStr(d.from, PEER_ID_MAX),

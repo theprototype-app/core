@@ -1,4 +1,4 @@
-// mcp-shapes — castShadow / receiveShadow from an agent: the Inspector's flag path (objectParameters on the wire,
+// mcp-shapes — castShadow / receiveShadow from an agent: the Inspector's flag path (objectparams on the wire,
 // a `flags` undo entry each), on a mesh, or on every mesh inside a group or a model (a group draws nothing itself).
 import { setObjectFlag } from '$lib/multiEdit';
 import { markShadowsChosen } from '$lib/shadowDefaults';

@@ -334,7 +334,7 @@ h.run(async () => {
 		return { types, mid };
 	}, door.uuid);
 	h.check(sent.mid < -0.2, '10.1 the preview moves the leaf in Edit (deepest qy ' + sent.mid.toFixed(3) + ')');
-	h.check(!sent.types.includes('objectParameters') && !sent.types.includes('behavior'), '10.2 nothing was sent (' + JSON.stringify(sent.types) + ')');
+	h.check(!sent.types.includes('objectparams') && !sent.types.includes('behavior'), '10.2 nothing was sent (' + JSON.stringify(sent.types) + ')');
 	await h.eventually(() => doorOf(A.page), (d) => Math.abs(d.qy) < 1e-4 && !d.preview, '10.3 the preview hands the pose back to rest', 4000);
 	h.check((await doorOf(A.page)).state?.n === aState.n, '10.4 the shared state did not change');
 

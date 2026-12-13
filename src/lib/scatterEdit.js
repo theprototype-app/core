@@ -37,7 +37,7 @@ import {
 // "Affects" filters every tool to one model (a set) or all of them — the per-source erase.
 //
 // WIRE + UNDO + SAVE are the 1.38 ones verbatim: every op ends in `applyTerrainScatter`, the
-// existing `objectParameters terrainScatter` message and a `terrainScatter` history entry
+// existing `objectparams terrainScatter` message and a `terrainScatter` history entry
 // (registered by terrainPaint), so peers, reload and undo need nothing new. HOW an edit is
 // stored is scatterEditAdapter's business (51-sources' overrides + painted records since the
 // 51 union), which is why nothing here touches the format.
@@ -73,7 +73,7 @@ function send(message) {
 
 /** @param {string} uuid */
 function sendScatter(uuid) {
-	send({ type: 'objectParameters', parameter: 'terrainScatter', uuid, terrainScatter: objectOf(uuid)?.userData?.terrainScatter ?? null });
+	send({ type: 'objectparams', parameter: 'terrainScatter', uuid, terrainScatter: objectOf(uuid)?.userData?.terrainScatter ?? null });
 }
 
 /** @param {any} block */

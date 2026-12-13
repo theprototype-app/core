@@ -109,7 +109,7 @@ globalCamera.subscribe(value => { camera = value });
 export function userData(data) {
     // 27-A (audit H1): the roster applier called .forEach on whatever arrived. A malformed
     // `userdata` threw out of the dispatcher, which had no try/catch — the A1 note below
-    // records the same class of failure in `specator`.
+    // records the same class of failure in `spectator`.
     if (!Array.isArray(data)) return;
     data.forEach(element => {
         if (!Array.isArray(element) || typeof element[0] !== 'string') return;
@@ -151,8 +151,8 @@ export function userData(data) {
 // connection handler down. Load-bearing the moment room gating hides a peer standing
 // in another scene: their avatar is legitimately not in the scene, and their watch
 // message must land harmlessly rather than crash the page.
-export function specator(data, specator) {
-    if ( specator === 'false') {
+export function spectator(data, spectator) {
+    if ( spectator === 'false') {
         let index = users.findIndex(u => u[0] === data.peerId);
         if (index < 0) return;
         users[index][3] = null;
@@ -163,7 +163,7 @@ export function specator(data, specator) {
     if (avatar) avatar.position.set(0, 1000, 0);
     let index = users.findIndex(u => u[0] === data.peerId);
     if (index < 0) return;
-    users[index][3] = specator;
+    users[index][3] = spectator;
 }
 
 export function cameraSettings(data) {

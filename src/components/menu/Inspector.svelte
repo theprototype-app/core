@@ -764,7 +764,7 @@
 		// and the next edit of this one changed both over there. An older peer ignores the parameter.
 		/** @type {any} */
 		const peer = getStore(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+		peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 		showToast(
 			'This object has its own material now. The other ' +
 				count +
@@ -1694,10 +1694,10 @@
 
 	// P-A: physics body params live on userData.physics (replicates free via
 	// object sync / GLTF extras / sessions); flow nodes override at sim start.
-	// Each edit replicates via objectParameters and records a props undo entry.
+	// Each edit replicates via objectparams and records a props undo entry.
 	// PFX-A: particle emitter config lives on userData.particles (replicates
 	// free via object sync / GLTF extras / sessions); particleActions records
-	// the props undo entry and replicates each edit via objectParameters.
+	// the props undo entry and replicates each edit via objectparams.
 	/** @param {any} patch */
 	function setParticles(patch) {
 		fan('Particles', (object) => updateObjectParticles(object.uuid, patch));
@@ -3719,7 +3719,7 @@
 			{/if}
 
 			<!-- 16-P5: a camera OBJECT is a marker mesh carrying userData.camera. All
-			     writes go through setCameraFor (props history + objectParameters +
+			     writes go through setCameraFor (props history + objectparams +
 			     viz/preview poke) — the setPhysicsFor precedent. -->
 			{#if isCameraObject($selectedObject)}
 				{@const cam = cameraSpec($selectedObject)}
@@ -4813,7 +4813,7 @@
 										m.needsUpdate = true;
 										// a slot's colour is a per-slot materialParam (the `color` receiver assumes one material)
 										if (isMultiMaterial(object)) {
-											$peers.send({ type: 'objectParameters', parameter: 'materialParam', uuid: object.uuid, key: 'color', value: c.hex, ...(slot ? { slot } : {}) });
+											$peers.send({ type: 'objectparams', parameter: 'materialParam', uuid: object.uuid, key: 'color', value: c.hex, ...(slot ? { slot } : {}) });
 										} else $peers.send({ type: 'color', uuid: object.uuid, color: c.hex });
 									}
 								});

@@ -1,7 +1,7 @@
 import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
-import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, specator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
+import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, spectator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
@@ -459,8 +459,8 @@ const APPLY = {
 	ratelimited(self, conn, data, dispatch) {
 		applyRateNotice(data); // 71 TR7: a receiver dropped some of ours
 	},
-	sent(self, conn, data, dispatch) {
-		// 37 R15: `id` + `at` are additive (an older peer sends neither; addMessage mints)
+	chat(self, conn, data, dispatch) {
+		// a chat line (the sender's own store calls it 'sent', this side 'received')
 		// 113-consent row 5: `agent` marks a line an agent posted (it only LOWERS trust, so it is believed); a muted
 		// agent peer's line is not shown; an agent page hands lines that @mention it to its inbox (wait_for_message)
 		// fable-read-193: the mark is cleaned, and a marked line is from the peer whose connection carried it
@@ -913,10 +913,10 @@ const APPLY = {
 			}
 		}
 	},
-	specator(self, conn, data, dispatch) {
-		specator(data, data.watching);
+	spectator(self, conn, data, dispatch) {
+		spectator(data, data.watching);
 	},
-	cameraSettings(self, conn, data, dispatch) {
+	camerasettings(self, conn, data, dispatch) {
 		cameraSettings(data, data.vrmode);
 	},
 	camera(self, conn, data, dispatch) {
@@ -985,7 +985,7 @@ const APPLY = {
 	object(self, conn, data, dispatch) {
 		createObject(data, data.uuids, data.override, data.groupuuid, data.pos, data.rot, data.scale, conn.peer);
 	},
-	objectParameters(self, conn, data, dispatch) {
+	objectparams(self, conn, data, dispatch) {
 		objectParameters(data, conn.peer);
 	},
 	duplicate(self, conn, data, dispatch) {
@@ -3923,7 +3923,8 @@ export class PeerConnection {
 			const id = this.peer.id + '-' + at.toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 			const agent = typeof mark?.agent === 'string' && mark.agent ? mark.agent.slice(0, 64) : undefined;
 			addMessage({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
-			this.broadcast({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
+			// on the wire a chat line is `chat` (`info` stays `info`)
+			this.broadcast({message: message, type: type === 'sent' ? 'chat' : type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
 		}
 	}
 

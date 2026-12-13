@@ -49,7 +49,7 @@ export function sdkPhysics(ctx) {
 			running: () =>
 				physicsRef ? !!get(physicsRef.simulating) || !!get(physicsRef.remoteSimulating) : false,
 			/** Replicated physics parameters — the shared setPhysicsFor write path
-			 * (history entry + objectParameters + live collider rebuild).
+			 * (history entry + objectparams + live collider rebuild).
 			 * @param {string} uuid @param {any} patch */
 			set: (uuid, patch) => physicsApi()?.setPhysicsFor(uuid, patch),
 			/** Replicated joint (P-B): 'weld' | 'revolute' (102b: + 'ball' | 'slider' | 'spring' | 'rope',

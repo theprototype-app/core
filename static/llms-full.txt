@@ -1425,7 +1425,7 @@ mesh.userData.lod = false; // keep one mesh out of auto LOD
 SIZE (the share of the viewport height the object covers). It is scene data (saved, replicated,
 undone) and drawn at render time like `api.lod` — the tree never holds a level. A module that
 builds scene objects can write one through the same path the panel uses
-(`objectParameters {parameter: 'lod'}` is the wire shape); module-only geometry keeps `api.lod`.
+(`objectparams {parameter: 'lod'}` is the wire shape); module-only geometry keeps `api.lod`.
 
 Both are LOCAL (a fact about this machine) — never let them change replicated state, or two
 peers on different hardware disagree about the game. Skinned meshes and morph targets get no

@@ -5239,7 +5239,7 @@ export function setShadingSmooth(smooth) {
 	const peer = get(peers);
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'shading',
 			uuid: FS.object.uuid,
 			shading: FS.object.userData.shading

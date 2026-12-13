@@ -13,7 +13,7 @@
 // capped at MAX_DROPS_TOTAL (a source simply stops spawning while it is at the cap). One
 // THREE.Points draw call per source.
 //
-// REPLICATION: `userData.pour` is plain JSON (objectParameters 'pour', undo kind 'props');
+// REPLICATION: `userData.pour` is plain JSON (objectparams 'pour', undo kind 'props');
 // the drops are each peer's own visual, like ripples and bubbles — the inputs are shared, the
 // splashes are local.
 // @ts-ignore - no bundled three type declarations (project-wide)

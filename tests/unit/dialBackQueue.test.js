@@ -9,9 +9,9 @@ describe('dialBackQueue', () => {
 		const q = createDialBackQueue();
 		q.hold('b', { type: 'create', uuid: '1' });
 		q.hold('c', { type: 'create', uuid: 'x' });
-		q.hold('b', { type: 'objectParameters', uuid: '1' });
+		q.hold('b', { type: 'objectparams', uuid: '1' });
 		expect(q.size('b')).toBe(2);
-		expect(q.take('b').map((p) => p.type)).toEqual(['create', 'objectParameters']);
+		expect(q.take('b').map((p) => p.type)).toEqual(['create', 'objectparams']);
 		expect(q.take('b')).toEqual([]);
 		expect(q.take('c')).toEqual([{ type: 'create', uuid: 'x' }]);
 	});

@@ -91,7 +91,7 @@ h.run(async () => {
 	await A.page.locator('#variants-save').click();
 	await h.eventually(() => stateOf(A.page, box), (s) => s.names.join() === 'Red,Blue' && s.active === 'Blue', '1. Enter and Save kept two looks, Blue active');
 	h.check((await A.page.locator('#variants-chips [data-variant="Blue"] button[aria-pressed="true"]').count()) === 1, '1. the Blue chip shows pressed');
-	await h.eventually(() => stateOf(B.page, box), (s) => s.names.join() === 'Red,Blue', '1. B received the list (objectParameters variants)');
+	await h.eventually(() => stateOf(B.page, box), (s) => s.names.join() === 'Red,Blue', '1. B received the list (objectparams variants)');
 	await A.page.locator('#variants-chips [data-variant="Red"] button').first().click();
 	await h.eventually(() => stateOf(A.page, box), (s) => s.colour === 'ff0000' && s.active === 'Red', '1. the Red chip switches A');
 	await h.eventually(() => stateOf(B.page, box), (s) => s.colour === 'ff0000' && s.active === 'Red', '1. ... and B wears Red too');

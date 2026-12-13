@@ -242,17 +242,17 @@ h.run(async () => {
 	//
 	// COUNTERFACTUAL, measured with the guards removed: each of these three raw messages
 	// threw out of `conn.on('data')` — which has no try/catch — and landed as a page error.
-	// `specator` with an unknown peer id read `users[-1][3]` and, on the watching branch,
-	// dereferenced an avatar mesh that is not in the scene; `cameraSettings` read
+	// `spectator` with an unknown peer id read `users[-1][3]` and, on the watching branch,
+	// dereferenced an avatar mesh that is not in the scene; `camerasettings` read
 	// `users[-1][4]`. Harmless today only because nothing sends those; load-bearing the
 	// moment room gating hides a peer standing somewhere else.
 	const errorsBefore = (await h.pageErrors(D)).length;
 	h.check(
-		(await sendRaw(C, D.id, { type: 'specator', peerId: 'ghost-123', watching: 'x' })) === true,
+		(await sendRaw(C, D.id, { type: 'spectator', peerId: 'ghost-123', watching: 'x' })) === true,
 		'premise: a raw message really went down the wire'
 	);
-	await sendRaw(C, D.id, { type: 'specator', peerId: 'ghost-123', watching: 'false' });
-	await sendRaw(C, D.id, { type: 'cameraSettings', peerId: 'ghost-123', fov: 55 });
+	await sendRaw(C, D.id, { type: 'spectator', peerId: 'ghost-123', watching: 'false' });
+	await sendRaw(C, D.id, { type: 'camerasettings', peerId: 'ghost-123', fov: 55 });
 	await D.page.waitForTimeout(1500);
 	const after = await h.pageErrors(D);
 	h.check(

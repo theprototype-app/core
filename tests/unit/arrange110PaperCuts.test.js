@@ -174,7 +174,7 @@ describe('110 live array: duplicate {array}', () => {
 		expect(r.summary).toBe('8 in a circle');
 		expect(r.changed.copiesDrawn).toBe(7);
 		expect(group.children.length).toBe(n); // drawn copies, no new objects
-		expect(sent.some((m) => m.type === 'objectParameters' && m.parameter === 'array' && m.array.count === 8)).toBe(true);
+		expect(sent.some((m) => m.type === 'objectparams' && m.parameter === 'array' && m.array.count === 8)).toBe(true);
 		expect(live(box.uuid).userData.array.radius).toBe(4);
 		const again = await call('duplicate', { uuid: box.uuid, array: { mode: 'grid', grid: [3, 1, 2] } });
 		expect(again.summary).toBe('3 x 1 x 2 grid (6)');

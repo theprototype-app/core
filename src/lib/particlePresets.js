@@ -1,7 +1,7 @@
 // Particle emitter presets (PFX-A). Pure data — every preset is a tuned config
 // over the SAME analytic engine (particleRuntime/particleShader); users pick a
 // preset then tweak any field. Configs are plain JSON so they replicate via
-// objectParameters and round-trip GLTF extras / sessions like userData.physics.
+// objectparams and round-trip GLTF extras / sessions like userData.physics.
 //
 // Schema (all fields optional — defaults below):
 //  mode        'continuous' | 'burst'   burst idles until a replicated trigger

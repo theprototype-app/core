@@ -193,7 +193,7 @@ describe('141.17 follow-up: a TEXTURED type switch entry and the snapshot cap', 
 		expect(mesh.material.map.image.data[5]).toBe((5 * 31 + 7) & 255);
 		const msg = sent.at(-1);
 		expect(msg).toMatchObject({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'materials',
 			uuid: mesh.uuid
 		});

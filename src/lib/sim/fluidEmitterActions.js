@@ -8,7 +8,7 @@ import { applyFlowPathTo } from './flowPathObject.js';
 
 // 36-fb F23: the ONE write path for a Fluid emitter's `userData.fluidEmitter` and a mesh's
 // `userData.fluidInteraction` — the setFluidFor shape: merge, one `props` undo entry, the
-// existing `objectParameters` message, a poke. The particles never travel; these do.
+// existing `objectparams` message, a poke. The particles never travel; these do.
 
 /** @param {string} uuid */
 const objectOf = (uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid);
@@ -28,7 +28,7 @@ export function setFluidEmitterFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { fluidEmitter: before }, after: { fluidEmitter: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'fluidEmitter', uuid, fluidEmitter: next });
+	peer?.send({ type: 'objectparams', parameter: 'fluidEmitter', uuid, fluidEmitter: next });
 	pokeScene();
 	return next;
 }
@@ -52,7 +52,7 @@ export function setFluidInteractionFor(uuids, mode) {
 		if (after) object.userData.fluidInteraction = after;
 		else delete object.userData.fluidInteraction;
 		recordEntry({ kind: 'props', uuid, before: { fluidInteraction: before }, after: { fluidInteraction: after } });
-		peer?.send({ type: 'objectParameters', parameter: 'fluidInteraction', uuid, fluidInteraction: after });
+		peer?.send({ type: 'objectparams', parameter: 'fluidInteraction', uuid, fluidInteraction: after });
 		n++;
 	}
 	if (n) pokeScene();
@@ -73,7 +73,7 @@ export function setFlowPathFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { flowPath: before }, after: { flowPath: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'flowPath', uuid, flowPath: next });
+	peer?.send({ type: 'objectparams', parameter: 'flowPath', uuid, flowPath: next });
 	pokeScene();
 	return next;
 }

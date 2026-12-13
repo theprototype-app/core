@@ -44,7 +44,7 @@ export const WIRE = Object.freeze({
 	batch: { room: true },
 	hosts: {},
 	ratelimited: {},
-	sent: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
+	chat: { sender: 'sender', rate: 'chat', stat: true, floor: 'anyone' },
 	getchat: { ask: true },
 	chathistory: {},
 	info: { sender: 'sender', floor: 'anyone' },
@@ -140,15 +140,15 @@ export const WIRE = Object.freeze({
 	lockmode: {},
 	locked: { room: true },
 	userdata: {},
-	specator: { sender: 'peerId', floor: 'anyone' },
-	cameraSettings: { sender: 'peerId' },
+	spectator: { sender: 'peerId', floor: 'anyone' },
+	camerasettings: { sender: 'peerId' },
 	camera: { sender: 'peerId', stream: true, pose: true, floor: 'anyone' },
 	sceneaccess: {},
 	getobjects: { ask: true, agentAnswers: false },
 	objectfile: { room: true, replaces: true, create: true, presence: 'uuid' },
 	behavior: { room: true },
 	object: { room: true, replaces: true, create: true },
-	objectParameters: { room: true, lock: 'uuid', presence: 'uuid' },
+	objectparams: { room: true, lock: 'uuid', presence: 'uuid' },
 	duplicate: { room: true, create: true, rate: 'edit' },
 	clearscene: { room: true, rate: 'edit' },
 	delete: { room: true, lock: 'uuid', rate: 'edit', presence: 'uuid' },
@@ -243,9 +243,9 @@ export const WIRE = Object.freeze({
 
 const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
 
-// OBJECT PARAMETERS (2.0, NET-11): an `objectParameters` message sets ONE property of one object; `parameter`
+// OBJECT PARAMETERS (2.0, NET-11): an `objectparams` message sets ONE property of one object; `parameter`
 // names the kind. One row per kind, in applier order. Every kind goes through the gates of the
-// `objectParameters` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
+// `objectparams` row above (room, lock on `uuid`, presence) and none is rate counted: a per-kind gate
 // would be a column here. A kind is ONE row plus its shape test (wireValidate.js PARAM_SHAPES) and its
 // applier (commandsHandler.svelte.js PARAM_APPLY); tests/unit/objectParams.test.js fails when a row lacks
 // either, or either lacks a row, and pins the list to the 1.99 kinds.

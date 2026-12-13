@@ -36,7 +36,7 @@ Object.assign(linkHistory, {
 });
 
 // Custom materials and image textures for scene objects, replicated to peers
-// through the existing objectParameters message. Textures travel as dataURLs
+// through the existing objectparams message. Textures travel as dataURLs
 // after client-side downscaling (max 1024px), so messages stay small and late
 // joiners get them for free via the GLTF full-object sync.
 
@@ -138,7 +138,7 @@ registerHistoryKind('material', (entry, state) => {
 		// carries no source — a later image save must not paint over the step it reverted to
 		applyMap(object, state.value, entry.slot ?? 0);
 		broadcast({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'map',
 			uuid: entry.uuid,
 			map: state.value,
@@ -219,7 +219,7 @@ export function applyMaterials(object, payload, replicate = false, from = 'devic
 	object.material.needsUpdate ??= true;
 	pokeScene();
 	if (replicate)
-		broadcast({ type: 'objectParameters', parameter: 'materials', uuid: object.uuid, payload });
+		broadcast({ type: 'objectparams', parameter: 'materials', uuid: object.uuid, payload });
 }
 
 /** Does this object wear a real material ARRAY (more than one slot)?
@@ -337,7 +337,7 @@ export function commitMaterialList(uuid, build) {
 		before: { value: before },
 		after: { value: after }
 	});
-	broadcast({ type: 'objectParameters', parameter: 'materials', uuid, payload: after });
+	broadcast({ type: 'objectparams', parameter: 'materials', uuid, payload: after });
 	return true;
 }
 
@@ -545,7 +545,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 /**
  * Set one image file as the texture of MANY objects (17-D1) and replicate.
  * The file is decoded and downscaled ONCE and the resulting dataURL applied per
- * uuid — same per-object history entry and `objectParameters` message as the
+ * uuid — same per-object history entry and `objectparams` message as the
  * single-object path, so nothing new goes on the wire. Decoding once is also the
  * robust order: re-reading the same File per object is both wasteful and
  * unreliable (the third `createImageBitmap` of one picked file can reject).
@@ -596,7 +596,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 			);
 			applyMap(object, dataURL, /** @type {number} */ (at), source);
 			broadcast({
-				type: 'objectParameters',
+				type: 'objectparams',
 				parameter: 'map',
 				uuid: uuid,
 				map: dataURL,
@@ -651,7 +651,7 @@ export function linkTextureSource(uuid, slot, hash) {
 	if (!material || !url || !hash) return false;
 	material.userData.mapSource = String(hash);
 	broadcast({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid,
 		map: url,
@@ -682,7 +682,7 @@ function removeObjectTextureOne(uuid, slot) {
 	if (previous) recordMaterialChange(uuid, 'map', null, previous, null, slot);
 	applyMap(object, null, slot);
 	broadcast({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid: uuid,
 		map: null,
@@ -804,7 +804,7 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 		autoKeyMaterial(uuid);
 	}
 	if (replicate)
-		broadcast({ type: 'objectParameters', parameter: 'material', uuid: uuid, material: type });
+		broadcast({ type: 'objectparams', parameter: 'material', uuid: uuid, material: type });
 }
 
 /**
@@ -1027,7 +1027,7 @@ function setMaterialParamOne(uuid, key, value, replicate, slot) {
 	pokeScene();
 	if (replicate) {
 		broadcast({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'materialParam',
 			uuid: uuid,
 			key: key,

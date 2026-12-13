@@ -19,7 +19,7 @@
 //     TIER (materialTiers.js) drops transmission on a phone and the whole thin-film set in a
 //     headset — the preset, the save and the wire always carry the authored numbers.
 //
-// Applying one goes through the EXISTING `objectParameters / materials` message (UV4's slot
+// Applying one goes through the EXISTING `objectparams / materials` message (UV4's slot
 // payload), so the wire gains only the library broadcast (`matpresets`, the `envpresets`
 // shape) — an applied preset is an ordinary material replace every peer already understands.
 

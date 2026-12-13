@@ -19,7 +19,14 @@ const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json
 // types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
 // and the four receive-only types nothing sends under protocol 2 (NET-04)
 const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettransport', 'getpatch', 'getgame', 'lighttarget'];
-const base = Object.fromEntries(Object.entries(base199).filter(([t]) => !REMOVED.includes(t)));
+// the four wire names protocol 2 spells regularly (NET-15): same row, new name
+const RENAMED = { specator: 'spectator', sent: 'chat', objectParameters: 'objectparams', cameraSettings: 'camerasettings' };
+const base = Object.fromEntries(
+	Object.entries(base199)
+		.filter(([t]) => !REMOVED.includes(t))
+		.map(([t, r]) => /** @type {[string, any]} */ ([/** @type {Record<string, string>} */ (RENAMED)[t] ?? t, r]))
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+);
 const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 /** the applier table's keys, read from the source (a rune file does not load in node) */
 const appliers = () => {
@@ -36,6 +43,7 @@ describe('wire registry', () => {
 		const types = Object.keys(WIRE);
 		expect(types.length).toBe(203 - REMOVED.length + ADDED.length);
 		expect(REMOVED.filter((t) => t in WIRE || !(t in base199))).toEqual([]);
+		expect(Object.entries(RENAMED).filter(([was, now]) => was in WIRE || !(was in base199) || !(now in WIRE))).toEqual([]);
 		expect(types.filter((t) => !ADDED.includes(t)).sort()).toEqual(Object.keys(base));
 		expect(ADDED.filter((t) => t in base)).toEqual([]);
 		expect(dispatchedTypes().length).toBe(197 - REMOVED.length + ADDED.length);

@@ -245,7 +245,7 @@ export function commitColliderEdit() {
 	recordEntry({ kind: 'props', uuid, before: { physics: before }, after: { physics: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'physics', uuid, physics: next });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'physics', uuid, physics: next });
 	pokeScene();
 	selectedObject.update((v) => v);
 	import('./physics').then((m) => m.physicsShapeChanged(uuid)); // live rebuild mid-sim

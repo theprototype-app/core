@@ -1,6 +1,6 @@
 // 102b-embed row 16: area `variants` — Inspector > Variants, FREE tier (scene editing): the active
 // variant (write = switch, ONE undo step), the names (read-only), save what the object wears now under a name,
-// remove one. materialVariants.js: one `variants` undo entry, objectParameters 'variants'; a switch rides the
+// remove one. materialVariants.js: one `variants` undo entry, objectparams 'variants'; a switch rides the
 // existing `materials` message. A look's materials are never sent BY the AI: it saves what the object wears.
 import { registerArea } from '../core.js';
 import { variantsOf, switchVariant, saveVariant, removeVariant } from '$lib/materialVariants.js';

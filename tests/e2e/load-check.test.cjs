@@ -39,7 +39,7 @@ h.run(async () => {
 		return !!c && c.hasCapabilityProvider() && c.canApply('loadchk1', 'object') === false;
 	});
 	if (gated) {
-		console.log('NOTE gated build (capability provider refuses a stranger): the wire rows (object / objectParameters from a stub sender) are not driven');
+		console.log('NOTE gated build (capability provider refuses a stranger): the wire rows (object / objectparams from a stub sender) are not driven');
 		h.check(true, 'a stranger\'s object message is refused by the capability gate of this build');
 	}
 	/** a row that needs a message from the stub sender to land: skipped on a gated build */
@@ -139,7 +139,7 @@ h.run(async () => {
 		const box = g.children[g.children.length - 1];
 		box.name = 'lc-materials';
 		const json = new T.Mesh(new T.BoxGeometry(), program('two')).toJSON();
-		deliver({ type: 'objectParameters', parameter: 'materials', uuid: box.uuid, payload: { materials: json.materials, textures: [], images: [] } });
+		deliver({ type: 'objectparams', parameter: 'materials', uuid: box.uuid, payload: { materials: json.materials, textures: [], images: [] } });
 		return box.uuid;
 	});
 	await settle();
@@ -253,7 +253,7 @@ h.run(async () => {
 			const json = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ color: 0x00ff00 })).toJSON();
 			json.materials[0].map = 'lc-etex';
 			deliver({
-				type: 'objectParameters',
+				type: 'objectparams',
 				parameter: 'materials',
 				uuid: target.uuid,
 				payload: { materials: json.materials, textures: [{ uuid: 'lc-etex', image: 'lc-eimg' }], images: [{ uuid: 'lc-eimg', url: png }] }

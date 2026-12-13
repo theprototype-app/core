@@ -834,10 +834,10 @@
 	}
 
 	 function specate(user) {
-		// $peers.send({ type: 'specator', peerId: $peers.peer.id });
+		// $peers.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log($peers.connections);
 		// const conn = $peers.connections[user];
-		// conn.send({ type: 'specator', peerId: $peers.peer.id });
+		// conn.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log('clicked ' + user);
 		if($specatorMode)
 			return;
@@ -866,7 +866,7 @@
 			
 			$globalCamera.updateProjectionMatrix()
 			//send to peers that you are spectating
-			$peers.send({ type: 'specator', peerId: $peers.peer.id, watching: user });
+			$peers.send({ type: 'spectator', peerId: $peers.peer.id, watching: user });
 
 		}
 	 }

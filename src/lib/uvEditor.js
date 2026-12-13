@@ -1002,7 +1002,7 @@ function sameFloats(a, b) {
 // material's map while painting, so the brush shows up on the model live. Peers
 // see the stroke through throttled `uvpaint` segments (the drawMode cadence) and
 // converge on the real thing when the stroke COMMITS: the finished canvas is
-// encoded once and sent through the existing `objectParameters`/`map` path, so
+// encoded once and sent through the existing `objectparams`/`map` path, so
 // it persists, replicates to late joiners and undoes like any other texture.
 // Per-stroke, not per-move: the encoded image is ~100-300 KB.
 
@@ -1329,7 +1329,7 @@ export function endPaintStroke(color, size) {
 	recordMaterialChange(stroke.uuid, 'map', null, stroke.before, dataURL, stroke.slot);
 	applyMap(object, dataURL, stroke.slot);
 	peer?.send({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid: stroke.uuid,
 		map: dataURL,
@@ -1507,7 +1507,7 @@ export async function resizeSlotTexture(uuid, slot, longest) {
 	/** @type {any} */
 	const peer = get(peers);
 	peer?.send({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid,
 		map: dataURL,

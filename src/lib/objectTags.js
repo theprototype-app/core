@@ -3,7 +3,7 @@
 // (behaviours/app.js tagsOfObject) but nothing outside code could set it.
 //
 // Scene data like userData.pick: one undo entry per object (its own `tags` history kind, kept out
-// of objectActions' crowded 'props' handler), the existing `objectParameters` message with
+// of objectActions' crowded 'props' handler), the existing `objectparams` message with
 // `parameter: 'tags'`, and it rides toJSON / GLTF extras into every save. ADDITIVE: no tags = no
 // field, so an object that never had any serialises byte-identically; an older build keeps the
 // field it does not know and ignores it.
@@ -26,7 +26,7 @@ function writeTags(object, tags) {
 	else delete object.userData.tags;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'tags', uuid: object.uuid, tags: tags ? [...tags] : null });
+	peer?.send({ type: 'objectparams', parameter: 'tags', uuid: object.uuid, tags: tags ? [...tags] : null });
 	pokeScene();
 }
 

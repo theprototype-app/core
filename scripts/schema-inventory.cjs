@@ -6,7 +6,7 @@
 // falls outside it, so this script is the evidence it is written from and the fixture list its
 // "0 drops on real content" proof runs over. Two halves:
 //
-//   (a) SOURCE — what the app can SEND: the `objectParameters` parameters it emits, the three
+//   (a) SOURCE — what the app can SEND: the `objectparams` parameters it emits, the three
 //       classes it constructs (objects / materials / geometries / textures), and every `userData`
 //       key read or written in src/ (and the modules repo when MODULES_REPO is set: modules create
 //       objects too).
@@ -278,7 +278,7 @@ function findElements(c, doc, where) {
 			walkElement(c, v, where + (at ? ' @' + at : ''));
 			return;
 		}
-		// an `objectParameters` materials payload: {materials[], textures[], images[]} with no metadata
+		// an `objectparams` materials payload: {materials[], textures[], images[]} with no metadata
 		if (!Array.isArray(v) && Array.isArray(v.materials) && !v.metadata && (v.textures || v.images) && v.materials.every((/** @type {any} */ m) => m && typeof m.type === 'string')) {
 			c.materialPayloads++;
 			walkElement(c, { materials: v.materials, textures: v.textures ?? [], images: v.images ?? [] }, where + ' @' + (at || 'materials') + ' (payload)', true);
@@ -436,7 +436,7 @@ function markdown(r) {
 		for (const [k, v] of Object.entries(map)) L.push(`| ${k} | ${v.count} | ${v.fields.join(', ')} |`);
 		L.push('');
 	};
-	L.push(`Material payloads (objectParameters materials): ${c.materialPayloads}`, '');
+	L.push(`Material payloads (objectparams materials): ${c.materialPayloads}`, '');
 	typeTable('Object types (content)', c.objectTypes);
 	typeTable('Material types (content)', c.materialTypes);
 	typeTable('Geometry types (content)', c.geometryTypes);
@@ -448,8 +448,8 @@ function markdown(r) {
 	for (const [k, v] of Object.entries(c.userData)) L.push(`| ${k} | ${v.count} | ${v.shapes.join(' / ').slice(0, 300)} | ${v.maxBytes} |`);
 	const s = r.source.core;
 	L.push('', '## Source (core src/)', '');
-	L.push('- objectParameters sent: ' + Object.keys(s.parameters).join(', '));
-	L.push('- objectParameters applied: ' + Object.keys(s.appliedParameters).join(', '));
+	L.push('- objectparams sent: ' + Object.keys(s.parameters).join(', '));
+	L.push('- objectparams applied: ' + Object.keys(s.appliedParameters).join(', '));
 	L.push('- object classes constructed: ' + Object.keys(s.objects).join(', '));
 	L.push('- material classes constructed: ' + Object.keys(s.materials).join(', '));
 	L.push('- geometry classes constructed: ' + Object.keys(s.geometries).join(', '));
@@ -460,7 +460,7 @@ function markdown(r) {
 	if (r.source.modules) {
 		const m = r.source.modules;
 		L.push('', '## Source (modules repo)', '');
-		L.push('- objectParameters sent: ' + Object.keys(m.parameters).join(', '));
+		L.push('- objectparams sent: ' + Object.keys(m.parameters).join(', '));
 		L.push('- object classes: ' + Object.keys(m.objects).join(', '));
 		L.push('- material classes: ' + Object.keys(m.materials).join(', '));
 		L.push('- geometry classes: ' + Object.keys(m.geometries).join(', '));

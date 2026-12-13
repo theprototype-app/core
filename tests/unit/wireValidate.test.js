@@ -166,9 +166,9 @@ describe('37: camera presence extras', () => {
 	});
 });
 
-describe('57 M1: objectParameters clipRefs', () => {
+describe('57 M1: objectparams clipRefs', () => {
 	const uuid = '2bfe3770-7caa-4037-87ee-ca9c557993a7';
-	const ok = (/** @type {any} */ clipRefs) => validateWireMessage({ type: 'objectParameters', parameter: 'clipRefs', uuid, clipRefs });
+	const ok = (/** @type {any} */ clipRefs) => validateWireMessage({ type: 'objectparams', parameter: 'clipRefs', uuid, clipRefs });
 	it('accepts a short array of {hash, name} (empty = all removed)', () => {
 		expect(ok([{ hash: 'ab'.repeat(32), name: 'Walk' }])).toBe(true);
 		expect(ok([])).toBe(true);
@@ -179,7 +179,7 @@ describe('57 M1: objectParameters clipRefs', () => {
 		expect(ok([{ hash: 7, name: 'Walk' }])).toBe(false);
 		expect(ok([{ hash: 'ab', name: 'n'.repeat(201) }])).toBe(false);
 		expect(ok(Array.from({ length: 65 }, () => ({ hash: 'ab', name: 'x' })))).toBe(false);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'clipRefs', uuid: '', clipRefs: [] })).toBe(false);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'clipRefs', uuid: '', clipRefs: [] })).toBe(false);
 	});
 });
 
@@ -267,7 +267,7 @@ describe('mesh revision fields: meshgeo rev / on / edges, meshnewer, object revs
 	});
 
 	it('subdiv parameter: null (off) or levels 0..3 with an optional uv mode', () => {
-		const sub = (/** @type {any} */ subdiv, id = uuid) => check({ type: 'objectParameters', parameter: 'subdiv', uuid: id, subdiv });
+		const sub = (/** @type {any} */ subdiv, id = uuid) => check({ type: 'objectparams', parameter: 'subdiv', uuid: id, subdiv });
 		for (const good of [null, { levels: 0 }, { levels: 1 }, { levels: 3, uv: 'linear' }, { levels: 2, uv: 'smooth' }]) expect(sub(good), JSON.stringify(good)).toBe(true);
 		for (const bad of [undefined, 3, 'x', [], [2], {}, { levels: 4 }, { levels: -1 }, { levels: 1.5 }, { levels: '2' }, { levels: NaN }, { levels: 2, uv: 'sharp' }, { levels: 2, uv: 1 }, { levels: 2, uv: null }]) expect(sub(bad), JSON.stringify(bad)).toBe(false);
 		expect(sub({ levels: 2 }, '')).toBe(false);

@@ -8,7 +8,7 @@
 // row in peerScenes' list), never saved into a scene and never undone.
 //
 // APPLYING ONE IS NOT A NEW MESSAGE. A preset becomes an ordinary material replace through
-// UV4's `objectParameters / materials` payload — the slot list as three's own material JSON,
+// UV4's `objectparams / materials` payload — the slot list as three's own material JSON,
 // textures riding as data-URLs — so the receiver, undo (the `material` history kind's
 // 'materials' param), a late joiner (the object sync carries the material) and an older peer
 // all already understand it. ONE undo entry per object, ONE message per object (plus the D2
@@ -269,7 +269,7 @@ export function replaceMaterials(uuid, build) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		const message = { type: 'objectParameters', parameter: 'materials', uuid, payload: after };
+		const message = { type: 'objectparams', parameter: 'materials', uuid, payload: after };
 		peer.send(message);
 		for (const other of fanTargets(uuid)) peer.send({ ...message, uuid: other });
 	}

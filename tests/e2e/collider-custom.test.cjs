@@ -106,8 +106,8 @@ h.run(async () => {
 	h.check(done.pieces === 2 && done.verts > 0 && done.verts % 3 === 0, `stored 2 pieces (${done.verts} floats)`);
 	h.check(done.specKind === 'custom' && done.specPieces === 2, 'spec reads the compound back');
 	h.check(
-		done.sent.some((m) => m.type === 'objectParameters' && m.parameter === 'physics'),
-		`Done replicates via objectParameters (${JSON.stringify(done.sent)})`
+		done.sent.some((m) => m.type === 'objectparams' && m.parameter === 'physics'),
+		`Done replicates via objectparams (${JSON.stringify(done.sent)})`
 	);
 	h.check(done.proxyGone, 'proxy disposed on Done');
 

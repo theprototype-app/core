@@ -281,7 +281,7 @@ describe('set_material', () => {
 		expect(a.material.roughness).toBe(0.25);
 		expect(a.material.metalness).toBe(1); // clamped
 		expect(b.material.emissive.getHexString()).toBe('ffa500');
-		expect(sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'materialParam').length).toBe(6);
+		expect(sent.filter((m) => m.type === 'objectparams' && m.parameter === 'materialParam').length).toBe(6);
 		expect(stack().length).toBe(1);
 		history.undo();
 		expect(a.material.roughness).not.toBe(0.25);

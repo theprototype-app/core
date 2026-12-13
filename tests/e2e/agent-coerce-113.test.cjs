@@ -70,6 +70,15 @@ h.run(async () => {
 		const none = (await ask('list_scene', {})).objects?.some((o) => o.name === 'Px113');
 		h.check(!none, '3. … and nothing was made');
 
+		console.log('\n=== 3b. a list written as JSON text (2.0 arg-coerce) ===');
+		const asText = await ask('create_objects', { objects: JSON.stringify([{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'JsonText113', position: '[5, 0.5, 5]' }]) });
+		const textUuid = asText.created?.[0]?.uuid;
+		h.check(!!textUuid, '3b. objects as JSON text (a position as text inside it) makes the box: ' + short(asText.created ?? asText));
+		const textRow = (await ask('list_scene', { name: 'JsonText113' })).objects?.[0];
+		h.check(!!textRow && near(textRow.position?.[0], 5) && near(textRow.position?.[2], 5), '3b. … where the text said: ' + short(textRow?.position));
+		const cut = await raw('create_objects', { objects: '[{"kind":"primitive","primitive":"Box","name":"Cut113"' });
+		h.check(cut.isError === true && !(await ask('list_scene', { name: 'Cut113' })).objects?.length, '3b. text that is not JSON is an error and makes nothing: ' + short(json(cut)));
+
 		console.log('\n=== 4. wait_for_edit {path} on the CLI ===');
 		const wf = await raw('wait_for_edit', { path: 'Notes/agent-chat.md' });
 		h.check(wf.isError === true && /person's own tab/.test(json(wf).error ?? ''), '4. the CLI says a Library file is watched in the person\'s tab: ' + short(json(wf)));

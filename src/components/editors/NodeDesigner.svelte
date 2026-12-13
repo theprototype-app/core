@@ -1,24 +1,49 @@
 <script>
 	import { nodeDesignerOpen } from '../../stores/flowStore';
-	import { saveNodeDef, deleteNodeDef } from '$lib/customNodes';
+	import { get } from 'svelte/store';
+	import { findNodeAnyGraph } from '../../stores/flowStore';
+	import { setNodeData } from '$lib/nodesHandler';
+	import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import CodeEditor from './CodeEditor.svelte';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 
-	// Modal for creating/editing a custom node definition. Saving replicates
-	// the def to every peer; existing instances re-render and re-run live.
+	// NODE-06: the form of ONE custom node. A custom node is a code node whose node({...}) module
+	// keeps its `controls`; Save writes that module back to the node (an ordinary replicated node
+	// edit, one undo step). Opened with { nodeId } to edit, or { create: (name, code) => void } for a new one.
 
 	let name = '';
 	let params = [];
 	let code = '';
 	let editingId = null;
+	// the module was rewritten by hand: its form is gone, the code editor is its editor
+	let byHand = false;
+	// the code editor is keyed on this, so a form that arrives late (the lazy chunk) shows
+	let ready = 0;
 
 	// (re)seed the form whenever the modal opens with a different def
 	let seededFor = null;
 	$: if ($nodeDesignerOpen && $nodeDesignerOpen !== seededFor) {
 		seededFor = $nodeDesignerOpen;
 		const def = $nodeDesignerOpen;
-		if (def === 'new') {
+		byHand = false;
+		if (def.nodeId) {
+			editingId = def.nodeId;
+			const node = findNodeAnyGraph((n) => n.id === def.nodeId)?.node;
+			const text = node?.data?.code ?? '';
+			name = node?.data?.label ?? 'My node';
+			params = [];
+			code = '';
+			ensureCodeNodes().then((m) => {
+				if (seededFor !== def) return;
+				const parts = m.customModuleParts(text);
+				if (!parts) return void (byHand = true);
+				name = node?.data?.label || parts.name;
+				params = parts.params.map((p) => ({ ...p, options: p.options ? [...p.options] : undefined }));
+				code = parts.code;
+				ready += 1;
+			});
+		} else if (!def.id) {
 			editingId = null;
 			name = 'My node';
 			params = [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }];
@@ -43,10 +68,11 @@
 		params = params.filter((_, i) => i !== index);
 	}
 
-	function save() {
-		if (!name.trim()) return;
-		saveNodeDef({
-			id: editingId ?? crypto.randomUUID(),
+	async function save() {
+		if (!name.trim() || byHand) return;
+		const target = $nodeDesignerOpen;
+		const m = await ensureCodeNodes();
+		const text = m.customModuleText({
 			name: name.trim(),
 			params: params
 				.filter((p) => p.key.trim())
@@ -57,16 +83,13 @@
 				),
 			code: code
 		});
-		nodeDesignerOpen.set(null);
-	}
-
-	function remove() {
-		if (editingId) deleteNodeDef(editingId);
+		if (target?.nodeId) setNodeData(target.nodeId, { code: text, label: name.trim() });
+		else target?.create?.(name.trim(), text);
 		nodeDesignerOpen.set(null);
 	}
 </script>
 
-<ModalDialog open={!!$nodeDesignerOpen} modal width="md" title={editingId ? 'Edit node definition' : 'New custom node'} oncancel={() => nodeDesignerOpen.set(null)}>
+<ModalDialog open={!!$nodeDesignerOpen} modal width="md" title={editingId ? 'Edit custom node' : 'New custom node'} oncancel={() => nodeDesignerOpen.set(null)}>
 	<div class="flex h-[70vh] flex-col gap-2 text-text">
 		<label class="flex items-center gap-2 text-sm">
 			Name
@@ -107,16 +130,14 @@
 
 		<span class="text-sm">Code (object, base, data, time; controls arrive in data)</span>
 		<div class="min-h-0 flex-1">
-			<CodeEditor value={code} onChange={(c) => (code = c)} />
+			{#key ready}
+				<CodeEditor value={code} onChange={(c) => (code = c)} />
+			{/key}
 		</div>
 
-		<div class="flex justify-between">
-			{#if editingId}
-				<button class="rounded-sm bg-danger px-3 py-1 text-on-danger" on:click={remove}>Delete definition</button>
-			{:else}
-				<span></span>
-			{/if}
-			<button class="rounded-sm bg-accent-fill px-3 py-1 text-on-accent hover:brightness-110" on:click={save}>Save for everyone</button>
+		<div class="flex items-center justify-between gap-2">
+			<span class="designer-note text-xs text-ink-warn">{byHand ? 'This node was rewritten in the code editor. Edit it there.' : ''}</span>
+			<button class="designer-save rounded-sm bg-accent-fill px-3 py-1 text-on-accent hover:brightness-110 disabled:opacity-50" disabled={byHand} on:click={save}>Save</button>
 		</div>
 	</div>
 </ModalDialog>

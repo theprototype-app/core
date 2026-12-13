@@ -52,7 +52,6 @@
 	import CodeRefNode from './nodes/CodeRefNode.svelte'; // 36 (G1)
 	import MapRangeNode from './nodes/MapRangeNode.svelte';
 	import SelectNode from './nodes/SelectNode.svelte';
-	import CustomNode from './nodes/CustomNode.svelte';
 	import PathPatrolNode from './nodes/PathPatrolNode.svelte';
 	import PathEventNode from './nodes/PathEventNode.svelte'; // 78 F4
 	import SoundNode from './nodes/SoundNode.svelte';
@@ -106,7 +105,7 @@
 	import { resolveTargets, selectorCoreVersion } from '$lib/selectorPick.js'; // 102b-flows
 	import { serializeNode, serializeEdge, deleteFlowNodes, deleteFlowEdges, setNodeData } from '$lib/nodesHandler';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
-	import { defDefaults } from '$lib/customNodes';
+	import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js';
 	import { findNodeSpec, nodeCatalog } from '$lib/nodeCatalog';
 	import { STARTER_RECIPES, insertStarterRecipe } from '$lib/starterRecipes.js'; // 78 F27
 	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual (not in the editor boot)
@@ -266,7 +265,6 @@
 	const CORE_NODE_TYPES: any = {
 		...Object.fromEntries(Object.entries(coreCardKeys()).map(([type, key]) => [type, CARDS[key as CardKey]])),
 		// not palette nodes: user-designed custom nodes and a group's boundary card
-		customnode: CustomNode,
 		// 34 R2 (T3): every generated kit node renders from its spec params (the card a node
 		// in nodeCatalog but NOT here would get is UnknownNode)
 		...Object.fromEntries(kitNodeTypes().map((type) => [type, AnimationNode])),
@@ -861,13 +859,19 @@
 		if (type === 'dialogue') void import('$lib/dialogue/hint.js').then((h) => h.dialogueHintOnce({ show: showToastById }));
 	}
 
+	// NODE-06: a custom node is its own code node; a palette entry (a module's registerNodeDefs)
+	// is a template, written out as the node({...}) text the node then owns
+	function addCustomNode(def: any, position: { x: number; y: number }) {
+		ensureCodeNodes().then((m) => addNode('script', def.name, position, { code: m.customModuleText(def) }));
+	}
+
 	// Touch has no HTML5 drag-and-drop, so a palette TAP adds the node at the flow
 	// pane's centre (the node can then be dragged on the canvas, which touch supports).
 	function addNodeAtCenter(type: string) {
 		const position = screenToFlowPosition(paneCentre());
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -879,7 +883,7 @@
 		const position = screenToFlowPosition({ x: clientX, y: clientY });
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -910,7 +914,7 @@
 		// custom node defs are dragged as 'customnode:<defId>'
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -1971,9 +1975,9 @@
 				children: [
 					...$customNodeDefs.map((def) => ({
 						label: def.name,
-						action: () => addNode('customnode', def.name, flowPos, defDefaults(def))
+						action: () => addCustomNode(def, flowPos)
 					})),
-					{ label: 'New custom node…', action: () => nodeDesignerOpen.set('new') }
+					{ label: 'New custom node…', action: () => nodeDesignerOpen.set({ create: (name: string, code: string) => addNode('script', name, flowPos, { code }) }) }
 				]
 			}
 		];

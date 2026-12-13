@@ -3,7 +3,8 @@
 	import { Position, type NodeProps } from '@xyflow/svelte';
 	import Socket from './Socket.svelte';
 	import NodeWrapper from './NodeWrapper.svelte';
-	import { scriptEditorOpen, scriptErrors, scriptFileErrors, flowValues } from '../../../stores/flowStore';
+	import { scriptEditorOpen, scriptErrors, scriptFileErrors, flowValues, flowEdges, nodeDesignerOpen } from '../../../stores/flowStore';
+	import { setNodeData } from '$lib/nodesHandler';
 	import { scriptInputs, scriptOutputs, codeNode } from '$lib/scriptIO';
 	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
 
@@ -26,6 +27,23 @@
 	$: resolved = codeNode(libraryRev >= 0 ? data : data);
 	$: refused = resolved && !resolved.ok && !resolved.pending ? resolved.reason : '';
 	$: live = ($flowValues[id] as any)?.__handles ?? null;
+
+	// NODE-06: a custom node is a code node whose module keeps `controls` (the Node designer's form):
+	// a range control that is a socket holds its value at data[key], any other one in data.params
+	$: controls = ((resolved as any)?.controls ?? null) as any[] | null;
+	$: isSocket = (key: string) => !!inputs?.some((s: any) => s.name === key);
+	$: controlValue = (c: any) => (isSocket(c.key) ? data[c.key] : data.params?.[c.key]) ?? (c.kind === 'select' ? c.options?.[0] : c.min ?? 0);
+	function setControl(c: any, v: any) {
+		setNodeData(id, isSocket(c.key) ? { [c.key]: v } : { params: { ...(data.params ?? {}), [c.key]: v } });
+	}
+	// a wired control shows the value on that wire (a handle-map source is read through the wire's own handle)
+	$: wiredLive = (key: string, edges: any[], values: Record<string, any>) => {
+		const e = edges.find((x) => x.target === id && x.targetHandle === key);
+		if (!e) return undefined;
+		const v = values[e.source];
+		if (v && typeof v === 'object' && v.__handles && (e.sourceHandle || '__default' in v)) return (e.sourceHandle ? v.__handles[e.sourceHandle] : v.__default) ?? null;
+		return v ?? null;
+	};
 
 	function fmt(v: any) {
 		if (v === undefined || v === null) return '–';
@@ -66,6 +84,26 @@
 				<Socket kind="source" nodeType="script" id={socket.name} position={Position.Right} forceType={socket.type} style="top: 50%;" />
 			</div>
 		{/each}
+		{#each controls ?? [] as c (c.key)}
+			{@const wire = wiredLive(c.key, $flowEdges as any[], $flowValues)}
+			<label class="script-control flex flex-col text-[10px]" data-control={c.key}>
+				<span class="flex justify-between">
+					<span>{c.key}</span>
+					{#if c.kind === 'range' && wire === undefined}<span>{controlValue(c)}</span>{/if}
+				</span>
+				{#if c.kind === 'range' && wire !== undefined}
+					<span class="wired-value rounded-sm bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-accent-text" title="Driven by the wired input">◈ {fmt(wire)}</span>
+				{:else if c.kind === 'range'}
+					<input class="nodrag nopan accent-accent" type="range" min={c.min} max={c.max} step={c.step} value={controlValue(c)} on:input={(e) => setControl(c, +e.currentTarget.value)} />
+				{:else}
+					<select class="nodrag nopan" value={controlValue(c)} on:change={(e) => setControl(c, e.currentTarget.value)}>
+						{#each c.options ?? [] as option}
+							<option value={option}>{option}</option>
+						{/each}
+					</select>
+				{/if}
+			</label>
+		{/each}
 		{#if data.use}
 			<span class="script-use max-w-[180px] truncate font-mono text-[10px] text-text-muted" title="Library node {data.use}">{data.use}</span>
 		{:else}
@@ -81,6 +119,11 @@
 			>
 				Edit code
 			</button>
+			{#if controls}
+				<button class="script-designer nodrag nopan rounded-sm bg-surface-active px-2 py-0.5 text-[10px] text-text hover:bg-border-strong" on:click={() => nodeDesignerOpen.set({ nodeId: id })}>
+					Edit controls
+				</button>
+			{/if}
 		{/if}
 		{#if refused && refused !== error}
 			<span class="script-refused max-w-[180px] wrap-break-word text-[10px] text-ink-bad" title={refused}><Icon name="triangle-alert" size={16} class="inline-block shrink-0 align-[-2px]" /> {refused}</span>

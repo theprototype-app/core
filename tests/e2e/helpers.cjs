@@ -1039,7 +1039,8 @@ async function answerRestore(peer, choice = 'dismiss', timeout = 10000) {
 						get.onsuccess = () => {
 							const v = get.result;
 							db.close();
-							resolve(!!v && (!!v.scene || !!v.nodes?.length));
+							// the app's own rule (autosave.js checkRestore): 2.0 writes `graphs` only; an older snapshot holds top-level `nodes`
+							resolve(!!v && (!!v.scene || !!v.nodes?.length || Object.values(v.graphs ?? {}).some((g) => g?.nodes?.length)));
 						};
 						get.onerror = () => (db.close(), resolve(false));
 					};

@@ -15,13 +15,19 @@ import { execFileSync } from 'node:child_process';
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (/** @type {string[]} */ ...a) => execFileSync('tmux', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-export const SESSION = (process.env.TP_EVAL_SESSION || '').trim();
+// TP_EVAL_INVITE = an invite link of the session (`…#<host>&invite=<token>`): the page joins with it and the host
+// is not asked. It names the session too, so TP_EVAL_SESSION is not needed beside it.
+const INVITE_HASH = ((process.env.TP_EVAL_INVITE || '').trim().split('#')[1] || '').trim();
+const INVITE_TOKEN = (/(?:^|&)invite=([^&~]*)/i.exec(INVITE_HASH) || [])[1] || '';
+export const SESSION = ((process.env.TP_EVAL_SESSION || '').trim() || (INVITE_TOKEN ? INVITE_HASH.split(/[&~]/)[0] : '')).toLowerCase();
 delete process.env.TP_EVAL_SESSION; // not inherited by a browser or an agent window
-/** addresses that may not reach a file or a log: the session, and each joined page's own */
-const secrets = new Set(SESSION ? [SESSION] : []);
+delete process.env.TP_EVAL_INVITE;
+/** addresses that may not reach a file or a log: the session, its invite, and each joined page's own */
+const secrets = new Set([INVITE_HASH, INVITE_TOKEN, SESSION].filter(Boolean));
+const escapeRe = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const scrub = (/** @type {any} */ text) => {
 	let t = String(text);
-	for (const id of secrets) t = t.split(id).join('<peer>');
+	for (const id of secrets) t = t.replace(new RegExp(escapeRe(id), 'gi'), '<peer>');
 	return t;
 };
 
@@ -242,7 +248,11 @@ export async function runWindow(o) {
 }
 
 const LINK = (/** @type {string} */ id) =>
-	new Promise((r) => /** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ p) => r(!!p?.connections?.[id]?.open))());
+	new Promise((r) =>
+		/** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ p) =>
+			r(Object.entries(p?.connections ?? {}).some(([k, c]) => k.toLowerCase() === id && /** @type {any} */ (c)?.open))
+		)()
+	);
 
 /** is the page linked to the session? @param {any} page */
 export const linked = (page) => page.evaluate(LINK, SESSION).catch(() => false);
@@ -253,7 +263,7 @@ export const linked = (page) => page.evaluate(LINK, SESSION).catch(() => false);
  * @param {any} page @param {number} [waitS]
  */
 export async function join(page, waitS = 600) {
-	if (!SESSION) throw new Error('TP_EVAL_SESSION is not set (environment only)');
+	if (!SESSION) throw new Error('TP_EVAL_SESSION or TP_EVAL_INVITE is not set (environment only)');
 	const own = await page
 		.waitForFunction(
 			() => {
@@ -267,6 +277,16 @@ export async function join(page, waitS = 600) {
 		.then((/** @type {any} */ r) => r.jsonValue());
 	secrets.add(own);
 	if (await linked(page)) return;
+	if (INVITE_TOKEN) {
+		// the link, as a person pastes it into the address bar: the app takes the token out of the URL at once
+		await page.evaluate((h) => void (location.hash = h), INVITE_HASH);
+		console.log('JOIN-INVITE: dialled with the invite link');
+		for (const end = Date.now() + 120000; Date.now() < end && !(await linked(page)); ) await sleep(1000);
+		if (!(await linked(page))) throw new Error('the invite did not let the page in within 120 s (used up, expired or revoked?)');
+		console.log('JOINED');
+		await sleep(6000);
+		return;
+	}
 	const field = page.locator('input[placeholder="Enter peer ID to connect"]');
 	for (const end = Date.now() + 30000; Date.now() < end && !(await field.isVisible().catch(() => false)); await sleep(250))
 		for (const sel of ['#connect-squeeze-dot', '#connect-join'])

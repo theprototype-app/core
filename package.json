@@ -13,6 +13,7 @@
 		"build": "vite build",
 		"postbuild": "node scripts/csp-headers.cjs && node scripts/export-manifest.cjs && node scripts/check-browser-floor.cjs && node scripts/check-prerender-toasts.cjs",
 		"check:export": "node scripts/check-export.cjs",
+		"catalog": "node scripts/agent-tool-catalog.cjs",
 		"catalog:agent": "node scripts/agent-tool-catalog.cjs",
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

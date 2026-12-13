@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Roadmap 86 T4 (+ 56 C19) — THE ONE TOOL-CATALOG GENERATOR. Loads the app's own modules through Vite's SSR
-// loader (no browser, ~10 s), builds an agent page's `tpAgent.tools()` exactly as the page does (physics forced
-// on, the behaviour host registered, no mesh provider), maps it with tools/agent/src/catalog.js and writes
-// tools/agent/catalog.json, and fails when a connector tab's tools and the catalog disagree. Consumers: the Claude connector's Worker (cloud worker-mcp, `npm run catalog:mcp
-// -- --from-core <this checkout>`) and `serve --static-tools`. Never edit the JSON by hand.
+// THE ONE TOOL-CATALOG GENERATOR (roadmap 86 T4, 56 C19; 2.0 D0). Reads the tool catalog, plain data in
+// src/lib/agent/catalog/, in plain Node (no Vite, no browser), maps it with tools/agent/src/catalog.js and writes
+// tools/agent/catalog.json. Consumers: the Claude connector's Worker (cloud worker-mcp, `npm run catalog:mcp
+// -- --from-core <this checkout>`) and `serve --static-tools`. Never edit the JSON by hand: edit the catalog folder.
 //
-//   npm run catalog:agent            write tools/agent/catalog.json
-//   npm run catalog:agent -- --check exit 1 when the committed file differs from the source (CI), or when a
+//   npm run catalog                  write tools/agent/catalog.json
+//   npm run catalog -- --check       exit 1 when the committed file differs from the catalog, or when a
 //                                    guidance line lives only in the instructions (86-fix B4)
-//   npm run catalog:agent -- --stdout print instead of writing
+//   npm run catalog -- --check --app (CI) also load the app's own pages through Vite (~10 s) and fail when an agent
+//                                    page or a connector tab answers anything the catalog does not hold word for word
+//   npm run catalog -- --stdout      print instead of writing
+//   (npm run catalog:agent is the same script, the name it had before 2.0)
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -16,8 +18,37 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'tools', 'agent', 'catalog.json');
 
-/** tpAgent.tools() of an agent page, from the app's own modules @returns {Promise<any[]>} */
+/** file URL import of one of the app's plain modules @param {string} rel */
+const load = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
+
+/**
+ * What an agent page and a connector tab answer, from the catalog alone (plain Node, no Vite). That the running app
+ * answers the same list is held by tests/unit/toolCatalog.test.js, which loads the real pages.
+ */
 async function hostTools() {
+	const cat = await load('src/lib/agent/catalog/index.js');
+	const { listedTools } = await load('src/lib/agent/toolListing.js');
+	const protocol = await load('src/lib/connector/protocol.js');
+	const tools = cat.aiTools(cat.TOOL_ORDER);
+	// a tool listed only when the page has something (generate_mesh needs a provider) keeps its full text in the list
+	const conditional = cat.TOOL_ORDER.filter((/** @type {string} */ n) => cat.toolEntry(n).when === 'mesh provider');
+	return {
+		tools,
+		listedTools: [...listedTools(tools.filter((/** @type {any} */ t) => !conditional.includes(t.function.name))), ...conditional.map(cat.aiTool)],
+		own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
+		excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS],
+		families: JSON.parse(JSON.stringify(cat.FAMILY_ACTIONS)),
+		batch: { ...cat.FAMILY_BATCH },
+		audience: { ...cat.TOOL_AUDIENCE },
+		permission: JSON.parse(JSON.stringify(cat.TOOL_PERMISSION))
+	};
+}
+
+/**
+ * --app: the same facts from the RUNNING pages (an agent page and a connector tab, loaded through Vite's SSR loader,
+ * no browser, ~10 s). The check holds them to the catalog, so the list made from plain data is the list the app answers.
+ */
+async function appTools() {
 	// a fresh checkout (CI) has no .svelte-kit yet, and vite.config's tsconfig extends it
 	require('node:child_process').execFileSync(process.execPath, [path.join(ROOT, 'node_modules', '@sveltejs', 'kit', 'svelte-kit.js'), 'sync'], { cwd: ROOT, stdio: 'ignore' });
 	const { createServer } = await import('vite');
@@ -73,11 +104,24 @@ async function main() {
 	const { buildCatalog, guidanceGaps, connectorToolGaps } = await import(pathToFileURL(path.join(ROOT, 'tools', 'agent', 'src', 'catalog.js')).href);
 	const host = await hostTools();
 	const catalog = buildCatalog(host.tools, { listedTools: host.listedTools, connectorExcluded: host.excluded, families: host.families, batch: host.batch, audience: host.audience, permission: host.permission });
-	// mcp-fix: every tool the connector's tab answers is listed or left out on purpose
-	const toolGaps = connectorToolGaps({ tabTools: host.tabTools, own: host.own, conditional: host.conditional, catalogTools: catalog.tools.map((/** @type {any} */ t) => t.name), excluded: host.excluded });
-	if (toolGaps.length) {
-		console.error('the connector tab and the catalog disagree:\n  ' + toolGaps.join('\n  '));
-		return 1;
+	if (process.argv.includes('--app')) {
+		const app = await appTools();
+		const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
+		const names = (/** @type {any[]} */ l) => l.map((t) => t.function.name);
+		/** @type {string[]} */ const off = [];
+		for (const k of ['tools', 'listedTools']) {
+			const mine = new Map(host[k].map((/** @type {any} */ t) => [t.function.name, t]));
+			if (!same(names(app[k]), names(host[k]))) off.push(k + ': the app lists ' + names(app[k]).filter((n) => !mine.has(n)).join(', ') + ' / the catalog order lists ' + names(host[k]).filter((n) => !names(app[k]).includes(n)).join(', ') + ' (or the order differs: src/lib/agent/catalog/order.js)');
+			for (const t of app[k]) if (mine.has(t.function.name) && !same(t, mine.get(t.function.name))) off.push(k + ': ' + t.function.name + ' differs between the app and the catalog');
+		}
+		for (const k of ['own', 'excluded', 'families', 'batch', 'audience', 'permission']) if (!same(app[k], host[k])) off.push(k + ' differs between the app and the catalog');
+		// mcp-fix: every tool the connector's tab answers is listed or left out on purpose
+		off.push(...connectorToolGaps({ tabTools: app.tabTools, own: app.own, conditional: app.conditional, catalogTools: catalog.tools.map((/** @type {any} */ t) => t.name), excluded: app.excluded }));
+		if (off.length) {
+			console.error('the app and the tool catalog (src/lib/agent/catalog) disagree:\n  ' + off.join('\n  '));
+			return 1;
+		}
+		console.log('the app\'s pages answer the catalog (' + app.tools.length + ' tools, ' + app.tabTools.length + ' in a connector tab)');
 	}
 	// 86-fix B4: claude.ai drops server instructions — a line only the instructions carry never reaches it
 	const gaps = guidanceGaps(catalog);

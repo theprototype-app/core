@@ -58,6 +58,7 @@ h.run(async () => {
 			const handlers = {};
 			const conn = { peer: 'loadchk1', open: true, on: (ev, fn) => (handlers[ev] = fn), send() {} };
 			pc.wireData(conn);
+			handlers.data({ type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc'] }); // protocol 2: a link is held until it has said its protocol
 			const program = (tag) =>
 				new T.ShaderMaterial({
 					vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',

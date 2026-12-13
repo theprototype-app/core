@@ -6,6 +6,8 @@
 // receiver refused the message (`invalid:nodes`): the peer got an EMPTY flow from `graphcreate`
 // and only the 10 s nodesync drift pull filled it in, or never if no one else held it.
 //
+// 2.0 (protocol 2): the rule now wants the `graphs` map and the top-level arrays are gone from every sender.
+//
 // The checks read B inside 4 s of the action, well before a nodesync pull (10 s period), and
 // count B's `invalid:nodes` wire errors, so a heal by the pull cannot pass them.
 // OLD_APP_URL (optional) serves B from an older build (e.g. v1.93.0, nested slots on the Mac): the fixed
@@ -69,7 +71,7 @@ h.run(async () => {
 	h.check(aCopy && aCopy.nodes.length === 2 && aCopy.edges.length === 1, 'premise: A\'s clone holds a copy of the flow (2 nodes, 1 edge)', JSON.stringify(aCopy));
 	sent.push(...(await A.page.evaluate(() => window.__nodesSent.splice(0))));
 	h.check(sent.some((s) => s.graphs.includes(clone.uuid)), 'premise: A sent a `nodes` message for the copied flow', JSON.stringify(sent));
-	h.check(sent.filter((s) => s.graphs.includes(clone.uuid)).every((s) => s.top), 'the copy\'s `nodes` message carries top-level nodes and edges arrays', JSON.stringify(sent));
+	h.check(sent.filter((s) => s.graphs.includes(clone.uuid)).every((s) => !s.top), 'the copy\'s `nodes` message is the graphs map alone (protocol 2: no top-level nodes / edges)', JSON.stringify(sent));
 	await B.page.waitForTimeout(3000);
 	const bCopy = await graphOn(B.page, clone.uuid);
 	h.check(bCopy && bCopy.nodes.length === 2 && bCopy.edges.length === 1, 'B has the copied flow inside 3 s (2 nodes, 1 edge, before any nodesync pull)', JSON.stringify(bCopy));
@@ -85,7 +87,7 @@ h.run(async () => {
 	h.check(aBack && aBack.nodes.length === 2, 'premise: undo brought the flow back on A', JSON.stringify(aBack));
 	sent.length = 0;
 	sent.push(...(await A.page.evaluate(() => window.__nodesSent.splice(0))));
-	h.check(sent.filter((s) => s.graphs.includes(clone.uuid)).length > 0 && sent.filter((s) => s.graphs.includes(clone.uuid)).every((s) => s.top), 'the undo\'s `nodes` message carries top-level nodes and edges arrays', JSON.stringify(sent));
+	h.check(sent.filter((s) => s.graphs.includes(clone.uuid)).length > 0 && sent.filter((s) => s.graphs.includes(clone.uuid)).every((s) => !s.top), 'the undo\'s `nodes` message is the graphs map alone (protocol 2: no top-level nodes / edges)', JSON.stringify(sent));
 	await B.page.waitForTimeout(3000);
 	const bBack = await graphOn(B.page, clone.uuid);
 	h.check(bBack && bBack.nodes.length === 2 && bBack.edges.length === 1, 'B has the restored flow inside 3 s of the undo (2 nodes, 1 edge)', JSON.stringify(bBack));

@@ -41,7 +41,8 @@ const lastDial = async (peer, id) => (await dials(peer)).filter((d) => d.id === 
 
 /** an incoming conn as peerjs hands it to the `connection` event */
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	// protocol 2: a dial that does not say proto 2 is a 1.x tab and is refused before any provider is asked
+	const fake = { peer: arg.peer, metadata: arg.metadata && { proto: 2, features: ['fc'], ...arg.metadata }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	pc.peer.emit('connection', fake);
 	return { closed: fake.closed, wired: Object.keys(fake.handlers) };`;

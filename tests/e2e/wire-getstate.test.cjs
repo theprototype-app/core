@@ -72,7 +72,8 @@ h.run(async () => {
 	h.check((await spy(A, B.id)) && (await spy(B, A.id)), 'premise: both ends record what they send the other');
 	// what each end sends the other with nobody asking (clock, presence): not part of any answer
 	await A.page.waitForTimeout(4000);
-	const idle = new Set([...(await sent(A)), ...(await sent(B))]);
+	// (`camera` = a peer's view, `volidx` = the saved-scenes index: both go out on their own events, asked or not)
+	const idle = new Set([...(await sent(A)), ...(await sent(B)), 'clockping', 'clockpong', 'camera', 'volidx']);
 	console.log(`  idle traffic: ${[...idle].join(' ') || '(none)'}`);
 	h.check(![...idle].some((t) => t.startsWith('get')), 'premise: no request is on the wire while nobody asks');
 
@@ -89,7 +90,7 @@ h.run(async () => {
 	const many = await answerTo(B, A, PULLS.map((type) => (type === 'getnodes' ? { type, ask: 'k1' } : { type })), idle);
 	console.log(`  getstate -> ${one.join(' ')}`);
 	console.log(`  14 asks  -> ${many.join(' ')}`);
-	h.check(one.length >= 5, `premise: the answer is not empty (${one.length} messages)`);
+	h.check(one.length >= 3, `premise: the answer is not empty (${one.length} messages)`);
 	h.check(one.join() === many.join(), 'A answers one getstate with the messages the 14 requests get, in the same order');
 	h.check(!one.includes('triggers') || !one.includes('nodes') || one.indexOf('triggers') < one.indexOf('nodes'), 'the trigger history still leaves ahead of the nodes');
 

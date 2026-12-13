@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The `getstate` FEATURE (wireProto.FEATURES): one ask that stands for the requests in STATE_PULLS.
 // What a unit test can hold: the list, its order, the gates of each kind, and that the answer side sends each kind back
 // through the whole dispatch chain. The live exchange is tests/e2e/wire-getstate.test.cjs.

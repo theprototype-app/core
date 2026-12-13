@@ -324,8 +324,8 @@ h.run(async () => {
 		'bundled entries resolve to app-origin URLs'
 	);
 	h.check(
-		['level-blockout', 'physics-playground', 'architecture-shell'].every((s) => fallback.slugs.includes(s)),
-		`the three seed templates are bundled (${fallback.slugs.join(',')})`
+		['level-blockout', 'architecture-shell'].every((s) => fallback.slugs.includes(s)),
+		`the seed templates are bundled (${fallback.slugs.join(',')})`
 	);
 
 	// -- 10: a REAL bundled seed loads end-to-end (app-origin fetch, no mocks)

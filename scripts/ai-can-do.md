@@ -75,9 +75,9 @@ opens the Settings window, and it changes at most 10 a minute.
 | Thinking | `thinking_effort` | Controls | Settings ▸ AI ▸ Chat providers | default, off, low, medium, high | default |
 | Always show details line | `reply_details` | Controls | Settings ▸ AI | on, off | off |
 | Node editor mouse | `node_editor_mouse` | Controls | Settings ▸ Input | classic, select | classic |
-| Gizmo style | `gizmo_style` | Gizmo | Settings ▸ Scene ▸ Gizmo | all in one, touch puck, separate, box | all in one |
-| Handle size | `gizmo_size` | Gizmo | Settings ▸ Scene ▸ Gizmo | small, medium, large | medium |
-| Hold on gizmo centre opens | `gizmo_hold` | Gizmo | Settings ▸ Scene ▸ Gizmo | gizmo menu, object menu | gizmo menu |
+| Gizmo style | `gizmo_style` | Gizmo | Settings ▸ Controls ▸ Gizmo | all in one, touch puck, separate, box | all in one |
+| Handle size | `gizmo_size` | Gizmo | Settings ▸ Controls ▸ Gizmo | small, medium, large | medium |
+| Hold on gizmo centre opens | `gizmo_hold` | Gizmo | Settings ▸ Controls ▸ Gizmo | gizmo menu, object menu | gizmo menu |
 | Vertex dot size | `vertex_dot_size` | Gizmo | Settings ▸ Scene ▸ Colours | 0.2 to 3 | 1 |
 | Show triangulation | `triangulation_wire` | Gizmo | Settings ▸ Scene ▸ Colours | on, off | off |
 | Show viewport sidebar handles | `sidebar_handles` | Layout | Settings ▸ Interface | auto, on, off | auto |

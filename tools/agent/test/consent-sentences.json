@@ -31,10 +31,10 @@
 		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
 	],
 	"play.play": [
-		"The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+		"Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
 	],
 	"play.press": [
-		"The first time the person is asked (Always / This time / No): call again with the confirmId."
+		"Until Always the person is asked (Always / This time / No): call again with the confirmId."
 	],
 	"hud.select": [
 		"It rides show's panel answer (the same first-use question; asked: call again with the confirmId)."
@@ -43,7 +43,7 @@
 		"Asked: call again with the confirmId."
 	],
 	"history": [
-		"… person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId)."
+		"… person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); until Always the person is asked (needsConfirm, then call again with confirmId)."
 	],
 	"files": [
 		"delete moves it to the Explorer's Deleted bin (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back).",

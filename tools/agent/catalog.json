@@ -7203,7 +7203,7 @@
 		{
 			"name": "history",
 			"title": "Undo your last change",
-			"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. preview: true says what it would take back, changing nothing. redo brings your last undone call back (count). Before a big change, save a checkpoint ({action: \"checkpoint\", name: \"before the roof\"}); {action: \"restore\", name: \"before the roof\"} goes back to it (up to 10 names). Before a change of more than 3 objects send {action: \"plan\", plan} first: the person answers OK / Change / No in the tab; after OK, {action: \"undo\"} with no count takes back the whole turn. Removing more than 10 objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host), unless an OK'd plan lists them (plan.delete / plan.hide: uuids). list = this tab's undo steps in words (what, who, when, id), or with checkpoints: true your checkpoints. person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
+			"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. preview: true says what it would take back, changing nothing. redo brings your last undone call back (count). Before a big change, save a checkpoint ({action: \"checkpoint\", name: \"before the roof\"}); {action: \"restore\", name: \"before the roof\"} goes back to it (up to 10 names). Before a change of more than 3 objects send {action: \"plan\", plan} first: the person answers OK / Change / No in the tab; after OK, {action: \"undo\"} with no count takes back the whole turn. Removing more than 10 objects in all (delete, hide, scale 0, move far away; what is inside each counts), and clear_scene, ask the person first (on an agent page, the host), unless an OK'd plan lists them (plan.delete / plan.hide: uuids). list = this tab's undo steps in words (what, who, when, id), or with checkpoints: true your checkpoints. person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); until Always the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -10489,7 +10489,7 @@
 		{
 			"name": "play_mode",
 			"title": "Start or stop Play on the person's screen",
-			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
+			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -10535,7 +10535,7 @@
 		{
 			"name": "press_game",
 			"title": "Press a game button as a player",
-			"description": "Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.",
+			"description": "Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. Until Always the person is asked (Always / This time / No): call again with the confirmId.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12437,7 +12437,7 @@
 			}
 		},
 		"history": {
-			"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. … person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId). More: what_can_you_do {\"tool\": \"history\"}.\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
+			"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. … person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); until Always the person is asked (needsConfirm, then call again with confirmId). More: what_can_you_do {\"tool\": \"history\"}.\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -15972,7 +15972,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays. Until Always the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
 						},
 						"press": {
 							"properties": {
@@ -15988,7 +15988,7 @@
 								"confirmId": {},
 								"wait": {}
 							},
-							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
+							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. Until Always the person is asked (Always / This time / No): call again with the confirmId."
 						},
 						"wait": {
 							"type": "number"
@@ -16740,7 +16740,7 @@
 			{
 				"name": "history",
 				"title": "Undo your last change",
-				"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. … person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId). More: what_can_you_do {\"tool\": \"history\"}.\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
+				"description": "Undo that: {action: \"undo\"} takes back your own last tool call (count for several, newest first); only ever YOUR calls. If someone has since changed the same objects it refuses, lists them and changes nothing. … person: true with undo / redo presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); until Always the person is asked (needsConfirm, then call again with confirmId). More: what_can_you_do {\"tool\": \"history\"}.\nWhen the person says \"undo that\" or \"take that back\", call history {action: \"undo\"}; if it refuses, say who changed what.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

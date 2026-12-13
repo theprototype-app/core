@@ -1,10 +1,11 @@
-// 2.0-n3c step 4/5 (roadmap 2.0 N4a, formatMinor 3): what the scene file now carries — custom node
-// definitions, a per-node `v`, the Convert to code marker — through a REAL reload (autosave), a .tpscene load
+// 2.0-n3c step 4/5 (roadmap 2.0 N4a, formatMinor 3): what the scene file carries (a custom node, a per-node `v`,
+// the Convert to code marker) through a REAL reload (autosave), a .tpscene load
 // into a live room, the phone node sheet, and (OLD_APP_URL = the previous release, the compat pass) an older build
 // opening the newer file.
 //
-// The bug this reproduces first: customNodeDefs had no save path, so a scene reloaded alone kept its custom
-// node instances and lost what they run (no sockets, nothing evaluated).
+// 2.0 NODE-06 (20-convert): a custom node is a code node that holds its own module (a `controls` key); there is no
+// definition list in a save or on the wire. The rows that pinned `nodeDefs` now pin its absence and the node's own code.
+// The old shape (customnode + nodeDefs) is opened by convert-step part 7.
 //
 // §5 runs in the compat pass (desk.compat OLD_APP_URL = previous; claude:9 S3 on #814): the release before the tree
 // opens what this build saves. Before mac-skip-is-red-sweep-2 it pointed at v1.67.1 (N3C_OLD_URL, the release before
@@ -24,7 +25,6 @@ fs.mkdirSync(OUT, { recursive: true });
 const OLD = process.env.OLD_APP_URL || '';
 
 const DEF = {
-	id: 'wobble-def',
 	name: 'Wobble',
 	params: [
 		{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 },
@@ -38,7 +38,7 @@ const DOC = {
 			{ id: 'n1', type: 'number', position: { x: 0, y: 0 }, data: { type: 'number', label: 'n1', value: 3 } },
 			{ id: 'n2', type: 'number', position: { x: 0, y: 120 }, data: { type: 'number', label: 'n2', value: 4 } },
 			{ id: 'm', type: 'math', position: { x: 260, y: 0 }, data: { type: 'math', label: 'm', op: 'mul', a: 0, b: 0 } },
-			{ id: 'cn1', type: 'customnode', position: { x: 260, y: 200 }, data: { type: 'customnode', defId: DEF.id, speed: 1, size: 2 } }
+			{ id: 'cn1', type: 'script', position: { x: 260, y: 200 }, data: { type: 'script', label: 'Wobble', code: '', speed: 1, size: 2 } }
 		],
 		edges: [
 			{ id: 'e-n1-m.a', source: 'n1', target: 'm', targetHandle: 'a' },
@@ -54,11 +54,13 @@ const graph = (page) =>
 		window.__tp.test.v1.flowNodes.subscribe((v) => (ns = v))();
 		return ns.map((n) => ({ id: n.id, type: n.type, v: n.v, data: JSON.parse(JSON.stringify(n.data ?? {})) }));
 	});
-const defs = (page) =>
+const cn = (page) =>
 	page.evaluate(() => {
-		let d;
-		window.__tp.test.v1.customNodeDefs.subscribe((v) => (d = v))();
-		return d.map((x) => x.id);
+		let ns, es;
+		window.__tp.test.v1.flowNodes.subscribe((v) => (ns = v))();
+		window.__tp.test.v1.flowEdges.subscribe((v) => (es = v))();
+		const n = ns.find((x) => x.id === 'cn1');
+		return { type: n?.type ?? null, code: n?.data?.code ?? '', speed: n?.data?.speed, wired: es.some((e) => e.target === 'cn1' && e.targetHandle === 'speed') };
 	});
 const value = (page, id) =>
 	page.evaluate((id) => {
@@ -67,7 +69,7 @@ const value = (page, id) =>
 		const r = v[id];
 		return r && typeof r === 'object' && r.__handles ? r.__default : r;
 	}, id);
-const sockets = (page, id) => page.evaluate((id) => document.querySelectorAll(`.svelteFlow [data-id="${id}"] .svelte-flow__handle[data-handleid]`).length, id);
+const sockets = (page, id) => page.evaluate((id) => document.querySelectorAll(`.svelteFlow [data-id="${id}"] .script-in[data-socket]`).length, id);
 const card = (id) => `.svelteFlow .svelte-flow__node[data-id="${id}"]`;
 
 h.run(async () => {
@@ -77,23 +79,29 @@ h.run(async () => {
 
 	// --- 1. a scene with a custom node and a converted Math -------------------------------------
 	console.log('\n=== 1. author ===');
-	await p.evaluate(
-		([def, doc]) => {
+	const CODE = await p.evaluate(
+		async ([def, doc]) => {
 			const t = window.__tp.test.v1;
-			t.customNodes.saveNodeDef(def);
-			t.restoreGraphs(JSON.parse(JSON.stringify(doc)));
+			const { customModuleText } = await import('/src/lib/nodes/library/convertStep.js');
+			const d = JSON.parse(JSON.stringify(doc));
+			d.scene.nodes.find((n) => n.id === 'cn1').data.code = customModuleText(def);
+			t.restoreGraphs(d);
+			return d.scene.nodes.find((n) => n.id === 'cn1').data.code;
 		},
 		[DEF, DOC]
 	);
+	h.check(/controls:/.test(CODE) && CODE.includes('speed') && CODE.includes('size'), 'the custom node is a code node whose module names its controls');
 	await p.locator('p[title="Node editor (N)"]').click();
 	await p.waitForTimeout(1500);
-	await h.eventually(() => sockets(p, 'cn1'), (n) => n === 2, 'the custom node draws a socket per range param (its definition is here)');
+	await h.eventually(() => sockets(p, 'cn1'), (n) => n === 2, 'the custom node draws a socket per range control (read from its own code)');
 	const conv = await p.evaluate(() => window.__tp.test.v1.convertToCode.convertNode('m'));
 	h.check(conv?.ok === true, 'Math converts to code');
 	await h.eventually(() => value(p, 'm'), (v) => v === 12, 'the converted Math reads 12');
 	const payload = await p.evaluate(() => JSON.parse(JSON.stringify(window.__tp.test.v1.sessions.buildSessionPayload('minor3'))));
 	h.check(payload.formatMinor >= 3, `the file says formatMinor 3 or later (${payload.formatMinor})`);
-	h.check(Array.isArray(payload.nodeDefs) && payload.nodeDefs.length === 1 && payload.nodeDefs[0].id === DEF.id && payload.nodeDefs[0].code === DEF.code, 'the .tpscene carries nodeDefs (the definition, whole)');
+	h.check(payload.nodeDefs === undefined, 'the .tpscene carries no definition list');
+	const cnSaved = payload.graphs.scene.nodes.find((n) => n.id === 'cn1');
+	h.check(cnSaved?.type === 'script' && cnSaved.data.code === CODE && cnSaved.data.speed === 1 && cnSaved.data.size === 2, 'the custom node is saved as a code node with its module and its control values');
 	const mSaved = payload.graphs.scene.nodes.find((n) => n.id === 'm');
 	h.check(mSaved?.type === 'script' && mSaved.data.convertedFrom?.type === 'math' && mSaved.v === undefined, 'the converted node is saved with its marker and no v (every core definition is v 1)');
 	fs.writeFileSync(OUT + 'minor3-payload.json', JSON.stringify(payload));
@@ -101,6 +109,7 @@ h.run(async () => {
 	const future = JSON.parse(JSON.stringify(payload));
 	future.graphs.scene.nodes.find((n) => n.id === 'n2').v = 2;
 	future.graphs.scene.nodes.find((n) => n.id === 'n1').v = 'x';
+	future.graphs.scene.nodes.find((n) => n.id === 'cn1').data.speed = 7;
 	future.nodes = future.graphs.scene.nodes;
 
 	// --- 2. a REAL reload (autosave) brings the definition and the marker back -------------------
@@ -113,10 +122,10 @@ h.run(async () => {
 	await p.waitForTimeout(1200);
 	await h.freshReload(A);
 	await h.answerRestore(A, 'restore', 30000);
-	await h.eventually(() => defs(p), (d) => d.includes(DEF.id), "the custom node's definition comes back after a real reload", 30000);
+	await h.eventually(() => cn(p), (c) => c.type === 'script' && c.code === CODE && c.wired, 'the custom node comes back after a real reload with its module and its wire', 30000);
 	await p.evaluate(() => window.__tp.test.v1.flowGraphClose.set(false));
 	await p.waitForTimeout(1500);
-	await h.eventually(() => sockets(p, 'cn1'), (n) => n === 2, 'and its instance draws its two sockets again', 15000);
+	await h.eventually(() => sockets(p, 'cn1'), (n) => n === 2, 'and it draws its two sockets again', 15000);
 	const afterReload = await graph(p);
 	h.check(afterReload.find((n) => n.id === 'm')?.data.convertedFrom?.type === 'math', 'the converted Math keeps its marker across the reload');
 	await h.eventually(() => value(p, 'm'), (v) => v === 12, 'and still reads 12');
@@ -128,13 +137,20 @@ h.run(async () => {
 	console.log('\n=== 3. .tpscene load with a peer ===');
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
-	await h.eventually(() => defs(B.page), (d) => d.includes(DEF.id), 'the joiner receives the definition on the handshake (as before)', 20000);
-	for (const peer of [A, B]) await peer.page.evaluate(() => window.__tp.test.v1.customNodeDefs.set([]));
+	await h.eventually(() => cn(B.page), (c) => c.type === 'script' && c.code === CODE && c.speed === 1, 'the joiner receives the custom node as a code node (its module travels in the node)', 20000);
 	await p.evaluate(async (payload) => {
 		await window.__tp.test.v1.sessions.applySession(payload, { backup: false });
 	}, future);
-	await h.eventually(() => defs(p), (d) => d.includes(DEF.id), 'the .tpscene load brings the definition back');
-	await h.eventually(() => defs(B.page), (d) => d.includes(DEF.id), 'and replicates it to the peer in the room');
+	await h.eventually(() => cn(p), (c) => c.type === 'script' && c.code === CODE && c.speed === 7 && c.wired, 'the .tpscene load brings the custom node of the file (module, control value, wire)');
+	await h.eventually(() => cn(B.page), (c) => c.type === 'script' && c.code === CODE && c.speed === 7 && c.wired, 'and replicates it to the peer in the room', 20000);
+	for (const peer of [A, B]) {
+		const extra = await peer.page.evaluate(() => {
+			let d;
+			window.__tp.test.v1.customNodeDefs.subscribe((v) => (d = v))();
+			return d.map((x) => x.id).filter((id) => !id.startsWith('mod-'));
+		});
+		h.check(extra.length === 0, `no definition was made on ${peer === A ? 'A' : 'B'} by the load (${extra.join(', ')})`);
+	}
 	const g3 = await graph(p);
 	h.check(g3.find((n) => n.id === 'n2')?.v === 2, 'a valid per-node v is kept');
 	h.check(g3.find((n) => n.id === 'n1') && g3.find((n) => n.id === 'n1').v === undefined, 'a broken v is dropped at the boundary, the node stays');
@@ -227,13 +243,20 @@ h.run(async () => {
 				await new Promise((r) => setTimeout(r, 250));
 				t.flowValues.subscribe((x) => (vals = x))();
 			} while (vals?.m === undefined && performance.now() - t0 < 20000);
-			let ns;
+			let ns, es, errs;
 			t.flowNodes.subscribe((v) => (ns = v))();
+			t.flowEdges?.subscribe((v) => (es = v))();
+			t.scriptErrors?.subscribe((v) => (errs = v))();
+			const c = ns.find((n) => n.id === 'cn1');
 			const m = vals?.m;
 			return {
 				app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null,
 				threw,
 				nodes: ns.map((n) => n.id + ':' + n.type).sort(),
+				cnCode: c?.data?.code ?? null,
+				cnSpeed: c?.data?.speed,
+				cnWired: (es ?? []).some((e) => e.target === 'cn1' && e.targetHandle === 'speed'),
+				cnError: errs?.cn1 ? String(errs.cn1).slice(0, 200) : null,
 				m: m && typeof m === 'object' && m.__handles ? m.__default : m
 			};
 		}, payload);
@@ -242,6 +265,8 @@ h.run(async () => {
 		h.check(res.threw === null, `the previous release (${res.app}) opens the file this build saves without an error (${res.threw})`);
 		h.check(JSON.stringify(res.nodes) === JSON.stringify(payload.graphs.scene.nodes.map((n) => n.id + ':' + n.type).sort()), 'with every node');
 		h.check(res.m === 12, `and runs the converted Math (${res.m})`);
+		h.check(res.cnCode === CODE && res.cnSpeed === 1, 'it keeps the custom node as a code node: module text and control value unchanged');
+		console.log(`   previous release, custom node: wire into its control kept = ${res.cnWired}; script error = ${JSON.stringify(res.cnError)}`);
 		h.check(errors.length === 0, `no page errors there (${JSON.stringify(errors).slice(0, 200)})`);
 		await ctx.close();
 	}

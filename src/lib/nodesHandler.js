@@ -251,18 +251,17 @@ function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 	});
 }
 
-// Merge a full snapshot received from a peer. Old format = {nodes, edges} for
-// the scene graph; H1 format adds {graphs: {graphId: {nodes, edges}}}. Nodes we
+// Merge a full snapshot received from a peer: {graphs: {graphId: {nodes, edges}}}. Nodes we
 // already have are updated in place (position + data) so drift heals when a
 // resync arrives.
 // 102-int-3: `replace` lists OBJECT graph ids the sender replaced whole (giving a flow to the selection, updating
 // all copies, undoing either): those take the snapshot exactly — a merge would keep the old nodes running beside
 // the new copies. Never the scene graph.
-/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender @param {any} [re] its reply mark (ggp-reply-mark; undefined from an older peer) @param {any} [library] LIB-01: the nodeLibrary that came with it */
-export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re, library) {
+/** @param {Record<string, any>} graphs @param {any} [replace] @param {string} [from] its sender @param {any} [re] its reply mark (ggp-reply-mark; undefined from an older peer) @param {any} [library] LIB-01: the nodeLibrary that came with it */
+export function applyNodesSnapshot(graphs, replace, from, re, library) {
 	// LIB-01: the map before the instances it serves; the parser half starts if a node needs it
 	if (library) mergeNodeLibrary(library);
-	preloadCodeNodesFor({ nodes, graphs });
+	preloadCodeNodesFor({ graphs });
 	const askedAt = takeAsk(from, re, replace === undefined);
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
@@ -277,9 +276,6 @@ export function applyNodesSnapshot(nodes, edges, graphs, replace, from, re, libr
 			if (graphId !== SCENE_GRAPH && !graphExists(graphId) && graphTombstoned(graphId)) continue;
 			mergeGraphSnapshot(graphId, graph?.nodes ?? [], graph?.edges ?? [], askedAt);
 		}
-	} else if (Array.isArray(nodes) || Array.isArray(edges)) {
-		// legacy format (pre-H1 peer / old session): scene graph only
-		mergeGraphSnapshot(SCENE_GRAPH, nodes, edges, askedAt);
 	}
 	// a stale snapshot must not resurrect edges into a control a custom node no longer has (NODE-06)...
 	pruneCustomControlEdges();
@@ -453,8 +449,7 @@ export function setNodeData(id, data, graphId) {
 
 /**
  * Sends ALL node graphs to the given peer (late-joiner full state / drift heal).
- * Keeps the legacy {nodes, edges} fields carrying the scene graph alongside the
- * H1 {graphs} map. Waits for our outgoing connection to exist and open --
+ * The message is the {graphs} map (protocol 2: no second copy of the scene graph beside it). Waits for our outgoing connection to exist and open --
  * messages sent earlier are dropped by peerjs.
  * @param {string} peerId - The ID of the peer to send the nodes to.
  * @param {number} [attempt]
@@ -492,8 +487,6 @@ export function sendNodes(peerId, attempt = 0, re = 0) {
 	conn.send({
 		type: 'nodes',
 		graphs,
-		nodes: graphs[SCENE_GRAPH]?.nodes ?? [],
-		edges: graphs[SCENE_GRAPH]?.edges ?? [],
 		// LIB-01: the library text the instances pin travels beside the graphs (the scene is the
 		// authority: a peer runs THIS text, never its own bundled copy); absent when there is none
 		...usedNodeLibrary(graphs),

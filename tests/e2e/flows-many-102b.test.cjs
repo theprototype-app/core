@@ -212,7 +212,7 @@ h.run(async () => {
 		S.peers.subscribe((v) => (pr = v))();
 		pr.send({ type: 'graphcreate', uuid: u });
 		const g = S.graphOf(u);
-		pr.send({ type: 'nodes', nodes: [], edges: [], graphs: { [u]: { nodes: g.nodes.map(S.nodesHandler.serializeNode), edges: g.edges.map(S.nodesHandler.serializeEdge) } } });
+		pr.send({ type: 'nodes', graphs: { [u]: { nodes: g.nodes.map(S.nodesHandler.serializeNode), edges: g.edges.map(S.nodesHandler.serializeEdge) } } });
 	}, s1);
 	await h.eventually(() => graphSummary(B, s1), (g) => g?.nodes === 5, 'premise: B holds star 1\'s flow', 15000);
 

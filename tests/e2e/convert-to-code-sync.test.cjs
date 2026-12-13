@@ -83,7 +83,7 @@ h.run(async () => {
 	await B.page.evaluate(() => window.__tp.test.v1.convertToCode.convertNode('m'));
 	await h.eventually(() => state(A, B), (s) => s.a === 'script' && s.b === 'script' && s.ha === s.hb, 'B converts again; A follows');
 	// the stale reply lands on B (as A's older `nodes` answer would)
-	await B.page.evaluate((stale) => window.__tp.test.v1.nodesHandler.applyNodesSnapshot([], [], stale), stale);
+	await B.page.evaluate((stale) => window.__tp.test.v1.nodesHandler.applyNodesSnapshot(stale), stale);
 	const split = await state(A, B);
 	console.log('after the stale snapshot:', JSON.stringify(split));
 	h.check(split.b === 'math' && split.a === 'script' && split.ha !== split.hb, 'the stale snapshot puts B back on the built-in: the peers now disagree (the premise)');

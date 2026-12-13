@@ -575,9 +575,9 @@ export const VALIDATORS = {
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
 	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
 	// ggp-reply-mark: `re` (optional) = the id of the getnodes this answers, 0 = nobody asked; absent from an older peer
+	// protocol 2: the message IS the graphs map (the 1.x second copy of the scene graph, top-level nodes / edges, is gone)
 	nodes: (d) =>
-		isArray(d.nodes) &&
-		isArray(d.edges) &&
+		!!d.graphs && typeof d.graphs === 'object' && !isArray(d.graphs) &&
 		(d.re === undefined || (Number.isSafeInteger(d.re) && d.re >= 0)) &&
 		(d.replaceGraphs === undefined ||
 			(isArray(d.replaceGraphs) && d.replaceGraphs.length <= 64 && d.replaceGraphs.every((/** @type {any} */ g) => typeof g === 'string' && g.length <= 64))),

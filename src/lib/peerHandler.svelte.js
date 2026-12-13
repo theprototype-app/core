@@ -1065,7 +1065,7 @@ const APPLY = {
 	},
 	nodes(self, conn, data, dispatch) {
 		preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
-		applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer, data.re, data.nodeLibrary);
+		applyNodesSnapshot(data.graphs, data.replaceGraphs, conn.peer, data.re, data.nodeLibrary);
 		healLibraryFrom(conn.peer); // LIB-01: the handshake's digest still differs and a node needs it: pull once more
 		noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
 	},

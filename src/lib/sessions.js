@@ -386,8 +386,6 @@ export function buildSelectionPayload(name, uuids) {
 				)
 			))),
 			...usedNodeLibrary(selGraphs),
-			nodes: [],
-			edges: [],
 			shaderGraphs: shaderGraphsSnapshot({ pruneMissing: missing }),
 			annotations: annotationsSnapshot().filter((/** @type {any} */ note) => inSet.has(note.objectUuid)),
 			// a joint with one end outside the set would arrive attached to nothing
@@ -422,8 +420,6 @@ export function emptySessionPayload(name) {
 		animated: [],
 		animations: {},
 		graphs: {},
-		nodes: [],
-		edges: [],
 		shaderGraphs: {},
 		annotations: [],
 		joints: [],
@@ -1740,8 +1736,6 @@ async function applySessionNow(payload, opts, job) {
 			peer.send({
 				type: 'nodes',
 				graphs: sent,
-				nodes: sent[SCENE_GRAPH]?.nodes ?? [],
-				edges: sent[SCENE_GRAPH]?.edges ?? [],
 				re: 0 // ggp-reply-mark: a scene load is nobody's reply
 			});
 		}

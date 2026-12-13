@@ -17,7 +17,8 @@ import { PROOF_TYPES } from '$lib/rejoinProof.js';
 
 const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json', import.meta.url), 'utf8'));
 // types of 1.99 that 2.0 no longer has: the custom node definition list (NODE-06: a custom node is a code node of its graph)
-const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs'];
+// and the four receive-only types nothing sends under protocol 2 (NET-04)
+const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettransport', 'getpatch', 'getgame', 'lighttarget'];
 const base = Object.fromEntries(Object.entries(base199).filter(([t]) => !REMOVED.includes(t)));
 const handler = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
 /** the applier table's keys, read from the source (a rune file does not load in node) */

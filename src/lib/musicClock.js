@@ -13,7 +13,6 @@ import { audioTimeFor, sampleAudioClock, primeAudioClock } from './audioEngine';
 // 23-B3: the Transport value node (moduleNodeIO and flowStore are both leaves)
 import { registerModuleValueNode } from './moduleNodeIO';
 import { syncedAnimations } from '../stores/flowStore';
-import { retryUntilOpen } from './netBackoff.js';
 
 // The MUSICAL CLOCK (roadmap #23 A2, cloud plans-core/pending/23-a-audio-engine.md).
 //
@@ -21,8 +20,8 @@ import { retryUntilOpen } from './netBackoff.js';
 //
 //   1. THE TRANSPORT. A replicated latest-wins singleton on the scenePhysics /
 //      scenePost shape: `{bpm, startedAt, playing, swing, barsPerLoop, changedAt}`,
-//      ONE normalizer at every boundary, a monotonic stamp, `transport`/
-//      `gettransport` on the wire, a snapshot/restore pair for the four save paths,
+//      ONE normalizer at every boundary, a monotonic stamp, `transport`
+//      on the wire, a snapshot/restore pair for the four save paths,
 //      and a 'transport' history kind.
 //   2. THE LOOK-AHEAD SCHEDULER. A 25 ms setInterval with a 100 ms horizon that turns
 //      "at beat 4" into an exact `osc.start(t)` through `audioTimeFor`. This is why a
@@ -345,26 +344,6 @@ export function applyRemoteTransport(data) {
 	if (incoming.changedAt < (get(transport).changedAt || 0)) return false;
 	transport.set(incoming);
 	return true;
-}
-
-/**
- * Answer a `gettransport` re-pull, retrying until the connection opens (peerjs
- * silently drops anything sent before that). The handshake PUSHES `transportState()`
- * in both directions, so this is the explicit re-pull rather than the only path.
- * A never-touched transport says nothing — there is nothing to say.
- * @param {string} peerId
- */
-export function sendTransport(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (!(get(transport).changedAt > 0)) return;
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		retryUntilOpen(attempt, 20, 500, (n) => sendTransport(peerId, n));
-		return;
-	}
-	conn.send(transportState());
 }
 
 // ---- persistence --------------------------------------------------------------

@@ -19,14 +19,11 @@ const ROWS = {
 	getproject: pull(),
 	getscenepost: pull(),
 	getscenebake: pull(),
-	gettransport: pull(),
-	getpatch: pull(),
 	getshadergraphs: pull(),
 	gethuds: pull(),
 	getseqs: pull(),
 	gettpchats: pull(),
 	gethudvalues: pull(),
-	getgame: pull(),
 	getunderlays: pull(),
 	getkitentities: pull(),
 	gettriggers: pull(),
@@ -63,7 +60,6 @@ const ROWS = {
 	create: [{ command: 'create box 1 1 1', uuid: U }, { command: 'create', uuid: U }],
 	light: [{ command: 'light point', uuid: U }, { uuid: U }],
 	color: [{ uuid: 'fog', color: '#ff0000', near: 1, far: 20 }, { uuid: U, color: { r: 1 } }],
-	lighttarget: [{ uuid: U, pos: [0, 1, 2] }, { uuid: U, pos: [0, NaN, 2] }],
 	objectfile: [{ uuid: U, name: 'robot.glb', kind: 'gltf', pos: [0, 0, 0], anim: null }, { uuid: { x: 1 } }],
 	splineedit: [{ uuid: U, spline: { points: [] } }, { uuid: U, spline: 'curve' }],
 	particleburst: [{ uuid: U, t: 0.25 }, { uuid: U, t: 'now' }],
@@ -110,7 +106,7 @@ describe('NET-02: every dispatched type carries a shape test', () => {
 	});
 
 	test('the 90 types 1.99 let through unread: a real sender shape passes, a wrong one is refused', () => {
-		expect(Object.keys(ROWS).length).toBe(87); // 90 in 1.99, less the three custom node definition types (NODE-06)
+		expect(Object.keys(ROWS).length).toBe(83); // 90 in 1.99, less the three custom node definition types (NODE-06) and the four receive-only types (NET-04)
 		for (const [type, [ok, bad]] of Object.entries(ROWS)) {
 			expect(dispatchedTypes(), type).toContain(type);
 			expect(validateWireMessage({ type, ...ok }), type + ' accepts').toBe(true);

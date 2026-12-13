@@ -125,13 +125,13 @@ import { applyRemoteSceneBake, sceneBakeState, sendSceneBake } from '$lib/sceneB
 import { applyLiveCaption, dropPeerLiveCaption, sendLiveState } from '$lib/liveCaptions'; // 77 C3
 // 23-A2: the musical transport (a latest-wins singleton like scenephysics) and the
 // peer clock-offset estimate it carries alongside
-import { applyRemoteTransport, transportState, sendTransport } from '$lib/musicClock';
+import { applyRemoteTransport, transportState } from '$lib/musicClock';
 // 25-E: the clock round trip is the SESSION's now, not the music line's (sessionClock.js)
 import { answerClockPing, applyClockPong, startClockSync } from '$lib/clockSync';
 import { sessionNow } from '$lib/sessionClock';
 import { applyRemoteDeviceNote } from '$lib/audioDevices';
 // 23-A4: the patch (cables between device ports), a latest-wins singleton
-import { applyRemotePatch, patchState, sendPatch } from '$lib/audioPatch';
+import { applyRemotePatch, patchState } from '$lib/audioPatch';
 import { applyRemoteShaderGraph, applyRemoteShaderGraphDelete, applyRemoteShaderGraphs, sendShaderGraphs } from '$lib/shaderSync';
 import {
 	applyRemoteHud,
@@ -142,7 +142,7 @@ import {
 	applyRemoteHudValues,
 	sendHudValues
 } from '$lib/hudSync';
-import { applyRemoteGameState, sendGameState, gameStatePayload } from '$lib/gameSync';
+import { applyRemoteGameState, gameStatePayload } from '$lib/gameSync';
 import { applyGameVarOp } from '$lib/gameState';
 // 60 Q5: shared reference images (a leaf: stores + idb)
 import { applyRemoteUnderlay, applyRemoteUnderlayDelete, sendUnderlays, dropPeerUnderlays } from '$lib/underlays';
@@ -161,7 +161,6 @@ import { receiveBehaviourMessage, behaviourPayloads } from '$lib/behaviours/load
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
 import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
-import { applyLightTarget } from '$lib/lightParams';
 import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
 import { applyRemoteBehavior } from '$lib/packBehavior';
 import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
@@ -649,11 +648,6 @@ const APPLY = {
 		// shape). Every peer then derives the beat LOCALLY from the shared startedAt.
 		applyRemoteTransport(data);
 	},
-	gettransport(self, conn, data, dispatch) {
-		// the room gate every full-state reply here takes: a peer standing in
-		// another scene must not be handed this one's tempo
-		if (sameRoomOrUnknown(conn.peer)) sendTransport(data.sender);
-	},
 	kick(self, conn, data, dispatch) {
 		// 55 A9: remove (and block / allow back) a peer. The SENDER is checked
 		// receive-side (session host, or an admin under roles); every entitled
@@ -682,9 +676,6 @@ const APPLY = {
 		// 23-A4: the routing document, latest-wins on changedAt. Orphan cables ride
 		// along and simply do not route until their object exists here.
 		applyRemotePatch(data);
-	},
-	getpatch(self, conn, data, dispatch) {
-		if (sameRoomOrUnknown(conn.peer)) sendPatch(data.sender);
 	},
 	devicenote(self, conn, data, dispatch) {
 		// 23-A3: a note on a device object, stamped on the sender's wall clock and
@@ -789,9 +780,6 @@ const APPLY = {
 		// itself is never on the wire.
 		applyRemoteGameState(data);
 	},
-	getgame(self, conn, data, dispatch) {
-		if (sameRoomOrUnknown(conn.peer)) sendGameState(data.sender);
-	},
 	gamevarop(self, conn, data, dispatch) {
 		// fix-agenttest 10: a shared Set Variable's event, sent to us as the authority;
 		// applied once per rid, and the write replicates as `game`
@@ -841,9 +829,6 @@ const APPLY = {
 	},
 	geometry(self, conn, data, dispatch) {
 		applyRemoteGeometry(data);
-	},
-	lighttarget(self, conn, data, dispatch) {
-		applyLightTarget(data);
 	},
 	sessionproposal(self, conn, data, dispatch) {
 		applySessionProposal(data, conn.peer); // 141.186: the link, never the payload's own `from`

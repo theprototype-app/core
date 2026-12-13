@@ -88,7 +88,7 @@ describe('asSendersOwn', () => {
 
 	// 80a K12: messages are attributed to the connection that sent them, requests included
 	it('answers a request to the connection that asked, whatever its `sender` says', () => {
-		const asks = ['getobjects', 'getnodes', 'getjoints', 'getanim', 'getshadergraphs', 'gethuds', 'getseqs', 'gettpchats', 'getgame', 'getproject', 'getroomanchor', 'getnodedefs', 'getmodulestate', 'getunderlays', 'getchat', 'clockping', 'clockpong'];
+		const asks = ['getobjects', 'getnodes', 'getjoints', 'getanim', 'getshadergraphs', 'gethuds', 'getseqs', 'gettpchats', 'getproject', 'getroomanchor', 'getnodedefs', 'getmodulestate', 'getunderlays', 'getchat', 'clockping', 'clockpong'];
 		for (const type of asks) {
 			expect(repliesToSender(type)).toBe(true);
 			expect(asSendersOwn({ type, sender: 'k', t0: 1 }, 'g')).toEqual({ type, sender: 'g', t0: 1 });

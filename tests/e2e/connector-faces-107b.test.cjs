@@ -120,7 +120,7 @@ h.run(async () => {
 	const onto = row(await look('material', { objects: [crate], faces: { normal: 'front' }, slot: 1 }));
 	h.check(onto?.ok && onto.moved?.triangles === 2, `faces onto a copied slot (${short(onto)})`);
 	await call('history', { action: 'undo' });
-	await call('history', {});
+	await call('history', { action: 'undo' });
 	await h.eventually(() => matsOn(B, crate), (m) => m?.n === 1 && m.colors[0] === '#808080', '2. two undo steps: the crate is back to its own grey on B', 10000);
 	const refused = await look('material', { objects: [crate], from: chair, color: 'red' });
 	h.check(/whole look/.test(JSON.stringify(refused)), `from takes nothing else (${short(refused)})`);

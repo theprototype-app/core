@@ -239,10 +239,11 @@ h.run(async () => {
 		);
 		const log = await read(A.page, 'agentLog.agentLog');
 		for (const e of (log || []).filter((x) => TOOLS.includes(x.tool))) console.log('   · ' + e.tool + ': ' + e.text);
-		const pivotLine = log.find((e) => e.tool === 'set_pivot');
+		// 2.0 AGEN-19: both lines are set_pivot's now; the group's says "made a pivot"
+		const pivotLine = log.find((e) => e.tool === 'set_pivot' && !/^made a pivot/.test(e.text));
 		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), pivotLine);
 		await h.eventually(() => onHost(A.page, head), (o) => o && o.origin === null, '5. per-line Undo on the set_pivot line clears it on the host', 20000);
-		const groupLine = log.find((e) => e.tool === 'set_pivot');
+		const groupLine = log.find((e) => e.tool === 'set_pivot' && /^made a pivot/.test(e.text));
 		await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), groupLine);
 		await h.eventually(() => onHost(A.page, piv.groupUuid), (o) => o === null, '5. per-line Undo on the set_pivot line removes the group on the host', 20000);
 		await h.eventually(() => onHost(A.page, upper), (o) => o?.parent === 'root', '5. and Upper is back at the root', 20000);

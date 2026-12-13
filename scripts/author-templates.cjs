@@ -1250,7 +1250,10 @@ async function runAgentSteps(page, def) {
 				s.objectsGroup.update((v) => v);
 				await new Promise((r) => setTimeout(r, 300));
 			}
-			const payload = s.sessions.buildSessionPayload(d.title);
+			// 2.0 TEMP-17: the builders put their graphs in past the door (restoreGraphs), so a def that still
+			// writes Math / Compare / Gate / Select / Map Range / Random graph nodes is saved here the way the
+			// app saves it after opening it: library instances and one copy of each module in nodeLibrary
+			const payload = s.nativeTable.convertPayload(s.sessions.buildSessionPayload(d.title));
 			// 28-G: a def with music exports WITH assets — the track rides the .tpscene
 			// (sceneAssetList lists the music hash and the Sound node's, one blob for both)
 			const bytes = await s.sessions.exportSessionZip(payload, { assets: !!music || sounds.length > 0, packs: false, flow: true });

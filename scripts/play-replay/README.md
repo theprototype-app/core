@@ -13,6 +13,7 @@ graph nodes were converted must play the same session to the same result.
 | `sessions/<slug>.cjs` | one scripted session per game |
 | `cli.cjs` | `record`, `replay`, `compare` from a shell |
 | `tests/e2e/play-replay.test.cjs` | the proof: per game, two replays equal the recording and a deliberate change is caught |
+| `tests/e2e/games-convert.test.cjs` | the eleven kept games through the convert step: opened, saved twice, replayed, and against the old graph nodes where the step changed any |
 | `tests/unit/playReplayCompare.test.js` | the comparer's rules |
 
 ## What a recording holds
@@ -60,8 +61,18 @@ module.exports = {
 };
 ```
 
+A game whose module is not built in lists the module ids in `modules: ['music-lab', 'music-fx']`: their
+packed zips (`MODULES_REPO`) are installed before the scene loads, and a replay installs them too.
+
 `api.read(fn)` reads from the page without logging. A script may decide on it while recording (see
 `sessions/marble-maze.cjs`); the replay then re-issues the logged actions and never reads.
+
+## Options of `record` and `replay`
+
+- `mutate: { fn, arg, settleMs }` runs once after the scene loaded and before time 0; what it returns is
+  kept in `meta.mutated`. The convert step's check uses it to put a file's old graph nodes back
+  (`restoreGraphs`, past the door) and to change one value of one converted node.
+- `shot: <path>` writes the last frame as a PNG, taken on the paused clock.
 
 ## Tolerances
 

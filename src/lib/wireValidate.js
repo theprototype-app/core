@@ -550,7 +550,7 @@ export const VALIDATORS = {
 	// this lands, so a malformed row is dropped here rather than breaking the watch chain.
 	// 68 V7: a filming peer's live camera pose (presence) — or `off`
 	filmpose: (d) =>
-		typeof d.peerId === 'string' &&
+		optStr(d.peerId, PEER_ID_MAX) &&
 		(d.off === true ||
 			(isUuid(d.uuid) &&
 				isVec3(d.pos) &&

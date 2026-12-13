@@ -209,7 +209,7 @@ export const WIRE = Object.freeze({
 	sceneadopt: { room: true },
 	modulestate: {},
 	campreview: { sender: 'peerId' },
-	filmpose: {},
+	filmpose: { sender: 'peerId' },
 	lookstate: { sender: 'peerId' },
 	annotation: { room: true, rate: 'edit' },
 	annotations: { room: true },

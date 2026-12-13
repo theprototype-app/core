@@ -22,8 +22,8 @@ const base199 = JSON.parse(readFileSync(new URL('./fixtures/wire-gates-1.99.json
 const REMOVED = ['nodedef', 'nodedefdelete', 'nodedefs', 'getnodedefs', 'gettransport', 'getpatch', 'getgame', 'lighttarget', 'create', 'light'];
 // the four wire names protocol 2 spells regularly (NET-15): same row, new name
 const RENAMED = { specator: 'spectator', sent: 'chat', objectParameters: 'objectparams', cameraSettings: 'camerasettings' };
-// seven more types whose speaker the link names under protocol 2 (NET-13): their senders no longer write the field
-const LINK_NAMED = { simulate: 'peerId', nodesync: 'peerId', envpresets: 'from', matpresets: 'from', matpresetpart: 'from', sessionproposal: 'from', sessionanswer: 'from' };
+// eight more types whose speaker the link names under protocol 2 (NET-13): their senders no longer write the field
+const LINK_NAMED = { simulate: 'peerId', filmpose: 'peerId', nodesync: 'peerId', envpresets: 'from', matpresets: 'from', matpresetpart: 'from', sessionproposal: 'from', sessionanswer: 'from' };
 const base = Object.fromEntries(
 	Object.entries(base199)
 		.filter(([t]) => !REMOVED.includes(t))

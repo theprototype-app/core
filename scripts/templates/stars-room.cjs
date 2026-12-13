@@ -90,7 +90,7 @@ function starObjects() {
 }
 
 function starsGraph() {
-	const g = graphBuilder();
+	const g = graphBuilder({ legacyValueNodes: true }) // TEMP-14: the rebuild writes library nodes with L();
 	const { N, E } = g;
 	// ---- the start screen: Start round or Free play -----------------------------------
 	N('bstart0', 'hudbutton', 'Start screen: Start', 40, 40, { element: 'go-btn' });

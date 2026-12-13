@@ -68,6 +68,11 @@
 //   graphs           {'scene' | <object name>: {nodes, edges}} — node data strings naming a def
 //                    object become its uuid (not label/format/text/placeholder/name); '$music' and
 //                    '$sound:<key>' become content hashes
+//                    Nodes come from graphBuilder() (templates/_builders.cjs): N a built-in core node,
+//                    L a standard-library node by its id ({type: 'script', data: {use: 'std/math', params,
+//                    values, sockets?}}: imported and pinned when the scene is authored, the module text
+//                    embedded once in the file's nodeLibrary), C the scene's own node({...}) code node,
+//                    B a behaviour. One of the six old value types left in a def is converted (CONV-01)
 //   graphTidy        36 F11: 'layout' (rebuild Main left -> right) | 'repair' (keep it, move only what
 //                    overlaps or sits on a wire) — the node editor's own Tidy, run on the cards as DRAWN
 //                    (the editor is opened for the measurement and closed again before the save)
@@ -352,7 +357,7 @@ async function runAgentSteps(page, def) {
 	const page = await ctx.newPage();
 	page.on('pageerror', (e) => console.log('PAGEERROR: ' + e.message.split('\n')[0]));
 	// 36 F11: the in-page graphTidy report
-	page.on('console', (m) => m.text().startsWith('[graphTidy]') && console.log(m.text()));
+	page.on('console', (m) => /^\[(graphTidy|library)\]/.test(m.text()) && console.log(m.text())); // TEMP-01: and the library report
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.sessions, null, { timeout: 180000 }); // options are the 3rd arg
 	await page.waitForTimeout(2000);
@@ -1125,7 +1130,83 @@ async function runAgentSteps(page, def) {
 						edges: doc.edges ?? []
 					};
 				}
+				// TEMP-01: LIBRARY NODES. An L() node holds a library id, its params and its input values;
+				// the module is imported HERE through the app's own import (the palette's and the agent
+				// tool's path: libraryItem + planImport), so the file embeds the text once in `nodeLibrary`
+				// and every instance pins its hash. A wrong id, param or input throws: nothing is guessed.
+				const libState = s.nodeLibrary;
+				const cn = libState ? await libState.ensureCodeNodes() : null;
+				if (!cn) throw new Error(d.slug + ': the node library did not load (debugStores: nodeLibrary)');
+				if (!d.keepScene) libState.setNodeLibrary({}); // nothing of the scene authored before this one
+				const lib = { placed: 0, converted: 0 };
+				for (const doc of Object.values(resolved)) {
+					doc.nodes = doc.nodes.map((n) => {
+						if (n.type !== 'script' || typeof n.data?.use !== 'string' || !n.data.use) return n;
+						const at = d.slug + ': node ' + n.id + ' (' + n.data.use + '): ';
+						if (n.data.hash) throw new Error(at + 'a def names the library id only; the pin is made when the scene is authored');
+						const item = cn.libraryItem(n.data.use);
+						if (!item) throw new Error(at + 'there is no such library node');
+						const plan = cn.planImport(item, libState.getNodeLibrary());
+						if (!plan.ok) throw new Error(at + plan.error);
+						libState.addToNodeLibrary(plan.entry);
+						const data = { ...plan.data, params: {}, values: {}, label: n.data.label || plan.data.label };
+						for (const [k, v] of Object.entries(n.data.params ?? {})) {
+							if (!Object.hasOwn(item.params, k)) throw new Error(at + 'no param "' + k + '" (params: ' + (Object.keys(item.params).join(', ') || 'none') + ')');
+							data.params[k] = v;
+						}
+						for (const [k, v] of Object.entries(n.data.values ?? {})) {
+							const socket = item.inputs.find((x) => x.id === k) ?? item.inputs.find((x) => x.name === k);
+							if (!socket) throw new Error(at + 'no input "' + k + '" (inputs: ' + (item.inputs.map((x) => x.id).join(', ') || 'none') + ')');
+							data.values[socket.id] = v;
+						}
+						if (n.data.sockets) {
+							// the live sockets, in the module's own order
+							for (const [side, all] of [['in', item.inputs], ['out', item.outputs]]) {
+								const want = n.data.sockets[side];
+								if (want === undefined) continue;
+								const ids = all.map((x) => x.id);
+								const bad = (Array.isArray(want) ? want : [null]).filter((k) => !ids.includes(k));
+								if (bad.length) throw new Error(at + 'sockets.' + side + ': ' + bad.join(', ') + ' is not one of ' + ids.join(', '));
+								data.sockets[side] = ids.filter((k) => want.includes(k));
+							}
+						}
+						lib.placed++;
+						return { ...n, data };
+					});
+					// a wire into or out of an instance names a LIVE socket id
+					const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+					for (const e of doc.edges) {
+						for (const [end, handle, side] of [[e.target, e.targetHandle, 'in'], [e.source, e.sourceHandle, 'out']]) {
+							const n = byId.get(end);
+							if (!handle || !n || n.type !== 'script' || !n.data?.use) continue;
+							if (!n.data.sockets[side].includes(handle)) throw new Error(d.slug + ': wire ' + e.id + ': ' + n.data.use + ' has no live ' + (side === 'in' ? 'input' : 'output') + ' "' + handle + '" (' + n.data.sockets[side].join(', ') + ')');
+						}
+					}
+				}
+				// a def that still holds one of the six old value types (a module-owned def.json, a def
+				// not moved to L() yet): the app's convert step (CONV-01) makes the same instances a
+				// load would, so no authored file carries an old value node
+				for (const doc of Object.values(resolved)) lib.converted += doc.nodes.filter((n) => cn.STD_TYPES.includes(n.type)).length;
+				if (lib.converted) {
+					const done = cn.convertPayload({ graphs: resolved, nodeLibrary: libState.getNodeLibrary() });
+					libState.addToNodeLibrary(done.nodeLibrary);
+					for (const k of Object.keys(resolved)) resolved[k] = done.graphs?.[k] ?? resolved[k];
+				}
 				s.restoreGraphs(resolved);
+				// what was restored must RUN: every instance and own code node resolves (verifyEmbed's
+				// rules, as the runtime applies them) and no old value node is left
+				for (const [graphId, doc] of Object.entries(resolved)) {
+					for (const n of doc.nodes) {
+						if (cn.STD_TYPES.includes(n.type)) throw new Error(d.slug + ': node ' + n.id + ' is still an old "' + n.type + '" node (graph ' + graphId + ')');
+						if (n.type !== 'script' || !(n.data?.use || /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*export\s+default\s+node\s*\(/.test(n.data?.code ?? ''))) continue;
+						const r = cn.resolveCodeNode(n.data);
+						if (!r?.ok) throw new Error(d.slug + ': node ' + n.id + ' does not run: ' + (r?.reason || 'not resolved'));
+					}
+				}
+				if (lib.placed || lib.converted) {
+					const used = new Set(Object.values(resolved).flatMap((doc) => doc.nodes.map((n) => n.data?.use).filter(Boolean)));
+					console.log('[library] ' + d.slug + ': ' + JSON.stringify({ placed: lib.placed, converted: lib.converted, modules: [...used].sort() }));
+				}
 				// 36 (U10): a group's routed sockets are derived from the wires crossing it — the
 				// app computes them now, with the editor's own rule, so opening the game rewrites nothing
 				await new Promise((r) => setTimeout(r, 300)); // the behaviours load (their sockets type the groups)

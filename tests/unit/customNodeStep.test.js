@@ -145,3 +145,52 @@ describe('NODE-06 custom node -> own code node', () => {
 		setLibraryConvert(null);
 	});
 });
+
+// What a file may ask of the step: the limits the 1.x loader of `nodeDefs` had, and no more text
+// than the file itself held plus a fixed share for further copies. Each row's twin is the value at the limit.
+describe('NODE-06 the step keeps the 1.x limits of a saved definition', () => {
+	const one = (def, n = 1, data = {}) =>
+		convertCustomPayload({ nodeDefs: [def], graphs: { scene: { nodes: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, type: 'customnode', data: { defId: def.id, ...data } })), edges: [] } } });
+	const types = (out) => out.graphs.scene.nodes.map((n) => n.type);
+
+	it('code: a string up to 64 KB converts, a longer one or no string leaves the node as it is', () => {
+		const at = 'x'.repeat(64 * 1024);
+		expect(types(one({ id: 'd', params: [], code: at }))).toEqual(['script']);
+		expect(types(one({ id: 'd', params: [], code: at + 'x' }))).toEqual(['customnode']);
+		expect(types(one({ id: 'd', params: [], code: { length: 3 } }))).toEqual(['customnode']);
+		expect(one({ id: 'd', params: [], code: at + 'x' }).nodeDefs).toBeUndefined();
+	});
+	it('id: the 1.x pattern', () => {
+		expect(types(one({ id: 'a-b_9', params: [], code: '' }))).toEqual(['script']);
+		expect(types(one({ id: 'a b', params: [], code: '' }))).toEqual(['customnode']);
+		expect(types(one({ id: 'a'.repeat(65), params: [], code: '' }))).toEqual(['customnode']);
+	});
+	it('definitions: the first 200', () => {
+		const nodeDefs = Array.from({ length: 201 }, (_, i) => ({ id: 'd' + i, params: [], code: '' }));
+		const out = convertCustomPayload({ nodeDefs, graphs: { scene: { nodes: [{ id: 'a', type: 'customnode', data: { defId: 'd199' } }, { id: 'b', type: 'customnode', data: { defId: 'd200' } }], edges: [] } } });
+		expect(types(out)).toEqual(['script', 'customnode']);
+	});
+	it('controls: 32, with a 1.x key; options: 64 of 80 characters', () => {
+		const params = [{ key: 'bad key', kind: 'range' }, { key: 'pick', kind: 'select', options: Array.from({ length: 70 }, (_, i) => String(i).padEnd(90, 'o')) }];
+		for (let i = 0; i < 40; i++) params.push({ key: 'k' + i, kind: 'range', min: 0, max: 1, step: 0.1 });
+		const out = one({ id: 'd', params, code: '' });
+		const m = parseNodeModule(out.graphs.scene.nodes[0].data.code);
+		expect(m.ok).toBe(true);
+		expect(m.controls.map((c) => c.key)).toEqual(['pick', ...Array.from({ length: 30 }, (_, i) => 'k' + i)]);
+		expect(m.controls[0].options).toHaveLength(64);
+		expect(m.controls[0].options.every((o) => o.length === 80)).toBe(true);
+	});
+	it('many instances of one big definition: one text in memory, and further copies stop at the share', () => {
+		const code = '//' + 'x'.repeat(60 * 1024);
+		const few = one({ id: 'd', params: [], code }, 3).graphs.scene.nodes;
+		expect(few.map((n) => n.type)).toEqual(['script', 'script', 'script']);
+		const many = one({ id: 'd', params: [], code }, 200).graphs.scene.nodes;
+		const made = many.filter((n) => n.type === 'script');
+		const size = made[0].data.code.length;
+		expect(made.length).toBe(1 + Math.floor((4 * 1024 * 1024) / size));
+		expect(made.length).toBeLessThan(200);
+		expect(many.filter((n) => n.type === 'customnode')).toHaveLength(200 - made.length);
+		// a small definition is not touched by the share
+		expect(one({ id: 'd', params: [], code: 'object.visible = true;' }, 2000).graphs.scene.nodes.every((n) => n.type === 'script')).toBe(true);
+	});
+});

@@ -126,6 +126,17 @@ export function convertPayload(payload) {
 // definition in the file is left as it is (it ran nothing before either).
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
+// What a file may ask of this step, as the 1.x loader of `nodeDefs` had it: so many definitions,
+// each with an id and code of a bounded size, so many controls, so many options of a bounded length.
+export const MAX_NODE_DEFS = 200;
+export const MAX_NODE_DEF_CONTROLS = 32;
+export const MAX_NODE_DEF_OPTIONS = 64;
+export const MAX_NODE_DEF_OPTION_CHARS = 80;
+export const MAX_NODE_DEF_CODE = 64 * 1024;
+/** every instance holds its own text: the first use of a definition is the file's own size, the further ones share this much */
+export const MAX_NODE_DEF_COPIES = 4 * 1024 * 1024;
+const DEF_ID = /^[\w-]{1,64}$/;
+const CONTROL_KEY = /^[A-Za-z_$][\w$]{0,39}$/;
 /** an id is a key on the node's data while an effect runs, so it may not be one the node itself uses */
 export const SOCKET_IDS_TAKEN = new Set([...RESERVED, 'use', 'hash', 'values', 'sockets', 'inputs', 'outputs']);
 const CUSTOM_ARGS = 'inputs, params, { object, base, data, time }';
@@ -134,15 +145,17 @@ const CUSTOM_HEAD = '// the controls, by key: the code below reads them from dat
 /** @param {any} v @param {number} d */
 const num = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? +v : d);
 
-/** the controls of a definition as the designer keeps them; a broken one is dropped @param {any} params @returns {any[]} */
-function controlsOf(params) {
+/** the controls of a definition as the designer keeps them; a broken one is dropped
+ * @param {any} params @param {boolean} [fromFile] a saved definition: only the keys the 1.x loader kept @returns {any[]} */
+function controlsOf(params, fromFile = false) {
 	const seen = new Set();
 	const out = [];
-	for (const p of Array.isArray(params) ? params : []) {
+	for (const p of Array.isArray(params) ? params.slice(0, MAX_NODE_DEF_CONTROLS) : []) {
 		const key = typeof p?.key === 'string' ? p.key.trim() : '';
 		if (!key || key === '__proto__' || seen.has(key)) continue;
+		if (fromFile && !CONTROL_KEY.test(key)) continue;
 		seen.add(key);
-		if (p.kind === 'select') out.push({ key, kind: 'select', options: (Array.isArray(p.options) ? p.options : []).map(String) });
+		if (p.kind === 'select') out.push({ key, kind: 'select', options: (Array.isArray(p.options) ? p.options.slice(0, MAX_NODE_DEF_OPTIONS) : []).map((/** @type {any} */ o) => String(o).slice(0, MAX_NODE_DEF_OPTION_CHARS)) });
 		else out.push({ key, kind: 'range', min: num(p.min, 0), max: num(p.max, 10), step: num(p.step, 0.1) });
 	}
 	return out;
@@ -155,9 +168,10 @@ const controlDefault = (c) => (c.kind === 'select' ? (c.options[0] ?? '') : c.mi
 /**
  * The node({...}) text of a custom node: what the Node designer writes and the convert step leaves.
  * @param {{ name?: string, params?: any[], code?: string }} def the designer's form (`params` = its controls)
+ * @param {boolean} [fromFile] a saved definition (the convert step)
  */
-export function customModuleText(def) {
-	const controls = controlsOf(def?.params);
+export function customModuleText(def, fromFile = false) {
+	const controls = controlsOf(def?.params, fromFile);
 	const inputs = controls.filter(isSocket).map((c) => ({ name: c.key, id: c.key, type: 'number', value: c.min }));
 	/** @type {Record<string, any>} */
 	const params = {};
@@ -197,13 +211,23 @@ export function customModuleParts(text) {
 /**
  * One instance. Null = not a custom node, or its definition is not in the file.
  * @param {any} node @param {Map<string, any>} defs by id
+ * @param {{ texts: Map<string, string>, left: number }} [memo] one payload's run: each definition's text is written once, and how much room further copies have
  * @returns {{ node: any, sockets: Set<string> } | null} the code node and the handles it still has
  */
-export function convertCustomNode(node, defs) {
+export function convertCustomNode(node, defs, memo) {
 	if (node?.type !== 'customnode') return null;
-	const def = defs.get(node.data?.defId);
+	const defId = node.data?.defId;
+	const def = defs.get(defId);
 	if (!def) return null;
-	const controls = controlsOf(def.params);
+	let code = memo?.texts.get(defId);
+	if (code === undefined) {
+		code = customModuleText(def, true);
+		memo?.texts.set(defId, code);
+	} else if (memo) {
+		if (code.length > memo.left) return null; // left as it is, as an instance with no definition is
+		memo.left -= code.length;
+	}
+	const controls = controlsOf(def.params, true);
 	const { defId: _d, type: _t, params: _p, code: _c, ...rest } = node.data ?? {};
 	/** @type {Record<string, any>} */
 	const params = {};
@@ -213,19 +237,19 @@ export function convertCustomNode(node, defs) {
 		if (!SOCKET_IDS_TAKEN.has(c.key)) delete rest[c.key];
 	}
 	const label = typeof rest.label === 'string' && rest.label ? rest.label : typeof def.name === 'string' && def.name ? def.name : 'My node';
-	const data = { ...rest, label, type: 'script', code: customModuleText(def), ...(Object.keys(params).length ? { params } : {}) };
+	const data = { ...rest, label, type: 'script', code, ...(Object.keys(params).length ? { params } : {}) };
 	const { v: _v, ...card } = node;
 	return { node: { ...card, type: 'script', data }, sockets: new Set(controls.filter(isSocket).map((c) => c.key)) };
 }
 
-/** @param {any} graph @param {Map<string, any>} defs @returns {any} the same object when it holds no custom node with a definition */
-function convertCustomGraph(graph, defs) {
+/** @param {any} graph @param {Map<string, any>} defs @param {{ texts: Map<string, string>, left: number }} memo @returns {any} the same object when it holds no custom node with a definition */
+function convertCustomGraph(graph, defs, memo) {
 	const nodes = Array.isArray(graph?.nodes) ? graph.nodes : null;
 	if (!nodes) return graph;
 	/** @type {Map<string, Set<string>>} */
 	const made = new Map();
 	const out = nodes.map((/** @type {any} */ n) => {
-		const next = convertCustomNode(n, defs);
+		const next = convertCustomNode(n, defs, memo);
 		if (!next) return n;
 		made.set(n.id, next.sockets);
 		return next.node;
@@ -245,15 +269,21 @@ export function convertCustomPayload(payload) {
 	if (!payload || typeof payload !== 'object' || !Array.isArray(payload.nodeDefs)) return payload;
 	/** @type {Map<string, any>} */
 	const defs = new Map();
-	for (const d of payload.nodeDefs) if (d && typeof d.id === 'string' && !defs.has(d.id)) defs.set(d.id, d);
+	for (const d of payload.nodeDefs) {
+		if (defs.size >= MAX_NODE_DEFS) break;
+		if (!d || typeof d.id !== 'string' || !DEF_ID.test(d.id) || defs.has(d.id)) continue;
+		if (typeof d.code !== 'string' || d.code.length > MAX_NODE_DEF_CODE) continue;
+		defs.set(d.id, d);
+	}
+	const memo = { texts: new Map(), left: MAX_NODE_DEF_COPIES };
 	const { nodeDefs: _n, ...rest } = payload;
 	if (rest.graphs && typeof rest.graphs === 'object' && !Array.isArray(rest.graphs)) {
 		/** @type {Record<string, any>} */
 		const graphs = {};
-		for (const [id, g] of Object.entries(rest.graphs)) graphs[id] = convertCustomGraph(g, defs);
+		for (const [id, g] of Object.entries(rest.graphs)) graphs[id] = convertCustomGraph(g, defs, memo);
 		rest.graphs = graphs;
 	} else if (Array.isArray(rest.nodes)) {
-		const g = convertCustomGraph({ nodes: rest.nodes, edges: rest.edges }, defs);
+		const g = convertCustomGraph({ nodes: rest.nodes, edges: rest.edges }, defs, memo);
 		rest.nodes = g.nodes;
 		if (g.edges !== rest.edges) rest.edges = g.edges;
 	}

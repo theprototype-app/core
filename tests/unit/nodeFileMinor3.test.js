@@ -78,13 +78,13 @@ describe('formatMinor 3: v heals through a resync snapshot', () => {
 		const node = { id: 'n2', type: 'number', position: { x: 0, y: 0 }, data: { type: 'number', value: 4 } };
 		restoreGraphs({ scene: { nodes: [node], edges: [] } });
 		const without = graphHash();
-		applyNodesSnapshot([], [], { scene: { nodes: [{ ...node, v: 2 }], edges: [] } });
+		applyNodesSnapshot({ scene: { nodes: [{ ...node, v: 2 }], edges: [] } });
 		expect(get(flowGraphs).scene.nodes[0].v).toBe(2);
 		expect(graphHash()).not.toBe(without);
 		restoreGraphs({ scene: { nodes: [{ ...node, v: 2 }], edges: [] } });
 		const fresh = graphHash();
 		restoreGraphs({ scene: { nodes: [node], edges: [] } });
-		applyNodesSnapshot([], [], { scene: { nodes: [{ ...node, v: 2 }], edges: [] } });
+		applyNodesSnapshot({ scene: { nodes: [{ ...node, v: 2 }], edges: [] } });
 		expect(graphHash()).toBe(fresh);
 	});
 });
@@ -99,7 +99,7 @@ describe('a load that changed a node type converges', () => {
 		restoreGraphs({ scene: { nodes: [script], edges: [] } });
 		const want = graphHash();
 		restoreGraphs({ scene: { nodes: [builtin], edges: [] } });
-		applyNodesSnapshot([], [], { scene: { nodes: [script], edges: [] } });
+		applyNodesSnapshot({ scene: { nodes: [script], edges: [] } });
 		const n = get(flowGraphs).scene.nodes[0];
 		expect(n.type).toBe('script');
 		expect(n.data.op).toBeUndefined();
@@ -116,7 +116,7 @@ describe('data.type: the receiver mirrors the sender, the file loader fills befo
 		flowGraphs.set({ scene: { nodes: [live], edges: [] } });
 		const sender = graphHash();
 		restoreGraphs({ scene: { nodes: [], edges: [] } });
-		applyNodesSnapshot([], [], { scene: { nodes: [live], edges: [] } });
+		applyNodesSnapshot({ scene: { nodes: [live], edges: [] } });
 		expect(graphHash()).toBe(sender);
 	});
 	test('a file node: what the loader sends (withDataType) merges to the loader\'s own hash', async () => {
@@ -126,7 +126,7 @@ describe('data.type: the receiver mirrors the sender, the file loader fills befo
 		restoreGraphs({ scene: { nodes: [raw], edges: [] } });
 		const loader = graphHash();
 		restoreGraphs({ scene: { nodes: [{ ...raw, type: 'math', data: { type: 'math', op: 'add' } }], edges: [] } });
-		applyNodesSnapshot([], [], { scene: { nodes: [withDataType(raw)], edges: [] } });
+		applyNodesSnapshot({ scene: { nodes: [withDataType(raw)], edges: [] } });
 		expect(graphHash()).toBe(loader);
 	});
 });

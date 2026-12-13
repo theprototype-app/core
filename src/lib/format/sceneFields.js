@@ -26,7 +26,7 @@
 // A LEAF: imports nothing.
 
 /**
- * @typedef {{ key: string, minor: number, write: 'always' | 'null' | 'set', autosave: 'same' | 'own' | 'no',
+ * @typedef {{ key: string, minor: number, write: 'always' | 'null' | 'set' | 'read', autosave: 'same' | 'own' | 'no',
  *   owner: string, restore: string, what: string, note?: string }} SceneField
  */
 

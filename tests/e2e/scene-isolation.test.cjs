@@ -28,8 +28,8 @@
 //       independently by disarming the RECEIVER instead, and a real replicated clear
 //       from a peer whose send gate is off.
 //   §5  Travelling in: the traveller loads a SNAPSHOT and the re-sync converges it on
-//       the live room, uuid for uuid, with `getgame` pulling what the handshake only
-//       ever pushed.
+//       the live room, uuid for uuid (the game state is the one domain it does not
+//       pull).
 //   §6  Leaving RE-ARMS the gate, and coming back re-runs the re-sync.
 //   §7  A second empty joiner still adopts — no verdict anybody recorded strands it.
 //
@@ -444,15 +444,15 @@ h.run(async () => {
 	h.check((await roomScoped(E, 'add', 'clearscene')) === true, 'the guard is armed again');
 
 	// (c) the SEND side, proven the same way: disarm the RECEIVER so it would accept a
-	//     create, and the object still never arrives — because it never left.
-	h.check((await roomScoped(F, 'delete', 'create')) === false, 'premise: the joiner would now accept a create');
+	//     new object, and it still never arrives, because it never left.
+	h.check((await roomScoped(F, 'delete', 'object')) === false, 'premise: the joiner would now accept a new object');
 	await addBox(E);
 	await E.page.waitForTimeout(1800);
 	h.check(
 		(await objectCount(F)) === 1,
 		`the SEND gate withholds it independently — a willing receiver still gets nothing (${await objectCount(F)})`
 	);
-	h.check((await roomScoped(F, 'add', 'create')) === true, 'restored');
+	h.check((await roomScoped(F, 'add', 'object')) === true, 'restored');
 
 	// (d) and a REAL replicated clear, sent by a peer whose send gate is disarmed: the
 	//     receive guard alone is enough. The two halves are not one mechanism twice.

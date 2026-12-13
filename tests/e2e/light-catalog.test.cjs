@@ -68,12 +68,11 @@ h.run(async () => {
 		spot.distance = 25;
 		spot.castShadow = true;
 		spot.shadow.bias = -0.002;
-		// 24-E1: "Aim at" is a one-shot lookAt that writes the ROTATION; the old
-		// `lighttarget` message still lands on a peer as the same lookAt
+		// 24-E1: "Aim at" is a one-shot lookAt that writes the ROTATION, which travels as the ordinary `move`
 		window.__tp.test.v1.lightParams.aimLight(spot, [3, 0, -2]);
 		window.__tp.test.v1.lightParams.setShadowMapSize(spot, 2048);
 		const peer = await new Promise((r) => window.__tp.test.v1.peers.subscribe(r)());
-		peer.send({ type: 'lighttarget', uuid: spot.uuid, pos: [3, 0, -2] });
+		peer.send({ type: 'move', uuid: spot.uuid, pos: spot.position.toArray(), rot: [spot.rotation.x, spot.rotation.y, spot.rotation.z], scale: spot.scale.toArray() });
 		peer.send({ type: 'object', element: spot.toJSON(), override: true });
 	});
 	/** does the light's forward point at `p` from its position? */

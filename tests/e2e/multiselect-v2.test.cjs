@@ -66,11 +66,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { storage: open, context: { viewport: { width: 1400, height: 900 } } });
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
-	// the `modules` handshake carrying wb:1 may land after connect() returns
+	// the link may open on A after connect() returns
 	await h.eventually(
-		() => A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return [...p.wireBatchPeers]; }),
-		(caps) => caps.includes(B.id),
-		'premise: B advertised the batch envelope (wb:1) in its handshake',
+		() => A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return Object.keys(p.connections ?? {}).filter((id) => p.connections[id]?.open); }),
+		(open) => open.includes(B.id),
+		'premise: A holds an open link to B',
 		30000
 	);
 

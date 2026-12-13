@@ -1,4 +1,4 @@
-// 111 deform-ui: Inspector > Deform, the control points on the gizmo, the People line. Each section is one part of
+// 111 deform-ui: Inspector > Deform, the control points on the gizmo. Each section is one part of
 // the lane's row; every press is a real press on the section (or on the canvas), read back from the object's block.
 //   section  Add deform, points per axis 2-5 (clamped, shape kept), Smooth, the six presets with amount and axis,
 //            Reset, Remove; hidden on an object with no mesh; one undo step each
@@ -7,8 +7,6 @@
 //   edit     Edit points: a click on a dot puts the gizmo on that point; styles B, C and D show MOVE handles only on
 //            a point, whatever the tool (the object itself shows turn / resize handles: the counterfactual), and a
 //            drag on one moves the point in one undo step
-//   people   the People list and the section say when someone on an older version does not see deform changes;
-//            Apply's refusal is shown in the section with what to do; a peer on this version is not counted
 //   touch    BY EMULATION (hasTouch) at 353x681, 718x587 and 770x837: every dot and every handle on a control
 //            point takes a finger 44 px across (a row per dot and per handle), a real tap beside a dot picks it, a
 //            real finger drag beside the lift moves the point. A device's own measurements are 111-deform-devices'.
@@ -18,7 +16,6 @@ const { h, watchConsole, tool, primitive, frames, lat, lookFrom, installPage } =
 const only = (process.env.ONLY || '').split(',').filter(Boolean);
 const want = (s) => !only.length || only.includes(s);
 const short = (v, n = 220) => JSON.stringify(v ?? null).slice(0, n);
-const APPLY_OLDER = 'Apply when everyone is on this version, or keep it as a live deform.';
 const PRESETS = ['squash', 'stretch', 'bend', 'twist', 'taper', 'skew'];
 
 /** the object's block and what is drawn @param {any} page @param {string} uuid */
@@ -554,68 +551,6 @@ h.run(async () => {
 		await h.eventually(() => editing(page), (e) => e === null, 'e.8 Done closes the cage', 8000);
 		h.check((await text(page, '#deform-edit')) === 'Edit points' && (await page.evaluate(() => !window.__lx.read(window.__tp.test.v1.globalScene).getObjectByName('lattice-edit-helper'))), 'e.9 the button reads Edit points again and the cage is out of the scene');
 		await setStyle(page, 'A');
-		await clear(page);
-	}
-
-	// =============================================================================================================
-	if (want('people')) {
-		console.log('== people: someone on an older version');
-		const { page } = await pageA();
-		const ball = await primitive(page, { primitive: 'Sphere', name: 'Shared', position: [0, 1, 0] });
-		await lat(page, 'latticeActions', 'addLattice', ball, { n: [2, 2, 2] });
-		await lat(page, 'latticeActions', 'presetLattice', ball, 'squash', 0.4, 'y');
-		await select(page, ball);
-		await page.waitForSelector('#deform-apply', { timeout: 30000 }).catch(() => {});
-		/** the People list's deform line (the list is opened through its store: a toast can sit over the trigger) */
-		const line = async () => {
-			await page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(true));
-			await page.waitForSelector('#peers-popover', { timeout: 5000 }).catch(() => {});
-			await frames(page, 3);
-			const n = await page.locator('#peers-older-deform').count();
-			return n ? await text(page, '#peers-older-deform') : null;
-		};
-		const B = await h.setupPage(browser, 'B', desktop);
-		await quiet(page, false); // the approval card is a toast
-		await h.connect(B, A);
-		await h.eventually(() => page.evaluate((id) => window.__lx.read(window.__tp.test.v1.peers).peerCaps.get(id)?.lat ?? null, B.id), (v) => !!v, 'p.1 premise: A holds B\'s `lat` capability', 30000);
-		h.check((await line()) === null && (await page.locator('#deform-older').count()) === 0, 'p.1 a peer on this version: no line in People, none in the section');
-		// E dials as a build without the lattice does: the same caps without `lat`
-		const E = await h.setupPage(browser, 'E', { ...desktop, storage: { debugCapsOff: 'lat' } });
-		await h.connect(E, A);
-		await quiet(page, true);
-		await h.eventually(() => lat(page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 1 && ids[0] === E.id, 'p.2 premise: one linked peer without the lattice', 30000);
-		await h.eventually(line, (t) => t === '1 person here uses an older version, so they do not see deform changes', 'p.2 People says: "1 person here uses an older version, so they do not see deform changes"', 10000);
-		await page.keyboard.press('Escape').catch(() => {});
-		await page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
-		await select(page, ball);
-		await page.waitForSelector('#deform-older', { timeout: 8000 }).catch(() => {});
-		h.check((await text(page, '#deform-older')) === 'Someone in this session uses an older version: they do not see deform changes, and Apply waits until everyone is on this version.', `p.3 the section says it too: "${await text(page, '#deform-older')}"`);
-		const before = await state(page, ball);
-		await mark(page);
-		await press(page, '#deform-apply');
-		await page.waitForSelector('#deform-note', { timeout: 8000 }).catch(() => {});
-		const note = (await text(page, '#deform-note')) ?? '';
-		const st = await state(page, ball);
-		h.check(/older version/.test(note) && note.endsWith(' ' + APPLY_OLDER) && JSON.stringify(st.block) === JSON.stringify(before.block) && st.hash === before.hash && (await since(page)) === 0, `p.4 Apply is refused IN THE SECTION with what to do, and nothing changed: "${note}"`);
-		// the line is about deform: no lattice in the scene, no line (the older peer is still linked)
-		await lat(page, 'latticeActions', 'removeLattice', ball);
-		await h.eventually(line, (t) => t === null, 'p.5 counterfactual: with no deformation in the scene the line is gone (the peer is still here)', 10000);
-		h.check((await lat(page, 'latticeActions', 'latticeOlderPeers')).length === 1, 'p.5 premise: the older peer is still linked');
-		await undo(page);
-		await h.eventually(line, (t) => /^1 person here uses an older version/.test(t ?? ''), 'p.6 and back with the lattice (Undo)', 10000);
-		await h.closePeer(E);
-		await h.eventually(() => lat(page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 0, 'p.7 premise: that peer has left', 60000);
-		await h.eventually(line, (t) => t === null, 'p.7 once they leave, the line goes', 10000);
-		await page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
-		await select(page, ball);
-		await page.waitForSelector('#deform-apply', { timeout: 8000 }).catch(() => {});
-		await press(page, '#deform-apply');
-		await h.eventually(() => state(page, ball), (s) => !!s && s.block === null && s.hash !== before.hash, 'p.8 and Apply goes through', 15000);
-		for (const [P, n] of [[A, 'A'], [B, 'B']]) {
-			const errs = h.pageErrors(P);
-			h.check(errs.length === 0, `p.9 no page error on ${n}` + (errs.length ? ': ' + String(errs[0]).slice(0, 300) : ''));
-		}
-		await h.closePeer(B);
 		await clear(page);
 	}
 

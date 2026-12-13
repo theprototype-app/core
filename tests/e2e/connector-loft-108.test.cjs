@@ -2,14 +2,13 @@
 // tab B and, with OLD_APP_URL, a peer on the previous BUILT release (OLD_LABEL; the compat tier serves it; was v1.84.0 before
 // 1.88). Nothing here asserts on a 3D frame, so every page stops drawing once it has the scene (the 206b94a5 pattern).
 //   1. a sweep of a drawn circle along a drawn curve: one undo step, the record on A, the same mesh on B (rebuilt from
-//      nothing: it came with its triangles) and on the older peer as a plain mesh, no error there.
-//   2. a parameter edit (taper + twist): B rebuilds from the record; the older peer gets the mesh (`loftFallback`);
+//      nothing: it came with its triangles) and on the older peer, no error there.
+//   2. a parameter edit (taper + twist): B and the older peer rebuild from the record;
 //      one undo step takes it back everywhere.
 //   3. a vase from three rings picked out of order: in order, closed, checked in words.
-//   4. a heavy sweep (its triangles stay home): B rebuilds it from the record, the older peer gets the mesh; undo and
+//   4. a heavy sweep (its triangles stay home): B and the older peer rebuild it from the record; undo and
 //      redo (the step holds the record) take it away and bring it back everywhere.
-//   5. a sweep over 166,666 triangles is made and lands everywhere (the pre-feature-peer refusal and section 6 are
-//      deleted: they need a peer older than lofts; the compat peer is the previous release).
+//   5. a sweep over 166,666 triangles is made and lands everywhere.
 //   7. the words: a table, a lamp floating over it and a coin buried in its top; check_shapes names both.
 //   9. the editor: Shape > Sweep along path and Shape > Loft through sections, then an Inspector row's own setter.
 //   8. save, reload, edit a parameter: the vase rebuilds; the plain boxes load unchanged (run last: it closes B).
@@ -46,12 +45,6 @@ const recordOn = (peer, uuid) =>
 		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 		return JSON.parse(JSON.stringify(g?.getObjectByProperty('uuid', uuid)?.userData?.geometryParams ?? null));
 	}, uuid);
-const objectCount = (peer) =>
-	peer.page.evaluate(() => {
-		let g;
-		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
-		return g.children.length;
-	});
 const undoDepth = (peer) =>
 	peer.page.evaluate(() => {
 		let s;
@@ -65,12 +58,6 @@ const undoKinds = (peer, n) =>
 		window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))();
 		return s.slice(-n).map((e) => e.kind + (e.label ? ':' + e.label : '') + (e.entries ? '[' + e.entries.map((x) => x.kind).join(',') + ']' : ''));
 	}, n);
-const toasts = (peer) =>
-	peer.page.evaluate(() => {
-		let t;
-		window.__tp.test.v1.toastStore.subscribe((v) => (t = v))();
-		return JSON.stringify(t ?? []);
-	});
 const pause = (peer) => peer.page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: a data-only suite'));
 
 h.run(async () => {
@@ -104,7 +91,7 @@ h.run(async () => {
 	const sameEverywhere = async (uuid, label) => {
 		const want = await meshOn(A, uuid);
 		await h.eventually(() => meshOn(B, uuid), (m) => m === want, label + ': B has the same mesh', 20000);
-		if (O) await h.eventually(() => meshOn(O, uuid), (m) => m === want, label + `: the ${OLD} peer has the same mesh (a plain mesh to it)`, 20000);
+		if (O) await h.eventually(() => meshOn(O, uuid), (m) => m === want, label + `: the ${OLD} peer has the same mesh`, 20000);
 		return want;
 	};
 
@@ -168,64 +155,13 @@ h.run(async () => {
 	h.check((await meshOn(A, rail)) === railMesh && (await undoDepth(A)) === d4, '4. redo: rebuilt from the record on A, the same mesh');
 	await sameEverywhere(rail, '4 (redone)');
 
-	// LANE EVIDENCE (sweep-2, claude:9): the pre-loft refusal (5) and an older peer's mesh edit (6) need a peer older
-	// than lofts (v1.84.0). They run only with EVIDENCE_PREFEATURE=1 and OLD_APP_URL = v1.84.0 (battery.json desk.evidence,
-	// by hand at a minor int); the gate (compat = the previous release) runs the version below.
-	if (process.env.EVIDENCE_PREFEATURE === '1' && O) {
-		// ---- 5. over what one mesh can carry to an older peer ------------------------------------------------
-		console.log('\n=== 5. too big for an older peer ===');
-		const n0 = await objectCount(A);
-		const d5 = await undoDepth(A);
-		const tooBig = await raw('create_loft', { mode: 'sweep', profile: { shape: 'circle', radius: 0.05, sides: 128 }, path: { points: [[0, 1, 4], [6, 1, 4]], smooth: false }, segments: 1024, name: 'Huge' });
-		if (O) {
-			h.check(/older version of the app/.test(tooBig?.error?.message ?? '') && /166,666/.test(tooBig?.error?.message ?? ''), `refused with the reason (${short(tooBig)})`);
-			h.check((await objectCount(A)) === n0 && (await undoDepth(A)) === d5, '5. nothing was made: no object, no undo step');
-		} else {
-			const made = tooBig?.result ?? tooBig;
-			h.check(made?.ok && made.triangles <= 200000, `without an older peer it is made, at most 200,000 triangles (${made?.triangles})`);
-			await sameEverywhere(made?.uuid, '5');
-			await call('undo_last', {});
-		}
-
-		// ---- 6. the older peer edits a sweep's mesh ----------------------------------------------------------
-		console.log('\n=== 6. an older peer edits the mesh ===');
-		{
-			const moved = await O.page.evaluate((uuid) => {
-				const T = window.__tp.test.v1;
-				let g;
-				T.objectsGroup.subscribe((x) => (g = x))();
-				const o = g.getObjectByProperty('uuid', uuid);
-				const before = Array.from(o.geometry.attributes.position.array);
-				const after = before.map((v, i) => (i % 3 === 1 ? v + 0.1 : v));
-				return T.faceEdit.commitMeshGeoSnapshot(uuid, before, after);
-			}, pipe);
-			h.check(moved, `the ${OLD} peer lifts the pipe's mesh 10 cm (its own mesh edit)`);
-			const lifted = await meshOn(O, pipe);
-			await h.eventually(() => meshOn(A, pipe), (m) => m === lifted, '6. A has the edited mesh', 15000);
-			await h.eventually(() => gtypeOn(A, pipe), (g) => g === null, '6. A: the loft settings are gone on purpose (a plain mesh now)', 10000);
-			await h.eventually(() => gtypeOn(B, pipe), (g) => g === null, '6. ... and on B', 10000);
-			h.check((await meshOn(B, pipe)) === lifted, '6. B has the edited mesh');
-			h.check(/in an older version of the app: it is a plain mesh now/.test(await toasts(A)), '6. a toast on A says why');
-			const refusedEdit = await call('set_geometry', { updates: [{ uuid: pipe, params: { twist: 30 } }] });
-			h.check(!!refusedEdit?.error || refusedEdit?.updated?.[0]?.ok !== true, `6. it no longer takes loft params (${short(refusedEdit)})`);
-			h.check((await meshOn(A, pipe)) === lifted, '6. ... and nothing was rebuilt over the edit');
-		}
-
-	} else {
-		h.evidenceOnly('rows 1-4 + 5 vs a pre-loft peer (v1.84.0, EVIDENCE_PREFEATURE=1)');
-		// ---- 5. over what one mesh carried to a pre-loft peer -------------------------------------------------
-		console.log('\n=== 5. a heavy sweep is made ===');
-		const tooBig = await raw('create_loft', { mode: 'sweep', profile: { shape: 'circle', radius: 0.05, sides: 128 }, path: { points: [[0, 1, 4], [6, 1, 4]], smooth: false }, segments: 1024, name: 'Huge' });
-		// The refusal ("too big for an older version of the app") needs a peer older than lofts (v1.84.0); the compat
-		// tier's peer is the previous release, which has lofts and rebuilds from the record, so the refusal and the old
-		// section 6 (an older peer's mesh edit turns a sweep into a plain mesh) are deleted: they only hold against a
-		// pre-feature peer, which the gate no longer runs (sweep-2, claude:9's SECTION rule). With or without the peer: made.
-		const made = tooBig?.result ?? tooBig;
-		h.check(made?.ok && made.triangles <= 200000, `5. it is made, at most 200,000 triangles (${made?.triangles})`);
-		await sameEverywhere(made?.uuid, '5');
-		await call('undo_last', {});
-
-	}
+	// ---- 5. a heavy sweep -------------------------------------------------------------------------------
+	console.log('\n=== 5. a heavy sweep is made ===');
+	const tooBig = await raw('create_loft', { mode: 'sweep', profile: { shape: 'circle', radius: 0.05, sides: 128 }, path: { points: [[0, 1, 4], [6, 1, 4]], smooth: false }, segments: 1024, name: 'Huge' });
+	const made = tooBig?.result ?? tooBig;
+	h.check(made?.ok && made.triangles <= 200000, `5. it is made, at most 200,000 triangles (${made?.triangles})`);
+	await sameEverywhere(made?.uuid, '5');
+	await call('undo_last', {});
 
 	// ---- 7. the words ------------------------------------------------------------------------------------
 	console.log('\n=== 7. a result in words ===');

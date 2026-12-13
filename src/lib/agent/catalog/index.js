@@ -1,0 +1,102 @@
+// 2.0 D0, the one tool catalog: every tool the app answers is defined ONCE, in this folder, as plain data.
+// One module per family (its actions nested, `full` = the tool's own name) and one per group of standalone tools.
+// The code keeps only the handlers. The app's list (aiTool), the family table, the audience and permission marks
+// and the short listing text are all read from here; `npm run catalog` writes tools/agent/catalog.json from it.
+// Rule (tests/unit/toolCatalog.test.js): this folder loads in plain Node and imports nothing outside itself.
+//
+// One entry: { name, brief?, description, parameters, audience?, permission?, when?, was? }
+//   brief        the short text an agent's list carries (the full description stays behind what_can_you_do)
+//   audience     who else than the connector it is for ('agent page', 'local'); absent = everyone
+//   permission   what a call needs from the person: 'free' (absent), 'ask once', 'prepare only', or { default, cases }
+//   when         listed only when the page has it: 'physics', 'behaviours', 'mesh provider'
+//   was          2.0 renames: the names this tool or action had before. Feeds the changelog table and the
+//                codemod (npm run catalog:codemod). Never a run-time alias.
+//   defined      (tools-bridge only) the tool's text lives in the agent package for now
+import createShape from './create_shape.js';
+import editShape from './edit_shape.js';
+import setLook from './set_look.js';
+import run from './run.js';
+import assets from './assets.js';
+import effects from './effects.js';
+import hud from './hud.js';
+import gameSetup from './game_setup.js';
+import timeline from './timeline.js';
+import scene from './tools-scene.js';
+import session from './tools-session.js';
+import flow from './tools-flow.js';
+import physics from './tools-physics.js';
+import person from './tools-person.js';
+import bridge from './tools-bridge.js';
+import order from './order.js';
+
+/** @typedef {{name: string, family?: string, action?: string, brief?: string, description?: string, parameters?: any, audience?: string, permission?: any, when?: string, was?: string[], defined?: string}} CatalogEntry */
+
+const freeze = (/** @type {any} */ o) => {
+	if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+		Object.freeze(o);
+		for (const v of Object.values(o)) freeze(v);
+	}
+	return o;
+};
+
+/** the families, in listing order */
+export const FAMILIES = freeze([createShape, editShape, setLook, run, assets, effects, hud, gameSetup, timeline]);
+/** the standalone groups */
+export const STANDALONE = freeze([scene, session, flow, physics, person, bridge]);
+
+const entries = /** @type {Map<string, CatalogEntry>} */ (new Map());
+for (const f of FAMILIES) {
+	for (const [action, a] of Object.entries(/** @type {Record<string, any>} */ (f.actions))) {
+		const { full, ...rest } = a;
+		// a second action of the same tool, or a tool the package defines, carries only `full`
+		if (!entries.has(full) || Object.keys(rest).length) entries.set(full, Object.freeze({ name: full, family: f.family, action, ...rest }));
+	}
+}
+for (const g of STANDALONE) for (const e of g) entries.set(e.name, e);
+
+/** every entry, by the tool's own name */
+export const CATALOG = entries;
+/** the order of the tools in every list */
+export const TOOL_ORDER = order;
+/** @param {string} name */
+export const toolEntry = (name) => entries.get(name);
+
+const clone = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
+
+/**
+ * One tool as the app's lists carry it. A fresh copy each call, so a caller may add to it.
+ * @param {string} name
+ */
+export function aiTool(name) {
+	const e = entries.get(name);
+	if (!e || e.description === undefined) throw new Error('no catalog entry for the tool ' + name + ' (src/lib/agent/catalog)');
+	return { type: 'function', function: { name, description: e.description, parameters: clone(e.parameters) } };
+}
+/** @param {string[]} names */
+export const aiTools = (names) => names.map(aiTool);
+
+const table = (/** @type {(e: CatalogEntry) => any} */ pick) => {
+	const out = /** @type {Record<string, any>} */ ({});
+	for (const e of entries.values()) {
+		const v = pick(e);
+		if (v !== undefined) out[e.name] = v;
+	}
+	return freeze(out);
+};
+
+/** family -> action -> the tool's own name */
+export const FAMILY_ACTIONS = freeze(Object.fromEntries(FAMILIES.map((f) => [f.family, Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (f.actions)).map(([a, e]) => [a, e.full]))])));
+/** family -> the field that takes a list of calls */
+export const FAMILY_BATCH = freeze(Object.fromEntries(FAMILIES.filter((f) => /** @type {any} */ (f).batch).map((f) => [f.family, /** @type {any} */ (f).batch])));
+export const TOOL_AUDIENCE = table((e) => e.audience);
+export const TOOL_PERMISSION = table((e) => e.permission);
+export const TOOL_BRIEF = table((e) => e.brief);
+/** old name -> new name, from the `was` fields (2.0 renames; empty until the first one lands) */
+export const RENAMED = freeze(
+	Object.fromEntries(
+		[
+			...[...entries.values()].flatMap((e) => (e.was ?? []).map((old) => [old, e.name])),
+			...FAMILIES.flatMap((f) => (/** @type {any} */ (f).was ?? []).map((/** @type {string} */ old) => [old, f.family]))
+		].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+	)
+);

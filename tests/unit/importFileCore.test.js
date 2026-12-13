@@ -21,6 +21,7 @@ import {
 	importRefusal,
 	addChunk,
 	takesAnyFile,
+	MAX_OPEN_UPLOADS,
 	parseJsonBytes,
 	MAX_IMAGE_BYTES,
 	MAX_JSON_BYTES,
@@ -258,6 +259,22 @@ describe('chunked uploads', () => {
 		expect(last).toEqual({ done: true, data: b64 });
 		expect(store.size).toBe(0);
 		expect(addChunk(store, { id: 'k2', index: 0, total: 2 }, parts[0], 1000)).toEqual({ done: false, received: 1, total: 2 });
+	});
+	it('keeps at most MAX_OPEN_UPLOADS unfinished uploads: a new one drops the one that waited longest', () => {
+		const store = new Map();
+		const part = Buffer.from([1, 2, 3]).toString('base64');
+		for (let i = 0; i < MAX_OPEN_UPLOADS; i++) expect(addChunk(store, { id: 'u' + i, index: 0, total: 2 }, part, 1000 + i)).toEqual({ done: false, received: 1, total: 2 });
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
+		// u0 gets a part again, so u1 is now the one that waited longest
+		addChunk(store, { id: 'u0', index: 0, total: 2 }, part, 2000);
+		expect(addChunk(store, { id: 'new', index: 0, total: 2 }, part, 3000)).toEqual({ done: false, received: 1, total: 2 });
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
+		expect([...store.keys()].sort()).toEqual(['new', 'u0', 'u2', 'u3']);
+		// the dropped upload starts over (its first part is gone); a kept one still finishes
+		expect(addChunk(store, { id: 'u2', index: 1, total: 2 }, part, 3001)).toEqual({ done: true, data: part + part });
+		// many ids never grow the store
+		for (let i = 0; i < 200; i++) addChunk(store, { id: 'flood' + i, index: 0, total: 64 }, part, 4000 + i);
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
 	});
 	it('refuses a split that is not on a base64 block, a bad header, too many parts, an over-cap upload', () => {
 		const store = new Map();

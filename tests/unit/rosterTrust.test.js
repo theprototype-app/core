@@ -69,6 +69,18 @@ describe('asSendersOwn', () => {
 		expect(asSendersOwn(m, 'g')).toBe(m);
 	});
 
+	it('film presence is its sender\'s own: a named other person becomes the link\'s peer, and no name is needed', async () => {
+		const { validateWireMessage } = await import('../../src/lib/wireValidate.js');
+		const pose = { type: 'filmpose', uuid: '11111111-1111-4111-8111-111111111111', pos: [0, 1, 2], q: [0, 0, 0, 1] };
+		// what a 2.0 sender sends (no id of its own) passes the shape check, and lands under the link's id
+		expect(validateWireMessage(pose)).toBeTruthy();
+		expect(validateWireMessage({ type: 'filmpose', off: true })).toBeTruthy();
+		expect(asSendersOwn(pose, 'conn').peerId).toBe('conn');
+		// a message that names somebody else ends nobody else's film: it is read as the sender's
+		expect(asSendersOwn({ type: 'filmpose', peerId: 'other', off: true }, 'conn')).toEqual({ type: 'filmpose', peerId: 'conn', off: true });
+		expect(asSendersOwn({ ...pose, peerId: 'other' }, 'conn').peerId).toBe('conn');
+	});
+
 	it('reads presence and chat that name somebody else, or nobody, as the sender\'s own', () => {
 		for (const [type, field] of Object.entries(SELF_SPOKEN)) {
 			const m = { type, [field]: 'k', x: 1 };

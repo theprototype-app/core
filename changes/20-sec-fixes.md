@@ -1,0 +1,4 @@
+- Fixed: a photo or a film asked for through an AI app follows your role in the session, as the old photo tool did. A viewer still gets the plain picture; a photo, a saved photo and a film need edit rights.
+- Fixed: when a connected AI app films a sequence in your tab, you are asked first, as for any other change of your view. The film then uses your own recording size.
+- Changed: "This time" on the questions "press your Undo and Redo", "start and stop Play" and "press game buttons" now covers that one call. The next call asks again; choose Always to stop being asked. An app that started Play can still stop it without a second question.
+- Behind the scenes: film presence is read as its sender's own, like the other presence messages; an unfinished upload in parts is dropped when a fifth one starts.

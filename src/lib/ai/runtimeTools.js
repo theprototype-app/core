@@ -502,9 +502,11 @@ let videoJob = null;
  * Recording dialog's Timeline mode: offlineRender.js) into Library ▸ Recordings, shared with the session. The
  * download stays the person's own press. On an agent page it films there (nobody's view moves); in the person's
  * tab the film takes over their view while it renders, so it asks first (show's camera question).
- * @param {any} args @param {{person?: boolean, by?: string, owner?: string}} [opts]
+ * @param {any} args @param {{person?: boolean, personTab?: boolean, by?: string, owner?: string}} [opts] `person` = the in-app
+ *   assistant, `personTab` = a connected app's call answered in the person's tab: both film on the person's screen
  */
 async function takeVideoTool(args, opts) {
+	const onPersonsScreen = !!(opts?.person || opts?.personTab);
 	const v = args.video && typeof args.video === 'object' ? args.video : {};
 	const ref = typeof v.sequence === 'string' ? v.sequence.trim() : '';
 	if (!ref) return { error: 'video: {sequence (id or name), format?: mp4 | webm | gif | webp, resolution?, fps?}' };
@@ -522,7 +524,7 @@ async function takeVideoTool(args, opts) {
 		const rec = await import('$lib/recording/offlineRender.js');
 		const { recordingState } = await import('$lib/recording/recordingStores.js');
 		// the agent page draws in software: a small film unless the AI asked for a size
-		const resolution = v.resolution !== undefined ? v.resolution : opts?.person ? undefined : '480p';
+		const resolution = v.resolution !== undefined ? v.resolution : onPersonsScreen ? undefined : '480p';
 		// the film's length is the sequence's (the Recording dialog does the same when a sequence is picked)
 		const duration = Math.min(core.MAX_DURATION, Math.max(core.MIN_DURATION, Number(seq.duration) || core.MIN_DURATION));
 		// 77 K6: captions burned into the frames, as a .vtt file beside the video, both or none (default: the person's dialog choice)
@@ -598,10 +600,10 @@ async function takeVideoTool(args, opts) {
 			download: 'the person downloads it from the Library (Recordings) or the Recording panel: the last press is theirs'
 		};
 	};
-	if (!opts?.person) return film();
+	if (!onPersonsScreen) return film();
 	// the person's tab: the film looks through the sequence's shots on THEIR screen while it renders
 	const { gateShowKind } = await import('./showTool.js');
-	return gateShowKind('camera', args, String(opts.by || 'The assistant'), film, opts.owner);
+	return gateShowKind('camera', args, String(opts?.by || 'The assistant'), film, opts?.owner);
 }
 
 /** the assistant's OpenAI-format schemas */

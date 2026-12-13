@@ -423,7 +423,7 @@ function sendPresence(pose) {
 		parentM.decompose(new THREE.Vector3(), tmpPQ, new THREE.Vector3());
 		tmpQ.premultiply(tmpPQ.invert());
 	}
-	peer.send({ type: 'filmpose', peerId: peer.peer.id, uuid: live.uuid, pos: tmpV.toArray(), q: tmpQ.toArray(), fov: pose.fov, roll: pose.roll, rec: presence.rec });
+	peer.send({ type: 'filmpose', uuid: live.uuid, pos: tmpV.toArray(), q: tmpQ.toArray(), fov: pose.fov, roll: pose.roll, rec: presence.rec });
 	presence.sent = true;
 }
 
@@ -432,7 +432,7 @@ function presenceOff() {
 	presence.sent = false;
 	presence.rec = false;
 	const peer = /** @type {any} */ (get(peers));
-	if (peer?.peer?.id) peer.send({ type: 'filmpose', peerId: peer.peer.id, off: true });
+	if (peer?.peer?.id) peer.send({ type: 'filmpose', off: true });
 }
 
 /**

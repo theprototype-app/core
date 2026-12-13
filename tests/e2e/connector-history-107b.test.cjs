@@ -98,10 +98,17 @@ h.run(async () => {
 	const r4 = await call('history', { action: 'undo', person: true, confirmId: q?.result?.confirmId, wait: 10 });
 	h.check(r4?.result?.undone?.[0]?.what === 'renamed Big crate to Huge crate', `This time: the rename is undone (${short(r4)})`);
 	await h.eventually(() => objOf(B, uuid), (o) => o?.name === 'Big crate', 'for Ana too', 10000);
+	// 2.0: This time is the one call that asked: nothing is kept for the session, and the next press asks again
 	const grants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
-	h.check(grants.some((g) => g.kind === 'undo' && g.answer === 'this time' && /Undo and Redo/.test(g.what)), `Settings > Privacy lists it (${short(grants)})`);
-	const redo = await call('history', { action: 'redo', person: true });
-	h.check(redo?.result?.redone?.length === 1 && !redo.result.needsConfirm, `the next press does not ask: Redo (${short(redo)})`);
+	h.check(!grants.some((g) => g.kind === 'undo'), `This time leaves no row in Settings > Privacy (${short(grants)})`);
+	const redoAsk = await call('history', { action: 'redo', person: true });
+	h.check(redoAsk?.result?.needsConfirm === true && !redoAsk.result.redone, `the next press asks again: Redo (${short(redoAsk)})`);
+	h.check((await objOf(A, uuid))?.name === 'Big crate', 'nothing is redone while it asks');
+	h.check((await press('Always')) !== 'none', 'the person answers Always');
+	const redo = await call('history', { action: 'redo', person: true, confirmId: redoAsk?.result?.confirmId, wait: 10 });
+	h.check(redo?.result?.redone?.length === 1, `Always: the redo runs (${short(redo)})`);
+	const grants2 = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
+	h.check(grants2.some((g) => g.kind === 'undo' && /Undo and Redo/.test(g.what)), `Settings > Privacy lists the Always (${short(grants2)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeGrant('undo', 'Claude'));
 	const again = await call('history', { action: 'undo', person: true });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');

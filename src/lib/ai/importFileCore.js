@@ -30,6 +30,8 @@ export const CARD_TEXTURE_BYTES = 3 * 1024 * 1024;
 /** chunked uploads: the most parts, and how long an unfinished one is kept (ms) */
 export const MAX_CHUNKS = 64;
 export const CHUNK_TTL_MS = 5 * 60 * 1000;
+/** unfinished uploads one store keeps at a time: a new one past that drops the one that waited longest */
+export const MAX_OPEN_UPLOADS = 4;
 
 /** @type {Record<string, {mime: string, ext: string, max: number}>} */
 const KINDS = {
@@ -343,6 +345,12 @@ export function addChunk(store, chunk, data, now) {
 	let up = store.get(id);
 	if (up && up.total !== total) return { error: 'chunk ' + id + ' was started with total ' + up.total };
 	if (!up) {
+		while (store.size >= MAX_OPEN_UPLOADS) {
+			let oldest = '';
+			let at = Infinity;
+			for (const [k, v] of store) if (v.at < at) [oldest, at] = [k, v.at];
+			store.delete(oldest);
+		}
 		up = { total, parts: new Array(total).fill(null), bytes: 0, at: now };
 		store.set(id, up);
 	}

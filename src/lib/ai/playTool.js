@@ -8,8 +8,8 @@
 //   press_game {hud, value?} | {click}              press a HUD control or click an object AS A PLAYER, in their
 //              Play, the way their own hand does it; the answer lists the nodes that fired.
 //
-// Two first-use kinds, each its own question (Always / This time / No, per app; Settings > Privacy lists them with
-// Revoke): `play` (start and stop Play for you) and `press` (press game buttons for you). Neither is part of show's
+// Two first-use kinds, each its own question (Always / This time / No, per app; This time = the one call that asked;
+// Settings > Privacy lists them with Revoke): `play` (start and stop Play for you) and `press` (press game buttons for you). Neither is part of show's
 // combined question, so an older "Allow everything" does not cover them. Refused in a headset and while the person
 // types or drags. ONLY THIS TAB: entering Play changes only this tab (presence `playmode` as by hand), and nothing
 // here can start, stop or steer Play or a recording on another peer. A press is a real game event for everyone in
@@ -32,6 +32,12 @@ const pressPace = createRateLimit(PRESS_PER_MINUTE);
 /** the editor view when THIS tool started Play (put back on Stop), and who started it */
 /** @type {{view: ReturnType<typeof editorView>, selection: string[], by: string, here: boolean} | null} */
 let started = null;
+/** whose call started that Play (its own identity: an app with no name of its own is its connection) */
+let startedOwner = '';
+// ...and only while that Play runs: once it has ended, by this tool or by the person's own Esc, nobody started the next one
+isLocked.subscribe((v) => {
+	if (v !== true) startedOwner = '';
+});
 const debug = { starts: 0, stops: 0, presses: 0, refused: 0, last: /** @type {any} */ (null) };
 
 /** @param {string} msg @param {any} [extra] */
@@ -90,15 +96,15 @@ const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?
  */
 async function gated(kind, tool, args, by, q, run) {
 	const key = answerKey(kind, by, q.owner);
-	if (sessionAnswers.get(key) === 'session' || (trustedApp(by) && alwaysAllowed(kind, by))) return run();
+	// "This time" is this one call: only Always (a named app, Settings > Privacy) runs again without a question
+	if (trustedApp(by) && alwaysAllowed(kind, by)) return run();
 	return askPerson(tool, args, {
 		owner: q.owner,
 		summary: q.summary,
 		prompt: q.prompt,
-		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
 		apply: async (value) => {
 			if (value === 'always') setAlways(kind, true, by);
-			else sessionAnswers.set(key, 'session');
 			return run();
 		}
 	}).then((r) => {
@@ -151,12 +157,20 @@ export async function playModeTool(args = {}, ctx = {}) {
 		const wait = playPace.check();
 		if (wait) return fail('too many Play starts and stops: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	}
+	// "This time" is one call, so the stop of a Play that this same app started is not asked again: it only ends what
+	// the person's yes began, and gives their view back
+	if (what === 'stop' && started && started.by === by && startedOwner === ownerOf(ctx.owner)) return stopPlay(by);
 	/** @type {'start' | 'here' | 'look' | null} */
 	const from = args.from ?? null;
 	const here = args.here === true || from === 'here' || from === 'look';
 	const summary = what === 'start' ? (from === 'look' ? 'start Play where your view looks' : here ? 'start Play here (where your view is)' : from === 'start' ? "start Play at the scene's start point" : 'start Play') : 'stop Play';
 	return gated(PLAY_KIND, 'play_mode', args, by, { owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
-		what === 'start' ? startPlay(here, by, from) : stopPlay(by)
+		what === 'start'
+			? startPlay(here, by, from).then((r) => {
+					startedOwner = ownerOf(ctx.owner);
+					return r;
+				})
+			: stopPlay(by)
 	);
 }
 

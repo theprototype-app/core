@@ -211,6 +211,8 @@ const assetUploads = new Map();
  * @param {{personTab?: boolean}} [opts] personTab = a connector call (models only)
  */
 export async function importAssetTool(args = {}, opts) {
+	// a viewer is refused before a single part is kept
+	if (/** @type {any} */ (get(rolesInfo))?.myRole === 'viewer') return { error: 'view-only: this session made you a viewer, and viewers cannot import files', refused: true, role: 'viewer' };
 	if (args.path || args.spec_path) return { error: 'path: a local file is read by the agent bridge on its own machine; here send data (base64, chunk for parts) or, for a model, an https url' };
 	if (typeof args.url === 'string' && args.url) return importShapeTool(args);
 	if (typeof args.data !== 'string' || !args.data) return { error: 'give the file as data (base64; chunk: {id, index, total} for parts) or, for a model, an https url' };

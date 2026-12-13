@@ -215,7 +215,7 @@ h.run(async () => {
 		else {
 			const O2 = await h.setupPage(browser, 'O2', { url: OLD_URL });
 			const prev = await drive(O2, 'the previous release');
-			h.check(JSON.stringify(prev.types) === '["c1:customnode","c2:customnode"]', '7. premise: on the previous release they are custom node instances (' + prev.types.join(', ') + ')');
+			h.check(JSON.stringify(prev.types) === '["c1:script","c2:script"]', '7. premise: on the previous build (the 2.0 line) they are code nodes too (' + prev.types.join(', ') + ')');
 			h.check(Math.abs(prev.rate - 2) < 0.3, '7. the previous release turns the box at the wired speed (' + prev.rate.toFixed(3) + ' rad/s)');
 			h.check(Math.abs(prev.rate - head.rate) < 0.3, '7. the same motion on both versions (' + head.rate.toFixed(3) + ' here, ' + prev.rate.toFixed(3) + ' there)');
 		}

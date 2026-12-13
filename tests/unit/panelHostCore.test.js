@@ -75,7 +75,7 @@ describe('open: who gets a copy', () => {
 		const f = fake();
 		expect(f.host.open({ title: 'x', controls: [{ type: 'password', id: 'p', label: 'P' }] })).toMatchObject({ refused: true });
 		for (let i = 0; i < PANEL_CAP; i++) expect(f.host.open(spec()).ok).toBe(true);
-		expect(f.host.open(spec()).error).toMatch(/close_panel/);
+		expect(f.host.open(spec()).error).toMatch(/panels \{action: "close"\}/);
 		expect(f.host.open(spec(), { owner: 'ed1' }).ok).toBe(true); // another person has room
 	});
 });

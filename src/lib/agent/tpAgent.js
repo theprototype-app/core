@@ -407,60 +407,35 @@ const PANEL_SPEC_HELP =
 
 /** agent-only tools for panels: run locally on this page, never batched (a panel is not scene state) */
 const PANEL_TOOLS = {
-	open_panel: {
+	panels: {
 		schema: {
 			description:
-				'Open a floating tool panel in the app for the person you are working for (sliders, selects, buttons, an image preview…). ' +
-				'Their changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); ' +
-				'answer with update_panel (new preview, progress, status) and your normal tool calls. The panel never acts by itself. ' +
+				'Your own tool panels in the app, for the person you are working for (sliders, selects, buttons, an image preview…). action = open (a new panel from a spec) | update (change an open one: a new preview image, progress, a status line, a value; every copy redraws) | close (for everyone who has a copy) | list (your open panels: id, title, owner, shared, current values, control ids). The person\'s changes and button presses come back through wait_for_message as messages of kind "panel" (event change / press, control, value, values); answer with panels {action: "update"} and your normal tool calls. The panel never acts by itself. ' +
 				PANEL_SPEC_HELP,
 			parameters: {
 				type: 'object',
 				properties: {
-					spec: { type: 'object', description: 'the panel spec (see the tool description)' },
-					owner: { type: 'string', description: 'peer id of the person it is for (default: whoever you are working for, else the host)' },
-					values: { type: 'object', description: 'starting values by control id (optional)' }
+					action: { type: 'string', enum: ['open', 'update', 'close', 'list'] },
+					spec: { type: 'object', description: 'open: the panel spec (see the tool description)' },
+					owner: { type: 'string', description: 'open: peer id of the person it is for (default: whoever you are working for, else the host)' },
+					panelId: { type: 'string', description: 'update / close: the panel (from open or list)' },
+					values: { type: 'object', description: 'open: starting values by control id (optional); update: values to set, {id: value}' },
+					controls: { type: 'object', description: 'update: control id -> the fields to change ({label?, src?, options?, text?, value?, disabled?, …})' },
+					title: { type: 'string', description: 'update: a new title' }
 				},
-				required: ['spec']
-			}
-		},
-		run: (/** @type {any} */ args) => panels().then((m) => m.panelHost().open(args?.spec, { owner: args?.owner, values: args?.values }))
-	},
-	update_panel: {
-		schema: {
-			description:
-				'Change an open panel: values {id: value}, controls {id: {label?, src?, options?, text?, value?, disabled?, …}}, title. ' +
-				'Use it to show a new preview image, progress, a status line, or to set a value. Every copy redraws.',
-			parameters: {
-				type: 'object',
-				properties: {
-					panelId: { type: 'string' },
-					values: { type: 'object' },
-					controls: { type: 'object', description: 'control id -> the fields to change' },
-					title: { type: 'string' }
-				},
-				required: ['panelId']
+				required: ['action']
 			}
 		},
 		run: (/** @type {any} */ args) =>
 			panels().then((m) => {
-				const { panelId, panel_id, ...patch } = args ?? {};
-				return m.panelHost().update(panelId ?? panel_id, patch);
+				const { action, panelId, panel_id, spec, owner, ...patch } = args ?? {};
+				const id = panelId ?? panel_id;
+				if (action === 'open') return m.panelHost().open(spec, { owner, values: patch.values });
+				if (action === 'update') return m.panelHost().update(id, patch);
+				if (action === 'close') return m.panelHost().close(id);
+				if (action === 'list') return { panels: m.panelHost().list(), tools: m.panelHost().tools() };
+				return { error: 'panels: action is open, update, close or list' };
 			})
-	},
-	close_panel: {
-		schema: {
-			description: 'Close one of your panels (for everyone who has a copy).',
-			parameters: { type: 'object', properties: { panelId: { type: 'string' } }, required: ['panelId'] }
-		},
-		run: (/** @type {any} */ args) => panels().then((m) => m.panelHost().close(args?.panelId ?? args?.panel_id))
-	},
-	list_panels: {
-		schema: {
-			description: 'Your open panels: id, title, owner, shared, current values, control ids.',
-			parameters: { type: 'object', properties: {} }
-		},
-		run: () => panels().then((m) => ({ panels: m.panelHost().list(), tools: m.panelHost().tools() }))
 	}
 };
 

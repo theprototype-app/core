@@ -101,12 +101,23 @@ export const FAMILY_BATCH = freeze(Object.fromEntries(FAMILIES.filter((f) => /**
 export const TOOL_AUDIENCE = table((e) => e.audience);
 export const TOOL_PERMISSION = table((e) => e.permission);
 export const TOOL_BRIEF = table((e) => e.brief);
-/** old name -> new name, from the `was` fields (2.0 renames; empty until the first one lands) */
+/**
+ * old name -> new name, from the `was` fields (2.0 renames; empty until the first one lands). Never a run-time alias:
+ * it feeds the catalog's `renamed` table, the changelog table, the name scan and `npm run catalog:codemod`.
+ *   a tool or an action entry `was: ['old_tool']`             the tool's own name changed
+ *   a family `was: ['old_family']`                             the family's name changed
+ *   an action `wasAction: ['old']` or `['other_family.old']`   the action's name changed, or it moved here
+ */
 export const RENAMED = freeze(
 	Object.fromEntries(
 		[
 			...[...entries.values()].flatMap((e) => (e.was ?? []).map((old) => [old, e.name])),
-			...FAMILIES.flatMap((f) => (/** @type {any} */ (f).was ?? []).map((/** @type {string} */ old) => [old, f.family]))
+			...FAMILIES.flatMap((f) => (/** @type {any} */ (f).was ?? []).map((/** @type {string} */ old) => [old, f.family])),
+			...FAMILIES.flatMap((f) =>
+				Object.entries(/** @type {Record<string, any>} */ (f.actions)).flatMap(([action, a]) =>
+					(a.wasAction ?? []).map((/** @type {string} */ old) => [old.includes('.') ? old : f.family + '.' + old, f.family + '.' + action])
+				)
+			)
 		].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 	)
 );

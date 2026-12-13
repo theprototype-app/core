@@ -97,6 +97,63 @@ generation when the host has a mesh provider ready. Each tool's JSON schema is p
 unchanged. When the host's set changes (a provider comes online, a role changes) the client is
 told (`tools/list_changed`).
 
+The tools as the Claude connector lists them (a family is one tool with an `action`). This table is made from
+the tool catalog by `npm run catalog`, never edited by hand:
+
+<!-- catalog:tools -->
+| tool | what it is | actions |
+|---|---|---|
+| `list_scene` | Read the scene |  |
+| `create_objects` | Add objects |  |
+| `update_objects` | Change objects |  |
+| `delete_objects` | Delete objects |  |
+| `group_objects` | Group objects |  |
+| `clear_scene` | Clear the scene |  |
+| `animate_parts` | Animate parts |  |
+| `create_shape` | Make a shape | `lathe`, `tube`, `extrude`, `mesh`, `text`, `import`, `path`, `vector`, `loft`, `from_image`, `shapes` |
+| `edit_shape` | Reshape or model objects | `params`, `mesh`, `update`, `duplicate`, `pivot`, `pivot_group`, `simplify`, `align`, `boolean`, `convert`, `check`, `bones`, `deform`, `form` |
+| `set_look` | Materials, shaders, sky, light and post effects | `material`, `list_materials`, `get_material`, `shader`, `edit_shader`, `assign_shader`, `shader_nodes`, `shader_preview`, `shader_code`, `shader_glsl`, `post`, `get_post`, `post_graph`, `unwrap`, `uv`, `uv_islands`, `uv_transform`, `sky`, `light`, `environment`, `quality`, `preset`, `bake` |
+| `run` | See and check what the game does | `inspect`, `validate`, `logs`, `photo`, `ui`, `stats`, `debug`, `play`, `press`, `record`, `tree`, `point`, `assistant`, `say` |
+| `assets` | Images and assets | `search`, `place`, `prefab`, `image`, `upload`, `fonts`, `reference` |
+| `effects` | Terrain, scatter, water, particles and sound | `terrain`, `scatter`, `water`, `particles`, `sound`, `music` |
+| `hud` | Game HUD | `create`, `list`, `update`, `panel`, `select` |
+| `game_setup` | Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue | `spawn`, `play_camera`, `levels`, `portal`, `checkpoint`, `loading`, `npc`, `title`, `pause`, `saves`, `dialogue` |
+| `timeline` | Timeline, clips and keys | `list`, `create`, `edit`, `keys`, `clips`, `play`, `clip_file`, `open` |
+| `undo_last` | Undo your last change |  |
+| `playtest` | Play the game as a test player |  |
+| `probe` | Read the ground and water under a point |  |
+| `rig` | Rig parts: aim, follow, limit and IK |  |
+| `create_flow_nodes` | Add and wire flow nodes |  |
+| `update_flow_nodes` | Change or remove flow nodes |  |
+| `describe_node_types` | Look up flow node types |  |
+| `create_behaviour` | Write game logic as code (a behaviour) |  |
+| `edit_behaviour` | Edit a code behaviour |  |
+| `set_physics` | Set physics |  |
+| `create_joints` | Add physics joints |  |
+| `control_simulation` | Run or stop the simulation |  |
+| `import_model` | Import a 3D model |  |
+| `import_file` | Import a file |  |
+| `install_modules` | Install modules |  |
+| `pending_offers` | List questions the app is asking |  |
+| `open_panel` | Open panel |  |
+| `update_panel` | Update panel |  |
+| `close_panel` | Close panel |  |
+| `list_panels` | List panels |  |
+| `accept_offer` | Answer a question the app asks |  |
+| `what_can_you_do` | What can you do here |  |
+| `save_scene` | Save the scene |  |
+| `files` | Work with the person's files |  |
+| `show` | Show the person something on their screen |  |
+| `scene` | Open the person's scenes |  |
+| `generate_mesh` | Generate a 3D model |  |
+| `connect` | Join a session |  |
+| `status` | Session status |  |
+| `screenshot` | Take a picture of the scene |  |
+| `wait_for_edit` | Wait for someone to edit |  |
+| `join_session` | Join a session (asks the person) |  |
+| `where_are_users` | Where the people are |  |
+<!-- /catalog -->
+
 Beside them, four of the bridge's own (plus the chat tools below):
 
 | tool | what it does |
@@ -324,9 +381,72 @@ deployment (`https://preview-1-45.theprototype.pages.dev/#F0FD3`), a local dev s
 - `audience`: a tool with no row is for everyone. `agent page` = only an agent's own page answers it; `local` = this
   CLI's own.
 
+The `permission` rows today (made from the catalog):
+
+<!-- catalog:permission -->
+| tool | needs |
+|---|---|
+| `assistant_task` | ask once |
+| `bake_light` | free; do: bake = prepare only |
+| `chat_say` | ask once |
+| `clear_scene` | prepare only |
+| `create_post_graph` | prepare only |
+| `create_shader` | free; scene: true, the default for every object = prepare only |
+| `delete_objects` | free; more than 10 objects in all, counting what is inside each = prepare only |
+| `edit_shader` | free; the scene default ("scene") or a post graph ("post:…") = prepare only |
+| `files` | free; delete: a folder with files in it, or with the Deleted bin switched off = prepare only |
+| `join_session` | prepare only |
+| `play_mode` | ask once |
+| `press_game` | ask once |
+| `scene` | free; open or new over unsaved changes, or with others in the session = prepare only; versions restore = prepare only |
+| `screenshot` | free; a reference image in the picture: its holder, once per image = ask once |
+| `select_hud` | ask once |
+| `set_light` | prepare only |
+| `set_look_preset` | prepare only |
+| `set_post` | prepare only |
+| `set_quality` | ask once |
+| `set_sky` | prepare only |
+| `shader_code` | free; scene: true, the default for every object = prepare only |
+| `show` | ask once; a read (state, list, check) = free; guide marks = free; publish: the form is filled, never sent = prepare only; preference: a row of the prepare tier (a card asks, their Apply changes it) = prepare only; layout: applying one over unsaved Code tabs = prepare only; fullscreen and popout: a button for the person = prepare only |
+| `show_timeline` | free; a preview that looks through camera shots (it moves their view) = ask once |
+| `ui_tree` | ask once |
+| `undo_last` | free; press: the person's own Undo / Redo = ask once |
+| `update_objects` | free; uuid "scene": the session's Physics and Play settings, for everyone = prepare only; taking more than 10 objects out of view (hidden, scale 0, moved over 100 m) = prepare only |
+<!-- /catalog -->
+
 `permissionOf(catalog, name, action)` and `audienceOf(catalog, name)` (`src/connectorCalls.js`) read them; a family is
 asked with its action, e.g. `permissionOf(catalog, 'set_look', 'quality')` is `ask once`. The tables describe what
 the app does; the app itself asks the question.
+
+## Writing about the tools: blocks, name scan, lock
+
+A page that describes the tools (docs, a skill, a README) takes its tables from `catalog.json` instead of a copy:
+
+```md
+<!-- catalog:fields edit_shape.pivot -->
+| field | type | what it is |
+|---|---|---|
+| `updates` (needed) | list of object |  |
+| `updates[].uuid` (needed) | string |  |
+| `updates[].at` | list of number | [x,y,z] world metres |
+| `updates[].local` | list of number | [x,y,z] in the object's own space |
+| `updates[].preset` | `"bottom"` / `"center"` / `"median"` / `"world"` / `"children"` | bottom = on its footprint, center = its box, median = its vertices, world = the scene origin, children = the middle of a group |
+| `updates[].reset` | boolean | true = back to the object's own centre |
+<!-- /catalog -->
+```
+
+`theprototype-agent catalog blocks <files or folders>` fills every marked block of the `.md`, `.mdx` and `.txt`
+pages under them; `--check` fails when one is stale. Kinds: `tools` (the list a connected assistant gets), `names`
+(the same on one line), `families`, `fields <tool>` or `fields <family>.<action>`, `permission`, `renamed` (old name,
+new name). The text around a block stays yours.
+
+`theprototype-agent catalog scan <files or folders> [--allow <file>]` is the name scan: a backticked tool, family,
+action or field name in hand-written text must exist in the catalog, and a renamed one is reported with its new
+name. The allow file lists words that are right but not the catalog's, one per line.
+
+`theprototype-agent catalog lock` writes `catalog.lock` (sha256 of the catalog these pages were made from);
+`catalog lock --check` fails when the installed package carries another catalog. A repo's CI runs the three checks.
+`--catalog <catalog.json>` reads another file than the package's own.
 
 ## Tests
 

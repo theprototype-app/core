@@ -221,6 +221,11 @@ async function main() {
 		console.error(PKG_VERSION);
 		return process.exit(0);
 	}
+	if (args._[0] === 'catalog') {
+		// 2.0 D0: marked blocks, the name scan and catalog.lock for a repo that writes about the tools
+		const { runCatalog } = await import('./catalogBlocks.js');
+		return process.exit(runCatalog(process.argv.slice(3)));
+	}
 	if (args._[0] === 'watch') {
 		const { runWatch } = await import('./watch.js');
 		return process.exit(await runWatch(args._.slice(1).map(String), { bridge: args.bridge }));

@@ -43,8 +43,13 @@ describe('the catalog folder is plain data', () => {
 	});
 	it('a renamed tool keeps no old name as a live one', () => {
 		for (const [old, now] of Object.entries(RENAMED)) {
-			expect(toolEntry(old), old + ' is still an entry').toBeUndefined();
-			expect(toolEntry(now) ?? FAMILIES.find((f) => f.family === now), now).toBeTruthy();
+			const [fam, action] = now.split('.');
+			const [oldFam, oldAction] = old.split('.');
+			if (oldAction === undefined) expect(toolEntry(old) ?? FAMILIES.find((f) => f.family === old), old + ' is still an entry').toBeUndefined();
+			else expect(FAMILIES.find((f) => f.family === oldFam)?.actions[oldAction], old + ' is still an action').toBeUndefined();
+			// a dotted new name is a family action; a plain one a tool or a family
+			if (action !== undefined) expect(FAMILIES.find((f) => f.family === fam)?.actions[action], now).toBeTruthy();
+			else expect(toolEntry(now) ?? FAMILIES.find((f) => f.family === now), now).toBeTruthy();
 		}
 	});
 });

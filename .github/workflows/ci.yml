@@ -199,6 +199,8 @@ jobs:
       - run: npm run test:unit
       # 86 T4: tools/agent/catalog.json (the Claude connector's + serve's static tool list) matches the app
       - run: npm run catalog -- --check --app
+      # 2.0 D0: a tool, action or field name in hand-written text exists in the catalog
+      - run: npm run check:catalog-names
 
   # 2.0 AGEN-47 / TEST-18: the agent package (its own lockfile, no app install needed) is the public
   # agent surface; its test files ran by hand only.

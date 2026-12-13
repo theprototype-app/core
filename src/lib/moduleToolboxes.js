@@ -49,7 +49,7 @@ export const openToolboxes = writable([]);
 export function registerModuleToolbox(box) {
 	const full = {
 		...box,
-		// namespaced the way registerShaderBackend / registerNodeDefs namespace theirs, so
+		// namespaced the way a module's code-editable nodes are namespaced, so
 		// two modules may both ship a toolbox called 'settings'
 		id: 'mod-' + box.moduleId + '-' + box.id,
 		key: 'modtbx-' + box.moduleId + '-' + (box.key ?? box.id)

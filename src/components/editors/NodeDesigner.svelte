@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import { findNodeAnyGraph } from '../../stores/flowStore';
 	import { setNodeData } from '$lib/nodesHandler';
+	import { pruneScriptEdges } from '$lib/scriptSockets';
 	import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import CodeEditor from './CodeEditor.svelte';
@@ -21,7 +22,7 @@
 	// the code editor is keyed on this, so a form that arrives late (the lazy chunk) shows
 	let ready = 0;
 
-	// (re)seed the form whenever the modal opens with a different def
+	// (re)seed the form whenever the modal opens on another node (or on a new one)
 	let seededFor = null;
 	$: if ($nodeDesignerOpen && $nodeDesignerOpen !== seededFor) {
 		seededFor = $nodeDesignerOpen;
@@ -43,7 +44,7 @@
 				code = parts.code;
 				ready += 1;
 			});
-		} else if (!def.id) {
+		} else {
 			editingId = null;
 			name = 'My node';
 			params = [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }];
@@ -51,11 +52,6 @@
 				'// object, base ({pos, rot, scale, visible}), data, time\n' +
 				'// node controls arrive in data (data.speed here)\n' +
 				'object.rotation.y = base.rot[1] + time * (data.speed ?? 1);\n';
-		} else {
-			editingId = def.id;
-			name = def.name;
-			params = (def.params ?? []).map((p) => ({ ...p, options: p.options ? [...p.options] : undefined }));
-			code = def.code ?? '';
 		}
 	}
 	$: if (!$nodeDesignerOpen) seededFor = null;
@@ -83,7 +79,13 @@
 				),
 			code: code
 		});
-		if (target?.nodeId) setNodeData(target.nodeId, { code: text, label: name.trim() });
+		if (target?.nodeId) {
+			const found = findNodeAnyGraph((n) => n.id === target.nodeId);
+			if (!found) return void nodeDesignerOpen.set(null); // deleted meanwhile (a peer, an undo)
+			setNodeData(target.nodeId, { code: text, label: name.trim() }, found.graphId);
+			// a wire into a control this save removed (or made a select) goes, on every peer
+			pruneScriptEdges(target.nodeId, found.graphId, { ...found.node.data, code: text, label: name.trim() });
+		}
 		else target?.create?.(name.trim(), text);
 		nodeDesignerOpen.set(null);
 	}
